@@ -54,10 +54,13 @@ import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { PRACTICE_TIME } from '../practice/practice-content';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { rewriteSetting } from '../rewrite-setting';
 import {
   addConfigProfile,
+  type ConfigProfileEdit,
   ConfigProfileList,
   hasCliProgram,
+  withAgentProfiles,
 } from '../settings/config-profiles';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { SIGN_INS_ONLY_MAX_AGE_MS } from '../teams/use-sign-in-health';
@@ -517,15 +520,16 @@ export function Onboarding({
       setError(String(err));
     }
   };
-  const changeProfiles = (kind: CliKind, next: ConfigProfile[]): void => {
-    const merged = [
-      ...profiles.filter((profile) => profile.agent !== kind),
-      ...next,
-    ];
+  const changeProfiles = (kind: CliKind, edit: ConfigProfileEdit): void => {
+    const editAll = (current: readonly ConfigProfile[]): ConfigProfile[] =>
+      withAgentProfiles(current, kind, edit);
     const before = profiles;
-    setProfiles(merged);
-    void save({ configProfiles: merged })
-      .then(() => refreshClis())
+    setProfiles(editAll(before));
+    void queue(() => rewriteSetting('configProfiles', editAll))
+      .then((written) => {
+        setProfiles(written);
+        return refreshClis();
+      })
       .catch((err: unknown) => {
         setProfiles(before);
         setError(String(err));
@@ -813,7 +817,7 @@ export function Onboarding({
                             agent={kind}
                             installed={hasCliProgram(clis, kind)}
                             profiles={own}
-                            onChange={(next) => changeProfiles(kind, next)}
+                            onChange={(_id, edit) => changeProfiles(kind, edit)}
                             onPickDirectory={() =>
                               window.geniro.pickProjectFolder()
                             }
@@ -882,7 +886,7 @@ export function Onboarding({
                                     kind,
                                     own,
                                     () => window.geniro.pickProjectFolder(),
-                                    (next) => changeProfiles(kind, next),
+                                    (_id, edit) => changeProfiles(kind, edit),
                                   )
                                 }>
                                 <Plus />

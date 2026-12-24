@@ -17,7 +17,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { keepIfSame } from '../components/same-read';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
@@ -51,12 +51,10 @@ const NAME_REQUIRED = 'Give the action a name.';
  */
 export function FastActionsPane({
   actions,
-  loaded = true,
   onSave,
   onDelete,
 }: {
   actions: readonly FastAction[];
-  loaded?: boolean;
   /** Create when the id is null, replace when it names an existing entry. */
   onSave: (draft: FastActionDraft, id: string | null) => void;
   onDelete: (id: string) => void;
@@ -68,6 +66,8 @@ export function FastActionsPane({
   const [editing, setEditing] = React.useState<{
     id: string | null;
     draft: LiveValue<FastActionDraft>;
+    /** The stored action the edit started from. */
+    opened: FastAction | null;
   } | null>(null);
   /** The row whose Delete has been pressed once — the second press commits. */
   const [confirmingDelete, setConfirmingDelete] = React.useState<string | null>(
@@ -80,7 +80,11 @@ export function FastActionsPane({
   const openNew = (): void => {
     setError(null);
     setNameError(null);
-    setEditing({ id: null, draft: createLiveValue(EMPTY_DRAFT) });
+    setEditing({
+      id: null,
+      draft: createLiveValue(EMPTY_DRAFT),
+      opened: null,
+    });
   };
 
   const commit = useLatestCallback((): void => {
@@ -120,6 +124,19 @@ export function FastActionsPane({
       );
       return;
     }
+    if (editing.opened !== null) {
+      const { opened } = editing;
+      const stored = actions.find((action) => action.id === opened.id) ?? null;
+      if (keepIfSame<FastAction | null>(opened, stored) !== opened) {
+        setEditing({ ...editing, opened: stored });
+        setError(
+          stored === null
+            ? 'This action was deleted elsewhere while you edited it. Save again to put it back with your text.'
+            : 'This action was changed elsewhere while you edited it. Save again to replace that version with yours, or Cancel to keep it.',
+        );
+        return;
+      }
+    }
     // Clear the refusal this save just resolved. The message renders above the
     // LIST as well as the editor, so a stale one sits over the row that proves
     // it wrong — the user is told to name an action that is on screen carrying
@@ -131,7 +148,7 @@ export function FastActionsPane({
       setExpanded(true);
     }
     setEditing(null);
-  }, [editing, actions.length, onSave, setExpanded]);
+  }, [editing, actions, onSave, setExpanded]);
 
   const listed = actions.length > 0;
 
@@ -140,13 +157,11 @@ export function FastActionsPane({
       <SettingsGroup
         title="Your actions"
         count={
-          editing || !listed || !loaded
-            ? null
-            : `${actions.length} of ${MAX_FAST_ACTIONS}`
+          editing || !listed ? null : `${actions.length} of ${MAX_FAST_ACTIONS}`
         }
         help="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
         actions={
-          editing || !listed || !loaded ? undefined : (
+          editing || !listed ? undefined : (
             <Button
               type="button"
               variant="outline"
@@ -159,9 +174,7 @@ export function FastActionsPane({
           )
         }>
         {error ? <ErrorText>{error}</ErrorText> : null}
-        {!loaded ? (
-          <LoadingState className="h-auto">Loading fast actions…</LoadingState>
-        ) : editing ? (
+        {editing ? (
           <FastActionEditor
             draft={editing.draft}
             isNew={editing.id === null}
@@ -187,7 +200,11 @@ export function FastActionsPane({
                   setError(null);
                   setConfirmingDelete(null);
                   const { id: _id, ...draft } = action;
-                  setEditing({ id: action.id, draft: createLiveValue(draft) });
+                  setEditing({
+                    id: action.id,
+                    draft: createLiveValue(draft),
+                    opened: action,
+                  });
                 }}
                 onDeletePress={() => setConfirmingDelete(action.id)}
                 onDeleteCancel={() => setConfirmingDelete(null)}

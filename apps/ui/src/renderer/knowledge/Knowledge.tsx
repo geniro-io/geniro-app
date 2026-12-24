@@ -139,6 +139,20 @@ interface PaneError {
 
 type Mode = 'read' | 'edit' | 'new';
 
+/** A form left with typed text: the shell holds it while the page is off screen. */
+export interface KnowledgeDraft {
+  mode: Exclude<Mode, 'read'>;
+  /** The document being edited; null for a new one. */
+  document: KnowledgeDocumentDetailDto | null;
+  revisions: KnowledgeRevisionHead[];
+  revision: KnowledgeRevisionDetailDto | null;
+  form: KnowledgeFormValue;
+  /** What the form held before anything was typed. */
+  start: KnowledgeFormValue;
+  stale: boolean;
+  gone: boolean;
+}
+
 const EMPTY_FORM: KnowledgeFormValue = {
   title: '',
   whenToRead: '',
@@ -171,8 +185,11 @@ export function Knowledge({
   onRequestHandled,
   onDocumentShown,
   onBack,
+  draft,
   remote = isRemoteRuntime(),
 }: {
+  /** Read as the page opens and written as it closes, so leaving it loses no typed text. */
+  draft: React.RefObject<KnowledgeDraft | null>;
   handle: DaemonHandle | null;
   client: DaemonClient | null;
   /** Null is every place; the shell holds it so a revisit keeps it. */
@@ -208,7 +225,10 @@ export function Knowledge({
   const [searchOpen, setSearchOpen] = useState(false);
   const list = useKnowledgeList(apis, client, { place, status, q });
   const { adoptRead, reload: reloadList } = list;
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [resumed] = useState(() => draft.current);
+  const [openId, setOpenId] = useState<string | null>(
+    resumed?.document?.id ?? null,
+  );
   const [opening, setOpening] = useState<string | null>(null);
   const [revealId, setRevealId] = useState<string | null>(null);
   const [listing, setListing] = useState<{
@@ -216,20 +236,22 @@ export function Knowledge({
     listed: boolean;
   } | null>(null);
   const [document, setDocument] = useState<KnowledgeDocumentDetailDto | null>(
-    null,
+    resumed?.document ?? null,
   );
-  const [revisions, setRevisions] = useState<KnowledgeRevisionHead[]>([]);
+  const [revisions, setRevisions] = useState<KnowledgeRevisionHead[]>(
+    resumed?.revisions ?? [],
+  );
   const [revision, setRevision] = useState<KnowledgeRevisionDetailDto | null>(
-    null,
+    resumed?.revision ?? null,
   );
   const [tab, setTab] = useState<DocumentTab>('document');
-  const [mode, setMode] = useState<Mode>('read');
-  const form = useOwnLiveValue<KnowledgeFormValue>(EMPTY_FORM);
+  const [mode, setMode] = useState<Mode>(resumed?.mode ?? 'read');
+  const form = useOwnLiveValue<KnowledgeFormValue>(resumed?.form ?? EMPTY_FORM);
   const moveState = useOwnLiveValue<KnowledgeMoveState>(null);
   const recheck = useOwnLiveValue(0);
   const [formErrors, setFormErrors] = useState<KnowledgeFieldErrors>({});
-  const [stale, setStale] = useState(false);
-  const [gone, setGone] = useState(false);
+  const [stale, setStale] = useState(resumed?.stale ?? false);
+  const [gone, setGone] = useState(resumed?.gone ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<PaneError | null>(null);
   const [revisit, setRevisit] = useState(0);
@@ -237,9 +259,9 @@ export function Knowledge({
   const [agentsOff, setAgentsOff] = useState(false);
   const [listForced, setListForced] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
-  const startForm = useRef<KnowledgeFormValue>(EMPTY_FORM);
+  const startForm = useRef<KnowledgeFormValue>(resumed?.start ?? EMPTY_FORM);
   const generation = useRef(0);
-  const wanted = useRef<string | null>(null);
+  const wanted = useRef<string | null>(resumed?.document?.id ?? null);
   /** The titles of the documents known to be deleted, and of one this page is deleting now. */
   const deleted = useRef(new Map<string, string>());
   const threadTitle = useProposalThread(apis, revision?.source.runId ?? null);
@@ -412,6 +434,22 @@ export function Knowledge({
 
   const hasUnsavedEdits = (): boolean =>
     mode !== 'read' && !sameForm(form.get(), startForm.current);
+  const keepDraft = useLatestCallback((): void => {
+    draft.current =
+      mode !== 'read' && hasUnsavedEdits()
+        ? {
+            mode,
+            document,
+            revisions,
+            revision,
+            form: form.get(),
+            start: startForm.current,
+            stale,
+            gone,
+          }
+        : null;
+  }, []);
+  useEffect(() => keepDraft, [keepDraft]);
   const formPlace = useLiveValueFact(form, (value) => value.place);
   const formPlaces = usePlaceNames(places, formPlace);
   const placeGone = useLiveValueFact(
@@ -434,46 +472,61 @@ export function Knowledge({
     [openDocument],
   );
 
+  const follow = useLatestCallback(
+    (asked: KnowledgeRequest): void => {
+      if (asked.place !== undefined) {
+        onPlaceChange(asked.place);
+        closeDocument();
+      }
+      if (asked.documentId !== undefined) {
+        const title = deleted.current.get(asked.documentId);
+        if (title === undefined) {
+          void openDocument(asked.documentId);
+        } else {
+          setInfo((standing) => standing ?? alreadyDeleted(title));
+        }
+      }
+      if (asked.handle !== undefined && apis !== null) {
+        void apis.knowledge
+          .listKnowledge({ handle: asked.handle, runId: asked.runId })
+          .then(({ documents }) => {
+            const found = currentOf(documents);
+            if (found) {
+              void openDocument(found.id);
+            } else {
+              setInfo(`Nothing is filed as ${asked.handle} any more.`);
+              closeDocument();
+            }
+          })
+          .catch(fail);
+      }
+    },
+    [apis, onPlaceChange, openDocument, closeDocument, fail],
+  );
+
+  /** A request asks before it replaces typed text; one for the document being edited keeps the form. */
+  const takeRequest = useLatestCallback(
+    (asked: KnowledgeRequest): void => {
+      const opensSomething =
+        asked.place !== undefined ||
+        asked.documentId !== undefined ||
+        asked.handle !== undefined;
+      if (!opensSomething || !hasUnsavedEdits()) {
+        follow(asked);
+      } else if (mode !== 'edit' || asked.documentId !== document?.id) {
+        setLeaving(() => () => follow(asked));
+      }
+    },
+    [follow],
+  );
+
   useEffect(() => {
     if (request === null || apis === null) {
       return;
     }
-    if (request.place !== undefined) {
-      onPlaceChange(request.place);
-      closeDocument();
-    }
-    if (request.documentId !== undefined) {
-      const title = deleted.current.get(request.documentId);
-      if (title === undefined) {
-        void openDocument(request.documentId);
-      } else {
-        setInfo((standing) => standing ?? alreadyDeleted(title));
-      }
-    }
-    if (request.handle !== undefined) {
-      void apis.knowledge
-        .listKnowledge({ handle: request.handle, runId: request.runId })
-        .then(({ documents }) => {
-          const found = currentOf(documents);
-          if (found) {
-            void openDocument(found.id);
-          } else {
-            setInfo(`Nothing is filed as ${request.handle} any more.`);
-            closeDocument();
-          }
-        })
-        .catch(fail);
-    }
+    takeRequest(request);
     onRequestHandled();
-  }, [
-    request,
-    apis,
-    onPlaceChange,
-    openDocument,
-    closeDocument,
-    onRequestHandled,
-    fail,
-  ]);
+  }, [request, apis, takeRequest, onRequestHandled]);
 
   useEffect(() => {
     onDocumentShown(mode === 'new' ? null : openId);
@@ -638,6 +691,7 @@ export function Knowledge({
           handle: value.handle.trim().length > 0 ? value.handle : undefined,
         },
       });
+      draft.current = null;
       await openDocument(made.id);
       done(`Created ${made.title}`);
     } catch (err: unknown) {
@@ -713,6 +767,7 @@ export function Knowledge({
                 },
               })
             : null;
+      draft.current = null;
       await openDocument(document.id);
       done(
         saved === null

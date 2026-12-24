@@ -65,7 +65,7 @@ async function track(
 ): Promise<void> {
   await act(async () => {
     await state()
-      .save.track(write, again)
+      .save.track(['theme'], write, again)
       .catch(() => undefined);
   });
 }
@@ -129,6 +129,20 @@ describe('useSettingsSaveState — Retry', () => {
   });
 });
 
+describe('useSettingsSaveState — two settings', () => {
+  it('keeps Not saved and its Retry when another setting saves after the refusal', async () => {
+    const again = vi.fn();
+    await track(() => Promise.reject(new Error('no answer')), again);
+    await act(async () => {
+      await state().save.track(['collapseToolSteps'], () => Promise.resolve());
+    });
+
+    expect(facts().kind).toBe('error');
+    facts().retry?.();
+    expect(again).toHaveBeenCalledOnce();
+  });
+});
+
 describe('useSettingsSaveState — why a write failed', () => {
   it('names a read-only settings file when the write was refused for permission', async () => {
     await track(() =>
@@ -151,10 +165,10 @@ describe('useSettingsSaveState — the latest write decides', () => {
     let olderDone: Promise<void> = Promise.resolve();
     await act(async () => {
       olderDone = state()
-        .save.track(() => older.promise)
+        .save.track(['theme'], () => older.promise)
         .catch(() => undefined);
       const newerDone = state()
-        .save.track(() => newer.promise)
+        .save.track(['theme'], () => newer.promise)
         .catch(() => undefined);
       newer.resolve();
       await newerDone;

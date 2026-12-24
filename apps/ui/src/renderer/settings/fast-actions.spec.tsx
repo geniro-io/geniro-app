@@ -43,7 +43,6 @@ function render(
     root.render(
       <FastActionsPane
         actions={[action()]}
-        loaded
         onSave={onSave}
         onDelete={onDelete}
         {...props}
@@ -167,6 +166,26 @@ describe('FastActionsPane — editor', () => {
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Review it harder' }),
       'fa-9',
+    );
+  });
+
+  it('asks once more before replacing an action another device changed under the edit', () => {
+    const onSave =
+      vi.fn<React.ComponentProps<typeof FastActionsPane>['onSave']>();
+    render({ onSave });
+    click(button('Edit Review the branch'));
+    type(descriptionField(), 'Mine.');
+    render({ actions: [action({ description: 'Theirs.' })], onSave });
+
+    click(button('Save'));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(descriptionField().value).toBe('Mine.');
+    expect(container.textContent).toContain('changed elsewhere');
+
+    click(button('Save'));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      { name: 'Review the branch', description: 'Mine.' },
+      'fa-1',
     );
   });
 

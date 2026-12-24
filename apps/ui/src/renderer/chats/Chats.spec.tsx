@@ -19,10 +19,12 @@ import {
   type NotificationActivation,
   type PullRequestRef,
   type PullRequestRefResult,
+  type RunConfig,
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import { createSettingsStore } from '../__fixtures__/settings-store';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
@@ -12334,6 +12336,82 @@ describe('Chats composer memory & suggestions', () => {
       slug: 'review-team',
       runTeamDto: expect.objectContaining({ projectId: 'p-other' }),
     });
+  });
+
+  it('lists a configuration an agent’s card just saved, and deleting another keeps it', async () => {
+    const saved = (id: string, name: string): RunConfig => ({
+      id,
+      name,
+      cwd: '/proj',
+      branch: null,
+      target: 'claude',
+      model: null,
+      effort: null,
+      contextWindow: null,
+      modelParameters: {},
+      approval: null,
+      configDir: null,
+      projectId: null,
+    });
+    const store = createSettingsStore({
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      runConfigs: [saved('c1', 'Mine one'), saved('c2', 'Mine two')],
+    });
+    Object.assign(window.geniro, store.channels);
+    const { client } = makeClient();
+    const container = await mount(client);
+    const settle = (): Promise<void> =>
+      act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    const click = async (found: HTMLElement | undefined): Promise<void> => {
+      await act(async () => found!.click());
+      await settle();
+    };
+    const byText = (selector: string, text: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>(selector)].find((el) =>
+        el.textContent?.includes(text),
+      );
+    await settle();
+
+    await act(async () => {
+      store.elsewhere({
+        runConfigs: [...store.get().runConfigs, saved('c3', 'From the card')],
+      });
+    });
+    await settle();
+    await click(
+      container.querySelector<HTMLElement>(
+        'button[aria-label="Saved configurations"]',
+      )!,
+    );
+    expect(byText('[role="option"]', 'From the card')).toBeDefined();
+
+    await click(byText('[role="option"]', 'Manage configurations'));
+    store.elsewhere(
+      { runConfigs: [...store.get().runConfigs, saved('c4', 'Unheard')] },
+      { announced: false },
+    );
+    await click(
+      document.querySelector<HTMLElement>(
+        '[role="dialog"] button[aria-label="Actions for Mine one"]',
+      )!,
+    );
+    await click(byText('[role="menuitem"], [role="option"]', 'Delete'));
+    await click(
+      document.querySelector<HTMLElement>(
+        '[role="dialog"] button[aria-label="Confirm delete Mine one"]',
+      )!,
+    );
+
+    expect(store.get().runConfigs.map((config) => config.name)).toEqual([
+      'Mine two',
+      'From the card',
+      'Unheard',
+    ]);
   });
 
   it('sends a configuration’s project even before the projects list has answered', async () => {

@@ -308,6 +308,7 @@ export function SearchSettings({
     const written: { semantic?: SemanticSearchSettings } = {};
     return save
       .track(
+        Object.keys(change).map((field) => `semanticSearch:${field}`),
         () =>
           window.geniro
             .getSettings()

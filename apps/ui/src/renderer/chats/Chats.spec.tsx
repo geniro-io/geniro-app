@@ -84,7 +84,7 @@ import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
-import { forgetNotesConflict } from './thread-notes-conflicts';
+import { forgetHeldNotes } from './thread-notes-held';
 import {
   forgetThread,
   readThreadFlag,
@@ -17687,7 +17687,7 @@ describe('Chats sidebar list', () => {
           ?.textContent,
       ).toBe('from the phone');
     } finally {
-      forgetNotesConflict('r1');
+      forgetHeldNotes('r1');
       vi.useRealTimers();
     }
   });

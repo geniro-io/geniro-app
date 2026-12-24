@@ -9851,13 +9851,13 @@ export function Chats({
     [openInspector],
   );
   const notice = useNotice();
-  const sayNotesRefused = useLatestCallback(
+  const sayNotesUnsaved = useLatestCallback(
     (runId: string): void => {
       notice.show({
-        id: `notes-refused:${runId}`,
+        id: `notes-unsaved:${runId}`,
         icon: <NotebookPen />,
         title: 'Your notes are not saved',
-        detail: 'They changed on another device.',
+        detail: 'Your text is kept on this device.',
         action: {
           label: 'Open notes',
           onAction: () => {
@@ -15577,7 +15577,7 @@ export function Chats({
                               onSave: (text, base) =>
                                 handleSetRunNotes(activeRun.id, text, base),
                               onLeftUnsaved: () =>
-                                sayNotesRefused(activeRun.id),
+                                sayNotesUnsaved(activeRun.id),
                             },
                             teamNotes,
                             teamNotesSheet,

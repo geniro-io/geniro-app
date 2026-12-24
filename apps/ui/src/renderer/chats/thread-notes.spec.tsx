@@ -30,7 +30,7 @@ import {
   notesPreview,
   ThreadNotes,
 } from './thread-notes';
-import { forgetNotesConflict, notesConflictOf } from './thread-notes-conflicts';
+import { forgetHeldNotes, notesConflictOf } from './thread-notes-held';
 
 type Save = (text: string, base: string) => Promise<RunNotesDto>;
 
@@ -108,7 +108,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  forgetNotesConflict('run-1');
+  forgetHeldNotes('run-1');
   vi.useRealTimers();
 });
 
@@ -361,6 +361,133 @@ describe('ThreadNotes', () => {
       expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['Save mine', 'mine'],
+      ['Keep both', 'theirs\n\nmine'],
+    ])(
+      '%s keeps the text and the choice until the daemon has stored it, past a closed panel',
+      async (label, settled) => {
+        const row = daemonNotes('theirs');
+        const onLeftUnsaved = vi.fn();
+        const onSave = vi.fn(row.save);
+        const fieldOver = (notes: string | null) => (
+          <ThreadNotes
+            runId="run-1"
+            notes={notes}
+            onSave={onSave}
+            onLeftUnsaved={onLeftUnsaved}
+          />
+        );
+        const field = render(fieldOver(null));
+        type(field, 'mine');
+        await pause();
+        onSave.mockRejectedValue(new Error('daemon PATCH failed (503)'));
+        await press(label);
+
+        expect(field.value).toBe(settled);
+        expect(container!.textContent).toContain('could not be saved');
+        expect(conflictCard()?.textContent).toContain('theirs');
+        await act(async () => {
+          root!.unmount();
+        });
+        expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem('geniro.threadNotesHeld')).toContain(
+          'mine',
+        );
+
+        onSave.mockImplementation(row.save);
+        const back = render(fieldOver('theirs'));
+        expect(back.value).toBe(settled);
+        await press(label);
+        expect(row.notes).toBe(settled);
+        expect(conflictCard()).toBeNull();
+        expect(localStorage.getItem('geniro.threadNotesHeld')).toBe('{}');
+      },
+    );
+
+    it('says the notes are not saved only once a choice still under way at closing has failed', async () => {
+      const row = daemonNotes('theirs');
+      const onLeftUnsaved = vi.fn();
+      let fail: (err: Error) => void = () => {};
+      const onSave = vi.fn(row.save);
+      type(
+        render(
+          <ThreadNotes
+            runId="run-1"
+            notes={null}
+            onSave={onSave}
+            onLeftUnsaved={onLeftUnsaved}
+          />,
+        ),
+        'mine',
+      );
+      await pause();
+      onSave.mockImplementationOnce(
+        () =>
+          new Promise<RunNotesDto>((_, reject) => {
+            fail = reject;
+          }),
+      );
+      await press('Save mine');
+      act(() => root!.unmount());
+      root = null;
+      expect(onLeftUnsaved).not.toHaveBeenCalled();
+      await act(async () => {
+        fail(new Error('gone'));
+      });
+      expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
+      expect(notesConflictOf('run-1')?.mine).toBe('mine');
+    });
+
+    it('keeps what is typed while the choice is being saved, and saves it next', async () => {
+      const row = daemonNotes('theirs');
+      const onSave = vi.fn(row.save);
+      const field = render(
+        <ThreadNotes runId="run-1" notes={null} onSave={onSave} />,
+      );
+      type(field, 'mine');
+      await pause();
+      let answer: () => void = () => {};
+      onSave.mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return row.save(...args);
+      });
+      await press('Save mine');
+      type(field, 'mine, and more');
+      await act(async () => {
+        answer();
+      });
+      expect(conflictCard()).toBeNull();
+      expect(field.value).toBe('mine, and more');
+      await pause();
+      expect(row.notes).toBe('mine, and more');
+      expect(conflictCard()).toBeNull();
+    });
+
+    it('settles the choice when it was stored and only its answer was lost', async () => {
+      const row = daemonNotes('theirs');
+      const onSave = vi.fn(row.save);
+      const fieldOver = (notes: string | null) => (
+        <ThreadNotes runId="run-1" notes={notes} onSave={onSave} />
+      );
+      const field = render(fieldOver('old'));
+      type(field, 'mine');
+      await pause();
+      onSave.mockImplementationOnce(async (...args) => {
+        await row.save(...args);
+        throw new Error('the answer was lost');
+      });
+      await press('Keep both');
+      rerender(fieldOver(row.notes));
+
+      expect(row.notes).toBe('theirs\n\nmine');
+      expect(field.value).toBe('theirs\n\nmine');
+      expect(conflictCard()).toBeNull();
+      expect(container!.textContent).not.toContain('could not be saved');
+    });
+
     it('takes its own text for its own when the answer to that save was lost', async () => {
       const row = daemonNotes(null);
       const onSave = vi.fn(row.save).mockImplementationOnce(async (...args) => {
@@ -544,6 +671,59 @@ describe('ThreadNotes', () => {
       'in flight',
       'in flight',
     ]);
+  });
+
+  describe('left after its save failed twice', () => {
+    async function leaveUnsaved(
+      onSave: Save,
+      onLeftUnsaved: () => void,
+    ): Promise<void> {
+      const field = render(
+        <ThreadNotes
+          runId="run-1"
+          notes="old"
+          onSave={onSave}
+          onLeftUnsaved={onLeftUnsaved}
+        />,
+      );
+      type(field, 'old and typed offline');
+      await pause();
+      await act(async () => {
+        root!.unmount();
+      });
+    }
+    const gone: Save = async () => {
+      throw new Error('daemon PATCH failed (503)');
+    };
+
+    it('says so, has the text back in the field, and saves it', async () => {
+      const row = daemonNotes('old');
+      const onLeftUnsaved = vi.fn();
+      await leaveUnsaved(gone, onLeftUnsaved);
+      expect(onLeftUnsaved).toHaveBeenCalledTimes(1);
+
+      const back = render(
+        <ThreadNotes runId="run-1" notes="old" onSave={row.save} />,
+      );
+      expect(back.value).toBe('old and typed offline');
+      expect(conflictCard()).toBeNull();
+      await pause();
+      expect(row.notes).toBe('old and typed offline');
+      expect(localStorage.getItem('geniro.threadNotesHeld')).toBe('{}');
+    });
+
+    it('asks which to keep when another device changed the notes meanwhile', async () => {
+      const row = daemonNotes('theirs');
+      await leaveUnsaved(gone, vi.fn());
+
+      const back = render(
+        <ThreadNotes runId="run-1" notes="theirs" onSave={row.save} />,
+      );
+      await pause();
+      expect(row.notes).toBe('theirs');
+      expect(back.value).toBe('old and typed offline');
+      expect(conflictCard()?.textContent).toContain('theirs');
+    });
   });
 
   it('caps the field at the daemon’s notes limit', () => {

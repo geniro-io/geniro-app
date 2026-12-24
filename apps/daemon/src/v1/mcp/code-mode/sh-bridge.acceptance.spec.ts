@@ -109,6 +109,25 @@ describe('sh bridge — running a command', () => {
     });
   });
 
+  it('reads an unmatched glob and an unquoted variable as sh does, in one file for a path with a space', async () => {
+    const { server } = await script();
+    const line =
+      'for f in none/*.log; do echo "$f"; done; x="a b"; for i in $x; do echo "<$i>"; done; echo kept > $x; ls';
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        `return await sh.run(${JSON.stringify(line)});`,
+      ),
+    );
+
+    expect(answer.result).toMatchObject({
+      exitCode: 0,
+      stdout: 'none/*.log\n<a>\n<b>\na b\n',
+      stderr: '',
+    });
+  });
+
   it('stops a command at its own timeout, past the script limit counting only the script', async () => {
     const { server } = await script();
 

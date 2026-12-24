@@ -1,23 +1,32 @@
 #!/usr/bin/env node
-// Whether a beta's release run is started again because GitHub had no Mac for
-// it, and with --rerun starts it. Prints retry=true|false, the reason on stderr.
-//   node scripts/release/mac-retry.mjs <release run id> [--rerun]
+// Whether develop's newest beta is built again because GitHub had no Mac for
+// it, and with --rerun starts it, if that is still the build the pause was for.
+// Prints retry=true|false and build=<run id>/<attempt>, the reason on stderr.
+//   GITHUB_REPOSITORY=<owner/name> node scripts/release/mac-retry.mjs [--rerun <build>]
 import { execFileSync } from 'node:child_process';
 
-import { runAsScript } from './git.mjs';
+import { compareVersions } from '../../apps/ui/src/shared/version.ts';
+import { BETA_TAG, git, runAsScript } from './git.mjs';
 
 export const MAC_JOB = 'Build & attach macOS app';
 export const MAX_ATTEMPTS = 10;
 const NO_MACHINE = /not acquired by Runner/;
 
-/** `newest` is develop's newest release run in any state; `annotations` are the Mac job's. */
-export function retryDecision({ run, newest, job, annotations }) {
+const buildOf = (run) => `${run.id}/${run.run_attempt}`;
+
+/** `beta` is develop's newest beta, or null; `runs` are develop's latest release runs; `waitedFor` is the build a pause was for. */
+export function retryDecision({ beta, runs, waitedFor }) {
   const no = (reason) => ({ retry: false, reason });
-  if (run.head_branch !== 'develop' || run.event !== 'push') {
-    return no(`it is a ${run.event} run on ${run.head_branch}, not a beta's own release run`);
+  if (!beta?.run) {
+    return no('develop has no beta with a release run');
   }
-  if (run.status !== 'completed') {
-    return no(`it is ${run.status} again already`);
+  const { run, job, annotations, published } = beta;
+  if (published) {
+    return no('it is published');
+  }
+  const busy = [run, ...runs].find(({ status }) => status !== 'completed');
+  if (busy) {
+    return no(`release run ${busy.id} is ${busy.status}; its end asks again`);
   }
   if (job?.conclusion !== 'cancelled' || job.runner_name) {
     return no(`its macOS job ${job ? `got a machine or never asked for one (${job.conclusion})` : 'was never created'}`);
@@ -25,42 +34,77 @@ export function retryDecision({ run, newest, job, annotations }) {
   if (!annotations.some(({ message }) => NO_MACHINE.test(message))) {
     return no('its macOS job was cancelled for another reason than a missing machine');
   }
-  if (newest.id !== run.id) {
-    return no(`release run ${newest.id} (${newest.conclusion ?? newest.status}) is newer`);
-  }
   if (run.run_attempt >= MAX_ATTEMPTS) {
     return no(`GitHub had no Mac in any of its ${run.run_attempt} attempts, the limit; build the draft by hand (docs/development.md, Releasing)`);
   }
+  if (waitedFor !== undefined && waitedFor !== buildOf(run)) {
+    return no(`it failed after the pause for build ${waitedFor} began; its own end asks again`);
+  }
   return {
     retry: true,
-    reason: `GitHub had no Mac for attempt ${run.run_attempt} of ${MAX_ATTEMPTS}, and no release run is newer`,
+    reason: `GitHub had no Mac for attempt ${run.run_attempt} of ${MAX_ATTEMPTS}, and no release run waits or runs`,
   };
 }
 
 function gh(...args) {
-  return execFileSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  return execFileSync('gh', ['api', ...args], {
+    encoding: 'utf8',
+    maxBuffer: 1 << 26,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 }
 
-export function releaseFacts(repo, runId) {
-  const read = (path) => JSON.parse(gh(`repos/${repo}/${path}`));
-  const run = read(`actions/runs/${runId}`);
-  const job = read(`actions/runs/${runId}/jobs?per_page=100`).jobs.find(({ name }) => name === MAC_JOB);
-  const annotations = job ? read(`check-runs/${job.id}/annotations`) : [];
-  const newest = read('actions/workflows/release.yaml/runs?branch=develop&per_page=1').workflow_runs[0];
-  return { run, newest, job, annotations };
-}
-
-runAsScript(import.meta, ([runId, flag]) => {
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!/^\d+$/.test(runId ?? '') || !repo || (flag !== undefined && flag !== '--rerun')) {
-    throw new Error('usage: GITHUB_REPOSITORY=<owner/name> mac-retry.mjs <release run id> [--rerun]');
+function isPublished(repo, tag) {
+  try {
+    gh(`repos/${repo}/releases/tags/${tag}`);
+    return true;
+  } catch (err) {
+    if (/HTTP 404/.test(err.stderr)) {
+      return false;
+    }
+    throw err;
   }
-  const { retry, reason } = retryDecision(releaseFacts(repo, runId));
+}
+
+function betaTags() {
+  return git(process.cwd(), ['ls-remote', '--tags', 'origin'])
+    .split('\n')
+    .map((line) => line.split('\t'))
+    .map(([sha, ref]) => ({ sha, tag: ref?.replace('refs/tags/', '') }))
+    .filter(({ tag }) => BETA_TAG.test(tag))
+    .sort((a, b) => compareVersions(b.tag, a.tag));
+}
+
+function releaseState(repo) {
+  const read = (path) => JSON.parse(gh(`repos/${repo}/actions/${path}`));
+  const releaseRuns = (query) => read(`workflows/release.yaml/runs?branch=develop&${query}`).workflow_runs;
+  const [newest] = betaTags();
+  let beta = null;
+  if (newest) {
+    const [run] = releaseRuns(`event=push&head_sha=${newest.sha}`);
+    const job = run && read(`runs/${run.id}/jobs?per_page=100`).jobs.find(({ name }) => name === MAC_JOB);
+    const annotations = job ? JSON.parse(gh(`repos/${repo}/check-runs/${job.id}/annotations`)) : [];
+    beta = { tag: newest.tag, run, job, annotations, published: isPublished(repo, newest.tag) };
+  }
+  return { beta, runs: releaseRuns('per_page=100') };
+}
+
+runAsScript(import.meta, ([flag, waitedFor]) => {
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!repo || (flag !== undefined && (flag !== '--rerun' || !waitedFor))) {
+    throw new Error('usage: GITHUB_REPOSITORY=<owner/name> mac-retry.mjs [--rerun <build>]');
+  }
+  const state = releaseState(repo);
+  const { retry, reason } = retryDecision({ ...state, waitedFor });
+  const name = state.beta?.tag ?? 'The newest beta';
   if (retry && flag === '--rerun') {
-    gh('-X', 'POST', `repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`);
-    console.error(`::notice::Release run ${runId} started again: ${reason}.`);
+    gh('-X', 'POST', `repos/${repo}/actions/runs/${state.beta.run.id}/rerun-failed-jobs`);
+    console.error(`::notice::${name} is built again (run ${state.beta.run.id}): ${reason}.`);
   } else {
-    console.error(`::notice::Release run ${runId} ${retry ? 'is to be started again' : 'is left alone'}: ${reason}.`);
+    console.error(`::notice::${name} ${retry ? 'is to be built again' : 'is left alone'}: ${reason}.`);
   }
   console.log(`retry=${retry}`);
+  if (retry) {
+    console.log(`build=${buildOf(state.beta.run)}`);
+  }
 });

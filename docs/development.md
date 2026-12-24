@@ -79,9 +79,10 @@ refuses a release that is already published.
 
 While GitHub is short of Macs, `.github/workflows/release-mac-retry.yaml` does
 this for the newest beta: when its `build-app` got no machine, the run is
-started again 20 minutes later, up to ten attempts in all. It leaves a beta
-alone once a newer release run exists, and never touches a stable or a build
-that failed for any other reason; its log says which.
+started again 20 minutes later, up to ten attempts in all. While another release
+run waits or runs it holds back, and asks again when that run ends. It never
+touches an older beta, a stable, or a build that failed for any other reason;
+its log says which.
 
 Runs are queued, one per push. A run whose branch moved on while it waited
 publishes nothing and ends green, since the newest run releases every commit

@@ -34,12 +34,23 @@ export async function readOffThread<Row>(
  * The rows of several typed reads, in the order given, run one after another on
  * one worker's connection: for reads whose rows lie scattered over the file, so
  * the disk and not the statement is what they wait for. Answers land in memory
- * together, so the caller bounds how much one call asks for.
+ * together, so the caller bounds how much one call asks for. With `readers`
+ * that many workers share the reads, each on a connection and a snapshot of
+ * its own.
  */
 export async function readAllOffThread<Row>(
   em: EntityManager,
   queries: readonly Compilable<Row>[],
+  readers = 1,
 ): Promise<Row[][]> {
+  if (readers > 1 && queries.length > 1) {
+    const share = Math.ceil(queries.length / readers);
+    const shares: Promise<Row[][]>[] = [];
+    for (let at = 0; at < queries.length; at += share) {
+      shares.push(readAllOffThread(em, queries.slice(at, at + share)));
+    }
+    return (await Promise.all(shares)).flat();
+  }
   if (queries.length === 0) {
     return [];
   }

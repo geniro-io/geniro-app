@@ -105,6 +105,7 @@ import {
   type RelayedQuestionLine,
   ThreadQuestionCard,
   type ThreadQuestionRelay,
+  threadQuestionRelayOfRow,
 } from './thread-question-card';
 import { useThreadIdentity } from './thread-title';
 import { disclosesInput, mcpToolParts } from './tool-render';
@@ -117,7 +118,7 @@ import {
 import { useHeldSend } from './use-held-send';
 import { useKeptAnswerInView } from './use-keep-field-in-view';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { AnswerRefusalContext } from './use-picture-answers';
+import { AnswerRefusalContext } from './use-question-answers';
 import { AnsweredReceipt, CardVerdict, VerdictFooter } from './verdict-footer';
 import { MAX_ANSWER_LENGTH } from './verdict-note';
 
@@ -2427,6 +2428,17 @@ function askedOfRelay(relay: ThreadQuestionRelay): unknown {
 /** The questions a relayed request's card draws; none for a permission. */
 export function questionsOfRelay(relay: ThreadQuestionRelay): ParsedQuestion[] {
   return readQuestions(askedOfRelay(relay));
+}
+
+/** Whether a request row asks a question, so what answers it is words. */
+export function isQuestionRow(payload: unknown): boolean {
+  const relay = threadQuestionRelayOfRow(payload);
+  return (
+    (relay === null
+      ? readQuestions((payload as { questions?: unknown } | null)?.questions)
+      : questionsOfRelay(relay)
+    ).length > 0
+  );
 }
 
 function questionMemoryKey(requestId: string | null | undefined) {

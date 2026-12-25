@@ -6,9 +6,12 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { failureCause } from '../strip-failure';
 
 export interface TaskStartPlaceReading {
-  /** Where a Run press would start the card, or null until it was read. */
+  /** Where a Run press would start the card, as last read; null until it was. */
   place: TaskStartPlace | null;
+  /** Why the latest read failed. */
   error: string | null;
+  /** A read is on its way; the last reading of the same card stays until it answers. */
+  checking: boolean;
   retry: () => void;
 }
 
@@ -22,9 +25,12 @@ export function useTaskStartPlace(
     error: string | null;
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [answered, setAnswered] = useState<string | null>(null);
+  const asked = `${taskId}:${attempt}`;
   useEffect(() => {
-    setRead(null);
     if (taskId === null) {
+      setRead(null);
+      setAnswered(null);
       return undefined;
     }
     let live = true;
@@ -39,17 +45,22 @@ export function useTaskStartPlace(
       })
       .then((result) => {
         if (live) {
-          setRead({
+          setAnswered(asked);
+          setRead((last) => ({
             taskId,
-            place: result.ok ? result.place : null,
+            place: result.ok
+              ? result.place
+              : last?.taskId === taskId
+                ? last.place
+                : null,
             error: result.ok ? null : result.error,
-          });
+          }));
         }
       });
     return () => {
       live = false;
     };
-  }, [taskId, attempt]);
+  }, [taskId, asked]);
   const retry = useLatestCallback(() => {
     setAttempt((current) => current + 1);
   }, []);
@@ -57,6 +68,7 @@ export function useTaskStartPlace(
   return {
     place: current?.place ?? null,
     error: current?.error ?? null,
+    checking: taskId !== null && answered !== asked,
     retry,
   };
 }

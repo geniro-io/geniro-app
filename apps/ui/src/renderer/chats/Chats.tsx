@@ -737,6 +737,7 @@ import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { useQueueHandover } from './use-queue-handover';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
+import { failedRead } from './use-run-daemon-read';
 import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
 import { useRunSignIns } from './use-run-sign-ins';
@@ -1326,7 +1327,7 @@ export function Chats({
   onOpenTeam,
   onOpenProject,
   onOpenManagerMessage,
-  onOpenTerminal,
+  onToggleTerminal,
   onOpenAgentTerminal,
   terminalOpen = false,
   onFolderChange,
@@ -1438,11 +1439,11 @@ export function Chats({
    */
   onTitleChange?: (title: string | null) => void;
   /**
-   * Open a new tab of the shell's terminal panel in a folder. The panel spans
-   * the window below every view, so it is `App`'s; absent in a harness, which
-   * hides the control that would call it.
+   * Show the shell's terminal panel in a folder, or hide it. The panel spans
+   * the window below every view, so it is `App`'s; absent in a harness and on a
+   * paired device, which hides the control that would call it.
    */
-  onOpenTerminal?: (cwd: string) => void;
+  onToggleTerminal?: (cwd: string) => void;
   /** Open a terminal tab for a team member: its name, folder and colour. */
   onOpenAgentTerminal?: (agent: AgentTerminal) => void;
   /** Whether the shell's terminal panel is showing, for the header's Terminal button. */
@@ -10150,11 +10151,11 @@ export function Chats({
       openRequestedProcesses(processesRequest);
     }
   }, [processesRequest, activeRunId, openRequestedProcesses]);
-  /** The team note the inspector's Notes tab opens on, read when that tab mounts. */
-  const [notesSelected, setNotesSelected] = useState<number | null>(null);
+  /** The team note pressed last, a new object for every press, so the Notes tab goes to it open or not. */
+  const [notePressed, setNotePressed] = useState<{ seq: number } | null>(null);
   const openNotes = useLatestCallback(
     (selected: number | null): void => {
-      setNotesSelected(selected);
+      setNotePressed(selected === null ? null : { seq: selected });
       openInspector('notes');
     },
     [openInspector],
@@ -10225,7 +10226,7 @@ export function Chats({
     [openInspector],
   );
   useEffect(() => {
-    setNotesSelected(null);
+    setNotePressed(null);
   }, [activeRunId]);
   /**
    * Every user message and key event in the thread, whatever the loaded window
@@ -10249,11 +10250,13 @@ export function Chats({
    * `use-run-artifacts.ts`. Re-read when a published page arrives: nothing
    * about one changes until it is republished, which writes another row.
    */
-  const publishedArtifacts = useRunArtifacts(
+  const artifactsRead = useRunArtifacts(
     chatApi,
     joinedRunId,
     arrived.artifactSeq,
-  ).artifacts;
+    client,
+  );
+  const publishedArtifacts = artifactsRead.artifacts;
   const jumpFromInspector = useLatestCallback(
     (seq: number): void => {
       if (inspectorPlacement !== 'column') {
@@ -10276,13 +10279,15 @@ export function Chats({
     [activeRunPullRequests],
   );
   /** Every outcome the open run recorded per pull request — a team run's only. */
-  const { pullRequests: pullRequestOutcomes } = useRunOutcomes(
+  const outcomesRead = useRunOutcomes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
       ? activeRunId
       : null,
     latestOutcomeSeq,
+    client,
   );
+  const pullRequestOutcomes = outcomesRead.pullRequests;
   /**
    * The run's team notes, read from the daemon — a team run's only. Re-read
    * when a note arrives: a note is append-only, so that is the only way the
@@ -10300,7 +10305,7 @@ export function Chats({
     pluginEvents,
     activeRun?.id ?? null,
   );
-  const { notes: teamNotes, sheet: teamNotesSheet } = useRunTeamNotes(
+  const teamNotesRead = useRunTeamNotes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
       ? joinedRunId
@@ -10308,6 +10313,7 @@ export function Chats({
     arrived.teamNoteSeq,
     client,
   );
+  const { notes: teamNotes, sheet: teamNotesSheet } = teamNotesRead;
   const latestShowArtifactResult = useMemo(
     () =>
       activeRunId === null
@@ -11512,6 +11518,11 @@ export function Chats({
     remember: rememberContextReading,
     forget: forgetContextReading,
   });
+  /** Every command the page's rows hold, the ended ones with how they went. */
+  const transcriptShells = useMemo(
+    () => shellRuns(withAnchors(transcriptRows, runState.openToolCalls)),
+    [transcriptRows, runState.openToolCalls],
+  );
   /**
    * The shells each agent has running right now — read by the panel's section
    * and by the header's counter, which is why the LIVENESS RULE lives here
@@ -11589,10 +11600,7 @@ export function Chats({
     // The open turns' unanswered calls the daemon read are folded in with the
     // page — a foreground command running while the reader is elsewhere in the
     // conversation — and what the daemon says has ended is dropped.
-    const runs = withoutDaemonEndedShells(
-      shellRuns(withAnchors(transcriptRows, runState.openToolCalls)),
-      runState,
-    );
+    const runs = withoutDaemonEndedShells(transcriptShells, runState);
     for (const [memberId, shells] of withDurableShells(
       groupRunningShells(runs),
       runs,
@@ -11613,7 +11621,7 @@ export function Chats({
       }
     }
     return byAgent;
-  }, [agents, handle.startedAt, transcriptRows, runState]);
+  }, [agents, handle.startedAt, transcriptShells, runState]);
   /**
    * Worked time and tool count per agent — the pair each card draws under its
    * spend line, keyed like `shellsByAgent` above.
@@ -11904,7 +11912,7 @@ export function Chats({
     shell: openShell,
     open: setOpenShell,
     stop: stopOpenShell,
-  } = useOpenShell(liveShellIds);
+  } = useOpenShell(liveShellIds, transcriptShells);
   const detailSubagent = useMemo(
     (): SubagentBlockEntry | null =>
       detailSubagentId === null
@@ -11985,7 +11993,7 @@ export function Chats({
   );
 
   /**
-   * Open a tab of the app's own terminal panel in the folder this chat works in.
+   * Show or hide the app's own terminal panel, in the folder this chat works in.
    *
    * Not built on {@link openThreadTerminal}: that one reopens the AGENT's
    * conversation in the user's own terminal app, while this is a plain shell in
@@ -12001,12 +12009,12 @@ export function Chats({
     },
     [onOpenAgentTerminal],
   );
-  const openFolderTerminal = useLatestCallback(() => {
+  const toggleFolderTerminal = useLatestCallback(() => {
     const cwd = activeRun?.cwd ?? null;
     if (cwd !== null) {
-      onOpenTerminal?.(cwd);
+      onToggleTerminal?.(cwd);
     }
-  }, [activeRun?.cwd, onOpenTerminal]);
+  }, [activeRun?.cwd, onToggleTerminal]);
 
   useEffect(() => {
     onFolderChange?.(activeRun?.cwd ?? null);
@@ -13385,6 +13393,17 @@ export function Chats({
         setMobileComposeOpen(false);
       }
     },
+    { stackedOwners: ['thread-inspector'] },
+  );
+  const inspectorPageShown =
+    inspectorOpen &&
+    inspectorPlacement === 'page' &&
+    activeRun !== null &&
+    runGoals !== undefined;
+  const inspectorBack = usePhoneBackEntry(
+    'thread-inspector',
+    inspectorPageShown && active,
+    () => toggleInspector(false),
   );
   const listRefreshSeen = useRef(listRefreshSignal);
   useEffect(() => {
@@ -15071,9 +15090,9 @@ export function Chats({
                               onShowList={listCollapsed ? showList : undefined}
                               terminalOpen={terminalOpen}
                               onToggleTerminal={
-                                onOpenTerminal === undefined
+                                onToggleTerminal === undefined
                                   ? undefined
-                                  : openFolderTerminal
+                                  : toggleFolderTerminal
                               }
                               progressSummary={progressSummaryOf(runGoals)}
                               // The delegate, task and terminal counters that used to
@@ -15924,7 +15943,19 @@ export function Chats({
                               ? ''
                               : runLabel(activeRun, teamNames, identities)
                           }
-                          onClose={() => toggleInspector(false)}
+                          onClose={
+                            inspectorPageShown
+                              ? inspectorBack
+                              : () => toggleInspector(false)
+                          }
+                          failedReads={[
+                            ...failedRead('team notes', teamNotesRead),
+                            ...failedRead('pages', artifactsRead),
+                            ...failedRead(
+                              'pull request outcomes',
+                              outcomesRead,
+                            ),
+                          ]}
                           plugins={{
                             blocks: pluginBlocks,
                             api: apis.plugins,
@@ -16059,7 +16090,7 @@ export function Chats({
                             teamNotes,
                             teamNotesSheet,
                             agentName: shelfAgentName,
-                            initialSelected: notesSelected,
+                            pressed: notePressed,
                             onJump: jumpFromInspector,
                           }}
                         />

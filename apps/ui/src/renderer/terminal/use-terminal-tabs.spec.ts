@@ -52,6 +52,33 @@ describe('terminalTabsReducer', () => {
     expect(again.tabs.map((tab) => tab.key)).toEqual(['a']);
   });
 
+  it('hides an open panel from the thread’s button, and shows it on the shell already running there', () => {
+    const toggle = (key: string) =>
+      ({ type: 'toggle-folder', key, cwd: '/proj' }) as const;
+    const shown = run(toggle('a'), {
+      type: 'open-tab',
+      key: 'other',
+      cwd: '/other',
+    });
+    const hidden = terminalTabsReducer(shown, toggle('b'));
+    const again = terminalTabsReducer(hidden, toggle('c'));
+
+    expect(hidden.open).toBe(false);
+    expect(again).toMatchObject({ open: true, activeKey: 'a' });
+    expect(again.tabs.map((tab) => tab.key)).toEqual(['a', 'other']);
+  });
+
+  it('starts a shell from the thread’s button when the one in its folder has ended', () => {
+    const state = run(
+      { type: 'open-tab', key: 'a', cwd: '/proj' },
+      { type: 'exited', key: 'a', exitCode: 0 },
+      { type: 'hide' },
+      { type: 'toggle-folder', key: 'b', cwd: '/proj' },
+    );
+
+    expect(state).toMatchObject({ open: true, activeKey: 'b' });
+  });
+
   it('selects the neighbour that takes a closed active tab’s place', () => {
     const state = run(
       { type: 'open-tab', key: 'a', cwd: null },

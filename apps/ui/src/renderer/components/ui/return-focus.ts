@@ -1,5 +1,7 @@
 import * as React from 'react';
 
+import { useLatestCallback } from '../use-latest-callback';
+
 interface OpenOverlay {
   holds: (element: Element) => boolean;
   target: HTMLElement | null;
@@ -126,12 +128,7 @@ export function useFocusHandOff(
         if (!focusOnNothing(document.activeElement)) {
           return;
         }
-        const card =
-          scope?.isConnected === true
-            ? scope.matches('[tabindex]')
-              ? scope
-              : scope.querySelector<HTMLElement>('[tabindex="-1"]')
-            : null;
+        const card = dialogCardOf(scope);
         if (card === null) {
           focusHomeIfLost();
         } else {
@@ -143,6 +140,53 @@ export function useFocusHandOff(
       });
     };
   }, [root]);
+}
+
+/**
+ * For a field edited in place, which holds the keyboard and then leaves the
+ * page by its own key or button: call the returned function as it closes, and
+ * once `open` ends the keyboard goes to `to()` if it fell to nothing. Leaving
+ * the field some other way (a blur) calls nothing, so focus is not pulled back;
+ * `false` takes a call back, for a close that was then refused.
+ */
+export function useFocusBack(
+  open: boolean,
+  to: () => HTMLElement | null | undefined,
+): (back?: boolean) => void {
+  const wanted = React.useRef(false);
+  const toRef = React.useRef(to);
+  toRef.current = to;
+  React.useLayoutEffect(() => {
+    if (!open) {
+      return;
+    }
+    wanted.current = false;
+    return () => {
+      if (!wanted.current) {
+        return;
+      }
+      // After the commit, so what replaces the field is in the page.
+      queueMicrotask(() => {
+        if (focusOnNothing(document.activeElement)) {
+          toRef.current()?.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [open]);
+  return useLatestCallback((back: boolean = true) => {
+    wanted.current = back;
+  }, []);
+}
+
+/** The card of the dialog or sheet `element` stands in, which takes the keyboard when nothing in it can. */
+export function dialogCardOf(element: Element | null): HTMLElement | null {
+  const scope = element?.closest<HTMLElement>('[role="dialog"]');
+  if (scope?.isConnected !== true) {
+    return null;
+  }
+  return scope.matches('[tabindex]')
+    ? scope
+    : scope.querySelector<HTMLElement>('[tabindex="-1"]');
 }
 
 /** The overlays open now that named what they hold, each with where focus goes back to. */

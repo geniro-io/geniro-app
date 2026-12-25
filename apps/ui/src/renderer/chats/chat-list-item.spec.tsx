@@ -872,6 +872,52 @@ describe('ChatListItem', () => {
     expect(inputOf(container).value).toBe('Review team');
   });
 
+  it('gives the keyboard back to the row when Escape or Enter ends the rename', async () => {
+    const container = await mount(<ChatListItem {...props()} />);
+    const row = (): HTMLButtonElement =>
+      buttonLabelled(container, 'Review team');
+    await startRename(container);
+    await press(inputOf(container), 'Escape');
+    expect(document.activeElement).toBe(row());
+
+    await startRename(container);
+    await typeInto(inputOf(container), 'Auth deep-dive');
+    await press(inputOf(container), 'Enter');
+    expect(document.activeElement).toBe(row());
+  });
+
+  it('uses up the Enter that saves a name, so it cannot press the row focus moves to', async () => {
+    const container = await mount(<ChatListItem {...props()} />);
+    await startRename(container);
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await act(async () => {
+      inputOf(container).dispatchEvent(enter);
+    });
+
+    expect(enter.defaultPrevented).toBe(true);
+  });
+
+  it('moves nothing when a field left by a click follows a refused Enter', async () => {
+    const onRename = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('refused'))
+      .mockResolvedValue(undefined);
+    const container = await mount(<ChatListItem {...props({ onRename })} />);
+    await startRename(container);
+    await typeInto(inputOf(container), 'Other name');
+    await press(inputOf(container), 'Enter');
+
+    await act(async () => inputOf(container).blur());
+
+    expect(inputOf(container)).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('clicking away commits — the edit is not lost for leaving the field', async () => {
     const p = props();
     const container = await mount(<ChatListItem {...p} />);

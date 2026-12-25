@@ -380,6 +380,7 @@ export function ReviewFileCard({
               variant="ghost"
               size="icon"
               className="text-muted-foreground"
+              data-file-comment=""
               aria-label={`Comment on ${change.path}`}
               title="Comment on the whole file"
               onClick={() => {
@@ -477,6 +478,7 @@ function FileBody({
     new Map(),
   );
   const asked = useRef(new Set<string>());
+  const rootRef = useRef<HTMLDivElement>(null);
   const unanchored = useMemo(
     () =>
       comments.filter(
@@ -930,6 +932,11 @@ function FileBody({
             setAnchor(null);
           }
         }}
+        returnFocus={() =>
+          rootRef.current?.querySelector<HTMLElement>(
+            `[data-line-button="${lineKey(side, at.end)}"]`,
+          )
+        }
       />
     );
   };
@@ -991,6 +998,7 @@ function FileBody({
     return (
       <button
         type="button"
+        data-line-button={lineKey(side, line)}
         aria-label={`Comment on ${side} line ${line}`}
         title="Comment on this line — Shift-click another to cover a range"
         className={cn(
@@ -1077,7 +1085,7 @@ function FileBody({
   const message = bodyMessage(change, parsed, host);
 
   return (
-    <div data-slot="review-diff" className="flex flex-col">
+    <div ref={rootRef} data-slot="review-diff" className="flex flex-col">
       {parsed.notes.length > 0 ? (
         <ul className="m-0 list-none border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
           {parsed.notes.map((note) => (
@@ -1107,6 +1115,11 @@ function FileBody({
                 })
               }
               onCancel={() => closeTarget(wholeFile)}
+              returnFocus={() =>
+                rootRef.current
+                  ?.closest('[data-slot="review-file-card"]')
+                  ?.querySelector<HTMLElement>('[data-file-comment]')
+              }
             />
           ) : null}
         </div>

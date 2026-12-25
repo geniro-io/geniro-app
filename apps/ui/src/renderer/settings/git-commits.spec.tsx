@@ -359,6 +359,23 @@ describe('Git & commits settings', () => {
     expect(writes).toEqual([]);
   });
 
+  it('saves the automatic fixes of pull requests being switched off', async () => {
+    await render();
+
+    await press(
+      container.querySelector<HTMLButtonElement>(
+        '#settings-pull-request-auto-fix',
+      )!,
+    );
+
+    expect(writes).toEqual([{ pullRequests: { autoFix: false } }]);
+    expect(
+      container
+        .querySelector('#settings-pull-request-auto-fix')
+        ?.getAttribute('aria-checked'),
+    ).toBe('false');
+  });
+
   it('draws on a phone with the modes full width, and the fields under their labels', async () => {
     stubPhoneViewport();
     await render();

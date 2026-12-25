@@ -119,7 +119,7 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
     'Panels an agent builds for a chat’s right side. Each runs a command you approved and shows its result.',
   mcp: 'The MCP servers every agent can use through Geniro, whatever its CLI. Servers your CLIs already have can move here.',
   'git-commits':
-    'How the commits your team members make are marked, so a history shows who made them.',
+    'How your team members’ commits are marked, and what Geniro does with pull requests.',
   memory:
     'The notes every agent shares, whatever its CLI — saved by agents as they work, or by you.',
   knowledge:

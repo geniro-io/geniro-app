@@ -129,8 +129,9 @@ function previewFacts(
 
 /**
  * Settings → Git & commits: how the commits the members of a team make are
- * marked, the name and address they sign with, and the exact lines one
- * member of a library team would write.
+ * marked, the name and address they sign with, the exact lines one member of a
+ * library team would write, and whether failed CI and conflicts of the pull
+ * requests go back to their agents.
  */
 export function GitCommits({
   teamsApi,
@@ -138,6 +139,7 @@ export function GitCommits({
   teamsApi: Pick<TeamsApi, 'listTeams' | 'getTeam'> | null;
 }): React.JSX.Element {
   const [stored, setStored] = useState<CommitAttributionSettings | null>(null);
+  const [autoFix, setAutoFix] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nameTyped, setNameTyped] = useState<string | null>(null);
   const [addressTyped, setAddressTyped] = useState<string | null>(null);
@@ -152,6 +154,7 @@ export function GitCommits({
       .then((settings) => {
         if (writing.current === 0) {
           setStored(settings.commitAttribution);
+          setAutoFix(settings.pullRequests.autoFix);
         }
       })
       .catch((err: unknown) => setError(describeDaemonError(err)));
@@ -172,6 +175,30 @@ export function GitCommits({
           Object.keys(patch).map((field) => `commitAttribution:${field}`),
           () => window.geniro.patchSettings({ commitAttribution: patch }),
           () => void write(patch).catch(() => undefined),
+        );
+      } catch (err) {
+        setError(describeDaemonError(err));
+        throw err;
+      } finally {
+        writing.current -= 1;
+        if (writing.current === 0) {
+          readSettings();
+        }
+      }
+    },
+    [save, readSettings],
+  );
+
+  const writeAutoFix = useLatestCallback(
+    async (on: boolean): Promise<void> => {
+      setAutoFix(on);
+      setError(null);
+      writing.current += 1;
+      try {
+        await save.track(
+          ['pullRequests:autoFix'],
+          () => window.geniro.patchSettings({ pullRequests: { autoFix: on } }),
+          () => void writeAutoFix(on).catch(() => undefined),
         );
       } catch (err) {
         setError(describeDaemonError(err));
@@ -317,6 +344,24 @@ export function GitCommits({
           facts={sample.facts}
           example={sample.example}
         />
+      )}
+      {autoFix === null ? null : (
+        <SettingsGroup title="Pull requests">
+          <SettingsPanel>
+            <SettingsPanelRow
+              {...settingRow(GIT_COMMITS_SETTINGS.autoFix)}
+              htmlFor="settings-pull-request-auto-fix"
+              description={GIT_COMMITS_SETTINGS.autoFix.description}>
+              <Switch
+                id="settings-pull-request-auto-fix"
+                checked={autoFix}
+                onCheckedChange={(on) =>
+                  void writeAutoFix(on).catch(() => undefined)
+                }
+              />
+            </SettingsPanelRow>
+          </SettingsPanel>
+        </SettingsGroup>
       )}
     </SettingsGroups>
   );

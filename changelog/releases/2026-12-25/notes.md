@@ -44,7 +44,7 @@ Agents build pages from Geniro's own tables, figures, cards, steps, tabs and cha
 - The Teams and Projects pages are laid out anew.
 - The **N more** control above the message box is gone: the chips shrink to icons when they don't fit, and a press shows what one holds.
 - Autopilot can no longer take its cards from Done; a project saved that way starts nothing until you pick another column.
-- Knowledge documents you wrote or approved, then took off the list of new chats, count as reviewed again and stay off the list.
+- Knowledge documents you took off the list of new chats count as reviewed again if you wrote their text or approved it as a proposed change. Agent text you approved another way, such as by adding the document to that list or applying a recommendation, still shows as never reviewed.
 - In **Ask** mode, agents no longer ask for approval to record goals or write team notes. Commands and file changes still ask.
 - An agent's scripts now run your Claude hooks and follow your main checkout's local deny and ask rules, as Claude Code does.
 - Geniro runs its Claude agents with GitKraken's Claude plugin off, so GitKraken no longer shows them.

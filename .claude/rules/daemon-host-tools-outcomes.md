@@ -56,11 +56,17 @@ These tools write or read only the run's own records and run nothing by themselv
 - **Never goes out of date** is the user's mark alone (their routes only; the tool's schema refuses it). An agent's change of the words, command or folder takes it off.
 - A result later than the call's own wait (`GOAL_CHECK_WAIT_MS`, or what a script has left) reaches the agent as ONE host wake once the queue is empty, and its goal closes as that turn starts. Stop, archive and delete end the run's checks, wake nobody, and leave the user's own command buttons to their own rules. A check cut off by a restart reads `interrupted`, and its agent hears so at its next turn.
 - Output is masked, cut to its end, read on request only, and never written into `run_goals`, `runs.goals` or `run_status`.
-- A goal counts as proven when its check holds, when the user closed it, or when it has no check and is achieved (user decision). "N of M proven" shows only where some goal not dropped has a check.
+- A goal counts as proven when its check holds, when the user closed it, or when it has no check and is achieved (user decision). "N of M proven" shows only where some goal not dropped has a check; the board and the command center read it from `proofCountOf`, TWIN of the renderer's `proofCount`.
+
+### Checks the user decides
+
+- `GoalCheck.kind` is `command` (null on a row older than the column), `picture`, `page` or `person`. For the last three no command runs and an agent's `complete` only asks (`GoalsService.show`): the user's own close proves the goal, and nothing else does (user decision «Только после моего нажатия»). It is asked on the goal itself and wakes nobody once given, so an agent is told not to wait for it.
+- What is shown is fixed as it is read (`GoalEvidenceService`): a picture's bytes are copied into the run's attachments, a page is pinned at its version. `shown.id` is made of that content and the words, and the user's close carries the id on their screen, or null for nothing shown: `409` when it is another now. The client offers Confirm only once the picture or the page is there to be seen.
+- The code is read as the goal is shown. A later change only marks it (`proof: 'stale'`, "code changed since"): the user's word stays, the goal counts as proven, and no line says it is out of date.
 
 ### Protected goals
 
-- `asksBeforeChange` (`utils/goal-check-rules.ts`), the one rule (user decision): a goal the user typed or reworded in the app, one whose check failed once (`checkFailedAt`, never cleared), or one recorded from the user's words that has, or had, a check. An agent's new words, command, folder, limit, removal or drop of it goes on a card, in `auto` too, and nothing changes until the answer; `not_achieved` and `reopen` do not ask. A card about a goal that moved on is retired, never applied.
+- `asksBeforeChange` (`utils/goal-check-rules.ts`), the one rule (user decision): a goal the user typed or reworded in the app, one whose check failed once (`checkFailedAt`, never cleared), one recorded from the user's words that has, or had, a check, or one the user decides, from the moment it is set. An agent's new words, command, folder, limit, removal or drop of it goes on a card, in `auto` too, and nothing changes until the answer; `not_achieved` and `reopen` do not ask. A card about a goal that moved on is retired, never applied.
 - An unasked change of a requested goal, or of one with a check, leaves one line in the thread: a `system` row with `goalEvent` beside its whole `message`, never a new item kind, which an older build could not read.
 
 ## Team notes

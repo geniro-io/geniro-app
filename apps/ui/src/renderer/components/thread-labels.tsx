@@ -183,9 +183,12 @@ export function WorkplaceLabel({
 export function ProofLabel({
   proof,
   slot,
+  short = false,
 }: {
   proof: GoalProofCount;
   slot: string;
+  /** The figure without its word, where a pull request's label shares the row. */
+  short?: boolean;
 }): React.JSX.Element {
   return (
     <Tag
@@ -196,7 +199,7 @@ export function ProofLabel({
       <span className="tabular-nums">
         {proof.proven}/{proof.counted}
       </span>
-      proven
+      <span className={short ? 'sr-only' : undefined}>proven</span>
     </Tag>
   );
 }

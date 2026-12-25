@@ -90,6 +90,13 @@ describe('ThreadCard — the head', () => {
     expect(proof?.textContent).toBe('3/4proven');
     expect(proof?.getAttribute('title')).toBe('3 of 4 goals proven');
     expect(proof?.querySelector('[data-proof="waiting"]')).not.toBeNull();
+    expect(proof?.querySelector('.sr-only')).toBeNull();
+    expect(
+      render({
+        proof: { proven: 3, counted: 4, state: 'waiting' },
+        pullRequest: { number: 14292, state: 'open', url: null },
+      }).querySelector('[data-slot="thread-card-proof"] .sr-only')?.textContent,
+    ).toBe('proven');
     expect(
       render().querySelector('[data-slot="thread-card-proof"]'),
     ).toBeNull();

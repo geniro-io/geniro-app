@@ -537,7 +537,7 @@ function TaskProofLineView({
       <span className="min-w-0 truncate">Proven</span>
       <span className="h-[3px] min-w-[24px] flex-1 overflow-hidden rounded-[2px] bg-accent">
         <span
-          className="block h-full bg-muted-foreground"
+          className="block h-full bg-success"
           style={{
             width: `${proof.counted === 0 ? 0 : Math.round((proof.proven / proof.counted) * 100)}%`,
           }}

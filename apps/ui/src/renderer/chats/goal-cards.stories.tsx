@@ -82,6 +82,21 @@ const TYPED = {
   clearsMark: true,
 };
 
+const CONFIRMS = {
+  goalId: 'g6',
+  kind: 'change',
+  why: 'confirms',
+  failedAt: null,
+  failedExitCode: null,
+  before: {
+    text: 'The error page shows what went wrong',
+    check: { kind: 'picture', command: '', folder: '', timeoutMinutes: 10 },
+  },
+  after: side('The error page shows what went wrong', 'pnpm test:e2e errors'),
+  reason: 'There is no browser here to take a picture in.',
+  clearsMark: false,
+};
+
 function Card({
   toolName,
   input,
@@ -153,6 +168,7 @@ export const Change: Story = {
       <Card toolName="goal_change" input={FAILED_CHANGE} />
       <Card toolName="goal_change" input={DROP} />
       <Card toolName="goal_change" input={TYPED} />
+      <Card toolName="goal_change" input={CONFIRMS} />
     </Column>
   ),
 };

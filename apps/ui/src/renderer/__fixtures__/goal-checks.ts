@@ -82,6 +82,31 @@ export function storyGoal(patch: Partial<RunGoal> = {}): RunGoal {
   };
 }
 
+export const SHOWN_TEXT =
+  'The form at 390 px, light theme, with a long company name.';
+
+/** A goal only the user confirms, with nothing before them yet. */
+const DECIDED: Partial<RunGoalCheck> = { kind: 'picture', command: '' };
+
+export const SHOWN_PICTURE: Partial<RunGoalCheck> = {
+  ...DECIDED,
+  stamp: STAMP,
+  proof: 'current',
+  startedAt: ago(60),
+  finishedAt: ago(60),
+  shown: {
+    id: 'shown-1',
+    text: SHOWN_TEXT,
+    at: ago(60),
+    picture: {
+      attachmentId: 'form.png',
+      mediaType: 'image/png',
+      name: 'payment-form.png',
+    },
+    page: null,
+  },
+};
+
 /** Each state a goal's row draws, under the name the reference gives it. */
 export const GOAL_STATES: readonly [name: string, goal: RunGoal][] = [
   ['Not checked yet', storyGoal({ check: goalCheck() })],
@@ -155,6 +180,37 @@ export const GOAL_STATES: readonly [name: string, goal: RunGoal][] = [
         neverStale: true,
         proof: 'stale',
       }),
+    }),
+  ],
+  [
+    'Nothing shown yet',
+    storyGoal({
+      text: 'The new payment form looks like the design',
+      check: goalCheck(DECIDED),
+    }),
+  ],
+  [
+    'Your decision',
+    storyGoal({
+      text: 'The rollout is agreed',
+      check: goalCheck({ ...DECIDED, kind: 'person' }),
+    }),
+  ],
+  [
+    'Needs your confirmation',
+    storyGoal({
+      text: 'The new payment form looks like the design',
+      check: goalCheck(SHOWN_PICTURE),
+    }),
+  ],
+  [
+    'Confirmed, code changed since',
+    storyGoal({
+      text: 'The new payment form looks like the design',
+      status: 'achieved',
+      closedBy: 'user',
+      evidence: SHOWN_TEXT,
+      check: goalCheck({ ...SHOWN_PICTURE, proof: 'stale', proven: true }),
     }),
   ],
   [

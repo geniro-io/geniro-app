@@ -264,6 +264,7 @@ function writeGoalRows(
         basis: {
           text: goal.text,
           status,
+          kind: check === undefined ? null : (check.kind ?? 'command'),
           command: check?.command ?? null,
           folder: check?.folder ?? null,
           timeoutMinutes: check?.timeoutMinutes ?? null,

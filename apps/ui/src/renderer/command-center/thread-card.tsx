@@ -484,7 +484,11 @@ export function ThreadCardHead({
           />
         )}
         {(identity.proof ?? null) === null ? null : (
-          <ProofLabel proof={identity.proof!} slot={`${slot}-proof`} />
+          <ProofLabel
+            proof={identity.proof!}
+            slot={`${slot}-proof`}
+            short={identity.pullRequest !== null}
+          />
         )}
         {identity.workplace === null ? null : (
           <WorkplaceLabel

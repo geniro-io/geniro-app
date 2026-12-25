@@ -151,7 +151,7 @@ export function GoalForm({
           </span>
           <p className="m-0 text-[12px] leading-snug text-muted-foreground">
             Geniro runs it in {folder} when the agent says the goal is met. An
-            agent must ask you to change it.
+            agent must ask you to change it. Left empty, the goal has no check.
           </p>
           <MarkSwitch
             checked={neverStale && !commandEmpty}

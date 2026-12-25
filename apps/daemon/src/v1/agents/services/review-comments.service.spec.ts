@@ -67,6 +67,67 @@ describe('ReviewCommentsService — the comments of a review', () => {
     await db.orm.close(true);
   });
 
+  it('keeps what stood around the quote, and nothing for a whole-file comment or a row without it', async () => {
+    const context = {
+      diff: 7,
+      above: [1, 2, 3],
+      below: [4],
+      pins: {
+        base: '08a3091',
+        above: { line: 0, gap: 13 },
+        below: { line: null, gap: 4 },
+      },
+    };
+    const added = ok(await db.service.add('run-1', { ...DRAFT, context }));
+    expect(added.changed[0]!.context).toEqual(context);
+
+    const file = ok(
+      await db.service.add('run-1', {
+        ...DRAFT,
+        side: 'file',
+        quote: '',
+        context,
+      }),
+    );
+    expect(file.changed[0]!.context).toBeNull();
+
+    const bare = ok(await db.service.add('run-1', DRAFT));
+    expect(bare.changed[0]!.context).toBeNull();
+
+    await db.em
+      .getConnection()
+      .execute(
+        "update review_comments set context = 'not json' where number = 1",
+      );
+    const listed = await db.service.list('run-1');
+    expect(listed!.map((comment) => comment.context)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('refuses a context longer than the lines it keeps', () => {
+    expect(
+      ReviewCommentCreateSchema.safeParse({
+        ...DRAFT,
+        context: { diff: 1, above: [1, 2, 3, 4], below: [], pins: null },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('opens a database made before comments kept their context', async () => {
+    const added = ok(await db.service.add('run-1', DRAFT));
+    await db.em
+      .getConnection()
+      .execute('alter table review_comments drop column context');
+    await db.orm.schema.update({ safe: true });
+
+    const listed = await db.service.list('run-1');
+
+    expect(listed).toMatchObject([{ id: added.changed[0]!.id, context: null }]);
+  });
+
   it('adds a draft under the next number, numbering each run on its own', async () => {
     const first = ok(await db.service.add('run-1', DRAFT));
     const second = ok(
@@ -327,7 +388,7 @@ describe('ReviewCommentsService — sending the review', () => {
 
     const text = deliver.mock.calls[0]![0].text;
     expect(text).toContain(
-      '#2 · line 40 (new) · outdated, no longer in the diff:',
+      '#2 · line 40 (new) · outdated, these lines changed or can no longer be told from a copy:',
     );
     expect(text).not.toContain('#1 · line 12 (new) · outdated');
   });

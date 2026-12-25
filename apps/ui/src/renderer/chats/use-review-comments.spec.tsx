@@ -29,6 +29,7 @@ const INPUT: ReviewCommentInput = {
   startLine: 3,
   endLine: 3,
   quote: 'const a = 1;',
+  context: null,
   body: 'x'.repeat(4001),
 };
 
@@ -109,6 +110,7 @@ function comment(id: string, status: ReviewComment['status']): ReviewComment {
     startLine: 1,
     endLine: 1,
     quote: 'const a = 1;',
+    context: null,
     body: 'Extract this.',
     status,
     sentSeq: status === 'sent' ? 7 : null,

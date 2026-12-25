@@ -54,6 +54,10 @@ export class ReviewComment extends TimestampsEntity {
   @Property({ type: 'text' })
   quote!: string;
 
+  /** A `ReviewCommentContext` as JSON. */
+  @Property({ type: 'text', nullable: true })
+  context: string | null = null;
+
   @Property({ type: 'text' })
   body!: string;
 

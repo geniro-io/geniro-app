@@ -6584,6 +6584,12 @@ export interface CreateReviewCommentDto {
     quote: string;
     /**
      * 
+     * @type {ReviewCommentContext}
+     * @memberof CreateReviewCommentDto
+     */
+    context?: ReviewCommentContext | null;
+    /**
+     * 
      * @type {string}
      * @memberof CreateReviewCommentDto
      */
@@ -19333,6 +19339,12 @@ export interface ReviewComment {
     quote: string;
     /**
      * 
+     * @type {ReviewCommentContext}
+     * @memberof ReviewComment
+     */
+    context: ReviewCommentContext | null;
+    /**
+     * 
      * @type {string}
      * @memberof ReviewComment
      */
@@ -19394,6 +19406,100 @@ export interface ReviewComment {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface ReviewCommentContext
+ */
+export interface ReviewCommentContext {
+    /**
+     * A hash of the file diff the lines were picked in
+     * @type {number}
+     * @memberof ReviewCommentContext
+     */
+    diff: number;
+    /**
+     * Hashes of the lines above the quote, nearest first
+     * @type {Array<number>}
+     * @memberof ReviewCommentContext
+     */
+    above: Array<number>;
+    /**
+     * Hashes of the lines below the quote, nearest first
+     * @type {Array<number>}
+     * @memberof ReviewCommentContext
+     */
+    below: Array<number>;
+    /**
+     * 
+     * @type {ReviewCommentPins}
+     * @memberof ReviewCommentContext
+     */
+    pins: ReviewCommentPins | null;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentPins
+ */
+export interface ReviewCommentPins {
+    /**
+     * The blob of the base file, abbreviated as the diff names it
+     * @type {string}
+     * @memberof ReviewCommentPins
+     */
+    base: string;
+    /**
+     * 
+     * @type {ReviewCommentPinsAbove}
+     * @memberof ReviewCommentPins
+     */
+    above: ReviewCommentPinsAbove;
+    /**
+     * 
+     * @type {ReviewCommentPinsBelow}
+     * @memberof ReviewCommentPins
+     */
+    below: ReviewCommentPinsBelow | null;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentPinsAbove
+ */
+export interface ReviewCommentPinsAbove {
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsAbove
+     */
+    line: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsAbove
+     */
+    gap: number;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentPinsBelow
+ */
+export interface ReviewCommentPinsBelow {
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsBelow
+     */
+    line: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsBelow
+     */
+    gap: number;
+}
 
 /**
  * 
@@ -22890,7 +22996,7 @@ export interface SendReviewDto {
      */
     note?: string | null;
     /**
-     * The drafts the review screen reads as outdated: their lines are no longer in the diff
+     * The drafts the review screen reads as outdated: their lines changed or can no longer be told from a copy
      * @type {Array<string>}
      * @memberof SendReviewDto
      */

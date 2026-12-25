@@ -28,6 +28,7 @@ import { languageForPath } from '../components/ui/code-language';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { DIFF_ROW_LIMIT } from './diff-view';
 import { foldOnPress } from './fold-press';
 import { markHiddenChars } from './hidden-char-marks';
@@ -41,13 +42,15 @@ import {
   anchorComment,
   type DiffHunk,
   type DiffRow,
-  draftStartIn,
+  lineHash,
   pairedWordSpans,
   parseFileDiff,
+  pinsOf,
   type WordSpan,
 } from './review-diff-model';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
 import {
+  placeInDiff,
   type ReadFileLines,
   type Standing,
   standingInDiff,
@@ -491,25 +494,27 @@ function FileBody({
   useEffect(() => {
     latestDiff.current = diffHash;
   }, [diffHash]);
+  const diskKey = useLatestCallback(
+    (comment: ReviewComment) => `${comment.id}:${comment.quote}:${diffHash}`,
+    [diffHash],
+  );
   useEffect(() => {
     if (readFileLines === undefined) {
       return;
     }
     for (const comment of unanchored) {
-      const key = `${comment.id}:${comment.quote}:${diffHash}`;
+      const key = diskKey(comment);
       if (asked.current.has(key)) {
         continue;
       }
       asked.current.add(key);
       void standingOnDisk(comment, folder, change.path, readFileLines).then(
         (standing) => {
-          if (latestDiff.current === diffHash) {
-            setOnDisk((current) => new Map(current).set(comment.id, standing));
-          }
+          setOnDisk((current) => new Map(current).set(key, standing));
         },
       );
     }
-  }, [unanchored, readFileLines, folder, change.path, diffHash]);
+  }, [unanchored, readFileLines, folder, change.path, diskKey]);
   const expandable =
     readFileLines !== undefined &&
     parsed.hunks.length > 0 &&
@@ -695,6 +700,7 @@ function FileBody({
     above: neighboursOf(side, start - 1, -1),
     below: neighboursOf(side, end + 1, 1),
     diff: diffHash,
+    pins: pinsOf(parsed, side, start, end),
   });
 
   const rows: { hunkIndex: number; band: boolean; row: PlacedRow }[] = [];
@@ -817,12 +823,24 @@ function FileBody({
   const standingOf = (comment: ReviewComment): Standing => {
     const inDiff = standingInDiff(comment, change, parsed);
     return inDiff === 'unchecked'
-      ? (onDisk.get(comment.id) ?? 'unchecked')
+      ? (onDisk.get(diskKey(comment)) ?? 'unchecked')
       : inDiff;
   };
   const standsAt = (
     comment: ReviewComment,
   ): { side: Side; end: number } | null => {
+    if (comment.context !== null && comment.side !== 'file') {
+      // Never by the revealed lines: a copy among them would part the card from the send.
+      const start =
+        placeInDiff(comment, change, parsed).start ??
+        (standingOf(comment) === 'stands' ? comment.startLine : null);
+      return start === null
+        ? null
+        : {
+            side: comment.side,
+            end: start + comment.quote.split('\n').length - 1,
+          };
+    }
     const where = anchorComment(comment, anchorHunks);
     if (where.kind === 'line') {
       return { side: where.side, end: where.endLine };
@@ -846,18 +864,43 @@ function FileBody({
     loose.push({
       comment,
       outdated: at === null && standingOf(comment) === 'outdated',
-      outsideDiff: anchorComment(comment, parsed.hunks).kind === 'outdated',
+      outsideDiff: !placeInDiff(comment, change, parsed).inHunks,
     });
   }
+
+  const contextFrom = (
+    picked: LinesTarget,
+  ): NonNullable<ReviewComment['context']> => ({
+    diff: picked.diff,
+    above: picked.above.map(lineHash),
+    below: picked.below.map(lineHash),
+    pins: picked.pins ?? null,
+  });
 
   // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
   const placeOfDraft = (
     draft: LinesTarget,
   ): { side: Side; start: number; end: number } | null => {
-    const start =
-      draft.diff === diffHash
-        ? draft.start
-        : draftStartIn(draft, anchorHunks, lineText[draft.side]);
+    let start: number | null = draft.start;
+    if (draft.diff !== diffHash) {
+      // A field kept by a build without pins has nothing to be confirmed by.
+      const place =
+        draft.pins === undefined
+          ? null
+          : placeInDiff(
+              {
+                side: draft.side,
+                folder,
+                startLine: draft.start,
+                endLine: draft.end,
+                quote: draft.quote,
+                context: contextFrom(draft),
+              },
+              change,
+              parsed,
+            );
+      start = place?.standing === 'stands' ? place.start : null;
+    }
     return start === null
       ? null
       : { side: draft.side, start, end: start + draft.end - draft.start };
@@ -916,6 +959,11 @@ function FileBody({
   }: (typeof drafts)[number]): ReactNode => {
     const { side, quote } = target;
     const at = standing ?? target;
+    // A moved draft keeps what stands around it now, an outdated one as picked.
+    const contextOf = (): ReviewComment['context'] =>
+      contextFrom(
+        standing === null ? target : lines(side, standing.start, standing.end),
+      );
     return (
       <ReviewCommentEditor
         key={`editor:${side}:${target.start}:${target.end}:${target.diff}`}
@@ -924,7 +972,14 @@ function FileBody({
         draftKey={draftKeyOf(fileKey, target)}
         autoFocus={autoFocusOn(target)}
         onSubmit={(body) =>
-          add({ side, startLine: at.start, endLine: at.end, quote, body })
+          add({
+            side,
+            startLine: at.start,
+            endLine: at.end,
+            quote,
+            context: contextOf(),
+            body,
+          })
         }
         onCancel={() => {
           closeTarget(target);
@@ -1111,6 +1166,7 @@ function FileBody({
                   startLine: null,
                   endLine: null,
                   quote: '',
+                  context: null,
                   body,
                 })
               }

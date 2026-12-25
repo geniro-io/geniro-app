@@ -95,13 +95,22 @@ describe('composeStopDetail — a daemon that ran out of memory', () => {
     heapLimitBytes: 4 * GIB,
   };
 
-  it('says so, with the heap and when it was read', () => {
-    expect(
-      composeStopDetail({ ...NONE, heartbeat: read, exit: oom }, BOOTED_AT),
-    ).toBe(
-      'ran out of memory; last reading at 2026-11-24T10:20:53Z: JavaScript heap 1.5 GB of 4.0 GB',
-    );
-  });
+  it.each([
+    ['2026-11-24T10:21:01.000Z', 8],
+    ['2026-11-24T10:21:22.600Z', 30],
+  ])(
+    'says so, with the heap and how long before the exit at %s it was read — no clock time to misread across zones',
+    (at, seconds) => {
+      expect(
+        composeStopDetail(
+          { ...NONE, heartbeat: read, exit: { ...oom, at } },
+          BOOTED_AT,
+        ),
+      ).toBe(
+        `ran out of memory; last reading ${seconds} s before it stopped: JavaScript heap 1.5 GB of 4.0 GB`,
+      );
+    },
+  );
 
   it.each([
     ['no heartbeat was left', null],
@@ -139,7 +148,7 @@ describe('composeStopDetail — a daemon that ran out of memory', () => {
       expect(readPreviousStop(dir, BOOTED_AT)).toEqual({
         cause: 'unknown',
         detail:
-          'ran out of memory; last reading at 2026-11-24T10:20:53Z: JavaScript heap 1.5 GB of 4.0 GB',
+          'ran out of memory; last reading 8 s before it stopped: JavaScript heap 1.5 GB of 4.0 GB',
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });

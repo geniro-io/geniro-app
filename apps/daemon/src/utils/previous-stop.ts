@@ -177,7 +177,7 @@ export function composeStopDetail(
     );
   }
   if (exit !== null && exit.outOfMemory === true) {
-    return outOfMemoryDetail(heartbeat);
+    return outOfMemoryDetail(heartbeat, exit);
   }
   if (exit !== null && exit.signal !== null) {
     return withMemory(`killed by ${exit.signal}`, memory);
@@ -197,7 +197,10 @@ export function composeStopDetail(
     : `no exit was recorded; ${seen}`;
 }
 
-function outOfMemoryDetail(heartbeat: DaemonHeartbeat | null): string {
+function outOfMemoryDetail(
+  heartbeat: DaemonHeartbeat | null,
+  exit: DaemonExitNote,
+): string {
   const said = 'ran out of memory';
   if (
     heartbeat?.heapUsedBytes === undefined ||
@@ -205,7 +208,8 @@ function outOfMemoryDetail(heartbeat: DaemonHeartbeat | null): string {
   ) {
     return said;
   }
-  return `${said}; last reading at ${isoSecond(heartbeat.at)}: JavaScript heap ${formatMemory(heartbeat.heapUsedBytes)} of ${formatMemory(heartbeat.heapLimitBytes)}`;
+  const before = Math.round((Date.parse(exit.at) - heartbeat.at) / 1000);
+  return `${said}; last reading ${before} s before it stopped: JavaScript heap ${formatMemory(heartbeat.heapUsedBytes)} of ${formatMemory(heartbeat.heapLimitBytes)}`;
 }
 
 export function formatMemory(bytes: number): string {

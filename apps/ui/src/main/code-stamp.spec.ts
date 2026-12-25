@@ -125,6 +125,85 @@ describe('readCodeStamp', () => {
     });
   });
 
+  it('sees an edit of the same size made in the second the index was written', async () => {
+    // Files then differ by content alone, whenever the reading comes.
+    git(repo, 'config', 'core.trustctime', 'false');
+    const second = Math.floor(Date.now() / 1000) - 60;
+    const file = join(repo, 'src', 'a.txt');
+    const index = join(repo, '.git', 'index');
+    utimesSync(file, second, second);
+    git(repo, 'add', '--renormalize', 'src/a.txt');
+    git(repo, 'update-index', '--refresh');
+    utimesSync(index, second, second);
+    const first = await treeOf();
+
+    writeFileSync(file, 'two\n');
+    utimesSync(file, second, second);
+
+    expect(await treeOf()).not.toBe(first);
+  });
+
+  it('reads a file the index calls unchanged or left out of the checkout, and tells its absence', async () => {
+    const file = join(repo, 'src', 'a.txt');
+    const first = await treeOf();
+    for (const flag of ['assume-unchanged', 'skip-worktree']) {
+      git(repo, 'update-index', `--${flag}`, 'src/a.txt');
+      expect(await treeOf()).toBe(first);
+      writeFileSync(file, 'two\n');
+      const edited = await readCodeStamp(repo);
+      expect(edited.stamp).toMatchObject({ dirty: true });
+      expect(edited.stamp?.tree).not.toBe(first);
+
+      rmSync(file);
+      const gone = await treeOf();
+      expect([first, edited.stamp?.tree]).not.toContain(gone);
+      writeFileSync(file, 'one\n');
+      git(repo, 'update-index', `--no-${flag}`, 'src/a.txt');
+    }
+  });
+
+  it('identifies a sparse checkout, a file put back outside its folders included', async () => {
+    mkdirSync(join(repo, 'docs'));
+    writeFileSync(join(repo, 'docs', 'b.txt'), 'b\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'docs');
+    git(repo, 'sparse-checkout', 'set', '--cone', '--sparse-index', 'src');
+    expect(existsSync(join(repo, 'docs'))).toBe(false);
+    const sparse = await readCodeStamp(repo);
+    expect(sparse).toMatchObject({ note: null, stamp: { dirty: false } });
+
+    mkdirSync(join(repo, 'docs'));
+    writeFileSync(join(repo, 'docs', 'b.txt'), 'other\n');
+    const other = await treeOf();
+    writeFileSync(join(repo, 'docs', 'b.txt'), 'more\n');
+
+    expect(new Set([sparse.stamp?.tree, other, await treeOf()]).size).toBe(3);
+  });
+
+  it('leaves the shared half of a split index as it was, its date included, and reads the same code', async () => {
+    writeFileSync(join(repo, 'staged.txt'), 'x\n');
+    git(repo, 'add', 'staged.txt');
+    const whole = await treeOf();
+    git(repo, 'update-index', '--split-index');
+    writeFileSync(join(repo, 'later.txt'), 'y\n');
+    git(repo, 'add', 'later.txt');
+    const shared = readdirSync(join(repo, '.git'))
+      .filter((name) => name.startsWith('sharedindex.'))
+      .map((name) => join(repo, '.git', name));
+    expect(shared.length).toBeGreaterThan(0);
+    const long = new Date(Date.now() - 24 * 60 * 60_000);
+    shared.forEach((path) => utimesSync(path, long, long));
+
+    const split = await treeOf();
+
+    expect(shared.map((path) => statSync(path).mtimeMs)).toEqual(
+      shared.map(() => long.getTime()),
+    );
+    expect(split).not.toBe(whole);
+    rmSync(join(repo, 'later.txt'));
+    expect(await treeOf()).toBe(whole);
+  });
+
   it('gives another id for an uncommitted edit, a new file, other committed content and a branch that differs', async () => {
     const first = await treeOf();
     writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');

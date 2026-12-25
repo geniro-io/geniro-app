@@ -9,6 +9,7 @@ import {
   realpath,
   rm,
   stat,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -68,6 +69,11 @@ const STAMP_CONFIG: readonly string[] = [
   '-c',
   'core.splitIndex=false',
   '-c',
+  'index.sparse=false',
+  '-c',
+  // A sparse checkout's own rules would keep a file outside them from being read.
+  'core.sparseCheckout=false',
+  '-c',
   'core.untrackedCache=false',
   '-c',
   'core.safecrlf=false',
@@ -87,7 +93,12 @@ class Unidentified extends Error {
 
 interface Repository {
   root: string;
-  git: (args: readonly string[], env?: NodeJS.ProcessEnv) => Promise<string>;
+  git: (
+    args: readonly string[],
+    env?: NodeJS.ProcessEnv,
+    /** What it reads on its standard input. */
+    input?: string,
+  ) => Promise<string>;
 }
 
 /**
@@ -96,7 +107,9 @@ interface Repository {
  *
  * The files are added to a COPY of the index, their objects written to a
  * temporary folder, so the repository's own index, objects and refs never
- * change. It runs under the read config, so no filter, hook or monitor the
+ * change. What the index only claims of a file — that it is unchanged, or left
+ * out of the checkout — is not taken: a file that is there is read. It runs
+ * under the read config, so no filter, hook or monitor the
  * repository names is run; a submodule is left out by its path, since git would
  * otherwise start a `status` inside it under the submodule's own config, and
  * only its commit counts. Any other repository nested in the folder counts by
@@ -150,20 +163,24 @@ async function openRepository(
     cwd: string,
     args: readonly string[],
     env: NodeJS.ProcessEnv = {},
+    input = '',
   ): Promise<string> => {
     const timeout = deadline - Date.now();
     if (timeout <= 0) {
       throw new Unidentified('timed_out');
     }
     try {
-      const { stdout } = await execFileAsync('git', [...config, ...args], {
+      const running = execFileAsync('git', [...config, ...args], {
         cwd,
         env: { ...gitReadEnv(), GIT_OPTIONAL_LOCKS: '0', ...env },
         timeout,
         killSignal: 'SIGKILL',
         maxBuffer: 64 * 1024 * 1024,
       });
-      return stdout;
+      // A git that ended before it read all of it says so by its exit.
+      running.child.stdin?.on('error', () => undefined);
+      running.child.stdin?.end(input);
+      return (await running).stdout;
     } catch (error) {
       if (Date.now() >= deadline) {
         throw new Unidentified('timed_out');
@@ -185,7 +202,10 @@ async function openRepository(
     throw new Unidentified('failed');
   }
   const config = [...safe, ...STAMP_CONFIG];
-  return { root, git: (args, env) => run(config, root, args, env) };
+  return {
+    root,
+    git: (args, env, input) => run(config, root, args, env, input),
+  };
 }
 
 async function stampOf(
@@ -204,21 +224,17 @@ async function stampOf(
         return null;
       },
     );
-  const [head, branch, gitDir, objects] = await Promise.all([
+  const [head, branch, gitDir, commonDir, objects] = await Promise.all([
     line(['rev-parse', '--verify', '--quiet', 'HEAD']),
     line(['symbolic-ref', '--short', '--quiet', 'HEAD']),
     line(['rev-parse', '--absolute-git-dir']),
+    line(['rev-parse', '--path-format=absolute', '--git-common-dir']),
     line(['rev-parse', '--path-format=absolute', '--git-path', 'objects']),
   ]);
-  if (gitDir === null || objects === null) {
+  if (gitDir === null || commonDir === null || objects === null) {
     throw new Unidentified('failed');
   }
-  const index = join(temp, 'index');
-  await copyFile(join(gitDir, 'index'), index).catch((error: unknown) => {
-    if (!isMissing(error)) {
-      throw error;
-    }
-  });
+  const index = await copyIndex(git, { root, gitDir, commonDir }, temp);
   const ownObjects = join(temp, 'objects');
   await mkdir(ownObjects);
   const env: NodeJS.ProcessEnv = {
@@ -227,7 +243,11 @@ async function stampOf(
     GIT_ALTERNATE_OBJECT_DIRECTORIES: alternate(objects),
   };
 
-  const nested = await nestedRepositories(git, env, root);
+  const staged = (await git(['ls-files', '-v', '-z', '--stage'], env)).split(
+    '\0',
+  );
+  const absent = await readEveryFile(git, env, staged);
+  const nested = await nestedRepositories(git, env, root, staged);
   const left = new Set([...nested.commits.keys(), ...nested.ownWorktrees]);
   await holdUntrackedSize(root, nested.untracked, limits.maxUntrackedBytes);
 
@@ -275,7 +295,7 @@ async function stampOf(
     stamp: {
       root,
       sha: head !== null && FULL_ID.test(head) ? head : null,
-      tree: withNested(tree, nested.commits),
+      tree: codeId(tree, nested.commits, absent),
       branch: branch === null || branch === '' ? null : branch,
       dirty: changed.length > 0,
     },
@@ -287,15 +307,108 @@ async function stampOf(
   };
 }
 
-/** The tree alone, or with the commit of every repository nested in it. */
-function withNested(
+/**
+ * This repository's index in a file of our own, which git may rewrite, with
+ * all its entries in it. A split index keeps most of them in a file git dates
+ * anew whenever it is read, so it is joined from copies in a git folder made
+ * for that.
+ */
+async function copyIndex(
+  git: Repository['git'],
+  {
+    root,
+    gitDir,
+    commonDir,
+  }: { root: string; gitDir: string; commonDir: string },
+  temp: string,
+): Promise<string> {
+  const own = join(temp, 'git');
+  const index = join(own, 'index');
+  await mkdir(own);
+  const made = await stat(join(gitDir, 'index')).catch((error: unknown) => {
+    if (!isMissing(error)) {
+      throw error;
+    }
+    return null;
+  });
+  if (made === null) {
+    return index;
+  }
+  await copyFile(join(gitDir, 'index'), index);
+  // git rereads a file written in the same second as the index, or after it: a
+  // copy dated now would hide such an edit.
+  const seconds = Math.floor(made.mtimeMs / 1000);
+  await utimes(index, seconds, seconds);
+  const shared = (await readdir(gitDir)).filter((name) =>
+    name.startsWith('sharedindex.'),
+  );
+  if (shared.length > 0) {
+    await Promise.all([
+      ...shared.map((name) => copyFile(join(gitDir, name), join(own, name))),
+      writeFile(join(own, 'commondir'), `${commonDir}\n`),
+      writeFile(join(own, 'HEAD'), 'ref: refs/heads/main\n'),
+    ]);
+    await git(['update-index', '--force-write-index'], {
+      GIT_DIR: own,
+      GIT_WORK_TREE: root,
+    });
+  }
+  return index;
+}
+
+/**
+ * Have git read every file that is there, also one the index asks it to take
+ * for unchanged or for left out of the checkout (`ls-files -v`: a lower-case
+ * tag, and `S`). Answers the left out ones that are indeed not there.
+ */
+async function readEveryFile(
+  git: Repository['git'],
+  env: NodeJS.ProcessEnv,
+  staged: readonly string[],
+): Promise<string[]> {
+  const marked = (tag: RegExp): string[] =>
+    staged
+      .filter((entry) => tag.test(entry))
+      .map((entry) => entry.slice(entry.indexOf('\t') + 1));
+  const mark = async (
+    flag: string,
+    paths: readonly string[],
+  ): Promise<void> => {
+    if (paths.length > 0) {
+      await git(
+        ['update-index', flag, '-z', '--stdin'],
+        env,
+        `${paths.join('\0')}\0`,
+      );
+    }
+  };
+  await mark('--no-assume-unchanged', marked(/^[a-z] /));
+  const leftOut = marked(/^s /i);
+  if (leftOut.length === 0) {
+    return [];
+  }
+  await mark('--no-skip-worktree', leftOut);
+  const gone = new Set(
+    (await git(['ls-files', '-z', '--deleted'], env)).split('\0'),
+  );
+  const absent = leftOut.filter((path) => gone.has(path));
+  await mark('--skip-worktree', absent);
+  return absent;
+}
+
+/** The tree alone, or with the commit of every repository nested in it and the files left out of the checkout. */
+function codeId(
   tree: string,
   commits: ReadonlyMap<string, string>,
+  absent: readonly string[],
 ): string {
-  if (commits.size === 0) {
+  if (commits.size === 0 && absent.length === 0) {
     return tree;
   }
   const hash = createHash('sha256');
+  for (const path of [...absent].sort()) {
+    hash.update(`absent\0${path}\0`);
+  }
   for (const path of [...commits.keys()].sort()) {
     hash.update(`${path}\0${commits.get(path)}\0`);
   }
@@ -311,18 +424,19 @@ async function nestedRepositories(
   git: Repository['git'],
   env: NodeJS.ProcessEnv,
   root: string,
+  staged: readonly string[],
 ): Promise<{
   commits: Map<string, string>;
   ownWorktrees: Set<string>;
   untracked: string[];
 }> {
-  const [staged, others] = await Promise.all([
-    git(['ls-files', '-z', '--stage'], env),
-    git(['ls-files', '-z', '--others', '--exclude-standard'], env),
-  ]);
+  const others = await git(
+    ['ls-files', '-z', '--others', '--exclude-standard'],
+    env,
+  );
   const commits = new Map<string, string>();
-  for (const entry of staged.split('\0')) {
-    const recorded = /^160000 ([0-9a-f]+) \d\t([\s\S]+)$/.exec(entry);
+  for (const entry of staged) {
+    const recorded = /^\S 160000 ([0-9a-f]+) \d\t([\s\S]+)$/.exec(entry);
     if (recorded !== null) {
       const path = recorded[2]!;
       commits.set(path, (await commitOf(git, root, path)) ?? recorded[1]!);

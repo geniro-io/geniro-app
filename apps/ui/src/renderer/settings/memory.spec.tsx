@@ -116,6 +116,7 @@ function importableRow(key: string, problem: string | null = null) {
 
 const SUMMARY: MemoryReviewSummaryDto = {
   active: 12,
+  indexed: 9,
   pending: 1,
   read: 4,
   neverRead: 8,
@@ -2393,6 +2394,19 @@ function lessonsApiOf(waiting: number, saved: number): DaemonApis['lessons'] {
 }
 
 describe('Memory entries on the page', () => {
+  it('counts each tab as the daemon counts its list, whatever one new chat loads', async () => {
+    const api = fakeApi();
+    api.previewMemoryIndex.mockResolvedValue({
+      listed: 1,
+      eligible: 1,
+      ids: [],
+    });
+    await render({ api });
+
+    expect(quick('In every chat').textContent).toBe('In every chat9');
+    expect(quick('Search only').textContent).toBe('Search only3');
+  });
+
   it('lists every entry on the page, with the search, the quick filters and the summary line', async () => {
     await render();
 

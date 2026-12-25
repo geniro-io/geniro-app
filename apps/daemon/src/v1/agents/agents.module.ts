@@ -77,6 +77,7 @@ import { AgentVersionService } from './services/agent-version.service';
 import { AgentVocabularyService } from './services/agent-vocabulary.service';
 import { AnalysisBroker } from './services/analysis.broker';
 import { AnalysisReportsService } from './services/analysis-reports.service';
+import { AnswerOutbox } from './services/answer-outbox.service';
 import { ApprovalRegistry } from './services/approval-registry';
 import { ArchiveLessonsRegistry } from './services/archive-lessons.registry';
 import { ArtifactBroker } from './services/artifact.broker';
@@ -127,6 +128,7 @@ import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
 import { HeldWorkService } from './services/held-work.service';
+import { HostCallWaits } from './services/host-call-waits';
 import { HostToolResultLedger } from './services/host-tool-result.ledger';
 import { HostWakeBus } from './services/host-wake.bus';
 import { HostWakeChatDelivery } from './services/host-wake-chat-delivery.service';
@@ -423,6 +425,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     PullRequestLifecycleService,
     PullRequestAfterDoneService,
     HostWakeBus,
+    HostCallWaits,
+    AnswerOutbox,
     HostWakeChatDelivery,
     {
       provide: CommandEndWakeService,
@@ -840,6 +844,10 @@ import { defaultSpawn } from './utils/spawn-cli';
     // For `McpModule`'s MCP host, which files each result it serves here for a
     // CLI that reports none (`HostToolResultLedger`).
     HostToolResultLedger,
+    // For the same host: a call it holds open pauses its turn's silence deadline.
+    HostCallWaits,
+    // For the boot, and the team cards whose answers wait on a member's turn.
+    AnswerOutbox,
     ApprovalRegistry,
     // Exported for `McpModule` (`v1/mcp`): its MCP host serves the
     // `ask_user_question` tool through this broker, and the turn that can

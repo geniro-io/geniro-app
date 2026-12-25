@@ -739,6 +739,48 @@ it('gives a turn the silence deadline its caller asked for, and the next one the
   ]);
 });
 
+describe('a turn waiting on a call to geniro itself', () => {
+  it('is not given up on while the call is open, and gets a full window after it', async () => {
+    vi.useFakeTimers();
+    const events: AgentEvent[] = [];
+    const { session } = openSession();
+    const turn = session.startTurn({ onEvent: (e) => events.push(e) })!;
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
+
+    const answered = turn.pauseSilence!();
+    const other = turn.pauseSilence!();
+    await vi.advanceTimersByTimeAsync(5 * 60 * 60_000);
+    other();
+    other();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(events).toEqual([]);
+
+    answered();
+    await vi.advanceTimersByTimeAsync(30 * 60_000 - 1);
+    expect(events).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(events).toEqual([
+      { type: 'error', message: expect.stringContaining('giving up') },
+    ]);
+  });
+
+  it('starts no deadline over a turn that settled during the call', async () => {
+    vi.useFakeTimers();
+    const events: AgentEvent[] = [];
+    const { session, child } = openSession();
+    const turn = session.startTurn({ onEvent: (e) => events.push(e) })!;
+    const answered = turn.pauseSilence!();
+    line(child, { done: true });
+    await turn.done;
+    events.length = 0;
+
+    answered();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+
+    expect(events).toEqual([]);
+  });
+});
+
 describe('a turn parked on a question nobody has answered yet', () => {
   /** A turn whose verdicts actually reach the child. */
   const startAnswerableTurn = (
@@ -1007,6 +1049,21 @@ describe('cancelling a session turn', () => {
 
     line(child, { work: 'b1', phase: 'settled', outcome: 'completed' });
     expect(session.shellsRunning).toBe(1);
+  });
+
+  it('passes on how a detached command ended, as the CLI said it', () => {
+    const { session, child } = openSession();
+    const events: AgentEvent[] = [];
+    session.startTurn({ onEvent: (event) => events.push(event) });
+    line(child, { work: 'b1', phase: 'started', unit: 'other', call: 't1' });
+    line(child, { work: 'b1', phase: 'settled', outcome: 'failed' });
+
+    expect(events).toContainEqual({
+      type: 'shell_info',
+      toolCallId: 't1',
+      workId: 'b1',
+      outcome: 'failed',
+    });
   });
 
   it('names the command lines of the detached commands it is still running', () => {

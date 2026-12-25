@@ -2094,6 +2094,12 @@ export interface AnswerWithImagesDto {
      * @memberof AnswerWithImagesDto
      */
     images: Array<SendMessageDtoImagesInner>;
+    /**
+     * The same answer as one message with its pictures reads: what the thread keeps when it was not sent
+     * @type {string}
+     * @memberof AnswerWithImagesDto
+     */
+    unsentAnswer?: string;
 }
 /**
  * 
@@ -6521,6 +6527,12 @@ export interface CreateReviewCommentDto {
      * @memberof CreateReviewCommentDto
      */
     path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateReviewCommentDto
+     */
+    pullRequest?: string | null;
     /**
      * 
      * @type {ReviewCommentSide}
@@ -16174,6 +16186,12 @@ export interface MemoryReviewSummaryDto {
      * @type {number}
      * @memberof MemoryReviewSummaryDto
      */
+    indexed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof MemoryReviewSummaryDto
+     */
     pending: number;
     /**
      * 
@@ -19197,6 +19215,12 @@ export interface ReviewComment {
      * @memberof ReviewComment
      */
     path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReviewComment
+     */
+    pullRequest: string | null;
     /**
      * new: lines of the file as it is now; old: removed lines; file: the whole file
      * @type {ReviewCommentSide}
@@ -30021,6 +30045,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     description?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    expectedDescription?: string | null;
     /**
      * 
      * @type {Array<string>}

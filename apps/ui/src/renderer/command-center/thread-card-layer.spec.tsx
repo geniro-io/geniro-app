@@ -332,6 +332,7 @@ describe('PhoneThreadCard — the open thread on a phone', () => {
       'command-center-card',
       true,
       onClose,
+      { stackedOwners: ['thread-inspector'] },
     );
   });
 

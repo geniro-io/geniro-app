@@ -18,6 +18,7 @@ export function NewChatSetup({
   fastActions,
   configurations,
   notice,
+  unsent = null,
   className,
 }: {
   phone?: boolean;
@@ -33,6 +34,8 @@ export function NewChatSetup({
   configurations: React.ReactNode;
   /** A refusal or a note: drawn over the rows under the composer, which go out of sight meanwhile, so the centred column does not move (above the composer on a phone, where it docks). */
   notice?: React.ReactNode;
+  /** The new chats that were not made, for as long as the user keeps them: in the free half above the centred column, which moves down only when they need more room than that (above the composer on a phone). */
+  unsent?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
   const hasNotice = notice !== undefined && notice !== null;
@@ -65,6 +68,7 @@ export function NewChatSetup({
           {configurations}
         </div>
         <div className="mx-[10px] mb-[6px] shrink-0">
+          {unsent === null ? null : <div className="pb-[8px]">{unsent}</div>}
           {hasNotice ? (
             <div data-slot="new-chat-notice" className="pb-[8px]">
               {notice}
@@ -79,10 +83,13 @@ export function NewChatSetup({
     <div
       data-slot="new-chat-setup"
       className={cn(
-        'flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-[24px] pb-[56px]',
+        'flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-[24px] pb-[56px]',
         className,
       )}>
-      <div className="w-[680px] max-w-full">
+      <div className="w-[680px] max-w-full flex-1 basis-0">
+        {unsent === null ? null : <div className="py-[16px]">{unsent}</div>}
+      </div>
+      <div className="w-[680px] max-w-full shrink-0">
         <h2 className="mb-[10px] text-center text-[22px] font-semibold tracking-[-0.015em]">
           What are we building?
         </h2>
@@ -98,6 +105,7 @@ export function NewChatSetup({
           {configurations}
         </div>
       </div>
+      <div className="flex-1 basis-0" />
     </div>
   );
 }

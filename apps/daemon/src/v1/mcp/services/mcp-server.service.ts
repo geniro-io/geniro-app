@@ -4,12 +4,19 @@ import {
   type RequestId,
   Server,
 } from '@modelcontextprotocol/server';
-import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { HostToolResultLedger } from '../../agents/services/host-tool-result.ledger';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { UsageRegistryService } from '../../stats/services/usage-registry.service';
@@ -87,6 +94,7 @@ export class McpServerService implements OnModuleInit {
     private readonly toolFailures: ToolFailureFlagsService,
     private readonly bus: AgentEventBus,
     private readonly usageRegistry: UsageRegistryService,
+    @Optional() private readonly hostCallWaits?: HostCallWaits,
   ) {}
 
   /** Every name this endpoint can serve, for the usage counters' "never called". */
@@ -171,7 +179,9 @@ export class McpServerService implements OnModuleInit {
     const controller = new AbortController();
     this.inFlightCalls.set(key, controller);
     try {
-      return await call(controller.signal);
+      return await (this.hostCallWaits?.during(runId, memberId, () =>
+        call(controller.signal),
+      ) ?? call(controller.signal));
     } finally {
       // Identity-checked for `HostSinkBroker.register`'s reason: an id is the
       // CLIENT's to choose and both shipped CLIs restart their numbering per

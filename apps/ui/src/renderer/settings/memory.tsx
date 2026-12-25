@@ -806,11 +806,9 @@ export function Memory({
       : `${summary.forgotten.toLocaleString('en-US')} forgotten`,
   ].filter((figure) => figure !== null);
   const pendingTotal = Math.max(summary?.pending ?? 0, pending.length);
-  const indexedCount = indexFit?.listed ?? null;
+  const indexedCount = summary?.indexed ?? null;
   const searchOnlyCount =
-    summary === null || indexFit === null
-      ? null
-      : Math.max(0, summary.active - indexFit.listed);
+    summary === null ? null : summary.active - summary.indexed;
   const quickFilters: QuickFilter<EntryTab>[] = ENTRY_TABS.map((entryTab) => ({
     id: entryTab.id,
     label: entryTab.label,

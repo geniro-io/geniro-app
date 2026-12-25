@@ -47,7 +47,11 @@ function mount(tasksApi: DaemonApis['tasks'] | null): Harness {
   root = openRoot().root;
   let latest: ReturnType<typeof useDescriptionPaste> | null = null;
   function Probe(): null {
-    latest = useDescriptionPaste({ taskId: 't1', tasksApi });
+    latest = useDescriptionPaste({
+      onFieldGone: () => undefined,
+      taskId: 't1',
+      tasksApi,
+    });
     return null;
   }
   act(() => {

@@ -580,6 +580,8 @@ export type MemoryForgetBatchList = z.infer<typeof MemoryForgetBatchListSchema>;
 
 export const MemoryReviewSummarySchema = z.object({
   active: z.number().int(),
+  /** Active entries a memory index may list, in any scope; the rest are found by search only. */
+  indexed: z.number().int(),
   pending: z.number().int(),
   /** Active entries an agent ever read. */
   read: z.number().int(),

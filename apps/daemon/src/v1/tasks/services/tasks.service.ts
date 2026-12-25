@@ -2,7 +2,11 @@ import { realpath } from 'node:fs/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import type {
   ChatApprovalMode,
@@ -51,6 +55,8 @@ import { TaskEventBus } from './task-events.bus';
 export type TaskUpdatePatch = {
   title?: string;
   description?: string | null;
+  /** The description the writer started from; one that moved on refuses the patch. */
+  expectedDescription?: string | null;
   labels?: string[];
   /** REPLACES the whole list; `[]` clears it. */
   blockedBy?: string[];
@@ -747,7 +753,10 @@ export class TasksService implements OnModuleInit {
     if (patch.title !== undefined) {
       task.title = patch.title;
     }
-    if (patch.description !== undefined) {
+    if (
+      patch.description !== undefined &&
+      patch.expectedDescription === undefined
+    ) {
       task.description = patch.description;
     }
     if (patch.priority !== undefined) {
@@ -836,7 +845,30 @@ export class TasksService implements OnModuleInit {
       task.reportedAt = patch.report === null ? null : new Date();
     }
 
-    await em.flush();
+    if (
+      patch.description !== undefined &&
+      patch.expectedDescription !== undefined
+    ) {
+      // Held by the database, not by the read above: two writers can both pass
+      // a comparison made before either of them wrote.
+      const written = await this.taskDao.compareAndSetDescription(
+        task.id,
+        patch.expectedDescription,
+        patch.description,
+        new Date(),
+        this.em.fork(),
+      );
+      if (!written) {
+        throw new ConflictException(
+          'TASK_DESCRIPTION_CHANGED',
+          'the description changed since you started editing it',
+        );
+      }
+      await em.flush();
+      await em.refresh(task);
+    } else {
+      await em.flush();
+    }
     this.events.publishTaskChanged({
       taskId: task.id,
       projectId: task.projectId,

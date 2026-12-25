@@ -371,7 +371,14 @@ export async function fetchLatestRelease({
   if (!res.ok) {
     if (res.status === 403 || res.status === 429) {
       const latest = await latestFromChecksums(current);
-      if (latest !== null) {
+      // The checksum file names stables only, so on Beta "nothing newer" there
+      // says nothing about a newer beta.
+      const answers =
+        latest !== null &&
+        (channel === 'stable' ||
+          (latest.release !== null &&
+            isNewerVersion(latest.release.version, current)));
+      if (latest !== null && answers) {
         return {
           ok: true,
           release: latest.release,

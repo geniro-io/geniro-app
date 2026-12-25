@@ -91,6 +91,24 @@ export abstract class BaseMcpTool implements McpTool {
     return this.run(args, context);
   }
 
+  /**
+   * A call that WAITS, on a callee or on the user's press, is run under a signal
+   * that trips on either way its reader can go: the socket closing (`gone`), or
+   * the client's own `notifications/cancelled` for this request — which
+   * cursor-agent sends at its 60s deadline while keeping the POST open, so
+   * `gone` alone never trips. An abandoned `await_agent` consumes nothing, and
+   * an abandoned card is not answered into a call nobody reads.
+   */
+  protected waiting<TOutcome>(
+    context: McpCallContext,
+    call: (signal: AbortSignal) => Promise<TOutcome>,
+  ): Promise<TOutcome> {
+    const { gone } = context;
+    return context.whileCancellable((cancelled) =>
+      call(gone ? AbortSignal.any([gone, cancelled]) : cancelled),
+    );
+  }
+
   /** A plain text answer. */
   protected text(text: string, isError = false): McpToolResult {
     return { content: [{ type: 'text', text }], isError };

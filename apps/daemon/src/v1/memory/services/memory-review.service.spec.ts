@@ -383,6 +383,7 @@ describe('MemoryReviewService', () => {
 
     expect(await review.summary(NOW)).toEqual({
       active: 3,
+      indexed: 1,
       pending: 1,
       read: 1,
       neverRead: 2,
@@ -400,6 +401,26 @@ describe('MemoryReviewService', () => {
     });
     await db.usage.markBackfilled();
     expect((await review.summary(NOW)).counting).toBe(false);
+  });
+
+  it('counts what the In every chat list holds in every place, not what one new chat loads', async () => {
+    await addProject('p1', '/repo');
+    await save(USER, { title: 'Global rule', body: 'x' });
+    await save(
+      USER,
+      { title: 'Project rule', body: 'x' },
+      { projectId: 'p1', teamSlug: null },
+    );
+    await save(AGENT, { title: 'Agent note', body: 'x' });
+
+    const listed = async (reach: 'index' | 'search') =>
+      (await db.service.list({ status: 'active', reach, limit: 20 })).memories
+        .length;
+    const { active, indexed } = await review.summary(NOW);
+
+    expect(indexed).toBe(2);
+    expect(indexed).toBe(await listed('index'));
+    expect(active - indexed).toBe(await listed('search'));
   });
 
   it('the newest pass lists every batch forgotten at its instant, with the purge dates the batch list gives', async () => {

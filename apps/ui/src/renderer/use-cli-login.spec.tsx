@@ -181,6 +181,32 @@ describe('useCliLogin', () => {
     });
   });
 
+  it('drops a cancelled sign-in once it is tried again, so a refusal is the only reason left', async () => {
+    const { controller } = mount({
+      startCliLogin: vi
+        .fn()
+        .mockResolvedValueOnce(waiting)
+        .mockRejectedValueOnce(new Error('account refused')),
+      cancelCliLogin: vi
+        .fn()
+        .mockResolvedValue({ ...waiting, status: 'cancelled' }),
+    });
+    await act(async () => {
+      await controller().start('claude');
+    });
+    await act(async () => {
+      await controller().cancel();
+    });
+    expect(controller().login?.session.status).toBe('cancelled');
+
+    await act(async () => {
+      await controller().start('claude');
+    });
+
+    expect(controller().login).toBeNull();
+    expect(controller().error).toContain('account refused');
+  });
+
   describe('once a sign-in has ended', () => {
     const refused: LoginSessionDto = {
       ...waiting,

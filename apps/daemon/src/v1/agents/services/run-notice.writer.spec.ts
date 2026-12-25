@@ -112,6 +112,22 @@ describe('RunNoticeWriter', () => {
     expect(mark!.seq).toBe(message!.seq + 1);
   });
 
+  it('writes an answer that was not sent with its words and no pictures', async () => {
+    await writer.notSent('run-1', [], 'the folder is gone', 'Amber');
+
+    const [message, mark] = (
+      await itemDao.rowsOfKinds('run-1', ['message', 'system'])
+    ).map((row) => itemToWire(row).payload as Record<string, unknown>);
+    expect(message).toEqual({
+      text: 'Amber',
+      deliveryId: expect.any(String) as unknown,
+    });
+    expect(mark).toMatchObject({
+      unsentMessages: [message!['deliveryId']],
+      unsentReason: 'the folder is gone',
+    });
+  });
+
   describe('a notice true of the whole run', () => {
     const NOTICE = {
       type: 'notice',

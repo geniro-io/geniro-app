@@ -303,13 +303,15 @@ export class TeamChatService implements OnModuleInit {
   /**
    * Delete a team with what the user chose for the entries filed under it;
    * the library file goes first, so a refused delete leaves them as they were.
+   * `keepCopy` keeps a copy of that file in the library's backups.
    */
   async deleteTeam(
     slug: string,
     memories: TeamMemoryFate,
     knowledge: KnowledgeFate = 'global',
+    { keepCopy = false }: { keepCopy?: boolean } = {},
   ): Promise<KnowledgeRenamed[]> {
-    await this.store.delete(slug);
+    await this.store.delete(slug, { keepCopy });
     await this.overlays.deleteForTeam(slug);
     await this.discard(slug);
     await this.analyses.deleteTeamAnalyses(slug);

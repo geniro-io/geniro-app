@@ -117,6 +117,7 @@ export interface TeamsApiDeleteTeamRequest {
     slug: string;
     memories?: DeleteTeamMemoriesEnum;
     knowledge?: DeleteTeamKnowledgeEnum;
+    keepCopy?: DeleteTeamKeepCopyEnum;
 }
 
 export interface TeamsApiDeleteTeamOverlayRequest {
@@ -724,6 +725,10 @@ export class TeamsApi extends runtime.BaseAPI {
 
         if (requestParameters['knowledge'] != null) {
             queryParameters['knowledge'] = requestParameters['knowledge'];
+        }
+
+        if (requestParameters['keepCopy'] != null) {
+            queryParameters['keepCopy'] = requestParameters['keepCopy'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -3203,6 +3208,14 @@ export const DeleteTeamKnowledgeEnum = {
     Delete: 'delete'
 } as const;
 export type DeleteTeamKnowledgeEnum = typeof DeleteTeamKnowledgeEnum[keyof typeof DeleteTeamKnowledgeEnum];
+/**
+ * @export
+ */
+export const DeleteTeamKeepCopyEnum = {
+    True: 'true',
+    False: 'false'
+} as const;
+export type DeleteTeamKeepCopyEnum = typeof DeleteTeamKeepCopyEnum[keyof typeof DeleteTeamKeepCopyEnum];
 /**
  * @export
  */

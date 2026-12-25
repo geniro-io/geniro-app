@@ -548,6 +548,46 @@ describe('TeamStoreService', () => {
     );
   });
 
+  it('keeps no copy of a deleted team unless one is asked for', async () => {
+    await store.save('team', WF);
+    await store.delete('team');
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('keeps a broken file byte for byte before removing it, and touches no other', async () => {
+    await store.save('good', WF);
+    const good = await readFile(join(dir, 'good.team.yaml'));
+    const broken = Buffer.from([0x6e, 0x3a, 0x20, 0xff, 0xfe, 0x5b, 0x0a]);
+    await writeFile(join(dir, 'broken.team.yaml'), broken);
+    expect((await store.listUnreadable()).map(({ slug }) => slug)).toEqual([
+      'broken',
+    ]);
+
+    await store.delete('broken', { keepCopy: true });
+
+    expect(await store.listUnreadable()).toEqual([]);
+    expect((await readdir(dir)).sort()).toEqual(['.backups', 'good.team.yaml']);
+    const [copy, ...others] = await readdir(join(dir, '.backups'));
+    expect(others).toEqual([]);
+    expect(copy).toMatch(/^broken\..+\.yaml$/);
+    expect(await readFile(join(dir, '.backups', copy!))).toEqual(broken);
+    expect(await readFile(join(dir, 'good.team.yaml'))).toEqual(good);
+  });
+
+  it('leaves the file where it is when no copy of it can be kept', async () => {
+    const path = join(dir, 'broken.team.yaml');
+    await writeFile(path, 'name: [', 'utf8');
+    await writeFile(join(dir, '.backups'), 'in the way', 'utf8');
+
+    await expect(
+      store.delete('broken', { keepCopy: true }),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      errorCode: 'TEAM_COPY_FAILED',
+    });
+    expect(await readFile(path, 'utf8')).toBe('name: [');
+  });
+
   it('skips unreadable files in list without failing the listing', async () => {
     await store.save('good', WF);
     await writeFile(join(dir, 'broken.team.yaml'), 'nodes: [\nname: :', 'utf8');

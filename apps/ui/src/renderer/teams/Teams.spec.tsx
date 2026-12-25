@@ -1160,6 +1160,76 @@ describe('Teams — a team whose file does not load', () => {
     expect(memberNames()).toEqual(['Lead']);
   });
 
+  describe('deleted', () => {
+    const question = (): string =>
+      document.querySelector('[role="dialog"]')?.textContent ?? '';
+    const deletedWithCopy = {
+      slug: 'night-shift',
+      memories: 'keep',
+      knowledge: 'global',
+      keepCopy: 'true',
+    };
+    const gone = async (): Promise<{
+      deleted: boolean;
+      knowledgeRenamed: never[];
+    }> => {
+      listUnreadableTeams.mockImplementation(async () => []);
+      return { deleted: true, knowledgeRenamed: [] };
+    };
+
+    it('goes from the library after a question that says a copy is kept', async () => {
+      await paint(true);
+      await press('Actions for Night shift');
+      await press('Delete team');
+
+      expect(deleteTeam).not.toHaveBeenCalled();
+      expect(question()).toContain('Delete Night shift?');
+      expect(question()).toContain('a copy of it is kept');
+      expect(question()).not.toContain('permanently');
+
+      deleteTeam.mockImplementationOnce(gone);
+      await press('Delete');
+      expect(deleteTeam).toHaveBeenCalledWith(deletedWithCopy);
+      expect(container.textContent).not.toContain('Night shift');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('goes from its own page, which stands still until the delete is answered', async () => {
+      await paint(true);
+      await press('Open Night shift');
+      await menuRow('Delete team');
+      const answer = deferred<Awaited<ReturnType<typeof gone>>>();
+      deleteTeam.mockImplementationOnce(() => answer.promise);
+      const before = container.textContent;
+      await press('Delete');
+
+      const deleted = await gone();
+      await announceWrite();
+      expect(container.textContent).toBe(before);
+
+      await act(async () => answer.resolve(deleted));
+      expect(deleteTeam).toHaveBeenCalledWith(deletedWithCopy);
+      expect(container.querySelector('[data-slot="team-opening"]')).toBeNull();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('stays on its page with the reason when the delete is refused', async () => {
+      await paint(true);
+      await press('Open Night shift');
+      await menuRow('Delete team');
+      deleteTeam.mockRejectedValueOnce(
+        new Error(
+          'daemon DELETE /v1/teams/night-shift failed (500): No copy of its file could be kept',
+        ),
+      );
+      await press('Delete');
+
+      expect(question()).toContain('No copy of its file could be kept');
+      await press('Cancel');
+      expect(repairPage()).not.toBeNull();
+    });
+  });
+
   it('opens its page for a link to it, not a word that it is gone', async () => {
     await paint(true, undefined, undefined, {
       request: 'night-shift',

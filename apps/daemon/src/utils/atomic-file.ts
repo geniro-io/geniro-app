@@ -179,11 +179,11 @@ export function atomicWriteSync(path: string, content: string | Buffer): void {
  */
 export async function atomicCreate(
   path: string,
-  content: string,
+  content: string | Buffer,
 ): Promise<void> {
   const tmp = stagingPath(path);
   try {
-    await writeFile(tmp, content, 'utf8');
+    await writeFile(tmp, content);
     await link(tmp, path);
   } finally {
     await unlink(tmp).catch(() => {});

@@ -133,12 +133,14 @@ export function TeamOpening({
   title,
   error,
   repair = null,
+  headerActions,
   onRetry,
   onBack,
 }: {
   title: string;
   error: string | null;
   repair?: TeamRepair | null;
+  headerActions?: React.ReactNode;
   onRetry: () => void;
   onBack: () => void;
 }): React.JSX.Element {
@@ -147,6 +149,7 @@ export function TeamOpening({
       <PageHeader
         parents={['Teams']}
         title={title}
+        actions={headerActions}
         column={PEOPLE_PAGE_COLUMN}
         onBack={onBack}
         phoneSub=""

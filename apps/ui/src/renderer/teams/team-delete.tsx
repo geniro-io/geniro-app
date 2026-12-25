@@ -4,7 +4,12 @@ import {
   ConfirmDialog,
   ConfirmLead,
 } from '../components/confirm-dialog';
-import { useDeleteQuestion } from '../components/use-delete-question';
+import { RowActionsMenu } from '../components/row-actions-menu';
+import type { MenuItem } from '../components/ui/menu';
+import {
+  checkingItem,
+  useDeleteQuestion,
+} from '../components/use-delete-question';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import {
@@ -24,6 +29,8 @@ import { TeamDeleteProjects } from './team-used-by';
 export interface TeamDeleteQuestion {
   slug: string;
   name: string;
+  /** Its file does not load: the delete keeps a copy of it. */
+  unreadable: boolean;
   /** Null when the count failed. */
   memories: string | null;
   documents: number | null;
@@ -49,7 +56,15 @@ export function useTeamDelete({
     scope,
   });
   const ask = useLatestCallback(
-    async ({ slug, name }: { slug: string; name: string }): Promise<void> => {
+    async ({
+      slug,
+      name,
+      unreadable = false,
+    }: {
+      slug: string;
+      name: string;
+      unreadable?: boolean;
+    }): Promise<void> => {
       if (apis === null) {
         return;
       }
@@ -65,6 +80,7 @@ export function useTeamDelete({
         return {
           slug,
           name,
+          unreadable,
           memories,
           documents,
           projects,
@@ -77,6 +93,39 @@ export function useTeamDelete({
     [apis, askFor],
   );
   return { ...question, ask };
+}
+
+/** The ⋯ whose one row asks to delete a team; it stays open while the question is read. */
+export function TeamDeleteMenu({
+  label,
+  disabledReason = null,
+  asking,
+  onDelete,
+  onDropped,
+}: {
+  label: string;
+  /** Why the team cannot be deleted right now, or null. */
+  disabledReason?: string | null;
+  asking: boolean;
+  onDelete: () => void;
+  onDropped?: () => void;
+}): React.JSX.Element {
+  const item: MenuItem = {
+    value: 'delete',
+    label: 'Delete team',
+    tone: 'destructive',
+    disabled: disabledReason !== null,
+    title: disabledReason ?? undefined,
+  };
+  return (
+    <RowActionsMenu
+      label={label}
+      items={[asking ? checkingItem(item) : item]}
+      held={asking}
+      onHeldClose={onDropped}
+      onSelect={onDelete}
+    />
+  );
 }
 
 /** The delete question, over the library and over the team's own page. */
@@ -109,9 +158,11 @@ export function TeamDeleteDialog({
         <div className="flex flex-col gap-2">
           <ConfirmLead error={error}>
             Delete{' '}
-            <span className="font-medium text-foreground">{question.name}</span>{' '}
-            permanently? Its file is removed from the library. Past runs of it
-            are kept.
+            <span className="font-medium text-foreground">{question.name}</span>
+            {question.unreadable
+              ? '? Its file is removed from the library, and a copy of it is kept in the library’s .backups folder.'
+              : ' permanently? Its file is removed from the library.'}{' '}
+            Past runs of it are kept.
           </ConfirmLead>
           <TeamDeleteProjects scopes={question.projects} />
           <ConfirmChoices busy={busy}>

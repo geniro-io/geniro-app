@@ -701,6 +701,7 @@ export class TeamsController {
       slug,
       query.memories ?? 'keep',
       query.knowledge ?? 'global',
+      { keepCopy: query.keepCopy === 'true' },
     );
     return { deleted: true, knowledgeRenamed };
   }

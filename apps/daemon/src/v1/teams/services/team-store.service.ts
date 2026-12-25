@@ -32,6 +32,7 @@ import {
   TeamYamlSchema,
   type UnreadableTeam,
 } from '../teams.types';
+import { backUpTeam } from '../utils/team-backup';
 import { teamFileHash } from '../utils/team-hash';
 import {
   TEAM_SCHEMA_FILE_NAME,
@@ -419,13 +420,30 @@ export class TeamStoreService {
     };
   }
 
-  async delete(slug: string): Promise<void> {
+  /**
+   * Remove a team's file. With `keepCopy` its bytes go to `.backups/` first,
+   * and a copy that cannot be made leaves the file where it is.
+   */
+  async delete(
+    slug: string,
+    { keepCopy = false }: { keepCopy?: boolean } = {},
+  ): Promise<void> {
     const path = this.fileFor(slug);
     if (!(await this.exists(path))) {
       throw new NotFoundException(
         'TEAM_NOT_FOUND',
         `No team '${slug}' in the library`,
       );
+    }
+    if (keepCopy) {
+      try {
+        await backUpTeam(this.dir, slug, await readFile(path));
+      } catch (error) {
+        throw new BadRequestException(
+          'TEAM_COPY_FAILED',
+          `Not deleted, because no copy of its file could be kept: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     const named = avatarIdsIn(await readFile(path, 'utf8').catch(() => null));
     await rm(path);

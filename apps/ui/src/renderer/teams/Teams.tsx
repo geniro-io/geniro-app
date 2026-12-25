@@ -134,6 +134,7 @@ import { StagesDialog } from './stages-dialog';
 import { TeamAnalysisChooser } from './team-analysis-chooser';
 import {
   TeamDeleteDialog,
+  TeamDeleteMenu,
   type TeamDeleteQuestion,
   useTeamDelete,
 } from './team-delete';
@@ -593,13 +594,14 @@ export function Teams({
   }, [active, refreshList]);
 
   useEffect(() => {
-    if (!active || started) {
+    // The page under the delete question stands still until the delete is answered.
+    if (!active || started || deleting) {
       return;
     }
     return teamLibraryWrites.subscribe(() => {
       void refreshList();
     });
-  }, [active, started, refreshList]);
+  }, [active, started, deleting, refreshList]);
 
   useEffect(() => {
     if (!notice) {
@@ -1182,12 +1184,14 @@ export function Teams({
           slug: question.slug,
           memories: question.memoryFate,
           knowledge: question.knowledgeFate,
+          ...(question.unreadable ? { keepCopy: 'true' as const } : {}),
         });
         await refreshList();
         setError(renamedNotice(knowledgeRenamed));
         return true;
       } catch (err) {
         setError(describeDaemonError(err));
+        void refreshList();
         return false;
       }
     },
@@ -1199,7 +1203,7 @@ export function Teams({
     if (question === null) {
       return;
     }
-    const onItsPage = activeSlug !== null;
+    const onItsPage = (activeSlug ?? opening?.slug) === question.slug;
     const generation = openGeneration.current;
     setDeleting(true);
     try {
@@ -1213,7 +1217,7 @@ export function Teams({
     } finally {
       setDeleting(false);
     }
-  }, [activeSlug, deleteTeam, backToLibrary]);
+  }, [activeSlug, opening, deleteTeam, backToLibrary]);
 
   // An analysis belongs to the team it was opened on.
   useEffect(() => {
@@ -1776,6 +1780,17 @@ export function Teams({
     return <LoadingState>Connecting to the daemon…</LoadingState>;
   }
 
+  const deleteDialog = (
+    <TeamDeleteDialog
+      question={teamDelete.question}
+      busy={deleting}
+      error={error}
+      onPick={teamDelete.pick}
+      onCancel={teamDelete.close}
+      onConfirm={() => void confirmDelete()}
+    />
+  );
+
   if (team === null && opening !== null) {
     return (
       <>
@@ -1796,6 +1811,23 @@ export function Teams({
                   opening: changeChat.opening,
                 }
           }
+          headerActions={
+            broken === undefined ? undefined : (
+              <TeamDeleteMenu
+                label="Team actions"
+                asking={teamDelete.asking !== null}
+                onDelete={() => {
+                  setError(null);
+                  void teamDelete.ask({
+                    slug: broken.slug,
+                    name: broken.name,
+                    unreadable: true,
+                  });
+                }}
+                onDropped={teamDelete.drop}
+              />
+            )
+          }
           onRetry={() => {
             void refreshList();
             void openTeam(opening.slug);
@@ -1803,20 +1835,10 @@ export function Teams({
           onBack={narrow ? leaveForPhone : backToLibrary}
         />
         {changeChat.dialogs}
+        {deleteDialog}
       </>
     );
   }
-
-  const deleteDialog = (
-    <TeamDeleteDialog
-      question={teamDelete.question}
-      busy={deleting}
-      error={error}
-      onPick={teamDelete.pick}
-      onCancel={teamDelete.close}
-      onConfirm={() => void confirmDelete()}
-    />
-  );
 
   if (team === null) {
     return (
@@ -1829,9 +1851,13 @@ export function Teams({
           error={createOpen || teamDelete.question !== null ? null : error}
           onRetry={() => void refreshList()}
           onOpen={(slug) => void openTeam(slug)}
-          onDelete={(summary) => {
+          onDelete={(entry) => {
             setError(null);
-            void teamDelete.ask(summary);
+            void teamDelete.ask({
+              slug: entry.slug,
+              name: entry.name,
+              unreadable: isUnreadable(entry),
+            });
           }}
           deleteAsking={teamDelete.asking}
           onDeleteDropped={teamDelete.drop}

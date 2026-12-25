@@ -19,7 +19,7 @@ function stampOf(at: Date): string {
 export async function backUpFile(
   dir: string,
   baseName: string,
-  source: string,
+  source: string | Buffer,
 ): Promise<string> {
   await mkdir(dir, { recursive: true });
   const stamp = stampOf(new Date());
@@ -44,7 +44,7 @@ export async function backUpFile(
 export async function backUpTeam(
   directory: string,
   slug: string,
-  source: string,
+  source: string | Buffer,
 ): Promise<string> {
   const name = await backUpFile(join(directory, TEAM_BACKUP_DIR), slug, source);
   return `${TEAM_BACKUP_DIR}/${name}`;

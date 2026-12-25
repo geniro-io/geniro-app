@@ -300,6 +300,12 @@ export const deleteTeamQuerySchema = z.object({
     .describe(
       'What happens to the documents filed under the team: move them to Global, or delete them; default global',
     ),
+  keepCopy: z
+    .enum(['true', 'false'])
+    .optional()
+    .describe(
+      'true copies the team’s file to the library’s .backups folder before it is removed; default false',
+    ),
 });
 export class DeleteTeamQueryDto extends createZodDto(deleteTeamQuerySchema) {}
 

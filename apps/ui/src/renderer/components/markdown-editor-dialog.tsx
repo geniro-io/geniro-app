@@ -76,7 +76,7 @@ export function MarkdownEditorDialog({
         />
         <div
           data-keyboard-actions=""
-          className="flex items-center justify-end gap-2">
+          className="-mx-px flex items-center justify-end gap-2 px-px">
           {over > 0 ? (
             <ErrorText className="mr-auto">
               {`${over.toLocaleString('en-US')} characters over the ${maxLength?.toLocaleString('en-US')} limit`}

@@ -227,8 +227,7 @@ export function useVisibleViewport(): void {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
-    // The dialog's card takes the focus at a tap on its button: undocked then,
-    // the row would leave before the click lands.
+    // A tap on a docked button focuses the dialog's card before its click lands.
     const focused = (): void => {
       if (takesTyping(document.activeElement)) {
         write();

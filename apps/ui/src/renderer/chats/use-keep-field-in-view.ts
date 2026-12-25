@@ -70,8 +70,7 @@ const SCROLL_PADDING = 'scroll-padding-bottom';
 
 // A browser scrolls the caret to its box's edge, which on a touch screen is
 // under the pinned buttons unless the box keeps their height as scroll padding.
-// The field's own foot under the caret counts too: the card is then moved to the
-// field's edge, and every new line would move twice.
+// The field's foot under the caret counts too, or each new line moves twice.
 function keepOffFooter(field: HTMLElement, scroller: HTMLElement): void {
   if (!mediaMatches('(pointer: coarse)')) {
     return;

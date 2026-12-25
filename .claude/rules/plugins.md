@@ -35,6 +35,7 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 - `["/bin/sh", "-c", command]` through `runManagedCommand` with `endGroupOnExit` (buttons too: nothing a command started outlives it), label `plugin:<slug>`, no run-tag env: a plugin's command is not the run's work.
 - Single flight per (slug, folder); the last result is in memory only.
 - `force` (↻, Try again) always runs. Otherwise the cached result answers while younger than `refresh_minutes`, counted from when its run STARTED. The refresh after a button press waits for a run in flight, then runs again.
+- A block carries its file's hash. A client that sees an approved block on a new hash drops the old command's data and runs again; an unapproved one keeps its last data on show.
 - stdout must be JSON; a failed run is a result with its `error`, never a thrown error. stderr and errors pass `redactSecrets` and are cut.
 - Checks at run and press, in order: folder, `PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`.
 
@@ -42,13 +43,15 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 
 - Commands and buttons come only from the approved file, never from command output; the data reaches a button only as env values, read by the daemon from its own cached result, never from the client. Env names match `^PLUGIN_[A-Z0-9_]{1,57}$` only: `buildChildEnv` merges extra keys last, so any other name would let the data pick what runs.
 - `dataAt` is when the user read the data; a cache that moved on, or that an earlier text of the file produced, refuses `PLUGIN_DATA_CHANGED`. A value the data lacks refuses the press (`PLUGIN_NO_DATA`), never runs it with an empty variable; so does one over 1024 characters or with a NUL. One press at a time per (slug, button, folder).
-- `plugin-button:` counts as work; data runs do not. Confirmation is the renderer's: the daemon runs a press it is sent.
+- The daemon keeps each button's latest press per (slug, button, folder), running or ended, in memory only; the blocks carry it and `plugins_changed` announces both moments. A client shows the outcome from there, so a lost answer, a closed panel or a thread switch never loses it, and a press whose answer was lost is never called failed.
+- A Button inside a list template cannot say which row was pressed, so `save_plugin` refuses it and a press of one in a file written before that is refused `PLUGIN_ROW_BUTTON`; the block still draws. A link in a row is fine.
+- `plugin-button:` counts as work; data runs do not. Confirmation is the renderer's: it shows the command and the values it takes, and presses with the `dataAt` it was asked over; the daemon runs a press it is sent.
 - Routes carry no `DesktopOnlyGuard` (user decisions); only Show file in Finder is desktop only. There is no run outside a chat (user decision 2026-12-01).
 
 ## `save_plugin`
 
 - Offered to a chat and to a team's lead in its own conversation. Every valid call parks a card in every approval mode; only Approve writes. A refusal answers `INVALID_ARGS` and parks nothing. Cards, updates and deferral follow the project-instructions card.
-- A new plugin with no `folders` gets the chat's own folder, never everywhere; a chat with no folder must name them. An update keeps what the call leaves out and quotes the hash it was read at. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
+- A new plugin with no `folders` gets the chat's own folder, or the repository when that folder is a worktree (a card's worktree goes with the card), never everywhere; a chat with no folder must name them. An update keeps what the call leaves out and quotes the hash it was read at. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
 - `v1/plugins` imports `v1/agents`, never the reverse: the store writer reaches the agent side through a seam.
 - The tool's text says to change plugins only through it and to set `confirm: true` on every button that deploys, deletes or writes. An agent deletes one only through `delete_plugin`'s card.
 
@@ -57,3 +60,7 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 - A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s).
 - A block runs its command when it opens and on its timer, only while it is approved, its section and the inspector are open and the window is visible, whichever inspector tab is shown.
 - A saved edit or a changed file opens `PluginReviewDialog` before anything runs; last data stays drawn dimmed.
+- The editor and the review a block opens are held by the page (`plugin-dialogs.tsx`), not the block, which goes with its panel, its list or its plugin. The editor reads its file once per opening: a new `api` after a daemon restart must not replace typed text.
+- A refusal for the file's state (`PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`, …) reads the blocks again, since an edit made by hand raises no event. A refusal shown on a block goes once that block's state or hash moves.
+- How the buttons went is one row under them, whose place is kept while it is empty; the rest opens over the page (`plugin-press-status.tsx`), so a press never moves the block below. On a phone its 40px press is the row itself, never a box reaching over the button above. Its words are neutral and only the glyph takes the state's colour, which does not read at 4.5:1 on the panel.
+- The review names and shows one version: the file as last read, never the name it was opened with. A failed Approve is told in the hint's place, held at the taller text, and the file scrolls in a box of one height, whatever its length, so its buttons do not move.

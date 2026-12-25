@@ -88,7 +88,7 @@ export function LibraryCard({
           <p
             data-slot="library-card-description"
             title={about}
-            className="m-0 line-clamp-2 text-[13px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
+            className="m-0 mb-[4px] line-clamp-2 text-[13px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
             {about}
           </p>
         )}

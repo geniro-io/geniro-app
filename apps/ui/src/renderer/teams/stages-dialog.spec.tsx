@@ -779,7 +779,7 @@ describe('StagesDialog — closing over edits', () => {
 describe('StagesDialog — the team’s stages changed under it', () => {
   const CHANGED: TeamStage[] = [LINE[0]!, { ...LINE[1]!, goal: 'Fix live' }];
 
-  it('fills the editor with the new stages on Use new, dropping the edits', () => {
+  it('fills the editor with the new stages on Use the new ones, dropping the edits', () => {
     render(LINE);
     type(field('Title'), 'Inspect');
     render(CHANGED);
@@ -789,7 +789,7 @@ describe('StagesDialog — the team’s stages changed under it', () => {
       document.querySelector('[data-slot="stages-difference"]')?.textContent,
     ).toBe('Changed: “Fix”.');
 
-    click(confirmInDialog('Use new'));
+    click(confirmInDialog('Use the new ones'));
     expect(field('Title').value).toBe('Investigate');
     click(rows()[1]!.querySelector('button'));
     expect(field('Goal').value).toBe('Fix live');

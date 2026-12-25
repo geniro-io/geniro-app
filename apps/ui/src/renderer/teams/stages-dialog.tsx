@@ -660,7 +660,7 @@ export function StagesDialog({
             busyLabel="Saving…"
             asks={savedAs(stages ?? [])}
             alternative={{
-              label: 'Use new',
+              label: 'Use the new ones',
               busyLabel: 'Loading…',
               busy: false,
               onPress: () => {

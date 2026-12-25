@@ -104,6 +104,7 @@ export function useFollowedChat({
       // button still opens it, and says what is wrong.
       .catch(() => {
         if (live) {
+          announcedRef.current = null;
           setReading({ key: lookupKey, row: null });
         }
       });

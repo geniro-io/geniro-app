@@ -47,7 +47,12 @@ import {
   type WordSpan,
 } from './review-diff-model';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
-import { type ReadFileLines, standsOnDisk } from './review-outdated';
+import {
+  type ReadFileLines,
+  type Standing,
+  standingInDiff,
+  standingOnDisk,
+} from './review-outdated';
 import type {
   ReviewComment,
   ReviewCommentInput,
@@ -468,17 +473,16 @@ function FileBody({
   const [extra, setExtra] = useState<ReadonlyMap<number, string>>(new Map());
   const [total, setTotal] = useState<number | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
-  const [onDisk, setOnDisk] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [onDisk, setOnDisk] = useState<ReadonlyMap<string, Standing>>(
+    new Map(),
+  );
   const asked = useRef(new Set<string>());
   const unanchored = useMemo(
     () =>
       comments.filter(
-        (comment) =>
-          comment.side === 'new' &&
-          comment.startLine !== null &&
-          anchorComment(comment, parsed.hunks).kind === 'outdated',
+        (comment) => standingInDiff(comment, change, parsed) === 'unchecked',
       ),
-    [comments, parsed],
+    [comments, change, parsed],
   );
   const diffHash = useMemo(() => hashText(change.diff ?? ''), [change.diff]);
   const latestDiff = useRef(diffHash);
@@ -495,13 +499,13 @@ function FileBody({
         continue;
       }
       asked.current.add(key);
-      void standsOnDisk(comment, folder, change.path, readFileLines)
-        .then((same) => {
+      void standingOnDisk(comment, folder, change.path, readFileLines).then(
+        (standing) => {
           if (latestDiff.current === diffHash) {
-            setOnDisk((current) => new Map(current).set(comment.id, same));
+            setOnDisk((current) => new Map(current).set(comment.id, standing));
           }
-        })
-        .catch(() => undefined);
+        },
+      );
     }
   }, [unanchored, readFileLines, folder, change.path, diffHash]);
   const expandable =
@@ -803,7 +807,17 @@ function FileBody({
     string,
     { comment: ReviewComment; outdated: boolean }[]
   >();
-  const loose: { comment: ReviewComment; outdated: boolean }[] = [];
+  const loose: {
+    comment: ReviewComment;
+    outdated: boolean;
+    outsideDiff: boolean;
+  }[] = [];
+  const standingOf = (comment: ReviewComment): Standing => {
+    const inDiff = standingInDiff(comment, change, parsed);
+    return inDiff === 'unchecked'
+      ? (onDisk.get(comment.id) ?? 'unchecked')
+      : inDiff;
+  };
   const standsAt = (
     comment: ReviewComment,
   ): { side: Side; end: number } | null => {
@@ -812,7 +826,7 @@ function FileBody({
       return { side: where.side, end: where.endLine };
     }
     return where.kind === 'outdated' &&
-      onDisk.get(comment.id) === true &&
+      standingOf(comment) === 'stands' &&
       comment.startLine !== null
       ? { side: 'new', end: comment.endLine ?? comment.startLine }
       : null;
@@ -829,7 +843,8 @@ function FileBody({
     }
     loose.push({
       comment,
-      outdated: at === null && comment.side !== 'file',
+      outdated: at === null && standingOf(comment) === 'outdated',
+      outsideDiff: anchorComment(comment, parsed.hunks).kind === 'outdated',
     });
   }
 
@@ -876,14 +891,17 @@ function FileBody({
   const thread = ({
     comment,
     outdated,
+    outsideDiff = false,
   }: {
     comment: ReviewComment;
     outdated: boolean;
+    outsideDiff?: boolean;
   }) => (
     <ReviewCommentThread
       key={comment.id}
       comment={comment}
       outdated={outdated}
+      outsideDiff={outsideDiff}
       onEdit={(body) => review.edit(comment.id, body)}
       onDelete={() => review.remove(comment.id)}
       onStatus={(status) => review.setStatus(comment.id, status)}

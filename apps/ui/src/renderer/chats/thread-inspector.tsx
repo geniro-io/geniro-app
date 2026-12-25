@@ -237,7 +237,6 @@ export function ThreadInspector({
   );
   const body = (
     <>
-      <FailedReadsLine reads={failedReads} />
       {shown === 'plugins' ? null : (
         <InspectorBody
           tab={shown}
@@ -259,6 +258,7 @@ export function ThreadInspector({
           <PluginBlocks {...plugins} onNeedChange={onNeedChange} />
         </div>
       )}
+      <FailedReadsLine reads={failedReads} />
     </>
   );
 

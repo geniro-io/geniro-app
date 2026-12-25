@@ -76,7 +76,7 @@ import {
   ReviewThreadContext,
   writeReviewMemory,
 } from './review-memory';
-import { isOutdated } from './review-outdated';
+import { isOutdated, PULL_REQUEST_PLACE } from './review-outdated';
 import {
   type ReadingPlace,
   readingPlaceOf,
@@ -216,7 +216,6 @@ function viewedTickTone(status: GitChange['status']): string {
   return status === 'deleted' ? 'text-destructive' : 'text-muted-foreground';
 }
 
-const PULL_REQUEST_PLACE = 'pull-request:';
 const NO_COMMENTS: readonly ReviewComment[] = [];
 
 /** Where a comment belongs: its pull request, else the folder it was made in. */
@@ -1071,13 +1070,6 @@ function ReviewScreen({
         {review.error ? (
           <ErrorText className="shrink-0 px-5 py-2">{review.error}</ErrorText>
         ) : null}
-        <FailedReadsLine
-          className="px-5"
-          reads={failedRead('the comments', {
-            error: review.readError,
-            retry: review.retryRead,
-          })}
-        />
         {finishing && drafts.length > 0 && review.sending === 'idle' ? (
           <FinishReview
             drafts={drafts}
@@ -1312,6 +1304,13 @@ function ReviewScreen({
             </SearchResultList>
           </div>
         </div>
+        <FailedReadsLine
+          className="pr-[max(12px,env(safe-area-inset-right))] pb-[max(4px,env(safe-area-inset-bottom))] pl-[max(20px,env(safe-area-inset-left))]"
+          reads={failedRead('the comments', {
+            error: review.readError,
+            retry: review.retryRead,
+          })}
+        />
       </div>
       {narrow ? (
         <BottomSheet

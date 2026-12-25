@@ -1770,8 +1770,6 @@ describe('ChangesReviewDialog — QA round five', () => {
         comment({
           id: 'old',
           number: 2,
-          startLine: 40,
-          endLine: 40,
           quote: 'gone();',
         }),
       ],
@@ -2616,6 +2614,76 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     expect(ctl.send).toHaveBeenLastCalledWith(null, ['c1']);
   });
 
+  it('never says outdated of a line a paired device cannot read, only of one the diff shows rewritten', async () => {
+    const ctl = review({
+      comments: [
+        comment({ startLine: 7, endLine: 7, quote: 'disk7' }),
+        comment({ id: 'c2', number: 2, quote: 'const b = 2.5;' }),
+      ],
+    });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+    const tagOf = (number: number): string =>
+      document.querySelector(`[data-comment-number="${number}"]`)
+        ?.textContent ?? '';
+
+    expect(tagOf(1)).not.toContain('Outdated');
+    expect(tagOf(1)).toContain('Outside the diff');
+    expect(tagOf(1)).toContain('Line 7');
+    expect(tagOf(1)).toContain('disk7');
+    expect(tagOf(2)).toContain('Outdated');
+    await send();
+    expect(ctl.send).toHaveBeenLastCalledWith(null, ['c2']);
+  });
+
+  it('does not take a file that could not be read for a rewritten one', async () => {
+    const ctl = review({
+      comments: [comment({ startLine: 7, endLine: 7, quote: 'disk7' })],
+    });
+    await mount(
+      screen({
+        changes: [FILE_A],
+        review: ctl,
+        readFileLines: vi.fn(async () => {
+          throw new Error('the file could not be read');
+        }),
+      }),
+    );
+    await settle();
+
+    expect(text()).not.toContain('Outdated');
+    await send();
+    expect(ctl.send).toHaveBeenLastCalledWith(null, []);
+  });
+
+  it('still calls a line of a host’s diff outdated once a later push drops it', async () => {
+    window.geniro.getPullRequestChanges = vi.fn(
+      async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [FILE_A],
+          truncated: false,
+          unavailableReason: null,
+        })),
+    );
+    const ctl = review({
+      comments: [
+        comment({
+          folder: `pull-request:${pullRequestKey(PR)}`,
+          pullRequest: pullRequestKey(PR),
+          startLine: 7,
+          endLine: 7,
+          quote: 'gone line',
+        }),
+      ],
+    });
+    await mount(screen({ ...hostScreen, review: ctl }));
+    await settle();
+
+    expect(text()).toContain('Outdated');
+    await send();
+    expect(ctl.send).toHaveBeenLastCalledWith(null, ['c1']);
+  });
+
   it('calls a comment neither gone nor outdated while its host could not be read', async () => {
     window.geniro.getPullRequestChanges = vi.fn(
       async (refs: readonly PullRequestRef[]) =>
@@ -2828,6 +2896,21 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
       expect(scrolled.filter((number) => number === '3')).toHaveLength(1);
     });
   });
+
+  it.each([false, true])(
+    'says a failed read under the files, so no control above it moves (phone: %s)',
+    async (narrow) => {
+      stubViewport(narrow);
+      await mount(screen({ review: review({ readError: 'fetch failed' }) }));
+
+      const line = document.querySelector('[data-slot="failed-reads"]')!;
+      const feed = document.querySelector('[data-slot="review-feed"]')!;
+      expect(
+        feed.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
+      expect(feed.contains(line)).toBe(false);
+    },
+  );
 
   it('says the comments could not be read again, over the last ones, with Retry', async () => {
     const retryRead = vi.fn();

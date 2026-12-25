@@ -94,6 +94,19 @@ export class RunContextRegistry {
     });
   }
 
+  /** Drop the window while keeping the count — what a model change leaves behind. */
+  forgetWindow(runId: string): void {
+    const current = this.readings.get(runId);
+    if (current === undefined) {
+      return;
+    }
+    if (current.tokens === null) {
+      this.readings.delete(runId);
+      return;
+    }
+    this.readings.set(runId, { ...current, window: null });
+  }
+
   /** What to stamp on this run's next status broadcast, or null for nothing. */
   read(runId: string): RunContextReading | null {
     return this.readings.get(runId) ?? null;

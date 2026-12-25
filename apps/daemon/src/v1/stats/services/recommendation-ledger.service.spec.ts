@@ -6,11 +6,12 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
-import type {
-  ItemWire,
-  MemberAssessment,
-  RecommendationMarks,
-  RecommendationsPayload,
+import {
+  type ItemWire,
+  MAX_ANALYSED_RUNS,
+  type MemberAssessment,
+  type RecommendationMarks,
+  type RecommendationsPayload,
 } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -24,7 +25,10 @@ import { MemberAssessmentDao } from '../dao/member-assessment.dao';
 import { TeamRecommendationDao } from '../dao/team-recommendation.dao';
 import { MemberAssessmentRecord } from '../entity/member-assessment.entity';
 import { TeamRecommendation } from '../entity/team-recommendation.entity';
-import { filedRecommendationsOf } from '../utils/recommendation-ledger';
+import {
+  filedAssessmentsOf,
+  filedRecommendationsOf,
+} from '../utils/recommendation-ledger';
 import { RecommendationLedgerService } from './recommendation-ledger.service';
 
 const LIBRARY: Team = teamOf([member('dev')], { name: 'Dev Team' });
@@ -74,6 +78,52 @@ function assessedCard(
   members: MemberAssessment[],
 ): RecommendationsPayload {
   return { ...card(ids), members };
+}
+
+function cardOverRuns(count: number): RecommendationsPayload {
+  return {
+    ...assessedCard(['W-1'], [DEV]),
+    teamStats: {
+      runs: count,
+      perRun: {
+        wallMs: 1,
+        activeMs: 1,
+        waitingOnUserMs: 0,
+        criticalPathMs: 1,
+        turns: 1,
+        calls: 0,
+        costUsd: null,
+        pricedRuns: 0,
+      },
+      totals: {
+        wallMs: 1,
+        activeMs: 1,
+        turns: 1,
+        failedTurns: 0,
+        cancelledTurns: 0,
+        toolCalls: 0,
+        failedToolCalls: 0,
+        calls: 0,
+        costUsd: null,
+      },
+      runList: Array.from({ length: count }, (_, at) => ({
+        runId: `run-${at}`,
+        title: null,
+        createdAt: '2026-10-19T10:00:00.000Z',
+        version: 1,
+        current: true,
+        wallMs: 1,
+        activeMs: 1,
+        waitingOnUserMs: 0,
+        turns: 1,
+        failedTurns: 0,
+        costUsd: null,
+      })),
+      agents: [],
+      callEdges: 0,
+      calls: [],
+    },
+  };
 }
 
 type ChatRun = Pick<
@@ -359,6 +409,21 @@ describe('RecommendationLedgerService (in-memory sqlite)', () => {
       ]);
     });
 
+    it('files an assessment over every run an analysis may read, with each run named', async () => {
+      publish(
+        'analysis-1',
+        5,
+        'recommendations',
+        cardOverRuns(MAX_ANALYSED_RUNS),
+      );
+      await service.settled();
+
+      const [row] = await assessments.rowsOf('dev-team');
+      expect(row?.runs).toBe(MAX_ANALYSED_RUNS);
+      expect(row?.runIds).toHaveLength(MAX_ANALYSED_RUNS);
+      expect(row?.runIds.at(-1)).toBe(`run-${MAX_ANALYSED_RUNS - 1}`);
+    });
+
     it("files a thread analysis's assessments under the team its source run ran, and none of its items", async () => {
       publish(
         'thread-analysis',
@@ -411,6 +476,40 @@ describe('RecommendationLedgerService (in-memory sqlite)', () => {
   });
 
   describe('sweep', () => {
+    it('gives an assessment filed as one run the runs its card names, and leaves the rest of the row', async () => {
+      const payload = cardOverRuns(80);
+      const [filed] = filedAssessmentsOf(
+        {
+          slug: 'dev-team',
+          chatRunId: 'analysis-1',
+          chatKind: 'analysis',
+          judge: { agent: 'codex', model: 'gpt-6.1-sol' },
+        },
+        { seq: 5, createdAt: new Date(0), payload },
+        'v-then',
+      )!;
+      await assessments.file([{ ...filed!, runs: 1, runIds: ['newest'] }]);
+      stored.set('analysis-1', [
+        {
+          seq: 5,
+          kind: 'recommendations',
+          role: null,
+          createdAt: new Date(0),
+          payload: JSON.stringify(payload),
+        },
+      ]);
+
+      await service.sweep();
+
+      expect(await assessments.rowsOf('dev-team')).toEqual([
+        {
+          ...filed,
+          runs: 80,
+          runIds: Array.from({ length: 80 }, (_, at) => `run-${at}`),
+        },
+      ]);
+    });
+
     it('reads an item filed before the rename, whose target says workflow, as a team item', async () => {
       const [filed] = filedRecommendationsOf(
         { slug: 'dev-team', chatRunId: 'analysis-1', chatKind: 'analysis' },

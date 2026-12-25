@@ -15,6 +15,19 @@ export function runListPageOf(query: ListChatsQueryDto): RunListPage {
             id: query.beforeId,
           },
         }),
+    ...(query.order === 'activity'
+      ? {
+          byActivity:
+            query.beforeActivityAt === undefined || query.beforeId === undefined
+              ? {}
+              : {
+                  before: {
+                    at: new Date(query.beforeActivityAt),
+                    id: query.beforeId,
+                  },
+                },
+        }
+      : {}),
     ...(query.runId === undefined ? {} : { runId: query.runId }),
     ...(active === undefined ? {} : { active }),
   };

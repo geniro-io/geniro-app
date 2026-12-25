@@ -355,6 +355,65 @@ describe('egress proxy, over real sockets', () => {
     );
   });
 
+  it('says why a localhost dev server that is not running did not answer', async () => {
+    const port = await closedPort();
+
+    const answer = await new Promise<{ status: number; reason: string }>(
+      (resolve, reject) => {
+        get(
+          {
+            host: '127.0.0.1',
+            port: proxy.port,
+            path: `http://localhost:${port}/`,
+            headers: { Host: `localhost:${port}` },
+          },
+          (res) => {
+            res.resume();
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                reason: res.statusMessage ?? '',
+              }),
+            );
+          },
+        ).on('error', reject);
+      },
+    );
+
+    expect(proxyConnectFailure(answer.status, answer.reason)).toContain(
+      `ECONNREFUSED 127.0.0.1:${port}`,
+    );
+  });
+
+  it('counts its 502 with no cause as a failure once Chromium has trimmed the phrase', () => {
+    expect(proxyConnectFailure(502, PROXY_CONNECT_FAILED.trimEnd())).toBe(
+      'the connection failed',
+    );
+  });
+
+  it('remembers why a tunnel could not be opened until one to that address opens', async () => {
+    const port = await closedPort();
+    const url = `https://localhost:${port}/app?x=1`;
+    expect(proxy.tunnelFailure(url)).toBeNull();
+
+    sockets.push((await sendConnect(proxy.port, `localhost:${port}`)).socket);
+
+    expect(proxy.tunnelFailure(url)).toContain(
+      `ECONNREFUSED 127.0.0.1:${port}`,
+    );
+    expect(proxy.tunnelFailure(`https://127.0.0.1:${port}/`)).toBeNull();
+
+    const server = createTcpServer((socket) => socket.destroy());
+    server.listen(port, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      sockets.push((await sendConnect(proxy.port, `localhost:${port}`)).socket);
+      expect(proxy.tunnelFailure(url)).toBeNull();
+    } finally {
+      await closeServer(server);
+    }
+  });
+
   it("does not pass on a site's reason phrase that mimics the proxy's failure", async () => {
     const mimic = createHttpServer((_req, res) => {
       res.writeHead(502, `${PROXY_CONNECT_FAILED}forged`);

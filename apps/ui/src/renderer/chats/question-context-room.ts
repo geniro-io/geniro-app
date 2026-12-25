@@ -1,11 +1,8 @@
 import { useLayoutEffect } from 'react';
 
-import { focusRaisesKeyboard } from '../components/hardware-keyboard';
+import { focusBringsKeyboard } from '../components/hardware-keyboard';
 import { cssZoomOf } from '../components/ui/css-zoom';
-import {
-  KEYBOARD_RISE_MS,
-  takesTyping,
-} from '../components/use-soft-keyboard-open';
+import { KEYBOARD_RISE_MS } from '../components/use-soft-keyboard-open';
 import { watchPress } from '../components/watch-press';
 import { CARD_SCROLLERS, footerOver } from './use-keep-field-in-view';
 
@@ -255,17 +252,9 @@ export function useContextRoom(
     // A keyboard on its way resizes the box, which caps the block then: capped
     // at the focus too, the question would move twice.
     let rising: ReturnType<typeof setTimeout> | undefined;
-    const raisesKeyboard = ({
-      type,
-      target,
-      relatedTarget,
-    }: FocusEvent): boolean =>
-      type === 'focusin' &&
-      focusRaisesKeyboard(target instanceof Element ? target : null) &&
-      !takesTyping(relatedTarget instanceof Element ? relatedTarget : null);
     const focusMoved = (event: FocusEvent): void => {
       clearTimeout(rising);
-      if (raisesKeyboard(event)) {
+      if (focusBringsKeyboard(event)) {
         owed = false;
         cancelAnimationFrame(frame);
         rising = setTimeout(recap, KEYBOARD_RISE_MS);

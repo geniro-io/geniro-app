@@ -50,7 +50,11 @@ interface FakeWindow extends EventEmitter {
     addChildView: ReturnType<typeof vi.fn>;
     removeChildView: ReturnType<typeof vi.fn>;
   };
-  webContents: { send: ReturnType<typeof vi.fn>; focused: boolean };
+  webContents: {
+    send: ReturnType<typeof vi.fn>;
+    focused: boolean;
+    zoom: number;
+  };
   close: ReturnType<typeof vi.fn>;
 }
 
@@ -105,6 +109,7 @@ vi.mock('electron', async () => {
     isLoading = (): boolean => false;
     stop = vi.fn();
     reload = vi.fn();
+    reloadIgnoringCache = vi.fn();
     navigationHistory = {
       canGoBack: () => false,
       canGoForward: () => false,
@@ -152,6 +157,10 @@ vi.mock('electron', async () => {
     webContents = {
       send: vi.fn(),
       focused: false,
+      zoom: 1,
+      getZoomFactor(): number {
+        return this.zoom;
+      },
       isFocused(): boolean {
         return this.focused;
       },
@@ -217,7 +226,7 @@ vi.mock('./browser-sessions', async (importOriginal) => ({
   configureBrowserSession: h.configure,
 }));
 
-import { BrowserWindow, WebContentsView } from 'electron';
+import { BrowserWindow, type WebContents, WebContentsView } from 'electron';
 
 import {
   BrowserService,
@@ -236,7 +245,9 @@ const newContents = (): FakeContents =>
 const asWindow = (win: FakeWindow): BrowserWindow =>
   win as unknown as BrowserWindow;
 
-function makeService(): {
+function makeService(
+  options: Partial<ConstructorParameters<typeof BrowserService>[0]> = {},
+): {
   service: BrowserService;
   main: FakeWindow;
   createPopout: ReturnType<typeof vi.fn>;
@@ -248,6 +259,7 @@ function makeService(): {
     ready: Promise.resolve(),
     mainWindow: () => asWindow(main),
     createPopout,
+    ...options,
   });
   return { service, main, createPopout };
 }
@@ -1203,6 +1215,7 @@ describe('BrowserService', () => {
         'net::ERR_CERT_AUTHORITY_INVALID',
         {},
         callback,
+        true,
       );
       return callback;
     };
@@ -1213,6 +1226,152 @@ describe('BrowserService', () => {
     service.continueInsecure('run-1', 't1');
 
     expect(ask()).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps a page on show when only an image or a request of it meets a bad certificate, which stays refused', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'http://localhost:3000/', {
+      openedBy: null,
+    });
+    const answer = vi.fn();
+
+    h.appListeners.get('certificate-error')?.(
+      { preventDefault: vi.fn() },
+      h.views[0]?.webContents,
+      'https://localhost:8443/api/me',
+      'net::ERR_CERT_AUTHORITY_INVALID',
+      {},
+      answer,
+      false,
+    );
+
+    expect(answer).toHaveBeenCalledWith(false);
+    expect(service.state('run-1').tabs[0]?.error).toBeNull();
+  });
+
+  it.each([
+    [
+      'getaddrinfo ENOTFOUND no-such.test',
+      'getaddrinfo ENOTFOUND no-such.test',
+    ],
+    [null, 'ERR_TUNNEL_CONNECTION_FAILED'],
+  ])(
+    'names the cause of an https page that did not load when the proxy knows %s',
+    async (known, shown) => {
+      const tunnelFailure = vi.fn(() => known);
+      const { service } = makeService({ tunnelFailure });
+      await service.openTab('run-1', 'https://no-such.test/', {
+        openedBy: null,
+      });
+
+      h.views[0]?.webContents.emit(
+        'did-fail-load',
+        {},
+        -111,
+        'ERR_TUNNEL_CONNECTION_FAILED',
+        'https://no-such.test/',
+        true,
+      );
+
+      expect(tunnelFailure).toHaveBeenCalledWith('https://no-such.test/');
+      expect(service.state('run-1').tabs[0]?.error).toMatchObject({
+        description: shown,
+        certificate: false,
+      });
+    },
+  );
+
+  it('places the page over the pane when the app is zoomed', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://a.test/', { openedBy: null });
+    main.webContents.zoom = 1.5;
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+
+    expect(h.views[0]?.setBounds).toHaveBeenLastCalledWith({
+      x: 15,
+      y: 30,
+      width: 450,
+      height: 300,
+    });
+  });
+
+  it("stops telling a tab's page it is in view once the user sees the tab", async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
+    const tab = service.getTab('run-1', 't1') as BrowserTab;
+    const sendCommand = vi.fn(() => Promise.resolve({}));
+    Object.assign(tab.view.webContents, {
+      debugger: { isAttached: () => true, sendCommand },
+    });
+    tab.toldInView = true;
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+
+    expect(sendCommand).toHaveBeenCalledExactlyOnceWith(
+      'Emulation.setFocusEmulationEnabled',
+      { enabled: false },
+    );
+    expect(tab.toldInView).toBe(false);
+  });
+
+  describe('while the user is in the browser', () => {
+    const contentsOf = (win: FakeWindow): WebContents =>
+      asWindow(win).webContents;
+
+    it('keeps their tab on show when an agent opens another, until they turn elsewhere', async () => {
+      const { service, main } = makeService();
+      await service.openTab('run-1', 'https://mine.test/', { openedBy: null });
+      service.setPaneInUse('run-1', contentsOf(main));
+
+      await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
+      expect(service.activeTabId('run-1')).toBe('t1');
+
+      service.setPaneInUse(null, contentsOf(main));
+      await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
+      expect(service.activeTabId('run-1')).toBe('t3');
+    });
+
+    it('counts a page they took the keyboard to, never one an agent drives', async () => {
+      const { service, main } = makeService();
+      await service.openTab('run-1', 'https://mine.test/', { openedBy: null });
+      service.setBounds('run-1', DOCKED, asWindow(main));
+      const tab = service.getTab('run-1', 't1') as BrowserTab;
+      const page = h.views[0]?.webContents;
+
+      const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
+      service.attachAgentOp(tab, op);
+      page?.emit('focus');
+      expect(service.tabInUse(contentsOf(main))).toBeNull();
+
+      op.end();
+      page?.emit('focus');
+      expect(service.tabInUse(contentsOf(main))).toBe(tab);
+    });
+
+    it('finds the tab a Reload is for, from the page and from the pane around it', async () => {
+      const { service, main } = makeService();
+      await service.openTab('run-1', 'https://mine.test/', { openedBy: null });
+      const tab = service.getTab('run-1', 't1') as BrowserTab;
+
+      expect(service.tabInUse(contentsOf(main))).toBeNull();
+      expect(service.tabInUse(tab.view.webContents)).toBe(tab);
+
+      service.setPaneInUse('run-1', contentsOf(main));
+      expect(service.tabInUse(contentsOf(main))).toBe(tab);
+    });
+
+    it('gives a page no keyboard once they left before it was on show', async () => {
+      const { service, main } = makeService();
+      await service.openTab('run-1', 'https://mine.test/', { openedBy: null });
+      service.setPaneInUse('run-1', contentsOf(main));
+      service.focusActiveTab('run-1');
+
+      service.setPaneInUse(null, contentsOf(main));
+      service.setBounds('run-1', DOCKED, asWindow(main));
+
+      expect(h.views[0]?.webContents.focus).not.toHaveBeenCalled();
+    });
   });
 
   it('reloads a tab and clears its error, from the toolbar and for an agent alike', async () => {

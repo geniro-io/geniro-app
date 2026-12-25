@@ -394,6 +394,11 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
 const field = (id: string): HTMLTextAreaElement =>
   document.body.querySelector<HTMLTextAreaElement>(`#${id}`)!;
 
+const blockIds = (): string[] =>
+  [
+    ...document.body.querySelectorAll<HTMLElement>('[data-slot="block-card"]'),
+  ].map((card) => card.dataset.blockId!);
+
 const buttonNamed = (name: string): HTMLButtonElement =>
   document.body.querySelector<HTMLButtonElement>(
     `button[aria-label="${name}"]`,
@@ -1533,8 +1538,9 @@ describe('Projects page', () => {
       await mountSection('instructions');
 
       await addInstructionFor('Lead');
-      type(field('block-block-1-title'), 'Checklist');
-      type(field('block-block-1-text'), 'Run tests.');
+      const [id] = blockIds();
+      type(field(`block-${id}-title`), 'Checklist');
+      type(field(`block-${id}-text`), 'Run tests.');
       await act(async () => {
         await new Promise((resolve) => {
           setTimeout(resolve, 900);
@@ -1548,7 +1554,7 @@ describe('Projects page', () => {
           overlay: {
             instructionBlocks: [
               {
-                id: 'block-1',
+                id,
                 title: 'Checklist',
                 text: 'Run tests.',
                 audience: ['lead'],
@@ -1586,7 +1592,9 @@ describe('Projects page', () => {
 
       await addInstructionFor('Lead');
 
-      expect(field('block-block-2-title')).not.toBeNull();
+      const [, added] = blockIds();
+      expect(added).not.toBe('block-1');
+      expect(field(`block-${added}-title`)).not.toBeNull();
       await openBlock('block-1');
       expect(field('block-block-1-title').value).toBe('Project only');
     });
@@ -1641,16 +1649,17 @@ describe('Projects page', () => {
       await addInstructionFor('Lead');
       await afterAutosave();
 
-      expect(field('block-block-1-text')).not.toBeNull();
+      const [id] = blockIds();
+      expect(field(`block-${id}-text`)).not.toBeNull();
       expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
 
-      type(field('block-block-1-text'), 'Run tests.');
+      type(field(`block-${id}-text`), 'Run tests.');
       await afterAutosave();
 
       expect(teamsApi.saveTeamOverlay).toHaveBeenCalledTimes(1);
       expect(lastOverlay()).toEqual({
         instructionBlocks: [
-          { id: 'block-1', title: '', text: 'Run tests.', audience: ['lead'] },
+          { id, title: '', text: 'Run tests.', audience: ['lead'] },
         ],
       });
     });

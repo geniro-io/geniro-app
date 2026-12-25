@@ -197,6 +197,7 @@ function readFailedCall(value: unknown): RestartContinuationFailedCall[] {
       callerConversationId: asString(call?.callerConversationId),
       calleeMemberId,
       again: asBoolean(call?.again),
+      resumable: asBoolean(call?.resumable),
     },
   ];
 }
@@ -267,7 +268,7 @@ export function restartContinuationPrompt(
     /** What its caller answered it in this call, which it may never have read. */
     answers?: readonly CallerAnswer[];
     calls: readonly { callId: string; callee: string }[];
-    failedCalls?: readonly { callId: string; callee: string; again: boolean }[];
+    failedCalls?: readonly FailedCallNote[];
     monitors: readonly StoppedMonitor[];
     commands?: readonly string[];
   },
@@ -369,14 +370,19 @@ function untakenMessageText(
   return `The user's message:\n${text.trim() === '' ? `(only pictures, ${pictures})` : text}`;
 }
 
+export interface FailedCallNote {
+  callId: string;
+  callee: string;
+  again: boolean;
+  resumable?: boolean;
+}
+
 /** What a caller is told of its calls the boot closed failed. */
-export function failedCallsText(
-  calls: readonly { callId: string; callee: string; again: boolean }[],
-): string {
+export function failedCallsText(calls: readonly FailedCallNote[]): string {
   const named = calls
     .map(
       (call) =>
-        `${call.callId} (${call.callee}) — ${call.again ? 'the daemon stopped again while it was being continued after an earlier restart' : 'it could not be continued'}`,
+        `${call.callId} (${call.callee}) — ${call.again ? 'the daemon stopped again while it was being continued after an earlier restart' : 'it could not be continued'}${call.resumable ? `, and thread: '${call.callId}' goes on with its conversation` : ''}`,
     )
     .join('; ');
   return `Failed and not continued: ${named}. ${calls.length === 1 ? 'Its' : 'Their'} work is unfinished — take it over or call again.`;

@@ -4596,6 +4596,44 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
     expect(envelope).not.toHaveProperty('mode');
   });
 
+  it.each([
+    [
+      'failed',
+      'CALLEE_FAILED[crashed]: claude exited with code 1',
+      {
+        status: 'failed',
+        finalText: null,
+        error: 'claude exited with code 1',
+        failureClass: 'crashed',
+      },
+    ],
+    [
+      'cancelled',
+      'CALLEE_CANCELLED: the callee turn was cancelled',
+      { status: 'cancelled', finalText: null },
+    ],
+  ] as const)(
+    'a restarted daemon still says why a %s call ended on the row that wakes its caller',
+    async (status, error, instantOutcome) => {
+      const before = harness({ noSession: true, instantOutcome });
+      await startAsync(before.broker);
+      await flush();
+
+      const after = harness({ isNodeLive: () => false, wakeNode: () => true });
+      const restarted = new CallBroker();
+      restarted.registerRun(
+        'run-1',
+        after.capability,
+        readCallSeed(before.items),
+      );
+      restarted.drainCaller('run-1', 'orch');
+
+      expect(
+        after.items.find((item) => item.kind === 'system')?.payload,
+      ).toMatchObject({ wake: [{ callId: 'call-1', status, error }] });
+    },
+  );
+
   it('tells only the caller that collected a result that it was collected', async () => {
     const { broker } = harness();
     await startAsync(broker);

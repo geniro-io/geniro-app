@@ -10589,6 +10589,8 @@ export interface RestartContinuationFailedCall {
   calleeMemberId: string;
   /** It had already been continued once, and an update or a restart cut it off again. */
   again: boolean;
+  /** Its session was saved, so a call on its thread goes on from there. */
+  resumable: boolean;
 }
 
 export interface RestartContinuationMonitor {

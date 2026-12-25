@@ -108,6 +108,7 @@ export class ReviewCommentsController {
           storedText: message.storedText,
           review: message.review,
           ownTurn: true,
+          byPerson: true,
         }),
     );
   }

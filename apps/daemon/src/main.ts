@@ -86,6 +86,7 @@ import { RestartContinuationService } from './v1/teams/services/restart-continua
 import { TeamCardsService } from './v1/teams/services/team-cards.service';
 import { TeamExecutorService } from './v1/teams/services/team-executor.service';
 import { TeamProposalService } from './v1/teams/services/team-proposal.service';
+import { PullRequestFollowService } from './v1/pull-requests/services/pull-request-follow.service';
 import { ThreadDeliveryService } from './v1/teams/services/thread-delivery.service';
 
 /**
@@ -174,6 +175,7 @@ let hostWakeChats: HostWakeChatDelivery | null = null;
 let restartContinuations: RestartContinuationService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
+let pullRequestFollows: PullRequestFollowService | null = null;
 let wallWork: WallWorkService | null = null;
 let heldWorkSweep: HeldWorkSweepService | null = null;
 let payloadRefs: PayloadRefsSweepService | null = null;
@@ -261,6 +263,12 @@ bootstrapper.addExtension(
           void shares?.republishOwedWakes();
           void threadDelivery?.republishOwed();
         }
+        // Off the boot path: pull requests a stop or an older build left without a record.
+        void pullRequestFollows?.fillMissing().catch((err: unknown) => {
+          Logger.warn(
+            `the pull requests of recent threads were not filed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
         // Off the boot path too: it folds every agent of every run settled
         // before the wall ledger existed, and the ledger's per-turn key makes
         // it safe beside the live catch-up.
@@ -449,6 +457,7 @@ bootstrapper.addExtension(
       restartContinuations = app.get(RestartContinuationService);
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);
+      pullRequestFollows = app.get(PullRequestFollowService);
       wallWork = app.get(WallWorkService);
       heldWorkSweep = app.get(HeldWorkSweepService);
       payloadRefs = app.get(PayloadRefsSweepService);

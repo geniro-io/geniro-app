@@ -707,7 +707,9 @@ export class TaskRunsService implements OnModuleInit {
       };
       // Before the send, which reads the run row for the turn.
       await this.chats.updateSettings(run.id, resolved);
-      await this.chats.sendMessage(run.id, message);
+      await this.chats.sendMessage(run.id, message, [], {
+        byPerson: byPersonOf(input),
+      });
       return wire;
     } catch (error) {
       await this.returnCard(task, input);
@@ -781,7 +783,19 @@ export class TaskRunsService implements OnModuleInit {
         );
       }
       await this.executor.putMembersInAuto(run.id);
-      await this.executor.sendMessage(run.id, message);
+      await this.executor.sendMessage(
+        run.id,
+        message,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        byPersonOf(input),
+      );
       return wire;
     } catch (error) {
       await this.returnCard(task, input);
@@ -851,10 +865,24 @@ export class TaskRunsService implements OnModuleInit {
       const message = await this.continuation(task, input, run, em);
       if (kind === 'agent') {
         await this.chats.updateSettings(run.id, { taskInstructions });
-        await this.chats.sendMessage(run.id, message);
+        await this.chats.sendMessage(run.id, message, [], {
+        byPerson: byPersonOf(input),
+      });
       } else {
         await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
-        await this.executor.sendMessage(run.id, message);
+        await this.executor.sendMessage(
+        run.id,
+        message,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        byPersonOf(input),
+      );
       }
       return await this.tasks.get(task.id);
     } catch (error) {
@@ -1302,4 +1330,9 @@ function identifierOf(
 ): { taskIdentifier?: string } {
   const identifier = taskIdentifier(project.taskKey, task.number);
   return identifier === null ? {} : { taskIdentifier: identifier };
+}
+
+/** A start the user pressed, not one the autopilot, a schedule or the command center made. */
+function byPersonOf(input: Pick<StartTaskRun, 'startedBy'>): boolean {
+  return (input.startedBy ?? 'user') === 'user';
 }

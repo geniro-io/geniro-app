@@ -232,6 +232,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     goals: [],
     outcome: null,
     flag: null,
+  pullRequestFix: { on: true, from: 'app' },
   });
 
   const start = (over: Partial<StartTaskRun> = {}): StartTaskRun => ({

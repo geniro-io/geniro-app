@@ -18,6 +18,7 @@ export * from './McpRegistryApi';
 export * from './MemoriesApi';
 export * from './PluginsApi';
 export * from './ProjectsApi';
+export * from './PullRequestsApi';
 export * from './SchedulesApi';
 export * from './SharesApi';
 export * from './SpeechApi';

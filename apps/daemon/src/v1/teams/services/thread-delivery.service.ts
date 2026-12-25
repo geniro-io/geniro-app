@@ -36,6 +36,7 @@ import { ItemCallIndexService } from '../../agents/services/item-call-index.serv
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
@@ -125,6 +126,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     private readonly seqs: ItemSeqAllocator,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {}
 
   onModuleInit(): void {
@@ -321,6 +323,7 @@ export class ThreadDeliveryService implements OnModuleInit {
   ): Promise<DeliveredWaitingMessageWire> {
     return this.routing.run(runId, async () => {
       const message = await this.inbox.waitingMessage(runId, messageId);
+      await this.pullRequestNews?.personActed(runId);
       return this.route(runId, [message], {
         mayJoin: true,
         resending: false,

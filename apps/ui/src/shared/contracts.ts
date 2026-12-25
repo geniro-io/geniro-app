@@ -953,6 +953,14 @@ export interface Settings {
    */
   keptSessionLimit: number | null;
   /**
+   * Whether geniro sends failed checks and conflicts of the pull requests its
+   * threads open back to their agents. `offSince` is when it was last switched
+   * off and `followSince` when this Geniro first ran; both are main's alone.
+   *
+   * TWIN PARSER: `PullRequestFixConfigSchema` in the daemon's `v1/agents/chat.types.ts`.
+   */
+  pullRequests: PullRequestFixSettings;
+  /**
    * Keep the Mac from idle sleep while any agent works, and only then
    * (`main/keep-awake.ts`). The display still sleeps, and so does a closed lid.
    */
@@ -2252,6 +2260,43 @@ export interface PullRequestInfo {
    * the same. A surface draws the row without the checks mark for a null.
    */
   checks?: PullRequestChecks | null;
+  /**
+   * What stands between an open pull request and its merge. Null or absent when
+   * the host refused these fields: the row then keeps the `checks` mark alone.
+   */
+  landing?: PullRequestLanding | null;
+}
+
+export interface PullRequestFixSettings {
+  autoFix: boolean;
+  offSince: string | null;
+  followSince: string | null;
+}
+
+export type PullRequestLandingChecks =
+  | 'none'
+  | 'skipped'
+  | 'running'
+  | 'passed'
+  | 'failed'
+  | 'optional-failed'
+  | 'cancelled'
+  | 'waits-for-press';
+
+export interface PullRequestLanding {
+  checks: PullRequestLandingChecks;
+  /** Null while the host does not know. */
+  conflict: boolean | null;
+  review: 'approved' | 'required' | 'changes-requested' | 'none';
+  /** `queue`: it merges through the host's own queue. `blocked`: by a rule no other field names. */
+  rule: 'clear' | 'behind' | 'queue' | 'blocked' | 'unknown';
+  /** Its author is the signed-in account. */
+  mine: boolean;
+  /** Unresolved review threads, counted by the host; null when it cannot say. */
+  openThreads: number | null;
+  mayMerge: boolean;
+  /** The host lets this account merge past a missing review, as far as the pull request itself tells; always false on GitLab. */
+  maySkipReview: boolean;
 }
 
 /** The checks of a pull request's head commit, folded from GitHub's own states. */

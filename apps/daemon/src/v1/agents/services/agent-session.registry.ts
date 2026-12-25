@@ -1151,9 +1151,10 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   /**
    * Whether a kept process works with no turn of ours in flight, counting a
    * detached command only while its run took a turn within `detachedForMs`:
-   * a dev server nobody has used since is running, not working.
+   * a dev server nobody has used since is running, not working. With `runId`,
+   * only that run's processes are asked.
    */
-  worksBetweenTurns(detachedForMs: number): boolean {
+  worksBetweenTurns(detachedForMs: number, runId?: string): boolean {
     const now = Date.now();
     const runLastUsed = new Map(this.runUsedAt);
     for (const [key, entry] of this.entries) {
@@ -1166,6 +1167,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     for (const [key, entry] of this.entries) {
       if (
         entry.session.alive &&
+        (runId === undefined || runIdOfSessionKey(key) === runId) &&
         (this.worksOffTurn(entry) ||
           (entry.session.shellsRunning > 0 &&
             now - (runLastUsed.get(runIdOfSessionKey(key)) ?? 0) <

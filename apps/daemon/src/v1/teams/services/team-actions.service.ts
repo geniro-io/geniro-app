@@ -82,6 +82,11 @@ export class TeamActionsService {
       message.clientMessageId,
       undefined,
       from + message.storedText,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      true,
     );
   }
 
@@ -95,8 +100,20 @@ export class TeamActionsService {
       run: 'team',
       clientMessageId,
       via,
-      deliverMessage: (text, id, action) =>
-        this.executor.sendMessage(runId, attributed(text, action), [], id),
+      deliverMessage: (text, id, action, byPerson) =>
+        this.executor.sendMessage(
+          runId,
+          attributed(text, action),
+          [],
+          id,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          undefined,
+          byPerson,
+        ),
     });
   }
 

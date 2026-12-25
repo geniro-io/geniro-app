@@ -2087,6 +2087,48 @@ export class RunDao extends BaseDao<Run> {
     return row?.threadOutcome ?? null;
   }
 
+  /** Every run that opened a pull request, with that list alone: the other columns are large. */
+  async pullRequestsOfAll(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'pullRequests'>[]> {
+    return this.getRepo(txEm).find(
+      { pullRequests: { $ne: null } },
+      { fields: ['id', 'pullRequests'], disableIdentityMap: true },
+    );
+  }
+
+  /** The switches, stamps and shelf of these runs, oldest first: what decides who receives a pull request's news. */
+  async pullRequestReceivers(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<
+    Pick<
+      Run,
+      | 'id'
+      | 'profileId'
+      | 'archivedAt'
+      | 'createdAt'
+      | 'pullRequestFix'
+      | 'pullRequestFixAt'
+    >[]
+  > {
+    return this.getRepo(txEm).find(
+      { id: { $in: [...runIds] } },
+      {
+        fields: [
+          'id',
+          'profileId',
+          'archivedAt',
+          'createdAt',
+          'pullRequestFix',
+          'pullRequestFixAt',
+        ],
+        orderBy: { createdAt: 'asc', id: 'asc' },
+        disableIdentityMap: true,
+      },
+    );
+  }
+
   async userFlagOf(
     runId: string,
     txEm?: EntityManager,

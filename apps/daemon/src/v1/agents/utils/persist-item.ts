@@ -13,6 +13,7 @@ import {
   RunGroupColorSchema,
   type RunHoldUnit,
   type RunPreview,
+  type RunPullRequestFix,
   type RunWire,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
@@ -245,6 +246,8 @@ export function runToWire(
   monitorsStopped = 0,
   /** The tools of the run's handed-back script calls still running (`ScriptWaits.toolsOf`). */
   scriptWaits: readonly string[] = [],
+  /** Whether geniro fixes the thread's pull requests (`PullRequestNewsService.chatFix`). */
+  pullRequestFix: RunPullRequestFix = { on: true, from: 'app' },
 ): RunWire {
   return {
     id: run.id,
@@ -348,5 +351,6 @@ export function runToWire(
       readRunGoals(run.goals),
     ),
     flag: readUserFlag(run.userFlag),
+    pullRequestFix,
   };
 }

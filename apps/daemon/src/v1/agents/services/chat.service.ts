@@ -433,6 +433,7 @@ import { SurfaceService } from './surface.service';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
 import { ThreadAnswerService } from './thread-answer.service';
+import { PullRequestNewsService } from './pull-request-news.service';
 import { ThreadInboxService } from './thread-inbox.service';
 import { TurnFolderService } from './turn-folder.service';
 import {
@@ -1217,6 +1218,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly hostCallWaits?: HostCallWaits,
     /** The answers no agent has been handed yet. Optional for the positional specs. */
     @Optional() private readonly answerOutbox?: AnswerOutbox,
+    /** News of the thread's pull requests, drained at a turn's start. Optional for the positional specs. */
+    @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {}
 
   /**
@@ -7326,6 +7329,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...trust,
         ...retryOf,
         ownTurn: true,
+        byPerson: true,
         ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
         storedText: resend.storedText,
       });
@@ -7351,6 +7355,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.sessions.close(runId, 'its turn was retried');
     await this.sendMessage(runId, '', [], {
       resumeOnly: true,
+      byPerson: true,
       ...retryOf,
       ...trust,
     });
@@ -7479,6 +7484,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.sendMessageOnce(em, run, said.text, images, {
           ...options,
           storedText: said.storedText,
+          ...(options.byPerson === true
+            ? {
+                beforeHandOff: () => {
+                  options.beforeHandOff?.();
+                  void this.pullRequestNews?.personActed(runId);
+                },
+              }
+            : {}),
         }),
       options.pressTrace,
       options.resends,
@@ -8069,6 +8082,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         isSlashCommand(text)
           ? []
           : ((await this.threadInbox?.takeForTurn(runId, em)) ?? []);
+      const pullRequestNews =
+        options.resumeOnly === true ||
+        geniroCommand !== null ||
+        isSlashCommand(text)
+          ? null
+          : ((await this.pullRequestNews?.takeForTurn(runId)) ?? null);
       /**
        * What the CLI is actually asked this turn.
        *
@@ -8099,11 +8118,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 runId,
                 em,
               )),
-              threadMessages.length === 0
-                ? geniroCommand
-                  ? geniroCommand.prompt
-                  : promptText
-                : `${promptText}\n\n${threadMessagesPrompt(threadMessages)}`,
+              geniroCommand
+                ? geniroCommand.prompt
+                : [
+                    promptText,
+                    ...(threadMessages.length === 0
+                      ? []
+                      : [threadMessagesPrompt(threadMessages)]),
+                    ...(pullRequestNews === null
+                      ? []
+                      : [pullRequestNews.prompt]),
+                  ].join('\n\n'),
             );
 
       const node = await this.nodeStateDao.getByRunNode(
@@ -10238,6 +10263,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           );
         });
       }
+      if (pullRequestNews !== null && owningSession !== null) {
+        enqueue(async () => {
+          await this.persist(
+            em,
+            runId,
+            await this.seqs.reserve(runId),
+            'system',
+            null,
+            pullRequestNews.row,
+          );
+          await this.pullRequestNews?.markTold(runId, pullRequestNews);
+        });
+      }
       // How a mid-turn approval change reaches THIS turn's own seam. The
       // closure variable above is what the auto-approve branch reads on every
       // `approval_request`, so telling the CLI alone would leave the daemon
@@ -11611,6 +11649,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       team?.callsWaiting ?? null,
       this.monitorStops?.count(run.id) ?? 0,
       this.scriptWaits?.toolsOf(run.id) ?? [],
+      this.pullRequestNews?.chatFix(run),
     );
   }
 

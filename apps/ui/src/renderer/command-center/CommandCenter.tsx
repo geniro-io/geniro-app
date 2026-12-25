@@ -187,7 +187,6 @@ const GraphView = lazy(() =>
 
 const ALL_PROJECTS = '__all__';
 const NO_PROJECT = '__none__';
-const NO_PROJECTS: readonly { id: string; name: string }[] = [];
 
 /** How often the idle marks and the graph's lit edges move on. */
 const CLOCK_TICK_MS = 30_000;
@@ -553,7 +552,7 @@ export function CommandCenter({
     client,
     // The manager's chat draws them too, and stays mounted behind another page.
     active || board.manager !== null,
-    projects ?? NO_PROJECTS,
+    projects,
     libraryTeams,
   );
   const noticeStore = useSettingsNotices({

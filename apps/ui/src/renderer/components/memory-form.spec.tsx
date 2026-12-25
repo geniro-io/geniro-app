@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ComponentProps } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, type Mock, vi } from 'vitest';
+import { describe, expect, it, type Mock, onTestFinished, vi } from 'vitest';
 
 import {
   MEMORY_PROJECTS,
@@ -62,6 +62,7 @@ function render(
     saving?: boolean;
     error?: string | null;
     locked?: boolean;
+    projects?: ComponentProps<typeof MemoryForm>['projects'];
   } = {},
 ): { el: HTMLDivElement; spies: Spies } {
   const spies: Spies = {
@@ -74,7 +75,9 @@ function render(
     root!.render(
       <MemoryForm
         value={spies.store}
-        projects={MEMORY_PROJECTS}
+        projects={
+          props.projects === undefined ? MEMORY_PROJECTS : props.projects
+        }
         teams={MEMORY_TEAMS}
         scopeLocked={props.locked ?? false}
         saving={props.saving ?? false}
@@ -247,6 +250,54 @@ describe('MemoryForm', () => {
     expect(reveal).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
   });
 
+  it('says a refusal in a place it always keeps, so Save stays under the pointer', () => {
+    const { el, spies } = render(VALID);
+    const form = el.querySelector<HTMLElement>('[data-slot="memory-form"]')!;
+    const slot = form.querySelector<HTMLElement>('[data-slot="error-slot"]')!;
+    const fields = [...form.children];
+    expect(slot.classList).toContain('h-[32px]');
+
+    answerSave(spies, { error: 'Similar entries exist: m33.' });
+
+    expect(slot.textContent).toBe('Similar entries exist: m33.');
+    expect([...form.children]).toEqual(fields);
+  });
+
+  it('scrolls the page by the height of a conflict it adds, so Save stays under the pointer', () => {
+    const { el, spies } = render(VALID);
+    el.style.overflowY = 'auto';
+    Object.defineProperty(el, 'scrollHeight', { value: 900 });
+    Object.defineProperty(el, 'clientHeight', { value: 400 });
+    el.scrollTop = 100;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const top = this.matches('[data-slot="memory-form-changed"]')
+          ? 300
+          : 480;
+        return new DOMRect(0, top, 300, 28);
+      },
+    );
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+
+    answerSave(spies, { changed: memoryEntry({ rev: 2 }) });
+
+    expect(el.scrollTop).toBe(280);
+  });
+
+  it('shows the whole name of every project and team in the scope menu', () => {
+    const { el } = render(VALID);
+    act(() => {
+      el.querySelectorAll<HTMLElement>('[data-menu-trigger]')[0]!.click();
+    });
+    const labels = [...el.querySelectorAll('[data-slot="menu-item-label"]')];
+    for (const { name } of [...MEMORY_PROJECTS, ...MEMORY_TEAMS]) {
+      const label = labels.find((candidate) => candidate.textContent === name)!;
+      expect(label.classList).not.toContain('truncate');
+    }
+  });
+
   it('keeps the typed title and note in its store', () => {
     const { el, spies } = render(VALID);
     type(titleField(el), 'New title');
@@ -283,6 +334,23 @@ describe('MemoryForm', () => {
       projectId: null,
       teamSlug: null,
     });
+  });
+
+  it('names a deleted project in the scope of an entry left under it, and files the entry elsewhere', () => {
+    const { el, spies } = render({ ...VALID, projectId: 'gone-project' });
+    const scope = el.querySelector<HTMLElement>('[id$="-scope"]')!;
+    expect(scope.textContent).toContain('A removed project');
+    pick(el, 0, 'Global');
+    expect(spies.store.get().projectId).toBeNull();
+    expect(scope.textContent).toBe('Global');
+  });
+
+  it('never calls a project removed before the projects are read', () => {
+    const { el } = render(
+      { ...VALID, projectId: 'project-billing' },
+      { projects: null },
+    );
+    expect(el.textContent).not.toContain('A removed project');
   });
 
   it('keeps a team the library no longer lists selectable under its slug', () => {

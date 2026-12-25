@@ -107,6 +107,18 @@ export const ChangedElsewhere: Story = {
   },
 };
 
+export const LeftUnderARemovedProject: Story = {
+  args: {
+    initial: {
+      title: 'Deploys go through the canary',
+      body: 'Watch it for ten minutes before the full rollout.',
+      type: 'project',
+      projectId: 'project-gone',
+      teamSlug: null,
+    },
+  },
+};
+
 export const FiledUnderATeam: Story = {
   args: {
     initial: {

@@ -7121,6 +7121,15 @@ export const GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES = 10;
 export const GOAL_CHECK_TIMEOUT_MAX_MINUTES = 60;
 export const GOAL_CHECK_TOUCHED_MAX = 5;
 
+/**
+ * What proves a goal: a command Geniro runs, or the user's own word on a
+ * picture, on a page of the chat, or on nothing but what they were told.
+ */
+export const GoalCheckKindSchema = z
+  .enum(['command', 'picture', 'page', 'person'])
+  .meta({ id: 'GoalCheckKind' });
+export type GoalCheckKind = z.infer<typeof GoalCheckKindSchema>;
+
 export const GoalClosedBySchema = z
   .enum(['user', 'agent', 'geniro'])
   .meta({ id: 'GoalClosedBy' });
@@ -7186,8 +7195,44 @@ export const CodeStampReadingSchema = z.object({
 });
 export type CodeStampReading = z.infer<typeof CodeStampReadingSchema>;
 
+/** What an agent put before the user for a goal only they can confirm. */
+export const GoalShownSchema = z
+  .object({
+    id: z
+      .string()
+      .describe(
+        'Names exactly this: other words, another picture or another version of the page has another id',
+      ),
+    text: z.string().describe("The agent's words"),
+    at: z.string(),
+    picture: z
+      .object({
+        attachmentId: z
+          .string()
+          .describe("Geniro's own copy, read with readChatAttachment"),
+        mediaType: AttachmentMediaTypeSchema,
+        name: z.string(),
+      })
+      .nullable(),
+    page: z
+      .object({
+        artifactId: z.string(),
+        version: z.number().int().describe('The version shown, kept as it was'),
+        title: z.string(),
+      })
+      .nullable(),
+  })
+  .meta({ id: 'GoalShown' });
+export type GoalShown = z.infer<typeof GoalShownSchema>;
+
 export const RunGoalCheckSchema = z
   .object({
+    kind: GoalCheckKindSchema.optional().describe(
+      'Absent is a command. Of any other kind only the user proves the goal, and command is empty',
+    ),
+    shown: GoalShownSchema.optional().describe(
+      'What the agent put before the user; absent on a command and until it did',
+    ),
     command: z.string(),
     folder: z.string().describe('The absolute folder the command runs in'),
     timeoutMinutes: z.number().int(),
@@ -7228,6 +7273,7 @@ export type RunGoalCheck = z.infer<typeof RunGoalCheckSchema>;
 
 export const GoalCheckSpecSchema = z
   .object({
+    kind: GoalCheckKindSchema.optional().describe('Absent is a command'),
     command: z.string(),
     folder: z.string(),
     timeoutMinutes: z.number().int(),
@@ -7300,6 +7346,21 @@ export const RunGoalSchema = z
   .meta({ id: 'RunGoal' });
 export type RunGoal = z.infer<typeof RunGoalSchema>;
 
+/** The worst thing between a run's goals and "all proven". */
+export const GoalProofStateSchema = z
+  .enum(['waiting', 'failed', 'checking', 'stale', 'unproven', 'proven'])
+  .meta({ id: 'GoalProofState' });
+
+/** "3 of 4 goals proven", for a surface that does not hold the goals themselves. */
+export const GoalProofCountSchema = z
+  .object({
+    proven: z.number().int(),
+    counted: z.number().int().describe('Every goal not dropped'),
+    state: GoalProofStateSchema.describe('waiting: for the user'),
+  })
+  .meta({ id: 'GoalProofCount' });
+export type GoalProofCount = z.infer<typeof GoalProofCountSchema>;
+
 export const RunGoalsWireSchema = z.object({
   goals: z.array(RunGoalSchema),
 });
@@ -7331,9 +7392,26 @@ export const GoalCheckTimeoutSchema = z
   .min(1)
   .max(GOAL_CHECK_TIMEOUT_MAX_MINUTES);
 
+/** What is wrong with a check's fields taken together, or null: a command belongs to a command alone. */
+export function checkFieldsRefusal(check: {
+  kind?: GoalCheckKind;
+  command?: string;
+  timeoutMinutes?: number;
+}): string | null {
+  if ((check.kind ?? 'command') === 'command') {
+    return check.command === undefined ? 'a check needs a command' : null;
+  }
+  return check.command === undefined && check.timeoutMinutes === undefined
+    ? null
+    : 'a check the user decides runs no command: leave the command and its time limit out';
+}
+
 export const RunGoalCheckInputSchema = z
   .object({
-    command: GoalCheckCommandSchema,
+    kind: GoalCheckKindSchema.optional().describe('Absent is a command'),
+    command: GoalCheckCommandSchema.optional().describe(
+      'Required for a command, refused for every other kind',
+    ),
     folder: GoalCheckFolderSchema.optional().describe(
       "Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays",
     ),
@@ -7344,6 +7422,12 @@ export const RunGoalCheckInputSchema = z
       .describe(
         'The proof holds however the code changes. Absent: off for a new command, as it was for the same one',
       ),
+  })
+  .superRefine((check, ctx) => {
+    const message = checkFieldsRefusal(check);
+    if (message !== null) {
+      ctx.addIssue({ code: 'custom', message });
+    }
   })
   .meta({ id: 'RunGoalCheckInput' });
 export type RunGoalCheckInput = z.infer<typeof RunGoalCheckInputSchema>;
@@ -7393,6 +7477,13 @@ export const RunGoalCloseSchema = z.object({
     .refine(
       (evidence) => !hasHiddenText(evidence, true),
       'holds a control or format character',
+    ),
+  shown: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      'For achieved on a goal only the user confirms: `check.shown.id` as the screen showed it, null or absent when it showed nothing. Anything else there now is refused',
     ),
 });
 export type RunGoalClose = z.infer<typeof RunGoalCloseSchema>;
@@ -7463,6 +7554,8 @@ export type GoalRefusalCode =
   | 'GOAL_CHECKING'
   | 'GOAL_CHANGE_PENDING'
   | 'GOAL_CHECK_CHANGED'
+  | 'GOAL_SHOWN_CHANGED'
+  | 'GOAL_NEEDS_USER'
   | 'GOAL_NO_CHECK';
 
 /** The permission card for commands an agent set as checks. Never an MCP tool. */
@@ -7496,8 +7589,8 @@ export interface GoalCheckCardInput {
 export interface GoalChangeCardInput {
   goalId: string;
   kind: GoalChangeKind;
-  /** Why the goal is protected: the user typed it, its check failed once, or the user asked for it. */
-  why: 'typed' | 'failed' | 'requested';
+  /** Why the goal is protected: the user typed it, its check failed once, only the user confirms it, or the user asked for it. */
+  why: 'typed' | 'failed' | 'confirms' | 'requested';
   failedAt: string | null;
   /** Only while that failure is still the check's last result. */
   failedExitCode: number | null;
@@ -7515,6 +7608,7 @@ export const GOAL_EVENT_KINDS = [
   'goal_dropped',
   'goal_removed',
   'goal_reopened',
+  'confirm_asked',
   'success_refused',
 ] as const;
 export type GoalEventKind = (typeof GOAL_EVENT_KINDS)[number];

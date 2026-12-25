@@ -15,6 +15,7 @@ import type { GalleryImageService } from '../../agents/services/gallery-image.se
 import type { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import type { GlobalChatSearchService } from '../../agents/services/global-chat-search.service';
 import type { GoalCheckService } from '../../agents/services/goal-check.service';
+import type { GoalEvidenceService } from '../../agents/services/goal-evidence.service';
 import type { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { GoalsService } from '../../agents/services/goals.service';
 import type { KnowledgeItemsService } from '../../agents/services/knowledge-items.service';
@@ -178,6 +179,7 @@ export interface McpToolDeps {
   /** The commands that prove goals. Absent in specs of goals with none. */
   goalChecks?: GoalCheckService;
   goalCommands?: GoalCommandPolicy;
+  goalEvidence?: GoalEvidenceService;
   goalWriters: GoalWritersBroker;
   reviewComments: ReviewCommentsService;
   stages: StageService;
@@ -271,6 +273,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.goalWriters,
       deps.goalChecks,
       deps.goalCommands,
+      deps.goalEvidence,
     ),
     new AnswerReviewCommentTool(deps.reviewComments),
     new FlagIssueTool(deps.flags),

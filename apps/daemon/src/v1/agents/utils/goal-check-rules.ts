@@ -9,12 +9,30 @@ import {
   CodeStampSchema,
   type GoalAsker,
   GoalChangeKindSchema,
+  type GoalCheckKind,
+  GoalCheckKindSchema,
   type GoalCheckSpec,
   GoalCheckSpecSchema,
+  type GoalProofCount,
+  type GoalShown,
+  GoalShownSchema,
   GoalStatusSchema,
   type RunGoal,
 } from '../chat.types';
 import { parseJsonColumn } from './json-util';
+
+export function checkKind(check: {
+  kind?: GoalCheckKind | null;
+}): GoalCheckKind {
+  return check.kind ?? 'command';
+}
+
+/** Whether only the user's own word proves a goal with this check: no command runs for it. */
+export function userDecides(
+  check: { kind?: GoalCheckKind | null } | undefined,
+): boolean {
+  return check !== undefined && checkKind(check) !== 'command';
+}
 
 /** The one command and folder an approval is for: a change of either asks again. */
 export function checkApprovalKey(
@@ -83,23 +101,28 @@ export function unprovenGoals(goals: readonly RunGoal[]): RunGoal[] {
 
 /**
  * Whether an agent's change of this goal waits on the user's card: the user
- * typed or reworded it in the app, its check failed once, or it came from the
- * user and has, or had, a check.
+ * typed or reworded it in the app, its check failed once, only the user may
+ * confirm it, or it came from the user and has, or had, a check.
  */
 export function asksBeforeChange(
   goal: Pick<Goal, 'byUser' | 'source' | 'checkSince' | 'checkFailedAt'>,
+  check?: Pick<GoalCheck, 'kind'>,
 ): boolean {
-  return protectionOf(goal) !== null;
+  return protectionOf(goal, check) !== null;
 }
 
 export function protectionOf(
   goal: Pick<Goal, 'byUser' | 'source' | 'checkSince' | 'checkFailedAt'>,
-): 'typed' | 'failed' | 'requested' | null {
+  check?: Pick<GoalCheck, 'kind'>,
+): 'typed' | 'failed' | 'confirms' | 'requested' | null {
   if (goal.byUser === true) {
     return 'typed';
   }
   if (goal.checkFailedAt !== null) {
     return 'failed';
+  }
+  if (userDecides(check)) {
+    return 'confirms';
   }
   return goal.checkSince !== null &&
     (goal.source === 'user' || goal.byUser === null)
@@ -122,6 +145,7 @@ const StoredGoalChangeSchema = z.object({
   basis: z.object({
     text: z.string(),
     status: GoalStatusSchema,
+    kind: GoalCheckKindSchema.nullable().optional(),
     command: z.string().nullable(),
     folder: z.string().nullable(),
     timeoutMinutes: z.number().nullable(),
@@ -157,6 +181,14 @@ export function readStamp(column: string | null): CodeStamp | null {
   return parsed.success ? parsed.data : null;
 }
 
+export function readShown(column: string | null): GoalShown | null {
+  if (column === null) {
+    return null;
+  }
+  const parsed = GoalShownSchema.safeParse(parseJsonColumn(column));
+  return parsed.success ? parsed.data : null;
+}
+
 export function readTouched(column: string | null): string[] {
   if (column === null) {
     return [];
@@ -170,9 +202,74 @@ export function sameCode(a: CodeStamp, b: CodeStamp): boolean {
   return a.root === b.root && a.tree === b.tree;
 }
 
-export function sameCommand(
-  a: Pick<GoalCheckSpec, 'command' | 'folder'>,
-  b: Pick<GoalCheckSpec, 'command' | 'folder'>,
-): boolean {
-  return a.command === b.command && a.folder === b.folder;
+type CheckIdentity = Pick<GoalCheckSpec, 'command' | 'folder'> & {
+  kind?: GoalCheckKind | null;
+};
+
+export function sameCommand(a: CheckIdentity, b: CheckIdentity): boolean {
+  return (
+    checkKind(a) === checkKind(b) &&
+    a.command === b.command &&
+    a.folder === b.folder
+  );
+}
+
+/** What keeps one goal from being proven, as the count words it. */
+function blockerOf({
+  status,
+  check,
+  pendingChange,
+}: RunGoal): GoalProofCount['state'] {
+  if (check?.activity === 'waiting_approval') {
+    return 'waiting';
+  }
+  if (check !== undefined && isChecking(check)) {
+    return 'checking';
+  }
+  if (status === 'not_achieved') {
+    return 'unproven';
+  }
+  if (check?.result === 'failed' || check?.result === 'timed_out') {
+    return 'failed';
+  }
+  if (
+    pendingChange !== undefined ||
+    (userDecides(check) && check?.shown !== undefined)
+  ) {
+    return 'waiting';
+  }
+  return check?.result === 'passed' &&
+    check.lastAttempt === null &&
+    check.proof === 'stale'
+    ? 'stale'
+    : 'unproven';
+}
+
+const PROOF_STATE_ORDER = [
+  'waiting',
+  'failed',
+  'checking',
+  'stale',
+  'unproven',
+] as const satisfies readonly GoalProofCount['state'][];
+
+/**
+ * "3 of 4 goals proven" of a run whose goals carry checks; null for every other.
+ *
+ * TWIN: `proofCount` in `apps/ui/src/renderer/chats/goal-state.ts` counts the
+ * same goals for the thread itself.
+ */
+export function proofCountOf(goals: readonly RunGoal[]): GoalProofCount | null {
+  const counted = goals.filter((goal) => goal.status !== 'dropped');
+  if (counted.every((goal) => goal.check === undefined)) {
+    return null;
+  }
+  const left = new Set(
+    counted.filter((goal) => !goalProven(goal)).map(blockerOf),
+  );
+  return {
+    proven: counted.filter(goalProven).length,
+    counted: counted.length,
+    state: PROOF_STATE_ORDER.find((state) => left.has(state)) ?? 'proven',
+  };
 }

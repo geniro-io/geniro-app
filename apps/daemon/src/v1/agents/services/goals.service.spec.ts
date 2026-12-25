@@ -11,7 +11,11 @@ import {
   goalChecksDb,
 } from '../__tests__/goal-checks-db';
 import { goalsDb } from '../__tests__/goals-db';
-import { GOALS_PER_RUN, type GoalsWriteOutcome } from '../chat.types';
+import {
+  type GoalShown,
+  GOALS_PER_RUN,
+  type GoalsWriteOutcome,
+} from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import { readRunGoals } from '../utils/run-goals';
 
@@ -704,5 +708,89 @@ describe('an agent changing a goal', () => {
     expect(db.notes.map(({ kind, goalIds }) => [kind, goalIds])).toEqual([
       ['goal_changed', ['g1']],
     ]);
+  });
+});
+
+describe('a check the user decides', () => {
+  const RUN = 'run-1';
+  let dir: string;
+  let db: Awaited<ReturnType<typeof goalChecksDb>>;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'goal-confirm-'));
+    db = await goalChecksDb(dir);
+    await db.seedRun(RUN);
+  });
+
+  afterEach(async () => {
+    await db.orm.close(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const picture = (id: string): GoalShown => ({
+    id,
+    text: 'The new screen',
+    at: new Date(0).toISOString(),
+    picture: { attachmentId: 'a.png', mediaType: 'image/png', name: 'a.png' },
+    page: null,
+  });
+
+  it('a picture from the agent proves nothing, the user’s press on exactly it does', async () => {
+    ok(
+      await db.goals.add(RUN, CHECK_AGENT, [
+        {
+          text: 'The screen is right',
+          source: 'agent',
+          check: db.check('', { kind: 'picture' }),
+        },
+      ]),
+    );
+    ok(await db.goals.show(RUN, 'g1', 'picture', picture('first'), null));
+    expect(await db.goal(RUN, 'g1')).toMatchObject({
+      status: 'open',
+      check: { proven: false },
+    });
+    ok(await db.goals.show(RUN, 'g1', 'picture', picture('second'), null));
+
+    expect(
+      await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', 'first'),
+    ).toMatchObject({ status: 'refused', code: 'GOAL_SHOWN_CHANGED' });
+    ok(await db.goals.close(RUN, CHECK_USER, 'g1', 'achieved', 'ok', 'second'));
+
+    expect(await db.goal(RUN, 'g1')).toMatchObject({
+      status: 'achieved',
+      closedBy: 'user',
+      check: { proven: true },
+    });
+  });
+
+  it('puts another check on a card that names what the user would give up', async () => {
+    ok(
+      await db.goals.add(RUN, CHECK_AGENT, [
+        {
+          text: 'The screen is right',
+          source: 'agent',
+          check: db.check('', { kind: 'picture' }),
+        },
+      ]),
+    );
+    const asked = ok(
+      await db.goals.update(RUN, CHECK_AGENT, 'g1', {
+        check: db.check('true', { approved: false }),
+      }),
+    );
+    expect(asked.asked?.map(({ id }) => id)).toEqual(['g1']);
+    const [card] = await db.goals.cards(RUN);
+    expect(card?.input).toMatchObject({
+      why: 'confirms',
+      before: { check: { kind: 'picture' } },
+      after: { check: { command: 'true' } },
+    });
+
+    await db.goals.answerChangeCard(RUN, card!.requestId, true);
+
+    const { check } = await db.goal(RUN, 'g1');
+    expect(check).toMatchObject({ command: 'true', approved: true });
+    expect(check?.kind).toBeUndefined();
   });
 });

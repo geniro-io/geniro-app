@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   type ChatApprovalMode,
   ChatApprovalModeSchema,
+  GoalProofCountSchema,
   RunPullRequestSchema,
   TaskStageLineSchema,
 } from '../agents/chat.types';
@@ -462,6 +463,9 @@ export const TaskWireSchema = z.object({
     ),
   stage: TaskStageLineSchema.nullable().describe(
     "Where the task's team run stands in its stage graph; null when it has no run or no stages",
+  ),
+  proof: GoalProofCountSchema.nullable().describe(
+    "How many goals of the task's run are proven, as its thread counts them; null when it has no run or none of its goals has a check",
   ),
   position: z
     .number()

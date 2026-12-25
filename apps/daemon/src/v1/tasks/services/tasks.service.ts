@@ -10,6 +10,7 @@ import {
 
 import type {
   ChatApprovalMode,
+  GoalProofCount,
   RunPullRequest,
   TaskStageLine,
 } from '../../agents/chat.types';
@@ -506,11 +507,12 @@ export class TasksService implements OnModuleInit {
     const blockers = await this.blockersOf(tasks, em);
     return tasks.map((task) =>
       task.runId === null
-        ? toWire(task, [], null, blockers, false, null)
+        ? toWire(task, [], null, null, blockers, false, null)
         : toWire(
             task,
             facts.pullRequests.get(task.runId) ?? [],
             facts.stages.get(task.runId) ?? null,
+            facts.proofs.get(task.runId) ?? null,
             blockers,
             facts.archived.has(task.runId),
             facts.workplaces.get(task.runId) ?? null,
@@ -638,13 +640,14 @@ export class TasksService implements OnModuleInit {
   private async wireOf(task: Task, em: EntityManager): Promise<TaskWire> {
     const blockers = await this.blockersOf([task], em);
     if (task.runId === null) {
-      return toWire(task, [], null, blockers, false, null);
+      return toWire(task, [], null, null, blockers, false, null);
     }
     const facts = await this.runDao.boardFactsOf([task.runId], em);
     return toWire(
       task,
       facts.pullRequests.get(task.runId) ?? [],
       facts.stages.get(task.runId) ?? null,
+      facts.proofs.get(task.runId) ?? null,
       blockers,
       facts.archived.has(task.runId),
       facts.workplaces.get(task.runId) ?? null,
@@ -1134,6 +1137,7 @@ function toWire(
    */
   pullRequests: readonly RunPullRequest[],
   stage: TaskStageLine | null,
+  proof: GoalProofCount | null,
   /** The live cards this card's blockers name; an id missing here is a deleted card. */
   blockers: ReadonlyMap<string, Task>,
   runArchived: boolean,
@@ -1190,6 +1194,7 @@ function toWire(
     reportedAt: task.reportedAt?.toISOString() ?? null,
     pullRequests: [...pullRequests],
     stage,
+    proof,
     position: task.position,
     priority: task.priority,
     dueDate: task.dueDate,

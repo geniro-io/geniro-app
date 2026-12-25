@@ -63,7 +63,7 @@ describe('goals called from a script that never read its description', () => {
 
     const refusal = String(executeAnswerOf(reply).result);
     expect(refusal).toBe(
-      "INVALID_ARGS: unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'check', 'status', 'evidence'; for example {\"action\":\"add\",\"goals\":[{\"text\":\"The migration is shipped\",\"source\":\"agent\"}]}",
+      "INVALID_ARGS: unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'check', 'status', 'evidence', 'picture', 'page'; for example {\"action\":\"add\",\"goals\":[{\"text\":\"The migration is shipped\",\"source\":\"agent\"}]}",
     );
     expect(refusal).not.toContain('\n');
     expect(goals.add).not.toHaveBeenCalled();

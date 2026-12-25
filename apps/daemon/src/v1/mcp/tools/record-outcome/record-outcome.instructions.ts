@@ -18,6 +18,7 @@ export function recordOutcomeInstructions(): string {
     'of what was done and what is left, once at the very end of a task, or when the user calls it ' +
     'off; a later call replaces it. A `success` is refused while a goal with a check is not proven on the code as it is now: ' +
     'finish your edits, complete each such goal and wait for its result, then send the outcome and the answer again. ' +
+    'A goal only the user can confirm holds it too: leave the outcome out then, and the goals say success once they confirm. ' +
     "In a team the lead's is refused while any goal is still open: " +
     'check each against what the user asked most recently and close it with goals (achieved with evidence, ' +
     'dropped, or not_achieved with the reason), then send it again — geniro closes none for you — or record ' +

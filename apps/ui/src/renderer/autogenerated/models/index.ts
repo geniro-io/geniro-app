@@ -4833,6 +4833,12 @@ export interface CloseRunGoalDto {
      * @memberof CloseRunGoalDto
      */
     evidence: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CloseRunGoalDto
+     */
+    shown?: string | null;
 }
 
 
@@ -6658,11 +6664,17 @@ export interface CreateRunGoalDto {
  */
 export interface CreateRunGoalDtoRunGoalCheckInput {
     /**
-     * 
+     * Absent is a command
+     * @type {GoalCheckKind}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    kind?: GoalCheckKind;
+    /**
+     * Required for a command, refused for every other kind
      * @type {string}
      * @memberof CreateRunGoalDtoRunGoalCheckInput
      */
-    command: string;
+    command?: string;
     /**
      * Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays
      * @type {string}
@@ -6682,6 +6694,8 @@ export interface CreateRunGoalDtoRunGoalCheckInput {
      */
     neverStale?: boolean;
 }
+
+
 /**
  * 
  * @export
@@ -7881,11 +7895,17 @@ export interface EditRunGoalDto {
  */
 export interface EditRunGoalDtoRunGoalCheckInput {
     /**
-     * 
+     * Absent is a command
+     * @type {GoalCheckKind}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    kind?: GoalCheckKind;
+    /**
+     * Required for a command, refused for every other kind
      * @type {string}
      * @memberof EditRunGoalDtoRunGoalCheckInput
      */
-    command: string;
+    command?: string;
     /**
      * Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays
      * @type {string}
@@ -7905,6 +7925,8 @@ export interface EditRunGoalDtoRunGoalCheckInput {
      */
     neverStale?: boolean;
 }
+
+
 /**
  * 
  * @export
@@ -9061,6 +9083,19 @@ export type GoalCheckAttempt = typeof GoalCheckAttempt[keyof typeof GoalCheckAtt
  * 
  * @export
  */
+export const GoalCheckKind = {
+    Command: 'command',
+    Picture: 'picture',
+    Page: 'page',
+    Person: 'person'
+} as const;
+export type GoalCheckKind = typeof GoalCheckKind[keyof typeof GoalCheckKind];
+
+
+/**
+ * 
+ * @export
+ */
 export const GoalCheckProof = {
     None: 'none',
     Current: 'current',
@@ -9089,6 +9124,12 @@ export type GoalCheckResult = typeof GoalCheckResult[keyof typeof GoalCheckResul
  */
 export interface GoalCheckSpec {
     /**
+     * Absent is a command
+     * @type {GoalCheckKind}
+     * @memberof GoalCheckSpec
+     */
+    kind?: GoalCheckKind;
+    /**
      * 
      * @type {string}
      * @memberof GoalCheckSpec
@@ -9107,6 +9148,8 @@ export interface GoalCheckSpec {
      */
     timeoutMinutes: number;
 }
+
+
 /**
  * 
  * @export
@@ -9247,6 +9290,137 @@ export interface GoalPendingChange {
      * @memberof GoalPendingChange
      */
     reason?: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface GoalProofCount
+ */
+export interface GoalProofCount {
+    /**
+     * 
+     * @type {number}
+     * @memberof GoalProofCount
+     */
+    proven: number;
+    /**
+     * Every goal not dropped
+     * @type {number}
+     * @memberof GoalProofCount
+     */
+    counted: number;
+    /**
+     * waiting: for the user
+     * @type {GoalProofState}
+     * @memberof GoalProofCount
+     */
+    state: GoalProofState;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalProofState = {
+    Waiting: 'waiting',
+    Failed: 'failed',
+    Checking: 'checking',
+    Stale: 'stale',
+    Unproven: 'unproven',
+    Proven: 'proven'
+} as const;
+export type GoalProofState = typeof GoalProofState[keyof typeof GoalProofState];
+
+/**
+ * 
+ * @export
+ * @interface GoalShown
+ */
+export interface GoalShown {
+    /**
+     * Names exactly this: other words, another picture or another version of the page has another id
+     * @type {string}
+     * @memberof GoalShown
+     */
+    id: string;
+    /**
+     * The agent's words
+     * @type {string}
+     * @memberof GoalShown
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShown
+     */
+    at: string;
+    /**
+     * 
+     * @type {GoalShownPicture}
+     * @memberof GoalShown
+     */
+    picture: GoalShownPicture | null;
+    /**
+     * 
+     * @type {GoalShownPage}
+     * @memberof GoalShown
+     */
+    page: GoalShownPage | null;
+}
+/**
+ * 
+ * @export
+ * @interface GoalShownPage
+ */
+export interface GoalShownPage {
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShownPage
+     */
+    artifactId: string;
+    /**
+     * The version shown, kept as it was
+     * @type {number}
+     * @memberof GoalShownPage
+     */
+    version: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShownPage
+     */
+    title: string;
+}
+/**
+ * 
+ * @export
+ * @interface GoalShownPicture
+ */
+export interface GoalShownPicture {
+    /**
+     * Geniro's own copy, read with readChatAttachment
+     * @type {string}
+     * @memberof GoalShownPicture
+     */
+    attachmentId: string;
+    /**
+     * 
+     * @type {AttachmentMediaType}
+     * @memberof GoalShownPicture
+     */
+    mediaType: AttachmentMediaType;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShownPicture
+     */
+    name: string;
 }
 
 
@@ -20788,6 +20962,18 @@ export type RunGoalUnprovenAtTurnEndEnum = typeof RunGoalUnprovenAtTurnEndEnum[k
  */
 export interface RunGoalCheck {
     /**
+     * Absent is a command. Of any other kind only the user proves the goal, and command is empty
+     * @type {GoalCheckKind}
+     * @memberof RunGoalCheck
+     */
+    kind?: GoalCheckKind;
+    /**
+     * What the agent put before the user; absent on a command and until it did
+     * @type {GoalShown}
+     * @memberof RunGoalCheck
+     */
+    shown?: GoalShown;
+    /**
      * 
      * @type {string}
      * @memberof RunGoalCheck
@@ -26756,6 +26942,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     stage: TaskStageLine | null;
+    /**
+     * 
+     * @type {GoalProofCount}
+     * @memberof TaskDto
+     */
+    proof: GoalProofCount | null;
     /**
      * Order within the column, ascending and unique — gaps are expected, since a delete or a move leaves one and nothing renumbers
      * @type {number}

@@ -18,6 +18,7 @@ import { GalleryImageService } from '../agents/services/gallery-image.service';
 import { GeniroToolsModeService } from '../agents/services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from '../agents/services/global-chat-search.service';
 import { GoalCheckService } from '../agents/services/goal-check.service';
+import { GoalEvidenceService } from '../agents/services/goal-evidence.service';
 import { GoalWritersBroker } from '../agents/services/goal-writers.broker';
 import { GoalsService } from '../agents/services/goals.service';
 import { KnowledgeItemsService } from '../agents/services/knowledge-items.service';
@@ -140,6 +141,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         goalWriters: GoalWritersBroker,
         goalChecks: GoalCheckService,
         goalCommands: GoalCommandPolicy,
+        goalEvidence: GoalEvidenceService,
         stages: StageService,
         plans: PlanBroker,
         notices: NotifyBroker,
@@ -207,6 +209,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           goalWriters,
           goalChecks,
           goalCommands,
+          goalEvidence,
           stages,
           plans,
           notices,
@@ -271,6 +274,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         GoalWritersBroker,
         GoalCheckService,
         GoalCommandPolicy,
+        GoalEvidenceService,
         StageService,
         PlanBroker,
         NotifyBroker,

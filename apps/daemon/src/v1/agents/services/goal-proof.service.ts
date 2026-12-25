@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
-import { readStamp } from '../utils/goal-check-rules';
+import { readStamp, userDecides } from '../utils/goal-check-rules';
 import { AgentEventBus } from './agent-events.bus';
 import { CodeStampService } from './code-stamp.service';
 import { GoalsService } from './goals.service';
@@ -30,7 +30,8 @@ export class GoalProofService implements OnModuleInit {
   }
 
   /**
-   * Compare the code of every passed check with the code there now, one
+   * Compare the code of every passed check, and of everything shown to the user,
+   * with the code there now, one
    * reading per folder; `turnEnd` also settles what the goals say of the
    * outcome. Never throws.
    */
@@ -42,7 +43,8 @@ export class GoalProofService implements OnModuleInit {
       }
       const compared = rows.filter(
         ({ check }) =>
-          check.result === 'passed' && readStamp(check.stamp) !== null,
+          (check.result === 'passed' || userDecides(check)) &&
+          readStamp(check.stamp) !== null,
       );
       if (compared.length === 0 && !turnEnd) {
         return;

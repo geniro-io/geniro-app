@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import type { GoalCommandPolicy } from '../../mcp/code-mode/goal-command-policy';
 import type { McpCallContext } from '../../mcp/mcp.types';
 import { GoalsTool } from '../../mcp/tools/goals/goals.tool';
 import {
@@ -24,7 +25,6 @@ import { threadOutcomeOf } from '../utils/run-goals';
 import { AttachmentStoreService } from './attachment-store.service';
 import type { ChatArtifactsService } from './chat-artifacts.service';
 import type { CodeStampService } from './code-stamp.service';
-import type { GoalCommandPolicy } from '../../mcp/code-mode/goal-command-policy';
 import { GoalEvidenceService } from './goal-evidence.service';
 import { GoalWritersBroker } from './goal-writers.broker';
 import { LocalImageService } from './local-image.service';

@@ -12,8 +12,8 @@ import {
 } from '../__tests__/goal-checks-db';
 import { goalsDb } from '../__tests__/goals-db';
 import {
-  type GoalShown,
   GOALS_PER_RUN,
+  type GoalShown,
   type GoalsWriteOutcome,
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';

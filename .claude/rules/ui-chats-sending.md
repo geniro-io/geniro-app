@@ -4,6 +4,9 @@ paths:
   - "apps/ui/src/renderer/chats/follow-up-delivery*"
   - "apps/ui/src/renderer/chats/use-message-queue*"
   - "apps/ui/src/renderer/chats/queued-message-store*"
+  - "apps/ui/src/renderer/chats/composer-draft-store*"
+  - "apps/ui/src/renderer/chats/draft-images*"
+  - "apps/ui/src/renderer/chats/send-attempts*"
   - "apps/ui/src/renderer/chats/queued-strip*"
   - "apps/ui/src/renderer/chats/use-chat-run*"
   - "apps/ui/src/renderer/chats/not-sent-*"
@@ -51,6 +54,7 @@ paths:
 - An unconfirmed send keeps its id and first press time (`chats/send-attempts.ts`): the same content sent again reuses the id, so a message the daemon took is replayed, never run twice. A new chat and a team start carry a client `runId` the same way; a new chat's repeat that answers with a chat already written in or archived leaves that one alone and starts another (`startChatFrom`). That id is given up only on the daemon's own refusal, never once a press under it went unanswered.
 - A repeat of a press the daemon may already have run raises no working state of its own, and one the daemon already holds never goes into the queue: it would leave as a send that starts no turn, and the next message would wait for a turn end that never comes. A queued message whose answer was lost is marked `answerLost` (kept across a reload); once its repeat is taken, `goOnIfSettled` asks the daemon for the run's status and sends the next one if the run has settled. The same goes for a turn end heard while a message was still being sent (`endedMidSendRef`): a fast turn can end before its send is answered, and no other end follows.
 - A send from a window parked off the tail goes out first and reads the newest page after.
+- What a composer holds survives a reload (`chats/composer-draft-store.ts`, per surface scope as the queue): text and staged pictures per box, pictures sharing one budget with question drafts (`draft-images.ts`, a picture over it comes back as a notice), the box's unconfirmed send (stored before the POST, restored as unanswered so Send repeats its id) and the ids a dropped message's words stand for. No box is dropped to make room for another, and a draft the browser would not keep is said so (`unsaved`). A draft is stored only as its box holds it, so it goes exactly where the box is cleared; a deleted thread's goes with it and is not written back by the screen closing it (`forget`).
 - Send waits for `useAttachments().reading` and uploads; each carries its owning thread.
 - Every send carries a press trace (`chats/send-trace.ts`), diagnostics only: it never changes a send. Keep the `data-queued-client-id` and `data-user-item-id` markers.
 

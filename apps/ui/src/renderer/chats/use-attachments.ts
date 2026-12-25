@@ -207,9 +207,9 @@ export function useAttachments(
    * conversation cannot be sent from another. Takes the staged shape rather
    * than raw files because the base64 conversion has already happened — a
    * restore must not redo work, and re-reading a `File` the clipboard no longer
-   * holds would fail anyway.
+   * holds would fail anyway. A `notice` is shown where a paste's error is.
    */
-  restore: (staged: StagedAttachment[]) => void;
+  restore: (staged: StagedAttachment[], notice?: string) => void;
   clearError: () => void;
   /** The send-body projection. */
   toWire: () => SendMessageDtoImagesInner[];
@@ -351,9 +351,15 @@ export function useAttachments(
     setError(null);
   }, []);
 
-  const restore = useLatestCallback((staged: StagedAttachment[]): void => {
-    stageStore.set(staged);
-  }, []);
+  const restore = useLatestCallback(
+    (staged: StagedAttachment[], notice?: string): void => {
+      stageStore.set(staged);
+      if (notice !== undefined) {
+        setError(notice);
+      }
+    },
+    [],
+  );
 
   const clearError = useLatestCallback((): void => setError(null), []);
 

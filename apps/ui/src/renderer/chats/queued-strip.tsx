@@ -436,6 +436,9 @@ export function QueuedStrip({
                   className={cn(
                     'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5',
                     index > 0 && 'border-t border-border',
+                    // A phone's row cannot hold a failed message beside its
+                    // words, and Retry is pressed on the whole of it.
+                    failed && 'max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-1',
                   )}>
                   {/* The grip REPLACES the clock rather than joining it. The
                     clock said "this is waiting", which the strip's own heading,
@@ -477,7 +480,11 @@ export function QueuedStrip({
                     <GripVertical className="size-3 shrink-0" />
                   </Button>
                   <span
-                    className="min-w-[2.5rem] flex-auto truncate"
+                    className={cn(
+                      'min-w-[2.5rem] flex-auto truncate',
+                      failed &&
+                        'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
+                    )}
                     title={message.text}>
                     {label}
                   </span>
@@ -502,6 +509,7 @@ export function QueuedStrip({
                       className={cn(
                         'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
                         stated ? 'shrink-0' : 'shrink-[1000]',
+                        failed && 'max-sm:mr-auto max-sm:pl-10',
                         // Never fits a phone's row; the shelf's count says it.
                         !stated && awaitsAnswer && isHead && 'max-sm:hidden',
                       )}>

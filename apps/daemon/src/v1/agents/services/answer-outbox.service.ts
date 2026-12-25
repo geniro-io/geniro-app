@@ -74,7 +74,9 @@ export class AnswerOutbox {
     images: SendMessageImage[],
     text?: string,
   ): void {
-    this.pictures.set(pictureKey(runId, cardId), { images, text });
+    if (images.length > 0) {
+      this.pictures.set(pictureKey(runId, cardId), { images, text });
+    }
   }
 
   /** The pictures still to be sent; null once they are shown with their answer. */

@@ -22,7 +22,7 @@ import {
   useHeldAnswer,
 } from './question-draft';
 import { sendFailureOf } from './send-failure';
-import { AnswerRefusalContext } from './use-picture-answers';
+import { AnswerRefusalContext } from './use-question-answers';
 import { VerdictNoteEcho } from './verdict-note';
 
 /** An answer whose question has closed, as the ordinary message it goes out as. */

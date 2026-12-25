@@ -2093,7 +2093,7 @@ export interface AnswerWithImagesDto {
      * @type {Array<SendMessageDtoImagesInner>}
      * @memberof AnswerWithImagesDto
      */
-    images: Array<SendMessageDtoImagesInner>;
+    images?: Array<SendMessageDtoImagesInner>;
     /**
      * The same answer as one message with its pictures reads: what the thread keeps when it was not sent
      * @type {string}

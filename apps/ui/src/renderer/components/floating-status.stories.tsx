@@ -1,6 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { FloatingStatus, FloatingStatusCard } from './floating-status';
+import {
+  FLOATING_STATUS_SCROLLER,
+  FloatingStatus,
+  FloatingStatusCard,
+} from './floating-status';
+import { cn } from './ui/utils';
 
 const meta = {
   title: 'Components/FloatingStatus',
@@ -20,7 +25,11 @@ export const OverAPage: StoryObj<typeof meta> = {
   },
   render: (args) => (
     <div className="flex h-[240px] w-[360px] flex-col bg-background">
-      <div className="min-h-0 flex-1 overflow-y-auto p-[16px] text-foreground">
+      <div
+        className={cn(
+          FLOATING_STATUS_SCROLLER,
+          'min-h-0 flex-1 overflow-y-auto p-[16px] pb-[80px] text-foreground',
+        )}>
         {Array.from({ length: 12 }, (_, row) => (
           <p key={row}>Row {row + 1}</p>
         ))}

@@ -3527,7 +3527,10 @@ describe('Teams — an open team changed on another device', () => {
         'Changed elsewhere — your edits are not savedReload',
       );
       expect(line.querySelector('.truncate')).toBeNull();
-      expect(line.closest('[data-slot="floating-status"]')).not.toBeNull();
+      expect(
+        line.closest('[data-slot="floating-status"]')?.previousElementSibling
+          ?.className,
+      ).toContain('scroll-pb-[var(--floating-status-room,0px)]');
     }
     await act(async () => lines[0]!.querySelector('button')!.click());
     expect(memberNames()).toEqual(['Lead', 'QA']);

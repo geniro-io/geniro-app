@@ -3,7 +3,11 @@ import * as React from 'react';
 
 import { CoveredConnectionStrip } from './alert-strip';
 import { useBottomTabBarShown } from './bottom-tab-bar';
-import { FloatingStatus, FloatingStatusCard } from './floating-status';
+import {
+  FLOATING_STATUS_SCROLLER,
+  FloatingStatus,
+  FloatingStatusCard,
+} from './floating-status';
 import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { focusOnNothing } from './ui/return-focus';
@@ -339,7 +343,10 @@ export function SideSheet({
           className={cn(
             'flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]',
             bodyClassName,
-            status !== undefined && 'pb-[80px]',
+            status !== undefined && [
+              FLOATING_STATUS_SCROLLER,
+              'pb-[max(80px,var(--floating-status-room,0px))]',
+            ],
           )}>
           {children}
         </div>

@@ -4285,10 +4285,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         rootsAtZeroRef.current = zero;
         const wasIdle = rootsIdleRef.current.has(event.runId);
-        if (restateRootsIdle(event.runId) && !wasIdle) {
-          if (hasQueuedMessages(event.runId)) {
-            drainQueueRef.current(event.runId);
-          }
+        if (
+          restateRootsIdle(event.runId) &&
+          !wasIdle &&
+          hasQueuedMessages(event.runId)
+        ) {
+          drainQueueRef.current(event.runId);
         }
       } else if (event.status !== null) {
         // A settled run is never idle-rooted: nothing of it runs to be messaged past.

@@ -3441,10 +3441,6 @@ export interface HostProjectInstructions {
   cardSeq: number | null;
 }
 
-/**
- * Where a project's own chat is briefed from — installed by the teams module
- * (`ProjectChatService`).
- */
 /** What the team engine alone knows about a team run's row. */
 export type TeamRunFacts = Pick<
   RunWire,
@@ -3455,6 +3451,10 @@ export type TeamRunFacts = Pick<
   | 'callsWaiting'
 > & { newestShellOpenedAt: number | null };
 
+/**
+ * Where a project's own chat is briefed from — installed by the teams module
+ * (`ProjectChatService`).
+ */
 export interface ProjectChatSource {
   brief(projectId: string, cwd: string): Promise<string>;
 }

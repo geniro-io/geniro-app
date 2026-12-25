@@ -305,7 +305,7 @@ function forward(
       answer.statusCode ?? 502,
       opensAsConnectFailure(answer.statusMessage ?? '')
         ? undefined
-        : answer.statusMessage,
+        : answer.statusMessage?.replace(/[^\t\x20-\x7e\x80-\xff]/g, ' '),
       forwardedHeaders(answer.headers),
     );
     answer.on('error', () => res.destroy());

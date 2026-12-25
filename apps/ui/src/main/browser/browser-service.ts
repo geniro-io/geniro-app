@@ -34,6 +34,7 @@ import { raiseWindow } from '../headless';
 import { type AgentOp } from './browser-agent-op';
 import type { ArtifactPreviewPages, PreviewShot } from './browser-agent-wire';
 import {
+  type BrowserDownload,
   chatPartition,
   configureBrowserSession,
   ownCookiePartition,
@@ -154,6 +155,8 @@ export interface BrowserServiceOptions {
   log?: (message: string) => void;
   /** Whether a chat's jar folder is on disk from an earlier launch. */
   hasJarOnDisk?: (runId: string) => boolean;
+  onDownload?: (download: BrowserDownload) => void;
+  firstTabNumber?: number;
   /** Draws a page `show_artifact` previews; absent where no window can be made. */
   previewArtifact?: (
     pages: ArtifactPreviewPages,
@@ -187,7 +190,7 @@ function guestContentsOf(options: object): WebContents | undefined {
 }
 
 /** Electron drops a view's contents once they are destroyed, though its typings say otherwise. */
-function liveContentsOf(view: WebContentsView): WebContents | null {
+export function liveContentsOf(view: WebContentsView): WebContents | null {
   const contents = view.webContents as WebContents | undefined;
   return contents === undefined || contents.isDestroyed() ? null : contents;
 }
@@ -268,6 +271,7 @@ export class BrowserService {
   private readonly watchedWindows = new WeakSet<BrowserWindow>();
   /** The chat whose browser the user touched last in a window, by the window's own contents. */
   private readonly panesInUse = new WeakMap<WebContents, string>();
+  private readonly firstTabNumber: number;
   private readonly onCertificateError: (
     event: { preventDefault(): void },
     contents: object,
@@ -279,6 +283,8 @@ export class BrowserService {
   ) => void;
 
   constructor(private readonly options: BrowserServiceOptions) {
+    this.firstTabNumber =
+      options.firstTabNumber ?? Math.floor(Date.now() / 1000) % 100_000;
     this.onCertificateError = (
       event,
       contents,
@@ -342,7 +348,11 @@ export class BrowserService {
   async chatSession(runId: string): Promise<Session> {
     await this.options.ready;
     const chatSession = electronSession.fromPartition(chatPartition(runId));
-    await configureBrowserSession(chatSession, this.options.proxyPort);
+    await configureBrowserSession(
+      chatSession,
+      this.options.proxyPort,
+      this.options.onDownload,
+    );
     return chatSession;
   }
 
@@ -361,7 +371,11 @@ export class BrowserService {
         ? chatPartition(runId)
         : ownCookiePartition(randomUUID());
     const tabSession = electronSession.fromPartition(partition);
-    await configureBrowserSession(tabSession, this.options.proxyPort);
+    await configureBrowserSession(
+      tabSession,
+      this.options.proxyPort,
+      this.options.onDownload,
+    );
     if (this.chats.get(runId) !== chat) {
       throw new Error('The chat was closed before its tab opened');
     }
@@ -693,10 +707,7 @@ export class BrowserService {
   }
 
   popOut(runId: string, title: string): void {
-    const chat = this.chats.get(runId);
-    if (chat === undefined) {
-      return;
-    }
+    const chat = this.chatOf(runId);
     if (chat.popout !== null && !chat.popout.isDestroyed()) {
       raiseWindow(chat.popout);
       return;
@@ -884,7 +895,7 @@ export class BrowserService {
         bounds: null,
         popoutBounds: null,
         recent: [],
-        counter: 0,
+        counter: this.firstTabNumber,
         userHosts: new Set(),
       };
       this.chats.set(runId, chat);
@@ -908,9 +919,11 @@ export class BrowserService {
   }
 
   private disposeTab(chat: ChatBrowser, tab: BrowserTab): void {
-    tab.op?.abort();
-    tab.authCallback?.();
-    tab.authCallback = null;
+    if (tab.op !== null && !tab.op.signal.aborted) {
+      tab.op.tabClosed = true;
+      tab.op.abort();
+    }
+    this.cancelAuth(tab);
     this.detach(tab);
     liveContentsOf(tab.view)?.close();
     const shared = [...chat.tabs.values()].some(
@@ -919,6 +932,12 @@ export class BrowserService {
     if (tab.ownCookiesLabel !== null && !shared) {
       tab.session.clearStorageData().catch(() => undefined);
     }
+  }
+
+  private cancelAuth(tab: BrowserTab): void {
+    tab.authCallback?.();
+    tab.authCallback = null;
+    tab.authRequest = null;
   }
 
   private dockBack(chat: ChatBrowser, win: BrowserWindow): void {
@@ -1224,6 +1243,14 @@ export class BrowserService {
       },
     );
     contents.on('did-start-navigation', (details) => {
+      if (
+        tab.authCallback !== null &&
+        details.isMainFrame &&
+        !details.isSameDocument
+      ) {
+        this.cancelAuth(tab);
+        refresh();
+      }
       const op = drivingOp(tab);
       if (op !== null && details.isMainFrame && !details.isSameDocument) {
         // The user's address bar, history and reload have no initiator.
@@ -1312,7 +1339,7 @@ export class BrowserService {
         callback();
         return;
       }
-      tab.authCallback?.();
+      this.cancelAuth(tab);
       tab.authCallback = callback;
       tab.authRequest = { host: authInfo.host, realm: authInfo.realm };
       refresh();

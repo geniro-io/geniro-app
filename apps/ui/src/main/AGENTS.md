@@ -126,6 +126,8 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 
 ### Browser tabs
 
+- A focused page keeps every key it is given, so the chords the window hears through `keydown` are also hidden rows of the menu (`PAGE_CHORD_SHORTCUTS`): the page gets them first, and what it leaves reaches the window as `onMenuChord`.
+- Tab ids count from a different number each launch, so an id in an older message never names a newer tab.
 - Tabs are `WebContentsView`s over the renderer's placeholder (`browserSetBounds`), moved into the pop-out without reloading. A view paints over the renderer, so the renderer swaps it for a still while an overlay is open; for a tooltip it is only held aside, since a view taken off its window loses the page's keyboard.
 - How agents may drive tabs (`browser-agent.ts`), and what they may open: `network-constraints.md`, item 8. A page's popup becomes a tab guarded by the operation on its opener, or on the tab that one came from (`operationOf`): always when an agent caused it, for a blank one the user's page opened until its first web page, and never once the user types an address in it. A page that sends another tab on through its window handle or name is guarded too, by the navigation's `initiator`.
 - Reload and Force Reload are the app's own (`window-reload.ts`), never Electron's roles, which reload the window and end its terminals. Main knows which pane the user is in (`panesInUse`: the renderer's `use-pane-in-use.ts`, and a page's own `focus`): Reload is then for its page, and a tab an agent opens stays behind theirs.

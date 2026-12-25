@@ -62,6 +62,14 @@ export class PluginStoreService {
     return this.files.pathOf(slug);
   }
 
+  approvedOf({ approvedText }: StoredPlugin): Plugin | null {
+    if (approvedText === null) {
+      return null;
+    }
+    const read = readPluginText(approvedText);
+    return read.ok ? read.plugin : null;
+  }
+
   async list(): Promise<StoredPlugin[]> {
     return (await this.files.list()).map(pluginOf);
   }

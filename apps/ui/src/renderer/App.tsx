@@ -57,7 +57,11 @@ import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
 import { DialogTakesBackContext } from './components/ui/dialog';
 import { cn } from './components/ui/utils';
-import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
+import {
+  chordBlockedAt,
+  replayChord,
+  useGlobalChord,
+} from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import {
@@ -1258,6 +1262,7 @@ export function App(): React.JSX.Element {
     () => window.geniro.onMenuCommand(runMenuCommand),
     [runMenuCommand],
   );
+  useEffect(() => window.geniro.onMenuChord(replayChord), []);
   /** Open a chat on the Chats screen from another page, with `draft` in its composer when it has none. */
   const openThreadFromPage = useLatestCallback(
     (runId: string, draft?: string): void => {

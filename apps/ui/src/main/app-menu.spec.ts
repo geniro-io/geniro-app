@@ -382,6 +382,29 @@ describe('applicationMenuTemplate', () => {
 
     expect(sent).toEqual([[IPC.onMenuCommand, command]]);
   });
+
+  it.each([
+    ['Cmd+Shift+B', { code: 'KeyB', meta: true, shift: true }],
+    ['Cmd+J', { code: 'KeyJ', meta: true }],
+    ['Cmd+K', { code: 'KeyK', meta: true }],
+    ['Cmd+3', { code: 'Digit3', meta: true }],
+  ])(
+    'hands %s, left alone by a browser page, to the focused window',
+    (accelerator, chord) => {
+      const row = submenuOf('View').find(
+        (item) => item.accelerator === accelerator,
+      );
+      const sent: unknown[][] = [];
+      mocks.focused = {
+        webContents: { send: (...args: unknown[]) => sent.push(args) },
+      };
+
+      row?.click?.(null as never, undefined, null as never);
+
+      expect(row?.visible).toBe(false);
+      expect(sent).toEqual([[IPC.onMenuChord, chord]]);
+    },
+  );
 });
 
 describe('showInMainWindow', () => {

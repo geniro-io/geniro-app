@@ -58,6 +58,16 @@ interface CachedRun {
   startedAt: number;
 }
 
+function keptData(
+  result: PluginRunResult,
+  previous: CachedRun | undefined,
+  hash: string,
+): PluginRunResult {
+  return result.error !== null && previous?.hash === hash
+    ? { ...result, data: previous.result.data }
+    : result;
+}
+
 type PressOutcome = Pick<PluginPress, 'exitCode' | 'outputTail' | 'error'>;
 
 function keyOf(...parts: string[]): string {
@@ -94,6 +104,7 @@ export function pluginMatchesFolder(
 export class PluginRunnerService {
   private readonly cache = new Map<string, CachedRun>();
   private readonly inFlight = new Map<string, Promise<PluginRunResult>>();
+  private readonly outdated = new WeakSet<Promise<PluginRunResult>>();
   private readonly presses = new Map<string, PluginPress>();
   private runCommand: PluginCommandRunner = runManagedCommand;
 
@@ -132,7 +143,7 @@ export class PluginRunnerService {
     }
     const blocks: PluginBlock[] = [];
     for (const stored of await this.store.list()) {
-      const plugin = stored.plugin;
+      const plugin = stored.plugin ?? this.store.approvedOf(stored);
       if (
         plugin === null ||
         !plugin.enabled ||
@@ -170,7 +181,7 @@ export class PluginRunnerService {
   async run(
     slug: string,
     runId: string,
-    options: { force?: boolean; skipCache?: boolean } = {},
+    options: { force?: boolean } = {},
   ): Promise<PluginRunResult> {
     return this.runAt(slug, await this.requirePlace(runId), options);
   }
@@ -178,14 +189,14 @@ export class PluginRunnerService {
   private async runAt(
     slug: string,
     place: RunPlace,
-    options: { force?: boolean; skipCache?: boolean },
+    options: { force?: boolean },
   ): Promise<PluginRunResult> {
     const stored = await this.store.getOrThrow(slug);
     const plugin = this.runnable(stored, place);
     const key = keyOf(slug, place.folder);
     const joined = this.inFlight.get(key);
     if (joined !== undefined) {
-      return options.skipCache
+      return this.outdated.has(joined)
         ? joined
             .catch(() => undefined)
             .then(() => this.runAt(slug, place, options))
@@ -194,7 +205,6 @@ export class PluginRunnerService {
     const cached = this.cache.get(key);
     if (
       options.force !== true &&
-      options.skipCache !== true &&
       cached !== undefined &&
       cached.hash === stored.hash
     ) {
@@ -207,12 +217,22 @@ export class PluginRunnerService {
       }
     }
     const startedAt = Date.now();
-    const running = this.runData(slug, plugin, place.folder)
+    const running: Promise<PluginRunResult> = this.runData(
+      slug,
+      plugin,
+      place.folder,
+    )
       .then((result) => {
-        if (this.inFlight.get(key) === running) {
-          this.cache.set(key, { result, hash: stored.hash, startedAt });
+        if (this.inFlight.get(key) !== running) {
+          return result;
         }
-        return result;
+        const kept = keptData(result, this.cache.get(key), stored.hash);
+        this.cache.set(key, {
+          result: kept,
+          hash: stored.hash,
+          startedAt: this.outdated.has(running) ? 0 : startedAt,
+        });
+        return kept;
       })
       .finally(() => {
         if (this.inFlight.get(key) === running) {
@@ -268,6 +288,12 @@ export class PluginRunnerService {
         'Not run: the data changed. Look again and press once more.',
       );
     }
+    if (cached.result.error !== null) {
+      throw new ConflictException(
+        'PLUGIN_DATA_CHANGED',
+        'Not run: the last refresh failed, so this data may be old. Refresh and press again.',
+      );
+    }
     const env: Record<string, string> = {};
     for (const [name, pointer] of Object.entries(button.env ?? {})) {
       const value = pointerGet(cached.result.data, pointer);
@@ -315,7 +341,8 @@ export class PluginRunnerService {
         ...press,
         ...(await this.runButton(slug, button, place.folder, env)),
       };
-      void this.run(slug, runId, { skipCache: true }).catch(() => undefined);
+      this.outdate(keyOf(slug, place.folder));
+      void this.run(slug, runId).catch(() => undefined);
     } finally {
       ended.finishedAt = new Date().toISOString();
       keep(ended);
@@ -369,6 +396,17 @@ export class PluginRunnerService {
             ? 'killed by a signal'
             : `exit ${result.code}`,
     };
+  }
+
+  private outdate(key: string): void {
+    const running = this.inFlight.get(key);
+    if (running !== undefined) {
+      this.outdated.add(running);
+    }
+    const cached = this.cache.get(key);
+    if (cached !== undefined) {
+      this.cache.set(key, { ...cached, startedAt: 0 });
+    }
   }
 
   /** Forget every result of `slug`, as after a delete. */

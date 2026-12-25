@@ -8,7 +8,13 @@ import {
 } from 'electron';
 
 import { IPC } from '../shared/contracts';
-import { acceleratorOf, type MenuCommand } from '../shared/shortcuts';
+import {
+  acceleratorOf,
+  acceleratorOfChord,
+  type MenuCommand,
+  PAGE_CHORD_SHORTCUTS,
+  shortcutOf,
+} from '../shared/shortcuts';
 import { type PresentedWindow, raiseWindow } from './headless';
 
 /**
@@ -180,6 +186,7 @@ export function applicationMenuTemplate({
         { role: 'togglefullscreen' },
         { type: 'separator' },
         commandItem('toggle-sidebar', 'Toggle Sidebar'),
+        ...pageChordItems(),
       ],
     },
     { role: 'windowMenu' },
@@ -195,6 +202,17 @@ export function applicationMenuTemplate({
       ],
     },
   ];
+}
+
+function pageChordItems(): MenuItemConstructorOptions[] {
+  return PAGE_CHORD_SHORTCUTS.flatMap((id) =>
+    shortcutOf(id).chords.map((chord) => ({
+      label: shortcutOf(id).label,
+      accelerator: acceleratorOfChord(chord),
+      visible: false,
+      click: () => sendToFocusedWindow(IPC.onMenuChord, chord),
+    })),
+  );
 }
 
 /** The part of a window {@link showInMainWindow} drives. */

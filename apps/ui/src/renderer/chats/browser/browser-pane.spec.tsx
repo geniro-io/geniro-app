@@ -22,6 +22,7 @@ import { readThreadFlag, ThreadUiMemoryContext } from '../thread-ui-memory';
 import { BrowserColumn } from './browser-column';
 import { BrowserGrid } from './browser-grid';
 import { BrowserPane } from './browser-pane';
+import { useBrowserPane } from './browser-pane-context';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 import { BrowserToggleButton } from './browser-toggle-button';
 
@@ -916,6 +917,57 @@ describe('the chat grid and the pane it hosts', () => {
     expect(
       container.querySelector('[data-slot="browser-unseen-dot"]'),
     ).not.toBeNull();
+  });
+
+  it('marks an agent tab opened while no thread is on show', async () => {
+    await render(
+      <ThreadUiMemoryContext.Provider value={null}>
+        <BrowserGrid runId={null} offered>
+          <span />
+        </BrowserGrid>
+      </ThreadUiMemoryContext.Provider>,
+    );
+    emit({
+      state: { ...run([tab()]), runId: 'run-3' },
+      agentOpenedTabId: 't1',
+      dockedBack: false,
+    });
+
+    await render(
+      <ThreadUiMemoryContext.Provider value="run-3">
+        <BrowserToggleButton runId="run-3" />
+      </ThreadUiMemoryContext.Provider>,
+    );
+
+    expect(
+      container.querySelector('[data-slot="browser-unseen-dot"]'),
+    ).not.toBeNull();
+  });
+
+  it('opens a link in the system browser when the pane cannot take it', async () => {
+    overrides.browserOpenTab = () => Promise.reject(new Error('no browser'));
+    window.geniro = createPreloadStub(overrides);
+    const system = vi.spyOn(window, 'open').mockImplementation(() => null);
+    let open: ((url: string) => void) | null = null;
+    const Link = (): null => {
+      open = useBrowserPane()?.openUrl ?? null;
+      return null;
+    };
+    await render(
+      <ThreadUiMemoryContext.Provider value={RUN}>
+        <BrowserGrid runId={RUN}>
+          <Link />
+        </BrowserGrid>
+      </ThreadUiMemoryContext.Provider>,
+    );
+
+    await act(async () => open!('https://a.test/'));
+
+    expect(system).toHaveBeenCalledWith(
+      'https://a.test/',
+      '_blank',
+      'noopener',
+    );
   });
 
   it('reopens the column closed during the pop-out once the browser docks back', async () => {

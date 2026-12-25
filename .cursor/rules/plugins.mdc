@@ -30,9 +30,11 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 
 - `["/bin/sh", "-c", command]` through `runManagedCommand` with `endGroupOnExit` (buttons too: nothing a command started outlives it), label `plugin:<slug>`, no run-tag env: a plugin's command is not the run's work.
 - Single flight per (slug, folder); the last result is in memory only.
-- `force` (↻, Try again) always runs. Otherwise the cached result answers while younger than `refresh_minutes`, counted from when its run STARTED. The refresh after a button press waits for a run in flight, then runs again.
+- `force` (↻, Try again) always runs. Otherwise the cached result answers while younger than `refresh_minutes`, counted from when its run STARTED.
+- A button's end outdates the run in flight and the cached result: whatever is asked afterwards starts its command after the press, or the block shows what the button just changed as unchanged.
 - A block carries its file's hash. A client that sees an approved block on a new hash drops the old command's data and runs again; an unapproved one keeps its last data on show.
 - stdout must be JSON; a failed run is a result with its `error`, never a thrown error. stderr and errors pass `redactSecrets` and are cut.
+- A failed result carries the data of the last run of the same file text that worked. The block draws it dimmed and inert, and a press over it is refused `PLUGIN_DATA_CHANGED`: no command runs on data that may be old.
 - Checks at run and press, in order: folder, `PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`.
 
 ## Buttons
@@ -47,14 +49,16 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 ## `save_plugin`
 
 - Offered to a chat and to a team's lead in its own conversation. Every valid call parks a card in every approval mode; only Approve writes. A refusal answers `INVALID_ARGS` and parks nothing. Cards, updates and deferral follow the project-instructions card.
+- A new plugin named like one that already shows in its folders is refused with that one's slug, and a view with `Image`, `Video` or `AudioPlayer` is refused: an agent cannot read a plugin file back, so a second block is what it makes when it wants to change one.
 - A new plugin with no `folders` gets the chat's own folder, or the repository when that folder is a worktree (a card's worktree goes with the card), never everywhere; a chat with no folder must name them. An update keeps what the call leaves out and quotes the hash it was read at. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
 - `v1/plugins` imports `v1/agents`, never the reverse: the store writer reaches the agent side through a seam.
 - The tool's text says to change plugins only through it and to set `confirm: true` on every button that deploys, deletes or writes. An agent deletes one only through `delete_plugin`'s card.
 
 ## Renderer
 
-- A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s).
-- A block runs its command when it opens and on its timer, only while it is approved, its section and the inspector are open and the window is visible, whichever inspector tab is shown.
+- A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s). A block shows no stored media, so a picture, video or sound is drawn as a line saying so, and every list of the data is cut to its first rows there, never in the daemon: a button's values come from the whole result.
+- A file that no longer reads keeps its block, drawn from its approved copy; one never approved has no block, only its Settings row.
+- A block runs its command when it opens and on its timer, only while it is approved, its section and the inspector are open, the chats screen is on show and the window is visible, whichever inspector tab is shown.
 - A saved edit or a changed file opens `PluginReviewDialog` before anything runs; last data stays drawn dimmed.
 - The editor and the review a block opens are held by the page (`plugin-dialogs.tsx`), not the block, which goes with its panel, its list or its plugin. The editor reads its file once per opening: a new `api` after a daemon restart must not replace typed text.
 - A refusal for the file's state (`PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`, …) reads the blocks again, since an edit made by hand raises no event. A refusal shown on a block goes once that block's state or hash moves.

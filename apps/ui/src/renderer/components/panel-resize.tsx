@@ -28,6 +28,7 @@ export interface PanelWidthOptions {
   minWidth: number;
   maxWidth: number;
   handleEdge: PanelEdge;
+  room?: number;
 }
 
 function readWidth(
@@ -52,6 +53,7 @@ export function usePanelWidth({
   minWidth,
   maxWidth,
   handleEdge,
+  room = maxWidth,
 }: PanelWidthOptions): {
   width: number;
   minWidth: number;
@@ -64,15 +66,18 @@ export function usePanelWidth({
     readWidth(storageKey, defaultWidth, minWidth, maxWidth),
   );
 
+  const ceiling = Math.max(minWidth, Math.min(maxWidth, room));
+  const shown = Math.min(width, ceiling);
+
   // The keyboard path (arrow keys on the handle): clamp and persist per step —
   // discrete key presses, unlike the per-frame mousemove stream.
   const resizeTo = useLatestCallback(
     (next: number): void => {
-      const clamped = Math.min(maxWidth, Math.max(minWidth, next));
+      const clamped = Math.min(ceiling, Math.max(minWidth, next));
       setWidth(clamped);
       localStorage.setItem(storageKey, String(Math.round(clamped)));
     },
-    [minWidth, maxWidth, storageKey],
+    [minWidth, ceiling, storageKey],
   );
 
   const startResize = useLatestCallback(
@@ -80,7 +85,7 @@ export function usePanelWidth({
       event.preventDefault();
       const axis = axisOf(handleEdge);
       const start = axis === 'x' ? event.clientX : event.clientY;
-      const startWidth = width;
+      const startWidth = shown;
       // Handle on the right/bottom edge: dragging away from the panel (+x/+y)
       // grows it. On the left/top edge the panel lies the other way, so the
       // growing direction is negative.
@@ -90,7 +95,7 @@ export function usePanelWidth({
       const onMove = (move: MouseEvent): void => {
         const position = axis === 'x' ? move.clientX : move.clientY;
         const next = Math.min(
-          maxWidth,
+          ceiling,
           Math.max(minWidth, startWidth + sign * (position - start)),
         );
         latestWidth = next;
@@ -119,7 +124,7 @@ export function usePanelWidth({
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
     },
-    [width, handleEdge, minWidth, maxWidth, storageKey],
+    [shown, handleEdge, minWidth, ceiling, storageKey],
   );
 
   const reset = useLatestCallback(() => {
@@ -127,7 +132,14 @@ export function usePanelWidth({
     localStorage.removeItem(storageKey);
   }, [defaultWidth, storageKey]);
 
-  return { width, minWidth, maxWidth, startResize, resizeTo, reset };
+  return {
+    width: shown,
+    minWidth,
+    maxWidth: ceiling,
+    startResize,
+    resizeTo,
+    reset,
+  };
 }
 
 /** Width change per arrow-key press on a focused resize handle. */

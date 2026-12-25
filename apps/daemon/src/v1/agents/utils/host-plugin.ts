@@ -143,7 +143,9 @@ export function readHostPluginProposal(
 export function hostPluginResultText(outcome: HostPluginOutcome): string {
   switch (outcome.status) {
     case 'saved':
-      return `The user approved the plugin; it is saved as ${outcome.path} and its block shows in the right panel of chats in its folders. Do not write the file yourself.`;
+      return outcome.disabled === true
+        ? `The user approved the plugin; it is saved as ${outcome.path}. It is switched off, so no block shows until the user turns it on in Settings → Plugins. Do not write the file yourself.`
+        : `The user approved the plugin; it is saved as ${outcome.path} and its block shows in the right panel of chats in its folders. Do not write the file yourself.`;
     case 'declined':
       return 'The user rejected the plugin. Nothing was saved; ask what they would change.';
     case 'stale':

@@ -235,7 +235,14 @@ export function PluginsSettings({
         <FoldersDialog
           plugin={editing}
           recentFolders={recentFolders}
-          onSave={(folders) => apply(editing, { folders })}
+          onSave={(folders) =>
+            apply(
+              plugins?.find((row) => row.slug === editing.slug) ?? editing,
+              {
+                folders,
+              },
+            )
+          }
           onClose={() => setEditing(null)}
         />
       )}

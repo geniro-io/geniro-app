@@ -4,6 +4,30 @@ import type { SurfaceState } from './use-surface';
 /** One component of a plugin view, as its file holds it. */
 type ViewComponent = Record<string, unknown>;
 
+export const PLUGIN_ROWS_SHOWN = 100;
+
+const UNDRAWN_COMPONENTS: ReadonlySet<string> = new Set([
+  'Image',
+  'Video',
+  'AudioPlayer',
+]);
+
+export function shownRows(data: unknown): { data: unknown; cut: boolean } {
+  let cut = false;
+  const walk = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      cut ||= value.length > PLUGIN_ROWS_SHOWN;
+      return value.slice(0, PLUGIN_ROWS_SHOWN).map(walk);
+    }
+    return typeof value === 'object' && value !== null
+      ? Object.fromEntries(
+          Object.entries(value).map(([key, child]) => [key, walk(child)]),
+        )
+      : value;
+  };
+  return { data: walk(data), cut };
+}
+
 /**
  * A plugin's view and the command's data as the card renderer reads a
  * surface: the view is the components, the data model is `{data}`, and
@@ -19,7 +43,16 @@ export function pluginSurfaceOf(
     surfaceId: `plugin:${slug}`,
     version: 1,
     title: null,
-    components: [...view],
+    components: view.map((component) =>
+      UNDRAWN_COMPONENTS.has(String(component.component))
+        ? {
+            id: component.id,
+            component: 'Text',
+            variant: 'caption',
+            text: 'A plugin block shows no pictures, video or sound',
+          }
+        : component,
+    ),
     dataModel: { data },
     drafts: {},
     agentWrites: [],

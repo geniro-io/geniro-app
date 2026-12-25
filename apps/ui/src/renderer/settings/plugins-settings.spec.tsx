@@ -361,6 +361,33 @@ describe('PluginsSettings', () => {
     });
   });
 
+  it('saves over the newer version from the same folders dialog after a conflict', async () => {
+    api.listPlugins
+      .mockResolvedValueOnce({
+        plugins: [aPlugin({ folders: ['/Users/me/Projects/a'] })],
+      })
+      .mockResolvedValue({
+        plugins: [aPlugin({ folders: ['/Users/me/Projects/a'], hash: 'h2' })],
+      });
+    api.updatePlugin
+      .mockRejectedValueOnce(new Error('the plugin changed since you read it'))
+      .mockResolvedValue(aPlugin({ hash: 'h3' }));
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Edit folders');
+    await pressDialogButton('Save');
+    await pressDialogButton('Save');
+
+    expect(api.updatePlugin).toHaveBeenLastCalledWith({
+      slug: 'deploys',
+      pluginPatchRequestDto: {
+        folders: ['/Users/me/Projects/a'],
+        baseHash: 'h2',
+      },
+    });
+  });
+
   it('holds the folders dialog’s ✕ while its save is on the way, and lets it go once the save fails', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     let fail: (error: Error) => void = () => undefined;

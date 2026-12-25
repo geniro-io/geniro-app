@@ -89,6 +89,7 @@ import {
   blackHoleProxy,
   installWebContentsLockdown,
 } from './network-lockdown';
+import { NotificationService } from './notifications/notifications.service';
 import { adoptLoginShellPath } from './process-path';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
@@ -1427,7 +1428,18 @@ function main(): void {
     });
     try {
       egressProxy = await startEgressProxy();
+      const downloadNotices = new NotificationService(readSettings);
       browser = new BrowserService({
+        onDownload: (download) => {
+          downloadNotices.announceDownload(download, () =>
+            shell.showItemInFolder(download.path),
+          );
+          void download.done.then((state) => {
+            if (state === 'completed') {
+              app.dock?.downloadFinished(download.path);
+            }
+          });
+        },
         proxyPort: egressProxy.port,
         tunnelFailure: (url) => egressProxy?.tunnelFailure(url) ?? null,
         ready: browserReady,

@@ -233,6 +233,29 @@ describe('TerminalPanel', () => {
   });
 });
 
+describe('TerminalPanel in a small window', () => {
+  it('keeps the panel inside the window, leaving room for the screen above it', async () => {
+    localStorage.setItem('terminal.panelHeight', '700');
+    const inner = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      value: 600,
+    });
+    try {
+      const { container } = await mount((tabs) => tabs.openTab('/work/app'));
+
+      expect(container.querySelector('aside')!.style.height).toBe('400px');
+      expect(localStorage.getItem('terminal.panelHeight')).toBe('700');
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: inner,
+      });
+      localStorage.removeItem('terminal.panelHeight');
+    }
+  });
+});
+
 describe('TerminalPanel tab rename and the keyboard', () => {
   it('gives the keyboard back to the tab when Escape ends the rename', async () => {
     const { container } = await mount((t) => t.openTab('/work/app'));

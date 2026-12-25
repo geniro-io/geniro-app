@@ -8,12 +8,15 @@ import { InlineRenameInput } from '../components/inline-rename-input';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useWindowHeight } from '../components/use-window-height';
 import {
   MAX_TERMINAL_TAB_NAME,
   type TerminalTab,
   terminalTabLabel,
   type TerminalTabs,
 } from './use-terminal-tabs';
+
+const ROOM_ABOVE_PX = 200;
 
 // Split out: xterm and its stylesheet are only worth loading once somebody
 // actually opens a terminal.
@@ -36,6 +39,7 @@ export function TerminalPanel({
   onNewTab: () => void;
 }): React.JSX.Element | null {
   const { tabs, activeKey, open } = terminals;
+  const windowHeight = useWindowHeight();
   const {
     width: height,
     minWidth,
@@ -48,6 +52,7 @@ export function TerminalPanel({
     minWidth: 120,
     maxWidth: 900,
     handleEdge: 'top',
+    room: windowHeight - ROOM_ABOVE_PX,
   });
 
   // Nothing until the first tab, and after that HIDDEN rather than unmounted.

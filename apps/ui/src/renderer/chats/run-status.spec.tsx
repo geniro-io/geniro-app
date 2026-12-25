@@ -8,8 +8,8 @@ import {
   RUN_STATUS_META,
   runRowStatus,
   type RunStatusKind,
-  threadRowPhrase,
   scriptWaitPhrase,
+  threadRowPhrase,
   threadStatusPhrase,
   threadWaitsOf,
 } from './run-status';

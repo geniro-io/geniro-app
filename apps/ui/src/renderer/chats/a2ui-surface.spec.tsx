@@ -442,7 +442,54 @@ describe('SurfaceCard', () => {
     );
   });
 
-  it('keeps the label of a button that waits, names it in a line of its own, and takes no second press', async () => {
+  /** Every box that takes room in the card, in order: what can move a button. */
+  const boxes = (): string[] =>
+    [...container.querySelectorAll<HTMLElement>('div, p, span, button')]
+      .filter((element) => element.closest('.absolute') === null)
+      .map((element) => `${element.tagName}.${element.className}`);
+
+  it('adds nothing that takes room when a press waits and when it is sent', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValueOnce(daemonError(409, 'RUN_BUSY'));
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    const status = (): Element | null =>
+      container.querySelector('[data-slot="a2ui-press-status"]');
+    const atRest = boxes();
+    expect(status()?.textContent).toBe('');
+    expect(status()?.className).toContain('min-h-4');
+
+    await act(async () => buttonNamed('Save').click());
+    expect(status()?.textContent).toBe('Waiting — sent when the turn ends');
+    expect(boxes()).toEqual(atRest);
+
+    await renderCard(hostOf(surface, api, { turnOpen: false }));
+    await vi.waitFor(() => expect(status()?.textContent).toBe('Sent'));
+    expect(boxes()).toEqual(atRest);
+  });
+
+  it('keeps no room for a press in a card without a button that is sent', async () => {
+    const surface = surfaceOf({ components: PICTURE });
+    await renderCard(hostOf(surface, fakeApi(surface)));
+
+    expect(
+      container.querySelector('[data-slot="a2ui-press-status"]'),
+    ).toBeNull();
+  });
+
+  it('says which button was refused, and why', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValue(daemonError(500, 'BROKEN'));
+    await renderCard(hostOf(surface, api));
+    await act(async () => buttonNamed('Save').click());
+
+    expect(
+      container.querySelector('[data-slot="a2ui-press-status"]')?.textContent,
+    ).toBe('Save · BROKEN');
+  });
+
+  it('keeps the label of a button that waits, marks it, and takes no second press', async () => {
     const surface = surfaceOf();
     const api = fakeApi(surface);
     api.pressChatSurface.mockRejectedValue(daemonError(409, 'RUN_BUSY'));
@@ -452,10 +499,9 @@ describe('SurfaceCard', () => {
     const button = buttonNamed('Save');
     expect(button.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(button.getAttribute('aria-disabled')).toBe('true');
-    const note = container.querySelector('[data-slot="a2ui-button-note"]')!;
-    expect(note.textContent).toBe('Save · Waiting — sent when the turn ends');
-    // Beside the button in its row, never in the box that sizes it.
-    expect(note.previousElementSibling?.contains(button)).toBe(true);
+    expect(
+      button.parentElement?.querySelector('[data-slot="a2ui-button-mark"]'),
+    ).not.toBeNull();
 
     await act(async () => button.click());
     expect(api.pressChatSurface).toHaveBeenCalledTimes(1);

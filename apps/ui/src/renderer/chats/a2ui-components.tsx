@@ -10,6 +10,7 @@ import {
   CircleAlert,
   CircleHelp,
   CircleUser,
+  Clock,
   CreditCard,
   Download,
   Ellipsis,
@@ -601,6 +602,7 @@ function ModalView({
   scope: Scope;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  const render = useContext(RenderContext);
   return (
     <>
       <div
@@ -620,6 +622,9 @@ function ModalView({
       </div>
       <Dialog open={open} onClose={() => setOpen(false)}>
         <Node id={str(component.content, '')} scope={scope} />
+        {render === null ? null : (
+          <PressStatus surface={render.surface} state={render.state} />
+        )}
       </Dialog>
     </>
   );
@@ -1012,16 +1017,86 @@ function boundPointers(render: SurfaceRender, scope: Scope): string[] {
   });
 }
 
+function eventOf(component: A2uiComponent): Record<string, unknown> | null {
+  const { action } = component;
+  const event =
+    typeof action === 'object' && action !== null
+      ? (action as Record<string, unknown>).event
+      : null;
+  return typeof event === 'object' && event !== null
+    ? (event as Record<string, unknown>)
+    : null;
+}
+
 function buttonName(
-  render: SurfaceRender,
-  component: A2uiComponent,
-  scope: Scope,
+  components: readonly A2uiComponent[],
+  button: A2uiComponent,
+  model: unknown,
 ): string {
-  const label = render.byId.get(str(component.child, ''));
+  const label = components.find(({ id }) => id === button.child);
   return label?.component === 'Text'
-    ? cardMarkdown(resolveText(label.text, scope)).replace(/[*_`]/g, '')
+    ? cardMarkdown(resolveText(label.text, { model, base: '' })).replace(
+        /[*_`]/g,
+        '',
+      )
     : '';
 }
+
+/**
+ * What became of the card's presses, on one line that stands from the start:
+ * a line that came with a press would move the next button from under the
+ * pointer. Which button each word is about is the mark on that button.
+ */
+export function PressStatus({
+  surface,
+  state,
+}: {
+  surface: SurfaceDto;
+  state: SurfaceState;
+}): React.JSX.Element | null {
+  const components = surface.components as A2uiComponent[];
+  const buttons = components.filter(
+    (component) =>
+      component.component === 'Button' && eventOf(component) !== null,
+  );
+  if (buttons.length === 0) {
+    return null;
+  }
+  const phaseOf = (button: A2uiComponent) => state.phases.get(button.id);
+  const spent = (button: A2uiComponent): boolean =>
+    isOneShot(button) && surface.oneShotPressed.includes(button.id);
+  const failed = buttons.find(
+    (button) => !spent(button) && phaseOf(button)?.kind === 'error',
+  );
+  const failure = failed === undefined ? undefined : phaseOf(failed);
+  if (failed !== undefined && failure?.kind === 'error') {
+    const name = buttonName(components, failed, state.model);
+    return (
+      <p
+        role="status"
+        data-slot="a2ui-press-status"
+        className={cn(PRESS_STATUS_CLASS, 'text-destructive')}>
+        {name === '' ? failure.message : `${name} · ${failure.message}`}
+      </p>
+    );
+  }
+  return (
+    <p
+      role="status"
+      data-slot="a2ui-press-status"
+      className={cn(PRESS_STATUS_CLASS, 'text-muted-foreground')}>
+      {buttons.some((button) => phaseOf(button)?.kind === 'waiting')
+        ? 'Waiting — sent when the turn ends'
+        : buttons.some(spent)
+          ? 'Sent · this button works once'
+          : buttons.some((button) => phaseOf(button)?.kind === 'done')
+            ? 'Sent'
+            : null}
+    </p>
+  );
+}
+
+const PRESS_STATUS_CLASS = 'm-0 mt-1 min-h-4 break-words text-xs leading-4';
 
 function ButtonView({
   component,
@@ -1069,10 +1144,7 @@ function ButtonView({
       </ChatLink>
     );
   }
-  const event =
-    typeof action.event === 'object' && action.event !== null
-      ? (action.event as Record<string, unknown>)
-      : null;
+  const event = eventOf(component);
   const checks = checkMessages(component, scope);
   const once = isOneShot(component);
   const spent = once && render.surface.oneShotPressed.includes(component.id);
@@ -1083,82 +1155,63 @@ function ButtonView({
     spent ||
     event === null ||
     (checks.length > 0 && render.touched.size > 0);
-  const note = spent
-    ? 'Sent · this button works once'
-    : waiting
-      ? 'Waiting — sent when the turn ends'
-      : phase?.kind === 'done'
-        ? '✓ Sent'
-        : phase?.kind === 'error'
-          ? phase.message
-          : null;
-  const name = buttonName(render, component, scope);
+  const Mark = waiting ? Clock : spent || phase?.kind === 'done' ? Check : null;
   return (
-    <>
-      <div
-        className={cn(
-          'flex flex-col gap-1',
-          variant === 'default' && 'order-first',
-        )}>
-        <Button
-          data-slot="a2ui-button"
-          variant={variant}
-          size="sm"
-          busy={phase?.kind === 'pressing'}
-          aria-busy={waiting || phase?.kind === 'pressing' || undefined}
-          aria-disabled={waiting || undefined}
-          disabled={blocked}
-          onClick={() => {
-            if (waiting) {
-              return;
-            }
-            render.touch(boundPointers(render, scope));
-            if (event === null || checks.length > 0) {
-              return;
-            }
-            const context =
-              typeof event.context === 'object' && event.context !== null
-                ? (event.context as Record<string, unknown>)
-                : {};
-            render.state.press(
-              component.id,
-              event.userMessage === undefined
-                ? null
-                : resolveText(event.userMessage, scope),
-              Object.fromEntries(
-                Object.entries(context).map(([key, entry]) => [
-                  key,
-                  resolveValue(entry, scope),
-                ]),
-              ),
-            );
-          }}>
-          {label}
-        </Button>
-        {checks.length > 0 && render.touched.size > 0
-          ? checks.map((message) => (
-              <span key={message} className="text-xs text-destructive">
-                {message}
-              </span>
-            ))
-          : null}
-      </div>
-      {/* A line of its own after the buttons, adding no width, so none of them moves. */}
-      {note === null ? null : (
-        <p
-          data-slot="a2ui-button-note"
-          className={cn(
-            'order-last m-0 w-0 min-w-full break-words text-xs',
-            !spent && phase?.kind === 'error'
-              ? 'text-destructive'
-              : 'text-muted-foreground',
-          )}>
-          {name === '' ? null : (
-            <span className="font-medium text-foreground">{name} · </span>
-          )}
-          {note}
-        </p>
+    <div
+      className={cn(
+        'relative flex flex-col gap-1',
+        variant === 'default' && 'order-first',
+      )}>
+      <Button
+        data-slot="a2ui-button"
+        variant={variant}
+        size="sm"
+        busy={phase?.kind === 'pressing'}
+        aria-busy={waiting || phase?.kind === 'pressing' || undefined}
+        aria-disabled={waiting || undefined}
+        disabled={blocked}
+        onClick={() => {
+          if (waiting) {
+            return;
+          }
+          render.touch(boundPointers(render, scope));
+          if (event === null || checks.length > 0) {
+            return;
+          }
+          const context =
+            typeof event.context === 'object' && event.context !== null
+              ? (event.context as Record<string, unknown>)
+              : {};
+          render.state.press(
+            component.id,
+            event.userMessage === undefined
+              ? null
+              : resolveText(event.userMessage, scope),
+            Object.fromEntries(
+              Object.entries(context).map(([key, entry]) => [
+                key,
+                resolveValue(entry, scope),
+              ]),
+            ),
+          );
+        }}>
+        {label}
+      </Button>
+      {checks.length > 0 && render.touched.size > 0
+        ? checks.map((message) => (
+            <span key={message} className="text-xs text-destructive">
+              {message}
+            </span>
+          ))
+        : null}
+      {/* In the button's padding, so it takes no room of its own. */}
+      {Mark === null ? null : (
+        <Mark
+          aria-hidden="true"
+          data-slot="a2ui-button-mark"
+          className="pointer-events-none absolute top-px right-px size-[10px] text-foreground"
+        />
       )}
-    </>
+    </div>
   );
 }

@@ -478,9 +478,6 @@ export function Storage({
     () => kept?.appError ?? null,
   );
   const [notice, setNotice] = useState<string | null>(null);
-  const [worktreeNotes, setWorktreeNotes] = useState<Record<string, string>>(
-    {},
-  );
   const generation = useRef(0);
 
   const measure = useLatestCallback(
@@ -667,18 +664,15 @@ export function Storage({
 
   const removeWorktree = async (name: string): Promise<void> => {
     setError(null);
-    try {
-      const outcome = await window.geniro.removeStorageWorktree(name);
-      setWorktreeNotes((notes) => ({
-        ...notes,
-        [name]: outcome.removed ? 'Removed.' : `Kept: ${outcome.reason ?? ''}`,
-      }));
-      if (outcome.removed) {
-        await measure();
-      }
-    } catch (err) {
-      setError(describeDaemonError(err));
+    const outcome = await window.geniro
+      .removeStorageWorktree(name)
+      .catch((err: unknown) => {
+        throw new Error(describeDaemonError(err));
+      });
+    if (!outcome.removed) {
+      throw new Error(`Kept: ${outcome.reason ?? 'no reason given'}`);
     }
+    await measure();
   };
 
   if (reading === null) {
@@ -824,7 +818,6 @@ export function Storage({
                       <WorktreeItem
                         key={worktree.name}
                         worktree={worktree}
-                        note={worktreeNotes[worktree.name] ?? null}
                         onRemove={() => removeWorktree(worktree.name)}
                       />
                     ))}
@@ -1248,11 +1241,10 @@ function worktreeState(worktree: StorageWorktree): string {
 
 function WorktreeItem({
   worktree,
-  note,
   onRemove,
 }: {
   worktree: StorageWorktree;
-  note: string | null;
+  /** Rejects with why it was kept, which stays in the question's dialog. */
   onRemove: () => Promise<void>;
 }): React.JSX.Element {
   return (
@@ -1263,7 +1255,6 @@ function WorktreeItem({
         </span>
         <span className="truncate text-xs text-muted-foreground">
           {formatBytes(worktree.bytes)} · {worktreeState(worktree)}
-          {note === null ? null : ` · ${note}`}
         </span>
       </div>
       {worktree.kind === 'worktree' ? (
@@ -1275,12 +1266,13 @@ function WorktreeItem({
             <>
               The checkout is deleted and its branch is kept. Uncommitted
               changes on the card’s own branch are committed to it first; one
-              with changes on another branch, or whose card is still open, is
-              kept instead.
+              with changes on another branch, with another git repository
+              inside, or whose card is still open, is kept instead.
             </>
           }
           confirmLabel="Remove"
           busyLabel="Removing…"
+          errorInPlace
           onConfirm={onRemove}>
           Remove
         </ConfirmActionButton>

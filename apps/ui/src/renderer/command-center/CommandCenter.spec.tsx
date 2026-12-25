@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { afterPopstate } from '../__tests__/after-popstate';
 import { rowMenuLabels } from '../__tests__/row-menu';
 import type { ThreadMessage } from '../chats/hosted-thread';
 import { ThreadBoardContext } from '../chats/thread-done-context';
@@ -1530,6 +1531,177 @@ describe('CommandCenter — archiving a finished thread', () => {
     }
   });
 
+  describe('Undo puts the thread back where it was', () => {
+    const PLACE = { x: 320, y: -140 };
+    const BLOCK = { x: 40, y: 60 };
+    const board = (...cards: unknown[]): void => {
+      fakes.board = boardOf(cards);
+      drawPage();
+    };
+    const pinned = (): unknown => {
+      const card = cardOf('run-d', 'p2', 'done') as { run: object };
+      return { ...card, run: { ...card.run, pinnedPosition: 1 } };
+    };
+    let unarchiveChat: ReturnType<typeof vi.fn>;
+    let archiveChat: ReturnType<typeof vi.fn<() => Promise<void>>>;
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      localStorage.setItem(
+        'commandCenter.nodePositions',
+        JSON.stringify({ 'run-d': PLACE }),
+      );
+      localStorage.setItem(
+        'commandCenter.blockPositions',
+        JSON.stringify({ 'block:p2': BLOCK }),
+      );
+      localStorage.setItem(
+        'commandCenter.blockOrders',
+        JSON.stringify({ 'block:p2': ['run-d'] }),
+      );
+      archiveChat = vi.fn<() => Promise<void>>(() => Promise.resolve());
+      unarchiveChat = vi.fn(() => Promise.resolve());
+      fakes.board = boardOf([cardOf('run-a', 'p1'), pinned()]);
+      fakes.apis = {
+        teams: { listTeams: () => Promise.resolve([]) },
+        chats: { archiveChat, unarchiveChat },
+        lessons: { estimateLessons: vi.fn(() => Promise.resolve(NO_LESSONS)) },
+      };
+      await renderPage();
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="thread-card-archive"]',
+          )!
+          .click();
+      });
+      await settle();
+      // The board hears of the archive before the request answers.
+      let answer: () => void = () => {};
+      archiveChat.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      await act(async () => {
+        dialogButton('Archive').click();
+      });
+      board(cardOf('run-a', 'p1'));
+      await act(async () => {
+        answer();
+      });
+      await settle();
+      expect(container.textContent).toContain('Archived Thread run-d');
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      localStorage.clear();
+    });
+
+    const places = (): unknown => ({
+      node: probes.graph!.positions['run-d'],
+      block: probes.graph!.blockPlaces['block:p2'],
+      order: probes.graph!.blockOrders['block:p2'],
+    });
+
+    it('on the map and in the pinned band', async () => {
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      board(cardOf('run-a', 'p1'), pinned());
+      await settle();
+
+      expect(unarchiveChat).toHaveBeenCalledWith({
+        runId: 'run-d',
+        pinnedPosition: 1,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    it('also when the first Undo failed', async () => {
+      unarchiveChat.mockRejectedValueOnce(new Error('daemon gone'));
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      board(cardOf('run-a', 'p1'), pinned());
+      await settle();
+
+      expect(unarchiveChat).toHaveBeenCalledTimes(2);
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    async function archiveNeighbour(): Promise<void> {
+      board(cardOf('run-a', 'p1'), cardOf('run-e', 'p1', 'done'));
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="thread-card-archive"]',
+          )!
+          .click();
+      });
+      await settle();
+      await act(async () => {
+        dialogButton('Archive').click();
+      });
+      await settle();
+    }
+
+    it('also when another thread failed to archive in between', async () => {
+      archiveChat.mockRejectedValueOnce(new Error('daemon gone'));
+      await archiveNeighbour();
+      expect(archiveChat).toHaveBeenLastCalledWith({
+        runId: 'run-e',
+        lessons: undefined,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      board(cardOf('run-a', 'p1'), pinned());
+      await settle();
+      expect(unarchiveChat).toHaveBeenCalledWith({
+        runId: 'run-d',
+        pinnedPosition: 1,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    it('and forgets the place once another archive takes its notice', async () => {
+      archiveChat.mockImplementation(() => Promise.resolve());
+      await archiveNeighbour();
+      expect(container.textContent).toContain('Archived Thread run-e');
+      expect(places()).toEqual({
+        node: undefined,
+        block: undefined,
+        order: undefined,
+      });
+    });
+
+    it('and forgets the place once Undo is no longer offered', async () => {
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      await settle();
+
+      expect(places()).toEqual({
+        node: undefined,
+        block: undefined,
+        order: undefined,
+      });
+      expect(localStorage.getItem('commandCenter.nodePositions')).toBe('{}');
+    });
+  });
+
   it('keeps the toast up with the error when Undo fails, and re-reads nothing', async () => {
     const archiveChat = vi.fn(() => Promise.resolve());
     const unarchiveChat = vi.fn(() => Promise.reject(new Error('daemon gone')));
@@ -1680,6 +1852,27 @@ describe('CommandCenter — a thread’s question on the graph', () => {
     };
     await renderPage();
     expect(lineOfThread()).not.toBe('Asks: How should it retry?');
+  });
+});
+
+describe('CommandCenter — Back over the Answer popup on a phone', () => {
+  it('closes the popup and stays on the page', async () => {
+    stubMatchMedia(true);
+    fakes.requests = {
+      requests: [openRequestOf('run-a', 'item-7', 'How should it retry?')],
+      error: null,
+      answer: vi.fn(),
+    };
+    await renderPage();
+    const anchor = document.body.appendChild(document.createElement('button'));
+    act(() => probes.graph!.onAnswer('run-a', anchor));
+    await settle();
+    expect(answerPopover()).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(answerPopover()).toBeNull();
+    anchor.remove();
   });
 });
 

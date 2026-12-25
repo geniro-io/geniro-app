@@ -117,13 +117,39 @@ describe('prepareWorktree', () => {
   );
 
   it(
-    'does NOT hand back a checkout in its slot that is on another branch',
+    'CONTINUES in its own worktree on the branch its agent moved to, commits and edits still there',
     async () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
-      // Still a worktree of this repository, at this very path — but no longer
-      // this task's branch, so continuing in it would run the task on work
-      // that is not its own.
+      git(made.path, 'switch', '-q', '-c', 'fix/login');
+      writeFileSync(join(made.path, 'fix.txt'), 'committed\n');
+      git(made.path, 'add', '.');
+      git(made.path, 'commit', '-q', '-m', 'the fix');
+      writeFileSync(join(made.path, 'in-progress.txt'), 'not committed\n');
+
+      const again = await prepareWorktree({ taskId: 't1', folder: repo });
+
+      expect(again).toEqual({
+        path: made.path,
+        branch: 'fix/login',
+        reused: true,
+      });
+      expect(existsSync(join(made.path, 'fix.txt'))).toBe(true);
+      expect(existsSync(join(made.path, 'in-progress.txt'))).toBe(true);
+      // The row keeps the task's own branch: collecting the worktree commits
+      // onto that one alone.
+      expect(readRegistry()).toEqual([
+        expect.objectContaining({ taskId: 't1', branch: 'geniro/task-t1' }),
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'does NOT hand back a checkout on another branch that the registry does not call its own',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
       git(made.path, 'switch', '-c', 'somebody-elses');
+      rmSync(join(mocks.userData, 'worktrees.json'));
 
       const again = await prepareWorktree({ taskId: 't1', folder: repo });
 
@@ -140,9 +166,10 @@ describe('prepareWorktree', () => {
     async () => {
       // The slot is on someone else's branch while the task's branch sits in a
       // different worktree: path and branch are both in git's listing, but in
-      // two records — neither vouches for the slot.
+      // two records — neither vouches for the slot, and no registry row does.
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
       git(made.path, 'switch', '-c', 'somebody-elses');
+      rmSync(join(mocks.userData, 'worktrees.json'));
       git(
         repo,
         'worktree',

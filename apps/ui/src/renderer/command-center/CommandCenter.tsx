@@ -103,6 +103,7 @@ import {
 } from '../components/use-kept-while-same';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjects } from '../projects/use-projects';
@@ -192,6 +193,13 @@ const NO_PROJECTS: readonly { id: string; name: string }[] = [];
 const CLOCK_TICK_MS = 30_000;
 
 type SidebarTab = 'timeline';
+
+/** The thread the archive notice names, and the pin slot its archive cleared. */
+interface ArchivedThread {
+  runId: string;
+  title: string;
+  pinnedPosition: number | null;
+}
 
 const CHAT_BUTTON_ROOM = 72;
 /** Above the manager's chat window, so a thread opened from it stands over it. */
@@ -387,10 +395,15 @@ export function CommandCenter({
   const [focus, setFocus] = useState<GraphFocus | null>(null);
   const focusSeq = useRef(0);
   const [offBoard, setOffBoard] = useState<string | null>(null);
-  const [archived, setArchived] = useState<{
-    runId: string;
-    title: string;
-  } | null>(null);
+  const [archived, setArchived] = useState<ArchivedThread | null>(null);
+  // Threads whose place on the map is kept while an archive is under way or Undo can still put them back.
+  const [keptPlaces, setKeptPlaces] = useState<
+    readonly { runId: string; blockId: string }[]
+  >([]);
+  const releasePlace = useLatestCallback((runId: string): void => {
+    setKeptPlaces((kept) => kept.filter((place) => place.runId !== runId));
+  }, []);
+  const undoing = useRef<string | null>(null);
   const [undoError, setUndoError] = useState<string | null>(null);
   const timeline = useCommandCenterTimeline(
     apis,
@@ -466,6 +479,13 @@ export function CommandCenter({
       setAnswering(null);
     }
   }, [answeredAll, answeringHidden]);
+  // Answered from, the popup closes by itself and leaves its entry to be passed.
+  const closeAnswering = usePhoneBackEntry(
+    'command-center-answer',
+    narrow && answering !== null && !answeringHidden,
+    () => setAnswering(null),
+    { passWhenClosed: true },
+  );
   const boardRunIds =
     board.cards === null
       ? null
@@ -478,11 +498,16 @@ export function CommandCenter({
       const onBoard = new Set(boardRunIds === '' ? [] : boardRunIds.split(','));
       cards.keepOnly(onBoard);
       threadWindows.keepOnly(onBoard);
-      nodePositions.keepOnly(onBoard);
-      blockOrders.keepOnly(onBoard);
+      const placed = new Set([
+        ...onBoard,
+        ...keptPlaces.map((place) => place.runId),
+      ]);
+      nodePositions.keepOnly(placed);
+      blockOrders.keepOnly(placed);
     }
   }, [
     boardRunIds,
+    keptPlaces,
     cards.keepOnly,
     threadWindows.keepOnly,
     nodePositions.keepOnly,
@@ -503,10 +528,20 @@ export function CommandCenter({
   useEffect(() => {
     if (boardBlockIds !== null) {
       blockPlaces.keepOnly(
-        new Set(boardBlockIds === '' ? [] : boardBlockIds.split(',')),
+        new Set([
+          ...(boardBlockIds === '' ? [] : boardBlockIds.split(',')),
+          ...keptPlaces.map((place) => place.blockId),
+        ]),
       );
     }
-  }, [boardBlockIds, blockPlaces.keepOnly]);
+  }, [boardBlockIds, keptPlaces, blockPlaces.keepOnly]);
+  useEffect(() => {
+    const back = undoing.current;
+    if (back !== null && boardRunIds?.split(',').includes(back)) {
+      undoing.current = null;
+      releasePlace(back);
+    }
+  }, [boardRunIds, releasePlace]);
   const resetLayout = useLatestCallback((): void => {
     nodePositions.reset();
     blockPlaces.reset();
@@ -786,10 +821,26 @@ export function CommandCenter({
     chatsApi: apis.chats,
     tasksApi: apis.tasks,
     archive: async (target, lessons) => {
-      await apis.chats.archiveChat({ runId: target.id, lessons });
+      const run = board.cards?.find((card) => card.run.id === target.id)?.run;
+      // Before the request: the board drops the card ahead of its answer.
+      const place = {
+        runId: target.id,
+        blockId: blockIdOf({ projectId: run?.project?.id ?? null }),
+      };
+      setKeptPlaces((kept) => [...kept, place]);
+      try {
+        await apis.chats.archiveChat({ runId: target.id, lessons });
+      } catch (err) {
+        releasePlace(target.id);
+        throw err;
+      }
       setOffBoard(null);
       setUndoError(null);
-      setArchived({ runId: target.id, title: target.label });
+      setArchived({
+        runId: target.id,
+        title: target.label,
+        pinnedPosition: run?.pinnedPosition ?? null,
+      });
       board.reload();
     },
   });
@@ -818,18 +869,20 @@ export function CommandCenter({
   }, [boardRunIds, askArchive]);
   const inAppNotice = useNotice();
   const undoArchive = useLatestCallback(
-    (
-      runId: string,
-      restore: { runId: string; title: string } | null = null,
-    ): void => {
+    (runId: string, restore: ArchivedThread | null = null): void => {
+      undoing.current = runId;
       inAppNotice.dismiss(`unarchive:${runId}`);
       void apis.chats
-        .unarchiveChat({ runId })
+        .unarchiveChat({
+          runId,
+          pinnedPosition: restore?.pinnedPosition ?? undefined,
+        })
         .then(() => {
           setArchived(null);
           board.reload();
         })
         .catch((err: unknown) => {
+          undoing.current = null;
           const reason = describeDaemonError(err);
           if (restore === null) {
             inAppNotice.show({
@@ -880,6 +933,16 @@ export function CommandCenter({
   }, [inAppNotice, offBoard, openOffBoardThread, active, offBoardTitle]);
 
   const archivedRunId = archived?.runId ?? null;
+  useEffect(() => {
+    if (archivedRunId === null) {
+      return;
+    }
+    return () => {
+      if (undoing.current !== archivedRunId) {
+        releasePlace(archivedRunId);
+      }
+    };
+  }, [archivedRunId, releasePlace]);
   useEffect(() => {
     if (archivedRunId === null || !active) {
       return;
@@ -1629,7 +1692,7 @@ export function CommandCenter({
                         requests={answeringRequests}
                         error={openRequests.error}
                         onAnswer={openRequests.answer}
-                        onClose={() => setAnswering(null)}
+                        onClose={closeAnswering}
                       />
                     ) : null}
                   </div>

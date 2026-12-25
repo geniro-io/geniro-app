@@ -24,8 +24,8 @@ export interface ActionNoticeAction {
 }
 
 /**
- * A compact notice: an icon, a title and a detail line, each on one line, at
- * most one quiet action and a close control. It withdraws itself after
+ * A compact notice: an icon, a title and a detail line, each on one line (the
+ * detail wraps on a phone), at most one quiet action and a close control. It withdraws itself after
  * `durationMs`, and the countdown pauses while the pointer is over it.
  */
 export interface ActionNoticeProps {
@@ -96,7 +96,7 @@ export function ActionNotice({
           <p
             data-slot="action-notice-detail"
             title={detailHint ?? detail}
-            className="m-0 truncate text-[12px]/[16px] text-muted-foreground">
+            className="m-0 truncate text-[12px]/[16px] text-muted-foreground max-sm:line-clamp-3 max-sm:wrap-break-word max-sm:whitespace-normal">
             {detail}
           </p>
         )}

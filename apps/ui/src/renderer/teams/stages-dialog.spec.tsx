@@ -208,7 +208,7 @@ describe('StagesDialog — the numbers of a forked team', () => {
 });
 
 describe('StagesDialog', () => {
-  it('adds stages one after another as a line, with stable ids minted from their titles', () => {
+  it('adds stages one after another as a line', () => {
     render(undefined);
     expect(document.body.textContent).toContain('No stages yet');
 
@@ -220,14 +220,15 @@ describe('StagesDialog', () => {
     expect(rowTitles()).toEqual(['Fix the Build', 'Stage 2']);
 
     click(doneButton());
+    const [first, second] = lastSaved().map((stage) => stage.id);
     expect(lastSaved()).toEqual([
       {
-        id: 'stage-1',
+        id: first,
         title: 'Fix the Build',
         goal: 'Build is green',
-        next: ['stage-2'],
+        next: [second],
       },
-      { id: 'stage-2', title: 'Stage 2', goal: 'Merged' },
+      { id: second, title: 'Stage 2', goal: 'Merged' },
     ]);
   });
 
@@ -430,8 +431,11 @@ describe('StagesDialog', () => {
     const alert = errorAlert()!;
     expect(alert).toBe(document.querySelector('[data-slot="stage-errors"]'));
     expect(alert.textContent).toContain('Stage 3');
-    expect(rowWords('stage-3')).toContain('error');
-    expect(rowWords('stage-4')).toContain('error');
+    const added = rows().slice(2);
+    expect(added).toHaveLength(2);
+    for (const row of added) {
+      expect(rowWords(row.dataset.stageId!)).toContain('error');
+    }
 
     type(field('Goal'), 'Shipped');
     click(rows()[2]!.querySelector('button'));

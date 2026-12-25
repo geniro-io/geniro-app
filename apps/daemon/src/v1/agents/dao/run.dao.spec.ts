@@ -1453,6 +1453,21 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
     });
 
+    it('replaceNotes writes over the notes the edit began from, and over nothing else', async () => {
+      const run = await dao.create({ updatedAt: LAST_WORKED });
+
+      expect(await dao.replaceNotes(run.id, null, 'mine')).toBe(true);
+      expect(await dao.replaceNotes(run.id, null, 'late')).toBe(false);
+      expect(await dao.replaceNotes(run.id, null, 'mine')).toBe(true);
+      expect(await dao.replaceNotes(run.id, 'mine', null)).toBe(true);
+      expect(await dao.replaceNotes(run.id, 'mine', 'late')).toBe(false);
+      expect(await dao.replaceNotes('nope', null, 'x')).toBe(false);
+
+      const stored = await readBack(run.id);
+      expect(stored?.notes).toBeNull();
+      expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
+    });
+
     it('advanceSeenAt moves the look forward only, to the millisecond, and never dates the thread', async () => {
       const run = await dao.create({ updatedAt: LAST_WORKED });
       const earlier = new Date('2026-01-02T10:00:00.000Z');

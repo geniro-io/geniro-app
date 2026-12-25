@@ -27,14 +27,14 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 
 ## Projects and the board
 
-- Lists are the daemon's, re-read on their announce and after a reconnect. Pickers read `useProjectRefs`, so an autosave of a project's texts never re-renders Chats.
+- Lists are the daemon's, re-read on their announce and after a reconnect. The board reads one at a time (`useBoard`): an announce during a read is served by one more after it, never by dropping the running one, which would stop the board under a steady stream of changes; only an answer sent before the window's own write is dropped. Cards and queue are drawn only for the project they were read for. Pickers read `useProjectRefs`, so an autosave of a project's texts never re-renders Chats.
 - Instruction edits quote `instructionsRevision`; a `409 PROJECT_INSTRUCTIONS_DRIFT` keeps the typed text and offers a reload.
 - The new-chat composer holds its project as `{projectId, source}`: a chosen one outlives a folder change, `folder` sends nothing (the daemon resolves it the same way), a cleared chip sends an explicit null.
 - Queue figures are the daemon's queue read, one per project, never per card; an unread queue draws no figure and a failed re-read keeps the last one. Nothing announces a hold or a usage limit lapsing, so the board re-reads at the soonest one.
 - Card edits are optimistic (`useBoard.updateTask`): in-flight edits are re-applied over reloads, an answer older than a newer edit is ignored, a refused edit is undone only in fields that still hold it. Never build the panel's fields from the saved card alone.
 - A board error belongs to the project its write named, never to the board on view when the answer lands.
 - The New task dialog is hidden, not unmounted, so its reset on open also clears staged uploads. `createTask` creates the card first, then writes the pictures and repoints the references.
-- A card's state is one mark, its "needs you" an `AttentionBar`. No caption line sits in a column (user decision). Deleting a card whose agent works stops the run first, since the delete prunes its worktree.
+- A card's state is one mark, its "needs you" an `AttentionBar`. No caption line sits in a column (user decision). Whether an agent works a card is the queue's `working`, whatever the column; `active` counts the autopilot's slots only. Deleting a card whose agent works stops the run first (`stopAgent` on the delete), since the delete prunes its worktree; the board may not know an agent works, so a `409 TASK_AGENT_WORKING` turns the open confirmation into that offer.
 
 ## Stats
 

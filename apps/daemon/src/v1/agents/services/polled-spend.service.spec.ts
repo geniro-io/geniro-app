@@ -934,6 +934,80 @@ describe('PolledSpendService', () => {
     ]);
   });
 
+  it('keeps the bill of a member moved off cursor in the run’s total, and goes on settling it', async () => {
+    at(NOW);
+    const team = cursorRun({
+      id: 'wf',
+      agentKind: null,
+      teamId: 'dev',
+      polledCostCents: 5_000,
+      polledCostEvents: 2,
+    });
+    const h = harness({
+      runs: [team],
+      cursorNodeRunIds: ['wf'],
+      nodes: {
+        wf: [
+          node({
+            runId: 'wf',
+            memberId: 'lead',
+            agentKind: AgentKind.Claude,
+            agentSessionId: 'claude-conv',
+            sessionIds: JSON.stringify(['conv-lead', 'claude-conv']),
+            polledSpend: ledger({
+              'conv-lead': {
+                ...unpricedConversation(NOW - 2 * HOUR),
+                settled: {
+                  [spendBucket(NOW - 5 * HOUR, 'grok-4.7')]: [4_000, 1],
+                },
+              },
+            }),
+            polledCostCents: 4_000,
+            polledCostEvents: 1,
+          }),
+          node({ runId: 'wf', memberId: 'qa', agentSessionId: 'conv-qa' }),
+        ],
+      },
+    });
+    answerWith(
+      event('conv-qa', 1_000),
+      event('conv-lead', 50),
+      event('claude-conv', 999),
+    );
+
+    await h.service.refresh(true);
+
+    expect(h.runWrites.map((write) => write.data.polledCostCents)).toEqual([
+      5_050,
+    ]);
+    expect(
+      h.nodeWrites.map(({ memberId, cents }) => [memberId, cents]),
+    ).toEqual([
+      ['lead', 4_050],
+      ['qa', 1_000],
+    ]);
+  });
+
+  it('asks the account about a run whose only bill is a member’s that moved off cursor', async () => {
+    const h = harness({
+      runs: [cursorRun({ id: 'wf', agentKind: null, teamId: 'dev' })],
+      nodes: {
+        wf: [
+          node({
+            runId: 'wf',
+            memberId: 'lead',
+            agentKind: AgentKind.Claude,
+            polledSpend: ledger({
+              'conv-lead': unpricedConversation(NOW - 2 * HOUR),
+            }),
+          }),
+        ],
+      },
+    });
+
+    expect(await h.service.runHoldsPolledSpend('wf', null)).toBe(true);
+  });
+
   it('ignores a NON-cursor member of a run it reached through a cursor one', async () => {
     at(NOW);
     const team = cursorRun({

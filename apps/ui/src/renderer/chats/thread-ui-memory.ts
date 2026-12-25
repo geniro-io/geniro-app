@@ -12,6 +12,7 @@ import { forgetArtifactAnswers } from './artifact-answers-outbox';
 import { forgetCallDrafts } from './call-draft';
 import { forgetQuestionDrafts } from './question-draft';
 import { forgetReviewMemory } from './review-memory';
+import { forgetHeldNotes } from './thread-notes-held';
 
 /**
  * The thread whose UI state the components below are remembering — the open
@@ -182,6 +183,7 @@ export function forgetThread(runId: string): void {
   forgetReviewMemory(runId);
   forgetCallDrafts(runId);
   forgetArtifactAnswers(runId);
+  forgetHeldNotes(runId);
   localStorage.removeItem(storageKey(runId));
   parsed.delete(runId);
   localStorage.setItem(

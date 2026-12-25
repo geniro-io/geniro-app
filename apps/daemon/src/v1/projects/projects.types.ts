@@ -533,6 +533,8 @@ export interface ProjectQueueRaw {
   /** Set while the autopilot waits out a spent usage limit. */
   limitHoldUntil: Date | null;
   active: RawActiveTask[];
+  /** {@link active}, and the cards an agent works in a column that holds no slot. */
+  working: RawActiveTask[];
   /** What a card inherits when it names no folder of its own. */
   folder: string;
   /**
@@ -647,7 +649,12 @@ export const ProjectQueueSchema = z.object({
   active: z
     .array(ActiveTaskSchema)
     .describe(
-      'The cards whose agent is working right now, in no particular order — `running` is this list’s length',
+      'The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length',
+    ),
+  working: z
+    .array(ActiveTaskSchema)
+    .describe(
+      'Every card an agent is working, whatever its column: `active`, and the cards in review, done or failed whose agent still works though they take no slot',
     ),
   statusCounts: z
     .record(TaskStatusSchema, z.number().int())

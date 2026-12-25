@@ -133,6 +133,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let worktreesRoot: string;
   let createChat: Mock;
   let sendMessage: Mock;
+  let cancelChat: Mock;
+  let cancelTeamRun: Mock;
   let noteInfo: Mock;
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
@@ -331,7 +333,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       (_kind: string, approval: string | null | undefined) =>
         approval ?? undefined,
     );
+    cancelChat = vi.fn(async () => ({ cancelled: true }));
+    cancelTeamRun = vi.fn(async () => ({ cancelled: true }));
     const chats = {
+      cancel: cancelChat,
       createChat,
       sendMessage,
       updateSettings,
@@ -366,6 +371,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     sendTeamMessage = vi.fn(async () => undefined);
     putMembersInAuto = vi.fn(async () => undefined);
     const executor = {
+      cancel: cancelTeamRun,
       startRunBySlug: startTeamRun,
       deleteRun: deleteTeamRun,
       sendMessage: sendTeamMessage,
@@ -468,6 +474,95 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     cutWorktree(task.id);
     return task;
   };
+
+  describe('deleting a card', () => {
+    const cardOn = async (
+      run: { status: Run['status']; teamId?: string },
+      column: 'in_progress' | 'in_review' = 'in_review',
+    ): Promise<string> => {
+      const { id } = await tasks.create({
+        projectId,
+        title: 'worked',
+        status: column,
+      });
+      await runDao.create({
+        id: 'run-d',
+        teamId: run.teamId ?? null,
+        status: run.status,
+        agentKind: run.teamId === undefined ? 'claude' : null,
+        taskId: id,
+      });
+      await tasks.update(id, { runId: 'run-d' });
+      return id;
+    };
+    const stands = async (id: string): Promise<boolean> =>
+      (await taskDao.getById(id, orm.em.fork())) !== null;
+
+    it.each(['in_progress', 'in_review'] as const)(
+      'refuses one an agent works in %s from a caller that did not know, and changes nothing',
+      async (column) => {
+        const id = await cardOn({ status: 'running' }, column);
+
+        await expect(service.removeCard(id)).rejects.toMatchObject({
+          errorCode: 'TASK_AGENT_WORKING',
+        });
+
+        expect(await stands(id)).toBe(true);
+        expect(cancelChat).not.toHaveBeenCalled();
+        const run = await runDao.getById('run-d', orm.em.fork());
+        expect(run?.taskId).toBe(id);
+      },
+    );
+
+    it.each([
+      ['a chat', undefined],
+      ['a team run', 'dev-team'],
+    ])('stops %s first when the caller asks for it', async (_kind, teamId) => {
+      const id = await cardOn({ status: 'running', teamId });
+      const stop = teamId === undefined ? cancelChat : cancelTeamRun;
+      let stoodAtStop: boolean | null = null;
+      stop.mockImplementation(async () => {
+        stoodAtStop = await stands(id);
+        return { cancelled: true };
+      });
+
+      await service.removeCard(id, true);
+
+      expect(stop).toHaveBeenCalledWith('run-d');
+      expect(stoodAtStop).toBe(true);
+      expect(await stands(id)).toBe(false);
+    });
+
+    it('keeps the card when the stop fails', async () => {
+      const id = await cardOn({ status: 'running' });
+      cancelChat.mockRejectedValue(new Error('cannot stop'));
+
+      await expect(service.removeCard(id, true)).rejects.toThrow('cannot stop');
+
+      expect(await stands(id)).toBe(true);
+    });
+
+    it('refuses while a start is in flight, whose agent nothing could stop yet', async () => {
+      const id = await cardOn({ status: 'completed' });
+      tasks.claimStart(id);
+
+      await expect(service.removeCard(id, true)).rejects.toMatchObject({
+        errorCode: 'TASK_RUN_STARTING',
+      });
+
+      tasks.releaseStart(id);
+      expect(await stands(id)).toBe(true);
+    });
+
+    it('deletes one whose agent is done without stopping anything', async () => {
+      const id = await cardOn({ status: 'completed' });
+
+      await service.removeCard(id);
+
+      expect(await stands(id)).toBe(false);
+      expect(cancelChat).not.toHaveBeenCalled();
+    });
+  });
 
   describe('the team arm', () => {
     /** Point the CARD at a team, leaving the project's agent in place. */

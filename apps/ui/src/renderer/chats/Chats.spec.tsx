@@ -29354,6 +29354,26 @@ describe('Chats — the sidebar groups threads into folders', () => {
       expect(groupOrder(container)).toEqual(['g1', 'g2']);
     });
 
+    it('takes a release in a gap of the list as a drop, not a cancel', async () => {
+      groupApi.listRunGroups.mockResolvedValue([work, second]);
+      const container = await mount(makeClient().client);
+      const list = headerOf(container, 'Work')!.closest('ul')!;
+      const over = (): Event => {
+        const event = new Event('dragover', {
+          bubbles: true,
+          cancelable: true,
+        });
+        Object.defineProperty(event, 'dataTransfer', { value: transfer });
+        list.dispatchEvent(event);
+        return event;
+      };
+
+      expect(over().defaultPrevented).toBe(false);
+      await fire(headerOf(container, 'Personal')!, 'dragstart');
+
+      expect(over().defaultPrevented).toBe(true);
+    });
+
     it('puts the groups back when the daemon refuses the new order', async () => {
       groupApi.listRunGroups.mockResolvedValue([work, second]);
       groupApi.reorderRunGroups.mockRejectedValue(new Error('daemon gone'));

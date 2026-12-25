@@ -15145,7 +15145,19 @@ export function Chats({
                               onDismiss={dismissError}
                             />
                           ) : null}
-                          <ul className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]">
+                          <ul
+                            className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]"
+                            onDragOver={(event) => {
+                              if (dragRef.current !== null) {
+                                event.preventDefault();
+                                event.dataTransfer.dropEffect = 'move';
+                              }
+                            }}
+                            onDrop={(event) => {
+                              if (dragRef.current !== null) {
+                                event.preventDefault();
+                              }
+                            }}>
                             {!runsLoaded && runs.length === 0 ? (
                               <li>
                                 <LoadingState className="h-auto justify-start p-[8px]">
@@ -15367,6 +15379,7 @@ export function Chats({
                                           // A system chat belongs to no group, so its
                                           // section takes no drop.
                                           if (system) {
+                                            event.stopPropagation();
                                             return;
                                           }
                                           // Without preventDefault this is not a drop
@@ -17320,7 +17333,7 @@ export function Chats({
                             {releasedChats === 0
                               ? 'It holds no chats.'
                               : releasedChats === 1
-                                ? 'Its 1 chat is kept — it moves to Ungrouped with all its history, and loses its pin.'
+                                ? 'Its 1 chat is kept — it moves to Ungrouped with all its history. A pinned chat loses its pin.'
                                 : `Its ${releasedChats ?? ''}${releasedChats === null ? '' : ' '}chats are kept — they move to Ungrouped with all their history, and pinned ones lose their pin.`}{' '}
                             Only the group itself is removed.
                           </span>

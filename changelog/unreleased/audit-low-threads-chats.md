@@ -5,7 +5,7 @@
 - **Files:** UTF-16 text files open as text, and a large file's copy button says it copies only the beginning
 - **Cards:** declining a question you have typed or pasted into asks before dropping your answer
 - **Cards:** a slider you did not move sends the value it shows
-- **Cards:** charts that stack several series scale to their total, long words no longer break a comparison into letters, and figures wrap on a narrow screen
+- **Cards:** charts that stack several series scale to their total, long words no longer break a comparison into letters, and a short last line of figures no longer leaves empty grey cells
 - **Thread:** a jump or a return to the latest messages that cannot load says why
 - **Export:** an export says it is under way, is not started twice, and no longer puts a page's private link key into the JSON file
 - **Chat list:** a list that did not load says so even after another error appears, and a new chat keeps a model or setting you picked before your settings finished loading

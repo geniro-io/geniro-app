@@ -486,7 +486,33 @@ function stopTitle(all: boolean, processes: number, monitors: number): string {
     : 'Stop all detached processes and monitors?';
 }
 
+/**
+ * What the thread's agents left running with no agent CLI holding it: the
+ * detached processes and the monitors.
+ */
+function detachedGroupsOf(data: RunProcessesDto | null): ProcessGroup[] {
+  return data === null
+    ? []
+    : [
+        ...groupDetached(data.detached),
+        ...groupMonitors(data.monitors, data.sampledAt),
+      ];
+}
+
+/** Whether `now` is the group `then` was: its top process may have ended since, leaving the rest. */
+function sameGroup(then: ProcessGroup, now: ProcessGroup): boolean {
+  return (
+    then.key === now.key ||
+    (then.monitor === null &&
+      now.monitor === null &&
+      now.processes.some(({ pid }) =>
+        then.processes.some((process) => process.pid === pid),
+      ))
+  );
+}
+
 function useDetachedStop(
+  running: readonly ProcessGroup[],
   onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>,
 ): {
   ask: (groups: readonly ProcessGroup[], all: boolean) => void;
@@ -498,20 +524,29 @@ function useDetachedStop(
   } | null>(null);
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
+  // The daemon refuses a request naming a process that has ended, so the pids are the current reading's.
+  const picked = running.filter((now) =>
+    selection?.groups.some((then) => sameGroup(then, now)),
+  );
+  const ended = selection !== null && picked.length === 0;
   const confirmStop = async (): Promise<void> => {
     if (selection === null || onStopDetached === undefined || stopping) {
+      return;
+    }
+    if (ended) {
+      setSelection(null);
       return;
     }
     setStopping(true);
     setStopError(null);
     try {
       await onStopDetached(
-        selection.groups.flatMap((group) =>
+        picked.flatMap((group) =>
           group.monitor === null
             ? group.processes.map((process) => process.pid)
             : [],
         ),
-        selection.groups.flatMap((group) =>
+        picked.flatMap((group) =>
           group.monitor === null ? [] : [group.monitor.id],
         ),
       );
@@ -522,7 +557,6 @@ function useDetachedStop(
       setStopping(false);
     }
   };
-  const picked = selection?.groups ?? [];
   const monitors = picked.filter((group) => group.monitor !== null);
   const plain = picked.filter((group) => group.monitor === null);
   const dialog = (
@@ -532,15 +566,20 @@ function useDetachedStop(
       error={stopError}
       title={stopTitle(selection?.all ?? false, plain.length, monitors.length)}
       confirmLabel={
-        selection?.all
-          ? 'Stop all'
-          : monitors.length > 0
-            ? 'Stop monitor'
-            : 'Stop group'
+        ended && !stopping
+          ? 'Close'
+          : selection?.all
+            ? 'Stop all'
+            : monitors.length > 0
+              ? 'Stop monitor'
+              : 'Stop group'
       }
       busyLabel="Stopping…"
       onCancel={() => setSelection(null)}
       onConfirm={() => void confirmStop()}>
+      {ended && !stopping ? (
+        <p>Already ended. There is nothing left to stop.</p>
+      ) : null}
       {plain.length > 0 ? (
         <p>
           This stops{' '}
@@ -561,7 +600,7 @@ function useDetachedStop(
         </p>
       ) : null}
       <ul className="mt-2 list-disc pl-4">
-        {selection?.groups.map((group) => (
+        {picked.map((group) => (
           <li key={group.key} className="break-all font-mono text-xs">
             {group.label}
           </li>
@@ -600,7 +639,8 @@ export function RunProcesses({
   onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
 }): React.JSX.Element | null {
   const identities = useContext(AgentIdentityContext);
-  const stop = useDetachedStop(onStopDetached);
+  const detachedGroups = detachedGroupsOf(data);
+  const stop = useDetachedStop(detachedGroups, onStopDetached);
   if (data === null) {
     if (error !== null) {
       return <p className="text-xs text-muted-foreground">{error}</p>;
@@ -631,12 +671,6 @@ export function RunProcesses({
   const single =
     data.trees.length === 1 ? (data.trees[0] as RunProcessTree) : null;
   const singleGroups = single === null ? [] : groupProcesses(single);
-  // A monitor stands in the detached section with what was left running: the
-  // agent started it, and no agent CLI holds it.
-  const detachedGroups = [
-    ...groupDetached(data.detached),
-    ...groupMonitors(data.monitors, data.sampledAt),
-  ];
   // One colour per part of the division, in the order the bar draws them:
   // the agents (or the one agent's groups), then what was left detached.
   const leading: ShareSegment[] = several
@@ -756,15 +790,12 @@ export function ProcessesSection({
   data: RunProcessesDto | null;
   onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
 }): React.JSX.Element | null {
-  const stop = useDetachedStop(onStopDetached);
+  const detachedGroups = detachedGroupsOf(data);
+  const stop = useDetachedStop(detachedGroups, onStopDetached);
   const [showAll, setShowAll] = useState(false);
   if (data === null) {
     return null;
   }
-  const detachedGroups = [
-    ...groupDetached(data.detached),
-    ...groupMonitors(data.monitors, data.sampledAt),
-  ];
   const groups = [...data.trees.flatMap(groupProcesses), ...detachedGroups];
   if (groups.length === 0) {
     return null;

@@ -84,6 +84,16 @@ describe('ReviewCommentsService — the comments of a review', () => {
     expect(other.changed[0]!.number).toBe(1);
   });
 
+  it('keeps the pull request a comment was made on', async () => {
+    const on = ok(
+      await db.service.add('run-1', { ...DRAFT, pullRequest: 'acme/web#2' }),
+    );
+    const outside = ok(await db.service.add('run-1', DRAFT));
+
+    expect(on.changed[0]?.pullRequest).toBe('acme/web#2');
+    expect(outside.changed[0]?.pullRequest).toBeNull();
+  });
+
   it('changes the body of a draft', async () => {
     const added = ok(await db.service.add('run-1', DRAFT));
     const id = added.changed[0]!.id;

@@ -14,11 +14,14 @@ export function ErrorLine({
   slot,
   className,
   wrapOnPhone = false,
+  detailsSide = 'bottom',
 }: {
   text: string;
   slot?: string;
   className?: string;
   wrapOnPhone?: boolean;
+  /** `top` for a line at the foot of the screen. */
+  detailsSide?: 'top' | 'bottom';
 }): React.JSX.Element {
   const textRef = useRef<HTMLSpanElement | null>(null);
   const [cut, setCut] = useState(false);
@@ -57,7 +60,7 @@ export function ErrorLine({
           slot="error-line-details"
           label={'Details: ' + text}
           panelLabel="Details"
-          side="bottom"
+          side={detailsSide}
           align="end"
           triggerClassName="shrink-0 rounded-sm px-[2px] text-[12px] font-medium text-destructive underline-offset-2 is-hover:underline"
           panelClassName={HINT_PANEL_CLASS}

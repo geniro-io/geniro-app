@@ -6529,6 +6529,12 @@ export interface CreateReviewCommentDto {
     path: string;
     /**
      * 
+     * @type {string}
+     * @memberof CreateReviewCommentDto
+     */
+    pullRequest?: string | null;
+    /**
+     * 
      * @type {ReviewCommentSide}
      * @memberof CreateReviewCommentDto
      */
@@ -19197,6 +19203,12 @@ export interface ReviewComment {
      * @memberof ReviewComment
      */
     path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReviewComment
+     */
+    pullRequest: string | null;
     /**
      * new: lines of the file as it is now; old: removed lines; file: the whole file
      * @type {ReviewCommentSide}

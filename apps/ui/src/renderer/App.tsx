@@ -1082,8 +1082,8 @@ export function App(): React.JSX.Element {
     (cwd: string | null) => terminals.toggle(cwd),
     [],
   );
-  const openTerminal = useLatestCallback(
-    (cwd: string | null) => terminals.openTab(cwd),
+  const toggleFolderTerminal = useLatestCallback(
+    (cwd: string) => terminals.toggleFolder(cwd),
     [],
   );
   useTerminalShortcut(
@@ -1091,6 +1091,7 @@ export function App(): React.JSX.Element {
       () => toggleTerminal(view === 'chats' ? chatFolder : null),
       [toggleTerminal, chatFolder, view],
     ),
+    !remote,
   );
 
   /** The reading the last jump went to — where the cycle continues from. */
@@ -1653,9 +1654,13 @@ export function App(): React.JSX.Element {
                                       finishKey,
                                     )
                                   }
-                                  onOpenTerminal={openTerminal}
-                                  onOpenAgentTerminal={(agent) =>
-                                    terminals.openAgentTab(agent)
+                                  onToggleTerminal={
+                                    remote ? undefined : toggleFolderTerminal
+                                  }
+                                  onOpenAgentTerminal={
+                                    remote
+                                      ? undefined
+                                      : (agent) => terminals.openAgentTab(agent)
                                   }
                                   terminalOpen={terminals.open}
                                   onFolderChange={setChatFolder}

@@ -233,6 +233,31 @@ describe('ThreadInspector tabs', () => {
   });
 });
 
+describe('a list the panel could not read', () => {
+  it('is said under the tab’s content, so nothing above it moves, with one Retry for all', () => {
+    const notes = vi.fn();
+    const pages = vi.fn();
+    const el = render(
+      inspector({
+        failedReads: [
+          { label: 'team notes', error: 'fetch failed', retry: notes },
+          { label: 'pages', error: 'fetch failed', retry: pages },
+        ],
+      }),
+    );
+    const line = el.querySelector('[data-slot="failed-reads"]')!;
+
+    expect(line.textContent).toContain(
+      'Could not read team notes, pages — fetch failed',
+    );
+    expect(line.nextElementSibling).toBeNull();
+    expect(line.previousElementSibling).not.toBeNull();
+    click([...line.querySelectorAll('button')].at(-1)!);
+    expect(notes).toHaveBeenCalledTimes(1);
+    expect(pages).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the Pull requests tab', () => {
   const PULL_REQUEST = {
     ref: {

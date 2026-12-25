@@ -138,3 +138,37 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
     }
   });
 });
+
+describe('PinnedRequests brings a card asked for elsewhere on screen', () => {
+  it('shows that card’s tab, focuses it and reports it shown', () => {
+    const onRevealed = vi.fn();
+    const render = (reveal: string | null): void => {
+      act(() => {
+        root.render(
+          <PinnedRequests
+            requests={[card('a'), card('b')]}
+            renderCard={(request) => (
+              <button type="button">Submit {request.id}</button>
+            )}
+            askerOf={() => null}
+            reveal={reveal}
+            onRevealed={onRevealed}
+          />,
+        );
+      });
+    };
+    const shown = (): string | undefined =>
+      container.querySelector<HTMLElement>('[data-dock-card]:not([hidden])')
+        ?.dataset.dockCard;
+    render(null);
+    expect(shown()).toBe('b');
+
+    render('a');
+
+    expect(shown()).toBe('a');
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-dock-card="a"]'),
+    );
+    expect(onRevealed).toHaveBeenCalled();
+  });
+});

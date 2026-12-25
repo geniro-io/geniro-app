@@ -24,6 +24,7 @@ const refusal = (code: string): Error =>
 function fakeClient() {
   const status = new Set<(event: RunStatusEvent) => void>();
   const reconnect = new Set<() => void>();
+  const firstConnect = new Set<() => void>();
   const subscribe =
     <T>(listeners: Set<T>) =>
     (listener: T) => {
@@ -36,6 +37,7 @@ function fakeClient() {
     client: {
       onRunStatus: subscribe(status),
       onReconnect: subscribe(reconnect),
+      onFirstConnect: subscribe(firstConnect),
     } as unknown as DaemonClient,
     emitStatus: (event: RunStatusEvent) => {
       for (const listener of status) {
@@ -44,6 +46,11 @@ function fakeClient() {
     },
     reconnect: () => {
       for (const listener of reconnect) {
+        listener();
+      }
+    },
+    firstConnect: () => {
+      for (const listener of firstConnect) {
         listener();
       }
     },
@@ -306,6 +313,55 @@ describe('a press kept through a reload', () => {
     await settle(ACTION_RETRY_MS);
 
     expect(pressChatAction.mock.calls).toEqual(sent);
+  });
+
+  it('reads the turn again once the socket first opens, which hears nothing said before it', async () => {
+    localStorage.setItem(OTHER_TAB, JSON.stringify(record()));
+    const { apis, pressChatAction, listChats } = actionApis('running');
+    const client = fakeClient();
+    await loadAgain(apis, client.client);
+    expect(pressChatAction).not.toHaveBeenCalled();
+
+    // The turn ends before the socket opens, so no status ever says it.
+    listChats.mockResolvedValue([{ id: 'r1', status: 'cancelled' }]);
+    client.firstConnect();
+    await settle(ACTION_RETRY_MS * 3);
+
+    expect(pressChatAction.mock.calls).toEqual(sent);
+  });
+
+  it('drops a read sent before the socket opened when it answers after', async () => {
+    localStorage.setItem(OTHER_TAB, JSON.stringify(record()));
+    const { apis, pressChatAction, listChats } = actionApis();
+    const early = Promise.withResolvers<unknown[]>();
+    const late = Promise.withResolvers<unknown[]>();
+    listChats
+      .mockReturnValueOnce(early.promise)
+      .mockReturnValueOnce(late.promise);
+    const client = fakeClient();
+    await loadAgain(apis, client.client);
+
+    client.firstConnect();
+    await settle();
+    early.resolve([{ id: 'r1', status: 'running' }]);
+    await settle();
+    late.resolve([{ id: 'r1', status: 'cancelled' }]);
+    await settle();
+
+    expect(pressChatAction.mock.calls).toEqual(sent);
+  });
+
+  it('sends once when the socket first opens while the press is out', async () => {
+    localStorage.setItem(OTHER_TAB, JSON.stringify(record()));
+    const { apis, pressChatAction } = actionApis();
+    pressChatAction.mockReturnValue(Promise.withResolvers<never>().promise);
+    const client = fakeClient();
+    await loadAgain(apis, client.client);
+
+    client.firstConnect();
+    await settle(ACTION_RETRY_MS * 3);
+
+    expect(pressChatAction).toHaveBeenCalledTimes(1);
   });
 
   it('holds a second press for the turn the first one starts', async () => {

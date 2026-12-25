@@ -682,6 +682,7 @@ function makeClient(): {
         reconnectListeners.delete(l);
       };
     },
+    onFirstConnect: () => () => undefined,
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
     onPullRequestStandingsChanged: () => () => undefined,

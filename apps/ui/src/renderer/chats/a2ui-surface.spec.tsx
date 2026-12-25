@@ -260,7 +260,11 @@ async function reload(api: ReturnType<typeof fakeApi>): Promise<void> {
         chats: api,
         teams: { listTeamRuns: async () => [] },
       } as unknown as PressApis,
-      { onRunStatus: () => () => {}, onReconnect: () => () => {} },
+      {
+        onFirstConnect: () => () => {},
+        onReconnect: () => () => {},
+        onRunStatus: () => () => {},
+      },
     );
   });
 }

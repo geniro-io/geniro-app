@@ -71,6 +71,8 @@ interface Thread {
   turnOpen: boolean;
   /** The daemon's own word on whether a turn runs; null until it is asked again. */
   running: boolean | null;
+  /** Grows when that word stops holding, so a read sent before is dropped. */
+  asked: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -91,6 +93,7 @@ function threadOf(runId: string): Thread {
     waiting: new Set(),
     turnOpen: false,
     running: null,
+    asked: 0,
     timer: null,
   };
   threads.set(runId, thread);
@@ -146,6 +149,11 @@ function schedule(thread: Thread, delayMs: number): void {
   }, delayMs);
 }
 
+function forgetTurn(thread: Thread): void {
+  thread.running = null;
+  thread.asked += 1;
+}
+
 /** A press refused as busy goes again only on the daemon's word that no turn runs. */
 async function mayGo(thread: Thread, press: Press): Promise<boolean> {
   const now = connected.at(-1);
@@ -153,6 +161,7 @@ async function mayGo(thread: Thread, press: Press): Promise<boolean> {
     return true;
   }
   if (thread.running === null) {
+    const { asked } = thread;
     const running = await readRunById(now.chats, now.teams, press.runId, {
       includeSystem: true,
     }).then(
@@ -160,7 +169,9 @@ async function mayGo(thread: Thread, press: Press): Promise<boolean> {
       () => null,
     );
     // A status heard during the read is the newer word.
-    thread.running ??= running;
+    if (thread.asked === asked) {
+      thread.running ??= running;
+    }
   }
   return thread.running === false;
 }
@@ -218,7 +229,7 @@ export async function sendPress(press: Press): Promise<void> {
       if (busy || (lost && press.restored === true)) {
         if (busy) {
           press.busy = true;
-          thread.running = null;
+          forgetTurn(thread);
           keepAs(press, 'waiting');
         }
         thread.waiting.add(press);
@@ -242,7 +253,7 @@ export async function sendPress(press: Press): Promise<void> {
     }
   }
   // What the daemon last said of the turn is older than this press.
-  thread.running = null;
+  forgetTurn(thread);
   forget(press);
   if (press.doneForMs === 0) {
     setPressPhase(press, null);
@@ -386,7 +397,7 @@ export function notePressTurn(runId: string, open: boolean): void {
 /** Keeps waiting presses going out through `apis`, whichever thread is on screen. */
 export function connectPresses(
   apis: PressApis,
-  client: Pick<DaemonClient, 'onRunStatus' | 'onReconnect'>,
+  client: Pick<DaemonClient, 'onFirstConnect' | 'onReconnect' | 'onRunStatus'>,
 ): () => void {
   connected.push(apis);
   restorePresses();
@@ -399,7 +410,7 @@ export function connectPresses(
   // Nothing heard before a gap in the link, or before a new one, still holds.
   const askAgain = (): void => {
     for (const thread of threads.values()) {
-      thread.running = null;
+      forgetTurn(thread);
     }
     offerAll();
   };
@@ -410,12 +421,14 @@ export function connectPresses(
       turnSaid(thread, open, open);
     }
   });
+  const offFirstConnect = client.onFirstConnect(askAgain);
   const offReconnect = client.onReconnect(askAgain);
   askAgain();
   return () => {
     connected.splice(connected.indexOf(apis), 1);
     window.removeEventListener('storage', dropBorrowedNotice);
     offStatus();
+    offFirstConnect();
     offReconnect();
   };
 }

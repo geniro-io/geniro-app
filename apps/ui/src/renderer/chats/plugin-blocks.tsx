@@ -518,7 +518,9 @@ export function PluginBlockSection({
             <div
               data-slot="plugin-changed"
               className="flex h-5 min-w-0 items-center justify-between gap-2 rounded-control bg-warning/10 px-1.5 text-[11px]">
-              <span className="min-w-0 truncate" title={changedWords(block.state)}>
+              <span
+                className="min-w-0 truncate"
+                title={changedWords(block.state)}>
                 {changedWords(block.state)}
               </span>
               {block.state === 'changed' || block.state === 'unapproved' ? (

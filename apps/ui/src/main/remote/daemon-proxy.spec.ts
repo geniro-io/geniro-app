@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   PLUGIN_PRESS_TIMEOUT_MS,
-  SYSTEM_ANALYSIS_TIMEOUT_MS,
   PLUGIN_RUN_TIMEOUT_MS,
+  SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from '../../renderer/daemon-api';
 import type { DaemonHandle } from '../../shared/contracts';
 import {

@@ -30,8 +30,7 @@ const FATES: readonly {
 const COUNT_LIMIT = 200;
 
 type Filed = (
-  | { scope: 'team'; teamSlug: string }
-  | { scope: 'project'; projectId: string }
+  { scope: 'team'; teamSlug: string } | { scope: 'project'; projectId: string }
 ) & { status?: 'forgotten' };
 
 export interface FiledMemories {

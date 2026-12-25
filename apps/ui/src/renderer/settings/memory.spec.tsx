@@ -674,7 +674,7 @@ describe('Memory', () => {
     ]);
   });
 
-  it('drops the entries of the filter that was left, and offers Retry when the picked one cannot be read', async () => {
+  it('drops the entries of the filter that was left while the picked one is read, and offers Retry when it cannot be', async () => {
     const api = await render({ api: fakeApi([ACTIVE, GONE]) });
     expect(rowOf('m1')).toBeDefined();
     let refuse: (reason: Error) => void = () => undefined;
@@ -685,7 +685,8 @@ describe('Memory', () => {
     );
 
     await press(tab(document.body, 'Forgotten', '3'));
-    expect(rowOf('m1').closest('[inert]')).not.toBeNull();
+    expect(document.querySelector('[data-memory-handle="m1"]')).toBeNull();
+    expect(entriesGroup().textContent).toContain('Loading memory entries');
     await act(async () => refuse(new Error('no answer')));
 
     expect(document.querySelector('[data-memory-handle="m1"]')).toBeNull();
@@ -936,6 +937,27 @@ describe('Memory', () => {
     await act(async () => reads[0]!({ ...notes, rows: [...notes.rows] }));
 
     expect(button(document.body, 'Import 0').disabled).toBe(true);
+  });
+
+  it('keeps a note unticked when the import is cancelled and opened again', async () => {
+    const api = fakeApi();
+    api.previewMemoryImport.mockImplementation(async () => ({
+      rows: [importableRow('first'), importableRow('second')],
+      sources: [],
+      triageAgents: [],
+    }));
+    await render({ api });
+    await press(button(document.body, 'Import…'));
+    await press(
+      document.querySelector<HTMLElement>(
+        '[data-slot="memory-import-row"][data-key="first"] button[aria-pressed]',
+      )!,
+    );
+    await press(button(document.body, 'Cancel'));
+
+    await press(button(document.body, 'Import…'));
+
+    expect(button(document.body, 'Import 1').disabled).toBe(false);
   });
 
   it('sorts the import with AI and imports only what it kept, keeping the verdicts when the dialog reopens', async () => {

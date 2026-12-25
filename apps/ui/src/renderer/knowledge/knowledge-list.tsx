@@ -6,13 +6,11 @@ import { EmptyState } from '../components/empty-state';
 import type { LiveValue } from '../components/live-value';
 import { QuickFilters } from '../components/quick-filters';
 import { SearchField } from '../components/search-panel';
-import { staleList } from '../components/stale-list';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
-import { cn } from '../components/ui/utils';
 import { usePersistedFlag } from '../components/use-persisted-flag';
 import { KnowledgeNote } from './knowledge-note';
 import { KnowledgePlaceGlyph } from './knowledge-place-mark';
@@ -120,7 +118,7 @@ function PlaceGroup({
   children,
 }: {
   group: KnowledgeGroupRows;
-  count: number | null;
+  count: number;
   holdsRevealed: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -144,13 +142,11 @@ function PlaceGroup({
           <FoldChevron open={open} className="size-[14px] text-hint" />
           <KnowledgePlaceGlyph placeKey={group.key} place={group.place} />
           <span className="min-w-0 truncate">{group.name}</span>
-          {count === null ? null : (
-            <span
-              data-slot="knowledge-group-count"
-              className="ml-auto shrink-0 font-normal text-hint tabular-nums">
-              {count}
-            </span>
-          )}
+          <span
+            data-slot="knowledge-group-count"
+            className="ml-auto shrink-0 font-normal text-hint tabular-nums">
+            {count}
+          </span>
         </button>
       </div>
       {open ? (
@@ -303,7 +299,7 @@ export function KnowledgeList({
   const searching = query.trim().length > 0;
   const held = placesSettled ? list.documents : null;
   const figures = held === null || list.error !== null ? null : totals;
-  const documents = list.stale && held?.length === 0 ? null : held;
+  const documents = list.stale ? null : held;
   const countOf = (filter: KnowledgeStatusFilter): number | null =>
     figures === null || figures.shown[filter] === 0
       ? null
@@ -388,12 +384,7 @@ export function KnowledgeList({
           />
         )}
       </div>
-      <div
-        {...staleList(list.stale)}
-        className={cn(
-          'min-h-0 flex-1 overflow-y-auto px-[6px] pb-[12px]',
-          staleList(list.stale).className,
-        )}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-[6px] pb-[12px]">
         <div className="flex flex-col gap-[8px]">
           {agentsOff ? (
             <KnowledgeNote>
@@ -423,7 +414,11 @@ export function KnowledgeList({
         </div>
         {documents === null ? (
           list.error === null ? (
-            <div data-slot="knowledge-skeleton" className="flex flex-col">
+            <div
+              data-slot="knowledge-skeleton"
+              role="status"
+              aria-label="Loading documents"
+              className="flex animate-fade-in-late flex-col">
               {[0, 1, 2, 3].map((index) => (
                 <div
                   key={index}
@@ -458,10 +453,7 @@ export function KnowledgeList({
                 key={group.key}
                 group={group}
                 count={
-                  list.stale
-                    ? null
-                    : (figures?.byPlace.get(group.key)?.[status] ??
-                      group.rows.length)
+                  figures?.byPlace.get(group.key)?.[status] ?? group.rows.length
                 }
                 holdsRevealed={group.rows.some(
                   (row) => row.document.id === revealId,

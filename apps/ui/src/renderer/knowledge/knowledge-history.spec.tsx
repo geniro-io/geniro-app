@@ -28,6 +28,9 @@ async function showVersion(
   const apis = {
     knowledge: {
       readKnowledgeRevision: vi.fn().mockResolvedValue(version),
+      readKnowledgeRevisionFigures: vi.fn().mockResolvedValue({
+        figures: [{ revisionId: version.id, added: 0, removed: 0 }],
+      }),
     },
   } as unknown as DaemonApis;
   const { document: _document, ...head } = version;
@@ -54,7 +57,7 @@ async function showVersion(
 }
 
 describe('KnowledgeHistory', () => {
-  it('reads one version at a time, the picked one next, and none again', async () => {
+  it('reads the text of the picked version alone, each once, and draws every version’s figures without it', async () => {
     const versions = [3, 2, 1].map((rev) =>
       aKnowledgeRevision({
         id: `rev-${rev}`,
@@ -63,17 +66,20 @@ describe('KnowledgeHistory', () => {
         baseRev: rev - 1,
       }),
     );
-    const asked: string[] = [];
-    const answers: (() => void)[] = [];
+    const readKnowledgeRevision = vi.fn(
+      async ({ revisionId }: { revisionId: string }) =>
+        versions.find(({ id }) => id === revisionId),
+    );
     const apis = {
       knowledge: {
-        readKnowledgeRevision: ({ revisionId }: { revisionId: string }) =>
-          new Promise((resolve) => {
-            asked.push(revisionId);
-            answers.push(() =>
-              resolve(versions.find(({ id }) => id === revisionId)),
-            );
-          }),
+        readKnowledgeRevision,
+        readKnowledgeRevisionFigures: async () => ({
+          figures: versions.map(({ id }, index) => ({
+            revisionId: id,
+            added: index + 4,
+            removed: 0,
+          })),
+        }),
       },
     } as unknown as DaemonApis;
     ({ root, container } = openRoot());
@@ -88,18 +94,55 @@ describe('KnowledgeHistory', () => {
         />,
       ),
     );
-    expect(asked).toEqual(['rev-3']);
-    await act(async () => answers[0]!());
-    expect(asked).toEqual(['rev-3', 'rev-2']);
+    const asked = (): string[] =>
+      readKnowledgeRevision.mock.calls.map(([{ revisionId }]) => revisionId);
+    const pick = (index: number): Promise<void> =>
+      act(async () =>
+        container!.querySelectorAll<HTMLElement>('li button')[index]!.click(),
+      );
+    expect(asked()).toEqual(['rev-3']);
+    expect(
+      [...container.querySelectorAll('li')].map(
+        (row) => /\+\d/.exec(row.textContent)?.[0],
+      ),
+    ).toEqual(['+4', '+5', '+6']);
+
+    await pick(2);
+    expect(container.textContent).toContain('Restore version 1');
+    await pick(0);
+    await pick(2);
+
+    expect(asked()).toEqual(['rev-3', 'rev-1']);
+  });
+
+  it('stops loading a version that could not be read, also once its error is dismissed', async () => {
+    const apis = {
+      knowledge: {
+        readKnowledgeRevision: () => Promise.reject(new Error('no answer')),
+        readKnowledgeRevisionFigures: async () => ({ figures: [] }),
+      },
+    } as unknown as DaemonApis;
+    ({ root, container } = openRoot());
+    await act(async () =>
+      root!.render(
+        <KnowledgeHistory
+          apis={apis}
+          document={aKnowledgeDocument()}
+          revisions={[aKnowledgeRevision({ status: 'applied', rev: 7 })]}
+          onRestore={async () => undefined}
+          onRestoreDocument={() => undefined}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain('no answer');
 
     await act(async () =>
-      container!.querySelectorAll<HTMLElement>('li button')[2]!.click(),
+      container!
+        .querySelector<HTMLElement>('[aria-label="Dismiss error"]')!
+        .click(),
     );
-    await act(async () => answers.forEach((answer) => answer()));
-    await act(async () => answers.forEach((answer) => answer()));
 
-    expect(asked).toEqual(['rev-3', 'rev-2', 'rev-1']);
-    expect(container.textContent).toContain('Restore version 1');
+    expect(container.textContent).not.toContain('Loading this version');
   });
 
   it('says the version before is no longer kept once it was dropped', async () => {

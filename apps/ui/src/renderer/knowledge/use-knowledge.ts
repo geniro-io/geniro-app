@@ -148,7 +148,10 @@ export function useKnowledgeList(
     read(null);
   }, [read, apis, place, status, q]);
 
-  const reload = useLatestCallback(() => read(null, documents?.length), [read]);
+  const reload = useLatestCallback(
+    () => read(null, stale ? 0 : documents?.length),
+    [read],
+  );
 
   useEffect(() => {
     if (client === null) {
@@ -189,7 +192,7 @@ export function useKnowledgeList(
     meaningNote,
     error,
     stale,
-    hasMore: held !== null && next !== null,
+    hasMore: held !== null && !stale && next !== null,
     loadMore: () => read(next),
     reload,
     adoptRead,

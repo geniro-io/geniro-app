@@ -10565,6 +10565,44 @@ export type KnowledgeRevisionDetailDtoSourceActorEnum = typeof KnowledgeRevision
 /**
  * 
  * @export
+ * @interface KnowledgeRevisionFiguresDto
+ */
+export interface KnowledgeRevisionFiguresDto {
+    /**
+     * 
+     * @type {Array<KnowledgeRevisionFiguresDtoFiguresInner>}
+     * @memberof KnowledgeRevisionFiguresDto
+     */
+    figures: Array<KnowledgeRevisionFiguresDtoFiguresInner>;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeRevisionFiguresDtoFiguresInner
+ */
+export interface KnowledgeRevisionFiguresDtoFiguresInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    revisionId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    added: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    removed: number;
+}
+/**
+ * 
+ * @export
  * @interface KnowledgeRevisionHead
  */
 export interface KnowledgeRevisionHead {

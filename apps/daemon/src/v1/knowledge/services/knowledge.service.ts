@@ -13,6 +13,7 @@ import {
   chatTextMatchQuery,
   matchEveryWordElseAny,
 } from '../../agents/utils/chat-text-query';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import {
   hasHiddenText,
   withoutHiddenText,
@@ -87,6 +88,7 @@ import {
   type KnowledgeRefusal,
   type KnowledgeRefusalCode,
   type KnowledgeRevisionDetail,
+  type KnowledgeRevisionFigures,
   type KnowledgeRevisionHeadDto,
   type KnowledgeRevisionList,
   type KnowledgeRunSearch,
@@ -115,6 +117,7 @@ import {
 } from '../utils/knowledge-embedding';
 import {
   knowledgeDiff,
+  knowledgeDiffFigures,
   knowledgeExportMarkdown,
 } from '../utils/knowledge-export';
 import { firstHeadOf } from '../utils/knowledge-outcome';
@@ -1847,6 +1850,30 @@ export class KnowledgeService implements OnModuleInit {
   async revisions(documentId: string): Promise<KnowledgeRevisionList> {
     const rows = await this.revisionRows.heads(documentId, this.em.fork());
     return { revisions: rows.map(toRevisionHead) };
+  }
+
+  /** What each applied version added and removed, so a history needs no version's text. */
+  async revisionFigures(documentId: string): Promise<KnowledgeRevisionFigures> {
+    const document = await this.documents.headById(documentId, this.em.fork());
+    const heads = await this.revisionRows.heads(documentId, this.em.fork());
+    const slice = eventLoopSlicer();
+    const figures: KnowledgeRevisionFigures['figures'] = [];
+    for (const { id, baseRev, status } of heads) {
+      if (document === null || status !== 'applied') {
+        continue;
+      }
+      const em = this.em.fork();
+      const row = await this.revisionRows.getById(id, em);
+      const base = await this.revisionRows.appliedAt(documentId, baseRev, em);
+      if (row !== null && (base !== null || baseRev === 0)) {
+        const size = knowledgeDiffFigures(document.handle, base, row);
+        if (size !== null) {
+          figures.push({ revisionId: id, ...size });
+        }
+      }
+      await slice();
+    }
+    return { figures };
   }
 
   /** One revision whole, with the diff from the version it was made against. */

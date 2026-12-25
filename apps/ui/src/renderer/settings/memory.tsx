@@ -55,11 +55,11 @@ import {
   SettingsPanelRow,
 } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
-import { staleList } from '../components/stale-list';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { LessonsChangeClient } from '../components/use-lessons-changes';
 import {
@@ -376,8 +376,7 @@ export function Memory({
   } | null>(null);
   const filter = JSON.stringify([filters, focus]);
   const listStale = answered !== null && answered.filter !== filter;
-  const listRows =
-    answered === null || (listStale && entries.length === 0) ? null : entries;
+  const listRows = answered === null || listStale ? null : entries;
   const pendingShow = useShowAll(pending, PENDING_SHOWN);
   /** Why a press did nothing; {@link readError} is the lists' own. */
   const [error, setError] = useState<string | null>(null);
@@ -1032,7 +1031,8 @@ export function Memory({
         }
         error={readError}
         loading={
-          <LoadingState className="h-auto py-8">
+          <LoadingState
+            className={cn('h-auto py-8', listStale && 'min-h-svh items-start')}>
             Loading memory entries…
           </LoadingState>
         }
@@ -1051,7 +1051,7 @@ export function Memory({
           )
         }>
         {(listed) => (
-          <SettingsList aria-label="Memory entries" {...staleList(listStale)}>
+          <SettingsList aria-label="Memory entries">
             {listed.map((entry) => (
               <li key={entry.id}>{row(entry)}</li>
             ))}

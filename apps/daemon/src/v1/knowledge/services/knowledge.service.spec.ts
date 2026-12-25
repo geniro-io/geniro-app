@@ -798,6 +798,40 @@ describe('KnowledgeService', () => {
       expect(detail?.diff).toContain('+second');
     });
 
+    it('counts what each applied version added and removed, leaving out a change that waits', async () => {
+      const live = applied(await service.create(doc({ body: 'first' })));
+      applied(
+        await service.edit(live.id, {
+          rev: 1,
+          title: live.title,
+          whenToRead: live.whenToRead,
+          body: 'second\nthird',
+        }),
+      );
+      proposed(
+        await service.save(
+          AGENT,
+          {
+            handle: live.handle,
+            rev: 2,
+            edits: [{ find: 'third', replace: 'fourth' }],
+            reason: 'r',
+          },
+          NOWHERE,
+        ),
+      );
+      const { revisions } = await service.revisions(live.id);
+      const idOf = (rev: number): string =>
+        revisions.find((row) => row.rev === rev)!.id;
+
+      const { figures } = await service.revisionFigures(live.id);
+
+      expect(figures).toEqual([
+        { revisionId: idOf(2), added: 2, removed: 1 },
+        { revisionId: idOf(1), added: 5, removed: 0 },
+      ]);
+    });
+
     it('keeps the newest decided revisions and every pending one', async () => {
       let rev = 1;
       const live = applied(await service.create(doc({ body: 'v0' })));

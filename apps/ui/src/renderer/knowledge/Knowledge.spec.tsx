@@ -34,6 +34,7 @@ const knowledgeApi = vi.hoisted(() => ({
   moveKnowledge: vi.fn(),
   listKnowledgeRevisions: vi.fn(),
   readKnowledgeRevision: vi.fn(),
+  readKnowledgeRevisionFigures: vi.fn(),
   approveKnowledgeRevision: vi.fn(),
   rejectKnowledgeRevision: vi.fn(),
   restoreKnowledgeRevision: vi.fn(),
@@ -334,6 +335,7 @@ beforeEach(() => {
   knowledgeApi.readKnowledge.mockResolvedValue(aKnowledgeDocument());
   knowledgeApi.listKnowledgeRevisions.mockResolvedValue({ revisions: [] });
   knowledgeApi.readKnowledgeRevision.mockResolvedValue(applied(7));
+  knowledgeApi.readKnowledgeRevisionFigures.mockResolvedValue({ figures: [] });
   knowledgeApi.deleteKnowledge.mockResolvedValue({ deleted: true });
   knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({ deleted: true });
   projectsApi.listProjects.mockResolvedValue([
@@ -1817,7 +1819,7 @@ describe('Knowledge — the History tab', () => {
 });
 
 describe('Knowledge — the list read again', () => {
-  it('shows none of the documents of the filter that was left when the picked one cannot be read', async () => {
+  it('shows none of the documents of the filter that was left while the picked one is read, nor when it cannot be', async () => {
     const el = await mount();
     expect(rows(el)).toHaveLength(1);
     let refuse: (reason: Error) => void = () => undefined;
@@ -1828,8 +1830,8 @@ describe('Knowledge — the list read again', () => {
     );
 
     await press(el, 'Archived');
-    expect(rows(el)[0]?.closest('[inert]')).not.toBeNull();
-    expect(el.querySelector('[data-slot="knowledge-group-count"]')).toBeNull();
+    expect(rows(el)).toHaveLength(0);
+    expect(el.querySelector('[data-slot="knowledge-skeleton"]')).not.toBeNull();
     await act(async () => refuse(new Error('no answer')));
 
     expect(rows(el)).toHaveLength(0);

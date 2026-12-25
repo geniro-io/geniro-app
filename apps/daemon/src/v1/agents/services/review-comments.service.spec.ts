@@ -68,7 +68,16 @@ describe('ReviewCommentsService — the comments of a review', () => {
   });
 
   it('keeps what stood around the quote, and nothing for a whole-file comment or a row without it', async () => {
-    const context = { diff: 7, above: [1, 2, 3], below: [4] };
+    const context = {
+      diff: 7,
+      above: [1, 2, 3],
+      below: [4],
+      pins: {
+        base: '08a3091',
+        above: { line: 0, gap: 13 },
+        below: { line: null, gap: 4 },
+      },
+    };
     const added = ok(await db.service.add('run-1', { ...DRAFT, context }));
     expect(added.changed[0]!.context).toEqual(context);
 
@@ -102,7 +111,7 @@ describe('ReviewCommentsService — the comments of a review', () => {
     expect(
       ReviewCommentCreateSchema.safeParse({
         ...DRAFT,
-        context: { diff: 1, above: [1, 2, 3, 4], below: [] },
+        context: { diff: 1, above: [1, 2, 3, 4], below: [], pins: null },
       }).success,
     ).toBe(false);
   });

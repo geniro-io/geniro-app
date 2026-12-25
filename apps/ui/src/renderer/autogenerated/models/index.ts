@@ -19399,6 +19399,75 @@ export interface ReviewCommentContext {
      * @memberof ReviewCommentContext
      */
     below: Array<number>;
+    /**
+     * 
+     * @type {ReviewCommentPins}
+     * @memberof ReviewCommentContext
+     */
+    pins: ReviewCommentPins | null;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentPins
+ */
+export interface ReviewCommentPins {
+    /**
+     * The blob of the base file, abbreviated as the diff names it
+     * @type {string}
+     * @memberof ReviewCommentPins
+     */
+    base: string;
+    /**
+     * 
+     * @type {ReviewCommentPinsAbove}
+     * @memberof ReviewCommentPins
+     */
+    above: ReviewCommentPinsAbove;
+    /**
+     * 
+     * @type {ReviewCommentPinsBelow}
+     * @memberof ReviewCommentPins
+     */
+    below: ReviewCommentPinsBelow | null;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentPinsAbove
+ */
+export interface ReviewCommentPinsAbove {
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsAbove
+     */
+    line: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsAbove
+     */
+    gap: number;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentPinsBelow
+ */
+export interface ReviewCommentPinsBelow {
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsBelow
+     */
+    line: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentPinsBelow
+     */
+    gap: number;
 }
 
 /**

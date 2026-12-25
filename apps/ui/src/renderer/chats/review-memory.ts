@@ -5,6 +5,7 @@ import {
   withRunRecord,
   writeRunRecords,
 } from '../command-center/run-records';
+import type { LinePins } from './review-diff-model';
 import type { ReadingPlace } from './review-reading-place';
 
 /** A comment field opened on a file; `quote` is what the picked lines said. */
@@ -21,6 +22,8 @@ export type ReviewTarget =
       below: string[];
       /** The hash of the diff they were picked in: while it holds, so do the numbers. */
       diff: number;
+      /** What they hang on in the base file; a field an older build kept has none. */
+      pins?: LinePins | null;
     };
 
 /** What closing the review screen would otherwise lose, per thread. */

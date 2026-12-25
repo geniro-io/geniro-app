@@ -42,10 +42,10 @@ import {
   anchorComment,
   type DiffHunk,
   type DiffRow,
-  draftStartIn,
   lineHash,
   pairedWordSpans,
   parseFileDiff,
+  pinsOf,
   type WordSpan,
 } from './review-diff-model';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
@@ -700,6 +700,7 @@ function FileBody({
     above: neighboursOf(side, start - 1, -1),
     below: neighboursOf(side, end + 1, 1),
     diff: diffHash,
+    pins: pinsOf(parsed, side, start, end),
   });
 
   const rows: { hunkIndex: number; band: boolean; row: PlacedRow }[] = [];
@@ -867,23 +868,39 @@ function FileBody({
     });
   }
 
+  const contextFrom = (
+    picked: LinesTarget,
+  ): NonNullable<ReviewComment['context']> => ({
+    diff: picked.diff,
+    above: picked.above.map(lineHash),
+    below: picked.below.map(lineHash),
+    pins: picked.pins ?? null,
+  });
+
   // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
   const placeOfDraft = (
     draft: LinesTarget,
   ): { side: Side; start: number; end: number } | null => {
-    const start =
-      draft.diff === diffHash
-        ? draft.start
-        : draftStartIn(
-            {
-              side: draft.side,
-              quote: draft.quote,
-              above: draft.above.map(lineHash),
-              below: draft.below.map(lineHash),
-            },
-            anchorHunks,
-            lineText[draft.side],
-          );
+    let start: number | null = draft.start;
+    if (draft.diff !== diffHash) {
+      // A field kept by a build without pins has nothing to be confirmed by.
+      const place =
+        draft.pins === undefined
+          ? null
+          : placeInDiff(
+              {
+                side: draft.side,
+                folder,
+                startLine: draft.start,
+                endLine: draft.end,
+                quote: draft.quote,
+                context: contextFrom(draft),
+              },
+              change,
+              parsed,
+            );
+      start = place?.standing === 'stands' ? place.start : null;
+    }
     return start === null
       ? null
       : { side: draft.side, start, end: start + draft.end - draft.start };
@@ -943,15 +960,10 @@ function FileBody({
     const { side, quote } = target;
     const at = standing ?? target;
     // A moved draft keeps what stands around it now, an outdated one as picked.
-    const contextOf = (): ReviewComment['context'] => {
-      const picked =
-        standing === null ? target : lines(side, standing.start, standing.end);
-      return {
-        diff: picked.diff,
-        above: picked.above.map(lineHash),
-        below: picked.below.map(lineHash),
-      };
-    };
+    const contextOf = (): ReviewComment['context'] =>
+      contextFrom(
+        standing === null ? target : lines(side, standing.start, standing.end),
+      );
     return (
       <ReviewCommentEditor
         key={`editor:${side}:${target.start}:${target.end}:${target.diff}`}

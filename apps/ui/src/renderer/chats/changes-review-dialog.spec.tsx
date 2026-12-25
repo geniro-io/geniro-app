@@ -713,6 +713,11 @@ describe('ChangesReviewDialog — line comments', () => {
         diff: hashText(TS_BODY),
         above: ['const a = 1;'].map(lineHash),
         below: ['const extra = 4;', 'const c = 5;'].map(lineHash),
+        pins: {
+          base: '1111111',
+          above: { line: 20, gap: 1 },
+          below: { line: 22, gap: 2 },
+        },
       },
       body: 'Extract this into a function.',
     });
@@ -750,6 +755,11 @@ describe('ChangesReviewDialog — line comments', () => {
         diff: hashText(TS_BODY),
         above: ['const a = 1;'].map(lineHash),
         below: ['const c = 5;'].map(lineHash),
+        pins: {
+          base: '1111111',
+          above: { line: 20, gap: 1 },
+          below: { line: 22, gap: 1 },
+        },
       },
       body: 'Both lines',
     });
@@ -1171,7 +1181,7 @@ describe('ChangesReviewDialog — comments outside the diff', () => {
           startLine: 7,
           endLine: 7,
           quote: 'const line7 = 0;',
-          context: { diff: 1, above: [], below: [] },
+          context: { diff: 1, above: [], below: [], pins: null },
         }),
       ],
     });
@@ -2356,6 +2366,11 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     diff: hashText(TS_BODY),
     above: ['const b = 3;', 'const a = 1;'].map((line) => hashText(line)),
     below: ['const c = 5;'].map((line) => hashText(line)),
+    pins: {
+      base: '1111111',
+      above: { line: 20, gap: 2 },
+      below: { line: 22, gap: 1 },
+    },
   };
 
   it('does not move an added comment onto a copy of its line that took its old number', async () => {
@@ -2382,8 +2397,8 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
   it('adds a moved draft with what stands around it now, not where it was picked', async () => {
     const add = vi.fn(async () => undefined);
     const moved = [
-      ' const a = 1;',
-      ' const a = 1;\n+const before = 0;',
+      '+20,4 @@ export function total(items: Item[]) {\n const a = 1;',
+      '+20,5 @@ export function total(items: Item[]) {\n const a = 1;\n+const before = 0;',
     ] as const;
     await mount(screen({ review: review({ add }) }));
     await press(must('Comment on new line 22'));
@@ -2401,6 +2416,11 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
             (line) => hashText(line),
           ),
           below: [hashText('const c = 5;')],
+          pins: {
+            base: '1111111',
+            above: { line: 20, gap: 3 },
+            below: { line: 22, gap: 1 },
+          },
         },
       }),
     );

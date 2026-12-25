@@ -7199,6 +7199,27 @@ const ReviewContextSideSchema = z
   .array(z.number().int())
   .max(REVIEW_CONTEXT_LINES);
 
+const ReviewPinGapSchema = z.number().int().min(0);
+
+export const ReviewCommentPinsSchema = z
+  .object({
+    base: z
+      .string()
+      .regex(/^[0-9a-f]{4,64}$/)
+      .describe('The blob of the base file, abbreviated as the diff names it'),
+    above: z.object({
+      line: z.number().int().min(0),
+      gap: ReviewPinGapSchema,
+    }),
+    below: z
+      .object({
+        line: z.number().int().min(1).nullable(),
+        gap: ReviewPinGapSchema,
+      })
+      .nullable(),
+  })
+  .meta({ id: 'ReviewCommentPins' });
+
 export const ReviewCommentContextSchema = z
   .object({
     diff: z
@@ -7210,6 +7231,9 @@ export const ReviewCommentContextSchema = z
     ),
     below: ReviewContextSideSchema.describe(
       'Hashes of the lines below the quote, nearest first',
+    ),
+    pins: ReviewCommentPinsSchema.nullable().describe(
+      'Base lines the quote hangs on, which a changed diff must confirm; null where the diff names no base',
     ),
   })
   .meta({ id: 'ReviewCommentContext' });

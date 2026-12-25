@@ -9,11 +9,14 @@ import {
   anchorComment,
   draftStartIn,
   lineHash,
+  type LinePins,
   linesOfSide,
   type ParsedFileDiff,
   parseFileDiff,
+  pinnedStarts,
   quoteMatches,
   quoteStarts,
+  sameBlob,
 } from './review-diff-model';
 import type { ReviewComment } from './use-review-comments';
 
@@ -41,7 +44,7 @@ export interface Placement {
 
 /** Whether the file on disk may yet tell the lines: no place has all its neighbours, and the hunks do not show all of the stored one. */
 function diskMayTell(
-  comment: ReviewComment,
+  comment: PlacedLines,
   context: NonNullable<ReviewComment['context']>,
   starts: readonly number[],
   lines: ReadonlyMap<number, string>,
@@ -73,7 +76,7 @@ function diskMayTell(
 
 /** What the diff says of a comment whose lines no hunk shows. */
 function standingWithout(
-  comment: ReviewComment,
+  comment: PlacedLines,
   change: GitChange,
   { hunks, truncatedLines }: ParsedFileDiff,
 ): Standing {
@@ -104,13 +107,78 @@ function standingWithout(
     : 'unchecked';
 }
 
+/** A comment, or a field being written, as far as its lines go. */
+export type PlacedLines = Pick<
+  ReviewComment,
+  'side' | 'folder' | 'startLine' | 'endLine' | 'quote' | 'context'
+>;
+
+/** A removed line keeps its base number, so only that number will do. */
+function removedStart(
+  { quote, startLine }: PlacedLines,
+  { hunks }: ParsedFileDiff,
+): number | null {
+  if (startLine === null) {
+    return null;
+  }
+  const removed = new Set(
+    hunks.flatMap((hunk) =>
+      hunk.rows.flatMap((row) => (row.kind === 'removed' ? [row.oldLine] : [])),
+    ),
+  );
+  return removed.has(startLine) &&
+    removed.has(startLine + quote.split('\n').length - 1) &&
+    quoteStarts(quote, 'old', hunks).includes(startLine)
+    ? startLine
+    : null;
+}
+
 /**
- * Where the diff's own hunks put a comment — the one answer the card and the
- * send both read. A comment that kept its neighbours moves only where they
- * single out one place; an older one takes the line nearest its old number.
+ * The place in a changed diff that the base file's own numbering confirms:
+ * one the neighbours single out has to be pinned there too, so a lone copy of
+ * the lines is never taken for them.
+ */
+function pinnedStart(
+  quote: string,
+  context: NonNullable<ReviewComment['context']>,
+  pins: LinePins,
+  single: number | null,
+  { hunks }: ParsedFileDiff,
+  lines: ReadonlyMap<number, string>,
+): number | null {
+  const height = quote.split('\n').length;
+  const [over, under] = pinnedStarts(hunks, pins, height);
+  if (single !== null && (single === over || single === under)) {
+    return single;
+  }
+  if (over === null || over !== under) {
+    return null;
+  }
+  const there = Array.from({ length: height }, (_, at) => lines.get(over + at));
+  // Lines the base has and no hunk shows are the same lines still.
+  if (pins.above.gap === 0) {
+    return there.every((line) => line === undefined) ? over : null;
+  }
+  const matches = (hash: number, at: number): boolean => {
+    const line = lines.get(at);
+    return line !== undefined && lineHash(line) === hash;
+  };
+  return there.every((line) => line !== undefined) &&
+    quoteMatches(there, quote) &&
+    context.above.every((hash, at) => matches(hash, over - 1 - at)) &&
+    context.below.every((hash, at) => matches(hash, over + height + at))
+    ? over
+    : null;
+}
+
+/**
+ * Where the diff's own hunks put a comment — the one answer the card, the send
+ * and an open field read. In a changed diff a comment that kept its neighbours
+ * moves only where its place is proven; an older one takes the line nearest its
+ * old number.
  */
 export function placeInDiff(
-  comment: ReviewComment,
+  comment: PlacedLines,
   change: GitChange,
   parsed: ParsedFileDiff,
 ): Placement {
@@ -136,21 +204,40 @@ export function placeInDiff(
         inHunks: starts.includes(comment.startLine),
       };
     }
+    const lines = linesOfSide(hunks, side);
+    const single =
+      starts.length === 0
+        ? null
+        : draftStartIn(
+            {
+              side,
+              quote: comment.quote,
+              above: context.above,
+              below: context.below,
+            },
+            hunks,
+            lines,
+          );
+    const { pins } = context;
+    if (
+      pins !== null &&
+      parsed.base !== null &&
+      parsed.truncatedLines === null &&
+      sameBlob(pins.base, parsed.base)
+    ) {
+      const start =
+        side === 'old'
+          ? removedStart(comment, parsed)
+          : pinnedStart(comment.quote, context, pins, single, parsed, lines);
+      return start === null
+        ? { standing: 'outdated', start: null, inHunks: false }
+        : { standing: 'stands', start, inHunks: lines.has(start) };
+    }
+    // With nothing to pin by, only the stored line can be confirmed.
+    if (single !== null && single === comment.startLine) {
+      return { standing: 'stands', start: single, inHunks: true };
+    }
     if (starts.length > 0) {
-      const lines = linesOfSide(hunks, side);
-      const start = draftStartIn(
-        {
-          side,
-          quote: comment.quote,
-          above: context.above,
-          below: context.below,
-        },
-        hunks,
-        lines,
-      );
-      if (start !== null) {
-        return { standing: 'stands', start, inHunks: true };
-      }
       return {
         standing: diskMayTell(comment, context, starts, lines)
           ? 'unchecked'

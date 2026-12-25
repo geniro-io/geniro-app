@@ -16,6 +16,7 @@ import {
 } from '../daemon-api';
 import { randomId } from '../random-id';
 import { settleReleasesQueue } from './follow-up-delivery';
+import { isResendRefused } from './not-sent-messages';
 import type { HandedQueue } from './queue-handover';
 import {
   goesByItself,
@@ -122,6 +123,8 @@ export interface MessageQueueHandlers {
   statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
+  /** Takes back the words of a resend refused for good, which no row of the thread holds. */
+  giveBack?: (runId: string, message: QueuedMessage, err: unknown) => void;
   /** Draws the rows the thread held back for a message it no longer waits on. */
   releaseHeld?: () => void;
   /** Whether a turn is running right now — read before a Send-now's POST. */
@@ -173,6 +176,15 @@ export interface SubagentCancelAsk {
   id: string;
   /** The daemon's own sentence, which names how many. */
   detail: string | null;
+}
+
+function withoutMessage(runId: string, id: string) {
+  return (
+    prev: Record<string, QueuedMessage[]>,
+  ): Record<string, QueuedMessage[]> => ({
+    ...prev,
+    [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== id),
+  });
 }
 
 /**
@@ -366,6 +378,29 @@ export function useMessageQueue({
     (): readonly QueuedMessage[] => [...flightRef.current.values()],
     [],
   );
+  const takeOut = useLatestCallback((runId: string, id: string): void => {
+    const without = withoutMessage(runId, id);
+    // At once, so a surface already gone does not store a sent message again.
+    queuesRef.current = without(queuesRef.current);
+    setQueues(without);
+  }, []);
+
+  /** A resend refused for good leaves the queue; true when `err` was that. */
+  const dropRefused = useLatestCallback(
+    (runId: string, message: QueuedMessage, err: unknown): boolean => {
+      if (!isResendRefused(err)) {
+        return false;
+      }
+      // First, so its words are never held nowhere.
+      if (message.text !== message.resentText) {
+        handlersRef.current.giveBack?.(runId, message, err);
+      }
+      takeOut(runId, message.id);
+      return true;
+    },
+    [],
+  );
+
   /**
    * The daemon has this message: it leaves the queue, so the next one is free
    * to go, and its row stays in `arriving` until the thread shows it — the
@@ -373,26 +408,24 @@ export function useMessageQueue({
    */
   const handOver = useLatestCallback(
     async (runId: string, sent: QueuedMessage): Promise<void> => {
-      const without = (
-        prev: Record<string, QueuedMessage[]>,
-      ): Record<string, QueuedMessage[]> => ({
-        ...prev,
-        [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== sent.id),
-      });
       setArriving((prev) => ({
         ...prev,
         [runId]: [...(prev[runId] ?? []), sent],
       }));
-      // At once, so a surface already gone does not store a sent message again.
-      queuesRef.current = without(queuesRef.current);
-      setQueues(without);
+      takeOut(runId, sent.id);
       await handlersRef.current.whenShown(runId);
       flushSync(() => {
-        setArriving(without);
+        setArriving(withoutMessage(runId, sent.id));
         flightRef.current.delete(sent.id);
         handlersRef.current.releaseHeld?.();
       });
     },
+    [],
+  );
+  /** The surface is mounted but hidden: another one holds and sends its queue. */
+  const awayRef = useRef(false);
+  const gone = useLatestCallback(
+    (): boolean => !mountedRef.current || awayRef.current,
     [],
   );
   /** Takes what is queued here after the surface has gone; false to keep it. */
@@ -414,13 +447,14 @@ export function useMessageQueue({
         ...(origin === undefined ? {} : { origin }),
       };
       ownsStoreRef.current = true;
-      if (!mountedRef.current) {
+      if (gone()) {
         const stopping = stoppingRef.current.has(runId);
         const taken = orphanedRef.current?.(runId, {
           messages: [entry],
           paused: pausedRef.current.has(runId),
           stopping,
           owedAfterStop: stopping,
+          refusedSends: [],
         });
         if (taken === true) {
           return entry.id;
@@ -446,7 +480,7 @@ export function useMessageQueue({
       }
       return entry.id;
     },
-    [origin, store],
+    [origin, store, gone],
   );
   /** Runs whose Stop was pressed here and whose turn has not ended since. */
   const stoppingRef = useRef<Set<string>>(new Set());
@@ -471,20 +505,50 @@ export function useMessageQueue({
     };
     setQueues((prev) => ({ ...prev, [runId]: lift(prev[runId] ?? []) }));
   }, []);
-  /** A row whose Send now this turn refused still goes out, first, once the Stop ends it. */
+  /**
+   * The rows whose Send now each run's present turn refused as busy. Apart from
+   * {@link steerOutcomes}, which only the open thread draws: the press stands
+   * whichever thread is open and whichever surface holds the queue.
+   */
+  const refusedByTurnRef = useRef<Map<string, ReadonlySet<string>>>(new Map());
+  const noteRefused = useLatestCallback(
+    (runId: string, ids: readonly string[]): void => {
+      if (ids.length > 0) {
+        refusedByTurnRef.current.set(
+          runId,
+          new Set([...(refusedByTurnRef.current.get(runId) ?? []), ...ids]),
+        );
+      }
+    },
+    [],
+  );
+  const refusedAmong = useLatestCallback(
+    (runId: string, messages: readonly QueuedMessage[]): string[] => {
+      const refused = refusedByTurnRef.current.get(runId);
+      return messages.flatMap(({ id }) => (refused?.has(id) ? [id] : []));
+    },
+    [],
+  );
+  /** A row whose Send now this turn refused goes out, first, once a Stop has ended it; false when there is none. */
+  const oweRefused = useLatestCallback(
+    (runId: string): boolean => {
+      const [first] = refusedAmong(runId, queuesRef.current[runId] ?? []);
+      if (first === undefined) {
+        return false;
+      }
+      owedAfterStopRef.current.add(runId);
+      moveToFront(runId, first);
+      return true;
+    },
+    [refusedAmong, moveToFront],
+  );
   const stopPressed = useLatestCallback(
     (runId: string): void => {
       stoppingRef.current.add(runId);
       owedAfterStopRef.current.delete(runId);
-      const pressed = (queuesRef.current[runId] ?? []).find(
-        ({ id }) => steerOutcomes.get(id)?.waitsForTurn,
-      );
-      if (pressed !== undefined) {
-        owedAfterStopRef.current.add(runId);
-        moveToFront(runId, pressed.id);
-      }
+      oweRefused(runId);
     },
-    [steerOutcomes, moveToFront],
+    [oweRefused],
   );
   /**
    * The Stop never got an answer, so what is written from here on is an
@@ -502,6 +566,7 @@ export function useMessageQueue({
   const releasedBy = useLatestCallback(
     (runId: string, status: RunDto['status'] | null): boolean => {
       stoppingRef.current.delete(runId);
+      refusedByTurnRef.current.delete(runId);
       settlesRef.current.set(runId, (settlesRef.current.get(runId) ?? 0) + 1);
       return settleReleasesQueue(status) || owedAfterStop(runId);
     },
@@ -591,6 +656,9 @@ export function useMessageQueue({
    *  settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}. */
   const drain = useLatestCallback(
     async (runId: string): Promise<void> => {
+      if (awayRef.current) {
+        return;
+      }
       retireRefusals(
         (queuesRef.current[runId] ?? []).map((queued) => queued.id),
       );
@@ -612,6 +680,7 @@ export function useMessageQueue({
       drainingRef.current.add(runId);
       endedMidSendRef.current.delete(runId);
       owedAfterStopRef.current.delete(runId);
+      refusedByTurnRef.current.delete(runId);
       awaitingSignInRef.current.delete(runId);
       let signInReason: string | null = null;
       let sent = false;
@@ -622,7 +691,7 @@ export function useMessageQueue({
       let drainsOn = false;
       try {
         for (let attempt = 0; ; attempt += 1) {
-          if (!mountedRef.current || pausedRef.current.has(runId)) {
+          if (gone() || pausedRef.current.has(runId)) {
             return;
           }
           // Re-READ the entry; never just check that it is still there. The
@@ -689,7 +758,8 @@ export function useMessageQueue({
               markAnswerLost(runId, current.id);
             }
             if (!isRunBusyError(err)) {
-              // A real failure: the message is still at the head for the user to
+              drainsOn = dropRefused(runId, current, err);
+              // Any other failure leaves the message at the head for the user to
               // edit or remove, because it was never taken out.
               handlersRef.current.onFailed(runId, err, {
                 steer: false,
@@ -1000,12 +1070,15 @@ export function useMessageQueue({
             );
             if (waits) {
               moveToFront(runId, id);
-              if (handover.end === undefined) {
+              if (awayRef.current) {
+                noteRefused(runId, [id]);
+              } else if (handover.end === undefined) {
                 void drain(runId);
               }
             }
             return;
           }
+          noteRefused(runId, [id]);
           if (stopping && handover.end === undefined) {
             owedAfterStopRef.current.add(runId);
             moveToFront(runId, id);
@@ -1026,6 +1099,7 @@ export function useMessageQueue({
           return;
         }
         clearSteerOutcome(id);
+        dropRefused(runId, message, err);
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
       } finally {
         handover.end?.(end);
@@ -1045,6 +1119,7 @@ export function useMessageQueue({
       setSteerOutcome,
       markPosting,
       handOver,
+      noteRefused,
       moveToFront,
       drain,
       markAnswerLost,
@@ -1073,6 +1148,7 @@ export function useMessageQueue({
       if (handed.owedAfterStop) {
         owedAfterStopRef.current.add(runId);
       }
+      noteRefused(runId, handed.refusedSends);
       const held = queuesRef.current[runId] ?? [];
       const fresh = handed.messages.filter(
         (message) => !held.some(({ id }) => id === message.id),
@@ -1099,8 +1175,11 @@ export function useMessageQueue({
       setQueues(taken);
       ownsStoreRef.current = true;
       store();
+      if (stoppingRef.current.has(runId) || owedAfterStop(runId)) {
+        oweRefused(runId);
+      }
     },
-    [store],
+    [store, noteRefused, owedAfterStop, oweRefused],
   );
 
   /** Give back what `origin` queued here and no POST is carrying. */
@@ -1127,6 +1206,7 @@ export function useMessageQueue({
         paused: pausedRef.current.has(runId),
         stopping: stoppingRef.current.has(runId),
         owedAfterStop: owedAfterStopRef.current.has(runId),
+        refusedSends: refusedAmong(runId, messages),
       };
       queuesRef.current = without(queuesRef.current);
       setQueues(without);
@@ -1135,16 +1215,21 @@ export function useMessageQueue({
       store();
       return handed;
     },
-    [store],
+    [store, refusedAmong],
   );
 
   /**
-   * Give away this run's whole queue as the surface closes: at once, or once
-   * the POSTs in flight have said whether the daemon took their message.
+   * Give away this run's whole queue as the surface closes or is hidden: at
+   * once, or once the POSTs in flight have said whether the daemon took their
+   * message. {@link comeBack} before that keeps it here.
    */
   const handOff = useLatestCallback(
     (runId: string, take: (handed: HandedQueue) => boolean): void => {
+      awayRef.current = true;
       const give = (): void => {
+        if (!gone()) {
+          return;
+        }
         const messages = queuesRef.current[runId] ?? [];
         if (
           messages.length === 0 ||
@@ -1153,12 +1238,18 @@ export function useMessageQueue({
             paused: pausedRef.current.has(runId),
             stopping: stoppingRef.current.has(runId),
             owedAfterStop: owedAfterStopRef.current.has(runId),
+            refusedSends: refusedAmong(runId, messages),
           })
         ) {
           return;
         }
         const { [runId]: _given, ...rest } = queuesRef.current;
         queuesRef.current = rest;
+        setQueues(rest);
+        owedAfterStopRef.current.delete(runId);
+        refusedByTurnRef.current.delete(runId);
+        resetSteerStatus();
+        drainSleepsRef.current.get(runId)?.wake();
         store();
       };
       const out = [...postingRef.current.values()]
@@ -1170,8 +1261,13 @@ export function useMessageQueue({
         void Promise.all(out).then(give);
       }
     },
-    [store],
+    [store, refusedAmong, gone, resetSteerStatus],
   );
+
+  /** The surface is on screen again and holds its own queue. */
+  const comeBack = useLatestCallback((): void => {
+    awayRef.current = false;
+  }, []);
 
   const isDraining = useLatestCallback(
     (runId: string): boolean => drainingRef.current.has(runId),
@@ -1196,6 +1292,8 @@ export function useMessageQueue({
     adopt,
     release,
     handOff,
+    comeBack,
+    oweRefused,
     isDraining,
     headOf,
     inFlight,

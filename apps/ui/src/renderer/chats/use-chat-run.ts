@@ -1347,6 +1347,22 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   useEffect(() => {
     rootsIdleRef.current = rootsIdle;
   }, [rootsIdle]);
+  /** Team runs whose newest `rootsWorking` count was 0, kept past their settle: a woken run states no new one. A listing is taken at its word only while the run runs. */
+  const rootsAtZeroRef = useRef<ReadonlySet<string>>(new Set());
+  const restateRootsIdle = useLatestCallback((runId: string): boolean => {
+    const idle = rootsAtZeroRef.current.has(runId) && runsOnDaemon(runId);
+    if (idle !== rootsIdleRef.current.has(runId)) {
+      const next = new Set(rootsIdleRef.current);
+      if (idle) {
+        next.add(runId);
+      } else {
+        next.delete(runId);
+      }
+      rootsIdleRef.current = next;
+      setRootsIdle(next);
+    }
+    return idle;
+  }, []);
   /**
    * The runs holding a DETACHED command that has not reported — see
    * {@link ChatRunState.shellsOut}.
@@ -1919,7 +1935,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       for (const row of rows) {
         noteRunning(row.id, row.status === 'running');
       }
-      const idle = into(rootsIdleRef.current, ids(teamRootsIdle));
+      rootsAtZeroRef.current = into(rootsAtZeroRef.current, ids(teamRootsIdle));
+      const idle = new Set([...rootsAtZeroRef.current].filter(runsOnDaemon));
       rootsIdleRef.current = idle;
       setRootsIdle(idle);
       // Seeded from the SNAPSHOT for a sharper version of the reason above: a
@@ -2770,7 +2787,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * phone takes the row off the desktop's desk and closes the thread there if it
    * was open. A row it does NOT hold but should — a thread unarchived elsewhere while the desk is on
    * show — is asked for by itself ({@link takeInRun}) rather than prepended
-   * from the broadcast, whose projection lacks a team run's live counts.
+   * from the broadcast, whose row may be older than the listing now.
    */
   const refileChangedRuns = useLatestCallback(
     (changed: ChatRun[], closeOpen: () => void): void => {
@@ -2798,11 +2815,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       for (const run of changed) {
         if (runRowOf(run.id) !== undefined) {
-          // A refile is projected by the CHAT service, which has no call
-          // runtime, so its `rootsWorking` / `awaitingCalls` are always 0 and
-          // its `callsWaiting` always null.
-          // Taken as given they would read a working team as idle and
-          // drain its queue into the running Manager's turn.
+          // A refile's row can be read before the write it announces, so its
+          // team counts may be older than what this window has heard. Taken as
+          // given they could read a working team as idle and drain its queue
+          // into the running Manager's turn.
           placeRun(run, closeOpen, true);
           continue;
         }
@@ -2811,8 +2827,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           !heldIds.has(run.id) &&
           inScope(run, chatScopeRef.current, activityWindowRef.current)
         ) {
-          // Asked for by itself for the same reason: the listing's own
-          // projection carries the counts this broadcast cannot.
+          // Asked for by itself for the same reason: the listing is read now.
           void takeInRun(run.id);
         }
       }
@@ -4262,32 +4277,24 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               )
             : prev,
         );
-        const idle = count === 0;
-        const wasIdle = rootsIdleRef.current.has(event.runId);
-        if (idle !== wasIdle) {
-          const next = new Set(rootsIdleRef.current);
-          if (idle) {
-            next.add(event.runId);
-          } else {
-            next.delete(event.runId);
-          }
-          rootsIdleRef.current = next;
-          setRootsIdle(next);
-          if (idle && hasQueuedMessages(event.runId)) {
-            drainQueueRef.current(event.runId);
-          }
+        const zero = new Set(rootsAtZeroRef.current);
+        if (count === 0) {
+          zero.add(event.runId);
+        } else {
+          zero.delete(event.runId);
         }
-      } else if (
-        event.status !== null &&
-        event.status !== 'running' &&
-        rootsIdleRef.current.has(event.runId)
-      ) {
-        // A settled run's next pass starts with its roots about to work; a
-        // stale "idle" would let a second message skip the queue meanwhile.
-        const next = new Set(rootsIdleRef.current);
-        next.delete(event.runId);
-        rootsIdleRef.current = next;
-        setRootsIdle(next);
+        rootsAtZeroRef.current = zero;
+        const wasIdle = rootsIdleRef.current.has(event.runId);
+        if (
+          restateRootsIdle(event.runId) &&
+          !wasIdle &&
+          hasQueuedMessages(event.runId)
+        ) {
+          drainQueueRef.current(event.runId);
+        }
+      } else if (event.status !== null) {
+        // A settled run is never idle-rooted: nothing of it runs to be messaged past.
+        restateRootsIdle(event.runId);
       }
       // A team run can settle with no terminal ROW (a woken run put back to
       // rest), and a row is what the chat path drains on. Never after Stop.

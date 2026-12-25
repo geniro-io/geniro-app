@@ -2597,6 +2597,9 @@ export class DaemonClient {
    * session") — one of the ids the card's own row offered; omitted for a
    * one-time Approve or Deny.
    *
+   * False with nothing sent while the socket is down: it would keep the verdict
+   * and send it on a reconnect, after whatever the user pressed since.
+   *
    * TWIN PARSER: the daemon parses this `verdict` envelope in
    * `extractVerdict`
    * (apps/daemon/src/v1/notifications/gateways/notifications.gateway.ts) —
@@ -2611,14 +2614,18 @@ export class DaemonClient {
     allow: boolean,
     answer?: string,
     optionId?: string,
-  ): void {
-    this.socket?.emit('verdict', {
+  ): boolean {
+    if (this.socket?.connected !== true) {
+      return false;
+    }
+    this.socket.emit('verdict', {
       runId,
       requestId,
       allow,
       ...(answer !== undefined ? { answer } : {}),
       ...(optionId !== undefined ? { optionId } : {}),
     });
+    return true;
   }
 
   /**

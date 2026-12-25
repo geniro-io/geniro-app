@@ -53,6 +53,7 @@ No list writes the default fixtures; `all` is every scenario but `readme` and `t
 | `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards` | cards that wait, the dock above the composer |
 | `chat-cards`, `artifact-looks`, `file-links` | cards, published pages, the file viewer |
 | `relay-thread` | a hand-off row and the three run-level turn ends |
+| `unsent-answers` | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents` |
 | `waterfall-figures`, `pool-big-figures` | the run waterfall; the widest call-row figures, for 360px |
 | `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed` | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`) |
 | `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs` | the board, the review screen's roots, what agents wrote, an analysis's run limit |

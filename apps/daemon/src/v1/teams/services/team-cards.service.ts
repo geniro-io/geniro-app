@@ -828,7 +828,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
   ): Promise<void> {
     const message = deferredAnswerMessage(allow, answer);
     if (allow) {
-      await this.answerOutbox?.accept(runId, requestId, message);
+      await this.answerOutbox?.accept(runId, requestId, message, memberId);
     }
     try {
       await this.changeMemberQuestions(runId, (entries) =>

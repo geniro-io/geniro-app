@@ -21,6 +21,7 @@ import type {
 } from '../../projects/projects.types';
 import type { StartTeamChatInput, Team } from '../teams.types';
 import { composeTeamChatInstructions } from '../utils/team-chat-instructions';
+import { TeamExecutorService } from './team-executor.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -66,12 +67,14 @@ export class TeamChatService implements OnModuleInit {
     private readonly memory: MemoryService,
     private readonly knowledge: KnowledgeService,
     private readonly overlays: TeamOverlayService,
+    private readonly executor: TeamExecutorService,
   ) {}
 
   onModuleInit(): void {
     this.chats.useTeamBrief((slug, cwd, projectId) =>
       this.briefFor(slug, cwd, projectId),
     );
+    this.chats.useTeamRunFacts((runId) => this.executor.liveFactsOf(runId));
     this.memory.useTeamLookup((slug) => this.store.has(slug));
     this.knowledge.useTeamLookup((slug) => this.store.has(slug));
     this.knowledge.useTeamTexts({

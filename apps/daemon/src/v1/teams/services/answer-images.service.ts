@@ -25,6 +25,7 @@ import {
   HOST_THREAD_QUESTION_CARD,
   SEND_WITHDRAWN,
   type SendMessageImage,
+  SINGLE_AGENT_NODE,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -65,6 +66,12 @@ export interface AnswerWithImages {
   unsentText?: string;
 }
 
+export interface CardVerdict {
+  allow: boolean;
+  answer?: string;
+  optionId?: string;
+}
+
 /**
  * Answers a question in words, with any pictures pasted into it, in one request:
  * the answer closes the question first, and the pictures follow as the thread's
@@ -72,6 +79,8 @@ export interface AnswerWithImages {
  * An answer that is not sent keeps its pictures in its own message
  * ({@link AnswerOutbox}); ones whose answer went out, still waiting when Geniro
  * quits or updates, stay in the thread as a message of their own.
+ *
+ * Every other verdict on a card (`verdict`) is accepted here the same way, once.
  *
  * Lives in `v1/teams` because it needs both `ChatService` and
  * `TeamExecutorService`.
@@ -110,9 +119,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     via: ActionVia,
   ): void {
     const key = `${runId}::${requestId}`;
-    const digest = createHash('sha256')
-      .update(JSON.stringify([text, images]))
-      .digest('hex');
+    const digest = digestOf([text, images]);
     if (this.accepted.get(key) === digest) {
       return;
     }
@@ -138,6 +145,35 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       )
       .finally(() => this.sends.delete(send));
     this.sends.add(send);
+  }
+
+  /** Accept the verdict or throw; the same one sent again is accepted once, a different one never replaces it. */
+  verdict(
+    runId: string,
+    requestId: string,
+    { allow, answer, optionId }: CardVerdict,
+    via: ActionVia,
+  ): void {
+    const key = `${runId}::${requestId}`;
+    const digest = digestOf({ allow, answer, optionId });
+    if (this.accepted.get(key) === digest) {
+      return;
+    }
+    if (this.approvals.waitsForMac(runId, requestId, allow, via)) {
+      throw new ConflictException(
+        'WAITS_FOR_MAC',
+        'only the Mac can approve this',
+      );
+    }
+    const asked = this.cardBehind(runId, requestId);
+    if (asked === null) {
+      throw requestClosed();
+    }
+    this.approvals.resolve(runId, requestId, allow, answer, optionId, via);
+    if (asked.handedOver === undefined) {
+      throw requestClosed();
+    }
+    this.remember(key, digest);
   }
 
   /** The open request a card answers: the card itself, or the thread's own behind the manager's relay. */
@@ -169,12 +205,12 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   }
 
   private async send(
-    { runId, requestId }: PendingApproval,
+    { runId, requestId, memberId }: PendingApproval,
     images: SendMessageImage[],
     handedOver: Promise<void>,
   ): Promise<void> {
     const claim = new PicturesClaim();
-    const sent = this.sendOrKeep(runId, requestId, handedOver, claim);
+    const sent = this.sendOrKeep(runId, requestId, memberId, handedOver, claim);
     const withdrawn = await firstValueFrom(
       race(
         from(sent).pipe(map(() => false)),
@@ -186,13 +222,14 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       ),
     );
     if (withdrawn) {
-      await this.keepUnsent(runId, images);
+      await this.keepUnsent(runId, memberId, images);
     }
   }
 
   private async sendOrKeep(
     runId: string,
     requestId: string,
+    memberId: string,
     handedOver: Promise<void>,
     claim: PicturesClaim,
   ): Promise<void> {
@@ -220,7 +257,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       }
       const images = this.outbox.takePictures(runId, requestId);
       if (images !== null) {
-        await this.sendUnless(() => stopped, runId, images, claim);
+        await this.sendUnless(() => stopped, runId, memberId, images, claim);
       }
     } finally {
       stops.unsubscribe();
@@ -230,6 +267,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   private async sendUnless(
     stopped: () => boolean,
     runId: string,
+    memberId: string,
     images: SendMessageImage[],
     claim: PicturesClaim,
   ): Promise<void> {
@@ -241,7 +279,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       // The pictures would start the stopped thread again, or a turn the quit cuts off.
       if (stopped()) {
         claim.take();
-        await this.keepUnsent(runId, images);
+        await this.keepUnsent(runId, memberId, images);
         return;
       }
       try {
@@ -251,8 +289,11 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
             beforeHandOff: () => claim.take(),
           });
         } else {
-          await this.executor.sendAnswerImages(runId, images, () =>
-            claim.take(),
+          await this.executor.sendAnswerImages(
+            runId,
+            images,
+            () => claim.take(),
+            memberId,
           );
         }
         return;
@@ -260,7 +301,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
         const code = err instanceof ConflictException ? err.errorCode : null;
         if (code !== 'RUN_BUSY' && code !== 'RUN_AWAITS_ANSWER') {
           claim.take();
-          await this.keepUnsent(runId, images, messageOf(err));
+          await this.keepUnsent(runId, memberId, images, messageOf(err));
           return;
         }
         claim.release();
@@ -299,6 +340,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
 
   private keepUnsent(
     runId: string,
+    memberId: string,
     images: SendMessageImage[],
     reason?: string,
   ): Promise<void> {
@@ -308,6 +350,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
         this.attachments.save(runId, image.mediaType, image.data),
       ),
       reason,
+      ...(memberId === SINGLE_AGENT_NODE ? [] : ['', undefined, memberId]),
     );
   }
 }
@@ -342,10 +385,21 @@ class PicturesClaim {
   }
 }
 
+function digestOf(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
 function questionClosed(): ConflictException {
   return new ConflictException(
     'QUESTION_CLOSED',
     'this question is no longer open',
+  );
+}
+
+function requestClosed(): ConflictException {
+  return new ConflictException(
+    'QUESTION_CLOSED',
+    'this request is no longer open',
   );
 }
 

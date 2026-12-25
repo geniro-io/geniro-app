@@ -132,6 +132,7 @@ const api = vi.hoisted(() => ({
   readLocalImage: vi.fn(),
   sendChatMessage: vi.fn(),
   answerWithImages: vi.fn(),
+  sendCardVerdict: vi.fn(),
   cancelChat: vi.fn(),
   createChat: vi.fn(),
   renameRun: vi.fn(),
@@ -281,6 +282,7 @@ const lessonsApi = vi.hoisted(() => ({
 const sharesApi = vi.hoisted(() => ({
   listShares: vi.fn(() => Promise.resolve({ shares: [] })),
 }));
+const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
 const commandCenterApi = vi.hoisted(() => ({
   listCommandCenterNotices: vi.fn(() => Promise.resolve({ notices: [] })),
   reportCommandCenterNoticeReadings: vi.fn(() => Promise.resolve()),
@@ -306,6 +308,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     lessons: lessonsApi,
     commandCenter: commandCenterApi,
     mcpRegistry: mcpRegistryApi,
+    tasks: tasksApi,
   })),
 }));
 // The module reads `window.geniro` once at import, before this spec installs its
@@ -8764,7 +8767,7 @@ describe("Chats — a permission card offers the agent's remembering answers", (
   };
 
   it("sends the picked option's id with the verdict", async () => {
-    // From the stored row to the socket: the card's own spec passes with the
+    // From the stored row to the request: the card's own spec passes with the
     // row → card → client wiring here deleted.
     api.listRunItems.mockResolvedValue([request]);
     const { client } = makeClient();
@@ -8778,13 +8781,188 @@ describe("Chats — a permission card offers the agent's remembering answers", (
     act(() => {
       pick!.click();
     });
-    expect(client.sendVerdict).toHaveBeenCalledWith(
-      'r1',
-      'req-p',
-      true,
-      undefined,
-      'session',
+    expect(api.sendCardVerdict).toHaveBeenCalledWith({
+      runId: 'r1',
+      requestId: 'req-p',
+      cardVerdictDto: { allow: true, optionId: 'session' },
+    });
+  });
+});
+
+describe('Chats — a verdict on a dead connection', () => {
+  const lost = (): FetchError =>
+    new FetchError(new TypeError('Failed to fetch'), 'lost');
+  const closedCard = new Error(
+    'daemon POST /v1/chats/r1/questions/req-1/verdict failed (409): ' +
+      '{"statusCode":409,"code":"QUESTION_CLOSED","message":"this request is no longer open"}',
+  );
+  const permission = (): ChatItem => ({
+    ...approval('r1', 1, 'req-1'),
+    payload: {
+      id: 'req-1',
+      toolName: 'Bash',
+      input: { command: 'npm test' },
+      options: [
+        {
+          id: 'session',
+          label: 'Allow for this session',
+          allow: true,
+          scope: 'session',
+        },
+      ],
+    },
+  });
+  const asked = (): ChatItem => ({
+    ...approval('r1', 1, 'req-1'),
+    payload: {
+      id: 'req-1',
+      toolName: 'AskUserQuestion',
+      questions: [{ question: 'Which one?', options: [] }],
+    },
+  });
+  const plan = (): ChatItem => ({
+    ...approval('r1', 1, 'req-1'),
+    payload: {
+      id: 'req-1',
+      toolName: 'propose_plan',
+      input: { title: 'Ship it', steps: [{ title: 'Build' }] },
+    },
+  });
+  const dock = (container: HTMLElement): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-slot="pinned-request"]');
+  const press = async (container: HTMLElement, label: string) => {
+    await act(async () => {
+      [...dock(container)!.querySelectorAll('button')]
+        .find((button) => button.textContent === label)!
+        .click();
+    });
+  };
+  const open = async (item: ChatItem) => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), item]);
+    const made = makeClient();
+    const container = await mount(made.client);
+    await clickRun(container, 'My chat');
+    return { ...made, container };
+  };
+
+  it.each([
+    ['Approve', permission, { allow: true }],
+    ['Deny', permission, { allow: false }],
+    [
+      'Allow for this session',
+      permission,
+      { allow: true, optionId: 'session' },
+    ],
+    ['Decline', asked, { allow: false }],
+    ['Approve plan', plan, { allow: true }],
+    ['Decline', plan, { allow: false }],
+  ] as const)(
+    'keeps the card and says so when %s is lost, and sends that same answer on the next press',
+    async (label, item, cardVerdictDto) => {
+      api.sendCardVerdict.mockRejectedValue(lost());
+      const { client, container } = await open(item());
+
+      await press(container, label);
+
+      expect(dock(container)?.textContent).toContain(
+        'your answer may not have been sent',
+      );
+      expect(client.sendVerdict).not.toHaveBeenCalled();
+      expect(api.sendCardVerdict).toHaveBeenCalledTimes(1);
+
+      api.sendCardVerdict.mockResolvedValue(undefined);
+      await press(container, label);
+
+      expect(dock(container)?.textContent ?? '').not.toContain(
+        'may not have been sent',
+      );
+      expect(api.sendCardVerdict).toHaveBeenCalledTimes(2);
+      for (const [request] of api.sendCardVerdict.mock.calls) {
+        expect(request).toEqual({
+          runId: 'r1',
+          requestId: 'req-1',
+          cardVerdictDto,
+        });
+      }
+    },
+  );
+
+  it.each([
+    ['Approve', permission],
+    ['Allow for this session', permission],
+    ['Approve plan', plan],
+  ] as const)(
+    'never sends a lost %s by itself, though the connection is back before its failure is known',
+    async (label, item) => {
+      api.sendCardVerdict
+        .mockRejectedValueOnce(lost())
+        .mockResolvedValue(undefined);
+      const { container, fireReconnect } = await open(item());
+
+      await press(container, label);
+      await act(async () => fireReconnect());
+
+      expect(api.sendCardVerdict).toHaveBeenCalledTimes(1);
+      expect(dock(container)?.textContent).toContain('may not have been sent');
+    },
+  );
+
+  it('says a Deny was not taken when the request had closed, until the thread shows what answered it', async () => {
+    api.sendCardVerdict.mockRejectedValue(closedCard);
+    const { container, emitItem } = await open(permission());
+
+    await press(container, 'Deny');
+
+    expect(dock(container)?.textContent).toContain(
+      'Not sent: this request is no longer open',
     );
+    expect(
+      [...dock(container)!.querySelectorAll('button')].map(
+        (button) => button.textContent,
+      ),
+    ).not.toContain('Approve');
+
+    await act(async () => {
+      emitItem({
+        ...permission(),
+        id: 'r1-verdict',
+        seq: 2,
+        kind: 'approval_verdict',
+        payload: { id: 'req-1', allow: true },
+      });
+    });
+    expect(dock(container)).toBeNull();
+    expect(container.textContent).toContain('You approved');
+  });
+
+  it('expires a card whose lost Allow its turn did not wait for', async () => {
+    api.sendCardVerdict.mockRejectedValue(lost());
+    const { container, emitItem } = await open(permission());
+    await press(container, 'Approve');
+    expect(dock(container)?.textContent).toContain('may not have been sent');
+
+    await act(async () => {
+      emitItem({
+        ...permission(),
+        id: 'r1-unanswerable',
+        seq: 2,
+        kind: 'unanswerable',
+        payload: { id: 'req-1', toolName: 'Bash' },
+      });
+    });
+
+    expect(dock(container)).toBeNull();
+    expect(container.textContent).toContain('the turn ended before an answer');
+  });
+
+  it('closes a refused card on Dismiss', async () => {
+    api.sendCardVerdict.mockRejectedValue(closedCard);
+    const { container } = await open(permission());
+    await press(container, 'Approve');
+
+    await press(container, 'Dismiss');
+
+    expect(dock(container)).toBeNull();
   });
 });
 
@@ -15458,6 +15636,119 @@ describe('Chats queued messages', () => {
     });
   });
 
+  describe('a Resend the daemon will not take', () => {
+    const refusal = (code: string) =>
+      new Error(
+        `daemon POST /v1/chats/r1/messages failed (409): ${JSON.stringify({ code, message: 'Not sent: nobody to give it to.' })}`,
+      );
+    const EDIT = 'do Y, and keep the labels';
+    /** Resends the dropped message, rewritten in the queue unless `edit` is null, and lets the turn end into the refusal. */
+    const refused = async ({
+      typed = '',
+      code = 'ANSWER_ASKER_UNKNOWN',
+      edit = EDIT,
+    }: { typed?: string; code?: string; edit?: string | null } = {}) => {
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+      const made = makeClient();
+      const container = await mount(made.client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        made.emitRunStatus({ runId: 'r1', status: 'running' });
+        made.emitItem(sentIntoTurn(6));
+        made.emitItem(notSentMarker(7));
+      });
+      await settled();
+      await type(container, typed);
+      await act(async () => resendButton(container)!.click());
+      await settled();
+      if (edit !== null) {
+        await press(container, 'Edit queued message 1');
+        const field = container.querySelector<HTMLTextAreaElement>(
+          '[data-slot="queued-rows"] textarea',
+        )!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            'value',
+          )!.set!.call(field, edit);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () =>
+          [...container.querySelectorAll('button')]
+            .find((button) => button.textContent === 'Save')!
+            .click(),
+        );
+      }
+      api.sendChatMessage.mockRejectedValueOnce(refusal(code));
+      const turnEnds = async (seq: number) => {
+        await act(async () => {
+          made.emitItem(terminal(seq));
+          made.emitRunStatus({ runId: 'r1', status: 'completed' });
+        });
+        await settled();
+        await settled();
+      };
+      await turnEnds(8);
+      return { container, turnEnds };
+    };
+    it('puts the rewritten words into the composer, says why, and never sends them by itself', async () => {
+      const { container, turnEnds } = await refused();
+
+      expect(sentTexts()).toEqual([EDIT]);
+      expect(composer(container)).toBe(EDIT);
+      expect(container.textContent).toContain('nobody to give it to');
+      expect(container.querySelector('[data-slot="queued-rows"]')).toBeNull();
+      expect(resendButton(container)).toBeDefined();
+      expect(localStorage.getItem('geniro.composerDrafts')).toContain(EDIT);
+
+      await turnEnds(12);
+      expect(sentTexts()).toEqual([EDIT]);
+      expect(composer(container)).toBe(EDIT);
+
+      api.sendChatMessage.mockResolvedValue(msg(13, 'user', EDIT));
+      await press(container, 'Send');
+      await settled();
+      expect(sentTexts()).toEqual([EDIT, EDIT]);
+      expect(api.sendChatMessage.mock.calls.at(-1)).toEqual([
+        {
+          runId: 'r1',
+          sendMessageDto: expect.not.objectContaining({
+            resends: expect.anything(),
+          }),
+        },
+      ]);
+    });
+
+    it('keeps what the composer already held, above the rewritten words', async () => {
+      const { container } = await refused({ typed: 'half a thought' });
+      expect(composer(container)).toBe(`half a thought\n\n${EDIT}`);
+    });
+
+    it('leaves the composer alone when the words are still the ones in the thread', async () => {
+      const { container } = await refused({ edit: null });
+      expect(sentTexts()).toEqual(['do X instead']);
+      expect(composer(container)).toBe('');
+      expect(resendButton(container)).toBeDefined();
+    });
+
+    it('sends the words put back as that message again once a held team may go on', async () => {
+      const { container } = await refused({ code: 'RUN_HELD' });
+      api.sendChatMessage.mockResolvedValue(msg(13, 'user', EDIT));
+      await press(container, 'Send');
+      await settled();
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+      expect(api.sendChatMessage.mock.calls.at(-1)).toEqual([
+        {
+          runId: 'r1',
+          sendMessageDto: expect.objectContaining({
+            text: EDIT,
+            resends: ['d-1'],
+          }),
+        },
+      ]);
+    });
+  });
+
   it('starts a team run with the pasted image instead of refusing it', async () => {
     teamApi.listTeams.mockResolvedValue([
       {
@@ -20788,6 +21079,34 @@ describe('Chats sidebar list', () => {
       expect(api.archiveChat.mock.calls[0]![0]).toEqual({
         runId: 'r1',
         lessons: undefined,
+      });
+    });
+
+    it('hands the daemon the card to close with the archive', async () => {
+      tasksApi.readTask.mockResolvedValue({
+        id: 'task-12',
+        runId: 'r1',
+        identifier: null,
+        title: 'Fix the login link',
+        status: 'in_progress',
+        pullRequests: [],
+      });
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'completed', taskId: 'task-12' },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await act(async () => {
+        rowAction(container, 'Archive My chat')!.dispatchEvent(
+          new MouseEvent('click', { bubbles: true }),
+        );
+      });
+
+      await press(container, 'Archive');
+
+      expect(api.archiveChat).toHaveBeenCalledWith({
+        runId: 'r1',
+        closeTaskId: 'task-12',
       });
     });
   });
@@ -26386,6 +26705,23 @@ describe('Chats — every card that waits on the user is pinned', () => {
     await clickRun(container, 'My chat');
 
     expect(dockTabs(container)).toContain('Lessons · 1');
+  });
+
+  it('promises no moving on under a question the working agent is stopped on: a message queues', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      questionRow('r1', 9, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(dockOf(container)).not.toBeNull();
+    expect(
+      container
+        .querySelector('textarea[aria-label="Message the agent"]')!
+        .getAttribute('placeholder'),
+    ).toBe('Answer the question above — your message will queue…');
   });
 
   it('with only a recommendations card docked, the composer keeps its usual placeholder and the header shows no awaiting pill', async () => {
@@ -35139,7 +35475,11 @@ describe('Chats — a Command center card’s thread', () => {
     ): Promise<void> => {
       stored = { ...stored, status };
       await act(async () => {
-        h.emitItem({ ...terminal(4), runId: 'h1' });
+        h.emitItem({
+          ...terminal(4),
+          runId: 'h1',
+          kind: status === 'cancelled' ? 'turn_cancelled' : 'turn_complete',
+        });
         h.emitRunStatus({ runId: 'h1', status });
       });
     };
@@ -35218,6 +35558,196 @@ describe('Chats — a Command center card’s thread', () => {
       expect(rows(again)).toBe(1);
       await settle(h);
       expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    const pressSendNow = async (container: HTMLElement): Promise<void> => {
+      await act(async () => {
+        [
+          ...container.querySelectorAll<HTMLButtonElement>(
+            '[data-slot="queued-message"] button',
+          ),
+        ]
+          .filter((button) => button.textContent === 'Send now')
+          .at(-1)!
+          .click();
+      });
+    };
+    const refuseSendNow = async (opened: HTMLElement): Promise<void> => {
+      await queue(opened, 'one');
+      await queue(opened, 'two');
+      api.sendChatMessage.mockRejectedValueOnce(
+        new Error(
+          'daemon POST /v1/chats/h1/messages failed (409): {"code":"RUN_BUSY","message":"this run is busy"}',
+        ),
+      );
+      await pressSendNow(opened);
+      expect(sentTexts()).toEqual(['two']);
+      api.sendChatMessage.mockClear();
+    };
+
+    it('sends the row whose Send now the turn refused once Chats stops that turn, the card closed', async () => {
+      const { main, card: opened, h } = await app();
+      await refuseSendNow(opened);
+      await close();
+      await clickRun(main, 'Fix the login redirect');
+      await press(main, 'Stop');
+
+      await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual(['two']);
+      expect(queueText(main)).toContain('one');
+    });
+
+    const show = async (
+      h: ReturnType<typeof makeClient>,
+      container: HTMLElement,
+      active: boolean,
+    ): Promise<void> => {
+      await act(async () => {
+        roots.at(-1)!.render(
+          <Fragment>
+            <Chats
+              client={h.client}
+              handle={handle}
+              hosted={card(stored)}
+              active={active}
+            />
+          </Fragment>,
+        );
+      });
+      expect(container.isConnected).toBe(true);
+    };
+
+    it('gives its queue to Chats when the card is only hidden, and Stop there sends the refused row once', async () => {
+      const { main, card: opened, h } = await app();
+      await refuseSendNow(opened);
+
+      await show(h, opened, false);
+      await clickRun(main, 'Fix the login redirect');
+
+      expect(rows(main)).toBe(2);
+      expect(rows(opened)).toBe(0);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      await press(main, 'Stop');
+      await settle(h, 'cancelled');
+      expect(sentTexts()).toEqual(['two']);
+      expect(queueText(main)).toContain('one');
+    });
+
+    it('takes its queue back when the card is shown again, the refusal with it', async () => {
+      const { main, card: opened, h } = await app();
+      await refuseSendNow(opened);
+      await show(h, opened, false);
+      await show(h, opened, true);
+
+      expect(rows(opened)).toBe(2);
+      await clickRun(main, 'Fix the login redirect');
+      expect(rows(main)).toBe(0);
+      await press(opened, 'Stop');
+      await settle(h, 'cancelled');
+      expect(sentTexts()).toEqual(['two']);
+    });
+
+    it.each([
+      ['hidden still', false],
+      ['shown again', true],
+    ] as const)(
+      'loses and doubles nothing when a Send now out as the card was hidden is refused with it %s',
+      async (_, back) => {
+        const { main, card: opened, h } = await app();
+        await queue(opened, 'one');
+        await queue(opened, 'two');
+        let refuse = (): void => undefined;
+        api.sendChatMessage.mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              refuse = () =>
+                reject(
+                  new Error(
+                    'daemon POST /v1/chats/h1/messages failed (409): {"code":"RUN_BUSY","message":"this run is busy"}',
+                  ),
+                );
+            }),
+        );
+        await pressSendNow(opened);
+        api.sendChatMessage.mockClear();
+        await show(h, opened, false);
+        if (back) {
+          await show(h, opened, true);
+        }
+        await act(async () => refuse());
+
+        const holder = back ? opened : main;
+        if (!back) {
+          await clickRun(main, 'Fix the login redirect');
+        }
+        expect(rows(holder)).toBe(2);
+        await press(holder, 'Stop');
+        await settle(h, 'cancelled');
+        expect(sentTexts()).toEqual(['two']);
+        expect(queueText(holder)).toContain('one');
+      },
+    );
+
+    it('sends that row once a reopened card stops the turn', async () => {
+      const { card: opened, h } = await app();
+      await refuseSendNow(opened);
+      await close();
+      const again = await reopen(h);
+      await press(again, 'Stop');
+
+      await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual(['two']);
+      expect(queueText(again)).toContain('one');
+    });
+
+    it('sends that row at once when the refusal comes after the card closed and Chats stopped the turn', async () => {
+      const { main, card: opened, h } = await app();
+      await queue(opened, 'one');
+      await queue(opened, 'two');
+      let refuse = (): void => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () =>
+              reject(
+                new Error(
+                  'daemon POST /v1/chats/h1/messages failed (409): {"code":"RUN_BUSY","message":"this run is stopping"}',
+                ),
+              );
+          }),
+      );
+      await pressSendNow(opened);
+      api.sendChatMessage.mockClear();
+      await close();
+      await clickRun(main, 'Fix the login redirect');
+      await press(main, 'Stop');
+      await settle(h, 'cancelled');
+      expect(sentTexts()).toEqual([]);
+
+      await act(async () => refuse());
+
+      expect(sentTexts()).toEqual(['two']);
+      expect(queueText(main)).toContain('one');
+    });
+
+    it('sends nothing at the Stop of a later turn', async () => {
+      const { main, card: opened, h } = await app();
+      await refuseSendNow(opened);
+      await close();
+      await settle(h, 'cancelled');
+      expect(sentTexts()).toEqual([]);
+      stored = RUNNING;
+      await act(async () => {
+        h.emitRunStatus({ runId: 'h1', status: 'running' });
+      });
+      await clickRun(main, 'Fix the login redirect');
+      await press(main, 'Stop');
+
+      await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual([]);
     });
 
     it('holds a message queued before a Stop', async () => {

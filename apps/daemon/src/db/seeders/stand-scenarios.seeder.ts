@@ -29,6 +29,7 @@ import {
   type SurfaceApplied,
 } from '../../v1/agents/utils/a2ui/a2ui-apply';
 import { readA2uiMessages } from '../../v1/agents/utils/a2ui/a2ui-validate';
+import { mapEventToItem } from '../../v1/agents/utils/event-to-item';
 import {
   HOST_MCP_SERVER_NAME,
   hostCardQuestions,
@@ -183,6 +184,7 @@ export const STAND_SCENARIO_NAMES = [
   'inbox-cards',
   'rich-thread',
   'relay-thread',
+  'unsent-answers',
   'crowded-threads',
   'pinned-cards',
   'question-above-page',
@@ -457,6 +459,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'inbox-cards': writeInboxCards,
   'rich-thread': writeRichThread,
   'relay-thread': writeRelayThread,
+  'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
   'pinned-cards': writePinnedCards,
   'question-above-page': writeQuestionAbovePage,
@@ -6272,6 +6275,117 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
       3,
     ),
   });
+}
+
+/**
+ * Team threads the user stopped with answers "Not sent", one per way the row
+ * names who asked: the reviewer, the lead, by the words alone as rows once
+ * were, and nobody. Beside each a thread whose only question has no answer on
+ * record, as a stop right after the press once left it. Two alike, so a desktop
+ * and a phone each press their own.
+ */
+function writeUnsentAnswers(em: EntityManager, cwd: string): void {
+  const team: Team = {
+    ...QUESTIONS_TEAM,
+    members: QUESTIONS_TEAM.members.map((member) => ({
+      ...member,
+      model: 'haiku',
+    })),
+  };
+  const chatTeam = {
+    teamId: QUESTIONS_TEAM_ID,
+    snapshot: teamSnapshotOf(team),
+    members: [
+      { id: 'lead', agentKind: AgentKind.Claude },
+      { id: 'reviewer', agentKind: AgentKind.Claude },
+    ],
+  };
+  for (const [index, name] of ['desktop', 'phone'].entries()) {
+    const id = `stand-unsent-answers-${name}`;
+    const answered = (
+      memberId: string,
+      key: string,
+      question: string,
+      answer: string,
+    ): SeedItem[] =>
+      askUserQuestionRows({
+        memberId,
+        toolId: `${id}-ask-${key}`,
+        cardId: `${id}-${key}`,
+        questions: [{ header: key, question, options: [{ label: answer }] }],
+        answer,
+      });
+    const unsent = (
+      key: string,
+      text: string,
+      marks: Record<string, unknown>,
+    ): SeedItem[] => [
+      {
+        kind: 'message',
+        role: 'user',
+        payload: { text, ...marks, deliveryId: `${id}-${key}` },
+      },
+      {
+        kind: 'system',
+        payload: mapEventToItem({
+          type: 'follow_up_dropped',
+          deliveryIds: [`${id}-${key}`],
+        })!.payload,
+      },
+    ];
+    writeChat(em, {
+      id,
+      title: `Not sent answers — ${name}`,
+      minutesAgo: 2 + index,
+      cwd,
+      team: chatTeam,
+      items: spreadOverMinutes(
+        [
+          say('Pick a store for the billing cache.'),
+          ...answered('reviewer', 'store', 'Which store?', 'Redis'),
+          ...answered('reviewer', 'region', 'Which region?', 'Frankfurt'),
+          ...answered('lead', 'owner', 'Who owns it?', 'Billing'),
+          ...unsent('new', 'Redis', {
+            cardIds: [`${id}-store`],
+            answerFor: 'reviewer',
+          }),
+          ...unsent('old', 'Frankfurt', {}),
+          ...unsent('lead', 'Billing', {
+            cardIds: [`${id}-owner`],
+            answerFor: 'lead',
+          }),
+          ...unsent('unknown', 'Tuesday', {}),
+        ],
+        10,
+      ),
+    });
+    writeChat(em, {
+      id: `${id}-unrecorded`,
+      title: `Not sent answer without a record — ${name}`,
+      minutesAgo: 4 + index,
+      cwd,
+      team: chatTeam,
+      items: spreadOverMinutes(
+        [
+          say('Pick a time for the billing job.'),
+          ...askUserQuestionRows({
+            memberId: 'reviewer',
+            toolId: `${id}-ask-time`,
+            cardId: `${id}-time`,
+            questions: [
+              {
+                header: 'time',
+                question: 'What time?',
+                options: [{ label: 'Noon' }],
+              },
+            ],
+          }),
+          ...unsent('unrecorded', 'Noon', {}),
+        ],
+        10,
+      ),
+    });
+  }
 }
 
 /** What `meta.json` holds beside a page's version: its key, its version, its kind and the version its component format starts from, when it has them. */

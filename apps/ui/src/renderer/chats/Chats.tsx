@@ -421,7 +421,7 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { addToHeldAnswer } from './question-draft';
-import { goesByItself } from './queued-message-store';
+import { goesByItself, type QueuedMessage } from './queued-message-store';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
@@ -440,11 +440,6 @@ import type {
 } from './recommendations-apply-context';
 import { RecommendationsBlock } from './recommendations-block';
 import { formatClockTime } from './relative-time';
-import {
-  applySettingsWhenAcked,
-  SETTINGS_APPLY_ANSWER,
-  settingsApplyOfRow,
-} from './resource-change-card';
 import { triedRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
@@ -2174,6 +2169,41 @@ export function Chats({
       draftsRef.current.set(runId, {
         text: next.text,
         images: [...next.staged],
+      });
+    },
+    [attachments],
+  );
+
+  /**
+   * Add a refused resend's words and pictures to its thread's box, after what
+   * the box holds. Sent from there it is a new message, except where the
+   * daemon only asked to be told first whether the team goes on.
+   */
+  const giveBackRefused = useLatestCallback(
+    (
+      runId: string,
+      { text, images, resends = [] }: QueuedMessage,
+      err: unknown,
+    ): void => {
+      if (daemonErrorCode(err) === 'RUN_HELD') {
+        restoredUnsentRef.current.set(runId, {
+          text: text.trim(),
+          deliveryIds: resends,
+        });
+      }
+      const added = (current: string): string =>
+        text === '' ? current : appendDraft(current, text);
+      const staged = images.map((image) => stagedFrom(image, runId, null));
+      if (mountedRef.current && composerOwnerRef.current === runId) {
+        attachmentsRef.current = [...attachmentsRef.current, ...staged];
+        attachments.restore(attachmentsRef.current);
+        setInput(added);
+        return;
+      }
+      const draft = draftsRef.current.get(runId);
+      draftsRef.current.set(runId, {
+        text: added(draft?.text ?? ''),
+        images: [...(draft?.images ?? []), ...staged],
       });
     },
     [attachments],
@@ -6237,9 +6267,13 @@ export function Chats({
    * back to the composer when the thread being filed away is the open one.
    */
   const archiveRun = useLatestCallback(
-    async (runId: string, lessons?: ArchiveChatLessonsEnum): Promise<void> => {
+    async (
+      runId: string,
+      lessons?: ArchiveChatLessonsEnum,
+      closeTaskId?: string,
+    ): Promise<void> => {
       const archived = await currentAnswer(() =>
-        chatApi.archiveChat({ runId, lessons }),
+        chatApi.archiveChat({ runId, lessons, closeTaskId }),
       );
       // Re-filed rather than dropped: under `Show all` the row stays and only
       // its actions change. It is only under `Active chats` that it has left
@@ -6274,7 +6308,8 @@ export function Chats({
     teamsApi: teamApi,
     chatsApi: apis.chats,
     tasksApi: apis.tasks,
-    archive: (target, lessons) => archiveRun(target.id, lessons),
+    archive: (target, lessons, closeTaskId) =>
+      archiveRun(target.id, lessons, closeTaskId),
   });
   const handleArchiveRun = useLatestCallback(
     (runId: string): void => {
@@ -6997,6 +7032,7 @@ export function Chats({
           () => null,
         ),
       whenShown,
+      giveBack: giveBackRefused,
       releaseHeld: releaseHeldRows,
       isWorking: () => streamingRef.current,
       onHeldForAnswer: (runId) => {
@@ -7026,7 +7062,7 @@ export function Chats({
     queue: messageQueue,
     keeps: hosted === null,
     lends:
-      hosted?.queueRunId === undefined
+      hosted?.queueRunId === undefined || !active
         ? null
         : { runId: hosted.queueRunId, origin: hosted.queueScope },
     isRunning: (runId) => runRowOf(runId)?.status === 'running',
@@ -7390,6 +7426,7 @@ export function Chats({
         images: SendMessageDtoImagesInner[];
         clientMessageId: string;
         resends?: string[];
+        resentText?: string;
       },
     ): void => {
       enqueueMessage(runId, message);
@@ -7411,7 +7448,7 @@ export function Chats({
     [enqueueMessage],
   );
 
-  const questionAnswers = useQuestionAnswers<ChatItem>(apis);
+  const questionAnswers = useQuestionAnswers<ChatItem>(apis, client);
   /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
   const closedAnswerSenderOf = useLatestCallback(
     (item: ChatItem): SendClosedAnswer | undefined => {
@@ -7518,20 +7555,17 @@ export function Chats({
             },
           );
       }
-      questionAnswers.forget(item.runId, requestId);
-      const settingsApply =
-        allow && sentAnswer === SETTINGS_APPLY_ANSWER
-          ? settingsApplyOfRow(item.payload)
-          : null;
-      if (settingsApply !== null) {
-        applySettingsWhenAcked(client, item.runId, requestId, settingsApply);
-      }
-      // Arity-preserving: a one-time verdict keeps the call it always made.
-      if (optionId === undefined) {
-        client.sendVerdict(item.runId, requestId, allow, sentAnswer);
-      } else {
-        client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
-      }
+      return questionAnswers
+        .sendVerdict({
+          runId: item.runId,
+          requestId,
+          allow,
+          answer: sentAnswer,
+          optionId,
+          payload: item.payload,
+          card: item,
+        })
+        .then(() => client.noteVerdictApplied(item.runId, requestId));
     },
     [client, clearSent, questionAnswers],
   );
@@ -7655,7 +7689,7 @@ export function Chats({
       closedOnDaemon,
     ],
   );
-  /** A worded answer the thread has since recorded a verdict for holds nothing to keep. */
+  /** An answer the thread has since recorded a verdict for holds nothing to keep, nor does a yes or a no its turn did not wait for. */
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
       const id =
@@ -7666,9 +7700,12 @@ export function Chats({
         return undefined;
       }
       const unsent = questionAnswers.unsent.get(requestKeyOf(item.runId, id));
-      return unsent?.pictures === 0 && verdicts.has(id) ? undefined : unsent;
+      const ended =
+        (unsent?.pictures === 0 && verdicts.has(id)) ||
+        (unsent?.worded === false && unanswerableIds.has(id));
+      return ended ? undefined : unsent;
     },
-    [questionAnswers.unsent, verdicts],
+    [questionAnswers.unsent, verdicts, unanswerableIds],
   );
   const refusedAsClosed = useLatestCallback(
     (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,
@@ -8423,7 +8460,9 @@ export function Chats({
             text,
             images,
             clientMessageId: randomId(),
-            ...(deliveryId === undefined ? {} : { resends: [deliveryId] }),
+            ...(deliveryId === undefined
+              ? {}
+              : { resends: [deliveryId], resentText: text }),
           });
         })
         .catch((err: unknown) => {
@@ -16406,6 +16445,7 @@ export function Chats({
                                             narrowViewport,
                                             awaitingKindOf(awaitingRequests) ===
                                               'approval',
+                                            composerButton?.label === 'Queue',
                                           )
                                         : hosted !== null &&
                                             (!streaming || compactComposer)

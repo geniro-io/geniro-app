@@ -2961,6 +2961,8 @@ export const SurfacePressBodySchema = z.object({
   changes: z.record(z.string().max(512), z.unknown()),
   userMessage: z.string().max(4000).nullable(),
   context: z.record(z.string().max(200), z.unknown()),
+  /** The pointers of `changes` typed while their field was hidden, whatever the card shows by now. */
+  hidden: z.array(z.string().max(512)).optional(),
   clientMessageId: z.string().min(1).max(200),
 });
 export type SurfacePressBody = z.infer<typeof SurfacePressBodySchema>;
@@ -3440,6 +3442,30 @@ export interface HostProjectInstructions {
   /** The recommendations card the Apply that selected them named; null for a project chat's change, which carries out no item. */
   cardSeq: number | null;
 }
+
+/** What the team engine alone knows about a team run's row. */
+export type TeamRunFacts = Pick<
+  RunWire,
+  | 'awaitingCalls'
+  | 'rootsWorking'
+  | 'shellsOpen'
+  | 'subagentsOut'
+  | 'callsWaiting'
+> & { newestShellOpenedAt: number | null };
+
+/** The archive is written, the card is not: the one archive failure that must not undo anything asked of it. */
+export const ARCHIVED_CARD_NOT_CLOSED = 'ARCHIVED_CARD_NOT_CLOSED';
+
+/** One archive's claim on its thread's board card. */
+export interface CardClose {
+  /** Move the card to Done; the thread is filed by then. */
+  close(): Promise<void>;
+  /** Let the card's run settle it again, however the archive went. */
+  release(): Promise<void>;
+}
+
+/** Claims a thread's card before anything of the run is stopped — installed by the tasks module (`TaskArchiveCloseService`). */
+export type CardCloser = (runId: string, taskId: string) => Promise<CardClose>;
 
 /**
  * Where a project's own chat is briefed from — installed by the teams module
@@ -4585,6 +4611,8 @@ export interface SendExtras {
    * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
    */
   resends?: readonly string[];
+  /** The team member this message answers, on its row; absent when it is for the lead. */
+  answerFor?: string;
   /** Called right before the message is recorded or handed to the agent; throws to call it off. */
   beforeHandOff?: () => void;
 }

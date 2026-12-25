@@ -1512,7 +1512,11 @@ export class CodeModeService {
       ran: false,
       state: 'failed',
     };
-    if (tracked.settled !== null) {
+    // The user's stop trips both signals; a script that ended trips only the first.
+    const stopped = (): boolean =>
+      tracked.settled !== null ||
+      (script.innerStop.signal.aborted && script.stopScript.signal.aborted);
+    if (stopped()) {
       return notSent;
     }
     const decision = sink.decide(context.caller, mcpName, args);
@@ -1526,8 +1530,7 @@ export class CodeModeService {
             options: mcpGrantOptions(mcpName),
           })
         : decision;
-    // Settled here only by the script stopping while the card waited.
-    if (allowed === null || tracked.settled !== null) {
+    if (allowed === null || stopped()) {
       return notSent;
     }
     if (!allowed) {

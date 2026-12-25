@@ -71,17 +71,18 @@ import { isBreakerOpen } from '../tasks/autopilot-control';
 import { ProjectRunConfig } from '../tasks/project-run-config';
 import { ProjectDot } from '../teams/project-mark';
 import type { AutosaveState } from '../teams/use-autosave';
+import type { AdoptedDraft } from '../teams/use-team-overlay';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
 import { ProjectDetailsDialog } from './project-details-dialog';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
 import {
   type InstructionsStatus,
-  type ProjectInstructionsActions,
   ProjectInstructionsForm,
 } from './project-instructions-form';
 import { ProjectMcpServers } from './project-mcp-servers';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
+import { keepOverlayDraft, projectSaveOf } from './project-saves';
 import { projectTeamInstructionsOf } from './project-team-instructions';
 import {
   ProjectKeptOverlays,
@@ -89,6 +90,7 @@ import {
   TeamUnread,
 } from './project-team-overrides';
 import {
+  type LeftOverlay,
   type OverlaySaveReport,
   ProjectTeamScope,
   type ProjectTeamScopeState,
@@ -117,6 +119,7 @@ const NO_TOOLS_READ: readonly string[] = [];
 
 const INSTRUCTIONS_KEY = 'instructions';
 const INSTRUCTIONS_KEYS = [INSTRUCTIONS_KEY];
+const OVERLAY_KEY = 'teamOverlay';
 
 const IDLE_OVERLAY_STATUS = createLiveValue<AutosaveState>('idle');
 
@@ -263,10 +266,15 @@ export function ProjectDetail({
     (message: string): void => onError(message, project.id),
     [onError, project.id],
   );
-  const save = useTrackedSave({ onResolved: onErrorCleared });
+  const [kept] = useState(() => projectSaveOf(project.id));
+  const save = useTrackedSave({
+    onResolved: onErrorCleared,
+    store: kept.store,
+  });
   const drifted = useOwnLiveValue(false);
   const instructionsHeld = useOwnLiveValue(false);
-  const instructionsActions = useRef<ProjectInstructionsActions | null>(null);
+  const instructionsActions = kept.instructions;
+  // Read off the kept refs, so a Retry offered for an earlier visit's write runs on the page on screen.
   const retryInstructions = useLatestCallback((): void => {
     instructionsActions.current?.retry();
   }, []);
@@ -299,9 +307,6 @@ export function ProjectDetail({
   const formWrite = useRef<SaveAttempt | null>(null);
   const formStatus = useLatestCallback(
     (next: InstructionsStatus, refusal = ''): void => {
-      if (!mounted.current) {
-        return;
-      }
       if (next === 'saving') {
         formWrite.current = save.begin(INSTRUCTIONS_KEYS, retryInstructions);
         return;
@@ -309,8 +314,12 @@ export function ProjectDetail({
       const attempt =
         formWrite.current ?? save.begin(INSTRUCTIONS_KEYS, retryInstructions);
       formWrite.current = null;
-      if (next === 'error') {
+      // A drift found after the page was left has no banner there to show it, so it stays refused.
+      if (next === 'error' || (next === 'drift' && !mounted.current)) {
         attempt.refused(refusal);
+        if (!mounted.current) {
+          instructionsActions.current?.takeHeld(next === 'drift');
+        }
         return;
       }
       attempt.landed();
@@ -328,9 +337,8 @@ export function ProjectDetail({
       if (apis === null) {
         return;
       }
-      const attempt = save.begin(
-        Object.keys(patch),
-        () => void patchProject(patch),
+      const attempt = save.begin(Object.keys(patch), () =>
+        kept.page.current?.patch(patch),
       );
       try {
         await apis.projects.updateProject({
@@ -353,7 +361,9 @@ export function ProjectDetail({
     if (apis === null) {
       return;
     }
-    const attempt = save.begin(['autopilotEnabled'], () => void rearm());
+    const attempt = save.begin(['autopilotEnabled'], () =>
+      kept.page.current?.rearm(),
+    );
     try {
       await apis.projects.rearmProjectAutopilot({ projectId: project.id });
       attempt.landed();
@@ -396,6 +406,106 @@ export function ProjectDetail({
   const chatWorking = projectChat.working;
   const chatAwaiting = projectChat.awaiting;
   const [chatTurns, setChatTurns] = useState(0);
+  useEffect(() => {
+    const page = {
+      patch: (patch: UpdateProjectDto) => void patchProject(patch),
+      rearm: () => void rearm(),
+      readBack: () => setChatTurns((turns) => turns + 1),
+    };
+    kept.page.current = page;
+    return () => {
+      if (kept.page.current === page) {
+        kept.page.current = null;
+      }
+    };
+  }, [kept, patchProject, rearm]);
+  /** The overlay's write of what was still unsaved as its page or team was left. */
+  const overlayLeft = useLatestCallback(
+    (left: LeftOverlay): void => {
+      void save
+        .track(
+          [OVERLAY_KEY],
+          async () => {
+            if (!(await left.flush())) {
+              throw new Error('the team settings were not saved');
+            }
+            keepOverlayDraft(kept, left.slug, null);
+            kept.page.current?.readBack();
+          },
+          () => overlayLeft(left),
+        )
+        .catch(() => keepOverlayDraft(kept, left.slug, left.unsent()));
+    },
+    [kept],
+  );
+  /** A page has taken the unsent text over, or none will: the old write is not retried. */
+  const dropOverlayRefusal = useLatestCallback((): void => {
+    if (save.facts.get().refusedKeys.includes(OVERLAY_KEY)) {
+      save.begin([OVERLAY_KEY], () => undefined).landed();
+    }
+  }, [save.facts, save.begin]);
+  const overlayDraftTaken = useLatestCallback(
+    (slug: string, taken: AdoptedDraft): void => {
+      keepOverlayDraft(kept, slug, null);
+      if (taken === 'written') {
+        dropOverlayRefusal();
+      }
+      if (
+        taken !== 'unwritten' ||
+        !save.facts.get().refusedKeys.includes(OVERLAY_KEY)
+      ) {
+        return;
+      }
+      // Not saved until this page writes it, and Retry sends what is on screen.
+      save
+        .begin(
+          [OVERLAY_KEY],
+          () =>
+            void overlayFlush.current?.().then((written) => {
+              if (written === true) {
+                dropOverlayRefusal();
+              }
+            }),
+        )
+        .refused('the team settings were not saved');
+    },
+    [kept, dropOverlayRefusal],
+  );
+  const overlayDrafts = useLiveValue(kept.overlayDrafts);
+  useEffect(() => {
+    const away = [...overlayDrafts.values()].filter(
+      (draft) => draft.slug !== teamSlug && draft.reported !== true,
+    );
+    for (const draft of away) {
+      const name =
+        sources.teams?.find((team) => team.slug === draft.slug)?.name ??
+        draft.slug;
+      failed(
+        `Your changes to how “${name}” works here were not saved. Run the project as that team again to see them.`,
+      );
+      keepOverlayDraft(kept, draft.slug, { ...draft, reported: true });
+    }
+    if (away.length > 0) {
+      dropOverlayRefusal();
+    }
+  }, [
+    overlayDrafts,
+    teamSlug,
+    sources.teams,
+    failed,
+    kept,
+    dropOverlayRefusal,
+  ]);
+  // A later save of the team settings takes over from an earlier one that cannot be sent again.
+  useEffect(
+    () =>
+      overlaySave?.status.subscribe(() => {
+        if (overlaySave.status.get() === 'saved') {
+          dropOverlayRefusal();
+        }
+      }),
+    [overlaySave, dropOverlayRefusal],
+  );
   const instructionsFlush = useRef<(() => Promise<unknown>) | null>(null);
   const overlayFlush = useRef<(() => Promise<unknown>) | null>(null);
   const beforeChatSend = useLatestCallback(
@@ -467,6 +577,8 @@ export function ProjectDetail({
     },
     onReload: () => {
       if (overlayReload !== null) {
+        // Reloading gives the typed text up, a left page's write of it included.
+        dropOverlayRefusal();
         void overlayReload();
       }
       if (drifted.get()) {
@@ -882,7 +994,10 @@ export function ProjectDetail({
                 reloadKey={chatTurns}
                 flushRef={overlayFlush}
                 onStaleChange={overlayStale}
-                onSaveChange={overlaySaveChanged}>
+                onSaveChange={overlaySaveChanged}
+                onLeftUnsaved={overlayLeft}
+                drafts={kept.overlayDrafts}
+                onDraftTaken={overlayDraftTaken}>
                 {content}
               </ProjectTeamScope>
             )}

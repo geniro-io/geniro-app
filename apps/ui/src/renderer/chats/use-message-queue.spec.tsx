@@ -97,6 +97,7 @@ describe('useMessageQueue pause', () => {
         paused: true,
         stopping: false,
         owedAfterStop: false,
+        refusedSends: [],
       }),
     );
     expect(queue.current.pausedQueues.has('run-1')).toBe(true);
@@ -394,6 +395,85 @@ describe('useMessageQueue drain', () => {
     expect(queue.current.queues['run-1']).toEqual([]);
     expect(queue.current.postingIds.size).toBe(0);
   });
+
+  it.each(['the drain', 'Send now'])(
+    'takes a resend nobody may get out of the queue on %s, says why, and lets the next one go',
+    async (by) => {
+      const queue = mount();
+      const refused = new Error(
+        `daemon POST /v1/teams/runs/run-1/messages failed (409): ${JSON.stringify({ code: 'ANSWER_ASKER_UNKNOWN', message: 'Not sent: …' })}`,
+      );
+      const send = vi.fn((_run: string, text: string) =>
+        text === 'Tuesday'
+          ? Promise.reject(refused)
+          : Promise.resolve(undefined),
+      );
+      const onFailed = vi.fn();
+      queue.current.handlersRef.current = handlersSending(send, onFailed);
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', {
+          text: 'Tuesday',
+          images: [],
+          resends: ['d-1'],
+        });
+        queue.current.enqueue('run-1', { text: 'next', images: [] });
+      });
+
+      await act(() =>
+        by === 'the drain'
+          ? queue.current.drain('run-1')
+          : queue.current.steer(id),
+      );
+
+      expect(onFailed).toHaveBeenCalledOnce();
+      expect(onFailed.mock.calls[0]![1]).toBe(refused);
+      expect(
+        (queue.current.queues['run-1'] ?? []).map((entry) => entry.text),
+      ).toEqual(by === 'the drain' ? [] : ['next']);
+      expect(send.mock.calls.map(([, text]) => text)).toEqual(
+        by === 'the drain' ? ['Tuesday', 'next'] : ['Tuesday'],
+      );
+    },
+  );
+
+  it.each(['the drain', 'Send now'])(
+    'hands the rewritten words of a refused resend back on %s while they are still queued',
+    async (by) => {
+      const queue = mount();
+      const refused = new Error(
+        `daemon POST /v1/teams/runs/run-1/messages failed (409): ${JSON.stringify({ code: 'ANSWER_ASKER_UNKNOWN', message: 'Not sent: …' })}`,
+      );
+      const givenBack: { text: string; queued: number }[] = [];
+      queue.current.handlersRef.current = {
+        ...handlersSending(() => Promise.reject(refused)),
+        giveBack: (runId, { text }) =>
+          givenBack.push({
+            text,
+            queued: (queue.current.queues[runId] ?? []).length,
+          }),
+      };
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', {
+          text: 'Tuesday',
+          images: [],
+          resends: ['d-1'],
+          resentText: 'Tuesday',
+        });
+      });
+      act(() => queue.current.edit(id, 'Tuesday morning'));
+
+      await act(() =>
+        by === 'the drain'
+          ? queue.current.drain('run-1')
+          : queue.current.steer(id),
+      );
+
+      expect(givenBack).toEqual([{ text: 'Tuesday morning', queued: 1 }]);
+      expect(queue.current.queues['run-1']).toEqual([]);
+    },
+  );
 
   it('reports a send whose answer stays lost, keeping the message queued', async () => {
     const queue = mount();
@@ -768,6 +848,48 @@ describe('useMessageQueue after a Stop', () => {
     expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
       'one',
     ]);
+  });
+});
+
+describe('useMessageQueue: a Send now refused before another thread was opened', () => {
+  it.each([
+    [
+      'the Stop of that turn sends it, ahead of the rest',
+      false,
+      ['two', 'one'],
+    ],
+    ['the Stop of a later turn does not', true, ['one', 'two']],
+  ] as const)('%s', async (_, turnEnded, order) => {
+    const queue = mount();
+    let open = 'run-1';
+    queue.current.handlersRef.current = {
+      activeRunId: () => open,
+      send: () => Promise.reject(busy('this run is busy')),
+      whenShown: () => Promise.resolve(),
+      isWorking: () => true,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    let second = '';
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+      second = queue.current.enqueue('run-1', { text: 'two', images: [] });
+    });
+    await act(() => queue.current.steer(second));
+    act(() => {
+      open = 'run-2';
+      queue.current.resetSteerStatus();
+    });
+    if (turnEnded) {
+      expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+    }
+
+    act(() => queue.current.stopPressed('run-1'));
+
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(!turnEnded);
+    expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual(
+      order,
+    );
   });
 });
 

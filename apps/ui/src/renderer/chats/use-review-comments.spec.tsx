@@ -92,6 +92,7 @@ afterEach(() => {
   root = null;
   seen = null;
   forgetReviewSends();
+  localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -397,6 +398,25 @@ describe('useReviewComments — a review sent while another thread is read', () 
 
     await render(propsOf({ api }));
     expect(seen!.sending).toBe('idle');
+    expect(seen!.note.get()).toBe('');
+  });
+
+  it('keeps the typed note through a reload, until a review carrying it is taken', async () => {
+    const api = chatApi();
+    await render(propsOf({ api }));
+    act(() => seen!.note.set('note for A'));
+
+    forgetReviewSends();
+    root = null;
+    await render(propsOf({ api }));
+    expect(seen!.note.get()).toBe('note for A');
+
+    await act(async () => {
+      await seen!.send(seen!.note.get());
+    });
+    forgetReviewSends();
+    root = null;
+    await render(propsOf({ api }));
     expect(seen!.note.get()).toBe('');
   });
 

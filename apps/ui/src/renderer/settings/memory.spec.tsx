@@ -2138,6 +2138,28 @@ describe('Memory duplicates and contradictions', () => {
     expect(finding().textContent).toContain('Never restart colima');
   });
 
+  it('asks no more batches once the page is left', async () => {
+    let answer: (value: MemoryReviewCheckResultDto) => void = () => undefined;
+    const api = fakeApi(undefined, undefined, undefined, {
+      pairs: pairsOf(45),
+    });
+    api.checkMemoryReviewPairs.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await openChecks(api);
+    await press(button(inDialog(), 'Check 45 pairs'));
+
+    await act(async () => root.render(null));
+    await act(async () => {
+      answer({ checked: 20, skipped: 0, findings: [] });
+    });
+    await settle();
+
+    expect(api.checkMemoryReviewPairs).toHaveBeenCalledTimes(1);
+  });
+
   it('Keep A forgets B as a cleanup batch the notice can undo', async () => {
     const api = fakeApi(undefined, undefined, undefined, {
       findings: [FINDING],

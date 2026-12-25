@@ -488,10 +488,9 @@ async function changeOf(
     becomes,
     tag: args.action === 'delete' ? 'removed' : 'changed',
   });
-  const listing =
-    head.approvedAt === null
-      ? 'not listed in new chats'
-      : 'listed in every new chat';
+  const listing = head.listed
+    ? 'listed in every new chat'
+    : 'not listed in new chats';
   switch (args.action) {
     case 'move':
     case 'rename':
@@ -669,7 +668,7 @@ async function outcomeOf(
           );
           continue;
         }
-        const now = `${head.handle} in ${await where(head.place)}, rev ${head.rev}, ${head.status}${head.approvedAt === null ? ', not listed in new chats' : ''}`;
+        const now = `${head.handle} in ${await where(head.place)}, rev ${head.rev}, ${head.status}${head.listed ? '' : ', not listed in new chats'}`;
         lines.push(
           step.action === 'move' || step.action === 'rename'
             ? `- ${fromHandle} in ${await where(from)} → ${now}.`

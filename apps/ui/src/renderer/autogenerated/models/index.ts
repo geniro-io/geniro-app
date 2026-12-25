@@ -9944,6 +9944,12 @@ export interface KnowledgeDocumentDetailDto {
     approvedAt: string | null;
     /**
      * 
+     * @type {boolean}
+     * @memberof KnowledgeDocumentDetailDto
+     */
+    listed: boolean;
+    /**
+     * 
      * @type {string}
      * @memberof KnowledgeDocumentDetailDto
      */
@@ -10088,6 +10094,12 @@ export interface KnowledgeHead {
      * @memberof KnowledgeHead
      */
     approvedAt: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof KnowledgeHead
+     */
+    listed: boolean;
 }
 
 

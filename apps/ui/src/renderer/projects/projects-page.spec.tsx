@@ -62,6 +62,9 @@ const cliAuthApi = vi.hoisted(() => ({
 const knowledgeApi = vi.hoisted(() => ({
   knowledgeCounts: vi.fn(),
 }));
+const memoriesApi = vi.hoisted(() => ({
+  listMemories: vi.fn(async () => ({ memories: [], next: null })),
+}));
 const chatsApi = vi.hoisted(() => ({
   unarchiveChat: vi.fn(),
 }));
@@ -85,6 +88,7 @@ vi.mock('../daemon-api', async (importOriginal) => {
     createDaemonApis: () => ({
       projects: projectsApi,
       knowledge: knowledgeApi,
+      memories: memoriesApi,
       chats: chatsApi,
       teams: teamsApi,
       capabilities: {
@@ -1000,10 +1004,11 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'delete',
+      memories: 'global',
     });
   });
 
-  it('holds the delete until the count of the project’s documents answers', async () => {
+  it('asks only once the count of the project’s documents answers, its menu saying it is checking', async () => {
     const answers: ((counts: unknown) => void)[] = [];
     knowledgeApi.knowledgeCounts.mockImplementation(
       () =>
@@ -1022,7 +1027,8 @@ describe('Projects page', () => {
     await mountOpen();
     await pressMore('Delete project');
 
-    expect(buttonReading('Delete project').disabled).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).toContain('Checking…');
 
     await act(async () => {
       answers.forEach((answer) =>
@@ -1072,6 +1078,7 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'global',
+      memories: 'global',
     });
   });
 
@@ -1121,6 +1128,7 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'global',
+      memories: 'global',
     });
   });
 
@@ -1159,6 +1167,7 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'global',
+      memories: 'global',
     });
     expect(
       (await storedRunConfigs()).map((config) => [

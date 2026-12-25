@@ -82,6 +82,8 @@ function page(
           onOpenKnowledge={vi.fn()}
           onBack={vi.fn()}
           onRequestDelete={vi.fn()}
+          deleteAsking={false}
+          onDeleteDropped={vi.fn()}
           {...props}
         />
       </PracticeSampleContext.Provider>

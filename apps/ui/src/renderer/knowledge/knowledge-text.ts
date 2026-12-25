@@ -51,6 +51,9 @@ export interface KnowledgePlace {
 /** What a deleted place's name ends in. */
 export const DELETED_MARK = ' (deleted)';
 
+/** A new document's place until the user picks who can read it. */
+export const NO_PLACE = '';
+
 export function placeLabel(
   key: string,
   places: readonly KnowledgePlace[],

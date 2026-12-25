@@ -123,6 +123,23 @@ export type ProjectRemovalParticipant = (
   tx: EntityManager,
 ) => Promise<ProjectKnowledgeRemoval>;
 
+/** What a deleted project's memory entries become; a forgotten one stays restorable. */
+export const PROJECT_MEMORY_FATES = ['global', 'forget'] as const;
+export type ProjectMemoryFate = (typeof PROJECT_MEMORY_FATES)[number];
+
+/** What a project's removal did to the memory entries filed under it. */
+export interface ProjectMemoryRemoval {
+  /** Announce the change; called once the removal has committed. */
+  announce: () => void;
+}
+
+/** {@link ProjectRemovalParticipant} for the project's memory. */
+export type ProjectMemoryRemovalParticipant = (
+  projectId: string,
+  fate: ProjectMemoryFate,
+  tx: EntityManager,
+) => Promise<ProjectMemoryRemoval>;
+
 /** What deleting a project answers. */
 export interface ProjectDeleted {
   deleted: boolean;

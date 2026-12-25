@@ -3358,6 +3358,37 @@ describe('Teams — deleting a team that keeps memories', () => {
     expect(inBuilder()).toBe(true);
   });
 
+  it('holds the answers it sent until the delete is refused, then lets them change', async () => {
+    listMemories.mockImplementation(async () => ({
+      memories: [{ id: 'e1' }],
+      next: null,
+    }));
+    const sent = deferred<never>();
+    deleteTeam.mockReturnValueOnce(sent.promise);
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    const option = (label: string): HTMLButtonElement =>
+      document.body.querySelector<HTMLButtonElement>(
+        `[data-slot="team-memory-fate"] button[aria-label="${label}"]`,
+      )!;
+    await act(async () => option('Move them to Global').click());
+    expect(option('Move them to Global').matches(':disabled')).toBe(true);
+    expect(option('Forget them').ariaPressed).toBe('true');
+    expect(deleteTeam).toHaveBeenLastCalledWith(
+      expect.objectContaining({ memories: 'forget' }),
+    );
+
+    await act(async () => sent.reject(new Error('daemon failed (409): busy')));
+    await act(async () => option('Move them to Global').click());
+    await press('Delete');
+    expect(deleteTeam).toHaveBeenLastCalledWith(
+      expect.objectContaining({ memories: 'global' }),
+    );
+  });
+
   it('scrolls a long refusal in the opening words’ box, so Cancel and Delete never move', async () => {
     deleteTeam.mockRejectedValueOnce(
       new Error(
@@ -3374,6 +3405,10 @@ describe('Teams — deleting a team that keeps memories', () => {
     )!;
     expect(reason.classList).toContain('absolute');
     expect(reason.classList).toContain('overflow-y-auto');
+    expect(
+      document.body.querySelector('[data-slot="confirm-dialog-footer"]')
+        ?.classList,
+    ).toContain('sticky');
   });
 
   it('forgets no memory it did not ask about, saved after the dialog found none', async () => {

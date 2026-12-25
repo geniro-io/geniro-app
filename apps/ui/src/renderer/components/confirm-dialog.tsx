@@ -4,6 +4,56 @@ import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Dialog, swallowFollowingTap } from './ui/dialog';
 import { swallowHeldKey } from './ui/held-key';
+import { cn } from './ui/utils';
+
+/** A confirm's opening words. A refusal scrolls inside their box: no length of it moves what stands below. */
+export function ConfirmLead({
+  error,
+  children,
+}: {
+  error: string | null;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The press that was refused may have scrolled these words out of a tall dialog on a phone.
+    if (error !== null) {
+      box.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [error]);
+  return (
+    <div ref={box} className="relative scroll-mt-[12px]">
+      <p className={error === null ? undefined : 'invisible'}>{children}</p>
+      {error === null ? null : (
+        <ErrorText className="scroll-y-visible absolute inset-0 overflow-y-auto">
+          {error}
+        </ErrorText>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What a confirm asks about beside the action itself. Locked while the action is
+ * in flight, so the answers on screen are the ones that were sent; a refusal
+ * opens them again. A choice reached by Tab stops above pinned actions.
+ */
+export function ConfirmChoices({
+  busy,
+  children,
+}: {
+  busy: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <fieldset
+      data-slot="confirm-choices"
+      disabled={busy}
+      className="contents [&_button]:scroll-mb-[72px]">
+      {children}
+    </fieldset>
+  );
+}
 
 /**
  * The one modal confirmation for a destructive action — a title, what is about
@@ -35,6 +85,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   note,
   actions = true,
+  pinActions = false,
   alternative,
   className,
   onCancel,
@@ -76,6 +127,11 @@ export function ConfirmDialog({
   note?: React.ReactNode;
   /** False once the action is over and the dialog only shows its outcome. */
   actions?: boolean;
+  /**
+   * The buttons stay at the dialog's bottom edge while its text scrolls behind
+   * them, for a question that can be taller than a phone's window.
+   */
+  pinActions?: boolean;
   alternative?: {
     label: string;
     busyLabel: string;
@@ -162,7 +218,10 @@ export function ConfirmDialog({
         </div>
         <div
           data-slot="confirm-dialog-footer"
-          className="-mx-[16px] mt-[14px] -mb-[14px] flex min-h-[49px] items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]">
+          className={cn(
+            '-mx-[16px] mt-[14px] -mb-[14px] flex min-h-[49px] items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]',
+            pinActions && 'sticky -bottom-[14px] z-10 bg-background',
+          )}>
           {note ? (
             <span
               data-slot="confirm-dialog-note"

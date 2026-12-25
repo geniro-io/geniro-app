@@ -31,7 +31,12 @@ import {
 import { EmbeddingIndexService } from '../../embeddings/services/embedding-index.service';
 import { fuseRanks } from '../../embeddings/utils/rrf';
 import { ProjectDao } from '../../projects/dao/project.dao';
-import type { RunPlace, RunPlaceFacts } from '../../projects/projects.types';
+import type {
+  ProjectMemoryFate,
+  ProjectMemoryRemoval,
+  RunPlace,
+  RunPlaceFacts,
+} from '../../projects/projects.types';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { MemoryDao, type MemoryRankedMatch } from '../dao/memory.dao';
 import { MemoryReviewFindingDao } from '../dao/memory-review-finding.dao';
@@ -551,20 +556,51 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       }
       const now = new Date();
       const em = this.em.fork();
+      const team = { column: 'team_slug', id: slug } as const;
       const changed =
         fate === 'forget'
-          ? await this.memories.forgetTeam(slug, now, em)
-          : await this.memories.refileTeamAsGlobal(slug, now, em);
+          ? await this.memories.forgetFiled(team, now, em)
+          : await this.memories.refileAsGlobal(team, now, em);
       if (changed > 0) {
-        this.events.publish({
-          memoryId: null,
-          change: 'bulk',
-          status: fate === 'forget' ? 'forgotten' : 'active',
-          projectId: null,
-          teamSlug: null,
-        });
+        this.publishSettled(fate);
       }
       return changed;
+    });
+  }
+
+  /**
+   * A removed project's entries, inside the removal's transaction: every
+   * statement is on `tx`, and no write queue, because a queued write awaited
+   * here would wait on the lock this transaction holds. A forgotten entry is
+   * filed as global too, or a restore would bring it back where nothing reads it.
+   */
+  async settleRemovedProject(
+    projectId: string,
+    fate: ProjectMemoryFate,
+    tx: EntityManager,
+  ): Promise<ProjectMemoryRemoval> {
+    const now = new Date();
+    const project = { column: 'project_id', id: projectId } as const;
+    if (fate === 'forget') {
+      await this.memories.forgetFiled(project, now, tx);
+    }
+    const settled = await this.memories.refileAsGlobal(project, now, tx);
+    return {
+      announce: () => {
+        if (settled > 0) {
+          this.publishSettled(fate);
+        }
+      },
+    };
+  }
+
+  private publishSettled(fate: 'global' | 'forget'): void {
+    this.events.publish({
+      memoryId: null,
+      change: 'bulk',
+      status: fate === 'forget' ? 'forgotten' : 'active',
+      projectId: null,
+      teamSlug: null,
     });
   }
 

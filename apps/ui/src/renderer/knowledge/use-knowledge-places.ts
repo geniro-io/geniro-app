@@ -10,6 +10,7 @@ import {
   DELETED_MARK,
   GLOBAL_PLACE,
   type KnowledgePlace,
+  NO_PLACE,
   projectPlace,
   teamPlace,
 } from './knowledge-text';
@@ -73,7 +74,7 @@ export function usePlaceNames(
     setLast(known);
   }
   return useMemo(() => {
-    if (known !== undefined) {
+    if (known !== undefined || held === NO_PLACE) {
       return places;
     }
     const gone: KnowledgePlace =

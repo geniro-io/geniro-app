@@ -2080,7 +2080,7 @@ describe('Knowledge — leaving with typed text', () => {
         aKnowledgeDocument({ id: 'new1' }),
       );
       const draft = { current: null };
-      let el = await mount({ draft });
+      let el = await mount({ draft, place: 'project:p1' });
       await press(el, 'New document');
       await type(
         pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
@@ -2222,13 +2222,50 @@ describe('Knowledge — a new document', () => {
     expect(el.textContent).toContain('Created');
   });
 
+  it.each(['desktop', 'phone'] as const)(
+    'files nothing from All places until the user picks who can read it, on a %s',
+    async (width) => {
+      stubWidth(width);
+      knowledgeApi.createKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ id: 'new1' }),
+      );
+      const el = await mount();
+      await press(el, 'New document');
+      const form = pane(el);
+      await type(
+        form.querySelector<HTMLInputElement>('input[id$="-title"]')!,
+        'My Guide',
+      );
+      await type(
+        form.querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
+        'When writing guides.',
+      );
+      await type(
+        form.querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!,
+        '# Guide',
+      );
+      await press(form, 'Save');
+
+      const place = form.querySelector('[aria-label="Place"]')!;
+      expect(knowledgeApi.createKnowledge).not.toHaveBeenCalled();
+      expect(place.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(place);
+
+      await pickPlace(form, 'Global');
+      await press(form, 'Save');
+      expect(knowledgeApi.createKnowledge).toHaveBeenCalledWith({
+        createKnowledgeDto: expect.objectContaining({ place: 'global' }),
+      });
+    },
+  );
+
   it('says a taken handle on the handle field', async () => {
     knowledgeApi.createKnowledge.mockRejectedValue(
       new Error(
         'daemon POST /v1/knowledge failed (409): {"code":"HANDLE_TAKEN","message":"taken"}',
       ),
     );
-    const el = await mount();
+    const el = await mount({ place: 'project:p1' });
     await press(el, 'New document');
     const form = pane(el);
     await type(

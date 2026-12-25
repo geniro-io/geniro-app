@@ -127,6 +127,7 @@ import {
   knowledgeIndexText,
   knowledgePlaceWords,
   levelOfKey,
+  listedInNewChats,
   nearestOf,
   placeKeyOf,
   placeKeysOf,
@@ -1774,7 +1775,7 @@ export class KnowledgeService implements OnModuleInit {
         const indexed = input.action === 'index';
         return {
           change:
-            (row.approvedAt !== null) === indexed
+            listedInNewChats(row.approvedAt, row.searchOnly) === indexed
               ? null
               : { indexed, event: indexed ? 'approved' : 'updated' },
         };
@@ -1813,10 +1814,13 @@ export class KnowledgeService implements OnModuleInit {
       row.status = change.status;
     }
     if (change.indexed !== undefined) {
-      row.approvedAt = change.indexed ? new Date() : null;
-      const current = await this.revisionRows.appliedAt(row.id, row.rev, em);
-      if (current) {
-        current.approvedAt = row.approvedAt;
+      row.searchOnly = !change.indexed;
+      if (change.indexed && row.approvedAt === null) {
+        row.approvedAt = new Date();
+        const current = await this.revisionRows.appliedAt(row.id, row.rev, em);
+        if (current) {
+          current.approvedAt = row.approvedAt;
+        }
       }
     }
   }
@@ -2881,7 +2885,7 @@ function stateOf(head: KnowledgeHead): PinnedState {
     place: head.placeKey,
     currentHandle: head.handle,
     status: head.status,
-    indexed: head.approvedAt !== null,
+    indexed: head.listed,
   };
 }
 
@@ -3096,6 +3100,7 @@ function headOf(row: KnowledgeDocument): KnowledgeHead {
     status: row.status,
     rev: row.rev,
     approvedAt: row.approvedAt,
+    listed: listedInNewChats(row.approvedAt, row.searchOnly),
     sourceActor: row.sourceActor,
     sourceRunId: row.sourceRunId,
     sourceAgentKind: row.sourceAgentKind,
@@ -3129,6 +3134,7 @@ function toHeadWire(head: KnowledgeHead, pending: number): KnowledgeHeadDto {
     updatedAt: head.updatedAt.toISOString(),
     lastReadAt: head.lastReadAt?.toISOString() ?? null,
     approvedAt: head.approvedAt?.toISOString() ?? null,
+    listed: head.listed,
   };
 }
 

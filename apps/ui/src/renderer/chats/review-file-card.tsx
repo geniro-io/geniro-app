@@ -16,10 +16,8 @@ import {
 
 import {
   FILE_LINES_MAX,
-  type FileLines,
   type GitChange,
   type GitChangeStatus,
-  type ReadFileLinesRequest,
 } from '../../shared/contracts';
 import { hashText } from '../../shared/hash-text';
 import { CopyButton } from '../components/copy-button';
@@ -46,10 +44,10 @@ import {
   draftStartIn,
   pairedWordSpans,
   parseFileDiff,
-  quoteMatches,
   type WordSpan,
 } from './review-diff-model';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
+import { type ReadFileLines, standsOnDisk } from './review-outdated';
 import type {
   ReviewComment,
   ReviewCommentInput,
@@ -155,6 +153,21 @@ function lineKey(side: Side, line: number): string {
   return `${side}:${line}`;
 }
 
+type FileCommentInput = Omit<
+  ReviewCommentInput,
+  'folder' | 'path' | 'pullRequest'
+>;
+
+const NO_TARGETS: readonly ReviewTarget[] = [];
+
+type LinesTarget = Extract<ReviewTarget, { kind: 'lines' }>;
+
+function draftKeyOf(fileKey: string, target: ReviewTarget): string {
+  return target.kind === 'file'
+    ? `${fileKey}\0file`
+    : `${fileKey}\0${target.side}:${target.start}-${target.end}\0${target.quote}`;
+}
+
 /** How many lines each side of a pick are remembered to find it again. */
 const NEIGHBOUR_LINES = 3;
 
@@ -228,6 +241,7 @@ function newEnd(hunk: DiffHunk): number {
 export function ReviewFileCard({
   folder,
   place,
+  pullRequest = null,
   change,
   comments,
   review,
@@ -243,10 +257,12 @@ export function ReviewFileCard({
   folder: string;
   /** The worktree's name, for a file outside the thread's own folder. */
   place: string | null;
+  /** The key of the pull request the file is shown under, which its comments keep. */
+  pullRequest?: string | null;
   change: GitChange;
   comments: readonly ReviewComment[];
   review: ReviewController;
-  readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
+  readFileLines?: ReadFileLines;
   host?: 'GitHub' | 'GitLab' | null;
   /** False where comments cannot be written, as in an archived thread. */
   commentable?: boolean;
@@ -257,19 +273,59 @@ export function ReviewFileCard({
   onViewedChange: (viewed: boolean) => void;
 }): React.JSX.Element {
   const meta = STATUS_META[change.status];
-  const targets = useReviewEntries('targets');
-  const fileKey = `${folder}\0${change.path}`;
-  const [restored] = useState(() => targets.read(fileKey));
-  const [target, setTargetState] = useState<ReviewTarget | null>(restored);
-  const setTarget = (next: ReviewTarget | null): void => {
-    setTargetState(next);
-    targets.write(fileKey, next);
+  const targetEntries = useReviewEntries('targets');
+  const texts = useReviewEntries('texts');
+  const fileKey = [
+    folder,
+    change.path,
+    ...(pullRequest ? [pullRequest] : []),
+  ].join('\0');
+  const [restored] = useState(() => [targetEntries.read(fileKey) ?? []].flat());
+  const [targets, setTargetsState] =
+    useState<readonly ReviewTarget[]>(restored);
+  const heldTargets = useRef<readonly ReviewTarget[]>(restored);
+  const setTargets = (
+    change: (was: readonly ReviewTarget[]) => readonly ReviewTarget[],
+  ): void => {
+    const next = change(heldTargets.current);
+    heldTargets.current = next;
+    setTargetsState(next);
+    targetEntries.write(fileKey, next.length === 0 ? null : [...next]);
   };
+  // A field with words in it stays open beside the one just picked.
+  const openTarget = (target: ReviewTarget): void => {
+    const key = draftKeyOf(fileKey, target);
+    setTargets((was) => [
+      ...was.filter((one) => {
+        const own = draftKeyOf(fileKey, one);
+        return own !== key && texts.read(own) !== null;
+      }),
+      target,
+    ]);
+  };
+  const widenTarget = (from: LinesTarget, to: LinesTarget): void => {
+    const old = draftKeyOf(fileKey, from);
+    const key = draftKeyOf(fileKey, to);
+    if (old === key) {
+      return;
+    }
+    const words = [texts.read(key), texts.read(old)].filter(
+      (text) => text !== null,
+    );
+    texts.write(old, null);
+    texts.write(key, words.length === 0 ? null : words.join('\n\n'));
+    setTargets((was) => [
+      ...was.filter((one) => one !== from && draftKeyOf(fileKey, one) !== key),
+      to,
+    ]);
+  };
+  const closeTarget = (target: ReviewTarget): void =>
+    setTargets((was) => was.filter((one) => one !== target));
   const [anchor, setAnchor] = useState<{ side: Side; line: number } | null>(
     null,
   );
-  const add = async (input: Omit<ReviewCommentInput, 'folder' | 'path'>) => {
-    await review.add({ folder, path: change.path, ...input });
+  const add = async (input: FileCommentInput) => {
+    await review.add({ folder, path: change.path, pullRequest, ...input });
   };
 
   return (
@@ -323,7 +379,7 @@ export function ReviewFileCard({
               title="Comment on the whole file"
               onClick={() => {
                 onToggleOpen(true);
-                setTarget({ kind: 'file' });
+                openTarget({ kind: 'file' });
               }}>
               <MessageSquarePlus className="size-4" aria-hidden />
             </Button>
@@ -347,9 +403,13 @@ export function ReviewFileCard({
           host={host}
           commentable={commentable}
           fileKey={fileKey}
-          target={commentable ? target : null}
-          autoFocus={target !== restored}
-          setTarget={setTarget}
+          targets={commentable ? targets : NO_TARGETS}
+          autoFocusOn={(target) =>
+            target === targets.at(-1) && !restored.includes(target)
+          }
+          openTarget={openTarget}
+          widenTarget={widenTarget}
+          closeTarget={closeTarget}
           anchor={anchor}
           setAnchor={setAnchor}
           add={add}
@@ -368,9 +428,11 @@ function FileBody({
   host,
   commentable,
   fileKey,
-  target,
-  autoFocus,
-  setTarget,
+  targets,
+  autoFocusOn,
+  openTarget,
+  widenTarget,
+  closeTarget,
   anchor,
   setAnchor,
   add,
@@ -379,16 +441,18 @@ function FileBody({
   change: GitChange;
   comments: readonly ReviewComment[];
   review: ReviewController;
-  readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
+  readFileLines?: ReadFileLines;
   host: 'GitHub' | 'GitLab' | null;
   commentable: boolean;
   fileKey: string;
-  target: ReviewTarget | null;
-  autoFocus: boolean;
-  setTarget: (target: ReviewTarget | null) => void;
+  targets: readonly ReviewTarget[];
+  autoFocusOn: (target: ReviewTarget) => boolean;
+  openTarget: (target: ReviewTarget) => void;
+  widenTarget: (from: LinesTarget, to: LinesTarget) => void;
+  closeTarget: (target: ReviewTarget) => void;
   anchor: { side: Side; line: number } | null;
   setAnchor: (anchor: { side: Side; line: number } | null) => void;
-  add: (input: Omit<ReviewCommentInput, 'folder' | 'path'>) => Promise<void>;
+  add: (input: FileCommentInput) => Promise<void>;
 }): React.JSX.Element {
   const parsed = useMemo(() => parseFileDiff(change.diff), [change.diff]);
   const language = languageForPath(change.path);
@@ -417,34 +481,29 @@ function FileBody({
     [comments, parsed],
   );
   const diffHash = useMemo(() => hashText(change.diff ?? ''), [change.diff]);
+  const latestDiff = useRef(diffHash);
+  useEffect(() => {
+    latestDiff.current = diffHash;
+  }, [diffHash]);
   useEffect(() => {
     if (readFileLines === undefined) {
       return;
     }
     for (const comment of unanchored) {
-      const key = `${comment.id}:${comment.quote}`;
-      if (asked.current.has(key) || comment.startLine === null) {
+      const key = `${comment.id}:${comment.quote}:${diffHash}`;
+      if (asked.current.has(key)) {
         continue;
       }
       asked.current.add(key);
-      const from = comment.startLine;
-      const to = Math.min(comment.endLine ?? from, from + FILE_LINES_MAX - 1);
-      void readFileLines({
-        dir: folder,
-        path: change.path,
-        at: 'worktree',
-        from,
-        to,
-      })
-        .then((read) => {
-          const same =
-            read.unavailableReason === null &&
-            quoteMatches(read.lines, comment.quote);
-          setOnDisk((current) => new Map(current).set(comment.id, same));
+      void standsOnDisk(comment, folder, change.path, readFileLines)
+        .then((same) => {
+          if (latestDiff.current === diffHash) {
+            setOnDisk((current) => new Map(current).set(comment.id, same));
+          }
         })
         .catch(() => undefined);
     }
-  }, [unanchored, readFileLines, folder, change.path]);
+  }, [unanchored, readFileLines, folder, change.path, diffHash]);
   const expandable =
     readFileLines !== undefined &&
     parsed.hunks.length > 0 &&
@@ -479,6 +538,70 @@ function FileBody({
       .catch(() => undefined);
   }, [expandable, lastLine, readFileLines, folder, change.path, change.diff]);
 
+  const gapAbove = (hunkIndex: number): number => {
+    const previous = parsed.hunks[hunkIndex - 1];
+    const floor = previous === undefined ? 0 : newEnd(previous);
+    return parsed.hunks[hunkIndex]!.newStart - 1 - floor;
+  };
+  // Kept by the hunk's old line, which an edit elsewhere in the file does not move.
+  const aboveOf = (hunkIndex: number): number =>
+    Math.min(
+      revealedAbove.get(parsed.hunks[hunkIndex]!.oldStart) ?? 0,
+      gapAbove(hunkIndex),
+    );
+
+  const readFor = useRef(diffHash);
+  useEffect(() => {
+    if (readFor.current === diffHash) {
+      return;
+    }
+    readFor.current = diffHash;
+    if (extra.size === 0 || readFileLines === undefined) {
+      return;
+    }
+    const ranges = parsed.hunks.map((hunk, index) => ({
+      from: hunk.newStart - aboveOf(index),
+      to: hunk.newStart - 1,
+    }));
+    if (lastLine !== null) {
+      ranges.push({ from: lastLine + 1, to: lastLine + revealedBelow });
+    }
+    const parts = ranges.flatMap(({ from, to }) => {
+      const cut: { from: number; to: number }[] = [];
+      for (let at = from; at <= to; at += FILE_LINES_MAX) {
+        cut.push({ from: at, to: Math.min(to, at + FILE_LINES_MAX - 1) });
+      }
+      return cut;
+    });
+    void Promise.all(
+      parts.map(async ({ from, to }) => {
+        const read = await readFileLines({
+          dir: folder,
+          path: change.path,
+          at: 'worktree',
+          from,
+          to,
+        });
+        if (read.unavailableReason !== null) {
+          throw new Error(read.unavailableReason);
+        }
+        return read.lines.map((line, index) => [from + index, line] as const);
+      }),
+    )
+      .then((read) => {
+        if (latestDiff.current === diffHash) {
+          setExtra(new Map(read.flat()));
+        }
+      })
+      .catch(() => {
+        if (latestDiff.current === diffHash) {
+          setExtra(new Map());
+          setRevealedAbove(new Map());
+          setRevealedBelow(0);
+        }
+      });
+  });
+
   const reveal = async (
     from: number,
     to: number,
@@ -494,6 +617,9 @@ function FileBody({
       from,
       to,
     });
+    if (latestDiff.current !== diffHash) {
+      return;
+    }
     if (read.unavailableReason !== null) {
       setReadError(read.unavailableReason);
       return;
@@ -554,7 +680,7 @@ function FileBody({
     return found;
   };
 
-  const lines = (side: Side, start: number, end: number): ReviewTarget => ({
+  const lines = (side: Side, start: number, end: number): LinesTarget => ({
     kind: 'lines',
     side,
     start,
@@ -580,7 +706,7 @@ function FileBody({
         code: null,
       },
     });
-    const above = revealedAbove.get(hunkIndex) ?? 0;
+    const above = aboveOf(hunkIndex);
     const offset = hunk.oldStart - hunk.newStart;
     for (let line = hunk.newStart - above; line < hunk.newStart; line += 1) {
       const text = extra.get(line);
@@ -708,34 +834,43 @@ function FileBody({
   }
 
   // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
-  const draft = target?.kind === 'lines' ? target : null;
-  const start =
-    draft === null
-      ? null
-      : draft.diff === diffHash
+  const placeOfDraft = (
+    draft: LinesTarget,
+  ): { side: Side; start: number; end: number } | null => {
+    const start =
+      draft.diff === diffHash
         ? draft.start
         : draftStartIn(draft, anchorHunks, lineText[draft.side]);
-  const draftAt =
-    draft === null || start === null
+    return start === null
       ? null
       : { side: draft.side, start, end: start + draft.end - draft.start };
+  };
+  const drafts = targets.flatMap((target) =>
+    target.kind === 'lines' ? [{ target, at: placeOfDraft(target) }] : [],
+  );
+  const wholeFile = targets.find((target) => target.kind === 'file');
 
   const pick = (side: Side, line: number, extend: boolean): void => {
     if (extend && anchor !== null && anchor.side === side) {
-      setTarget(
-        lines(side, Math.min(anchor.line, line), Math.max(anchor.line, line)),
+      const wider = lines(
+        side,
+        Math.min(anchor.line, line),
+        Math.max(anchor.line, line),
       );
+      const picked = drafts.at(-1);
+      if (picked === undefined) {
+        openTarget(wider);
+      } else {
+        widenTarget(picked.target, wider);
+      }
       return;
     }
     setAnchor({ side, line });
     // The field already open on this line keeps what was typed in it.
-    if (
-      draftAt?.side !== side ||
-      draftAt.start !== line ||
-      draftAt.end !== line
-    ) {
-      setTarget(lines(side, line, line));
-    }
+    const already = drafts.find(
+      ({ at }) => at?.side === side && at.start === line && at.end === line,
+    );
+    openTarget(already?.target ?? lines(side, line, line));
   };
 
   const thread = ({
@@ -755,39 +890,40 @@ function FileBody({
     />
   );
 
-  const lineEditor = (
-    picked: Extract<ReviewTarget, { kind: 'lines' }>,
-  ): ReactNode => {
-    const { side, quote } = picked;
-    const at = draftAt ?? picked;
+  const lineEditor = ({
+    target,
+    at: standing,
+  }: (typeof drafts)[number]): ReactNode => {
+    const { side, quote } = target;
+    const at = standing ?? target;
     return (
       <ReviewCommentEditor
-        key={`editor:${side}:${picked.start}:${picked.end}`}
+        key={`editor:${side}:${target.start}:${target.end}:${target.diff}`}
         heading={reviewLineLabel(side, at.start, at.end)}
-        outdatedQuote={draftAt === null ? quote : undefined}
-        draftKey={`${fileKey}\0${side}:${picked.start}-${picked.end}\0${quote}`}
-        autoFocus={autoFocus}
+        outdatedQuote={standing === null ? quote : undefined}
+        draftKey={draftKeyOf(fileKey, target)}
+        autoFocus={autoFocusOn(target)}
         onSubmit={(body) =>
           add({ side, startLine: at.start, endLine: at.end, quote, body })
         }
         onCancel={() => {
-          setTarget(null);
-          setAnchor(null);
+          closeTarget(target);
+          if (target === drafts.at(-1)?.target) {
+            setAnchor(null);
+          }
         }}
       />
     );
   };
 
-  const editorFor = (side: Side, line: number): ReactNode =>
-    draft !== null && draftAt?.side === side && draftAt.end === line
-      ? lineEditor(draft)
-      : null;
+  const editorsFor = (side: Side, line: number): ReactNode[] =>
+    drafts
+      .filter(({ at }) => at?.side === side && at.end === line)
+      .map(lineEditor);
   // Its line may not be drawn now: the diff moved, or it was one shown with "more lines".
-  const orphan =
-    draft !== null &&
-    (draftAt === null || !shown.has(lineKey(draftAt.side, draftAt.end)))
-      ? draft
-      : null;
+  const orphans = drafts.filter(
+    ({ at }) => at === null || !shown.has(lineKey(at.side, at.end)),
+  );
 
   const [touched, setTouched] = useState<string | null>(null);
 
@@ -831,8 +967,9 @@ function FileBody({
     if (!allowed || !commentable) {
       return <span className={cn(NUMBER_CELL, GUTTER_TINT[kind])}>{line}</span>;
     }
-    const picked =
-      draftAt?.side === side && line >= draftAt.start && line <= draftAt.end;
+    const picked = drafts.some(
+      ({ at }) => at?.side === side && line >= at.start && line <= at.end,
+    );
     return (
       <button
         type="button"
@@ -855,10 +992,8 @@ function FileBody({
     if (!expandable) {
       return null;
     }
-    const previous = parsed.hunks[hunkIndex - 1];
-    const floor = previous === undefined ? 0 : newEnd(previous);
-    const above = revealedAbove.get(hunkIndex) ?? 0;
-    const remaining = hunk.newStart - 1 - floor - above;
+    const above = aboveOf(hunkIndex);
+    const remaining = gapAbove(hunkIndex) - above;
     if (remaining <= 0) {
       return null;
     }
@@ -873,7 +1008,7 @@ function FileBody({
         onClick={() =>
           void reveal(to - count + 1, to, (got) =>
             setRevealedAbove((current) =>
-              new Map(current).set(hunkIndex, above + got),
+              new Map(current).set(hunk.oldStart, above + got),
             ),
           )
         }>
@@ -934,15 +1069,15 @@ function FileBody({
       ) : null}
       {fileComments.length > 0 ||
       otherLoose.length > 0 ||
-      orphan !== null ||
-      target?.kind === 'file' ? (
+      orphans.length > 0 ||
+      wholeFile !== undefined ? (
         <div className="flex flex-col gap-2 border-b border-border p-3">
           {[...fileComments, ...otherLoose].map(thread)}
-          {orphan === null ? null : lineEditor(orphan)}
-          {target?.kind === 'file' ? (
+          {orphans.map(lineEditor)}
+          {wholeFile !== undefined ? (
             <ReviewCommentEditor
-              draftKey={`${fileKey}\0file`}
-              autoFocus={autoFocus}
+              draftKey={draftKeyOf(fileKey, wholeFile)}
+              autoFocus={autoFocusOn(wholeFile)}
               heading="Whole file"
               onSubmit={(body) =>
                 add({
@@ -953,7 +1088,7 @@ function FileBody({
                   body,
                 })
               }
-              onCancel={() => setTarget(null)}
+              onCancel={() => closeTarget(wholeFile)}
             />
           ) : null}
         </div>
@@ -989,13 +1124,13 @@ function FileBody({
             if (row.newLine !== null && newSide) {
               after.push(
                 ...(placed.get(lineKey('new', row.newLine)) ?? []).map(thread),
-                editorFor('new', row.newLine),
+                ...editorsFor('new', row.newLine),
               );
             }
             if (row.kind === 'removed' && row.oldLine !== null) {
               after.push(
                 ...(placed.get(lineKey('old', row.oldLine)) ?? []).map(thread),
-                editorFor('old', row.oldLine),
+                ...editorsFor('old', row.oldLine),
               );
             }
             const extras = after.filter((node) => node !== null);

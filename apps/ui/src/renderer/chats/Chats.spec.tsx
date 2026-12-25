@@ -25513,10 +25513,10 @@ describe('Chats — background sub-agents', () => {
     api.listChats.mockResolvedValue([run1]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'find the bug')]);
     const { client } = makeClient();
-    const onOpenTerminal = vi.fn();
+    const onToggleTerminal = vi.fn();
     const onFolderChange = vi.fn();
     const container = await mount(client, undefined, {
-      onOpenTerminal,
+      onToggleTerminal,
       onFolderChange,
     });
     await clickRun(container, 'My chat');
@@ -25526,7 +25526,7 @@ describe('Chats — background sub-agents', () => {
     // The RUN's cwd, not the composer's folder — the two differ the moment a
     // chat is opened from a thread started somewhere else, and the terminal
     // has to land where the agent is working.
-    expect(onOpenTerminal).toHaveBeenCalledWith('/proj');
+    expect(onToggleTerminal).toHaveBeenCalledWith('/proj');
     // In the app's own panel: the handoff to the user's terminal app is a
     // different control and must not fire.
     expect(window.geniro.openInTerminal).not.toHaveBeenCalled();
@@ -27710,6 +27710,40 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(open.at(-1)).toBeNull();
   });
 
+  it('closes the thread’s panel on the first platform back, and the thread on the next', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    stubNarrowMatchMedia(true);
+    const { client } = makeClient();
+    const container = await mount(client, undefined, {}, InTheShell);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    const panel = (): Element | null =>
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="page"]',
+      );
+    const settled = (): Promise<void> =>
+      act(async () => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    expect(panel()).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await settled();
+    expect(panel()).toBeNull();
+    expect(listHidden(container)).toBe(true);
+
+    await afterPopstate(() => history.back(), 'the next platform back');
+    await settled();
+    expect(listHidden(container)).toBe(false);
+
+    await clickRun(container, 'My chat');
+    await flushChats();
+    expect(panel()).toBeNull();
+  });
+
   it('closes the archive question of a thread page on the first platform back, and the thread on the next', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);
@@ -28218,8 +28252,14 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     await clickEl(agentsRow);
     expect(inspectorPage()).not.toBeNull();
 
-    await clickEl(
-      container.querySelector('button[aria-label="Back to the thread"]')!,
+    await afterPopstate(
+      () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Back to the thread"]',
+          )!
+          .click(),
+      'the panel’s back button',
     );
     expect(inspectorPage()).toBeNull();
     await pressBack(container);
@@ -30809,8 +30849,14 @@ describe('Chats — one hosted conversation', () => {
       expect(conversation().classList.contains('hidden')).toBe(true);
       expect(inspector()?.textContent).not.toContain(HOSTED.title);
 
-      await clickEl(
-        container.querySelector('button[aria-label="Back to the thread"]')!,
+      await afterPopstate(
+        () =>
+          container
+            .querySelector<HTMLButtonElement>(
+              'button[aria-label="Back to the thread"]',
+            )!
+            .click(),
+        'the panel’s back button',
       );
       expect(inspector()).toBeNull();
       expect(conversation().classList.contains('hidden')).toBe(false);

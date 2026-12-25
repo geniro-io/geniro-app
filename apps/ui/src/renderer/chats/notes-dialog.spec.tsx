@@ -56,7 +56,7 @@ let root: Root | null = null;
 function draw({
   open = true,
   onJump = vi.fn(),
-  initialSelected = null,
+  pressed = null,
   threadNotes = {
     runId: 'run-1',
     value: 'mine',
@@ -67,7 +67,7 @@ function draw({
 }: {
   open?: boolean;
   onJump?: (seq: number) => void;
-  initialSelected?: number | null;
+  pressed?: { seq: number } | null;
   threadNotes?: ThreadNotesHandle | null;
   teamNotes?: TeamNote[];
   teamNotesSheet?: TeamNotesSheetLine[];
@@ -84,8 +84,8 @@ function draw({
             teamNotes={teamNotes}
             teamNotesSheet={teamNotesSheet}
             agentName={agentName}
-            initialSelected={initialSelected}
-            autoFocusNotes={initialSelected === null}
+            pressed={pressed}
+            autoFocusNotes={pressed === null}
             onJump={onJump}
           />
         ) : null}
@@ -95,7 +95,10 @@ function draw({
 }
 
 function mount(onJump = vi.fn(), initialSelected: number | null = null) {
-  draw({ onJump, initialSelected });
+  draw({
+    onJump,
+    pressed: initialSelected === null ? null : { seq: initialSelected },
+  });
   return { onJump };
 }
 
@@ -237,6 +240,26 @@ describe('NotesBody — team notes', () => {
     act(() => buttonIn(card(7), 'Show the note it replaces')!.click());
     expect(rows()).toHaveLength(3);
     expect(card(4).dataset.selected).toBe('true');
+  });
+});
+
+describe('NotesBody — a note pressed while the tab is open', () => {
+  const picked = (): string[] =>
+    NOTES.map((note) => note.seq)
+      .filter((seq) => card(seq)?.dataset.selected === 'true')
+      .map(String);
+
+  it('goes to every note pressed in the transcript, the same one again too', () => {
+    const [first, second] = NOTES.map((note) => note.seq) as [number, number];
+    draw({ pressed: { seq: first } });
+    expect(picked()).toEqual([String(first)]);
+
+    draw({ pressed: { seq: second } });
+    expect(picked()).toEqual([String(second)]);
+
+    act(() => card(second).querySelector('button')!.click());
+    draw({ pressed: { seq: second } });
+    expect(picked()).toEqual([String(second)]);
   });
 });
 

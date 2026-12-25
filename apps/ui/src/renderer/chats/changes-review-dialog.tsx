@@ -61,6 +61,7 @@ import {
 } from './changes-tree';
 import { CommitsFold } from './commits-fold';
 import { folderName } from './directory-select';
+import { FailedReadsLine } from './failed-reads-line';
 import { foldOnPress } from './fold-press';
 import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestStateIcon, pullRequestStateWord } from './pull-request-row';
@@ -69,13 +70,13 @@ import {
   reviewFieldKeys,
   reviewLineLabel,
 } from './review-comment-thread';
-import { anchorComment, parseFileDiff } from './review-diff-model';
 import { ReviewFileCard, STATUS_META } from './review-file-card';
 import {
   readReviewMemory,
   ReviewThreadContext,
   writeReviewMemory,
 } from './review-memory';
+import { isOutdated } from './review-outdated';
 import {
   type ReadingPlace,
   readingPlaceOf,
@@ -94,6 +95,7 @@ import {
 } from './use-changes-source';
 import { usePullRequestChanges } from './use-pull-request-changes';
 import type { ReviewComment, ReviewController } from './use-review-comments';
+import { failedRead } from './use-run-daemon-read';
 
 type HostName = ReturnType<typeof hostNameOf>;
 
@@ -112,6 +114,8 @@ interface ReviewFile {
   anyKey: string;
   host: HostName | null;
   group: string;
+  /** The key of the pull request it is shown under. */
+  pullRequest: string | null;
 }
 
 interface ReviewGroup {
@@ -126,6 +130,7 @@ function reviewFile(
   group: string,
   folder: string,
   change: GitChange,
+  pullRequest: string | null = null,
   host: HostName | null = null,
 ): ReviewFile {
   const id = `${folder}\0${change.path}`;
@@ -137,6 +142,7 @@ function reviewFile(
     anyKey: `review-viewed-any:${id}`,
     host,
     group,
+    pullRequest,
   };
 }
 
@@ -152,7 +158,14 @@ function groupsOf(
         root,
         files: inTreeOrder(
           reading.changes.map((change) =>
-            reviewFile(root.key, reading.folder, change),
+            reviewFile(
+              root.key,
+              reading.folder,
+              change,
+              root.kind === 'pull-request'
+                ? pullRequestKey(root.result.ref)
+                : null,
+            ),
           ),
         ),
         host: null,
@@ -168,7 +181,7 @@ function groupsOf(
       root,
       files: inTreeOrder(
         (answer?.changes ?? []).map((change) =>
-          reviewFile(root.key, folder, change, host),
+          reviewFile(root.key, folder, change, key, host),
         ),
       ),
       host,
@@ -204,6 +217,29 @@ function viewedTickTone(status: GitChange['status']): string {
 }
 
 const PULL_REQUEST_PLACE = 'pull-request:';
+const NO_COMMENTS: readonly ReviewComment[] = [];
+
+/** Where a comment belongs: its pull request, else the folder it was made in. */
+function placeOfComment(comment: ReviewComment): string {
+  return comment.pullRequest
+    ? `${PULL_REQUEST_PLACE}${comment.pullRequest}`
+    : comment.folder;
+}
+
+/**
+ * The places whose comments a group shows. A checkout's own folder is one too:
+ * a comment made before its pull request was known names only the folder.
+ */
+function placesOf(group: ReviewGroup): string[] {
+  if (group.root.kind === 'folder') {
+    return [group.root.reading.folder];
+  }
+  const { local, result } = group.root;
+  return [
+    `${PULL_REQUEST_PLACE}${pullRequestKey(result.ref)}`,
+    ...(local === null ? [] : [local.folder]),
+  ];
+}
 
 const FILES_PANE_DEFAULT = 248;
 const FILES_PANE_MIN = 200;
@@ -551,48 +587,65 @@ function ReviewScreen({
   const commentsByFile = useMemo(() => {
     const byFile = new Map<string, ReviewComment[]>();
     for (const comment of review.comments) {
-      const id = `${comment.folder}\0${comment.path}`;
+      const id = `${placeOfComment(comment)}\0${comment.path}`;
       byFile.set(id, [...(byFile.get(id) ?? []), comment]);
     }
-    return byFile;
-  }, [review.comments]);
-  const listed = new Set(
-    files.map((file) => `${file.folder}\0${file.change.path}`),
-  );
-  const unread = new Set(
-    groups.flatMap((group) =>
-      group.host !== null && group.answer === undefined
-        ? [`${PULL_REQUEST_PLACE}${hostKeyOf(group)}`]
-        : [],
-    ),
-  );
-  const gone = review.comments.filter(
-    (comment) =>
-      !listed.has(`${comment.folder}\0${comment.path}`) &&
-      !unread.has(comment.folder),
-  );
+    return new Map(
+      groups.flatMap((group) => {
+        const places = placesOf(group);
+        return group.files.map((file) => [
+          file.key,
+          places.flatMap(
+            (place) => byFile.get(`${place}\0${file.change.path}`) ?? [],
+          ),
+        ]);
+      }),
+    );
+  }, [review.comments, groups]);
+  const fileOfComment = (comment: ReviewComment): ReviewFile | undefined =>
+    files.find((file) =>
+      commentsByFile.get(file.key)?.some((one) => one.id === comment.id),
+    );
+  const groupOfComment = (comment: ReviewComment): ReviewGroup | undefined => {
+    const place = placeOfComment(comment);
+    return groups.find((group) => placesOf(group).includes(place));
+  };
+  /** Whether the list a comment is missing from was read whole. */
+  const listRead = (comment: ReviewComment): boolean => {
+    const group = groupOfComment(comment);
+    return group === undefined
+      ? !comment.pullRequest && !truncated
+      : group.host === null
+        ? !truncated && (reason === null || group.files.length > 0)
+        : !unreadGroup(group);
+  };
+  const unlisted = review.comments.filter((comment) => {
+    const group = groupOfComment(comment);
+    const waiting =
+      group !== undefined && group.host !== null && group.answer === undefined;
+    return !waiting && fileOfComment(comment) === undefined;
+  });
   const drafts = review.comments.filter(
     (comment) => comment.status === 'draft',
   );
-  const outdatedDrafts = (): string[] =>
-    drafts
-      .filter((draft) => {
+  const outdatedDrafts = async (): Promise<string[]> => {
+    const checked = await Promise.all(
+      drafts.map(async (draft) => {
         if (draft.side === 'file') {
           return false;
         }
-        const shown = files.find(
-          (file) =>
-            file.folder === draft.folder && file.change.path === draft.path,
-        );
-        if (shown === undefined) {
-          return !unread.has(draft.folder);
-        }
-        return (
-          anchorComment(draft, parseFileDiff(shown.change.diff).hunks).kind ===
-          'outdated'
-        );
-      })
-      .map((draft) => draft.id);
+        const file = fileOfComment(draft);
+        return file === undefined
+          ? listRead(draft)
+          : isOutdated(
+              draft,
+              file,
+              file.host === null ? readFileLines : undefined,
+            );
+      }),
+    );
+    return drafts.filter((_, index) => checked[index]).map(({ id }) => id);
+  };
   const openComments = review.comments.filter(
     (comment) => comment.status === 'sent',
   ).length;
@@ -600,7 +653,7 @@ function ReviewScreen({
     (comment) => comment.status === 'resolved',
   ).length;
   const marksOf = (file: ReviewFile): FileMarks => {
-    const own = commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? [];
+    const own = commentsByFile.get(file.key) ?? [];
     return {
       viewed: viewedOf(file),
       drafts: own.filter((comment) => comment.status === 'draft').length,
@@ -608,14 +661,33 @@ function ReviewScreen({
     };
   };
 
+  const focused = useRef<number | null>(null);
+  const unfoldedFor = useRef<number | null>(null);
+  const [, setUnfoldedTick] = useState(0);
   useEffect(() => {
-    if (!open || focusComment === null) {
+    if (!open || focusComment === null || focused.current === focusComment) {
       return;
     }
-    scroller.current
-      ?.querySelector(`[data-comment-number="${focusComment}"]`)
-      ?.scrollIntoView({ block: 'center' });
-  }, [open, focusComment, review.comments]);
+    const drawn = scroller.current?.querySelector(
+      `[data-comment-number="${focusComment}"]`,
+    );
+    if (drawn) {
+      focused.current = focusComment;
+      drawn.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const comment = review.comments.find((one) => one.number === focusComment);
+    const file = comment === undefined ? undefined : fileOfComment(comment);
+    if (file === undefined || unfoldedFor.current === focusComment) {
+      return;
+    }
+    unfoldedFor.current = focusComment;
+    pinned.current = file.key;
+    setCurrent(file.key);
+    setFold(file.group, true);
+    flags.set(`${FILE_OPEN_FLAG}${file.key}`, true);
+    setUnfoldedTick((tick) => tick + 1);
+  });
 
   useEffect(() => {
     const pane = scroller.current;
@@ -761,12 +833,6 @@ function ReviewScreen({
   const selected =
     files.find((file) => file.key === current) ?? files[0] ?? null;
   const selectedIndex = selected === null ? -1 : files.indexOf(selected);
-  const groupFolderOf = (group: ReviewGroup): string =>
-    group.root.kind === 'folder'
-      ? group.root.reading.folder
-      : group.root.local !== null
-        ? group.root.local.folder
-        : `${PULL_REQUEST_PLACE}${pullRequestKey(group.root.result.ref)}`;
   // A phone opens on the file it names; what has no file to show stands under it.
   const drawnGroups = narrow
     ? [
@@ -785,32 +851,50 @@ function ReviewScreen({
       )
       .map((group) => group.key),
   );
-  const goneIn = (group: ReviewGroup): ReviewComment[] =>
-    shownGroupKeys.has(group.key)
-      ? gone.filter((comment) => comment.folder === groupFolderOf(group))
-      : [];
-  const looseGone = gone.filter(
-    (comment) =>
-      !groups.some(
-        (group) =>
-          shownGroupKeys.has(group.key) &&
-          comment.folder === groupFolderOf(group),
-      ),
-  );
-  const goneBlock = (group: ReviewGroup): React.ReactNode => {
-    const here = goneIn(group);
-    return here.length === 0 ? null : (
-      <GoneComments
-        title={
-          group.root.kind === 'pull-request'
-            ? `No longer in this ${requestNounOf(group.root.result.ref)}`
-            : 'No longer changed'
-        }
-        comments={here}
-        review={review}
-      />
+  const looseUnlisted = unlisted.filter((comment) => {
+    const group = groupOfComment(comment);
+    return group === undefined || !shownGroupKeys.has(group.key);
+  });
+  const unlistedBlock = (
+    comments: readonly ReviewComment[],
+    place: string | null,
+  ): React.ReactNode => {
+    const gone = comments.filter(listRead);
+    const unchecked = comments.filter((comment) => !listRead(comment));
+    return (
+      <>
+        {gone.length === 0 ? null : (
+          <GoneComments
+            title={
+              place === null
+                ? 'No longer changed'
+                : `No longer in this ${place}`
+            }
+            comments={gone}
+            outdated
+            review={review}
+          />
+        )}
+        {unchecked.length === 0 ? null : (
+          <GoneComments
+            title="Not shown beside the code — its files were not read"
+            comments={unchecked}
+            outdated={false}
+            review={review}
+          />
+        )}
+      </>
     );
   };
+  const goneBlock = (group: ReviewGroup): React.ReactNode =>
+    shownGroupKeys.has(group.key)
+      ? unlistedBlock(
+          unlisted.filter((comment) => groupOfComment(comment) === group),
+          group.root.kind === 'pull-request'
+            ? requestNounOf(group.root.result.ref)
+            : null,
+        )
+      : null;
 
   const card = (file: ReviewFile): React.JSX.Element => {
     const viewed = viewedOf(file);
@@ -823,10 +907,9 @@ function ReviewScreen({
             ? null
             : folderName(file.folder)
         }
+        pullRequest={file.pullRequest}
         change={file.change}
-        comments={
-          commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? []
-        }
+        comments={commentsByFile.get(file.key) ?? NO_COMMENTS}
         review={review}
         commentable={!archived}
         readFileLines={file.host === null ? readFileLines : undefined}
@@ -869,6 +952,9 @@ function ReviewScreen({
     (sum, file) => sum + (file.change.removed ?? 0),
     0,
   );
+  const pullRequestCount = plan.roots.filter(
+    (root) => root.kind === 'pull-request',
+  ).length;
   const nothingToCompare = startSha === null && plan.roots.length === 0;
   const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
   const refresh = (): void => {
@@ -985,23 +1071,34 @@ function ReviewScreen({
         {review.error ? (
           <ErrorText className="shrink-0 px-5 py-2">{review.error}</ErrorText>
         ) : null}
+        <FailedReadsLine
+          className="px-5"
+          reads={failedRead('the comments', {
+            error: review.readError,
+            retry: review.retryRead,
+          })}
+        />
         {finishing && drafts.length > 0 && review.sending === 'idle' ? (
           <FinishReview
             drafts={drafts}
             threadName={threadName}
             placeOf={(draft) =>
-              draft.folder.startsWith(PULL_REQUEST_PLACE)
-                ? draft.folder.slice(PULL_REQUEST_PLACE.length)
-                : draft.folder === folder
-                  ? null
-                  : folderName(draft.folder)
+              draft.pullRequest && pullRequestCount > 1
+                ? draft.pullRequest
+                : draft.folder.startsWith(PULL_REQUEST_PLACE)
+                  ? draft.folder.slice(PULL_REQUEST_PLACE.length)
+                  : draft.folder === folder
+                    ? null
+                    : folderName(draft.folder)
             }
             note={review.note}
             onClose={() => setFinishing(false)}
             onSend={() => {
               const text = review.note.get().trim();
               setFinishing(false);
-              void review.send(text === '' ? null : text, outdatedDrafts());
+              void outdatedDrafts().then((outdated) =>
+                review.send(text === '' ? null : text, outdated),
+              );
             }}
           />
         ) : null}
@@ -1091,7 +1188,9 @@ function ReviewScreen({
                   : null
               }
               isEmpty={
-                !plan.hasPullRequests && files.length === 0 && gone.length === 0
+                !plan.hasPullRequests &&
+                files.length === 0 &&
+                unlisted.length === 0
               }
               empty={
                 <EmptyState>
@@ -1208,13 +1307,7 @@ function ReviewScreen({
                     </GroupFrame>
                   );
                 })}
-                {looseGone.length > 0 ? (
-                  <GoneComments
-                    title="No longer changed"
-                    comments={looseGone}
-                    review={review}
-                  />
-                ) : null}
+                {unlistedBlock(looseUnlisted, null)}
               </div>
             </SearchResultList>
           </div>
@@ -1358,10 +1451,12 @@ function groupSource(group: ReviewGroup, pullRequests: boolean): string {
 function GoneComments({
   title,
   comments,
+  outdated,
   review,
 }: {
   title: string;
   comments: readonly ReviewComment[];
+  outdated: boolean;
   review: ReviewController;
 }): React.JSX.Element {
   return (
@@ -1376,7 +1471,7 @@ function GoneComments({
           </p>
           <ReviewCommentThread
             comment={comment}
-            outdated
+            outdated={outdated}
             onEdit={(body) => review.edit(comment.id, body)}
             onDelete={() => review.remove(comment.id)}
             onStatus={(status) => review.setStatus(comment.id, status)}

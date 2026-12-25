@@ -18,16 +18,25 @@ afterEach(() => {
 
 const openRoot = mountRoots();
 
-function Harness({ onToggle }: { onToggle: () => void }): React.JSX.Element {
-  useTerminalShortcut(onToggle);
+function Harness({
+  onToggle,
+  enabled,
+}: {
+  onToggle: () => void;
+  enabled?: boolean;
+}): React.JSX.Element {
+  useTerminalShortcut(onToggle, enabled);
   return <textarea aria-label="Terminal input" />;
 }
 
-async function mount(onToggle: () => void): Promise<HTMLTextAreaElement> {
+async function mount(
+  onToggle: () => void,
+  enabled?: boolean,
+): Promise<HTMLTextAreaElement> {
   const { root: opened, container } = openRoot();
   root = opened;
   await act(async () => {
-    root!.render(<Harness onToggle={onToggle} />);
+    root!.render(<Harness onToggle={onToggle} enabled={enabled} />);
   });
   return container.querySelector('textarea')!;
 }
@@ -66,6 +75,16 @@ describe('useTerminalShortcut', () => {
     // The emulator's own keydown handler sits on the focused element; reaching
     // it would send the shell a NUL.
     expect(reachedTarget).toBe(false);
+  });
+
+  it('leaves the chord to the page where no terminal can be opened', async () => {
+    const onToggle = vi.fn();
+    const input = await mount(onToggle, false);
+
+    const { event } = press(input, { metaKey: true, code: 'KeyJ' });
+
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('leaves every other chord on the key alone', async () => {

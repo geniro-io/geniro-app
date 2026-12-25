@@ -49,6 +49,8 @@ vi.mock('./chats/Chats', async () => {
       transcriptPageCap?: number;
       chatSearchSignal?: number;
       command?: { kind: string; seq: number } | null;
+      onToggleTerminal?: (cwd: string) => void;
+      onOpenAgentTerminal?: unknown;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
       // reports it open, and clears the request.
@@ -70,6 +72,12 @@ vi.mock('./chats/Chats', async () => {
             {props.command
               ? `${props.command.kind}:${props.command.seq}`
               : 'none'}
+          </output>
+          <output data-slot="terminal-offer">
+            {String([
+              props.onToggleTerminal !== undefined,
+              props.onOpenAgentTerminal !== undefined,
+            ])}
           </output>
           <output data-slot="page-cap">
             {props.transcriptPageCap ?? 'none'}
@@ -1633,6 +1641,16 @@ describe('App — the Geniro guide', () => {
       expect(offer()).not.toBeNull();
     });
 
+    it('offers the terminal on the Mac itself', async () => {
+      daemonWith([]);
+      await bootReady(settled);
+      await flush();
+
+      expect(
+        container.querySelector('[data-slot="terminal-offer"]')?.textContent,
+      ).toBe('true,true');
+    });
+
     it('stays shut once it has been offered', async () => {
       const daemon = daemonWith([aServer]);
       await bootReady({ ...settled, mcpMigrationOffered: true });
@@ -2991,6 +3009,12 @@ describe('App — phone pages and the tab bar', () => {
     expect(container.querySelector('[data-slot="page-cap"]')?.textContent).toBe(
       String(REMOTE_HISTORY_PAGE),
     );
+  });
+
+  it('offers a paired device no terminal, which only the Mac can open', async () => {
+    expect(
+      container.querySelector('[data-slot="terminal-offer"]')?.textContent,
+    ).toBe('false,false');
   });
 
   it('sends Chats home when its tab is pressed again — the phone’s way back to the list', async () => {

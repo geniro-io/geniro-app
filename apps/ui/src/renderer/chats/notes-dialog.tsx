@@ -30,8 +30,8 @@ export interface NotesBodyProps {
   /** Where things are now, as the daemon put it together from the pointers. */
   teamNotesSheet?: readonly TeamNotesSheetLine[];
   agentName: (memberId: string) => string;
-  /** The team note picked on open — the one pressed in the transcript. */
-  initialSelected?: number | null;
+  /** The team note pressed in the transcript or on the shelf; a new object for every press. */
+  pressed?: { seq: number } | null;
   /** Whether the user's own field takes the keyboard on mount. */
   autoFocusNotes?: boolean;
   /** Open a team note's row in the transcript. */
@@ -51,7 +51,7 @@ export function NotesBody({
   teamNotes,
   teamNotesSheet = NO_LINES,
   agentName,
-  initialSelected = null,
+  pressed = null,
   autoFocusNotes = false,
   onJump,
 }: NotesBodyProps): React.JSX.Element {
@@ -60,7 +60,12 @@ export function NotesBody({
     [teamNotes, teamNotesSheet],
   );
   const filters = useTeamNoteFilters(teamNotes, agentName, subjectLabels);
-  const [selected, setSelected] = useState<number | null>(initialSelected);
+  const [selected, setSelected] = useState<number | null>(pressed?.seq ?? null);
+  const [answered, setAnswered] = useState(pressed);
+  if (answered !== pressed) {
+    setAnswered(pressed);
+    setSelected(pressed?.seq ?? null);
+  }
   const hasTeamNotes = teamNotes.length > 0;
 
   return (

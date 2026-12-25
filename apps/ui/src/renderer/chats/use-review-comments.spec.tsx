@@ -24,6 +24,7 @@ type Props = Parameters<typeof useReviewComments>[0];
 const INPUT: ReviewCommentInput = {
   folder: '/repo',
   path: 'src/a.ts',
+  pullRequest: null,
   side: 'new',
   startLine: 3,
   endLine: 3,
@@ -102,6 +103,7 @@ function comment(id: string, status: ReviewComment['status']): ReviewComment {
     number: 1,
     folder: '/repo',
     path: 'src/a.ts',
+    pullRequest: null,
     side: 'new',
     startLine: 1,
     endLine: 1,

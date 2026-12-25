@@ -28,8 +28,8 @@ export interface ReviewMemory {
   /** The key of the file being read. */
   current: string | null;
   place: ReadingPlace | null;
-  /** The comment field open on each file. */
-  targets: Record<string, ReviewTarget>;
+  /** The comment fields open on each file; one alone is how an older version kept it. */
+  targets: Record<string, ReviewTarget | ReviewTarget[]>;
   /** The comments whose edit field is open. */
   editing: Record<string, boolean>;
   /** The words typed and not added yet, by field. */
@@ -37,7 +37,7 @@ export interface ReviewMemory {
 }
 
 interface Entries {
-  targets: ReviewTarget;
+  targets: ReviewTarget | ReviewTarget[];
   editing: boolean;
   texts: string;
 }

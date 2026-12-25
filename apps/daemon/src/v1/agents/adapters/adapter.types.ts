@@ -1631,6 +1631,8 @@ type AgentEventBody =
       toolCallId: string | null;
       /** The CLI's own id for the unit (claude's `task_id`, e.g. `bash_1`). */
       workId: string;
+      /** How it ended, when the CLI said. */
+      outcome?: Exclude<BackgroundUnitOutcome, 'untracked'>;
       /** How it ended, for a command the daemon itself found ended. */
       ending?: CommandEnding;
       /** The daemon's shutdown ended it, with the process it ran in. */

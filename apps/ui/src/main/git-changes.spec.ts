@@ -50,6 +50,31 @@ afterEach(() => {
   removeRepoDir(dir);
 });
 
+describe('readChangesSince — more than one call may return', () => {
+  it('leaves out only the diff of the file too large to read, in one long line too', async () => {
+    writeFileSync(join(dir, 'moved.txt'), 'same\n'.repeat(20));
+    const sha = initRepo();
+    writeFileSync(join(dir, 'README.md'), 'hello\nworld\n');
+    writeFileSync(join(dir, 'a.ts'), 'a\n');
+    writeFileSync(join(dir, 'bundle.js'), 'x'.repeat(9 * 1024 * 1024));
+    writeFileSync(join(dir, 'z.ts'), 'z\n');
+    run(['add', '.']);
+
+    const { changes } = await readChangesSince(dir, sha);
+
+    expect(
+      changes
+        .filter(({ path }) => path !== 'moved.txt')
+        .map(({ path, added, diff }) => [path, added, diff !== null]),
+    ).toEqual([
+      ['a.ts', 1, true],
+      ['bundle.js', null, false],
+      ['README.md', 1, true],
+      ['z.ts', 1, true],
+    ]);
+  });
+});
+
 describe('readChangesSince', () => {
   it('reports nothing changed on an untouched tree', async () => {
     const sha = initRepo();
@@ -862,7 +887,7 @@ describe('readChangesSince — what it asks of git', () => {
     expect(trackedDiffs(calls)).toHaveLength(1);
   });
 
-  it('still lists every name, and a second diff asks for them alone, when the bodies overflow what one git call may return', async () => {
+  it('asks for the names alone, then for the files in parts, when the bodies overflow what one git call may return', async () => {
     const sha = initRepo();
     writeFileSync(
       join(dir, 'README.md'),
@@ -882,9 +907,12 @@ describe('readChangesSince — what it asks of git', () => {
       ['second.txt', 'added'],
       ['tab\tname.txt', 'added'],
     ]);
-    expect(changes.every((change) => change.diff === null)).toBe(true);
+    expect(changes.map((change) => change.diff !== null)).toEqual([
+      false,
+      true,
+      true,
+    ]);
     const diffs = trackedDiffs(calls);
-    expect(diffs).toHaveLength(2);
     expect(diffs[1]).toContain('--name-status');
     expect(diffs[0]).not.toContain('--name-status');
   });

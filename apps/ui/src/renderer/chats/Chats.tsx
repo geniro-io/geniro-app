@@ -6330,9 +6330,13 @@ export function Chats({
    * back to the composer when the thread being filed away is the open one.
    */
   const archiveRun = useLatestCallback(
-    async (runId: string, lessons?: ArchiveChatLessonsEnum): Promise<void> => {
+    async (
+      runId: string,
+      lessons?: ArchiveChatLessonsEnum,
+      closeTaskId?: string,
+    ): Promise<void> => {
       const archived = await currentAnswer(() =>
-        chatApi.archiveChat({ runId, lessons }),
+        chatApi.archiveChat({ runId, lessons, closeTaskId }),
       );
       // Re-filed rather than dropped: under `Show all` the row stays and only
       // its actions change. It is only under `Active chats` that it has left
@@ -6367,7 +6371,8 @@ export function Chats({
     teamsApi: teamApi,
     chatsApi: apis.chats,
     tasksApi: apis.tasks,
-    archive: (target, lessons) => archiveRun(target.id, lessons),
+    archive: (target, lessons, closeTaskId) =>
+      archiveRun(target.id, lessons, closeTaskId),
   });
   const handleArchiveRun = useLatestCallback(
     (runId: string): void => {
@@ -16517,6 +16522,7 @@ export function Chats({
                                             narrowViewport,
                                             awaitingKindOf(awaitingRequests) ===
                                               'approval',
+                                            composerButton?.label === 'Queue',
                                           )
                                         : hosted !== null &&
                                             (!streaming || compactComposer)

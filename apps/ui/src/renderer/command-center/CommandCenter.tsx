@@ -820,7 +820,7 @@ export function CommandCenter({
     teamsApi: apis.teams,
     chatsApi: apis.chats,
     tasksApi: apis.tasks,
-    archive: async (target, lessons) => {
+    archive: async (target, lessons, closeTaskId) => {
       const run = board.cards?.find((card) => card.run.id === target.id)?.run;
       // Before the request: the board drops the card ahead of its answer.
       const place = {
@@ -829,7 +829,11 @@ export function CommandCenter({
       };
       setKeptPlaces((kept) => [...kept, place]);
       try {
-        await apis.chats.archiveChat({ runId: target.id, lessons });
+        await apis.chats.archiveChat({
+          runId: target.id,
+          lessons,
+          closeTaskId,
+        });
       } catch (err) {
         releasePlace(target.id);
         throw err;

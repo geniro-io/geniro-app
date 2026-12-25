@@ -192,7 +192,8 @@ export function MergePullRequestDialog({
   const label = pullRequestLabel(pullRequest);
   const facts = reading.state === 'ready' ? reading.facts : null;
   const base = facts?.base ?? info.baseRefName ?? 'the base branch';
-  const headSha = facts?.headSha ?? info.headRefOid;
+  const headSha =
+    reading.state === 'held' ? undefined : (facts?.headSha ?? info.headRefOid);
   const skipReview =
     facts?.skipReview ??
     (reading.state === 'reading' &&

@@ -7057,7 +7057,7 @@ export function Chats({
     queue: messageQueue,
     keeps: hosted === null,
     lends:
-      hosted?.queueRunId === undefined
+      hosted?.queueRunId === undefined || !active
         ? null
         : { runId: hosted.queueRunId, origin: hosted.queueScope },
     isRunning: (runId) => runRowOf(runId)?.status === 'running',

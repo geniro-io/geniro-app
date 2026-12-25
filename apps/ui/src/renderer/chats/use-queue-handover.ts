@@ -34,6 +34,7 @@ export function useQueueHandover({
   teamApi: Pick<TeamsApi, 'listTeamRuns'>;
   queue: ReturnType<typeof useMessageQueue>;
   keeps: boolean;
+  /** Null while the surface is hidden, which gives its queue away as closing does. */
   lends: { runId: string; origin: string } | null;
   /** Whether the list shows the thread working. */
   isRunning: (runId: string) => boolean;
@@ -44,6 +45,7 @@ export function useQueueHandover({
     adopt,
     release,
     handOff,
+    comeBack,
     drain,
     headOf,
     isDraining,
@@ -167,6 +169,7 @@ export function useQueueHandover({
     if (lentRunId === undefined || lentOrigin === undefined) {
       return;
     }
+    comeBack();
     orphanedRef.current = (runId, handed) =>
       handQueueOver(client, runId, lentOrigin, handed);
     const giveBack = borrowQueue(client, {
@@ -185,5 +188,14 @@ export function useQueueHandover({
         handQueueOver(client, lentRunId, lentOrigin, handed),
       );
     };
-  }, [client, lentRunId, lentOrigin, adopt, handOff, orphanedRef, sendIfFree]);
+  }, [
+    client,
+    lentRunId,
+    lentOrigin,
+    adopt,
+    handOff,
+    comeBack,
+    orphanedRef,
+    sendIfFree,
+  ]);
 }

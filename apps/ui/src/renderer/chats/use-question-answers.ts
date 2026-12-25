@@ -83,10 +83,11 @@ export function requestKeyOf(runId: string, requestId: string): string {
 }
 
 /**
- * The user's answers to cards, each in a request the daemon confirms: a repeat of
- * one whose reply was lost is taken once, and a card whose answer was not taken
- * stays with the reason. A worded answer carries its pictures, so neither can
- * arrive without the other. A settings card's Apply alone goes over the socket,
+ * The user's answers to cards, each in a request the daemon confirms: the same one
+ * sent again is taken once, and a card whose answer was not taken stays with the
+ * reason. A yes or a no goes out only on a press; a worded answer is repeated while
+ * its reply is lost, and carries its pictures, so neither can arrive without the
+ * other. A settings card's Apply alone goes over the socket,
  * which its report of what was written has to come back on.
  */
 export function useQuestionAnswers<Card>(
@@ -174,13 +175,13 @@ export function useQuestionAnswers<Card>(
       return deliver(sent, 0, 'verdict', () =>
         settings !== null
           ? applySettingsWhenAcked(client, runId, requestId, settings)
-          : sendSurvivingLostAnswers(() =>
-              apis.chats.sendCardVerdict({
-                runId,
-                requestId,
-                cardVerdictDto: { allow, answer, optionId },
-              }),
-            ),
+          : // One request a press: a repeat could reach the agent after the
+            // user has changed their mind.
+            apis.chats.sendCardVerdict({
+              runId,
+              requestId,
+              cardVerdictDto: { allow, answer, optionId },
+            }),
       );
     },
     [apis, client, deliver],

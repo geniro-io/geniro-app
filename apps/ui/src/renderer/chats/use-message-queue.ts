@@ -422,6 +422,12 @@ export function useMessageQueue({
     },
     [],
   );
+  /** The surface is mounted but hidden: another one holds and sends its queue. */
+  const awayRef = useRef(false);
+  const gone = useLatestCallback(
+    (): boolean => !mountedRef.current || awayRef.current,
+    [],
+  );
   /** Takes what is queued here after the surface has gone; false to keep it. */
   const orphanedRef = useRef<
     ((runId: string, handed: HandedQueue) => boolean) | null
@@ -441,7 +447,7 @@ export function useMessageQueue({
         ...(origin === undefined ? {} : { origin }),
       };
       ownsStoreRef.current = true;
-      if (!mountedRef.current) {
+      if (gone()) {
         const stopping = stoppingRef.current.has(runId);
         const taken = orphanedRef.current?.(runId, {
           messages: [entry],
@@ -474,7 +480,7 @@ export function useMessageQueue({
       }
       return entry.id;
     },
-    [origin, store],
+    [origin, store, gone],
   );
   /** Runs whose Stop was pressed here and whose turn has not ended since. */
   const stoppingRef = useRef<Set<string>>(new Set());
@@ -650,6 +656,9 @@ export function useMessageQueue({
    *  settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}. */
   const drain = useLatestCallback(
     async (runId: string): Promise<void> => {
+      if (awayRef.current) {
+        return;
+      }
       retireRefusals(
         (queuesRef.current[runId] ?? []).map((queued) => queued.id),
       );
@@ -682,7 +691,7 @@ export function useMessageQueue({
       let drainsOn = false;
       try {
         for (let attempt = 0; ; attempt += 1) {
-          if (!mountedRef.current || pausedRef.current.has(runId)) {
+          if (gone() || pausedRef.current.has(runId)) {
             return;
           }
           // Re-READ the entry; never just check that it is still there. The
@@ -1061,7 +1070,9 @@ export function useMessageQueue({
             );
             if (waits) {
               moveToFront(runId, id);
-              if (handover.end === undefined) {
+              if (awayRef.current) {
+                noteRefused(runId, [id]);
+              } else if (handover.end === undefined) {
                 void drain(runId);
               }
             }
@@ -1208,12 +1219,17 @@ export function useMessageQueue({
   );
 
   /**
-   * Give away this run's whole queue as the surface closes: at once, or once
-   * the POSTs in flight have said whether the daemon took their message.
+   * Give away this run's whole queue as the surface closes or is hidden: at
+   * once, or once the POSTs in flight have said whether the daemon took their
+   * message. {@link comeBack} before that keeps it here.
    */
   const handOff = useLatestCallback(
     (runId: string, take: (handed: HandedQueue) => boolean): void => {
+      awayRef.current = true;
       const give = (): void => {
+        if (!gone()) {
+          return;
+        }
         const messages = queuesRef.current[runId] ?? [];
         if (
           messages.length === 0 ||
@@ -1229,6 +1245,11 @@ export function useMessageQueue({
         }
         const { [runId]: _given, ...rest } = queuesRef.current;
         queuesRef.current = rest;
+        setQueues(rest);
+        owedAfterStopRef.current.delete(runId);
+        refusedByTurnRef.current.delete(runId);
+        resetSteerStatus();
+        drainSleepsRef.current.get(runId)?.wake();
         store();
       };
       const out = [...postingRef.current.values()]
@@ -1240,8 +1261,13 @@ export function useMessageQueue({
         void Promise.all(out).then(give);
       }
     },
-    [store, refusedAmong],
+    [store, refusedAmong, gone, resetSteerStatus],
   );
+
+  /** The surface is on screen again and holds its own queue. */
+  const comeBack = useLatestCallback((): void => {
+    awayRef.current = false;
+  }, []);
 
   const isDraining = useLatestCallback(
     (runId: string): boolean => drainingRef.current.has(runId),
@@ -1266,6 +1292,7 @@ export function useMessageQueue({
     adopt,
     release,
     handOff,
+    comeBack,
     oweRefused,
     isDraining,
     headOf,

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { Client, ProtocolError } from '@modelcontextprotocol/client';
 import { GetPromptResultSchema } from '@modelcontextprotocol/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { frozenClock, releasedBy } from '../../../__tests__/frozen-clock';
 import type { RuntimeInfo } from '../../../auth/runtime';
@@ -50,6 +50,24 @@ function pool(): McpClientPool {
   );
   pools.push(created);
   return created;
+}
+
+function clientsMadeBy(clients: McpClientPool): MockInstance<() => Client> {
+  return vi.spyOn(
+    clients as unknown as { newClient: () => Client },
+    'newClient',
+  );
+}
+
+/** `Client.prototype` is shared by every spec file in the worker, so only the closes of the pool's own clients are this test's. */
+function closesOf(
+  close: MockInstance<Client['close']>,
+  made: MockInstance<() => Client>,
+): number[] {
+  return made.mock.results.map(
+    ({ value }) =>
+      close.mock.contexts.filter((context) => context === value).length,
+  );
 }
 
 async function serve(offers: LoopbackMcpOffers): Promise<LoopbackMcpServer> {
@@ -412,6 +430,7 @@ describe('McpClientPool — a fresh use over a connect under way', () => {
       holds: { connect: 1, until: held },
     });
     const clients = pool();
+    const made = clientsMadeBy(clients);
     const close = vi.spyOn(Client.prototype, 'close');
     try {
       const earlier = clients.use(
@@ -432,7 +451,7 @@ describe('McpClientPool — a fresh use over a connect under way', () => {
       expect(live.connects()).toBe(2);
       clients.listLingerMs = 0;
       clients.onApplicationShutdown();
-      await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(closesOf(close, made)).toEqual([1, 1]));
     } finally {
       close.mockRestore();
     }
@@ -633,6 +652,7 @@ describe('McpClientPool — a connect a press took over', () => {
         }),
       });
       const clients = pool();
+      const made = clientsMadeBy(clients);
       const close = vi.spyOn(Client.prototype, 'close');
       try {
         let release: () => void = () => undefined;
@@ -653,10 +673,10 @@ describe('McpClientPool — a connect a press took over', () => {
         end(clients);
         answer();
 
-        await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(closesOf(close, made)).toEqual([1, 1]));
         release();
         await Promise.allSettled([earlier, press]);
-        expect(close).toHaveBeenCalledTimes(2);
+        expect(closesOf(close, made)).toEqual([1, 1]);
       } finally {
         close.mockRestore();
       }

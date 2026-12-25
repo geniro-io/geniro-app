@@ -491,7 +491,10 @@ export function ArtifactFrame({
       {unloaded && (
         <LoadFailed
           data-slot="artifact-unloaded"
-          className="absolute inset-0 rounded-lg border border-border bg-card"
+          className={cn(
+            'absolute inset-0 rounded-lg border border-border bg-card',
+            className,
+          )}
           what="the page"
           onRetry={retry}
         />

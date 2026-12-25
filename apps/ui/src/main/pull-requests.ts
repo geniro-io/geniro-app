@@ -30,6 +30,9 @@ const execFileAsync = promisify(execFile);
 /** A `gh` or `glab` call is a round trip to the host, not a local ref read. */
 const CLI_TIMEOUT_MS = 15_000;
 
+/** A merge the host is still working on is not a failed one. */
+const MERGE_TIMEOUT_MS = 60_000;
+
 /** A page of a pull request's patches is far larger than any reading of its state. */
 const FILES_MAX_BUFFER = 16 * 1024 * 1024;
 
@@ -38,6 +41,8 @@ const FILES_UNREAD = 'The files of this pull request could not be read.';
 export interface CliResult {
   stdout: string;
   stderr: string;
+  /** Absent for a command that succeeded; `cut-off` when it was still running at its timeout. */
+  ended?: 'failed' | 'cut-off';
 }
 
 export interface ProviderContext {
@@ -99,12 +104,13 @@ const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
 function cliRunner(
   binary: string,
   maxBuffer = 1024 * 1024,
+  timeout = CLI_TIMEOUT_MS,
 ): ProviderContext['run'] {
   return async (args) => {
     try {
       const { stdout, stderr } = await execFileAsync(binary, [...args], {
         cwd: homedir(),
-        timeout: CLI_TIMEOUT_MS,
+        timeout,
         maxBuffer,
         env: neutralEnv(),
       });
@@ -112,10 +118,15 @@ function cliRunner(
     } catch (err) {
       // `gh api graphql` exits 1 when one alias fails (a deleted pull request)
       // and still prints the data it has for the others.
-      const { stdout, stderr } = err as { stdout?: unknown; stderr?: unknown };
+      const { stdout, stderr, killed } = err as {
+        stdout?: unknown;
+        stderr?: unknown;
+        killed?: unknown;
+      };
       return {
         stdout: typeof stdout === 'string' ? stdout : '',
         stderr: typeof stderr === 'string' ? stderr : '',
+        ended: killed === true ? 'cut-off' : 'failed',
       };
     }
   };
@@ -131,6 +142,20 @@ export function followTargetOf(kind: PullRequestHostKind): FollowTarget {
   return entry === undefined || binary === null
     ? { missing: entry?.cli ?? kind }
     : { provider: entry.provider, run: cliRunner(binary) };
+}
+
+/** `run` reads and `write` carries the one merge command, which a host may take longer over. */
+export function mergeCliOf(
+  kind: PullRequestHostKind,
+): Record<'run' | 'write', ProviderContext['run']> | { missing: string } {
+  const cli = PROVIDERS.find(({ provider }) => provider.kind === kind)?.cli;
+  const binary = cli === undefined ? null : resolveBinary(cli);
+  return binary === null
+    ? { missing: cli ?? kind }
+    : {
+        run: cliRunner(binary),
+        write: cliRunner(binary, undefined, MERGE_TIMEOUT_MS),
+      };
 }
 
 /** The refs a resolve will actually ask about: a usable number, in the first {@link MAX_PULL_REQUEST_REPOSITORIES} repositories. */

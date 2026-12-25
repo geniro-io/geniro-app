@@ -211,12 +211,14 @@ describe('the pull request fix switch sent to the daemon', () => {
   it('is not sent before this Geniro knows when it began following', () => {
     expect(
       pullRequestFixConfigOf({
-        pullRequests: { ...settings, followSince: null },
+        pullRequests: { ...settings, followSince: null, mergeMethods: {} },
       }),
     ).toBeNull();
-    expect(pullRequestFixConfigOf({ pullRequests: settings })).toEqual(
-      settings,
-    );
+    expect(
+      pullRequestFixConfigOf({
+        pullRequests: { ...settings, mergeMethods: { repo: 'squash' } },
+      }),
+    ).toEqual(settings);
   });
 
   it('goes to the daemon route that reads it', async () => {

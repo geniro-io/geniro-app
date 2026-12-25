@@ -339,6 +339,14 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getPullRequestCommits, refs) as ReturnType<
       GeniroApi['getPullRequestCommits']
     >,
+  readPullRequestMerge: (ref) =>
+    ipcRenderer.invoke(IPC.readPullRequestMerge, ref) as ReturnType<
+      GeniroApi['readPullRequestMerge']
+    >,
+  mergePullRequest: (request) =>
+    ipcRenderer.invoke(IPC.mergePullRequest, request) as ReturnType<
+      GeniroApi['mergePullRequest']
+    >,
   openInTerminal: (input) =>
     ipcRenderer.invoke(IPC.openInTerminal, input) as ReturnType<
       GeniroApi['openInTerminal']

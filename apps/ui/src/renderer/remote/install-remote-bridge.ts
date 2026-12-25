@@ -585,6 +585,14 @@ export function installRemoteBridge(): void {
       invoke(IPC.getPullRequestCommits, [refs]) as ReturnType<
         GeniroApi['getPullRequestCommits']
       >,
+    readPullRequestMerge: (ref) =>
+      invoke(IPC.readPullRequestMerge, [ref]) as ReturnType<
+        GeniroApi['readPullRequestMerge']
+      >,
+    mergePullRequest: (request) =>
+      invoke(IPC.mergePullRequest, [request]) as ReturnType<
+        GeniroApi['mergePullRequest']
+      >,
     openInTerminal: (input) =>
       invoke(IPC.openInTerminal, [input]) as ReturnType<
         GeniroApi['openInTerminal']

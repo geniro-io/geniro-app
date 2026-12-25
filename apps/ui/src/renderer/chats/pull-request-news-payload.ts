@@ -84,3 +84,34 @@ export function pullRequestWakeRest(payload: unknown): string | null {
   }
   return row.message.replace(WAKE_MESSAGE, '').trim();
 }
+
+/**
+ * A pull request the user merged from geniro.
+ *
+ * TWIN PARSER: `HostRowWire.pullRequestMerged` (`PullRequestMergedRow`) in the
+ * daemon's `v1/agents/chat.types.ts`.
+ */
+export interface PullRequestMergedNote {
+  label: string;
+  how: 'squashed' | 'merged' | 'rebased';
+  base: string;
+  skippedReview: boolean;
+}
+
+export function readPullRequestMerged(
+  payload: unknown,
+): PullRequestMergedNote | null {
+  const merged =
+    payload === null || typeof payload !== 'object'
+      ? undefined
+      : (payload as { pullRequestMerged?: unknown }).pullRequestMerged;
+  if (merged === null || typeof merged !== 'object') {
+    return null;
+  }
+  const { label, how, base, skippedReview } = merged as Record<string, unknown>;
+  return typeof label === 'string' &&
+    (how === 'squashed' || how === 'merged' || how === 'rebased') &&
+    typeof base === 'string'
+    ? { label, how, base, skippedReview: skippedReview === true }
+    : null;
+}

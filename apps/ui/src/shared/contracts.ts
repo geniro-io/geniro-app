@@ -1218,6 +1218,7 @@ export const DEFAULT_PULL_REQUEST_FIXES: PullRequestFixSettings = {
   autoFix: true,
   offSince: null,
   followSince: null,
+  mergeMethods: {},
 };
 
 /** Default settings written on first launch when no settings file exists. */
@@ -2279,7 +2280,73 @@ export interface PullRequestFixSettings {
   autoFix: boolean;
   offSince: string | null;
   followSince: string | null;
+  /** How the user last merged in each GitHub repository, by `pullRequestRepositoryKey`; main's alone. */
+  mergeMethods: Record<string, PullRequestMergeMethod>;
 }
+
+export const PULL_REQUEST_MERGE_METHODS = [
+  'squash',
+  'merge',
+  'rebase',
+] as const;
+export type PullRequestMergeMethod =
+  (typeof PULL_REQUEST_MERGE_METHODS)[number];
+
+/** What the merge dialog states and asks, read afresh as it opens. */
+export interface PullRequestMergeFacts {
+  /** The commit the dialog is about: nothing newer is ever merged from it. */
+  headSha: string;
+  title: string;
+  head: string;
+  base: string;
+  /** What CI said, as one sentence. */
+  checks: string;
+  /** An optional check failed, so {@link checks} is a warning. */
+  optionalFailed: boolean;
+  approvedBy: string[];
+  /** The base asks for a review that is missing, and this account may merge past it; GitHub only. */
+  skipReview: boolean;
+  /** Chosen in the dialog on GitHub; empty on GitLab, whose project decides. */
+  methods: PullRequestMergeMethod[];
+  method: PullRequestMergeMethod | null;
+  project: {
+    method: 'merge' | 'rebase_merge' | 'ff';
+    /** The merge request squashes already; only GitLab can turn that off. */
+    squash: boolean;
+    mayTurnSquashOn: boolean;
+  } | null;
+}
+
+export type PullRequestMergeReading =
+  PullRequestMergeFacts | { unavailable: string };
+
+export interface PullRequestMergeRequest {
+  ref: PullRequestRef;
+  /** The thread whose row was pressed: the merge is written into it. */
+  runId: string;
+  /** The commit the dialog showed. */
+  headSha: string;
+  choice: { method: PullRequestMergeMethod } | { squash: boolean };
+  /** Pressed as Merge without review. */
+  skipReview: boolean;
+}
+
+export type PullRequestMergeResult =
+  | { status: 'merged' }
+  /** The host has not confirmed it yet; main keeps looking for a minute. */
+  | { status: 'unknown' }
+  | {
+      status: 'refused';
+      reason:
+        | 'head-changed'
+        | 'blocked'
+        | 'conflict'
+        | 'no-access'
+        | 'signed-out'
+        | 'failed';
+      /** A clause that follows "GitHub refused:". */
+      text: string;
+    };
 
 export type PullRequestLandingChecks =
   | 'none'
@@ -3047,6 +3114,12 @@ export interface GeniroApi {
   getPullRequestCommits(
     refs: readonly PullRequestRef[],
   ): Promise<PullRequestCommits[]>;
+  /** What merging a pull request would do now, or why it cannot be merged. */
+  readPullRequestMerge(ref: PullRequestRef): Promise<PullRequestMergeReading>;
+  /** Merges it on its host: only ever called from the user's press in the merge dialog. */
+  mergePullRequest(
+    request: PullRequestMergeRequest,
+  ): Promise<PullRequestMergeResult>;
   /**
    * Show one of the daemon's own files in Finder — the debug log.
    *
@@ -3410,6 +3483,8 @@ export const IPC = {
   getPullRequestChanges: 'geniro:getPullRequestChanges',
   listCommits: 'geniro:listCommits',
   getPullRequestCommits: 'geniro:getPullRequestCommits',
+  readPullRequestMerge: 'geniro:readPullRequestMerge',
+  mergePullRequest: 'geniro:mergePullRequest',
   revealPath: 'geniro:revealPath',
   showInFinder: 'geniro:showInFinder',
   openInTextEditor: 'geniro:openInTextEditor',

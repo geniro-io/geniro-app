@@ -49,7 +49,10 @@ import { readMilestonePayload } from './milestone-payload';
 import { MilestoneRow } from './milestone-row';
 import { callFollowUpId, NotSentMessagesContext } from './not-sent-messages';
 import { NotSentNotice } from './not-sent-notice';
-import { PullRequestNewsRow } from './pull-request-news-row';
+import {
+  PullRequestMergedRow,
+  PullRequestNewsRow,
+} from './pull-request-news-row';
 import { formatClockTime } from './relative-time';
 import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
@@ -618,6 +621,14 @@ export const TranscriptItem = memo(function TranscriptItem({
             news={view.news}
             time={formatClockTime(item.createdAt)}
             memoryKey={`pull-request-news:${item.id}`}
+          />
+        );
+      }
+      if (view.kind === 'pull-request-merged') {
+        return (
+          <PullRequestMergedRow
+            merged={view.merged}
+            time={formatClockTime(item.createdAt)}
           />
         );
       }

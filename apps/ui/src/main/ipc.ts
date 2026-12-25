@@ -101,6 +101,8 @@ import {
   openTerminalSchema,
   pickFolderStartSchema,
   pullRequestChangesRefsSchema,
+  pullRequestMergeRequestSchema,
+  pullRequestRefSchema,
   pullRequestRefsSchema,
   retractNotificationSchema,
   revealPathSchema,
@@ -140,6 +142,7 @@ import {
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
+import type { PullRequestMerger } from './pull-request-merge';
 import {
   readPullRequestChanges,
   readPullRequestCommits,
@@ -318,6 +321,7 @@ export function registerIpc(
   /** Sweeps the armed projects now; the window asks on every project change it hears. */
   nudgeAutopilot?: () => void,
   voiceInput?: VoiceInputDeps,
+  merger?: () => PullRequestMerger,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -1007,6 +1011,19 @@ export function registerIpc(
   );
   handle(IPC.getPullRequestCommits, ALLOW_REMOTELY, (_event, refs: unknown) =>
     readPullRequestCommits(pullRequestChangesRefsSchema.parse(refs)),
+  );
+  // A paired phone merges with the same confirmation as the Mac (user decision).
+  const pullRequestMerger = (): PullRequestMerger => {
+    if (merger === undefined) {
+      throw new Error('merging is not available');
+    }
+    return merger();
+  };
+  handle(IPC.readPullRequestMerge, ALLOW_REMOTELY, (_event, ref: unknown) =>
+    pullRequestMerger().read(pullRequestRefSchema.parse(ref)),
+  );
+  handle(IPC.mergePullRequest, ALLOW_REMOTELY, (_event, request: unknown) =>
+    pullRequestMerger().merge(pullRequestMergeRequestSchema.parse(request)),
   );
 
   // Shape-validated here rather than trusted: this ends in an executable

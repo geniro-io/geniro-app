@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { PullRequestNewsRow } from './pull-request-news-row';
+import {
+  PullRequestMergedRow,
+  PullRequestNewsRow,
+} from './pull-request-news-row';
 
 const TEXT = `Geniro checked pull request #482 after all its checks finished (commit 4f21c9a).
 
@@ -60,4 +63,29 @@ export const SeveralAtOnce: Story = {
       { ...NEWS, delivery: 'd3', label: '#90', failed: [], conflict: true },
     ],
   },
+};
+
+export const Merged: Story = {
+  render: () => (
+    <div className="flex flex-col gap-2">
+      <PullRequestMergedRow
+        merged={{
+          label: `#${NUMBER}`,
+          how: 'squashed',
+          base: 'main',
+          skippedReview: false,
+        }}
+        time="16:02"
+      />
+      <PullRequestMergedRow
+        merged={{
+          label: '!91',
+          how: 'merged',
+          base: 'release/2026-12-a-rather-long-branch-name-nobody-shortened',
+          skippedReview: true,
+        }}
+        time="16:04"
+      />
+    </div>
+  ),
 };

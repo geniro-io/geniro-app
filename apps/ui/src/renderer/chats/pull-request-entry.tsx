@@ -25,6 +25,7 @@ import { PHONE_TEXT_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { ChatLink } from './browser/chat-link';
 import {
+  type PullRequestLineAction,
   type PullRequestLineGlyph,
   pullRequestLineOf,
   type PullRequestLineTone,
@@ -33,10 +34,12 @@ import {
 import { PullRequestListRow } from './pull-request-row';
 import { hostNameOf } from './use-changes-source';
 import type { PullRequestFollows } from './use-pull-request-follows';
+import type { PullRequestMerging } from './use-pull-request-merge';
 
 /** The switches and lines of one thread's list; a list without them is drawn as before. */
 export interface PullRequestFixing {
   follows: PullRequestFollows;
+  merging: PullRequestMerging;
   /** An archived thread shows its switches but cannot press them. */
   archived: boolean;
 }
@@ -62,22 +65,35 @@ const TONES: Record<PullRequestLineTone, string> = {
   destructive: 'text-destructive',
 };
 
+const ACTIONS: Record<Exclude<PullRequestLineAction, 'open'>, string> = {
+  send: 'Send to agent',
+  'try-again': 'Try again',
+  merge: 'Merge',
+  'merge-check': 'Merge…',
+};
+
 export function PullRequestLine({
   line,
+  label,
   url,
   busy = false,
   disabled = false,
   onSend,
+  onMerge,
 }: {
   line: PullRequestLineView;
+  /** The number the line is about, `#482` or `!482`. */
+  label: string;
   url: string;
   busy?: boolean;
   /** An archived thread takes nothing. */
   disabled?: boolean;
   onSend: () => void;
+  onMerge: () => void;
 }): React.JSX.Element {
   const Icon = line.glyph === 'running' ? null : GLYPHS[line.glyph];
   const press = 'max-sm:h-touch max-sm:px-[14px] max-sm:text-[14px]';
+  const merges = line.action === 'merge' || line.action === 'merge-check';
   return (
     <div
       data-slot="pull-request-line"
@@ -99,7 +115,11 @@ export function PullRequestLine({
         {line.strong === null ? null : (
           <b className="font-medium text-foreground">{line.strong}</b>
         )}
-        {line.strong === null || line.text === null ? null : ' · '}
+        {line.strong === null || line.text === null
+          ? null
+          : line.strong.endsWith(':')
+            ? ' '
+            : ' · '}
         {line.text}
       </span>
       {line.action === null ? null : line.action === 'open' ? (
@@ -111,10 +131,12 @@ export function PullRequestLine({
           type="button"
           variant="secondary"
           className={press}
+          aria-label={merges ? `${ACTIONS[line.action]} ${label}` : undefined}
           busy={busy}
+          aria-disabled={line.busy || undefined}
           disabled={disabled}
-          onClick={onSend}>
-          {line.action === 'send' ? 'Send to agent' : 'Try again'}
+          onClick={line.busy ? undefined : merges ? onMerge : onSend}>
+          {ACTIONS[line.action]}
         </Button>
       )}
     </div>
@@ -217,11 +239,12 @@ export function PullRequestListFixHeader({
 
 export function lineOfResult(
   { ref, pullRequest, unread }: PullRequestRefResult,
-  { follows }: PullRequestFixing,
+  { follows, merging }: PullRequestFixing,
 ): PullRequestLineView | null {
   return pullRequestLineOf(pullRequest, follows.byUrl.get(ref.url) ?? null, {
     ref,
     unread,
+    merge: merging.byUrl.get(ref.url),
     now: Date.now(),
   });
 }
@@ -245,7 +268,7 @@ export function PullRequestEntry({
   fixing: PullRequestFixing;
 }): React.JSX.Element {
   const { ref, pullRequest } = result;
-  const { follows, archived } = fixing;
+  const { follows, merging, archived } = fixing;
   const follow = follows.byUrl.get(ref.url) ?? null;
   const line = lineOfResult(result, fixing);
   const url = pullRequest?.url ?? ref.url;
@@ -282,10 +305,16 @@ export function PullRequestEntry({
       {line === null ? null : (
         <PullRequestLine
           line={line}
+          label={pullRequestLabel(ref, showRepo)}
           url={url}
           busy={follows.sending.has(ref.url)}
           disabled={archived}
           onSend={() => follows.send(ref.url)}
+          onMerge={() => {
+            if (pullRequest !== null) {
+              merging.open(ref, pullRequest);
+            }
+          }}
         />
       )}
       {comments > 0 ? (

@@ -45,7 +45,7 @@ import type {
  */
 const COMPLEXITY_LIMIT = 250;
 
-interface FieldSet {
+export interface FieldSet {
   selection: string;
   /** What one alias selecting these adds to a query's complexity, measured on gitlab.com; a changed selection is measured again. */
   complexity: number;
@@ -317,9 +317,13 @@ function readAnswer(stdout: string): Answer {
   return { data, errored };
 }
 
-/** How a project merges, as far as `landing` needs; null when GitLab did not say. */
-interface ProjectMerge {
+const PROJECT_METHODS = ['merge', 'rebase_merge', 'ff'] as const;
+
+/** How a project merges; null when GitLab did not say. */
+export interface ProjectMerge {
   trains: boolean;
+  method: (typeof PROJECT_METHODS)[number];
+  squash: unknown;
 }
 
 const PROJECT_FRESH_MS = 10 * 60_000;
@@ -330,7 +334,12 @@ const projects = new Map<
   { until: number; merge: ProjectMerge | null }
 >();
 
-async function projectMergeOf(
+/** The settings are kept for ten minutes; a merge must not go by what they were. */
+export function forgetProjectMerge(host: string, path: string): void {
+  projects.delete(`${host}/${path}`);
+}
+
+export async function projectMergeOf(
   host: string,
   path: string,
   run: ProviderContext['run'],
@@ -347,11 +356,16 @@ async function projectMergeOf(
     `projects/${encodeURIComponent(path)}`,
   ]);
   const body = objectOf(parseJson(stdout));
+  const method = PROJECT_METHODS.find((name) => name === body?.merge_method);
   // A project that answers without `merge_trains_enabled` is on an edition that has none.
   const merge =
-    typeof body?.merge_method === 'string'
-      ? { trains: body.merge_trains_enabled === true }
-      : null;
+    method === undefined
+      ? null
+      : {
+          trains: body?.merge_trains_enabled === true,
+          method,
+          squash: body?.squash_option,
+        };
   projects.set(key, {
     until: Date.now() + (merge === null ? PROJECT_UNREAD_MS : PROJECT_FRESH_MS),
     merge,
@@ -450,13 +464,30 @@ async function landingFor(
   return landingOf(entry, viewer, await projectMergeOf(host, target.path, run));
 }
 
-/** A host's merge requests, one per target in order: the row, or null with the reason it is not there. */
-async function readHost(
+/** One merge request's answer, and the fields GitLab sent for it. */
+export interface HostRow {
+  answer: ProviderAnswer;
+  entry: Record<string, unknown> | null;
+}
+
+/**
+ * A host's merge requests, one per target in order: the row, or null with the
+ * reason it is not there. `more` is asked for beside the usual fields, of one
+ * target only, since the batch is sized without it.
+ */
+export async function readHost(
   host: string,
   targets: readonly QueryTarget[],
-  { run }: ProviderContext,
-): Promise<ProviderAnswer[]> {
-  const answers: ProviderAnswer[] = [];
+  { run }: Pick<ProviderContext, 'run'>,
+  more: readonly FieldSet[] = [],
+): Promise<HostRow[]> {
+  const rows: HostRow[] = [];
+  const add = (
+    answer: ProviderAnswer,
+    entry: Record<string, unknown> | null = null,
+  ): void => {
+    rows.push({ answer, entry });
+  };
   for (let at = 0; at < targets.length; at += MERGE_REQUESTS_PER_QUERY) {
     const chunk = targets.slice(at, at + MERGE_REQUESTS_PER_QUERY);
     const ask = (extra: readonly FieldSet[]): Promise<string> =>
@@ -474,7 +505,7 @@ async function readHost(
           `i${index}=${target.number}`,
         ]),
       ]).then((result) => result.stdout);
-    let extra: readonly FieldSet[] = EXTRA_FIELDS;
+    let extra: readonly FieldSet[] = [...EXTRA_FIELDS, ...more];
     let stdout = await ask(extra);
     let answer = readAnswer(stdout);
     while (answer === 'no-data' && extra.length > 0) {
@@ -488,7 +519,7 @@ async function readHost(
         : objectOf(answer.data.currentUser)?.username;
     for (const [index, target] of chunk.entries()) {
       if (typeof answer === 'string') {
-        answers.push({ pullRequest: null });
+        add({ pullRequest: null });
         continue;
       }
       const alias = `m${index}`;
@@ -496,33 +527,36 @@ async function readHost(
       const entry = objectOf(project?.mergeRequest);
       if (entry !== null) {
         const row = readMergeRequestRow(entry, target.path);
-        answers.push({
-          pullRequest:
-            row === null
-              ? null
-              : {
-                  ...row,
-                  landing: await landingFor(entry, viewer, host, target, run),
-                },
-        });
+        add(
+          {
+            pullRequest:
+              row === null
+                ? null
+                : {
+                    ...row,
+                    landing: await landingFor(entry, viewer, host, target, run),
+                  },
+          },
+          entry,
+        );
         continue;
       }
       if (answer.errored === 'all' || answer.errored.has(alias)) {
-        answers.push({ pullRequest: null, unread: 'failed' });
+        add({ pullRequest: null, unread: 'failed' });
         continue;
       }
       if (project === null) {
-        answers.push({ pullRequest: null, access: noAccess(host, target) });
+        add({ pullRequest: null, access: noAccess(host, target) });
         continue;
       }
-      answers.push(
+      add(
         project.mergeRequest === null
           ? { pullRequest: null, unread: 'not-found' }
           : { pullRequest: null, unread: 'failed' },
       );
     }
   }
-  return answers;
+  return rows;
 }
 
 const FILES_UNREAD = 'GitLab did not list the files of this merge request';
@@ -773,7 +807,7 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
       });
       const read = await readHost(host, targets, context);
       indices.forEach((at, index) => {
-        answers[at] = read[index] ?? { pullRequest: null };
+        answers[at] = read[index]?.answer ?? { pullRequest: null };
       });
     }
     return answers;

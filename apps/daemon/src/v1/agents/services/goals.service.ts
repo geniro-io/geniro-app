@@ -1138,7 +1138,8 @@ export class GoalsService implements OnModuleInit {
       if (draft.neverStale !== undefined) {
         check.neverStale = draft.neverStale;
       }
-      if (draft.approved) {
+      // The user's mark or limit on a command they did not write is no permission to run it.
+      if (draft.approved && actor.kind === 'agent') {
         approve(check);
       }
       return;

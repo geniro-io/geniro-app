@@ -385,6 +385,23 @@ describe('GoalCheckService', () => {
       expect(db.wakes[0]!.reopens).toBe(true);
     });
 
+    it('takes the user’s mark on an agent’s command for no permission to run it', async () => {
+      await agentGoal('Green', marked(), { approved: false });
+
+      okGoals(
+        await db.goals.update(RUN, CHECK_USER, 'g1', {
+          check: db.check(marked(), { neverStale: true }),
+        }),
+      );
+
+      expect((await db.goal(RUN, 'g1')).check).toMatchObject({
+        neverStale: true,
+        approved: false,
+        activity: 'waiting_approval',
+      });
+      expect(await db.goals.cards(RUN)).toHaveLength(1);
+    });
+
     it('refuses a folder outside the chat’s own', async () => {
       expect(await db.checks.resolveFolder(RUN, tmpdir())).toMatchObject({
         reason: expect.stringContaining('outside'),

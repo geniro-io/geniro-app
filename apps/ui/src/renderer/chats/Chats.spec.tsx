@@ -12,8 +12,10 @@ import {
 } from 'vitest';
 
 import {
+  type BranchSwitchResult,
   DEFAULT_VOICE_INPUT,
   type GeniroApi,
+  type GitInfo,
   HISTORY_PAGE_SIZES,
   IPC,
   type NotificationActivation,
@@ -1200,6 +1202,15 @@ async function hasProfileRow(container: HTMLElement): Promise<boolean> {
     await clickEl(modelTrigger(container));
   }
   return options !== undefined;
+}
+
+/** This test draws the Mac's own window, where a branch can be switched. */
+function asOnTheMac(client: DaemonClient): void {
+  runtime.remote = false;
+  onTestFinished(() => {
+    runtime.remote = null;
+  });
+  Object.assign(client, { onUsageRecorded: () => () => undefined });
 }
 
 /** Pick a project, a folder or a branch on the where pill. */
@@ -13758,6 +13769,1122 @@ describe('Chats composer memory & suggestions', () => {
   });
 });
 
+describe('Chats — where a new chat starts, and with what', () => {
+  type Stored = Record<string, unknown> & { runConfigs?: RunConfig[] };
+  let stored: Stored;
+  let settingsListeners: Set<() => void>;
+
+  beforeEach(() => {
+    runtime.remote = false;
+    stored = {
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      recentFolders: ['/proj', '/second'],
+      lastChatTarget: null,
+      cliPaths: {},
+      checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
+    };
+    settingsListeners = new Set();
+    window.geniro.getSettings = vi.fn(() =>
+      Promise.resolve({ ...stored } as never),
+    );
+    window.geniro.updateSettings = vi.fn((patch: object) => {
+      stored = { ...stored, ...patch };
+      return Promise.resolve({ ...stored } as never);
+    });
+    window.geniro.applySettingsChange = vi.fn(({ patch }) => {
+      stored = { ...stored, ...patch };
+      return Promise.resolve({ ok: true as const, revision: 'r' });
+    });
+    window.geniro.onSettingsChanged = vi.fn((listener: () => void) => {
+      settingsListeners.add(listener);
+      return () => settingsListeners.delete(listener);
+    }) as never;
+    window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn('main')));
+    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+  });
+
+  afterEach(() => {
+    runtime.remote = null;
+    projectsApi.listProjects.mockResolvedValue([]);
+    projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+  });
+
+  const aClient = (): DaemonClient =>
+    Object.assign(makeClient().client, {
+      onUsageRecorded: () => () => undefined,
+    });
+  const repoOn = (branch: string): GitInfo => ({
+    isRepo: true,
+    branch,
+    branches: ['main', 'dev'],
+    dirty: false,
+    worktrees: [],
+    worktreeOf: null,
+  });
+  const setup = (over: Partial<RunConfig> = {}): RunConfig => ({
+    id: 'cfg1',
+    name: 'Setup A',
+    cwd: '/proj',
+    branch: null,
+    target: 'claude',
+    model: null,
+    effort: null,
+    contextWindow: null,
+    modelParameters: {},
+    approval: null,
+    configDir: null,
+    projectId: null,
+    ...over,
+  });
+  const settle = (): Promise<void> =>
+    act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  const typeTask = (container: HTMLElement, text: string): Promise<void> =>
+    act(async () => {
+      const field = container.querySelector('textarea')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const pressEnter = async (container: HTMLElement): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector('textarea')!
+        .dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+    });
+    await settle();
+  };
+  const boxText = (container: HTMLElement): string | undefined =>
+    container.querySelector('textarea')?.value;
+  const sendButton = (container: HTMLElement): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('button[data-sends]')!;
+  const whoTrigger = (container: HTMLElement): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('[data-slot="who-chip"]')!;
+  const pillText = (container: HTMLElement): string =>
+    wherePill(container).textContent ?? '';
+  const noticeText = (container: HTMLElement): string =>
+    container.querySelector('[data-slot="new-chat-notice"]')?.textContent ?? '';
+  const applySetup = async (
+    container: HTMLElement,
+    name: string,
+  ): Promise<void> => {
+    await clickEl(
+      container.querySelector('button[aria-label="Saved configurations"]')!,
+    );
+    await clickEl(
+      [...container.querySelectorAll('[role="option"]')].find((option) =>
+        option.textContent?.includes(name),
+      )!,
+    );
+    await settle();
+  };
+  function pending<T>(): { promise: Promise<T>; answer: (value: T) => void } {
+    let answer: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((resolve) => {
+      answer = resolve;
+    });
+    return { promise, answer };
+  }
+
+  it('starts the chat in the folder of the project picked by hand', async () => {
+    const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
+    const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
+    projectsApi.listProjects.mockResolvedValue([shop, billing]);
+    projectsApi.resolveProjectForFolder.mockResolvedValue({ project: shop });
+    const container = await mount(aClient());
+    await settle();
+
+    await pickWhere(container, 'Project', 'Billing');
+    await settle();
+    expect(pillText(container)).toBe('inBilling·main');
+
+    await pickWhere(container, 'Folder', '/second');
+    await settle();
+    expect(pillText(container)).toBe('inBilling·second·main');
+
+    await pickWhere(container, 'Project', 'Billing');
+    await settle();
+    await typeTask(container, 'go');
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledWith({
+      createChatDto: expect.objectContaining({
+        cwd: '/billing',
+        projectId: 'p2',
+      }),
+    });
+  });
+
+  it('shows a configuration saved elsewhere and keeps it through an edit here', async () => {
+    stored.runConfigs = [
+      setup({ id: 'a', name: 'Mine' }),
+      setup({ id: 'b', name: 'Mine two' }),
+    ];
+    const container = await mount(aClient());
+    stored.runConfigs = [
+      ...stored.runConfigs,
+      setup({ id: 'phone', name: 'From phone' }),
+    ];
+    await act(async () => {
+      for (const listener of settingsListeners) {
+        listener();
+      }
+    });
+    await settle();
+    await clickEl(
+      container.querySelector('button[aria-label="Saved configurations"]')!,
+    );
+    const options = [...container.querySelectorAll('[role="option"]')];
+    expect(
+      options.some((option) => option.textContent?.includes('From phone')),
+    ).toBe(true);
+
+    await clickEl(
+      options.find((option) => option.textContent?.includes('Manage'))!,
+    );
+    // Saved elsewhere, and its news has not reached this window yet.
+    stored.runConfigs = [
+      ...stored.runConfigs,
+      setup({ id: 'late', name: 'Later still' }),
+    ];
+    await act(async () => {
+      document
+        .querySelector('[role="dialog"] button[aria-label="Reorder Mine"]')!
+        .dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+        );
+    });
+    await settle();
+
+    expect(stored.runConfigs.map((config) => config.name)).toEqual([
+      'Mine two',
+      'Mine',
+      'From phone',
+      'Later still',
+    ]);
+  });
+
+  it('leaves the user in the thread they went to while the new chat was created', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const made = pending<ChatRun>();
+    api.createChat.mockReturnValue(made.promise);
+    const opened: (string | null)[] = [];
+    const container = await mount(aClient(), undefined, {
+      onActiveRunChange: (id: string | null) => {
+        opened.push(id);
+      },
+    });
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    await clickRun(container, 'Other thread');
+    await typeTask(container, 'half a reply');
+
+    made.answer({ ...run1, id: 'r-new', title: 'Fresh' });
+    await settle();
+    await settle();
+
+    expect(opened.at(-1)).toBe('r2');
+    expect(boxText(container)).toBe('half a reply');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'r-new' }),
+    );
+    expect(container.querySelector('aside')?.textContent).toContain('Fresh');
+  });
+
+  it.each(['by way of another thread', 'by pressing New chat again'])(
+    'keeps a draft begun %s while the first chat was created',
+    async (way) => {
+      const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
+      const billing = aProject({
+        id: 'p2',
+        name: 'Billing',
+        folder: '/billing',
+      });
+      projectsApi.listProjects.mockResolvedValue([shop, billing]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: shop });
+      api.listChats.mockResolvedValue([
+        { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+      ]);
+      const made = pending<ChatRun>();
+      api.createChat.mockReturnValueOnce(made.promise);
+      const opened: (string | null)[] = [];
+      const container = await mount(aClient(), undefined, {
+        onActiveRunChange: (id: string | null) => {
+          opened.push(id);
+        },
+      });
+      await settle();
+      await typeTask(container, 'for Shop');
+      await pressEnter(container);
+      if (way === 'by way of another thread') {
+        await clickRun(container, 'Other thread');
+      }
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await settle();
+      await pickWhere(container, 'Project', 'Billing');
+      await settle();
+      await typeTask(container, 'for Billing');
+
+      made.answer({ ...run1, id: 'r-new', title: 'Fresh' });
+      await settle();
+      await settle();
+
+      expect(opened).not.toContain('r-new');
+      expect(boxText(container)).toBe('for Billing');
+      expect(pillText(container)).toContain('Billing');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(api.sendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: 'r-new',
+          sendMessageDto: expect.objectContaining({ text: 'for Shop' }),
+        }),
+      );
+
+      // The draft is a chat of its own, in the folder it was written for.
+      api.createChat.mockResolvedValue({ ...run1, id: 'r-billing' });
+      await pressEnter(container);
+      expect(api.createChat).toHaveBeenLastCalledWith({
+        createChatDto: expect.objectContaining({ cwd: '/billing' }),
+      });
+      expect(opened.at(-1)).toBe('r-billing');
+    },
+  );
+
+  describe.each(['a chat', 'a team'])('while %s is being created', (kind) => {
+    const SENT = 'run the smoke checks';
+    const start = (): typeof api.createChat =>
+      kind === 'a team' ? teamApi.startTeamRun : api.createChat;
+    const startElsewhere = (): typeof api.createChat =>
+      kind === 'a team' ? api.createChat : teamApi.startTeamRun;
+    const DEV_TEAM = { slug: 'dev', name: 'Dev team', members: [] };
+    const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
+    const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
+    const FOR_SHOP = kind === 'a team' ? 'Dev team in Shop' : 'Shop';
+    const REFUSED = `Message to ${FOR_SHOP} · main was not sent: no room for it.`;
+    let shopBranch: string;
+    beforeEach(() => {
+      shopBranch = 'main';
+    });
+    const kept = (container: HTMLElement): HTMLElement[] => [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="unsent-messages"] li',
+      ),
+    ];
+    const press = async (row: HTMLElement, label: string): Promise<void> => {
+      await clickEl(
+        [...row.querySelectorAll('button')].find(
+          (button) => button.textContent === label,
+        )!,
+      );
+      await settle();
+    };
+    /** What the last start of a run was told: the chat's dto, or the team's. */
+    const startedWith = (
+      call: typeof api.createChat = start(),
+    ): Record<string, unknown> => {
+      const sent = call.mock.lastCall![0] as unknown as Record<
+        string,
+        Record<string, unknown>
+      >;
+      return (sent.createChatDto ?? sent.runTeamDto)!;
+    };
+
+    /** Send `SENT`, whose chat is made, or refused, only when the test says. */
+    async function sendAndHold(): Promise<{
+      container: HTMLElement;
+      opened: (string | null)[];
+      show: (active: boolean) => Promise<void>;
+      answer: () => Promise<void>;
+      refuse: () => Promise<void>;
+      fireProjectsChanged: () => void;
+    }> {
+      projectsApi.listProjects.mockResolvedValue([shop, billing]);
+      projectsApi.resolveProjectForFolder.mockImplementation(((asked: {
+        path: string;
+      }) =>
+        Promise.resolve({
+          project: [shop, billing].find((p) => p.folder === asked.path) ?? null,
+        })) as never);
+      window.geniro.getGitInfo = vi.fn((dir: string) =>
+        Promise.resolve(repoOn(dir === '/proj' ? shopBranch : 'trunk')),
+      );
+      teamApi.listTeams.mockResolvedValue([DEV_TEAM]);
+      stored.lastChatTarget = kind === 'a team' ? 'team:dev' : 'claude';
+      stored.runConfigs = [
+        setup({
+          name: 'Billing work',
+          cwd: '/billing',
+          projectId: 'p2',
+          target: kind === 'a team' ? 'claude' : 'team:dev',
+        }),
+      ];
+      api.listChats.mockResolvedValue([
+        { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+      ]);
+      let answer: (run: ChatRun) => void = () => undefined;
+      let refuse: (err: Error) => void = () => undefined;
+      start().mockReturnValueOnce(
+        new Promise<ChatRun>((resolve, reject) => {
+          answer = resolve;
+          refuse = reject;
+        }),
+      );
+      const opened: (string | null)[] = [];
+      const { client: bare, fireProjectsChanged } = makeClient();
+      const client = Object.assign(bare, {
+        onUsageRecorded: () => () => undefined,
+      });
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      roots.push(root);
+      const show = async (active: boolean): Promise<void> => {
+        await act(async () => {
+          root.render(
+            <Chats
+              client={client}
+              handle={handle}
+              active={active}
+              onActiveRunChange={(id) => {
+                opened.push(id);
+              }}
+            />,
+          );
+        });
+        await settle();
+      };
+      await show(true);
+      await typeTask(container, SENT);
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(1);
+      return {
+        container,
+        opened,
+        show,
+        fireProjectsChanged,
+        answer: async () => {
+          answer({
+            ...run1,
+            id: 'r-new',
+            title: 'Fresh',
+            teamId: kind === 'a team' ? 'dev' : null,
+          });
+          await settle();
+          await settle();
+        },
+        refuse: async () => {
+          refuse(new Error('no room for it'));
+          await settle();
+          await settle();
+        },
+      };
+    }
+    const pressNewChat = async (container: HTMLElement): Promise<void> => {
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await settle();
+    };
+
+    it.each([`${SENT} only in Billing`, SENT])(
+      'leaves the next draft whole when it reads "%s"',
+      async (draft) => {
+        const { container, opened, answer } = await sendAndHold();
+        await pressNewChat(container);
+        await typeTask(container, draft);
+
+        await answer();
+
+        expect(boxText(container)).toBe(draft);
+        expect(opened).not.toContain('r-new');
+        expect(container.querySelector('aside')?.textContent).toContain(
+          'Fresh',
+        );
+        if (kind === 'a chat') {
+          expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+          expect(api.sendChatMessage).toHaveBeenCalledWith(
+            expect.objectContaining({
+              runId: 'r-new',
+              sendMessageDto: expect.objectContaining({ text: SENT }),
+            }),
+          );
+        }
+      },
+    );
+
+    it('stays on the new chat the user came back to from another section', async () => {
+      const { container, opened, show, answer } = await sendAndHold();
+      await show(false);
+      await show(true);
+
+      await answer();
+
+      expect(opened).not.toContain('r-new');
+      expect(boxText(container)).toBe('');
+      expect(container.querySelector('aside')?.textContent).toContain('Fresh');
+    });
+
+    it('never puts a refused message under another project, and opens it in its own', async () => {
+      const { container, refuse } = await sendAndHold();
+      await applySetup(container, 'Billing work');
+      await typeTask(container, 'for Billing');
+
+      await refuse();
+      expect(boxText(container)).toBe('for Billing');
+      expect(kept(container).map((row) => row.textContent)).toEqual([
+        expect.stringContaining(REFUSED),
+      ]);
+
+      startElsewhere().mockResolvedValueOnce({ ...run1, id: 'r-billing' });
+      await pressEnter(container);
+      expect(startedWith(startElsewhere())).toMatchObject({ cwd: '/billing' });
+      await pressNewChat(container);
+      expect(pillText(container)).toBe('inBilling·trunk');
+      expect(boxText(container)).toBe('');
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(1);
+
+      await press(kept(container)[0]!, 'Open');
+      expect(pillText(container)).toBe('inShop·main');
+      expect(boxText(container)).toBe(SENT);
+      expect(kept(container)).toEqual([]);
+
+      start().mockResolvedValueOnce({
+        ...run1,
+        id: 'r-shop',
+        status: 'pending',
+      });
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(2);
+      expect(startedWith()).toMatchObject({ cwd: '/proj' });
+      if (kind === 'a team') {
+        expect(startedWith()).toMatchObject({ prompt: SENT });
+      } else {
+        expect(api.sendChatMessage).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            runId: 'r-shop',
+            sendMessageDto: expect.objectContaining({ text: SENT }),
+          }),
+        );
+      }
+    });
+
+    it('sets a draft aside, with its place, to open a refused message over it', async () => {
+      const { container, refuse } = await sendAndHold();
+      await applySetup(container, 'Billing work');
+      await typeTask(container, 'for Billing');
+      await refuse();
+
+      await press(kept(container)[0]!, 'Open');
+      expect(boxText(container)).toBe(SENT);
+      expect(kept(container).map((row) => row.textContent)).toEqual([
+        expect.stringContaining(
+          `Draft for ${kind === 'a team' ? 'Billing' : 'Dev team in Billing'} · trunk is set aside.`,
+        ),
+      ]);
+
+      // Opening the draft leaves the message with its own place again.
+      await press(kept(container)[0]!, 'Open');
+      expect(boxText(container)).toBe('for Billing');
+      expect(pillText(container)).toBe('inBilling·trunk');
+      expect(kept(container).map((row) => row.textContent)).toEqual([
+        expect.stringContaining(REFUSED),
+      ]);
+    });
+
+    it.each(['', 'another task'])(
+      'leaves a new chat for the same place as it is, holding "%s"',
+      async (draft) => {
+        const { container, refuse } = await sendAndHold();
+        await pressNewChat(container);
+        if (draft !== '') {
+          await typeTask(container, draft);
+        }
+
+        await refuse();
+
+        expect(boxText(container)).toBe(draft);
+        expect(kept(container)[0]?.textContent).toContain(REFUSED);
+      },
+    );
+
+    it('takes the folder back to the branch the message was written for', async () => {
+      const { container, refuse } = await sendAndHold();
+      await applySetup(container, 'Billing work');
+      await refuse();
+      shopBranch = 'dev';
+      const switched = pending<BranchSwitchResult>();
+      window.geniro.switchBranch = vi.fn(() => switched.promise);
+
+      await press(kept(container)[0]!, 'Open');
+      expect(window.geniro.switchBranch).toHaveBeenCalledWith('/proj', 'main');
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(1);
+
+      switched.answer({
+        ok: false,
+        branch: 'dev',
+        error: 'Uncommitted changes in this folder',
+        dirty: true,
+        worktree: null,
+      });
+      await settle();
+      await settle();
+      expect(start()).toHaveBeenCalledTimes(1);
+      expect(boxText(container)).toBe(SENT);
+      expect(noticeText(container)).toContain('could not switch to main');
+    });
+
+    it('sends nothing for a deleted project until the user says where it goes', async () => {
+      const { container, refuse, fireProjectsChanged } = await sendAndHold();
+      await applySetup(container, 'Billing work');
+      projectsApi.listProjects.mockResolvedValue([billing]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+      await act(async () => fireProjectsChanged());
+      await settle();
+      await refuse();
+      // Left and opened again, the message still names what it was for.
+      for (let opened = 0; opened < 2; opened++) {
+        expect(kept(container)[0]?.textContent).toContain(
+          `${REFUSED} The project no longer exists.`,
+        );
+        await press(kept(container)[0]!, 'Open');
+        expect(boxText(container)).toBe(SENT);
+        expect(noticeText(container)).toContain('Shop no longer exists.');
+        expect(sendButton(container).disabled).toBe(true);
+        await pressEnter(container);
+        expect(start()).toHaveBeenCalledTimes(1);
+        if (opened === 0) {
+          await pressNewChat(container);
+        }
+      }
+
+      await press(
+        container.querySelector<HTMLElement>('[data-slot="new-chat-notice"]')!,
+        'Use this folder',
+      );
+      expect(noticeText(container)).toBe('');
+      start().mockResolvedValueOnce({
+        ...run1,
+        id: 'r-shop',
+        status: 'pending',
+      });
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(2);
+      expect(startedWith()).toMatchObject({ cwd: '/proj' });
+      expect(startedWith()).not.toHaveProperty('projectId');
+    });
+
+    it('holds a refused message in its box when its project is deleted', async () => {
+      const { container, refuse, fireProjectsChanged } = await sendAndHold();
+      await refuse();
+      projectsApi.listProjects.mockResolvedValue([billing]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+      await act(async () => fireProjectsChanged());
+      await settle();
+      expect(boxText(container)).toBe(SENT);
+      expect(noticeText(container)).toContain('Shop no longer exists.');
+      expect(noticeText(container)).not.toContain('Retry');
+      expect(sendButton(container).disabled).toBe(true);
+
+      await pickWhere(container, 'Project', 'Billing');
+      await settle();
+      expect(sendButton(container).disabled).toBe(false);
+    });
+
+    it('shows the branch the folder is on when it could not be taken back', async () => {
+      const { container, refuse } = await sendAndHold();
+      await refuse();
+      // Another tool moves the folder; nothing tells this screen.
+      shopBranch = 'dev';
+      window.geniro.switchBranch = vi.fn(() =>
+        Promise.reject(
+          new RemoteChannelDeniedError({
+            code: 'REMOTE_CHANNEL_DENIED',
+            channel: IPC.switchBranch,
+            reason: 'switches the branch',
+          }),
+        ),
+      );
+      vi.mocked(window.geniro.getGitInfo).mockClear();
+      await clickRun(container, 'Other thread');
+      const read = window.geniro.getGitInfo;
+      window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn('main')));
+      await pressNewChat(container);
+      expect(pillText(container)).toBe('inShop·main');
+      window.geniro.getGitInfo = read;
+
+      await press(kept(container)[0]!, 'Open');
+      expect(noticeText(container)).toContain('can only be done on your Mac');
+      expect(pillText(container)).toBe('inShop·dev');
+
+      // The message keeps the branch it was written for.
+      await pressNewChat(container);
+      expect(kept(container)[0]?.textContent).toContain(REFUSED);
+    });
+
+    it('deletes a kept message on a press', async () => {
+      const { container, refuse } = await sendAndHold();
+      await pressNewChat(container);
+      await refuse();
+      await press(kept(container)[0]!, 'Delete');
+      expect(kept(container)).toEqual([]);
+      await pressNewChat(container);
+      expect(boxText(container)).toBe('');
+    });
+
+    it('keeps a message refused in its box with its place once the user leaves it', async () => {
+      const { container, refuse } = await sendAndHold();
+      await refuse();
+      expect(boxText(container)).toBe(SENT);
+      expect(noticeText(container)).toContain('no room for it');
+      expect(noticeText(container)).toContain('Retry');
+
+      await clickRun(container, 'Other thread');
+      await applySetup(container, 'Billing work');
+      expect(boxText(container)).toBe('');
+      expect(noticeText(container)).toBe('');
+      expect(kept(container)[0]?.textContent).toContain(REFUSED);
+    });
+
+    it('takes a refused message out of its box when another device moves the folder', async () => {
+      const { container, refuse } = await sendAndHold();
+      await refuse();
+      stored.projectFolder = '/billing';
+      await act(async () => {
+        for (const listener of settingsListeners) {
+          listener();
+        }
+      });
+      await settle();
+      expect(pillText(container)).toBe('inBilling·trunk');
+      expect(boxText(container)).toBe('');
+      expect(kept(container)[0]?.textContent).toContain(REFUSED);
+    });
+
+    it('begins another chat when the place is changed under a message on its way', async () => {
+      const { container, opened, answer } = await sendAndHold();
+      await pickWhere(container, 'Project', 'Billing');
+      await settle();
+      expect(boxText(container)).toBe('');
+      await typeTask(container, 'for Billing');
+
+      await answer();
+      expect(opened).not.toContain('r-new');
+      expect(boxText(container)).toBe('for Billing');
+      expect(pillText(container)).toBe('inBilling·trunk');
+    });
+
+    it('keeps a refused message the user has written over', async () => {
+      const { container, refuse } = await sendAndHold();
+      await typeTask(container, 'something else');
+      await refuse();
+      expect(boxText(container)).toBe('something else');
+      expect(kept(container)[0]?.textContent).toContain(REFUSED);
+      await press(kept(container)[0]!, 'Open');
+      expect(boxText(container)).toBe(SENT);
+      expect(kept(container)[0]?.textContent).toContain('is set aside');
+    });
+
+    it('says where a refused message waits to a user in another thread', async () => {
+      const { container, refuse } = await sendAndHold();
+      await clickRun(container, 'Other thread');
+      await refuse();
+      expect(container.textContent).toContain(
+        `${REFUSED} It waits under New chat.`,
+      );
+      expect(boxText(container)).toBe('');
+
+      await pressNewChat(container);
+      expect(container.textContent).not.toContain('It waits under New chat.');
+      expect(kept(container)).toHaveLength(1);
+    });
+  });
+
+  it('keeps the pictures of a refused message with its text', async () => {
+    const made = Promise.withResolvers<ChatRun>();
+    api.createChat.mockReturnValueOnce(made.promise);
+    const container = await mount(aClient());
+    await typeTask(container, 'look at this');
+    const paste = new Event('paste', { bubbles: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: {
+        files: [
+          new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'shot.png', {
+            type: 'image/png',
+          }),
+        ],
+      },
+    });
+    const staged = (): number =>
+      container.querySelectorAll('[data-slot="staged-attachment"]').length;
+    await act(async () => {
+      container.querySelector('textarea')!.dispatchEvent(paste);
+    });
+    await act(async () => {
+      await vi.waitFor(() => expect(staged()).toBe(1));
+    });
+    await pressEnter(container);
+    await typeTask(container, 'written over');
+    made.reject(new Error('no room for it'));
+    await settle();
+    await settle();
+    await clickEl(
+      container.querySelector(
+        '[data-slot="unsent-messages"] li button[title^="Back"]',
+      )!,
+    );
+    await settle();
+    expect(boxText(container)).toBe('look at this');
+    expect(staged()).toBe(1);
+  });
+
+  it('never hands a deleted team’s message to another agent by itself', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      { slug: 'dev', name: 'Dev team', members: [] },
+    ]);
+    teamApi.startTeamRun.mockRejectedValueOnce(new Error('no such team'));
+    stored.lastChatTarget = 'team:dev';
+    const container = await mount(aClient());
+    await settle();
+    await typeTask(container, 'for the team');
+    await pressEnter(container);
+
+    teamApi.listTeams.mockResolvedValue([]);
+    await act(async () => announceTeamsChanged());
+    await settle();
+    for (let opened = 0; opened < 3; opened++) {
+      expect(boxText(container)).toBe('for the team');
+      expect(noticeText(container)).toBe(
+        'Dev team no longer exists. Choose who answers to send this.',
+      );
+      expect(whoTrigger(container).textContent).toContain('Dev team');
+      expect(sendButton(container).disabled).toBe(true);
+      await pressEnter(container);
+      expect(api.createChat).not.toHaveBeenCalled();
+      expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
+
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await settle();
+      expect(boxText(container)).toBe('');
+      expect(whoTrigger(container).textContent).toContain('claude');
+      const row = container.querySelector('[data-slot="unsent-messages"] li')!;
+      expect(row.textContent).toContain(
+        'Message to Dev team in proj · main was not sent: no such team. The team no longer exists.',
+      );
+      await clickEl(row.querySelector('button[title^="Back"]')!);
+      await settle();
+    }
+
+    await clickEl(whoTrigger(container));
+    await clickEl(container.querySelector('button[title="claude"]')!);
+    await settle();
+    expect(noticeText(container)).toBe('');
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a message whose branch was refused after the user had left it', async () => {
+    stored.runConfigs = [setup({ branch: 'dev' })];
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const container = await mount(aClient());
+    await applySetup(container, 'Setup A');
+    await typeTask(container, 'go');
+    await pressEnter(container);
+    await pickWhere(container, 'Folder', '/second');
+    await settle();
+
+    switched.answer({
+      ok: false,
+      branch: 'main',
+      error: 'Uncommitted changes in this folder',
+      dirty: true,
+      worktree: null,
+    });
+    await settle();
+    await settle();
+    expect(api.createChat).not.toHaveBeenCalled();
+    expect(boxText(container)).toBe('');
+    expect(
+      container.querySelector('[data-slot="unsent-messages"]')?.textContent,
+    ).toContain('Message to proj · dev was not sent: the branch change');
+  });
+
+  it('empties the new-chat box of the message once its chat was made elsewhere', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const made = pending<ChatRun>();
+    api.createChat.mockReturnValue(made.promise);
+    const container = await mount(aClient());
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    await clickRun(container, 'Other thread');
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await settle();
+
+    made.answer({ ...run1, id: 'r-new', title: 'Fresh' });
+    await settle();
+    await settle();
+
+    expect(container.querySelector('aside')?.textContent).toContain('Fresh');
+    expect(boxText(container)).toBe('');
+  });
+
+  it('waits for the branch and stays put for a team run too', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      { slug: 'dev', name: 'Dev team', members: [] },
+    ]);
+    stored.runConfigs = [setup({ target: 'team:dev', branch: 'dev' })];
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const made = pending<ChatRun>();
+    teamApi.startTeamRun.mockReturnValue(made.promise);
+    const opened: (string | null)[] = [];
+    const container = await mount(aClient(), undefined, {
+      onActiveRunChange: (id: string | null) => {
+        opened.push(id);
+      },
+    });
+    await applySetup(container, 'Setup A');
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    expect(teamApi.startTeamRun).not.toHaveBeenCalled();
+    switched.answer({
+      ok: true,
+      branch: 'dev',
+      error: null,
+      dirty: false,
+      worktree: null,
+    });
+    await settle();
+    await settle();
+    expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
+
+    await clickRun(container, 'Other thread');
+    made.answer({ ...run1, id: 'w9', title: 'Team run', teamId: 'dev' });
+    await settle();
+    await settle();
+    expect(opened.at(-1)).toBe('r2');
+  });
+
+  it('says a first message that failed in its own thread, not in the one being read', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, id: 'r2', title: 'Other thread', status: 'completed' },
+    ]);
+    const made = pending<ChatRun>();
+    api.createChat.mockReturnValue(made.promise);
+    api.sendChatMessage.mockRejectedValue(new Error('no such agent'));
+    const container = await mount(aClient());
+    await typeTask(container, 'start it');
+    await pressEnter(container);
+    await clickRun(container, 'Other thread');
+    made.answer({ ...run1, id: 'r-new', title: 'Fresh', status: 'completed' });
+    await settle();
+    await settle();
+    expect(container.textContent).not.toContain('no such agent');
+
+    await clickRun(container, 'Fresh');
+    await settle();
+    expect(container.textContent).toContain('no such agent');
+    expect(boxText(container)).toBe('start it');
+  });
+
+  it('starts no agent at an effort its model does not have', async () => {
+    stored.lastChatTarget = 'cursor-agent';
+    agentsApi.listAgentModels.mockResolvedValue(
+      ['opus', 'grok'].map((id) => ({ id, label: id, source: 'builtin' })),
+    );
+    agentsApi.listAgentEfforts.mockImplementation(
+      ({ model }: { model?: string }) =>
+        Promise.resolve({
+          efforts: (model === 'grok' ? ['low'] : ['low', 'max']).map((id) => ({
+            id,
+            label: id,
+          })),
+          unavailableReason: null,
+        }),
+    );
+    const container = await mount(aClient());
+    await pickSetting(container, 'Model', 'opus');
+    await settle();
+    await pickSetting(container, 'Effort', 'Max');
+    await pickSetting(container, 'Model', 'grok');
+    await settle();
+    expect(modelTrigger(container).textContent).not.toContain('Max');
+
+    await typeTask(container, 'go');
+    await pressEnter(container);
+
+    const dto = api.createChat.mock.calls[0]![0].createChatDto;
+    expect(dto.model).toBe('grok');
+    expect(dto.effort).toBeUndefined();
+  });
+
+  it('greys the branch on a phone, and says why a configuration left it alone', async () => {
+    runtime.remote = true;
+    stored.runConfigs = [setup({ branch: 'dev' })];
+    window.geniro.switchBranch = vi.fn(() =>
+      Promise.reject(
+        new RemoteChannelDeniedError({
+          code: 'REMOTE_CHANNEL_DENIED',
+          channel: IPC.switchBranch,
+          reason: 'switches the branch',
+        }),
+      ),
+    );
+    const container = await mount(aClient());
+    await settle();
+    await clickEl(wherePill(container));
+    const row = panelRowLabelled(container, 'Branch') as HTMLButtonElement;
+    expect(row.disabled).toBe(true);
+    expect(row.textContent).toContain('On your Mac');
+    await clickEl(wherePill(container));
+
+    await applySetup(container, 'Setup A');
+
+    expect(noticeText(container)).toContain('can only be done on your Mac');
+    expect(
+      container.querySelector('[data-tone]')?.getAttribute('data-tone'),
+    ).toBe('warning');
+  });
+
+  it('says that a branch could not be switched when the call itself fails', async () => {
+    window.geniro.switchBranch = vi.fn(() =>
+      Promise.reject(new Error('connection lost')),
+    );
+    const container = await mount(aClient());
+    await settle();
+
+    await pickWhere(container, 'Branch', 'dev');
+    await settle();
+
+    expect(noticeText(container)).toContain('connection lost');
+    expect(pillText(container)).toContain('main');
+  });
+
+  it('starts the chat once its configuration has switched the branch', async () => {
+    stored.runConfigs = [setup({ branch: 'dev' })];
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const container = await mount(aClient());
+    await applySetup(container, 'Setup A');
+    await typeTask(container, 'go');
+    await pressEnter(container);
+    expect(window.geniro.switchBranch).toHaveBeenCalledWith('/proj', 'dev');
+    expect(api.createChat).not.toHaveBeenCalled();
+
+    switched.answer({
+      ok: true,
+      branch: 'dev',
+      error: null,
+      dirty: false,
+      worktree: null,
+    });
+    await settle();
+    await settle();
+
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the message in its box when the branch it waited for was refused', async () => {
+    stored.runConfigs = [setup({ branch: 'dev' })];
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const container = await mount(aClient());
+    await applySetup(container, 'Setup A');
+    await typeTask(container, 'go');
+    await pressEnter(container);
+
+    switched.answer({
+      ok: false,
+      branch: 'main',
+      error: 'Uncommitted changes in this folder — the branch stays put',
+      dirty: true,
+      worktree: null,
+    });
+    await settle();
+    await settle();
+    expect(api.createChat).not.toHaveBeenCalled();
+    expect(boxText(container)).toBe('go');
+    expect(noticeText(container)).toContain('Uncommitted changes');
+
+    // The user read why, and sends it to the branch the folder is on.
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the branch again for a new chat and on coming back to the window', async () => {
+    let branch = 'main';
+    window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn(branch)));
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+    const container = await mount(aClient());
+    await clickRun(container, 'My chat');
+    branch = 'dev';
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await settle();
+    expect(pillText(container)).toContain('dev');
+
+    branch = 'main';
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await settle();
+    expect(pillText(container)).toContain('main');
+
+    branch = 'dev';
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await settle();
+    expect(pillText(container)).toContain('dev');
+  });
+
+  it('drops what git answered about a folder the user has left', async () => {
+    window.geniro.getGitInfo = vi.fn((dir: string) =>
+      Promise.resolve(repoOn(dir === '/proj' ? 'main' : 'trunk')),
+    );
+    const switched = pending<BranchSwitchResult>();
+    window.geniro.switchBranch = vi.fn(() => switched.promise);
+    const container = await mount(aClient());
+    await settle();
+    await pickWhere(container, 'Branch', 'dev');
+    await pickWhere(container, 'Folder', '/second');
+    await settle();
+
+    switched.answer({
+      ok: false,
+      branch: 'main',
+      error: 'Uncommitted changes in this folder — the branch stays put',
+      dirty: true,
+      worktree: null,
+    });
+    await settle();
+
+    expect(pillText(container)).toBe('insecond·trunk');
+    expect(noticeText(container)).toBe('');
+    // And that refusal holds back nothing sent to the folder on screen.
+    await typeTask(container, 'go');
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledWith({
+      createChatDto: expect.objectContaining({ cwd: '/second' }),
+    });
+  });
+});
+
 describe('Chats queued messages', () => {
   async function type(container: HTMLElement, text: string): Promise<void> {
     const textarea = container.querySelector('textarea')!;
@@ -23302,6 +24429,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       dirty: true,
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');
@@ -23372,6 +24500,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       worktree: '/proj-worktrees/dev',
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');
@@ -23423,6 +24552,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       dirty: true,
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');
@@ -23466,6 +24596,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
       stashLeft: 'stash@{0}',
     });
     const { client } = makeClient();
+    asOnTheMac(client);
     const container = await mount(client);
 
     await pickWhere(container, 'Branch', 'dev');
@@ -28479,6 +29610,37 @@ describe('Chats — the phone layout (narrow viewport)', () => {
    */
   const pressBack = (container: HTMLElement): Promise<void> =>
     afterPopstate(() => backButton(container)!.click(), 'the back button');
+
+  it('reads the branch again when New chat is opened from the list', async () => {
+    stubNarrowMatchMedia(true);
+    let branch = 'main';
+    window.geniro.getGitInfo = vi.fn(() =>
+      Promise.resolve({
+        isRepo: true,
+        branch,
+        branches: ['main', 'dev'],
+        dirty: false,
+        worktrees: [],
+        worktreeOf: null,
+      }),
+    );
+    const container = await mount(makeClient().client);
+    const openNewChat = async (): Promise<void> => {
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    };
+    await openNewChat();
+    expect(wherePill(container).textContent).toContain('main');
+    await pressBack(container);
+
+    branch = 'dev';
+    await openNewChat();
+    expect(wherePill(container).textContent).toContain('dev');
+  });
 
   it('opens on the chat LIST as a page of its own, with no back button and the composer off screen', async () => {
     stubNarrowMatchMedia(true);

@@ -323,6 +323,9 @@ export function groupRunConfigsByProject<P extends { id: string }>(
 /**
  * The whole list with the entries of `reordered` laid back into the places
  * those entries held, in their new order; every other entry stays put.
+ *
+ * Only the ORDER is read off `reordered`: it is a screen's copy, and an entry
+ * edited or deleted elsewhere meanwhile stays as `configs` has it.
  */
 export function withSubsetOrder(
   configs: readonly RunConfig[],

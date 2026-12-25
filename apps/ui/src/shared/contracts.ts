@@ -2108,7 +2108,10 @@ export interface TaskWorktreeSettleResult {
 export interface BranchSwitchResult {
   ok: boolean;
   branch: string | null;
-  /** Why the switch was refused or failed; null on success. */
+  /**
+   * Why the switch was refused or failed. On success null, or what went wrong
+   * after the branch moved: the repository's own post-checkout hook.
+   */
   error: string | null;
   /**
    * The switch was REFUSED over uncommitted work, rather than having failed.
@@ -2158,7 +2161,7 @@ export interface BranchCarryResult {
   ok: boolean;
   /** The branch now checked out, or null when the folder is no repository. */
   branch: string | null;
-  /** git's own first line when it refused; null on success. */
+  /** git's own first line when it refused; on success as {@link BranchSwitchResult.error}. */
   error: string | null;
   /** As {@link BranchPullResult.stashLeft}. */
   stashLeft: string | null;

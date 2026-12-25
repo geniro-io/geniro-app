@@ -955,12 +955,13 @@ export function Teams({
    */
   const readBack = useLatestCallback(
     async (changed: string, replaceHeld = false): Promise<void> => {
-      if (!api || activeSlug === null) {
+      const { slug } = lastSaved.current;
+      if (!api || slug === null) {
         return;
       }
       const generation = openGeneration.current;
       try {
-        const read = await readOpenTeam(api, activeSlug);
+        const read = await readOpenTeam(api, slug);
         if (read === null) {
           return;
         }
@@ -978,7 +979,7 @@ export function Teams({
           holdStale(false);
           if (onDisk === live) {
             blocksOnDisk.current = loaded.instructionBlocks;
-            markSaved(activeSlug, onDisk);
+            markSaved(slug, onDisk);
           }
           return;
         }
@@ -1000,7 +1001,7 @@ export function Teams({
             ? current
             : null,
         );
-        markSaved(activeSlug, onDisk);
+        markSaved(slug, onDisk);
         setNotice(
           hadUnsaved
             ? `${changed}, replacing the edits made while it worked`
@@ -1050,6 +1051,8 @@ export function Teams({
       if (openGeneration.current !== generation) {
         return;
       }
+      openGeneration.current += 1;
+      setError(null);
       metaBeforeRename.current = null;
       loadedHashRef.current = saved.hash;
       setActiveSlug(saved.slug);

@@ -3759,6 +3759,90 @@ describe('Teams — a team deleted while it is open', () => {
     expect(saveStateOf()).toBe('saved');
   });
 
+  /** The open team deleted under a held edit; the daemon answers its own slug with a 404. */
+  async function openDeletedTeam(): Promise<void> {
+    teamFile();
+    await openBuilder();
+    saveTeam.mockImplementation(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    });
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => {
+      throw new Error(
+        `daemon GET /v1/teams/${slug} failed (404): {"message":"No team '${slug}' in the library"}`,
+      );
+    });
+    await edit();
+    await wait(900);
+    expect(container.textContent).toContain('Deleted elsewhere');
+  }
+
+  const savedAsNew = () => ({ slug: 'first-team', team: EMPTY, hash: 'new-1' });
+
+  it('drops the answer about the deleted team that lands after the new one is saved', async () => {
+    await openDeletedTeam();
+    const created = deferred<ReturnType<typeof savedAsNew>>();
+    createTeam.mockImplementationOnce(() => created.promise);
+    const gone = deferred<never>();
+
+    await press('Save as new team');
+    getTeam.mockImplementationOnce(() => gone.promise);
+    await announceWrite();
+    await act(async () => created.resolve(savedAsNew()));
+    await act(async () =>
+      gone.reject(
+        new Error(
+          'daemon GET /v1/teams/dev-team failed (404): {"message":"No team \'dev-team\' in the library"}',
+        ),
+      ),
+    );
+
+    expect(getTeam).toHaveBeenLastCalledWith({ slug: 'dev-team' });
+    expect(saveStateOf()).toBe('saved');
+    expect(container.textContent).not.toContain('in the library');
+  });
+
+  it('reads the new team when a write is announced before the page draws it', async () => {
+    await openDeletedTeam();
+    const created = deferred<ReturnType<typeof savedAsNew>>();
+    createTeam.mockImplementationOnce(() => created.promise);
+    await press('Save as new team');
+    getTeam.mockClear();
+
+    listTeams.mockImplementationOnce(async () => {
+      announceTeamsChanged();
+      return [summary('first-team', 'Dev Team')];
+    });
+    await act(async () => created.resolve(savedAsNew()));
+
+    expect(getTeam.mock.calls).toEqual([[{ slug: 'first-team' }]]);
+  });
+
+  it('takes back what it said about the deleted team, and still says what fails on the new one', async () => {
+    await openDeletedTeam();
+    await press('Close');
+    await selectMember('Member 2');
+    await pickMemberAction('Member 2', 'Remove member');
+    await press('Remove');
+    const created = deferred<ReturnType<typeof savedAsNew>>();
+    createTeam.mockImplementationOnce(() => created.promise);
+    await press('Save as new team');
+    await announceWrite();
+    expect(container.textContent).toContain(
+      "No team 'dev-team' in the library",
+    );
+
+    await act(async () => created.resolve(savedAsNew()));
+    expect(container.textContent).not.toContain('in the library');
+
+    getTeam.mockImplementation(async () => {
+      throw new Error('disk unreadable');
+    });
+    await announceWrite();
+    expect(container.textContent).toContain('disk unreadable');
+  });
+
   it('says what to fix before saving as a new team what the daemon would refuse', async () => {
     const file = teamFile();
     await openBuilder();

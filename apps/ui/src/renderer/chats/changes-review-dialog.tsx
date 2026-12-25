@@ -996,8 +996,15 @@ function ReviewScreen({
       onGroup={jumpToGroup}
     />
   );
+  const onlyRefresh = archived && review.sending !== 'waiting';
   const title = (
-    <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
+    <div
+      className={cn(
+        'flex min-w-0 flex-1 items-center gap-3 max-sm:gap-y-1',
+        onlyRefresh
+          ? 'max-sm:grid max-sm:grid-cols-[auto_1fr_auto]'
+          : 'max-sm:flex-wrap',
+      )}>
       <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
       <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
         {(plan.hasPullRequests && files.length === 0) ||
@@ -1016,14 +1023,22 @@ function ReviewScreen({
       </span>
       <span
         data-slot="review-scope"
-        className="shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink">
+        className={cn(
+          'shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink',
+          onlyRefresh && 'max-sm:col-span-2 max-sm:col-start-1',
+        )}>
         {plan.hasPullRequests
           ? scopeLine(plan)
           : nothingToCompare
             ? null
             : 'since the thread started'}
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
+      <span
+        className={cn(
+          'ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink',
+          onlyRefresh &&
+            'max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1',
+        )}>
         <Button
           type="button"
           variant="ghost"

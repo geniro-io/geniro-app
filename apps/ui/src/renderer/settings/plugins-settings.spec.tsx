@@ -361,6 +361,147 @@ describe('PluginsSettings', () => {
     });
   });
 
+  it('saves over the newer version from the same folders dialog after a conflict', async () => {
+    api.listPlugins
+      .mockResolvedValueOnce({
+        plugins: [aPlugin({ folders: ['/Users/me/Projects/a'] })],
+      })
+      .mockResolvedValue({
+        plugins: [aPlugin({ folders: ['/Users/me/Projects/a'], hash: 'h2' })],
+      });
+    api.updatePlugin
+      .mockRejectedValueOnce(new Error('the plugin changed since you read it'))
+      .mockResolvedValue(aPlugin({ hash: 'h3' }));
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Edit folders');
+    await pressDialogButton('Save');
+    await pressDialogButton('Save');
+
+    expect(api.updatePlugin).toHaveBeenLastCalledWith({
+      slug: 'deploys',
+      pluginPatchRequestDto: {
+        folders: ['/Users/me/Projects/a'],
+        baseHash: 'h2',
+      },
+    });
+  });
+
+  describe('when another client changes the folders under an open dialog', () => {
+    const A = '/Users/me/Projects/a';
+    const B = '/Users/me/Projects/b';
+    const C = '/Users/me/Projects/c';
+
+    const changeElsewhere = async (folders: string[]): Promise<void> => {
+      api.listPlugins.mockResolvedValue({
+        plugins: [aPlugin({ folders, hash: 'h2' })],
+      });
+      await act(async () => {
+        for (const listener of changedListeners) {
+          listener({ slug: 'deploys' });
+        }
+      });
+      await settle();
+    };
+
+    const openDialog = async (folders: string[]): Promise<void> => {
+      api.listPlugins.mockResolvedValue({ plugins: [aPlugin({ folders })] });
+      api.updatePlugin.mockResolvedValue(aPlugin({ hash: 'h3' }));
+      await mount();
+      await openMenu('Prod deploys');
+      await pressOption('Edit folders');
+    };
+
+    const removeFolder = async (folder: string): Promise<void> => {
+      await act(async () => {
+        document
+          .querySelector<HTMLButtonElement>(
+            `[role="dialog"] button[aria-label="Remove ${folder}"]`,
+          )!
+          .click();
+      });
+    };
+
+    const saveButton = (): HTMLButtonElement =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ].find((node) => node.textContent?.trim() === 'Save')!;
+
+    const removable = (): (string | null)[] =>
+      [...document.querySelectorAll('button[aria-label^="Remove "]')].map(
+        (node) => node.getAttribute('aria-label'),
+      );
+
+    it.each([
+      ['another folder', [], [B]],
+      ['one of the folders named twice', [A, B], [A, A]],
+    ])(
+      'never widens a plugin narrowed to %s from a dialog nobody edited',
+      async (_what, before, after) => {
+        await openDialog(before);
+        await changeElsewhere(after);
+
+        expect(saveButton().disabled).toBe(true);
+        await pressDialogButton('Changed elsewhere…');
+        await pressDialogButton('Use those folders');
+        await pressDialogButton('Save');
+
+        expect(api.updatePlugin).toHaveBeenCalledExactlyOnceWith({
+          slug: 'deploys',
+          pluginPatchRequestDto: {
+            folders: [...new Set(after)],
+            baseHash: 'h2',
+          },
+        });
+      },
+    );
+
+    it('keeps the draft on show until the user picks a list, and saves the one they keep', async () => {
+      await openDialog([A, B]);
+      await removeFolder(A);
+      await changeElsewhere([C]);
+
+      expect(removable()).toEqual([`Remove ${B}`]);
+      expect(saveButton().disabled).toBe(true);
+
+      await pressDialogButton('Changed elsewhere…');
+      expect(document.body.textContent).toContain('Projects/c');
+      await pressDialogButton('Keep my list');
+      await pressDialogButton('Save');
+
+      expect(api.updatePlugin).toHaveBeenCalledExactlyOnceWith({
+        slug: 'deploys',
+        pluginPatchRequestDto: { folders: [B], baseHash: 'h2' },
+      });
+    });
+
+    it('asks again when the folders change once more before the user picks', async () => {
+      await openDialog([A]);
+      await changeElsewhere([B]);
+      await pressDialogButton('Changed elsewhere…');
+      await changeElsewhere([C]);
+
+      await pressDialogButton('Use those folders');
+
+      expect(removable()).toEqual([`Remove ${B}`]);
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it('says nothing when the other client came to the same folders', async () => {
+      await openDialog([A, B]);
+      await removeFolder(A);
+      await changeElsewhere([B, B]);
+      expect(saveButton().disabled).toBe(false);
+
+      await removeFolder(B);
+
+      expect(saveButton().disabled).toBe(false);
+    });
+  });
+
   it('holds the folders dialog’s ✕ while its save is on the way, and lets it go once the save fails', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     let fail: (error: Error) => void = () => undefined;

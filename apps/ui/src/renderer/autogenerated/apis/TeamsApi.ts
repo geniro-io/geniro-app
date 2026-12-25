@@ -718,6 +718,10 @@ export class TeamsApi extends runtime.BaseAPI {
 
         const queryParameters: any = {};
 
+        if (requestParameters['slug'] != null) {
+            queryParameters['slug'] = requestParameters['slug'];
+        }
+
         if (requestParameters['memories'] != null) {
             queryParameters['memories'] = requestParameters['memories'];
         }
@@ -737,8 +741,7 @@ export class TeamsApi extends runtime.BaseAPI {
             }
         }
 
-        let urlPath = `/v1/teams/{slug}`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+        let urlPath = `/v1/teams`;
 
         const response = await this.request({
             path: urlPath,

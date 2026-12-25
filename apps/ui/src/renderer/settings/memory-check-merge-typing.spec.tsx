@@ -97,6 +97,7 @@ describe('memory check merge — typing redraws the field, not the form', () => 
           remote={false}
           settings={null}
           projectName={() => null}
+          projectRemoved={() => false}
           teamName={() => null}
         />,
       );

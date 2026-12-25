@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -457,6 +464,24 @@ describe('TeamChatService', () => {
     expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
     expect(analyses.deleteTeamAnalyses).toHaveBeenCalledWith(slug);
     expect(memory.settleDeletedTeam).toHaveBeenCalledWith(slug, 'forget');
+  });
+
+  it('deletes a team whose file does not load like any other, its file kept in the backups', async () => {
+    const { slug } = await store.create(WF);
+    await overlays.save(slug, 'p1', { members: {} });
+    const { directory, path } = store.locate(slug);
+    await writeFile(path, 'name: [');
+
+    await service.deleteTeam(slug, 'keep');
+
+    await expect(store.get(slug)).rejects.toThrow(NotFoundException);
+    expect(await overlays.listForTeam(slug)).toEqual([]);
+    expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
+    const copies = await readdir(join(directory, '.backups'));
+    expect(copies).toHaveLength(1);
+    expect(
+      await readFile(join(directory, '.backups', copies[0]!), 'utf8'),
+    ).toBe('name: [');
   });
 
   it('tells the memory whether a team exists, by the library', async () => {

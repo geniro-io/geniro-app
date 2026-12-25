@@ -119,6 +119,18 @@ describe('hostPluginResultText', () => {
     ).toContain('STOP HERE');
   });
 
+  it('says a switched-off plugin shows no block', () => {
+    const text = hostPluginResultText({
+      status: 'saved',
+      slug: 'prod-deploys',
+      path: '/p.yaml',
+      disabled: true,
+    });
+
+    expect(text).toContain('switched off');
+    expect(text).not.toContain('its block shows');
+  });
+
   it('does not tell the agent to stop once the card is answered', () => {
     expect(
       hostPluginResultText({

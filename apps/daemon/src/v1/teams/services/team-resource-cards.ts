@@ -119,6 +119,11 @@ export class DeleteTeamCard
           path: true,
         },
         { kind: 'deleted', label: 'Its builder chat' },
+        {
+          kind: 'kept',
+          label: 'A copy of its file',
+          detail: 'in the library’s .backups folder',
+        },
         { kind: 'kept', label: 'Its memory' },
         { kind: 'kept', label: 'Its knowledge', detail: 'moves to Global' },
         {

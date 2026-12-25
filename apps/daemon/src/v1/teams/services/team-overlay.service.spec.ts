@@ -98,6 +98,18 @@ describe('TeamOverlayService', () => {
     expect(scopes[0]).toMatchObject({ hasOverlay: true, overrides: 1 });
   });
 
+  it('lists the projects of a team whose file does not load, and still refuses a team that is not there', async () => {
+    await service.save('dev', 'p1', { instructionBlocks: [] }, null);
+    await writeFile(store.locate('dev').path, 'name: [');
+
+    expect(await service.scopes('dev')).toMatchObject([
+      { projectName: 'Geniro', active: true, hasOverlay: true, orphans: [] },
+    ]);
+    await expect(service.scopes('gone')).rejects.toMatchObject({
+      errorCode: 'TEAM_NOT_FOUND',
+    });
+  });
+
   it('applies the overlay only to the project’s default team', async () => {
     await service.save(
       'dev',

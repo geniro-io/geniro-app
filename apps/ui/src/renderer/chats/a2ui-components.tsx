@@ -232,6 +232,7 @@ interface SurfaceRender {
   touch: (pointers: readonly string[]) => void;
   inert: boolean;
   opensLink: (url: string) => boolean;
+  rowLimit: number;
 }
 
 const RenderContext = createContext<SurfaceRender | null>(null);
@@ -241,12 +242,15 @@ export function SurfaceBody({
   state,
   inert,
   opensLink = () => true,
+  rowLimit = Infinity,
 }: {
   surface: SurfaceDto;
   state: SurfaceState;
   inert: boolean;
   /** Which resolved link a Button may open; a refused one draws disabled. */
   opensLink?: (url: string) => boolean;
+  /** How many rows a template draws of the data it repeats over. */
+  rowLimit?: number;
 }): React.JSX.Element {
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const byId = new Map(
@@ -262,6 +266,7 @@ export function SurfaceBody({
     touched,
     inert,
     opensLink,
+    rowLimit,
     touch: (pointers) =>
       setTouched((current) => new Set([...current, ...pointers])),
   };
@@ -315,15 +320,25 @@ function Children({
   children: unknown;
   scope: Scope;
 }): React.JSX.Element {
+  const rowLimit = useContext(RenderContext)?.rowLimit ?? Infinity;
+  const all = templateChildren(children, scope);
+  const shown = Array.isArray(children) ? all : all.slice(0, rowLimit);
   return (
     <>
-      {templateChildren(children, scope).map((child, index) => (
+      {shown.map((child, index) => (
         <Node
           key={`${child.componentId}:${child.scope.base}:${index}`}
           id={child.componentId}
           scope={child.scope}
         />
       ))}
+      {shown.length < all.length ? (
+        <p
+          data-slot="a2ui-rows-cut"
+          className="m-0 text-[11px] text-muted-foreground">
+          {`Only the first ${rowLimit} of ${all.length} rows are shown`}
+        </p>
+      ) : null}
     </>
   );
 }

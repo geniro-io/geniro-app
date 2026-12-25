@@ -19,7 +19,7 @@ import type { CommitPerson } from './commit-trailers';
 import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
-import type { MenuCommand } from './shortcuts';
+import type { Chord, MenuCommand } from './shortcuts';
 import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from './themes';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -218,6 +218,9 @@ export type ProfileColor = (typeof PROFILE_COLORS)[number];
 
 /** The longest name a browser tab may carry. TWIN: `BROWSER_TAB_NAME_MAX` in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export const BROWSER_TAB_NAME_MAX = 60;
+
+/** The longest name of an unsaved document main takes. An answer it refuses is an answer that never comes, and the quit then goes ahead. */
+export const UNSAVED_EDIT_NAME_MAX = 300;
 
 /** A tab name holds no control or format character, so it stays one plain line wherever it is shown or listed. */
 export const BROWSER_TAB_NAME_PATTERN = /^[^\p{Cc}\p{Cf}]*$/u;
@@ -2544,6 +2547,7 @@ export interface GeniroApi {
   onOpenPractice(listener: () => void): () => void;
   /** Subscribe to the menu bar's commands that act inside this window, each pressed or reached by its accelerator. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  onMenuChord(listener: (chord: Chord) => void): () => void;
   /**
    * The quit is about to stop the daemon: post the line measurements this window is still holding, then
    * answer {@link lineMeasurementsFlushed} with the id it was asked under (`main/line-measurement-flush.ts`).
@@ -2768,7 +2772,7 @@ export interface GeniroApi {
   ): Promise<ChangesTotals | ChangesBaseUnreachable | null>;
   /** Answer a quit-time {@link onFlushLineMeasurements}: this window has posted what it was holding. */
   lineMeasurementsFlushed(requestId: string): Promise<void>;
-  /** Answer {@link onSaveEdits}: this window has written its edits, all but the documents `unsaved` names. */
+  /** Answer {@link onSaveEdits}: this window has written its edits, all but the documents `unsaved` names, each in at most {@link UNSAVED_EDIT_NAME_MAX} characters. */
   editsSaved(requestId: string, unsaved: string[]): Promise<void>;
   /**
    * Open the user's own terminal on a command — the handoff out of geniro.
@@ -3247,6 +3251,7 @@ export const IPC = {
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',
   onMenuCommand: 'geniro:onMenuCommand',
+  onMenuChord: 'geniro:onMenuChord',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
   onSaveEdits: 'geniro:onSaveEdits',
   onSettingsChanged: 'geniro:onSettingsChanged',

@@ -30,6 +30,12 @@ export const PLUGIN_ERROR_TEXT_MAX = 4096;
 export const PLUGIN_NOT_JSON_HEAD = 2048;
 export const PLUGIN_BUTTON_OUTPUT_TAIL_MAX = 4096;
 
+export const PLUGIN_UNDRAWN_COMPONENTS: ReadonlySet<string> = new Set([
+  'Image',
+  'Video',
+  'AudioPlayer',
+]);
+
 /** View components a plugin may not use: nothing a user types into, and no overlay. */
 export const PLUGIN_REFUSED_COMPONENTS = [
   'TextField',
@@ -139,7 +145,9 @@ export const PluginRunResultSchema = z
     at: z.string().describe('When the command finished (ISO 8601)'),
     data: z
       .unknown()
-      .describe("The command's stdout parsed as JSON, or null when it failed"),
+      .describe(
+        "The command's stdout parsed as JSON; when the run failed, what the last run of this file text that worked printed, or null",
+      ),
     error: z.string().nullable(),
     exitCode: z.number().int().nullable(),
     stderrTail: z.string(),

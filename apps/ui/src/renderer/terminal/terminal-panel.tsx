@@ -1,5 +1,5 @@
 import { ChevronDown, Plus, TerminalIcon, X } from 'lucide-react';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
@@ -8,12 +8,15 @@ import { InlineRenameInput } from '../components/inline-rename-input';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useElementSize } from '../components/use-element-size';
 import {
   MAX_TERMINAL_TAB_NAME,
   type TerminalTab,
   terminalTabLabel,
   type TerminalTabs,
 } from './use-terminal-tabs';
+
+const ROOM_ABOVE_PX = 260;
 
 // Split out: xterm and its stylesheet are only worth loading once somebody
 // actually opens a terminal.
@@ -30,12 +33,21 @@ const TerminalView = lazy(() => import('./terminal-view'));
 export function TerminalPanel({
   terminals,
   onNewTab,
+  below = null,
 }: {
   terminals: TerminalTabs;
   /** Where "+" opens: the shell decides, since it knows the open chat. */
   onNewTab: () => void;
+  /** What stands under the panel in the same column, sharing its height. */
+  below?: HTMLElement | null;
 }): React.JSX.Element | null {
   const { tabs, activeKey, open } = terminals;
+  const [measureColumn, column] = useElementSize<HTMLElement>();
+  const [measureBelow, under] = useElementSize<HTMLElement>();
+  useLayoutEffect(() => {
+    measureColumn(below?.parentElement ?? null);
+    measureBelow(below);
+  }, [below, measureColumn, measureBelow]);
   const {
     width: height,
     minWidth,
@@ -45,9 +57,13 @@ export function TerminalPanel({
   } = usePanelWidth({
     storageKey: 'terminal.panelHeight',
     defaultWidth: 280,
-    minWidth: 120,
+    minWidth: 96,
     maxWidth: 900,
     handleEdge: 'top',
+    room:
+      column.height === 0
+        ? undefined
+        : column.height - under.height - ROOM_ABOVE_PX,
   });
 
   // Nothing until the first tab, and after that HIDDEN rather than unmounted.

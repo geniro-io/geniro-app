@@ -14833,6 +14833,7 @@ export function Chats({
                   <CallDetailHostContext.Provider value={callDetailHost}>
                     <BrowserGrid
                       runId={browserEnabled ? activeRunId : null}
+                      offered={!isHosted && !isRemoteRuntime()}
                       className="relative grid h-full"
                       // The list's width is shared with the shell: the title bar's
                       // divider is placed from it, so the band above ends exactly on
@@ -16884,6 +16885,7 @@ export function Chats({
                             runId: activeRun.id,
                             onOpenFile: setPluginFile,
                             onStale: refreshPluginBlocks,
+                            active,
                             onOpenSettings: onOpenSettings
                               ? () => onOpenSettings('plugins')
                               : undefined,

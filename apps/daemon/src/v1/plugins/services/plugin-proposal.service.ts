@@ -5,8 +5,10 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
 import {
+  type Plugin,
   PLUGIN_SAMPLE_MAX_CHARS,
   PLUGIN_SLUG_RE,
+  PLUGIN_UNDRAWN_COMPONENTS,
   type SavePluginInput,
 } from '../plugins.types';
 import {
@@ -16,6 +18,7 @@ import {
   pluginRowButtons,
   readPluginText,
 } from '../utils/plugin-file';
+import { pluginMatchesFolder } from './plugin-runner.service';
 import { PluginStoreService } from './plugin-store.service';
 
 export type PluginProposalRead =
@@ -62,6 +65,15 @@ export class PluginProposalService {
     const existing =
       input.slug === undefined ? null : await this.store.get(input.slug);
     const slug = input.slug ?? (await this.freeSlug(slugOfName(input.name)));
+    const pictured = input.view.findIndex((component) =>
+      PLUGIN_UNDRAWN_COMPONENTS.has(String(component.component)),
+    );
+    if (pictured >= 0) {
+      return {
+        ok: false,
+        error: `/view/${pictured}/component: a plugin block shows no pictures, video or sound`,
+      };
+    }
     let folders = input.folders ?? existing?.plugin?.folders;
     if (folders === undefined) {
       const run = await this.runs.getById(runId);
@@ -111,6 +123,15 @@ export class PluginProposalService {
       return { ok: false, error: read.error };
     }
     const plugin = read.plugin;
+    if (input.slug === undefined) {
+      const namesake = await this.namesakeOf(plugin);
+      if (namesake !== null) {
+        return {
+          ok: false,
+          error: `/name: "${namesake.name}" already shows in these folders as slug "${namesake.slug}"; pass that slug to change it, or choose another name`,
+        };
+      }
+    }
     const rowButton = pluginRowButtons(plugin.view)[0];
     if (rowButton !== undefined) {
       return {
@@ -139,6 +160,24 @@ export class PluginProposalService {
         sample: input.sample ?? null,
       },
     };
+  }
+
+  private async namesakeOf(
+    added: Plugin,
+  ): Promise<{ slug: string; name: string } | null> {
+    const wanted = added.name.trim().toLowerCase();
+    for (const { slug, plugin } of await this.store.list()) {
+      if (
+        plugin !== null &&
+        plugin.name.trim().toLowerCase() === wanted &&
+        (added.resolvedFolders.length === 0 ||
+          pluginMatchesFolder(plugin, added.resolvedFolders) ||
+          pluginMatchesFolder(added, plugin.resolvedFolders))
+      ) {
+        return { slug, name: plugin.name };
+      }
+    }
+    return null;
   }
 
   private async freeSlug(base: string): Promise<string> {

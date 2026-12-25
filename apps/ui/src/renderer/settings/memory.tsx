@@ -35,6 +35,7 @@ import {
   PassSummary,
 } from '../components/memory-cleanup-dialog';
 import {
+  isRemovedProject,
   MemoryForm,
   type MemoryTeamOption,
   scopeSelectValue,
@@ -121,6 +122,7 @@ interface ProjectOption {
 
 const NO_TRIAGE_AGENTS: readonly AgentKind[] = [];
 const NO_LESSONS: readonly LessonProposal[] = [];
+const NO_PROJECTS: readonly ProjectOption[] = [];
 
 const ALL_SCOPES = 'all';
 const GLOBAL_SCOPE = 'global';
@@ -286,7 +288,7 @@ export function Memory({
   api,
   client,
   teams = null,
-  projects,
+  projects: readProjects,
   focus = null,
   onFocusDone,
   openConflicts = false,
@@ -311,7 +313,8 @@ export function Memory({
   cliDetections?: readonly CliDetection[] | null;
   /** The team library, whose agents' profiles the import reads too. */
   teams?: TeamsClient | null;
-  projects: readonly ProjectOption[];
+  /** Null until the projects are read. */
+  projects: readonly ProjectOption[] | null;
   /** An entry's handle (`m12`) to show alone, as a transcript row asks. */
   focus?: string | null;
   onFocusDone?: () => void;
@@ -324,6 +327,7 @@ export function Memory({
   capabilities?: CapabilitiesDto | null;
   capabilitiesLoading?: boolean;
 }): React.JSX.Element {
+  const projects = readProjects ?? NO_PROJECTS;
   const memorySetting = useNestedSetting('memory', (settings) => {
     setAutoForgetDays(settings.memoryAutoForgetAfterDays);
     setRemoveNotUseful(settings.memoryRemoveNotUseful);
@@ -852,7 +856,7 @@ export function Memory({
       <div className="px-[14px] py-[10px]">
         <MemoryForm
           value={editing.value}
-          projects={projects}
+          projects={readProjects}
           teams={libraryTeamOptions}
           saving={saving}
           error={formError}
@@ -1420,6 +1424,9 @@ export function Memory({
               )
             }
             projectName={projectName}
+            projectRemoved={(projectId) =>
+              isRemovedProject(projectId, readProjects)
+            }
             teamName={teamName}
           />
         }

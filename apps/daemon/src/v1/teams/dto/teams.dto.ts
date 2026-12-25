@@ -288,6 +288,11 @@ export const teamHealthQuerySchema = z.object({
 export class TeamHealthQueryDto extends createZodDto(teamHealthQuerySchema) {}
 
 export const deleteTeamQuerySchema = z.object({
+  slug: z
+    .string()
+    .describe(
+      'The library file to delete, by the name the library lists it under',
+    ),
   memories: z
     .enum(TEAM_MEMORY_FATES)
     .optional()

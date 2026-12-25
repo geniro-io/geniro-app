@@ -35,7 +35,7 @@ export class PluginsService implements OnModuleInit {
   /** A `save_plugin` card's Approve: the file and its approved copy, or why not. */
   async saveApproved(proposal: HostPluginProposal): Promise<HostPluginOutcome> {
     try {
-      await this.store.write(proposal.slug, proposal.text, {
+      const saved = await this.store.write(proposal.slug, proposal.text, {
         baseHash: proposal.baseHash,
         approve: true,
       });
@@ -44,6 +44,7 @@ export class PluginsService implements OnModuleInit {
         status: 'saved',
         slug: proposal.slug,
         path: this.store.pathOf(proposal.slug),
+        ...(saved.plugin?.enabled === false ? { disabled: true } : {}),
       };
     } catch (error) {
       if (error instanceof BaseException) {

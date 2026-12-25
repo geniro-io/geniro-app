@@ -34,6 +34,7 @@ import { raiseWindow } from '../headless';
 import { type AgentOp } from './browser-agent-op';
 import type { ArtifactPreviewPages, PreviewShot } from './browser-agent-wire';
 import {
+  type BrowserDownload,
   chatPartition,
   configureBrowserSession,
   ownCookiePartition,
@@ -127,6 +128,7 @@ interface ChatBrowser {
   bounds: BrowserBounds | null;
   popoutBounds: BrowserBounds | null;
   recent: string[];
+  tabPrefix: string;
   counter: number;
   /** Hosts the user opened in this chat themselves; an agent may read them unasked. */
   userHosts: Set<string>;
@@ -154,6 +156,9 @@ export interface BrowserServiceOptions {
   log?: (message: string) => void;
   /** Whether a chat's jar folder is on disk from an earlier launch. */
   hasJarOnDisk?: (runId: string) => boolean;
+  onDownload?: (download: BrowserDownload) => void;
+  /** What every tab id starts with; its own in every chat of every launch when left out. */
+  tabPrefix?: string;
   /** Draws a page `show_artifact` previews; absent where no window can be made. */
   previewArtifact?: (
     pages: ArtifactPreviewPages,
@@ -187,7 +192,7 @@ function guestContentsOf(options: object): WebContents | undefined {
 }
 
 /** Electron drops a view's contents once they are destroyed, though its typings say otherwise. */
-function liveContentsOf(view: WebContentsView): WebContents | null {
+export function liveContentsOf(view: WebContentsView): WebContents | null {
   const contents = view.webContents as WebContents | undefined;
   return contents === undefined || contents.isDestroyed() ? null : contents;
 }
@@ -224,10 +229,11 @@ function isLocalHost(hostname: string): boolean {
   return (
     hostname === 'localhost' ||
     hostname.endsWith('.localhost') ||
-    /^127(\.\d{1,3}){3}$/.test(hostname) ||
-    hostname === '[::1]'
+    /^127(\.\d{1,3}){3}$/.test(hostname)
   );
 }
+
+const IPV6_HOST = /^\[[\da-f.]*:[\da-f:.]*\]$/;
 
 /** What the address bar's text means: an address as is, or words to search. */
 export function resolveAddress(input: string): string | null {
@@ -245,7 +251,11 @@ export function resolveAddress(input: string): string | null {
   const authority = typed.split(/[/?#]/, 1)[0] ?? typed;
   const hostname = authority.replace(/:\d{0,5}$/, '').toLowerCase();
   let candidate: string | null = null;
-  if (isLocalHost(hostname) || /^[^\s/:]+:\d{1,5}$/.test(authority)) {
+  if (
+    isLocalHost(hostname) ||
+    IPV6_HOST.test(hostname) ||
+    /^[^\s/:]+:\d{1,5}$/.test(authority)
+  ) {
     candidate = `http://${typed}`;
   } else if (hostname.includes('.')) {
     candidate = `https://${typed}`;
@@ -342,7 +352,11 @@ export class BrowserService {
   async chatSession(runId: string): Promise<Session> {
     await this.options.ready;
     const chatSession = electronSession.fromPartition(chatPartition(runId));
-    await configureBrowserSession(chatSession, this.options.proxyPort);
+    await configureBrowserSession(
+      chatSession,
+      this.options.proxyPort,
+      this.options.onDownload,
+    );
     return chatSession;
   }
 
@@ -352,8 +366,7 @@ export class BrowserService {
     options: OpenTabOptions = {},
   ): Promise<string> {
     const chat = this.chatOf(runId);
-    chat.counter += 1;
-    const id = `t${chat.counter}`;
+    const id = this.nextTabId(chat);
     await this.options.ready;
     const ownCookiesLabel = options.ownCookiesLabel ?? null;
     const partition =
@@ -361,7 +374,11 @@ export class BrowserService {
         ? chatPartition(runId)
         : ownCookiePartition(randomUUID());
     const tabSession = electronSession.fromPartition(partition);
-    await configureBrowserSession(tabSession, this.options.proxyPort);
+    await configureBrowserSession(
+      tabSession,
+      this.options.proxyPort,
+      this.options.onDownload,
+    );
     if (this.chats.get(runId) !== chat) {
       throw new Error('The chat was closed before its tab opened');
     }
@@ -462,10 +479,9 @@ export class BrowserService {
     guest?.setBackgroundThrottling(false);
     const chat = this.chatOf(opener.runId);
     const op = this.operationOf(opener);
-    chat.counter += 1;
     const tab = this.addTab(
       chat,
-      `t${chat.counter}`,
+      this.nextTabId(chat),
       new WebContentsView(
         guest === undefined
           ? { webPreferences: tabWebPreferences(opener.partition) }
@@ -693,10 +709,7 @@ export class BrowserService {
   }
 
   popOut(runId: string, title: string): void {
-    const chat = this.chats.get(runId);
-    if (chat === undefined) {
-      return;
-    }
+    const chat = this.chatOf(runId);
     if (chat.popout !== null && !chat.popout.isDestroyed()) {
       raiseWindow(chat.popout);
       return;
@@ -884,12 +897,18 @@ export class BrowserService {
         bounds: null,
         popoutBounds: null,
         recent: [],
+        tabPrefix: this.options.tabPrefix ?? `t${randomUUID().slice(0, 8)}-`,
         counter: 0,
         userHosts: new Set(),
       };
       this.chats.set(runId, chat);
     }
     return chat;
+  }
+
+  private nextTabId(chat: ChatBrowser): string {
+    chat.counter += 1;
+    return `${chat.tabPrefix}${chat.counter}`;
   }
 
   private requireTab(runId: string, tabId: string): BrowserTab {
@@ -908,9 +927,11 @@ export class BrowserService {
   }
 
   private disposeTab(chat: ChatBrowser, tab: BrowserTab): void {
-    tab.op?.abort();
-    tab.authCallback?.();
-    tab.authCallback = null;
+    if (tab.op !== null && !tab.op.signal.aborted) {
+      tab.op.tabClosed = true;
+      tab.op.abort();
+    }
+    this.cancelAuth(tab);
     this.detach(tab);
     liveContentsOf(tab.view)?.close();
     const shared = [...chat.tabs.values()].some(
@@ -919,6 +940,12 @@ export class BrowserService {
     if (tab.ownCookiesLabel !== null && !shared) {
       tab.session.clearStorageData().catch(() => undefined);
     }
+  }
+
+  private cancelAuth(tab: BrowserTab): void {
+    tab.authCallback?.();
+    tab.authCallback = null;
+    tab.authRequest = null;
   }
 
   private dockBack(chat: ChatBrowser, win: BrowserWindow): void {
@@ -1224,6 +1251,14 @@ export class BrowserService {
       },
     );
     contents.on('did-start-navigation', (details) => {
+      if (
+        tab.authCallback !== null &&
+        details.isMainFrame &&
+        !details.isSameDocument
+      ) {
+        this.cancelAuth(tab);
+        refresh();
+      }
       const op = drivingOp(tab);
       if (op !== null && details.isMainFrame && !details.isSameDocument) {
         // The user's address bar, history and reload have no initiator.
@@ -1312,7 +1347,7 @@ export class BrowserService {
         callback();
         return;
       }
-      tab.authCallback?.();
+      this.cancelAuth(tab);
       tab.authCallback = callback;
       tab.authRequest = { host: authInfo.host, realm: authInfo.realm };
       refresh();

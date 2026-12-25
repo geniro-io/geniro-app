@@ -225,6 +225,26 @@ describe('the daemon boots and serves', () => {
     ]);
   });
 
+  it('deletes a listed team file whatever its name holds', async () => {
+    for (const slug of [
+      'qa-équipe (★) #100% + [é]&x=1',
+      'n'.repeat(156),
+      '..',
+    ]) {
+      const file = join(userData, 'teams', `${slug}.team.yaml`);
+      writeFileSync(file, 'name: [');
+      const url = `${base()}/v1/teams?${new URLSearchParams({ slug })}`;
+      const statuses: number[] = [];
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const answer = await fetch(url, { method: 'DELETE', headers: auth() });
+        await answer.text();
+        statuses.push(answer.status);
+      }
+      expect(statuses).toEqual([200, 404]);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('renders the OpenAPI document — and only for the launch token', async () => {
     // Every mount the gate covers: the UI, both documents (siblings of the
     // UI path, not children) and the Scalar reference.

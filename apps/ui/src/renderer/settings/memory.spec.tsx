@@ -2223,12 +2223,12 @@ describe('Memory duplicates and contradictions', () => {
     await openChecks(api);
 
     await press(button(finding(), 'Merge…'));
+    const slot = finding().querySelector('[data-slot="error-slot"]');
+    expect(slot?.textContent).toBe('');
     await press(button(finding(), 'Save merged entry'));
 
-    expect(
-      finding().querySelector('[data-slot="memory-finding-merge"]')
-        ?.textContent,
-    ).toContain('similar entries exist: m7');
+    expect(slot?.textContent).toContain('similar entries exist: m7');
+    expect(slot?.isConnected).toBe(true);
   });
 
   it('Both are true dismisses the finding, and Decide later only sets it aside', async () => {
@@ -2323,6 +2323,29 @@ describe('Memory duplicates and contradictions', () => {
         projectId: null,
         teamSlug: null,
       },
+    });
+  });
+
+  it('merges an entry of a deleted project into Global, and offers no place that would be refused', async () => {
+    const left: MemoryFinding = {
+      ...FINDING,
+      a: { ...FINDING.a, projectId: 'project-gone' },
+      b: { ...FINDING.b, projectId: null },
+    };
+    const api = fakeApi(undefined, undefined, undefined, { findings: [left] });
+    await openChecks(api);
+
+    await press(button(finding(), 'Merge…'));
+    expect(
+      finding().querySelector('[aria-label="Merged entry scope"]')?.textContent,
+    ).toBe('Global');
+    await press(button(finding(), 'Save merged entry'));
+
+    expect(api.mergeMemories).toHaveBeenCalledWith({
+      mergeMemoriesDto: expect.objectContaining({
+        projectId: null,
+        teamSlug: null,
+      }),
     });
   });
 

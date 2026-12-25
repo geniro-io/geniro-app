@@ -2600,6 +2600,58 @@ describe('MemoryService', () => {
       expect(missing).toMatchObject({ kind: 'refused', code: 'NO_PROJECT' });
     });
 
+    it('lets the user edit an entry left under a deleted project, and only moving it to Global shows it to agents', async () => {
+      await seedRows([]);
+      const entry = savedOf(
+        await db.service.create({
+          title: 'Kiwi deploys on Fridays',
+          body: 'ask first',
+          type: 'project',
+          projectId: 'p1',
+        }),
+      );
+      await db.service.setStatus(USER, entry.id, 'forgotten');
+      await new ProjectDao(db.em).deleteById('p1', db.em.fork());
+      const restored = savedOf(
+        await db.service.setStatus(USER, entry.id, 'active'),
+      );
+      const found = async () =>
+        (await db.service.search('kiwi', NONE, 10)).map((hit) => hit.handle);
+      const text = {
+        title: 'Kiwi deploys on Mondays',
+        body: 'ask first',
+        type: 'project' as const,
+        teamSlug: null,
+      };
+
+      const kept = savedOf(
+        await db.service.edit(entry.id, {
+          ...text,
+          rev: restored.rev,
+          projectId: 'p1',
+        }),
+      );
+      expect(kept).toMatchObject({ projectId: 'p1', title: text.title });
+      expect(await found()).toEqual([]);
+      expect(
+        await db.service.edit(entry.id, {
+          ...text,
+          rev: kept.rev,
+          projectId: 'nope',
+        }),
+      ).toMatchObject({ kind: 'refused', code: 'NO_PROJECT' });
+
+      const moved = savedOf(
+        await db.service.edit(entry.id, {
+          ...text,
+          rev: kept.rev,
+          projectId: null,
+        }),
+      );
+      expect(moved).toMatchObject({ projectId: null, indexed: true });
+      expect(await found()).toEqual([entry.handle]);
+    });
+
     it('refuses the user a near duplicate until the user vouches past it', async () => {
       await seedRows([
         {

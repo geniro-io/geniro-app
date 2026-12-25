@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
+import { scrollParentOf } from '../components/scroll-parent';
 import { TranscriptCardBody } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
@@ -1012,22 +1013,4 @@ export function BlockShell({
       {attached}
     </div>
   );
-}
-
-/** The nearest ancestor that scrolls vertically, or null. */
-function scrollParentOf(element: HTMLElement): HTMLElement | null {
-  for (
-    let node = element.parentElement;
-    node !== null;
-    node = node.parentElement
-  ) {
-    const { overflowY } = getComputedStyle(node);
-    if (
-      (overflowY === 'auto' || overflowY === 'scroll') &&
-      node.scrollHeight > node.clientHeight
-    ) {
-      return node;
-    }
-  }
-  return null;
 }

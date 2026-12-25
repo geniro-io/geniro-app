@@ -1,4 +1,14 @@
-import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  unlink,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { atomicCreate } from '../../../utils/atomic-file';
@@ -12,6 +22,22 @@ function stampOf(at: Date): string {
   return at.toISOString().slice(0, 19).replaceAll(':', '-');
 }
 
+/** The bytes of a base name a backup keeps, so its stamp and a staging suffix still fit the 255 of a file name. */
+const BASE_NAME_MAX_BYTES = 180;
+
+function clippedToBytes(name: string): string {
+  let kept = '';
+  let bytes = 0;
+  for (const character of name) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > BASE_NAME_MAX_BYTES) {
+      break;
+    }
+    kept += character;
+  }
+  return kept;
+}
+
 /**
  * Write `source` to `<dir>/<baseName>.<timestamp>.yaml`, exclusively, so two
  * copies in one second keep both. Answers the file's name.
@@ -23,8 +49,9 @@ export async function backUpFile(
 ): Promise<string> {
   await mkdir(dir, { recursive: true });
   const stamp = stampOf(new Date());
+  const base = clippedToBytes(baseName);
   for (let attempt = 1; ; attempt += 1) {
-    const name = `${baseName}.${stamp}${attempt === 1 ? '' : `-${attempt}`}.yaml`;
+    const name = `${base}.${stamp}${attempt === 1 ? '' : `-${attempt}`}.yaml`;
     try {
       await atomicCreate(join(dir, name), source);
       return name;
@@ -48,6 +75,45 @@ export async function backUpTeam(
 ): Promise<string> {
   const name = await backUpFile(join(directory, TEAM_BACKUP_DIR), slug, source);
   return `${TEAM_BACKUP_DIR}/${name}`;
+}
+
+/** Copy what the link at `path` points at; false when its target is gone, so there is only the link to keep. */
+async function copiedTarget(path: string, to: string): Promise<boolean> {
+  try {
+    await copyFile(path, to);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Take the team file at `path` out of the library into its backups in one
+ * rename, over a name reserved first: what is kept is exactly what left the
+ * library, and of two callers only one takes it — the other gets the ENOENT.
+ * A symbolic link is copied by what it points at, then unlinked: moved, a
+ * relative one would point nowhere. Its target is never touched.
+ */
+export async function moveTeamToBackups(
+  directory: string,
+  slug: string,
+  path: string,
+): Promise<void> {
+  const linked = (await lstat(path)).isSymbolicLink();
+  const reserved = join(directory, await backUpTeam(directory, slug, ''));
+  try {
+    if (linked && (await copiedTarget(path, reserved))) {
+      await unlink(path);
+    } else {
+      await rename(path, reserved);
+    }
+  } catch (error) {
+    await rm(reserved, { force: true });
+    throw error;
+  }
 }
 
 /**

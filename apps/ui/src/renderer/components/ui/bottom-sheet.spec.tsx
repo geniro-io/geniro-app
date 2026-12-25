@@ -54,6 +54,30 @@ describe('BottomSheetOptions', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith('month');
   });
+
+  it('never cuts a label, so names that differ only at their end can be told apart', () => {
+    const name = 'Quarterly billing exports for the northern region';
+    const el = render(
+      <BottomSheetOptions
+        options={[
+          { value: 'a', label: `${name} FINAL` },
+          { value: 'b', label: `${name} OTHER` },
+        ]}
+        value={null}
+        onSelect={() => {}}
+      />,
+    );
+
+    const labels = [...el.querySelectorAll('[role="option"] > span')];
+    expect(labels.map((label) => label.textContent)).toEqual([
+      `${name} FINAL`,
+      `${name} OTHER`,
+    ]);
+    for (const label of labels) {
+      expect(label.classList).toContain('break-words');
+      expect(label.classList).not.toContain('truncate');
+    }
+  });
 });
 
 describe('BottomSheet', () => {

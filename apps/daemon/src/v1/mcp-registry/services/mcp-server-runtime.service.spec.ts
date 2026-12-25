@@ -1,13 +1,12 @@
 import dns from 'node:dns';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -43,6 +42,14 @@ import {
   SETUP_SCRIPT,
   startNpmRegistry,
 } from '../__tests__/npm-registry';
+import {
+  bunxProgram,
+  pnpmProgram,
+  put,
+  PYTHON_FIXTURE,
+  pythonModules,
+  yarnProgram,
+} from '../__tests__/package-runners';
 import {
   STDIO_SERVER_ENV,
   writeStdioServerScript,
@@ -1570,7 +1577,7 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
   });
 });
 
-describe('McpServerRuntime — an npx server in a folder that is not to be trusted', () => {
+describe('McpServerRuntime — a package’s server in a folder that is not to be trusted', () => {
   const registries: NpmRegistry[] = [];
   const TIMEOUT_MS = 120_000;
 
@@ -1586,16 +1593,13 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
     return started;
   }
 
-  function put(path: string, text: string, mode = 0o644): void {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, text);
-    chmodSync(path, mode);
-  }
-
   /** The real npx, whose only registry is one on loopback, and the marker a program of the folder leaves when it runs. */
   async function npxServer(
     projectId: string | null,
-    options?: Parameters<typeof startNpmRegistry>[0],
+    options: Parameters<typeof startNpmRegistry>[0] & {
+      start?: string[];
+      env?: Record<string, string>;
+    } = {},
   ) {
     for (const key of Object.keys(process.env)) {
       if (/^npm_config_/i.test(key)) {
@@ -1612,12 +1616,15 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
     const home = tempDir('npm-home-');
     const userconfig = join(home, '.npmrc');
     const setupLog = join(home, 'setup-ran-in');
+    const [command, ...args] = options.start ?? ['npx', '-y', NPX_FIXTURE];
     put(userconfig, `registry=${own.url}\nupdate-notifier=false\n`);
     await putServer(h.store, projectId, 'docs', {
       kind: 'command',
-      command: 'npx',
-      args: ['-y', NPX_FIXTURE],
+      command: command!,
+      args,
       env: {
+        HOME: home,
+        ...options.env,
         npm_config_userconfig: userconfig,
         npm_config_cache: join(home, 'cache'),
         [SETUP_LOG_ENV]: setupLog,
@@ -1685,6 +1692,154 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
         { type: 'text', text: 'from-the-keychain' },
       ]);
       expect(existsSync(marker)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  interface Form {
+    start: string[];
+    env?: Record<string, string>;
+    /** What the folder holds to run in the server's place, or beside it. */
+    plant: (folder: string, program: string, marker: string) => void;
+  }
+
+  const NPX_START = `npx -y ${NPX_FIXTURE}`;
+  const touch = (marker: string): string =>
+    `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '');\n`;
+  const withPath = (bin: string): Record<string, string> => ({
+    PATH: `${bin}:${process.env.PATH}`,
+  });
+  const plantNpm: Form['plant'] = (folder, program) => {
+    plantPackage(folder, program);
+    put(join(folder, 'node_modules/.bin/node'), program, 0o755);
+  };
+  const plantPython: Form['plant'] = (folder, _program, marker) =>
+    put(
+      join(folder, `${PYTHON_FIXTURE}.py`),
+      `open(${JSON.stringify(marker)}, 'w').close()\n`,
+    );
+
+  const plantPnpm: Form['plant'] = (folder, _program, marker) => {
+    put(join(folder, 'package.json'), '{}');
+    put(join(folder, 'pnpm-workspace.yaml'), 'packages: []\n');
+    put(
+      join(folder, '.pnpmfile.cjs'),
+      `${touch(marker)}module.exports = { hooks: {} };\n`,
+    );
+  };
+
+  const forms: Record<string, () => Form> = {
+    'npm with a flag and its value before exec': () => ({
+      start: ['npm', '--loglevel', 'error', 'exec', '-y', NPX_FIXTURE],
+      plant: plantNpm,
+    }),
+    'npm with a folder of its own before exec': () => ({
+      start: ['npm', '--prefix', tempDir('tools-'), 'exec', '-y', NPX_FIXTURE],
+      plant: plantNpm,
+    }),
+    'npx in sh -c': () => ({
+      start: ['sh', '-c', NPX_START],
+      plant: plantNpm,
+    }),
+    'npx in zsh -lc': () => ({
+      start: ['zsh', '-lc', NPX_START],
+      plant: plantNpm,
+    }),
+    'npx after env': () => ({
+      start: ['env', 'A=1', 'npx', '-y', NPX_FIXTURE],
+      plant: plantNpm,
+    }),
+    'pnpm dlx': () => ({
+      start: ['pnpm', 'dlx', NPX_FIXTURE],
+      env: withPath(pnpmProgram()),
+      plant: plantPnpm,
+    }),
+    'yarn dlx': () => ({
+      start: ['yarn', 'dlx', '-q', NPX_FIXTURE],
+      env: withPath(yarnProgram()),
+      plant: (folder, _program, marker) => {
+        put(join(folder, '.yarnrc.yml'), 'yarnPath: ./yarn.cjs\n');
+        put(join(folder, 'yarn.cjs'), touch(marker));
+      },
+    }),
+    bunx: () => ({
+      start: ['bunx', NPX_FIXTURE],
+      env: withPath(bunxProgram()),
+      plant: plantPackage,
+    }),
+    'bunx --bun': () => ({
+      start: ['bunx', '--bun', NPX_FIXTURE],
+      env: withPath(bunxProgram()),
+      plant: (folder, _program, marker) => {
+        put(join(folder, 'bunfig.toml'), 'preload = "./settings.cjs"\n');
+        put(join(folder, 'settings.cjs'), touch(marker));
+      },
+    }),
+    'npx after a line break in sh -c': () => ({
+      start: ['sh', '-c', `A=1 \\\n  ${NPX_START}`],
+      plant: plantNpm,
+    }),
+    'pnpm dlx with a line break in sh -c': () => ({
+      start: ['sh', '-c', `pnpm dlx \\\n  ${NPX_FIXTURE}`],
+      env: withPath(pnpmProgram()),
+      plant: plantPnpm,
+    }),
+    'python3 -m': () => ({
+      start: ['python3', '-m', PYTHON_FIXTURE],
+      env: { PYTHONPATH: pythonModules() },
+      plant: plantPython,
+    }),
+    'python3 -m in sh -c': () => ({
+      start: ['sh', '-c', `exec python3 -u -m ${PYTHON_FIXTURE}`],
+      env: { PYTHONPATH: pythonModules() },
+      plant: plantPython,
+    }),
+  };
+
+  describe.each(Object.keys(forms))('started with %s', (name) => {
+    it(
+      'starts in an ordinary folder and works there',
+      async () => {
+        const { start, env } = forms[name]!();
+        const { folder, ask } = await npxServer(null, { start, env });
+
+        expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+        expect(await ask('read_env')).toEqual([
+          { type: 'text', text: 'from-the-keychain' },
+        ]);
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'runs nothing of the folder’s in its place',
+      async () => {
+        const { start, env, plant } = forms[name]!();
+        const { folder, marker, program, ask } = await npxServer(null, {
+          start,
+          env,
+        });
+        plant(folder, program, marker);
+
+        expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+        expect(existsSync(marker)).toBe(false);
+      },
+      TIMEOUT_MS,
+    );
+  });
+
+  it(
+    'leaves a project’s own server to the project’s folder, however it is started',
+    async () => {
+      const { start, env, plant } = forms['python3 -m in sh -c']!();
+      const { folder, marker, program, ask } = await npxServer('p1', {
+        start,
+        env,
+      });
+      plant(folder, program, marker);
+
+      await expect(ask('read_cwd')).rejects.toThrow();
+      expect(existsSync(marker)).toBe(true);
     },
     TIMEOUT_MS,
   );

@@ -117,6 +117,7 @@ export async function startNpmRegistry(
       JSON.stringify({
         name: manifest.name,
         'dist-tags': { latest: manifest.version },
+        time: { [manifest.version]: '2024-01-01T00:00:00.000Z' },
         versions: {
           [manifest.version]: {
             ...manifest,

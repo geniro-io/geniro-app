@@ -40,6 +40,7 @@ import {
   TERMINAL_MAX_COLS,
   TERMINAL_MAX_ROWS,
   TOOL_CALL_LOG_RETENTION_MAX_DAYS,
+  UNSAVED_EDIT_NAME_MAX,
   UPDATE_CHANNELS,
 } from '../shared/contracts';
 import {
@@ -975,7 +976,9 @@ export const terminalAckCharsSchema = z.number().int().min(0).max(10_000_000);
 /** The id a quit-time flush was asked under — main makes it, so only its size is bounded. */
 export const lineFlushRequestIdSchema = z.string().min(1).max(64);
 /** The documents a window could not save, by the name the quit's question shows. */
-export const unsavedEditsSchema = z.array(z.string().max(300)).max(20);
+export const unsavedEditsSchema = z
+  .array(z.string().max(UNSAVED_EDIT_NAME_MAX))
+  .max(20);
 export const terminalRowsSchema = terminalRows;
 
 /**

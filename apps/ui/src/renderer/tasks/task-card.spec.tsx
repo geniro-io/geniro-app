@@ -283,6 +283,27 @@ describe('TaskCard — the state mark', () => {
     expect(el.textContent).toContain('Question for you');
   });
 
+  it('names the question of a working card, which waits on the answer', () => {
+    const el = card(
+      { status: 'in_review' },
+      {
+        wait: 'asking',
+        active: {
+          id: 't1',
+          runId: 'run-1',
+          agentKind: 'claude',
+          title: null,
+          taskIdentifier: null,
+          taskTitle: 'card',
+          teamName: null,
+          startedAt: '2026-12-15T07:00:00.000Z',
+        },
+      },
+    );
+
+    expect(el.textContent).toContain('Question for you');
+  });
+
   it('shows a failed card in the destructive tone, with its word', () => {
     const el = card({ status: 'failed' });
 

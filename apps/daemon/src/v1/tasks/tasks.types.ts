@@ -743,7 +743,8 @@ export interface TaskChangedEvent {
    * `deleted` marks the announce of a card's deletion (`TasksService.remove`,
    * the app's Delete and the `delete_task` tool alike): the board prunes the
    * card's worktree off it, so a delete no window made still collects a clean
-   * checkout.
+   * checkout. A card deleted while a thread works in its worktree is announced
+   * without it, and once more with it when that work ends.
    *
    * `work-finished` marks the DAEMON's decision that this card's work is
    * FINISHED — the card is Done and no run is working in it (`isWorkFinished`).

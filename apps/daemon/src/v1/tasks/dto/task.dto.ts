@@ -280,6 +280,16 @@ export class TaskAwaitingMergeDto extends createZodDto(
 ) {}
 
 /** Acknowledgement of a task delete. */
+export const deleteTaskQuerySchema = z.object({
+  stopAgent: z
+    .stringbool()
+    .optional()
+    .describe(
+      'stop the agent working the task first; without it such a delete is refused 409 TASK_AGENT_WORKING',
+    ),
+});
+export class DeleteTaskQueryDto extends createZodDto(deleteTaskQuerySchema) {}
+
 export class TaskDeletedDto extends createZodDto(
   z.object({
     deleted: z.boolean().describe('True when the task row was removed'),

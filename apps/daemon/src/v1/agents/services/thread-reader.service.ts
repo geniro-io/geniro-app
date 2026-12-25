@@ -71,6 +71,7 @@ import {
   type FailureGroup,
   groupFailures,
 } from '../utils/failure-groups';
+import { goalIdOf } from '../utils/goal-wire';
 import { handedOnCallOf, handsOnCall } from '../utils/failure-incidents';
 import {
   type FailureRetry,
@@ -114,7 +115,6 @@ import { toolMetricOf } from '../utils/tool-metric';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
-import { goalIdOf } from './goals.service';
 import { HeldWorkService } from './held-work.service';
 import {
   PullRequestAfterDoneService,

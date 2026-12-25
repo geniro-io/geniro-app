@@ -55,6 +55,12 @@ import {
   sameCommand,
   type StoredGoalChange,
 } from '../utils/goal-check-rules';
+import {
+  changeCardInput,
+  goalIdOf,
+  goalToWire,
+  specOf,
+} from '../utils/goal-wire';
 import { KeyedChain } from '../utils/keyed-chain';
 import {
   readThreadOutcome,
@@ -544,7 +550,7 @@ export class GoalsService implements OnModuleInit {
         closeGoal(goal, 'achieved', evidence, 'geniro');
         goal.memberId = memberOf(actor);
         forgetAsk(check);
-        ask = { status: 'delivered', goal: toWire(goal, check) };
+        ask = { status: 'delivered', goal: goalToWire(goal, check) };
         return [goal];
       }
       check.pendingEvidence = evidence;
@@ -554,11 +560,11 @@ export class GoalsService implements OnModuleInit {
           check.activity = 'waiting_approval';
           check.cardRequestId = write.permissionCard();
         }
-        ask = { status: 'waiting', goal: toWire(goal, check) };
+        ask = { status: 'waiting', goal: goalToWire(goal, check) };
         return [goal];
       }
       const ticket = isChecking(check) ? null : queueCheck(goal, check);
-      ask = { status: 'checking', goal: toWire(goal, check), ticket };
+      ask = { status: 'checking', goal: goalToWire(goal, check), ticket };
       return [goal];
     });
     return ask ?? { status: 'closed', outcome };
@@ -619,7 +625,7 @@ export class GoalsService implements OnModuleInit {
           write.dropCheck(goal);
         }
         changed.push(goal);
-        answered.push(toWire(goal, allow ? check : undefined));
+        answered.push(goalToWire(goal, allow ? check : undefined));
       }
       return changed;
     });
@@ -651,7 +657,7 @@ export class GoalsService implements OnModuleInit {
         this.applyChange(write, goal, change);
       }
       if (stands) {
-        answered = { goal: toWire(goal, write.checkOf(goal)), change };
+        answered = { goal: goalToWire(goal, write.checkOf(goal)), change };
       }
       return goal.deletedAt === null || goal.deletedAt === undefined
         ? [goal]
@@ -741,7 +747,7 @@ export class GoalsService implements OnModuleInit {
       if (outcome.kind === 'stopped' || outcome.kind === 'interrupted') {
         check.lastAttempt = outcome.kind;
         forgetAsk(check);
-        recorded = { goal: toWire(goal, check), owed: null };
+        recorded = { goal: goalToWire(goal, check), owed: null };
         return [goal];
       }
       const later = check.pendingEvidence !== null && !inline;
@@ -750,7 +756,7 @@ export class GoalsService implements OnModuleInit {
         if (!later) {
           forgetAsk(check);
         }
-        recorded = { goal: toWire(goal, check), owed };
+        recorded = { goal: goalToWire(goal, check), owed };
         return [goal];
       };
       check.output = outcome.output;
@@ -944,7 +950,7 @@ export class GoalsService implements OnModuleInit {
         }
         forgetAsk(check);
         if (asked !== null) {
-          left.push({ goal: toWire(goal, check), asker, passed });
+          left.push({ goal: goalToWire(goal, check), asker, passed });
         }
       }
       return [];
@@ -1192,7 +1198,7 @@ export class GoalsService implements OnModuleInit {
   private async read(runId: string, em: EntityManager): Promise<RunGoal[]> {
     const checks = await this.checksOf(runId, em);
     return (await this.goalDao.listByRun(runId, em)).map((goal) =>
-      toWire(goal, checks.get(goal.id)),
+      goalToWire(goal, checks.get(goal.id)),
     );
   }
 
@@ -1273,7 +1279,7 @@ export class GoalsService implements OnModuleInit {
         }
         settle([...goals, ...changedOf(changed)], checks, effects);
         await em.flush();
-        const wire = (goal: Goal): RunGoal => toWire(goal, checks.get(goal.id));
+        const wire = (goal: Goal): RunGoal => goalToWire(goal, checks.get(goal.id));
         const after = await this.read(runId, em);
         if ('unchanged' in changed) {
           return {
@@ -1551,49 +1557,6 @@ function basisHolds(
   );
 }
 
-function changeCardInput(
-  goal: Goal,
-  check: GoalCheck | undefined,
-  change: StoredGoalChange,
-): GoalChangeCardInput {
-  const before = {
-    text: goal.text,
-    check: check === undefined ? null : specOf(check),
-  };
-  const failing = check?.result === 'failed';
-  return {
-    goalId: goalIdOf(goal.number),
-    kind: change.kind,
-    why: protectionOf(goal) ?? 'requested',
-    failedAt:
-      (failing ? check.finishedAt : goal.checkFailedAt)?.toISOString() ?? null,
-    failedExitCode: failing ? check.exitCode : null,
-    before,
-    after:
-      change.kind === 'change'
-        ? {
-            text: change.text ?? goal.text,
-            check: change.check === undefined ? before.check : change.check,
-          }
-        : null,
-    reason: change.reason ?? null,
-    clearsMark:
-      check?.neverStale === true &&
-      change.kind === 'change' &&
-      ((change.text ?? goal.text) !== goal.text ||
-        (change.check !== undefined &&
-          (change.check === null || !sameCommand(check, change.check)))),
-  };
-}
-
-function specOf({
-  command,
-  folder,
-  timeoutMinutes,
-}: GoalCheckSpec): GoalCheckSpec {
-  return { command, folder, timeoutMinutes };
-}
-
 function sameSpec(check: GoalCheck, draft: GoalCheckDraft): boolean {
   return (
     sameCommand(check, draft) && check.timeoutMinutes === draft.timeoutMinutes
@@ -1668,74 +1631,6 @@ function checkEvidence(check: GoalCheck): string {
  */
 function keptForUser(goal: Goal): boolean {
   return goal.byUser !== false;
-}
-
-export function goalIdOf(number: number): string {
-  return `g${number}`;
-}
-
-function toWire(goal: Goal, check?: GoalCheck): RunGoal {
-  const change = readGoalChange(goal.pendingChange ?? null);
-  return {
-    id: goalIdOf(goal.number),
-    text: goal.text,
-    source: goal.source,
-    status: goal.status,
-    evidence: goal.evidence,
-    memberId: goal.memberId,
-    createdAt: goal.createdAt.toISOString(),
-    closedAt: goal.closedAt?.toISOString() ?? null,
-    ...(goal.byUser === true ? { byUser: true as const } : {}),
-    ...((goal.closedBy ?? null) === null ? {} : { closedBy: goal.closedBy! }),
-    ...(change === null
-      ? {}
-      : {
-          pendingChange: {
-            kind: change.kind,
-            requestId: change.cardRequestId,
-            ...(change.text === undefined ? {} : { text: change.text }),
-            ...(change.check === undefined ? {} : { check: change.check }),
-            ...(change.reason === undefined ? {} : { reason: change.reason }),
-          },
-        }),
-    ...(check === undefined ? {} : { check: checkToWire(goal, check) }),
-    ...(goal.unprovenAtTurnEnd === true
-      ? { unprovenAtTurnEnd: true as const }
-      : {}),
-  };
-}
-
-function checkToWire(goal: Goal, check: GoalCheck): RunGoalCheck {
-  const stamp = readStamp(check.stamp);
-  return {
-    command: check.command,
-    folder: check.folder,
-    timeoutMinutes: check.timeoutMinutes,
-    setBy: check.setBy,
-    setByMember: check.setByMember,
-    approved: isApproved(check),
-    activity: check.activity,
-    approvalRequestId: check.cardRequestId,
-    result: check.result,
-    lastAttempt: check.lastAttempt,
-    exitCode: check.exitCode,
-    startedAt: check.startedAt?.toISOString() ?? null,
-    finishedAt: check.finishedAt?.toISOString() ?? null,
-    touched: readTouched(check.touched),
-    stamp:
-      stamp === null
-        ? null
-        : {
-            root: stamp.root,
-            sha: stamp.sha,
-            branch: stamp.branch,
-            dirty: stamp.dirty,
-          },
-    stampNote: check.stampNote,
-    proof: check.proof,
-    neverStale: check.neverStale,
-    proven: isProven(goal, check),
-  };
 }
 
 function find(goals: readonly Goal[], id: string): Goal | null {

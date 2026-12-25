@@ -16,6 +16,7 @@ import { Memory } from '../../../v1/memory/entity/memory.entity';
 import { Project } from '../../../v1/projects/entity/project.entity';
 import { CallContext } from '../../../v1/runs/entity/call-context.entity';
 import { Goal } from '../../../v1/runs/entity/goal.entity';
+import { GoalCheck } from '../../../v1/runs/entity/goal-check.entity';
 import { Item } from '../../../v1/runs/entity/item.entity';
 import { NodeState } from '../../../v1/runs/entity/node-state.entity';
 import { Run } from '../../../v1/runs/entity/run.entity';
@@ -61,6 +62,7 @@ export async function standFixtureDb() {
         LineBaseline,
         ToolCallEvent,
         Goal,
+        GoalCheck,
         Project,
         RunGroup,
         ArtifactShare,

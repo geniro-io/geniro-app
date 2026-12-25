@@ -290,7 +290,7 @@ export class GoalCheckService
       void this.finish(runId, job, { kind: 'stopped' });
     }
     if (untold.size > 0) {
-      void this.goals.deliverChecks(runId, untold);
+      this.deliver(runId, untold);
     }
   }
 
@@ -399,7 +399,12 @@ export class GoalCheckService
     }
     const job = state.queue.shift();
     if (job === undefined) {
-      void this.tellLater(runId, state);
+      void this.tellLater(runId, state).catch((err: unknown) => {
+        this.logger.error(
+          `run ${runId}: its agent could not be told how its checks ended: ${errorText(err)}`,
+        );
+        this.letGo(state);
+      });
       return;
     }
     state.current = job;
@@ -533,7 +538,7 @@ export class GoalCheckService
       id: goal.id,
       goal,
       result: resultOf(outcome, goal),
-      exitCode: 'exitCode' in outcome ? outcome.exitCode : null,
+      exitCode: exitCodeOf(outcome),
       output: 'output' in outcome ? outcome.output : '',
       touched: 'touched' in outcome ? outcome.touched : [],
     });
@@ -608,9 +613,7 @@ export class GoalCheckService
   private async tellLater(runId: string, state: RunChecks): Promise<void> {
     withdrawWake(state);
     if (state.untold.size === 0) {
-      state.release?.();
-      state.release = null;
-      state.reopens = false;
+      this.letGo(state);
       return;
     }
     const untold = [...state.untold.values()];
@@ -634,11 +637,9 @@ export class GoalCheckService
       for (const goalId of ids) {
         state.untold.delete(goalId);
       }
-      void this.goals.deliverChecks(runId, ids);
+      this.deliver(runId, ids);
       if (state.current === null && state.queue.length === 0) {
-        state.release?.();
-        state.release = null;
-        state.reopens = false;
+        this.letGo(state);
       }
     };
     state.wake = held;
@@ -653,6 +654,20 @@ export class GoalCheckService
       withdrawn: () => held.withdrawn,
       ...(state.reopens ? { reopens: true as const } : {}),
     });
+  }
+
+  private deliver(runId: string, goalIds: ReadonlySet<string>): void {
+    void this.goals.deliverChecks(runId, goalIds).catch((err: unknown) => {
+      this.logger.error(
+        `run ${runId}: a check its agent was told of could not close its goal: ${errorText(err)}`,
+      );
+    });
+  }
+
+  private letGo(state: RunChecks): void {
+    state.release?.();
+    state.release = null;
+    state.reopens = false;
   }
 
   /** The agent asked again before it was told: this answer carries the result, the wake does not. */
@@ -707,6 +722,13 @@ function dropped(job: Job): CheckReport {
     output: '',
     touched: [],
   };
+}
+
+function exitCodeOf(outcome: CheckOutcome): number | null {
+  if (outcome.kind === 'passed' || outcome.kind === 'moved') {
+    return 0;
+  }
+  return 'exitCode' in outcome ? outcome.exitCode : null;
 }
 
 /** A `moved` run of a goal marked never out of date counts as passed. */

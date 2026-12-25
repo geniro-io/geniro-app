@@ -85,6 +85,7 @@ import {
   ANSWERED_CARDS_RUN_ID,
   writeAnsweredCards,
 } from './stand-answered-cards';
+import { RICH_GOAL_LINE, writeGoalChecks } from './stand-goal-checks';
 import {
   type BoardCard,
   linkRun,
@@ -183,6 +184,7 @@ export const STAND_SCENARIO_NAMES = [
   'command-center',
   'inbox-cards',
   'rich-thread',
+  'goal-checks',
   'relay-thread',
   'unsent-answers',
   'crowded-threads',
@@ -458,6 +460,8 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'command-center': writeCommandCenter,
   'inbox-cards': writeInboxCards,
   'rich-thread': writeRichThread,
+  'goal-checks': (em, _cwd, userDataDir) =>
+    writeGoalChecks(em, join(userDataDir, 'stand-goals', 'atlas-web')),
   'relay-thread': writeRelayThread,
   'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
@@ -6569,6 +6573,7 @@ function richThreadItems(
       ],
       woke: true,
     }),
+    leadOf(RICH_GOAL_LINE),
     lead('system', {
       message:
         'Context compacted: the conversation was summarized to free space.',

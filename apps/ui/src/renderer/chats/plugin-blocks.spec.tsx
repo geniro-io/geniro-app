@@ -732,6 +732,61 @@ describe('PluginBlockSection', () => {
     });
   });
 
+  it('keeps the review the same size for a file being read, a short one, a long one and one that does not read', async () => {
+    const api = fakeApi();
+    let answer: (detail: PluginDetailDto) => void = () => {};
+    api.readPlugin.mockReturnValueOnce(
+      new Promise<PluginDetailDto>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderBlock(blockOf({ state: 'changed' }), api);
+    await flush();
+    click(buttonNamed('Review'));
+    await flush();
+    const parts = (): Element[] => [
+      ...buttonNamed('Approve').parentElement!.parentElement!.children,
+    ];
+    const [hint, box, footer] = parts();
+    const expectSameParts = (text: string): void => {
+      expect(parts()).toEqual([hint, box, footer]);
+      expect(box?.textContent).toContain(text);
+      expect([...box!.classList]).toEqual(
+        expect.arrayContaining(['h-[50vh]', 'overflow-auto']),
+      );
+    };
+    expectSameParts('Reading the file…');
+
+    await act(async () => answer(DETAIL));
+    expectSameParts(DETAIL.text);
+
+    const long = Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n');
+    for (const next of [
+      { ...DETAIL, text: long, hash: 'h3' },
+      { ...DETAIL, hash: 'h4' },
+    ]) {
+      api.approvePlugin.mockRejectedValueOnce(
+        daemonRefusal('approve', 'PLUGIN_CHANGED', 'reload it'),
+      );
+      api.readPlugin.mockResolvedValue(next);
+      click(buttonNamed('Approve'));
+      await flush();
+      expectSameParts(next.text.split('\n').at(-1)!);
+    }
+
+    api.approvePlugin.mockRejectedValueOnce(
+      daemonRefusal('approve', 'PLUGIN_CHANGED', 'reload it'),
+    );
+    api.readPlugin.mockResolvedValue({
+      ...DETAIL,
+      state: 'invalid',
+      error: 'name is missing',
+    });
+    click(buttonNamed('Approve'));
+    await flush();
+    expectSameParts('name is missing');
+  });
+
   it('keeps the open editor and its text when its block goes away', async () => {
     const api = fakeApi();
     renderBlock(blockOf(), api);

@@ -16,8 +16,9 @@ const FILE_MOVED =
  * A plugin waiting for approval — never approved, or changed since — as the
  * approved text against the current one, and Approve, which approves exactly the text shown — a
  * file that moves on meanwhile is refused and read again. What went wrong takes
- * the hint's place, which is held at the taller of the two, so Approve never
- * moves under the pointer that presses it again.
+ * the hint's place, which is held at the taller of the two, and the file
+ * scrolls in a box of one height, so Approve never moves under the pointer that
+ * presses it again.
  */
 export function PluginReviewDialog({
   open,
@@ -124,19 +125,30 @@ export function PluginReviewDialog({
             <ErrorLine text={failure} className="self-start" />
           )}
         </div>
-        {detail === null ? (
-          error === null ? (
-            <p className="text-xs text-muted-foreground">Reading the file…</p>
-          ) : null
-        ) : (
-          <div className="max-h-[50vh] overflow-auto">
-            <DiffView oldText={detail.approvedText} newText={detail.text} />
-          </div>
-        )}
-        {detail?.error ? <ErrorText>{detail.error}</ErrorText> : null}
-        {error === null || detail !== null ? null : (
-          <ErrorText>{error}</ErrorText>
-        )}
+        <div
+          data-slot="plugin-review-file"
+          className="h-[50vh] overflow-auto rounded-md border border-border *:data-[slot=diff]:rounded-none *:data-[slot=diff]:border-0">
+          {detail === null ? (
+            <div className="p-2">
+              {error === null ? (
+                <p className="text-xs text-muted-foreground">
+                  Reading the file…
+                </p>
+              ) : (
+                <ErrorText>{error}</ErrorText>
+              )}
+            </div>
+          ) : (
+            <>
+              {detail.error ? (
+                <div className="p-2">
+                  <ErrorText>{detail.error}</ErrorText>
+                </div>
+              ) : null}
+              <DiffView oldText={detail.approvedText} newText={detail.text} />
+            </>
+          )}
+        </div>
         <div className="flex justify-end gap-2">
           <Button
             type="button"

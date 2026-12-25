@@ -53,6 +53,7 @@ import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
+import { Popover } from '../components/ui/popover';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
@@ -60,6 +61,7 @@ import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useSecondClock } from '../components/use-second-tick';
+import { useTextCut } from '../components/use-text-cut';
 import { formatDuration as formatAgentTime } from '../stats/stats-format';
 import { WORKPLACE_META } from '../tasks/workplace';
 import {
@@ -699,6 +701,8 @@ function WorkplaceWords({
   );
 }
 
+const IDENTITY_PANEL_CLASS = 'w-[24rem] px-2.5 py-2';
+
 /**
  * Where the thread happens: the project (its colour dot and name) or, with no
  * project, the folder; then the branch. The whole reading is one press that
@@ -746,7 +750,7 @@ function ThreadIdentity({
       side="bottom"
       align="end"
       triggerClassName="inline-flex min-w-0 items-center gap-[6px] whitespace-nowrap text-[12px] text-muted-foreground transition-colors is-hover:text-foreground"
-      panelClassName="w-[24rem]"
+      panelClassName={IDENTITY_PANEL_CLASS}
       trigger={
         <>
           {project === null ? (
@@ -788,71 +792,101 @@ function ThreadIdentity({
           )}
         </>
       }>
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-        <IdentityRow
-          icon={<Bot aria-hidden="true" className="size-3.5 shrink-0" />}
-          name="Agent"
-          value={agent}
-          fallback="One per node"
-        />
-        <IdentityRow
-          icon={<FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />}
-          name="Folder"
-          value={cwd}
-          fallback={null}
-        />
-        {works === null ? null : (
-          <IdentityRow
-            icon={
-              <works.icon aria-hidden="true" className="size-3.5 shrink-0" />
-            }
-            name="Works"
-            value={works.label}
-            fallback={null}
-          />
-        )}
-        <IdentityRow
-          icon={<FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />}
-          // Beside the folder rather than instead of it: the worktree is where
-          // the agent actually works, and this is what it is a checkout OF.
-          name="Repository"
-          value={worktreeOf}
-          fallback={null}
-        />
-        <IdentityRow
-          icon={<IdCard aria-hidden="true" className="size-3.5 shrink-0" />}
-          name="Profile"
-          // The profile whose ACCOUNT the turn runs on — the folder's pin where
-          // there is one. That pin lands about half a minute into the process
-          // rather than at spawn, so a probe that asks once, straight after
-          // launch, would miss it. The timing table is in `accountConfigDir`.
-          value={accountConfigDir({ configDir, configDirPin })}
-          // A run on the CLI's own profile is not a run with no profile.
-          fallback="The CLI’s default"
-        />
-        {configDirPin === null ? null : (
-          <IdentityRow
-            icon={
-              <FileWarning aria-hidden="true" className="size-3.5 shrink-0" />
-            }
-            name="Pinned by"
-            // The file, not a sentence about it: the way out of an override is
-            // to edit that file, and a path is the shortest thing that says so.
-            value={
-              configDir === null || configDir === configDirPin.effective
-                ? configDirPin.source
-                : `${configDirPin.source} — over this chat’s ${configDir}`
-            }
-            fallback={null}
-          />
-        )}
-      </ul>
+      <IdentityRows
+        agentKind={agentKind}
+        cwd={cwd}
+        worktreeOf={worktreeOf}
+        configDir={configDir}
+        configDirPin={configDirPin}
+        workplace={workplace}
+      />
     </HoverPopover>
   );
 }
 
+/** The thread identity panel's facts: agent, folder, repository, profile. */
+function IdentityRows({
+  agentKind,
+  cwd,
+  worktreeOf,
+  configDir,
+  configDirPin,
+  workplace,
+}: {
+  agentKind: string | null;
+  cwd: string | null;
+  worktreeOf: string | null;
+  configDir: string | null;
+  configDirPin: ConfigDirPin | null;
+  workplace: TaskRunPlace | null;
+}): React.JSX.Element {
+  const works = workplace === null ? null : WORKPLACE_META[workplace];
+  const identities = React.useContext(AgentIdentityContext);
+  const agent =
+    agentKind === null ? null : agentShortName(identities, agentKind);
+  return (
+    <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+      <IdentityRow
+        icon={<Bot aria-hidden="true" className="size-3.5 shrink-0" />}
+        name="Agent"
+        value={agent}
+        fallback="One per node"
+      />
+      <IdentityRow
+        icon={<FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />}
+        name="Folder"
+        value={cwd}
+        fallback={null}
+      />
+      {works === null ? null : (
+        <IdentityRow
+          icon={<works.icon aria-hidden="true" className="size-3.5 shrink-0" />}
+          name="Works"
+          value={works.label}
+          fallback={null}
+        />
+      )}
+      <IdentityRow
+        icon={<FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />}
+        // Beside the folder rather than instead of it: the worktree is where
+        // the agent actually works, and this is what it is a checkout OF.
+        name="Repository"
+        value={worktreeOf}
+        fallback={null}
+      />
+      <IdentityRow
+        icon={<IdCard aria-hidden="true" className="size-3.5 shrink-0" />}
+        name="Profile"
+        // The profile whose ACCOUNT the turn runs on — the folder's pin where
+        // there is one. That pin lands about half a minute into the process
+        // rather than at spawn, so a probe that asks once, straight after
+        // launch, would miss it. The timing table is in `accountConfigDir`.
+        value={accountConfigDir({ configDir, configDirPin })}
+        // A run on the CLI's own profile is not a run with no profile.
+        fallback="The CLI’s default"
+      />
+      {configDirPin === null ? null : (
+        <IdentityRow
+          icon={
+            <FileWarning aria-hidden="true" className="size-3.5 shrink-0" />
+          }
+          name="Pinned by"
+          // The file, not a sentence about it: the way out of an override is
+          // to edit that file, and a path is the shortest thing that says so.
+          value={
+            configDir === null || configDir === configDirPin.effective
+              ? configDirPin.source
+              : `${configDirPin.source} — over this chat’s ${configDir}`
+          }
+          fallback={null}
+        />
+      )}
+    </ul>
+  );
+}
+
 /**
- * One fact in {@link ThreadIdentity}'s panel. `fallback` is what a null MEANS
+ * One fact in {@link IdentityRows}. `fallback` is what a null MEANS
  * where it means something; a null with none is simply not a row.
  */
 function IdentityRow({
@@ -867,6 +901,7 @@ function IdentityRow({
   fallback: string | null;
 }): React.JSX.Element | null {
   const shown = value ?? fallback;
+  const { ref, cut } = useTextCut(shown ?? '', 'y');
   if (shown === null) {
     return null;
   }
@@ -877,10 +912,12 @@ function IdentityRow({
       <span className="w-[4.75rem] shrink-0 whitespace-nowrap">{name}</span>
       {/* `break-all`, not truncation: the panel exists BECAUSE the header could
           only ever show a path's last component. Bounded at three lines, with
-          the whole value on the row's own `title`. */}
+          the whole value on the row's own `title` once it is cut: a tooltip
+          over a value shown whole would cover the rows below. */}
       <span
+        ref={ref}
         className="line-clamp-3 min-w-0 flex-1 break-all text-foreground"
-        title={shown}>
+        title={cut ? shown : undefined}>
         {shown}
       </span>
     </li>
@@ -1074,8 +1111,8 @@ function changesValue(
  * The open transcript's header — ONE 46px row. On the LEFT the thread's title
  * (the part that truncates first) and one status pill; on the RIGHT where the
  * thread happens, what it worked and cost, its members, the four panel buttons
- * and a menu holding the rest. The where moves into the menu once the title
- * would keep under 160px beside it, and the readout below 712px of the header's
+ * and a menu holding the rest. The where moves into the menu, its identity
+ * panel with it, once the title would keep under 160px beside it, and the readout below 712px of the header's
  * own width. On a phone the same header is a back chevron, a
  * title over a status sub-line, the members and one menu that opens the
  * actions sheet.
@@ -1341,6 +1378,7 @@ export function ChatHeader({
   const titleCleared = systemKind !== null && !roomForTitle;
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const [identityOpen, setIdentityOpen] = React.useState(false);
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const [confirming, setConfirming] = React.useState<SystemChatAction | null>(
     null,
@@ -1450,6 +1488,18 @@ export function ChatHeader({
     { value: 'rename', label: 'Rename', icon: Pencil, run: onRename },
     { value: 'archive', label: 'Archive', icon: Archive, run: onArchive },
   ];
+  const where = (surface || placeKept) && whereText !== '' ? whereText : null;
+  const identityActions: HeaderAction[] =
+    surface && where !== null && !whereBeside
+      ? [
+          {
+            value: 'identity',
+            label: 'Thread identity',
+            icon: IdCard,
+            run: () => setIdentityOpen(true),
+          },
+        ]
+      : [];
   const panelActions: HeaderAction[] =
     compact && panelShown
       ? [
@@ -1471,6 +1521,7 @@ export function ChatHeader({
       : [];
   const actionGroups: MenuGroup[] = [];
   for (const group of [
+    identityActions,
     panelActions,
     headerActions.slice(0, 5),
     headerActions.slice(5, 8),
@@ -1492,7 +1543,6 @@ export function ChatHeader({
       actionGroups.push({ items });
     }
   }
-  const where = (surface || placeKept) && whereText !== '' ? whereText : null;
   const menuGroups: MenuGroup[] =
     actionGroups.length === 0 ||
     (readoutInMenu
@@ -1511,7 +1561,7 @@ export function ChatHeader({
           ...actionGroups.slice(1),
         ];
   const runMenuAction = (value: string): void => {
-    [...panelActions, ...headerActions]
+    [...identityActions, ...panelActions, ...headerActions]
       .find((action) => action.value === value)
       ?.run?.();
     setMenuOpen(false);
@@ -1592,15 +1642,36 @@ export function ChatHeader({
         <Ellipsis aria-hidden="true" className="size-[16px]" />
       </Button>
       {phone ? null : (
-        <Menu
-          open={menuOpen}
-          groups={menuGroups}
-          align="end"
-          side="bottom"
-          triggerRef={menuTrigger}
-          onSelect={runMenuAction}
-          onClose={() => setMenuOpen(false)}
-        />
+        <>
+          <Menu
+            open={menuOpen}
+            groups={menuGroups}
+            align="end"
+            side="bottom"
+            triggerRef={menuTrigger}
+            onSelect={runMenuAction}
+            onClose={() => setMenuOpen(false)}
+          />
+          <Popover
+            open={identityOpen}
+            onClose={() => setIdentityOpen(false)}
+            triggerRef={menuTrigger}
+            align="end"
+            side="bottom"
+            anchor="viewport"
+            panelTabIndex={-1}
+            label="Thread identity"
+            className={IDENTITY_PANEL_CLASS}>
+            <IdentityRows
+              agentKind={agentKind}
+              cwd={cwd}
+              worktreeOf={worktreeOf}
+              configDir={configDir}
+              configDirPin={configDirPin}
+              workplace={workplace}
+            />
+          </Popover>
+        </>
       )}
     </span>
   ) : null;

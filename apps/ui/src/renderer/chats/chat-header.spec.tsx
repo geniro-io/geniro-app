@@ -382,7 +382,7 @@ describe('ChatHeader', () => {
         ? 'menu'
         : 'beside';
 
-    it('moves where a thread happens into the menu before its title keeps under 160px, and leaves the time beside the buttons', () => {
+    it('moves where a thread happens, its full folder and profile with it, into the menu before its title keeps under 160px, and leaves the time beside the buttons', () => {
       const PILL = 500;
       geometry.pill = PILL;
       const headerWithRoom = (room: number): number =>
@@ -401,7 +401,8 @@ describe('ChatHeader', () => {
           <ChatHeader
             {...baseProps}
             agentKind="claude"
-            cwd="/Users/me/geniro-app"
+            cwd="/Users/me/atlas/geniro-app"
+            configDir="/Users/me/.claude-work"
             workedMs={252_000}
             costUsd={1.25}
             onSearch={vi.fn()}
@@ -428,9 +429,26 @@ describe('ChatHeader', () => {
       const panel = document.querySelector('[data-slot="menu-panel"]');
       expect(panel?.textContent).toContain('geniro-app');
       expect(panel?.textContent).not.toContain('4m 12s');
+      act(() => {
+        [...panel!.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+          .find((row) => row.textContent === 'Thread identity')!
+          .click();
+      });
+      expect(document.querySelector('[data-slot="menu-panel"]')).toBeNull();
+      const identity = document.querySelector('[aria-label="Thread identity"]');
+      expect(identity?.textContent).toContain('/Users/me/atlas/geniro-app');
+      expect(identity?.textContent).toContain('/Users/me/.claude-work');
 
       expect(whereAt(161.9)).toBe('menu');
       expect(whereAt(162.1)).toBe('beside');
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="chat-header-menu"]')!
+          .click();
+      });
+      expect(
+        document.querySelector('[data-slot="menu-panel"]')?.textContent,
+      ).not.toContain('Thread identity');
       expect(whereAt(160.1)).toBe('beside');
       expect(whereAt(159.9)).toBe('menu');
     });
@@ -609,6 +627,7 @@ describe('ChatHeader', () => {
       });
       const panel = document.querySelector('[data-slot="menu-panel"]');
       expect(panel?.textContent).toContain('geniro-app');
+      expect(panel?.textContent).toContain('Thread identity');
       expect(panel?.textContent).toContain('10m');
       expect(panel?.textContent).toContain('$0.42');
     } finally {
@@ -1003,47 +1022,65 @@ describe('ChatHeader — how long this turn has been running', () => {
     expect(pinned.textContent).toContain('/profiles/personal');
   });
 
-  it('bounds a long value at three rows and keeps the whole of it on hover', async () => {
-    // REPORTED as "titles should look as one line, and the value max 3 rows,
-    // then on hover i can see full value" — so the clamp may not be allowed to
-    // LOSE anything, which is what the `title` carries. jsdom computes no
-    // layout, so the clamp itself is unobservable here; what a test can pin is
-    // that nothing is dropped by it. Driven off the PROFILE row now that the
-    // pin row is gone — a config directory is the same kind of long absolute
-    // path, and the clamp is a property of the row rather than of any one fact.
-    const configDir =
-      '/Users/me/Desktop/Projects/Lab/profiles/.claude-work-personal';
-    const el = render(
-      <ChatHeader
-        {...baseProps}
-        agentKind="claude"
-        cwd="/Users/me/Desktop/Projects/Lab"
-        configDir={configDir}
-        configDirPin={null}
-      />,
-    );
+  it.each([
+    { fits: true, rows: 48 },
+    { fits: false, rows: 64 },
+  ])(
+    'bounds a long value at three rows and keeps the whole of it on hover only once it is cut (fits: $fits)',
+    async ({ fits, rows }) => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe(): void {}
+          unobserve(): void {}
+          disconnect(): void {}
+        },
+      );
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(48);
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(rows);
+      // REPORTED as "titles should look as one line, and the value max 3 rows,
+      // then on hover i can see full value" — so the clamp may not be allowed to
+      // LOSE anything, which is what the `title` carries. jsdom computes no
+      // layout, so the clamp itself is unobservable here; what a test can pin is
+      // that nothing is dropped by it. Driven off the PROFILE row now that the
+      // pin row is gone — a config directory is the same kind of long absolute
+      // path, and the clamp is a property of the row rather than of any one fact.
+      const configDir =
+        '/Users/me/Desktop/Projects/Lab/profiles/.claude-work-personal';
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          agentKind="claude"
+          cwd="/Users/me/Desktop/Projects/Lab"
+          configDir={configDir}
+          configDirPin={null}
+        />,
+      );
 
-    const trigger = el
-      .querySelector('[data-slot="thread-identity"]')!
-      .querySelector('button')!;
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+      const trigger = el
+        .querySelector('[data-slot="thread-identity"]')!
+        .querySelector('button')!;
+      await act(async () => {
+        trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
 
-    const profileRow = [...el.querySelectorAll('li')].find((row) =>
-      row.textContent?.startsWith('Profile'),
-    )!;
-    const spans = [...profileRow.querySelectorAll('span')];
-    const label = spans[0]!;
-    const value = spans[1]!;
-    // The label is one line whatever the panel's width — two words wrapped, and
-    // the wrap pushed its own value up against the row above.
-    expect(label.className).toContain('whitespace-nowrap');
-    // Three rows, and the rest reachable rather than gone.
-    expect(value.className).toContain('line-clamp-3');
-    expect(value.getAttribute('title')).toBe(value.textContent);
-    expect(value.getAttribute('title')).toContain(configDir);
-  });
+      const profileRow = [...el.querySelectorAll('li')].find((row) =>
+        row.textContent?.startsWith('Profile'),
+      )!;
+      const spans = [...profileRow.querySelectorAll('span')];
+      const label = spans[0]!;
+      const value = spans[1]!;
+      // The label is one line whatever the panel's width — two words wrapped, and
+      // the wrap pushed its own value up against the row above.
+      expect(label.className).toContain('whitespace-nowrap');
+      // Three rows, and the rest reachable rather than gone.
+      expect(value.className).toContain('line-clamp-3');
+      expect(value.textContent).toContain(configDir);
+      expect(value.getAttribute('title')).toBe(fits ? null : value.textContent);
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    },
+  );
 });
 
 describe('ChatHeader — how long this thread WORKED', () => {

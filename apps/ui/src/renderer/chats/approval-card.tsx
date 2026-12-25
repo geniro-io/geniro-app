@@ -41,6 +41,7 @@ import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { AnswerRefusalNote } from './answer-refusal';
 import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
 import { BrowserHostCard, readBrowserHostRequest } from './browser-host-card';
@@ -1387,11 +1388,7 @@ function QuestionCard({
                   ) : null}
                   {/* Decline is the way out, not one of the choices: a quiet action at the far end of the row. */}
                   <TranscriptCardFooter className="px-0 pb-0">
-                    {refusal === null ? null : (
-                      <ErrorText className="m-0 basis-full text-xs">
-                        {refusal.reason}
-                      </ErrorText>
-                    )}
+                    <AnswerRefusalNote />
                     {showTabs && nextTab !== null ? (
                       <Button
                         type="button"

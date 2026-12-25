@@ -3677,6 +3677,31 @@ export interface CapabilitiesDto {
 /**
  * 
  * @export
+ * @interface CardVerdictDto
+ */
+export interface CardVerdictDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CardVerdictDto
+     */
+    allow: boolean;
+    /**
+     * The note typed beside the buttons, or what a card asks to do
+     * @type {string}
+     * @memberof CardVerdictDto
+     */
+    answer?: string;
+    /**
+     * The remembering option picked off a permission card
+     * @type {string}
+     * @memberof CardVerdictDto
+     */
+    optionId?: string;
+}
+/**
+ * 
+ * @export
  * @interface ChangeChatSummary
  */
 export interface ChangeChatSummary {

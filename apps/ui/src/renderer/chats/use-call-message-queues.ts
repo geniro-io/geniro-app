@@ -238,6 +238,8 @@ export function useCallMessageQueues(
   // on a paused queue a press releases that one message and nothing else.
   const forceRequested = useRef(new Map<string, string>());
 
+  // `change` runs twice, on this window's copy and on the stored one, so it
+  // makes no id of its own.
   const update = useLatestCallback(
     (target: CallTarget, change: (state: CallQueueState) => CallQueueState) => {
       if (deletedRuns.current.has(target.runId)) {
@@ -416,10 +418,11 @@ export function useCallMessageQueues(
 
   const edit = useLatestCallback(
     (target: CallTarget, id: string, text: string) => {
+      const clientMessageId = randomId();
       update(target, (s) => ({
         ...s,
         messages: s.messages.map((m) =>
-          m.id === id ? { ...m, text, clientMessageId: randomId() } : m,
+          m.id === id ? { ...m, text, clientMessageId } : m,
         ),
       }));
     },

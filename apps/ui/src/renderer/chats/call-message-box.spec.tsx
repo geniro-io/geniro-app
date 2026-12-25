@@ -28,7 +28,10 @@ import {
   type CallMessageChannel,
   CallMessageChannelContext,
 } from './call-message-box';
-import { writeStoredQueueState } from './queued-message-store';
+import {
+  readStoredQueueState,
+  writeStoredQueueState,
+} from './queued-message-store';
 import { type CallBlockEntry, groupTranscript } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
 import {
@@ -1051,6 +1054,61 @@ describe('two windows writing to callees', () => {
     act(() => a().enqueue(call('one'), 'next', []));
 
     expect(a().queueOf(call('one')).paused).toBe(false);
+  });
+
+  it('gives an edited message one id, in this window and in the storage', () => {
+    const { a } = windows();
+    act(() => a().enqueue(call('one'), 'first words', []));
+    const { id } = a().queueOf(call('one')).messages[0]!;
+
+    act(() => a().edit(call('one'), id, 'edited'));
+
+    const key = JSON.stringify(['run-1', 'one']);
+    expect(readStoredQueueState('calls').queues[key]![0]!.clientMessageId).toBe(
+      a().queueOf(call('one')).messages[0]!.clientMessageId,
+    );
+  });
+
+  it('sends an edited message under one id, whichever window retries it', async () => {
+    const ids: string[] = [];
+    let lost = true;
+    const send: CallMessageSend = (_target, _text, _images, id) => {
+      if (lost) {
+        return Promise.reject(
+          new FetchError(new TypeError('Failed to fetch'), 'lost'),
+        );
+      }
+      ids.push(id);
+      return Promise.resolve();
+    };
+    const seen: Queues[] = [];
+    const Window = ({ at }: { at: number }): null => {
+      seen[at] = useCallMessageQueues(send);
+      return null;
+    };
+    const head = (at: number): string =>
+      seen[at]!.queueOf(call('one')).messages[0]!.id;
+    render(
+      <>
+        <Window at={0} />
+      </>,
+    );
+    act(() => seen[0]!.enqueue(call('one'), 'first words', []));
+    await act(() => seen[0]!.drain(call('one')));
+    act(() => seen[0]!.edit(call('one'), head(0), 'edited'));
+    render(
+      <>
+        <Window at={0} />
+        <Window at={1} />
+      </>,
+    );
+    lost = false;
+
+    await act(() => seen[0]!.sendNow(call('one'), head(0)));
+    await act(() => seen[1]!.sendNow(call('one'), head(1)));
+
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(1);
   });
 
   it('writes nothing for a deleted thread whose send fails afterwards', async () => {

@@ -17,6 +17,7 @@ import {
   createBeforeSendGuards,
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
+import type { ThreadMessage } from './chats/hosted-thread';
 import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
@@ -280,6 +281,10 @@ export function App(): React.JSX.Element {
   );
   /** What `threadRequest`'s thread opens with in its composer, when it has nothing there. */
   const [threadDraft, setThreadDraft] = useState<string | null>(null);
+  /** Inbound and one-shot, like `threadRequest`: show this message of the command center's manager chat. */
+  const [managerMessage, setManagerMessage] = useState<ThreadMessage | null>(
+    null,
+  );
   const [beforeSendGuards] = useState(createBeforeSendGuards);
   /** Inbound and one-shot, like `threadRequest`: open this thread's processes. */
   const [processesRequest, setProcessesRequest] = useState<string | null>(null);
@@ -516,6 +521,10 @@ export function App(): React.JSX.Element {
     }
   }, [coachStep, practice.practice]);
 
+  const managerMessageTaken = useLatestCallback(
+    (): void => setManagerMessage(null),
+    [],
+  );
   const showPracticeStep = useLatestCallback((step: PracticeStepId): void => {
     setView(practiceStepView(step));
     setCoachStep(step);
@@ -1353,9 +1362,14 @@ export function App(): React.JSX.Element {
       if (route.view === 'tasks' && route.projectId !== null) {
         setBoardProjectRequest({ projectId: route.projectId });
       }
-      if (route.view === 'settings' && route.section !== null) {
-        setSettingsSection(route.section);
-        setSettingsSectionOpen(true);
+      if (route.view === 'settings') {
+        if (route.section !== null) {
+          setSettingsSection(route.section);
+          setSettingsSectionOpen(true);
+        } else if (!history.state) {
+          // A followed link makes an entry with no state; a Back lands on one the phone's pages marked.
+          setSettingsSectionOpen(false);
+        }
       }
       setLinkArrivals((count) => count + 1);
     };
@@ -1504,6 +1518,7 @@ export function App(): React.JSX.Element {
                         }}
                         onStop={(alertId) => void resourceAlerts.stop(alertId)}
                         onDismiss={resourceAlerts.dismiss}
+                        onDismissError={resourceAlerts.dismissError}
                         onOpenStorage={
                           remote
                             ? undefined
@@ -1649,6 +1664,10 @@ export function App(): React.JSX.Element {
                                     setSettingsSection(section);
                                     setSettingsSectionOpen(true);
                                     setView('settings');
+                                  }}
+                                  onOpenManagerMessage={(message) => {
+                                    setManagerMessage(message);
+                                    setView('command-center');
                                   }}
                                   onOpenKnowledge={openKnowledge}
                                   onOpenMemory={openMemory}
@@ -1834,6 +1853,8 @@ export function App(): React.JSX.Element {
                                     onOpenMemoryConflicts={openMemoryConflicts}
                                     onOpenMemory={openMemory}
                                     onOpenKnowledge={openKnowledge}
+                                    managerMessage={managerMessage}
+                                    onManagerMessageTaken={managerMessageTaken}
                                     shared={commandCenterStore}
                                   />
                                 </div>

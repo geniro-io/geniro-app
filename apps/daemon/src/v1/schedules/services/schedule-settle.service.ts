@@ -52,6 +52,30 @@ export class ScheduleSettleService implements OnModuleInit {
   }
 
   /**
+   * Settle every started fire whose run has already ended. The boot closes
+   * the runs a stop cut off before this service has subscribed, so their
+   * endings are never heard; a run the daemon continues is still running and
+   * settles on its own ending.
+   */
+  async settleEndedFires(): Promise<void> {
+    const em = this.em.fork();
+    const fires = await this.fireDao.listStarted(em);
+    if (fires.length === 0) {
+      return;
+    }
+    const runs = await this.runDao.getAll(
+      { scheduleFireId: { $in: fires.map((fire) => fire.id) } },
+      { disableIdentityMap: true },
+      em,
+    );
+    for (const run of runs) {
+      if (isTerminalRunStatus(run.status)) {
+        await this.settle(run.id, run.status);
+      }
+    }
+  }
+
+  /**
    * Settle the fire a run was opened for. A completion clears the schedule's
    * failure streak; a failure grows it unless a usage limit or the daemon
    * stopping cut the run off; a Stop moves neither.

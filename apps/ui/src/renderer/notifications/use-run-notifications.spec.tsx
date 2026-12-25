@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { notificationSchema } from '../../main/ipc-schemas';
 import type { GeniroApi } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type { RunStatusKind } from '../chats/run-status';
@@ -20,6 +21,7 @@ import {
 
 interface Row {
   id: string;
+  title?: string;
   status: RunStatusKind;
   shellsOpen: number;
 }
@@ -27,7 +29,7 @@ interface Row {
 // Module scope, so the hook's effects re-run on the run list alone — the way
 // `Chats` hands it memoized readers.
 const statusOf = (run: Row): RunStatusKind => run.status;
-const labelOf = (run: Row): string => run.id;
+const labelOf = (run: Row): string => run.title ?? run.id;
 const awaitingOf = (): null => null;
 const shellsOpenOf = (run: Row): number => run.shellsOpen;
 
@@ -106,6 +108,19 @@ describe('useRunNotifications', () => {
     show('running');
     show('completed');
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces a thread whose name is longer than a banner title may be', () => {
+    const named = { id: 'r1', title: 'a'.repeat(200), shellsOpen: 0 };
+    for (const status of ['running', 'completed'] as const) {
+      act(() =>
+        root.render(<Probe runs={[{ ...named, status }]} notices={[]} />),
+      );
+    }
+
+    const sent = notify.mock.calls[0]![0];
+    expect(sent.title.startsWith('aaa')).toBe(true);
+    expect(notificationSchema.safeParse(sent).success).toBe(true);
   });
 
   it('announces a finished turn with a command still running, as a banner it can take back', () => {

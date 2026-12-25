@@ -41,7 +41,7 @@ alwaysApply: false
 
 ## Clean-up
 
-- Keep (`keptAt`) is the user's only protection (user decision). The least-used list is cold rows only; a row that states a rule, the user wrote, or is `feedback` / `user` is warned, never hidden, and kept out of Select all (`warnedExpression`, twin `warningOf`). A note's file counts as gone only when it is missing, never when it cannot be read.
+- Keep (`keptAt`) is the user's only protection (user decision): a batch forget spares a kept row and names it, unless the press was on that very entry (`includeKept`). The least-used list is cold rows only; a row that states a rule, the user wrote, or is `feedback` / `user` is warned, never hidden, and kept out of Select all (`warnedExpression`, twin `warningOf`). A note's file counts as gone only when it is missing, never when it cannot be read.
 - Every forget path stamps through `utils/memory-forget-stamp.ts`, and a batch its own id, so a batch's undo never brings back a row restored or forgotten again by hand. These writes leave `updated_at` alone, so the user's list keeps its order.
 - The check for duplicates and contradictions is one-shot questions on a press, never a chat analysis, and the user decides every pair (user decision). A finding stands only when both verbatim quotes are found in the masked text sent; it is pinned to both texts by hash. Bodies are framed as data with markers tagged per question. The run is desktop only (it bills the Mac's CLI); reading and dismissing findings are open to paired devices.
 - Merge writes the new entry as the user and forgets the sources in one transaction; any outcome but `created` forgets nothing. Restoring the batch forgets the merged entry.

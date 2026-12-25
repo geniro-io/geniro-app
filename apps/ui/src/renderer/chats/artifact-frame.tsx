@@ -1,6 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 
-import { EXTERNAL_LINK_SCHEMES } from '../../shared/link-schemes';
 import { ErrorBanner } from '../components/error-banner';
 import { ViewerCloseContext } from '../components/ui/dialog';
 import { closeTopEscapeLayer } from '../components/ui/escape-layers';
@@ -14,8 +13,6 @@ import {
   withUnsavedAnswers,
 } from './artifact-answers-outbox';
 import { themePalettes, themeVars } from './artifact-theme';
-import { useBrowserPane } from './browser/browser-pane-context';
-import { openInChatBrowserByDefault } from './browser/chat-link';
 import {
   ArtifactAnswersContext,
   ArtifactUrlContext,
@@ -27,21 +24,21 @@ import {
   type FrameGesture,
   frameGestureOf,
 } from './scroll-follow';
+import { FRAME_SOURCE, useFrameLinks } from './use-frame-links';
 import { pathToOpen, useShowInFinder } from './use-show-in-finder';
 
 /**
  * The message `source` tags, and the messages either side sends.
  *
  * TWIN PARSER: apps/daemon/src/v1/agents/utils/artifact-page.ts — the page half of
- * this channel. The frame sends `ready`, `height`, `link`, `picture`, `escape`,
- * `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`),
- * and `traversed`;
+ * this channel. The frame sends `links` (with a port, `use-frame-links.ts`),
+ * `ready`, `height`, `picture`, `escape`, `open-path`, `answer`, `gesture`
+ * (`touch-start`, `touch-end`, `wheel-up`) and `traversed`;
  * the host sends `theme` and `answers`. There is no
  * generated type for a `postMessage` payload, so the two files are the whole
  * contract.
  */
 const HOST_SOURCE = 'geniro-host';
-const FRAME_SOURCE = 'geniro-artifact';
 
 /**
  * One of the page's own pictures: a click on it, or on a link to it, opens it in
@@ -85,28 +82,6 @@ function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
 }
 
 /**
- * The address a page's link asks to open, as the URL parser reads it, or null when
- * its scheme is not one a link may open.
- *
- * It is opened at once, with no confirmation: asked for in those words ("all links
- * should be opened without confirmation"). What still bounds it is the scheme — only
- * a web or mail address reaches the browser, here and again at main's window-open
- * handler.
- */
-function linkToOpen(href: unknown): string | null {
-  if (typeof href !== 'string') {
-    return null;
-  }
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return null;
-  }
-  return EXTERNAL_LINK_SCHEMES.has(url.protocol) ? url.href : null;
-}
-
-/**
  * The longest name one answer is saved under.
  *
  * TWIN PARSER: `MAX_ARTIFACT_ANSWER_NAME_LENGTH` in the daemon's `chat.types.ts`,
@@ -147,9 +122,9 @@ export const MAX_INLINE_HEIGHT = 520;
  * which admits library scripts, styles and fonts from the fixed CDNs and no
  * other network (see `ARTIFACT_PAGE_CSP`).
  *
- * A link in the page never navigates the frame. The page posts the link to the
- * host, which opens a web or mail address in the system browser. No window is
- * created for the page, so the sandbox grants no popups. A link to one of the
+ * A link in the page never navigates the frame. A click on one reaches the host
+ * on a private port ({@link useFrameLinks}), which opens a web or mail address in
+ * the system browser. No window is created for the page, so the sandbox grants no popups. A link to one of the
  * page's own pictures, or a click on one, arrives as `picture` and opens in the
  * app's image viewer.
  *
@@ -217,7 +192,7 @@ export function ArtifactFrame({
   // Re-sent on a theme change: the page holds whatever it was last given, so
   // without this an artifact stays in the palette it was opened under.
   const appearance = useThemeAppearance();
-  const pane = useBrowserPane();
+  useFrameLinks(frame);
 
   const postTheme = useLatestCallback(() => {
     frame.current?.contentWindow?.postMessage(
@@ -280,15 +255,6 @@ export function ArtifactFrame({
     [answersStore, artifact.artifactId],
   );
 
-  const openLink = useLatestCallback(
-    (link: string): void => {
-      if (!openInChatBrowserByDefault(pane, link)) {
-        window.open(link, '_blank', 'noopener');
-      }
-    },
-    [pane],
-  );
-
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       if (event.source !== frame.current?.contentWindow) {
@@ -320,13 +286,6 @@ export function ArtifactFrame({
         loads.current.reloaded = false;
         postTheme();
         restoreAnswers();
-        return;
-      }
-      if (message.type === 'link') {
-        const link = linkToOpen(message.href);
-        if (link !== null) {
-          openLink(link);
-        }
         return;
       }
       if (message.type === 'gesture') {
@@ -387,15 +346,7 @@ export function ArtifactFrame({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [
-    postTheme,
-    openLink,
-    restoreAnswers,
-    keepAnswer,
-    finder.show,
-    fill,
-    closeViewer,
-  ]);
+  }, [postTheme, restoreAnswers, keepAnswer, finder.show, fill, closeViewer]);
 
   useEffect(
     () => () => {

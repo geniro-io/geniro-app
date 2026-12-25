@@ -4424,6 +4424,12 @@ export interface ChatSearchThread {
      * @memberof ChatSearchThread
      */
     pullRequests: Array<DisplayedPullRequest>;
+    /**
+     * The command center's manager chat, which is read there and in no chat list
+     * @type {boolean}
+     * @memberof ChatSearchThread
+     */
+    commandCenter: boolean;
 }
 
 
@@ -8222,6 +8228,12 @@ export interface ForgetMemoryBatchDto {
      * @memberof ForgetMemoryBatchDto
      */
     ids: Array<string>;
+    /**
+     * Forget an entry the user keeps too: set when the user pressed Forget on that very entry. Otherwise a kept entry is skipped.
+     * @type {boolean}
+     * @memberof ForgetMemoryBatchDto
+     */
+    includeKept?: boolean;
 }
 /**
  * 

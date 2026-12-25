@@ -31,6 +31,7 @@ import {
   type DigestToolUsage,
   type FoldedRun,
   HOST_EXECUTE_TOOL,
+  MAX_ANALYSED_RUNS,
   type ReadAnalyzedThreadArgs,
   type RecommendationsTeamPopulation,
   type RunFold,
@@ -47,7 +48,6 @@ import { GoalDao } from '../dao/goal.dao';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
-import { MAX_ANALYSED_RUNS } from '../dto/chat.dto';
 import { agentFlagSourceClaim } from '../utils/agent-flags';
 import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';

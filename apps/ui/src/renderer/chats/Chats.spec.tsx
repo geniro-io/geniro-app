@@ -83,6 +83,7 @@ import type { LiveTextEvent } from './live-text';
 import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
 import { READ_REPORT_EVERY_MS } from './read-reports';
 import { forgetReadingPlaces } from './reading-places';
+import { forgetReviewSends } from './review-sends';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
 import {
@@ -129,6 +130,7 @@ const api = vi.hoisted(() => ({
   setRunColor: vi.fn(),
   readChatMetrics: vi.fn(),
   listReviewComments: vi.fn(),
+  sendChatReview: vi.fn(),
   readChatTotals: vi.fn(),
   sweepArchivedChats: vi.fn(),
   searchChat: vi.fn(),
@@ -18197,6 +18199,7 @@ describe('Chats sidebar list', () => {
     // its probe row.
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'archived',
+      order: 'activity',
       limit: RUN_LIST_PAGE + 1,
       includeSystem: 'true',
     });
@@ -18213,6 +18216,9 @@ describe('Chats sidebar list', () => {
       title: `Shelved ${n}`,
       archivedAt: 'then',
       createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 1_000 - n)).toISOString(),
+      lastActivityAt: new Date(
+        Date.UTC(2026, 0, 1, 0, 0, 1_000 - n),
+      ).toISOString(),
     });
     const fullPage = Array.from({ length: RUN_LIST_PAGE + 1 }, (_, n) =>
       shelved(n),
@@ -18242,9 +18248,10 @@ describe('Chats sidebar list', () => {
 
     expect(api.listChats).toHaveBeenLastCalledWith({
       scope: 'archived',
+      order: 'activity',
       limit: RUN_LIST_PAGE + 1,
       includeSystem: 'true',
-      beforeCreatedAt: fullPage[RUN_LIST_PAGE - 1]!.createdAt,
+      beforeActivityAt: fullPage[RUN_LIST_PAGE - 1]!.lastActivityAt,
       beforeId: fullPage[RUN_LIST_PAGE - 1]!.id,
     });
     expect(container.textContent).toContain(`Shelved ${RUN_LIST_PAGE}`);
@@ -18283,6 +18290,7 @@ describe('Chats sidebar list', () => {
 
     expect(teamApi.listTeamRuns).toHaveBeenCalledWith({
       scope: 'archived',
+      order: 'activity',
       limit: RUN_LIST_PAGE + 1,
     });
     expect(container.textContent).toContain('Call Demo');
@@ -18317,6 +18325,7 @@ describe('Chats sidebar list', () => {
 
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'all',
+      order: 'activity',
       limit: RUN_LIST_PAGE + 1,
       includeSystem: 'true',
     });
@@ -30067,9 +30076,51 @@ describe('Chats — searching every chat', () => {
     await pickHit();
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'all',
+      order: 'activity',
       limit: RUN_LIST_PAGE + 1,
       includeSystem: 'true',
     });
+  });
+
+  it('takes a hit in the command center manager’s chat there, never into a thread of its own', async () => {
+    const manager: ChatRun = { ...run1, id: 'mgr', title: null };
+    api.searchAllChats.mockResolvedValue({
+      hits: [hitIn('mgr', 12)],
+      partialReason: null,
+      runs: [{ ...manager, commandCenter: true }],
+    });
+    const onOpenManagerMessage = vi.fn();
+    const onActiveRunChange = vi.fn();
+    await mountShown();
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats
+            client={shown}
+            handle={handle}
+            chatSearchSignal={1}
+            onOpenManagerMessage={onOpenManagerMessage}
+            onActiveRunChange={onActiveRunChange}
+          />,
+        );
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Search all chats"]',
+    )!;
+    await act(async () => {
+      typeInto(field, 'bloom');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    await clickEl(document.querySelector('[data-slot="search-hit"]')!);
+
+    expect(onOpenManagerMessage).toHaveBeenCalledWith({
+      runId: 'mgr',
+      seq: 12,
+    });
+    expect(onActiveRunChange).not.toHaveBeenCalledWith('mgr');
   });
 
   it('drops the jump when another chat is opened before the hit’s chat loads', async () => {
@@ -30111,6 +30162,150 @@ describe('Chats — searching every chat', () => {
  * conversation with this screen itself (`hosted`), so it reads, queues and
  * shows exactly as a thread does. What the surface is told back is pinned here.
  */
+describe('Chats — what the list on show leaves out', () => {
+  const done: ChatRun = { ...run1, status: 'completed' };
+  const work: RunGroupDto = {
+    id: 'g1',
+    name: 'Work',
+    color: 'blue',
+    position: 0,
+    collapsed: true,
+    autoCwd: null,
+    autoTeamId: null,
+  };
+  const listOf = (container: HTMLElement): HTMLElement =>
+    container.querySelector('[data-slot="chat-list"] > ul')!;
+  const filterBy = (container: HTMLElement, name: string): Promise<void> =>
+    clickEl(
+      [...container.querySelectorAll('[data-slot="chat-list"] button')].find(
+        (button) => button.textContent?.startsWith(name),
+      )!,
+    );
+  const renameField = (): Element | null =>
+    document.querySelector('[data-inline-rename]');
+
+  it('keeps notes typed while the list shows the archive, so the next edit starts from them', async () => {
+    api.listChats.mockImplementation((query?: { scope?: string }) =>
+      Promise.resolve(
+        query?.scope === 'archived' ? [] : [{ ...done, notes: 'old note' }],
+      ),
+    );
+    api.setRunNotes.mockImplementation(
+      ({ setRunNotesDto }: { setRunNotesDto: { notes: string } }) =>
+        Promise.resolve({ ...done, notes: setRunNotesDto.notes }),
+    );
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await pickScope(container, 'Archived only');
+    const field = await openThreadNotes(container);
+    await act(async () => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'old note + important');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      field.blur();
+    });
+    await vi.waitFor(() => expect(api.setRunNotes).toHaveBeenCalled());
+
+    await clickEl(
+      document.querySelector('[role="tab"][aria-selected="false"]')!,
+    );
+
+    expect((await openThreadNotes(container)).value).toBe(
+      'old note + important',
+    );
+  });
+
+  it('renames the open thread from its header when its group is folded', async () => {
+    groupApi.listRunGroups.mockResolvedValue([{ ...work, collapsed: false }]);
+    groupApi.updateRunGroup.mockResolvedValue(work);
+    api.listChats.mockResolvedValue([{ ...done, groupId: 'g1' }]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await clickEl(container.querySelector('[data-slot="group-header"]')!);
+    expect(listOf(container).textContent).not.toContain('My chat');
+
+    await pickHeaderAction(container, 'Rename');
+
+    expect(renameField()).not.toBeNull();
+  });
+
+  it('renames the open thread from its header when the list shows another scope', async () => {
+    api.listChats.mockImplementation((query?: { scope?: string }) =>
+      Promise.resolve(query?.scope === 'archived' ? [] : [done]),
+    );
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await pickScope(container, 'Archived only');
+    expect(listOf(container).textContent).not.toContain('My chat');
+
+    await pickHeaderAction(container, 'Rename');
+
+    expect(renameField()).not.toBeNull();
+  });
+
+  it('shows the waiting thread itself when its group is folded, and folds the group back with the filter off', async () => {
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    api.listChats.mockResolvedValue([
+      { ...run1, groupId: 'g1', awaiting: 'question' },
+    ]);
+    const container = await mount(makeClient().client);
+    expect(listOf(container).textContent).not.toContain('My chat');
+
+    await filterBy(container, 'Waiting');
+    expect(listOf(container).textContent).toContain('My chat');
+
+    await filterBy(container, 'All');
+    expect(listOf(container).textContent).not.toContain('My chat');
+    expect(groupApi.updateRunGroup).not.toHaveBeenCalled();
+  });
+
+  it('says a filter hides the chats, never that there are none, and takes it off', async () => {
+    api.listChats.mockImplementation((query?: { activeSince?: string }) =>
+      Promise.resolve(query?.activeSince === undefined ? [done] : []),
+    );
+    const container = await mount(makeClient().client);
+    const reset = (): HTMLElement =>
+      listOf(container).querySelector<HTMLElement>(
+        '[data-slot="empty-chat-list"] button',
+      )!;
+
+    await filterBy(container, 'Waiting');
+    expect(listOf(container).textContent).not.toContain('My chat');
+    await clickEl(reset());
+    expect(listOf(container).textContent).toContain('My chat');
+
+    await pickScope(container, 'Today');
+    expect(listOf(container).textContent).not.toContain('No chats yet');
+    await clickEl(reset());
+    expect(listOf(container).textContent).toContain('My chat');
+  });
+
+  it('moves Today to the new day while the app stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 11, 24, 23, 50));
+    api.listChats.mockResolvedValue([done]);
+    const container = await mount(makeClient().client);
+    await pickScope(container, 'Today');
+    api.listChats.mockClear();
+
+    vi.setSystemTime(new Date(2026, 11, 26, 9, 0));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(api.listChats).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        activeSince: new Date(2026, 11, 26).toISOString(),
+      }),
+    );
+  });
+});
+
 describe('Chats — the chat search the shell reaches', () => {
   afterEach(() => {
     runtime.remote = null;
@@ -30213,6 +30408,26 @@ describe('Chats — one hosted conversation', () => {
       ...overrides,
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
+
+  it('jumps to the message its surface asks for once its conversation is read', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(900, 'assistant', 'newest')),
+    ]);
+    const onMessageTaken = vi.fn();
+    await mount(makeClient().client, undefined, {
+      hosted: hostedThread({
+        showMessage: { runId: 'h1', seq: 12 },
+        onMessageTaken,
+      }),
+    });
+
+    await vi.waitFor(() =>
+      expect(api.listRunItems).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: 'h1', beforeSeq: 62 }),
+      ),
+    );
+    expect(onMessageTaken).toHaveBeenCalled();
+  });
 
   it('lands on the tail when a thread read while hidden is shown, in the commit that shows it', async () => {
     api.listRunItems.mockResolvedValue([
@@ -30412,6 +30627,7 @@ describe('Chats — one hosted conversation', () => {
       doneDismissedFinish: new Map<string, string | null>(),
       doneDismissedAt: new Map<string, string>(),
       unresolved: 1,
+      reload: vi.fn(),
       dismiss: vi.fn(),
       dismissDone: vi.fn(),
     };
@@ -30493,6 +30709,7 @@ describe('Chats — one hosted conversation', () => {
       doneDismissedFinish: new Map<string, string | null>(),
       doneDismissedAt: new Map<string, string>(),
       unresolved: 0,
+      reload: vi.fn(),
       dismiss: vi.fn(),
       dismissDone,
     };
@@ -30789,6 +31006,101 @@ describe('Chats — one hosted conversation', () => {
     ]);
     expect(api.listReviewComments).toHaveBeenLastCalledWith(
       expect.objectContaining({ runId: 'run-b' }),
+    );
+  });
+  it('sends the review of a thread that was working once that thread is done, its row on the list read live', async () => {
+    api.readRunState.mockResolvedValue(emptyRunState());
+    const draft = {
+      id: 'c1',
+      number: 1,
+      folder: 'pull-request:acme/web#9',
+      path: 'src/a.ts',
+      side: 'file',
+      startLine: null,
+      endLine: null,
+      quote: '',
+      body: 'Fix this',
+      status: 'draft',
+      sentSeq: null,
+      sentAt: null,
+      agentStatus: null,
+      agentReply: null,
+      agentRepliedAt: null,
+      agentMemberId: null,
+      createdAt: '2026-11-24T10:00:00.000Z',
+      updatedAt: '2026-11-24T10:00:00.000Z',
+    };
+    api.listReviewComments.mockResolvedValue({ comments: [draft] });
+    api.sendChatReview.mockReset();
+    api.sendChatReview.mockResolvedValue({ seq: 3, sent: 1 });
+    onTestFinished(forgetReviewSends);
+    const { client } = makeClient();
+    const hosted = hostedThread({ compact: true, shelf: true });
+    const withStatus = (status: 'running' | 'completed'): HostedThread => ({
+      ...hosted,
+      shelfRoster: {
+        ownName: 'Manager',
+        monitors: [],
+        refreshMonitors: vi.fn(),
+        refreshPullRequests: vi.fn(),
+        pullRequests: [
+          {
+            id: 'run-b',
+            name: 'Cache rebase',
+            teamRun: false,
+            status: { status, awaiting: null, activity: null },
+            results: [
+              {
+                ref: {
+                  owner: 'acme',
+                  repo: 'web',
+                  number: 9,
+                  url: 'https://github.com/acme/web/pull/9',
+                },
+                pullRequest: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const container = await mount(client, undefined, {
+      hosted: withStatus('running'),
+    });
+    window.geniro.getPullRequestChanges = vi.fn(async () => []);
+    const click = (target: Element | null | undefined): Promise<void> =>
+      act(async () => {
+        target!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    const button = (label: RegExp): HTMLButtonElement | undefined =>
+      [...document.querySelectorAll('button')].find((one) =>
+        label.test((one.textContent ?? '').trim()),
+      );
+    await click(
+      container.querySelector('[data-slot="thread-pull-requests"] button'),
+    );
+    await click(document.querySelector('[data-slot="pull-request-review"]'));
+    await click(button(/^Send review ·/));
+    await click(button(/^Send review$/));
+    expect(api.sendChatReview).not.toHaveBeenCalled();
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats
+            client={client}
+            handle={handle}
+            onOpenSettings={undefined}
+            hosted={withStatus('completed')}
+          />,
+        );
+    });
+
+    await vi.waitFor(() =>
+      expect(api.sendChatReview).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ runId: 'run-b' }),
+      ),
     );
   });
 

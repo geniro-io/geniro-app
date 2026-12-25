@@ -389,12 +389,25 @@ export function useMemoryCleanup(
       .finally(() => setTicking(false));
   };
 
-  const forget = async (ids: readonly string[]): Promise<void> => {
+  const untick = (ids: readonly string[]): void => {
+    const without = (before: ReadonlySet<string>): ReadonlySet<string> =>
+      new Set([...before].filter((id) => !ids.includes(id)));
+    setSelected(without);
+    setWarned(without);
+  };
+
+  const forget = async (
+    ids: readonly string[],
+    includeKept = false,
+  ): Promise<void> => {
     if (api === null || ids.length === 0) {
       return;
     }
     const result = await api.forgetMemoryBatch({
-      forgetMemoryBatchDto: { ids: [...ids] },
+      forgetMemoryBatchDto: {
+        ids: [...ids],
+        ...(includeKept ? { includeKept } : {}),
+      },
     });
     const skipped =
       result.skipped.length === 0
@@ -404,20 +417,7 @@ export function useMemoryCleanup(
       text: `Forgot ${entries(result.forgotten)}.${skipped}`,
       batchId: result.batchId,
     });
-    setSelected((before) => {
-      const after = new Set(before);
-      for (const id of ids) {
-        after.delete(id);
-      }
-      return after;
-    });
-    setWarned((before) => {
-      const after = new Set(before);
-      for (const id of ids) {
-        after.delete(id);
-      }
-      return after;
-    });
+    untick(ids);
     refresh();
   };
 
@@ -479,7 +479,8 @@ export function useMemoryCleanup(
     }
     act(
       entry,
-      () => api.keepMemory({ memoryId: entry.id }),
+      () =>
+        api.keepMemory({ memoryId: entry.id }).then(() => untick([entry.id])),
       `Kept ${entry.handle}. It moved to Kept.`,
     );
   };
@@ -559,7 +560,7 @@ export function useMemoryCleanup(
     toggle,
     tickShown,
     untickAll: clearPicks,
-    forget,
+    forget: (ids: readonly string[]) => forget(ids, tab === 'kept'),
     forgetNow,
     forgetting,
     undo,

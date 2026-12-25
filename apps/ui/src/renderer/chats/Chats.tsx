@@ -203,7 +203,10 @@ import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
 import {
   ApprovalCard,
+  borrowedCount,
+  ComposerPicturesContext,
   imagesAttachedNote,
+  imagesInsideNote,
   questionsOfRelay,
 } from './approval-card';
 import { ArchivedBar } from './archived-bar';
@@ -6829,6 +6832,7 @@ export function Chats({
       answer?: string,
       images?: SendMessageDtoImagesInner[],
       optionId?: string,
+      unsentAnswer?: string,
     ): void | Promise<void> => {
       const relay = threadQuestionRelayOfRow(item.payload);
       const cardCount = images?.length ?? 0;
@@ -6841,17 +6845,13 @@ export function Chats({
         composerOwnerRef.current === item.runId
           ? attachmentsRef.current.slice(
               0,
-              Math.max(0, MAX_ATTACHMENTS - cardCount),
+              borrowedCount(attachmentsRef.current.length, cardCount),
             )
           : [];
-      let sentAnswer = answer;
-      if (answer !== undefined && borrowed.length > 0) {
-        const cardNote = imagesAttachedNote(cardCount);
-        sentAnswer =
-          cardNote !== '' && answer.endsWith(cardNote)
-            ? `${answer.slice(0, -cardNote.length)}${imagesAttachedNote(cardCount + borrowed.length)}`
-            : `${answer}${imagesAttachedNote(borrowed.length)}`;
-      }
+      const sentAnswer =
+        answer === undefined
+          ? undefined
+          : `${answer}${imagesAttachedNote(borrowed.length, cardCount > 0)}`;
       const requestId = payloadString(item.payload, 'id');
       if (requestId === null) {
         return;
@@ -6874,6 +6874,10 @@ export function Chats({
             runId: item.runId,
             requestId,
             answer: sentAnswer,
+            unsentAnswer:
+              borrowed.length === 0
+                ? unsentAnswer
+                : `${unsentAnswer ?? answer}${imagesInsideNote(borrowed.length, cardCount > 0)}`,
             images: pictures,
             card: item,
           })
@@ -7308,9 +7312,7 @@ export function Chats({
                 : null
             }
             onSendAsMessage={closedAnswerSenderOf(item)}
-            onRespond={(allow, answer, images, optionId) =>
-              respondApproval(item, allow, answer, images, optionId)
-            }
+            onRespond={(...verdict) => respondApproval(item, ...verdict)}
           />
         </ExpiryCauseContext.Provider>
       );
@@ -15384,12 +15386,15 @@ export function Chats({
                   gets typed — the question and the reply belong on the same
                   edge of the screen. */}
                               {docked ? (
-                                <PinnedRequests
-                                  key={activeRunId ?? undefined}
-                                  requests={dockShown}
-                                  renderCard={renderDockCard}
-                                  askerOf={dockAskerOf}
-                                />
+                                <ComposerPicturesContext.Provider
+                                  value={attachments.attachments.length}>
+                                  <PinnedRequests
+                                    key={activeRunId ?? undefined}
+                                    requests={dockShown}
+                                    renderCard={renderDockCard}
+                                    askerOf={dockAskerOf}
+                                  />
+                                </ComposerPicturesContext.Provider>
                               ) : null}
                             </SettingsNoticesScope>
                           </TranscriptContexts>

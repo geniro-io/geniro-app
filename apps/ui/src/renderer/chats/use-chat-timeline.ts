@@ -18,7 +18,6 @@ export interface ChatTimelineState {
   /** What happened on the thread, newest first. */
   events: readonly ChatTimelineEvent[];
   eventsPartialReason: string | null;
-  /** Ask again after a read that failed. */
   retry?: () => void;
 }
 

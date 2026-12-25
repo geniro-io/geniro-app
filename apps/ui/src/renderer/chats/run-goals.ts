@@ -103,7 +103,6 @@ export function readThreadOutcome(
   };
 }
 
-/** Moves whenever the achieved goals change, which leave no transcript row to follow. */
 export function achievedGoalsKey(goals: readonly RunGoal[]): string {
   return goals
     .filter((goal) => goal.status === GoalStatus.Achieved)

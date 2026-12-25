@@ -202,9 +202,7 @@ export function ReviewCommentThread({
   outdated: boolean;
   /** Its lines are in no hunk. */
   outsideDiff?: boolean;
-  /** It stands away from its lines, so it names and quotes them itself. */
   apart?: boolean;
-  /** An archived thread's comment, which no longer takes a change. */
   readOnly?: boolean;
   onEdit: (body: string) => Promise<void>;
   onDelete: () => Promise<void>;

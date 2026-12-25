@@ -130,7 +130,6 @@ interface ReviewGroup {
   answer: PullRequestChanges | undefined;
 }
 
-/** `besideTracked`: git lists the path twice, as deleted from it and as a new file on disk. */
 function reviewFile(
   group: string,
   folder: string,
@@ -1689,7 +1688,6 @@ function FinishReview({
   onSend,
 }: {
   drafts: readonly ReviewComment[];
-  /** Drafts past what one review carries, which wait for the next one. */
   left: number;
   /** The thread the review reaches, when the screen opened away from it. */
   threadName: string | null;

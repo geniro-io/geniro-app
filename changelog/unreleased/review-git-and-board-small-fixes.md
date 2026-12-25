@@ -20,4 +20,4 @@
 - Team notes that were all replaced no longer read as hidden by a filter
 - A branch that shares its name with a tag shows, switches and pulls under its own name
 - Moving changes to another branch keeps what you had staged staged
-- Merged cards beyond the first 24 repositories move to Done too
+- Merged cards past the first 60 pull requests or 24 repositories in review move to Done too

@@ -1903,7 +1903,6 @@ export interface GitChange {
    */
   added: number | null;
   removed: number | null;
-  /** Tells one state of a file with no `diff` from another; absent where nothing does. */
   stamp?: string;
 }
 
@@ -2107,10 +2106,6 @@ export interface TaskWorktreeSettleResult {
   removed: boolean;
   /** Whether a rescue commit was made first. False on an already-clean tree. */
   committed: boolean;
-  /**
-   * Why a finished card's worktree is still on disk, as the end of "it was kept:".
-   * Null when it is gone, there was none, or the card's work is not over yet.
-   */
   kept: string | null;
 }
 

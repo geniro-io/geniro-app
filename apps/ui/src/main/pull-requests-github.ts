@@ -311,10 +311,6 @@ function notFoundNumbers(stdout: string): number[] {
   });
 }
 
-/**
- * Whether GitHub answered that this account sees no such repository: a private
- * one it is no member of, one behind a sign-on it has not passed, or none at all.
- */
 function repositoryRefused(stdout: string): boolean {
   const errors = (parseJson(stdout) as { errors?: unknown } | null | undefined)
     ?.errors;

@@ -674,6 +674,15 @@ function FileBody({
     return lines.join('\n');
   };
 
+  const reachOf = (side: Side, from: number, to: number): number => {
+    const step = to < from ? -1 : 1;
+    let at = from;
+    while (at !== to && lineText[side].has(at + step)) {
+      at += step;
+    }
+    return at;
+  };
+
   const neighboursOf = (side: Side, from: number, step: 1 | -1): string[] => {
     const found: string[] = [];
     for (let line = from; found.length < NEIGHBOUR_LINES; line += step) {
@@ -849,16 +858,6 @@ function FileBody({
       outsideDiff: anchorComment(comment, parsed.hunks).kind === 'outdated',
     });
   }
-
-  /** The last line toward `to` before one this screen does not have, whose text a quote would miss. */
-  const reachOf = (side: Side, from: number, to: number): number => {
-    const step = to < from ? -1 : 1;
-    let at = from;
-    while (at !== to && lineText[side].has(at + step)) {
-      at += step;
-    }
-    return at;
-  };
 
   // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
   const placeOfDraft = (

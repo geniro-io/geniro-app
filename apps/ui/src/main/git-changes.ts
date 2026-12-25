@@ -944,7 +944,6 @@ async function readChanges(
   };
 }
 
-/** A file with no diff to draw keeps the size and time it was last written, so a change to it shows. */
 async function withFileStamp(
   root: string,
   change: GitChange,
@@ -1260,9 +1259,6 @@ const UNTRACKED_COUNT_LIMITS: UntrackedCountLimits = {
  * The files git does not track and does not ignore, repo-root-relative and over the whole
  * repository. NUL-separated: a newline-separated listing C-quotes a name holding a tab, a
  * newline or a quote, and the quoted name then names no file.
- *
- * git names another repository inside this one by its folder, with a slash at the end. A
- * worktree of this same repository is not a change to it, so it is left out.
  */
 async function listUntracked(
   dir: string,

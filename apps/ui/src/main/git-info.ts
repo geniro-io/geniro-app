@@ -141,8 +141,6 @@ export async function readGitInfo(
     return NOT_A_REPO;
   }
   const [head, refs, status, root] = await Promise.all([
-    // Whole names cut by hand: git's short form of a branch a tag shares a name
-    // with is `heads/<name>`, which `git switch` does not take.
     read(['rev-parse', '--symbolic-full-name', 'HEAD']),
     read(['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']),
     read(['status', '--porcelain', IGNORE_SUBMODULE_WORKTREES]),

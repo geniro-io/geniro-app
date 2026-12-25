@@ -7272,7 +7272,6 @@ export const ReviewCommentsWireSchema = z.object({
 });
 export type ReviewCommentsWire = z.infer<typeof ReviewCommentsWireSchema>;
 
-/** Pasted text often carries characters nobody sees, so they are taken out rather than refused. */
 const ReviewCommentTextSchema = z
   .string()
   .overwrite((text) => withoutHiddenText(text, true));

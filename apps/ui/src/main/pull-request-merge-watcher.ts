@@ -99,7 +99,6 @@ export class PullRequestMergeWatcher {
   private ticking = false;
   /** When the last sweep finished, for {@link sweepIfStale}. */
   private sweptAt = 0;
-  /** The cards the last sweep had no room for, in the order it met them. */
   private leftOver: readonly string[] = [];
 
   constructor(private readonly deps: MergeWatcherDeps) {}
@@ -172,11 +171,8 @@ export class PullRequestMergeWatcher {
     handle: DaemonHandle,
     tasks: readonly AwaitingMergeTask[],
   ): Promise<void> {
-    const { refs: wanted, leftOver } = refsOf(
-      leftOverFirst(tasks, this.leftOver),
-      MAX_WATCHED_PULL_REQUESTS,
-    );
-    this.leftOver = leftOver;
+    const ordered = leftOverFirst(tasks, this.leftOver);
+    const wanted = refsOf(ordered, MAX_WATCHED_PULL_REQUESTS);
     if (wanted.length === 0) {
       return;
     }
@@ -185,6 +181,15 @@ export class PullRequestMergeWatcher {
     for (const result of await read(wanted)) {
       byUrl.set(result.ref.url, result);
     }
+    this.leftOver = ordered
+      .slice(1)
+      .filter((task) =>
+        task.pullRequests.some(({ url }) => {
+          const result = byUrl.get(url);
+          return result === undefined || result.unread === 'too-many';
+        }),
+      )
+      .map((task) => task.taskId);
     // Every merged pull request, with GitHub's merge time — or null when gh
     // gave none, which is a different answer from "not merged".
     const merged = new Map<string, string | null>();
@@ -377,13 +382,11 @@ function endsCard(mergedAt: string | null, lastDoneAt: number | null): boolean {
 function refsOf(
   tasks: readonly AwaitingMergeTask[],
   limit: number,
-): { refs: PullRequestRef[]; leftOver: string[] } {
+): PullRequestRef[] {
   const byUrl = new Map<string, PullRequestRef>();
-  const leftOver: string[] = [];
   for (const task of tasks) {
     const added = task.pullRequests.filter((row) => !byUrl.has(row.url));
     if (byUrl.size > 0 && byUrl.size + added.length > limit) {
-      leftOver.push(task.taskId);
       continue;
     }
     for (const row of added) {
@@ -396,7 +399,7 @@ function refsOf(
       });
     }
   }
-  return { refs: [...byUrl.values()], leftOver };
+  return [...byUrl.values()];
 }
 
 function leftOverFirst(

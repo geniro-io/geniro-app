@@ -46,7 +46,6 @@ function withoutId(held: ReadonlySet<string>, id: string): ReadonlySet<string> {
   return next;
 }
 
-/** The command whose output is open in `threadId`; leaving the thread closes it. */
 export function useOpenShell(
   threadId: string | null,
   liveIds: ReadonlySet<string>,

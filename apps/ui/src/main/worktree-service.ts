@@ -1148,7 +1148,6 @@ function keptBecause(reason: string): TaskWorktreeSettleResult {
   return { ...NOTHING_SETTLED, kept: reason };
 }
 
-/** Why a worktree whose HEAD stands like this is never removed unasked. */
 const HEAD_KEEPS: Record<Exclude<HeadState, 'task-branch'>, string> = {
   'in-progress': 'a merge or rebase is stopped half way in it',
   detached: 'its HEAD is not on a branch, so its commits could be lost',

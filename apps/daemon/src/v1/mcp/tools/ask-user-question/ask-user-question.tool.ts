@@ -106,7 +106,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
     if (leftOut.length > 0) {
       return this.invalidArgs(namedPagesLeftOutText(leftOut, artifacts.ids));
     }
-    const outcome = await context.whileCancellable((signal) =>
+    const outcome = await this.waiting(context, (signal) =>
       this.questions.ask(
         runId,
         caller,

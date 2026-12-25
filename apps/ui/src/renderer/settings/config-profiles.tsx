@@ -34,6 +34,23 @@ import { randomId } from '../random-id';
 import { ON_YOUR_MAC } from '../remote/on-your-mac';
 import { isRemoteRuntime } from '../remote/remote-session';
 
+/** An edit of one CLI's configurations, made on the list as it is stored when it is written. */
+export type ConfigProfileEdit = (
+  own: readonly ConfigProfile[],
+) => ConfigProfile[];
+
+/** The whole list with one CLI's configurations edited. */
+export function withAgentProfiles(
+  profiles: readonly ConfigProfile[],
+  agent: CliKind,
+  edit: ConfigProfileEdit,
+): ConfigProfile[] {
+  return [
+    ...profiles.filter((profile) => profile.agent !== agent),
+    ...edit(profiles.filter((profile) => profile.agent === agent)),
+  ];
+}
+
 /** Whether this Mac has the CLI's program, whatever it answered about its version. */
 export function hasCliProgram(
   clis: readonly CliDetection[] | null | undefined,
@@ -98,12 +115,11 @@ export function ConfigProfileList({
   compact?: boolean;
   profiles: readonly ConfigProfile[];
   /**
-   * The whole list, after an edit. WHOLE rather than one entry, because adding,
-   * removing and reordering are all edits to the list itself — a per-entry
-   * callback would need three more beside it, and the caller writes one key
-   * either way.
+   * An edit of the entry `id` names. An EDIT rather than the finished list:
+   * the list drawn here may be older than the stored one, and writing it whole
+   * would erase what another screen or device added since.
    */
-  onChange: (next: ConfigProfile[]) => void;
+  onChange: (id: string, edit: ConfigProfileEdit) => void;
   /**
    * Open the OS directory picker; resolves to null when the user cancels.
    *
@@ -177,8 +193,8 @@ export function ConfigProfileList({
   const onSignOut = installed ? signOut : undefined;
   const onCreateNew = installed ? createNew : undefined;
   const replace = (id: string, patch: Partial<ConfigProfile>): void => {
-    onChange(
-      profiles.map((profile) =>
+    onChange(id, (own) =>
+      own.map((profile) =>
         profile.id === id ? { ...profile, ...patch } : profile,
       ),
     );
@@ -318,7 +334,9 @@ export function ConfigProfileList({
                         onSignOut?.(profile.dir);
                         return;
                       }
-                      onChange(profiles.filter((row) => row.id !== profile.id));
+                      onChange(profile.id, (own) =>
+                        own.filter((row) => row.id !== profile.id),
+                      );
                     }}
                   />
                 </div>
@@ -418,7 +436,7 @@ export async function addConfigProfile(
   agent: CliKind,
   profiles: readonly ConfigProfile[],
   onPickDirectory: () => Promise<string | null>,
-  onChange: (next: ConfigProfile[]) => void,
+  onChange: (id: string, edit: ConfigProfileEdit) => void,
 ): Promise<void> {
   const dir = await onPickDirectory();
   if (
@@ -428,10 +446,10 @@ export async function addConfigProfile(
   ) {
     return;
   }
-  onChange([
-    ...profiles,
-    newConfigProfile(agent, defaultName(dir), dir, profiles.length),
-  ]);
+  const added = newConfigProfile(agent, defaultName(dir), dir, profiles.length);
+  onChange(added.id, (own) =>
+    isListed(own, dir) ? [...own] : [...own, added],
+  );
 }
 
 /**

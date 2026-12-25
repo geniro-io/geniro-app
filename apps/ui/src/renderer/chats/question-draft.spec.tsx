@@ -418,44 +418,51 @@ describe('the answer a closed question card still holds', () => {
   const sendButton = (el: HTMLElement): HTMLElement | undefined =>
     controlOf(el, 'Send as a message');
 
-  it('goes out once as a message that quotes its question, picture included', async () => {
-    const app = await startApp();
-    const el = app.show({ questions: COLOUR });
-    await type(app, el, 'the lighter blue');
-    await pastePicture(app, el, 3);
-    const send = vi.fn();
+  it.each([
+    'the lighter blue',
+    'keep:\n(1 image attached)',
+    'keep:\n(1 image attached — see the next message)',
+  ])(
+    'goes out once as a message that quotes its question, picture included: %j',
+    async (words) => {
+      const app = await startApp();
+      const el = app.show({ questions: COLOUR });
+      await type(app, el, words);
+      await pastePicture(app, el, 3);
+      const send = vi.fn();
 
-    app.show({ questions: COLOUR, expired: true, onSendAsMessage: send });
-    expect(el.textContent).toContain('the lighter blue');
-    expect(el.querySelectorAll('img')).toHaveLength(1);
-    const button = sendButton(el)!;
-    await app.act(() => {
-      button.click();
-      button.click();
-    });
+      app.show({ questions: COLOUR, expired: true, onSendAsMessage: send });
+      expect(el.textContent).toContain(words);
+      expect(el.querySelectorAll('img')).toHaveLength(1);
+      const button = sendButton(el)!;
+      await app.act(() => {
+        button.click();
+        button.click();
+      });
 
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({
-      text: [
-        'My answer to a question that is no longer open:',
-        '> Which colour?\n>\n> It goes on **every** button.',
-        'the lighter blue\n(1 image attached)',
-      ].join('\n\n'),
-      images: [{ mediaType: 'image/png', data: 'AAAA' }],
-      clientMessageId: expect.any(String),
-    });
-    expect(sendButton(el)).toBeUndefined();
-    const again = await restartApp();
-    expect(
-      sendButton(
-        again.show({
-          questions: COLOUR,
-          expired: true,
-          onSendAsMessage: send,
-        }),
-      ),
-    ).toBeUndefined();
-  });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({
+        text: [
+          'My answer to a question that is no longer open:',
+          '> Which colour?\n>\n> It goes on **every** button.',
+          `${words}\n(1 image attached)`,
+        ].join('\n\n'),
+        images: [{ mediaType: 'image/png', data: 'AAAA' }],
+        clientMessageId: expect.any(String),
+      });
+      expect(sendButton(el)).toBeUndefined();
+      const again = await restartApp();
+      expect(
+        sendButton(
+          again.show({
+            questions: COLOUR,
+            expired: true,
+            onSendAsMessage: send,
+          }),
+        ),
+      ).toBeUndefined();
+    },
+  );
 
   it('carries each answered question of a card with several, and who asked', async () => {
     const app = await startApp();

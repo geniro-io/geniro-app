@@ -85,6 +85,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
+import { keepIfSame } from '../components/same-read';
 import { ShowAllButton } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
@@ -131,6 +132,7 @@ import {
 import { randomId } from '../random-id';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { rewriteSetting } from '../rewrite-setting';
 import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
@@ -201,7 +203,10 @@ import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
 import {
   ApprovalCard,
+  borrowedCount,
+  ComposerPicturesContext,
   imagesAttachedNote,
+  imagesInsideNote,
   questionsOfRelay,
 } from './approval-card';
 import { ArchivedBar } from './archived-bar';
@@ -441,6 +446,7 @@ import {
   applyRunConfig,
   captureRunConfig,
   upsertRunConfig,
+  withSubsetOrder,
 } from './run-config';
 import { RunConfigPicker, SavedConfigurations } from './run-config-picker';
 import {
@@ -3899,6 +3905,7 @@ export function Chats({
   }, [sessionPickerOpen, sessionQuery]);
 
   const folderPicks = useRef({ started: 0, open: 0 });
+  const runConfigEdits = useRef({ started: 0, open: 0 });
 
   // A read that began before a pick here, or lands while its write is still
   // in flight, would put the old folder back: it is dropped, and the read
@@ -3906,8 +3913,14 @@ export function Chats({
   const readFolderSettings = useLatestCallback((): void => {
     const picks = folderPicks.current;
     const startedAt = picks.started;
+    const edits = runConfigEdits.current;
+    const editedAt = edits.started;
     void window.geniro.getSettings().then(
       (s: Settings) => {
+        if (edits.started === editedAt && edits.open === 0) {
+          setRunConfigs((held) => keepIfSame(held, s.runConfigs ?? []));
+          setRunConfigsLoaded(true);
+        }
         if (picks.started !== startedAt || picks.open > 0) {
           return;
         }
@@ -3925,8 +3938,9 @@ export function Chats({
     );
   }, [setError]);
 
-  // The new chat's folder and recents follow settings.json whoever writes it:
-  // the Mac's picker, another window, a paired phone.
+  // The new chat's folder, its recents and the saved configurations follow
+  // settings.json whoever writes it: the Mac's picker, another window, a
+  // paired phone, an agent's settings card.
   useEffect(
     () => window.geniro.onSettingsChanged(readFolderSettings),
     [readFolderSettings],
@@ -6903,6 +6917,7 @@ export function Chats({
       answer?: string,
       images?: SendMessageDtoImagesInner[],
       optionId?: string,
+      unsentAnswer?: string,
     ): void | Promise<void> => {
       const relay = threadQuestionRelayOfRow(item.payload);
       const cardCount = images?.length ?? 0;
@@ -6915,17 +6930,13 @@ export function Chats({
         composerOwnerRef.current === item.runId
           ? attachmentsRef.current.slice(
               0,
-              Math.max(0, MAX_ATTACHMENTS - cardCount),
+              borrowedCount(attachmentsRef.current.length, cardCount),
             )
           : [];
-      let sentAnswer = answer;
-      if (answer !== undefined && borrowed.length > 0) {
-        const cardNote = imagesAttachedNote(cardCount);
-        sentAnswer =
-          cardNote !== '' && answer.endsWith(cardNote)
-            ? `${answer.slice(0, -cardNote.length)}${imagesAttachedNote(cardCount + borrowed.length)}`
-            : `${answer}${imagesAttachedNote(borrowed.length)}`;
-      }
+      const sentAnswer =
+        answer === undefined
+          ? undefined
+          : `${answer}${imagesAttachedNote(borrowed.length, cardCount > 0)}`;
       const requestId = payloadString(item.payload, 'id');
       if (requestId === null) {
         return;
@@ -6948,6 +6959,10 @@ export function Chats({
             runId: item.runId,
             requestId,
             answer: sentAnswer,
+            unsentAnswer:
+              borrowed.length === 0
+                ? unsentAnswer
+                : `${unsentAnswer ?? answer}${imagesInsideNote(borrowed.length, cardCount > 0)}`,
             images: pictures,
             card: item,
           })
@@ -7382,9 +7397,7 @@ export function Chats({
                 : null
             }
             onSendAsMessage={closedAnswerSenderOf(item)}
-            onRespond={(allow, answer, images, optionId) =>
-              respondApproval(item, allow, answer, images, optionId)
-            }
+            onRespond={(...verdict) => respondApproval(item, ...verdict)}
           />
         </ExpiryCauseContext.Provider>
       );
@@ -8408,46 +8421,48 @@ export function Chats({
   }, [fastActionPresses]);
 
   /**
-   * Write the configuration list, rolling back the screen if the write fails.
-   *
-   * Straight to `window.geniro.updateSettings` and NOT through any helper that
-   * swallows a rejection: the whole patch is refused as one, so a screen that
-   * kept showing an entry settings.json does not have would then fail every
-   * later save on that same entry.
+   * Edits the configurations as they stand in settings.json, drawn at once and
+   * put back if the write fails.
    */
-  const persistRunConfigs = useLatestCallback(
-    (next: RunConfig[], previous: RunConfig[]): void => {
-      setRunConfigs(next);
-      void window.geniro.updateSettings({ runConfigs: next }).catch(() => {
-        setRunConfigs(previous);
-        setError(
-          'Could not save that configuration — your other settings are unchanged. Try a shorter name, or remove one you no longer use.',
-        );
-      });
+  const editRunConfigs = useLatestCallback(
+    (edit: (current: readonly RunConfig[]) => RunConfig[]): void => {
+      const before = runConfigs;
+      const edits = runConfigEdits.current;
+      edits.started += 1;
+      edits.open += 1;
+      setRunConfigs(edit(before));
+      void rewriteSetting('runConfigs', edit)
+        .then(setRunConfigs, () => {
+          setRunConfigs(before);
+          setError(
+            'Could not save that configuration — your other settings are unchanged. Try a shorter name, or remove one you no longer use.',
+          );
+        })
+        .finally(() => {
+          edits.open -= 1;
+        });
     },
     [setError],
   );
 
   const saveRunConfig = useLatestCallback(
     (draft: RunConfigDraft, id: string | null): void => {
-      persistRunConfigs(upsertRunConfig(runConfigs, draft, id), runConfigs);
+      editRunConfigs((current) => upsertRunConfig(current, draft, id));
     },
-    [runConfigs, persistRunConfigs],
+    [editRunConfigs],
   );
 
   const deleteRunConfig = useLatestCallback(
     (id: string): void => {
-      persistRunConfigs(
-        runConfigs.filter((c) => c.id !== id),
-        runConfigs,
-      );
+      editRunConfigs((current) => current.filter((c) => c.id !== id));
     },
-    [runConfigs, persistRunConfigs],
+    [editRunConfigs],
   );
 
   const reorderRunConfigs = useLatestCallback(
-    (next: RunConfig[]): void => persistRunConfigs(next, runConfigs),
-    [runConfigs, persistRunConfigs],
+    (next: RunConfig[]): void =>
+      editRunConfigs((current) => withSubsetOrder(current, next)),
+    [editRunConfigs],
   );
 
   /**
@@ -15457,12 +15472,15 @@ export function Chats({
                   gets typed — the question and the reply belong on the same
                   edge of the screen. */}
                               {docked ? (
-                                <PinnedRequests
-                                  key={activeRunId ?? undefined}
-                                  requests={dockShown}
-                                  renderCard={renderDockCard}
-                                  askerOf={dockAskerOf}
-                                />
+                                <ComposerPicturesContext.Provider
+                                  value={attachments.attachments.length}>
+                                  <PinnedRequests
+                                    key={activeRunId ?? undefined}
+                                    requests={dockShown}
+                                    renderCard={renderDockCard}
+                                    askerOf={dockAskerOf}
+                                  />
+                                </ComposerPicturesContext.Provider>
                               ) : null}
                             </SettingsNoticesScope>
                           </TranscriptContexts>

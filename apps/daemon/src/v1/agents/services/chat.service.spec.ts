@@ -154,6 +154,7 @@ import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';
 import type { AnalysisReportsService } from './analysis-reports.service';
+import { AnswerOutbox } from './answer-outbox.service';
 import { ApprovalRegistry } from './approval-registry';
 import { ArtifactBroker } from './artifact.broker';
 import { ArtifactStoreService } from './artifact-store.service';
@@ -179,6 +180,7 @@ import { EffortsService } from './efforts.service';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import type { HeldWorkService } from './held-work.service';
+import { HostCallWaits } from './host-call-waits';
 import { HostWakeBus } from './host-wake.bus';
 import { HostWakeChatDelivery } from './host-wake-chat-delivery.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
@@ -206,7 +208,7 @@ import { ResourceCardService } from './resource-card.service';
 import { RunContextRegistry } from './run-context.registry';
 import type { RunGroupsService } from './run-groups.service';
 import { RunHoldRegistry } from './run-hold.registry';
-import type { RunNoticeWriter } from './run-notice.writer';
+import { RunNoticeWriter } from './run-notice.writer';
 import { RunOutcomeBroker } from './run-outcome.broker';
 import type { RunProcessReaper } from './run-process-reaper.service';
 import { RunTeardownService } from './run-teardown.service';
@@ -372,6 +374,12 @@ class FakeRunDao {
     const run = this.runs.get(id);
     if (run) {
       run.pendingMemberQuestions = value;
+    }
+  }
+  async setUndeliveredAnswers(id: string, value: string | null): Promise<void> {
+    const run = this.runs.get(id);
+    if (run) {
+      run.undeliveredAnswers = value;
     }
   }
   async listRunsWithPendingQuestion(): Promise<Run[]> {
@@ -704,6 +712,22 @@ class FakeItemDao {
           JSON.parse(item.payload).clientMessageId === clientMessageId,
       ) ?? null
     );
+  }
+
+  async isLiteralAnswer(
+    runId: string,
+    deliveryIds: readonly string[],
+    text: string,
+  ): Promise<boolean> {
+    return this.items.some((item) => {
+      const payload = JSON.parse(item.payload) as Record<string, unknown>;
+      return (
+        item.runId === runId &&
+        payload.literal === true &&
+        payload.text === text &&
+        deliveryIds.includes(String(payload.deliveryId))
+      );
+    });
   }
 
   async userMessageResending(
@@ -1455,6 +1479,7 @@ function setup(
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** What the chat answered and whether its turn was news, when a case drives it. */
     threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
+    hostCallWaits?: HostCallWaits;
   } = {},
 ) {
   const runDao = new FakeRunDao();
@@ -1786,6 +1811,22 @@ function setup(
     opts.profiles,
     opts.signIns,
     opts.threadAnswers as ThreadAnswerService | undefined,
+    undefined,
+    undefined,
+    opts.hostCallWaits,
+    new AnswerOutbox(
+      em,
+      runDao as unknown as RunDao,
+      new RunNoticeWriter(
+        em,
+        runDao as unknown as RunDao,
+        itemDao as unknown as ItemDao,
+        bus,
+        NO_CALL_INDEX,
+        seqs,
+      ),
+      attachments,
+    ),
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -2690,6 +2731,23 @@ describe('ChatService', () => {
         hostQuestionDeferredReason: null,
       });
     }
+
+    it('pauses the running turn’s silence while a call to geniro’s tools is open', async () => {
+      const hostCallWaits = new HostCallWaits();
+      const { service, claude } = setup({ hostCallWaits });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hi');
+      const resume = vi.fn();
+      const pauseSilence = vi.fn(() => resume);
+      Object.assign(claude.handles[0]!, { pauseSilence });
+
+      await hostCallWaits.during(run.id, SINGLE_AGENT_NODE, async () => {
+        expect(pauseSilence).toHaveBeenCalledTimes(1);
+        expect(resume).not.toHaveBeenCalled();
+      });
+
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
 
     describe('the answered question asked again', () => {
       const MERGE = [{ question: 'Merge it?', options: [{ label: 'Yes' }] }];
@@ -4976,6 +5034,118 @@ describe('ChatService', () => {
       await settle(cursor);
     });
 
+    describe('an answer no ask came back for', () => {
+      const QUESTIONS = [
+        { question: 'Which name?', options: [{ label: 'Amber' }] },
+      ];
+      const userTexts = (itemDao: FakeItemDao) =>
+        itemDao.items
+          .filter((item) => item.kind === 'message' && item.role === 'user')
+          .map((item) => (JSON.parse(item.payload) as { text: string }).text);
+
+      /** The agent's client gave its call up, and the user answered after that. */
+      async function answeredTooLate(allow = true) {
+        const built = setup();
+        const run = await built.service.createChat({
+          agentKind: 'claude',
+          cwd: dir,
+        });
+        await built.service.sendMessage(run.id, 'hello');
+        const call = new AbortController();
+        const abandoned = built.userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+          call.signal,
+        );
+        await drain();
+        const [card] = built.approvals.listByRun(run.id);
+        call.abort();
+        await abandoned;
+        built.approvals.resolve(
+          run.id,
+          card!.requestId,
+          allow,
+          ...(allow ? ['Amber'] : []),
+        );
+        await drain();
+        return { ...built, run, card: card! };
+      }
+
+      it('starts the next turn once this one ends', async () => {
+        const { claude, itemDao, runDao, run, card } = await answeredTooLate();
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain('Amber');
+        let handedOver = false;
+        void card.handedOver!.then(() => {
+          handedOver = true;
+        });
+        await drain();
+        expect(handedOver).toBe(false);
+
+        await settle(claude);
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(2);
+        expect(
+          (claude.start.mock.calls[1]![0] as AgentTurnInput).prompt,
+        ).toContain('Amber');
+        expect(handedOver).toBe(true);
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+        await settle(claude);
+        await drain();
+        expect(claude.start).toHaveBeenCalledTimes(2);
+        expect(userTexts(itemDao)).toEqual(['hello', 'Amber']);
+      });
+
+      it('is sent no second time when the agent asked again and took it', async () => {
+        const { claude, userQuestions, itemDao, runDao, run, card } =
+          await answeredTooLate();
+
+        expect(
+          await userQuestions.ask(run.id, SINGLE_AGENT_NODE, QUESTIONS, null),
+        ).toEqual({ status: 'answered', answer: 'Amber' });
+        await card.handedOver;
+        await settle(claude);
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(1);
+        expect(userTexts(itemDao)).toEqual(['hello']);
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+      });
+
+      it('starts nothing after a Stop, and stays in the thread as not sent', async () => {
+        const { service, claude, itemDao, run } = await answeredTooLate();
+
+        await service.cancel(run.id);
+        claude.emit({ type: 'turn_cancelled' });
+        claude.finish();
+        await drain();
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(1);
+        expect(userTexts(itemDao)).toEqual(['hello', 'Amber']);
+        expect(
+          itemDao.items.filter(
+            (item) =>
+              item.kind === 'system' && item.payload.includes('unsentMessages'),
+          ),
+        ).toHaveLength(1);
+      });
+
+      it('tells the agent the user dismissed the question', async () => {
+        const { claude } = await answeredTooLate(false);
+
+        await settle(claude);
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(2);
+        expect(
+          (claude.start.mock.calls[1]![0] as AgentTurnInput).prompt,
+        ).toContain('dismissed the question');
+      });
+    });
+
     it('lets a verdict racing the cancellation win', async () => {
       // Both paths go through the same one-shot `settle`, so the card answered
       // in the same tick keeps its verdict and the cancellation finds nothing
@@ -5241,6 +5411,289 @@ describe('ChatService', () => {
         // again under the turn it just started.
         expect(approvals.awaitingFor(run.id)).toBeNull();
         expect(runDao.runs.get(run.id)?.pendingQuestion).toBeNull();
+      });
+
+      describe('an answer the agent cannot take yet', () => {
+        const sentMessages = (itemDao: FakeItemDao) =>
+          itemDao.items
+            .filter((item) => item.kind === 'message' && item.role === 'user')
+            .map(
+              (item) =>
+                JSON.parse(item.payload) as {
+                  text: string;
+                  deliveryId?: string;
+                  answersCard?: string;
+                },
+            )
+            .filter((payload) => payload.text !== 'hello');
+        const marks = (itemDao: FakeItemDao) =>
+          itemDao.items
+            .filter((item) => item.kind === 'system')
+            .map(
+              (item) =>
+                JSON.parse(item.payload) as {
+                  unsentMessages?: string[];
+                  unsentReason?: string;
+                },
+            )
+            .filter((payload) => payload.unsentMessages !== undefined);
+        const promptOf = (cursor: {
+          start: { mock: { calls: unknown[][] } };
+        }) => (cursor.start.mock.calls.at(-1)![0] as AgentTurnInput).prompt;
+
+        /** Asked and answered while the agent's sub-agents keep the turn open. */
+        async function answeredWhileBusy(answer: string | null = 'Postgres') {
+          const built = setup();
+          const run = await asking(built.service);
+          await built.userQuestions.ask(
+            run.id,
+            SINGLE_AGENT_NODE,
+            QUESTIONS,
+            null,
+          );
+          await drain();
+          built.cursor.handles[0]!.sendUserMessage.mockReturnValue(false);
+          const [card] = built.approvals.listByRun(run.id);
+          if (answer === null) {
+            built.approvals.resolve(run.id, card!.requestId, false);
+          } else {
+            built.approvals.resolve(run.id, card!.requestId, true, answer);
+          }
+          await drain();
+          return { ...built, run, card: card! };
+        }
+
+        it('reaches it once, as the turn after the one that refused it', async () => {
+          const { cursor, itemDao, runDao, run, card } =
+            await answeredWhileBusy();
+          expect(sentMessages(itemDao)).toEqual([]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain(
+            'Postgres',
+          );
+          let handedOver = false;
+          void card.handedOver!.then(() => {
+            handedOver = true;
+          });
+          await drain();
+          expect(handedOver).toBe(false);
+
+          await settle(cursor);
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(promptOf(cursor)).toContain('Postgres');
+          expect(handedOver).toBe(true);
+          await settle(cursor);
+          await drain();
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(sentMessages(itemDao)).toEqual([
+            { text: 'Postgres', answersCard: card.requestId },
+          ]);
+          expect(marks(itemDao)).toEqual([]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+        });
+
+        it.each(['/compact', '/clear', ' /review the diff'])(
+          'gives the agent %j as the user’s words, never as a command',
+          async (answer) => {
+            const { service, cursor, itemDao, run } =
+              await answeredWhileBusy(answer);
+            const words = `The user responded: ${answer.trim()}`;
+
+            await settle(cursor);
+            await drain();
+
+            expect(promptOf(cursor)).toContain(words);
+            expect(promptOf(cursor)).not.toContain('Summarise');
+            expect(sentMessages(itemDao)[0]!.text).toBe(answer.trim());
+
+            cursor.emit({ type: 'session', sessionId: 'sess-1' });
+            cursor.emit({ type: 'error', message: 'the network went away' });
+            cursor.finish();
+            await drain();
+            await service.retry(run.id);
+            await drain();
+            expect(cursor.start).toHaveBeenCalledTimes(3);
+            expect(promptOf(cursor)).toContain(words);
+            await settle(cursor);
+          },
+        );
+
+        it('sends "/compact" again as the user’s words, though a typed one compacts', async () => {
+          const { service, cursor, itemDao, run } =
+            await answeredWhileBusy('/compact');
+          await service.cancel(run.id);
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+          await drain();
+          const [unsent] = sentMessages(itemDao);
+          expect(unsent!.text).toBe('/compact');
+
+          await service.sendMessage(run.id, '/compact', [], {
+            resends: [unsent!.deliveryId!],
+          });
+          await drain();
+          expect(promptOf(cursor)).toContain('The user responded: /compact');
+          expect(sentMessages(itemDao).at(-1)!.text).toBe('/compact');
+          await settle(cursor);
+
+          await service.sendMessage(run.id, '/compact');
+          await drain();
+          expect(promptOf(cursor)).not.toContain('The user responded');
+          await settle(cursor);
+        });
+
+        it('goes ahead of a queued message the ended turn releases', async () => {
+          const { service, statuses, cursor, run } = await answeredWhileBusy();
+          const queued = () =>
+            service.sendMessage(run.id, 'ship it', [], { waitForAnswer: true });
+          const refusals: unknown[] = [];
+          const announced = vi
+            .spyOn(statuses, 'push')
+            .mockImplementation((event) => {
+              if (event.runId === run.id && event.status === 'completed') {
+                announced.mockRestore();
+                void queued().catch((err: unknown) => refusals.push(err));
+              }
+              return 0;
+            });
+
+          await settle(cursor);
+          await drain();
+
+          expect(refusals).toEqual([
+            expect.objectContaining({ errorCode: 'RUN_BUSY' }),
+          ]);
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(promptOf(cursor)).toContain('Postgres');
+          await settle(cursor);
+          await drain();
+          await queued();
+          expect(cursor.start).toHaveBeenCalledTimes(3);
+          expect(promptOf(cursor)).toContain('ship it');
+          await settle(cursor);
+        });
+
+        it('starts no turn after a Stop, and stays in the thread as not sent', async () => {
+          const { service, cursor, itemDao, runDao, run } =
+            await answeredWhileBusy();
+
+          await service.cancel(run.id);
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          const [message] = sentMessages(itemDao);
+          expect(message!.text).toBe('Postgres');
+          expect(message!.answersCard).toBeUndefined();
+          expect(marks(itemDao).map((mark) => mark.unsentMessages)).toEqual([
+            [message!.deliveryId],
+          ]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+        });
+
+        it('shows nothing as not sent for a dismissed question', async () => {
+          const { service, cursor, itemDao, run } =
+            await answeredWhileBusy(null);
+
+          await service.cancel(run.id);
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao)).toEqual([]);
+          expect(marks(itemDao)).toEqual([]);
+        });
+
+        it('says why when the chat refuses it for good', async () => {
+          const { service, cursor, userQuestions, approvals, itemDao } =
+            setup();
+          const folder = mkdtempSync(join(tmpdir(), 'geniro-gone-'));
+          const run = await service.createChat({
+            agentKind: 'cursor-agent',
+            cwd: folder,
+          });
+          await service.sendMessage(run.id, 'hello');
+          await userQuestions.ask(run.id, SINGLE_AGENT_NODE, QUESTIONS, null);
+          await drain();
+          await settle(cursor);
+          rmSync(folder, { recursive: true });
+
+          const [card] = approvals.listByRun(run.id);
+          approvals.resolve(run.id, card!.requestId, true, 'Postgres');
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao).map(({ text }) => text)).toEqual([
+            'Postgres',
+          ]);
+          const [mark] = marks(itemDao);
+          expect(mark!.unsentMessages).toHaveLength(1);
+          expect(mark!.unsentReason).toBeTruthy();
+        });
+
+        it('never retires the next question, and goes out with its answer', async () => {
+          const { cursor, userQuestions, approvals, itemDao, run } =
+            await answeredWhileBusy();
+          await userQuestions.ask(
+            run.id,
+            SINGLE_AGENT_NODE,
+            [{ question: 'Which cache?', options: [{ label: 'Redis' }] }],
+            null,
+          );
+          await drain();
+          await settle(cursor);
+          await drain();
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          const [second] = approvals.listByRun(run.id);
+
+          approvals.resolve(run.id, second!.requestId, true, 'Redis');
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(2);
+          expect(sentMessages(itemDao)).toEqual([
+            { text: 'Postgres\n\nRedis' },
+          ]);
+          expect(itemDao.items.some((i) => i.kind === 'unanswerable')).toBe(
+            false,
+          );
+        });
+
+        it('is shown as not sent when its chat is archived first', async () => {
+          const { service, cursor, itemDao, run } = await answeredWhileBusy();
+
+          await service.archive(run.id);
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao).map(({ text }) => text)).toEqual([
+            'Postgres',
+          ]);
+          expect(marks(itemDao)).toHaveLength(1);
+        });
+
+        it('is left for the next launch when the daemon stops', async () => {
+          const { service, cursor, itemDao, runDao, run } =
+            await answeredWhileBusy();
+
+          service.beforeApplicationShutdown();
+          cursor.emit({ type: 'turn_cancelled' });
+          cursor.finish();
+          await drain();
+          await drain();
+
+          expect(cursor.start).toHaveBeenCalledTimes(1);
+          expect(sentMessages(itemDao)).toEqual([]);
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain(
+            'Postgres',
+          );
+        });
       });
 
       it('adopts the card on an identical re-ask rather than raising a second', async () => {
@@ -15633,6 +16086,112 @@ describe('ChatService — approval modes (parity M1)', () => {
       expect(
         itemDao.items.filter((i) => i.kind === 'unanswerable'),
       ).toHaveLength(1);
+    });
+  });
+
+  describe('a card raised between turns once its process is gone', () => {
+    const QUESTION = {
+      type: 'approval_request' as const,
+      id: 'q-off',
+      toolName: 'AskUserQuestion',
+      input: QUESTION_INPUT,
+      requiresUserInteraction: true,
+    };
+    const PERMISSION = {
+      type: 'approval_request' as const,
+      id: 'p-off',
+      toolName: 'Write',
+      input: { file_path: 'a.txt' },
+    };
+
+    async function betweenTurns() {
+      const built = setup();
+      const run = await built.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        approval: 'ask',
+      });
+      await built.service.sendMessage(run.id, 'hi');
+      built.claude.finish();
+      await drain();
+      return { ...built, run };
+    }
+
+    it.each([
+      ['the user pressed Stop', 'stop'],
+      ['the process ended by itself', 'exit'],
+    ])('is closed when %s, and the queue may send again', async (_, how) => {
+      const { service, claude, itemDao, approvals, run } = await betweenTurns();
+      const session = claude.sessions[0]!;
+      session.onHeldApproval!(
+        QUESTION,
+        vi.fn(() => true),
+      );
+      session.onHeldApproval!(
+        PERMISSION,
+        vi.fn(() => true),
+      );
+      await drain();
+      expect(approvals.awaitingFor(run.id)).toBe('question');
+
+      if (how === 'stop') {
+        await service.cancel(run.id);
+      } else {
+        session.exit();
+      }
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      const idsOf = (kind: string): unknown[] =>
+        itemDao.items
+          .filter((item) => item.kind === kind)
+          .map((item) => (JSON.parse(item.payload) as { id: unknown }).id);
+      expect(idsOf('unanswerable')).toEqual(idsOf('approval_request'));
+      expect(idsOf('unanswerable')).toHaveLength(2);
+      await expect(
+        service.sendMessage(run.id, 'queued', [], { waitForAnswer: true }),
+      ).resolves.toMatchObject({ kind: 'message' });
+    });
+
+    it('is closed when the process ends while the card is being written', async () => {
+      const { claude, itemDao, approvals, run } = await betweenTurns();
+      const session = claude.sessions[0]!;
+      const create = itemDao.create.bind(itemDao);
+      vi.spyOn(itemDao, 'create').mockImplementationOnce(async (...args) => {
+        session.exit();
+        await drain();
+        return create(...args);
+      });
+
+      session.onHeldApproval!(
+        PERMISSION,
+        vi.fn(() => true),
+      );
+      await drain();
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      expect(
+        itemDao.items.filter((i) => i.kind === 'unanswerable'),
+      ).toHaveLength(1);
+    });
+
+    it('stays up while its process lives, whatever another chat’s does', async () => {
+      const { service, claude, approvals, run } = await betweenTurns();
+      const other = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(other.id, 'hi');
+      claude.finish();
+      await drain();
+      claude.sessions[0]!.onHeldApproval!(
+        QUESTION,
+        vi.fn(() => true),
+      );
+      await drain();
+
+      claude.sessions[1]!.exit();
+      await drain();
+
+      expect(approvals.listByRun(run.id)).toHaveLength(1);
     });
   });
 

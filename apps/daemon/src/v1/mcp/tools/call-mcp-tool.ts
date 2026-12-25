@@ -57,25 +57,6 @@ export abstract class CallMcpTool extends BaseMcpTool {
     // A question envelope is a normal outcome, not a tool failure.
     return this.text(JSON.stringify(reply), envelope.status === 'error');
   }
-
-  /**
-   * The two call tools that WAIT are run under a signal that trips on either
-   * way their reader can go: the socket closing (`gone`), or the client's own
-   * `notifications/cancelled` for this request — which cursor-agent sends at
-   * its 60s deadline while keeping the POST open, so `gone` alone never trips
-   * and the waiter it left would take the next question and hand it to nobody.
-   * Either is an ABANDONED wait to the broker: nothing consumed, the call
-   * still collectable.
-   */
-  protected waiting<TOutcome>(
-    context: McpCallContext,
-    call: (signal: AbortSignal) => Promise<TOutcome>,
-  ): Promise<TOutcome> {
-    const { gone } = context;
-    return context.whileCancellable((cancelled) =>
-      call(gone ? AbortSignal.any([gone, cancelled]) : cancelled),
-    );
-  }
 }
 
 /**

@@ -737,7 +737,14 @@ describe('Onboarding', () => {
         brief: '',
       },
     });
-    window.geniro = createPreloadStub({ ...geniro, pickProjectFolder });
+    const applySettingsChange = vi.fn(() =>
+      Promise.resolve({ ok: true as const, revision: 'r' }),
+    );
+    window.geniro = createPreloadStub({
+      ...geniro,
+      pickProjectFolder,
+      applySettingsChange,
+    });
     await mount([], false);
     const add = [...container.querySelectorAll('button')].filter((b) =>
       b.textContent?.includes('Add profile'),
@@ -748,10 +755,13 @@ describe('Onboarding', () => {
     );
     await click(add[0]!);
     expect(pickProjectFolder).toHaveBeenCalledTimes(1);
-    expect(geniro.updateSettings).toHaveBeenCalledWith({
-      configProfiles: [
-        expect.objectContaining({ dir: '/Users/me/.claude-work' }),
-      ],
+    expect(applySettingsChange).toHaveBeenCalledWith({
+      patch: {
+        configProfiles: [
+          expect.objectContaining({ dir: '/Users/me/.claude-work' }),
+        ],
+      },
+      expected: { configProfiles: [] },
     });
   });
 

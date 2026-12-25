@@ -35,6 +35,7 @@ import { startTimeToRecord } from './utils/process-identity';
 import { MAX_REQUEST_BODY_BYTES } from './v1/agents/chat.types';
 import { RunDao } from './v1/agents/dao/run.dao';
 import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registry';
+import { AnswerOutbox } from './v1/agents/services/answer-outbox.service';
 import { ChatService } from './v1/agents/services/chat.service';
 import { ChatTextIndexService } from './v1/agents/services/chat-text-index.service';
 import { HostWakeChatDelivery } from './v1/agents/services/host-wake-chat-delivery.service';
@@ -410,6 +411,9 @@ bootstrapper.addExtension(
       // answer that later" comes back. AFTER the schema sync for the same
       // reason as its neighbours; it reads the `runs` table.
       await app.get(ChatService).rehydrateDeferredQuestions();
+      // And say of every answer the last daemon accepted and never handed over
+      // that it was not sent.
+      await app.get(AnswerOutbox).reportLeftOver();
       // And every standing team proposal card, for the same reason.
       await app.get(TeamProposalService).rehydrate();
       // And a team lead's standing project-instructions card.

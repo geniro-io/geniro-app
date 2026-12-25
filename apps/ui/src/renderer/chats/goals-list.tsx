@@ -525,7 +525,7 @@ export function GoalsList({
                     <>
                       <div
                         data-slot="goal-head"
-                        className="flex items-start gap-3 px-3 py-2.5">
+                        className="flex items-start gap-3 px-3 py-2.5 max-sm:pt-3 max-sm:pb-2">
                         <GoalStateMark state={state} />
                         <div className="flex min-w-0 flex-1 flex-col">
                           <div className="flex min-w-0 items-start gap-2">
@@ -542,7 +542,7 @@ export function GoalsList({
                               <span
                                 data-slot="goal-actions"
                                 className={cn(
-                                  '-my-[5px] -mr-1 flex shrink-0 gap-0.5 opacity-50 max-sm:-mt-[3px] max-sm:-mb-[7px] transition-opacity group-hover:opacity-100 focus-within:opacity-100',
+                                  '-my-[5px] -mr-1 flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover:opacity-100 focus-within:opacity-100',
                                   PHONE_TOUCH_CLUSTER_CLASS,
                                 )}>
                                 <Button

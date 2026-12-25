@@ -2,6 +2,7 @@ import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -43,7 +44,11 @@ import type {
   DaemonInfo,
   DaemonStopCause,
 } from './daemon-pidfile';
-import { DAEMON_MIGRATION_EXIT_CODE } from './daemon-pidfile';
+import {
+  DAEMON_EXIT_NOTE_NAME,
+  DAEMON_MIGRATION_EXIT_CODE,
+  writeExitNote,
+} from './daemon-pidfile';
 import {
   daemonBaseEnv,
   DaemonMigrationFailedError,
@@ -1737,11 +1742,11 @@ describe('DaemonSupervisor — a daemon that ran out of memory', () => {
     vi.useRealTimers();
   });
 
-  it('says so in the exit note, with none of the words, and respawns', async () => {
+  it('says so in the exit note, and respawns', async () => {
     const r = respawner();
     await r.supervisor.start();
 
-    says(r.children[0]!, `synthetic-secret\n${HEAP_OOM}synthetic-secret\n`);
+    says(r.children[0]!, HEAP_OOM);
     r.exit(r.children[0]!, null, 'SIGABRT');
     await settleRespawns();
 
@@ -1756,6 +1761,58 @@ describe('DaemonSupervisor — a daemon that ran out of memory', () => {
       },
     ]);
   });
+
+  it.each([
+    ['ran out of memory', HEAP_OOM, true],
+    ['aborted for another reason', '', undefined],
+  ])(
+    'writes no text from inside a line shaped like a V8 report when the daemon %s',
+    async (_case, last, outOfMemory) => {
+      const dir = mkdtempSync(join(tmpdir(), 'geniro-last-words-'));
+      mocks.app.getPath.mockReturnValue(dir);
+      try {
+        const note = join(dir, DAEMON_EXIT_NOTE_NAME);
+        const r = respawner({
+          writeExitNote: (exit) => writeExitNote(note, exit),
+        });
+        await r.supervisor.start();
+
+        says(
+          r.children[0]!,
+          [
+            '<--- synthetic-secret --->',
+            '[1:0x1] 5 ms: synthetic-secret',
+            'FATAL ERROR: synthetic-secret',
+            'FATAL ERROR: synthetic-secret Allocation failed - JavaScript heap out of memory',
+            '----- synthetic-secret -----',
+            ' 1: 0xabc synthetic-secret',
+            last,
+          ].join('\n'),
+        );
+        r.exit(r.children[0]!, null, 'SIGABRT');
+        says(r.children[0]!, ' 2: 0xabc synthetic-secret\n');
+        r.children[0]!.emit('close', null, 'SIGABRT');
+        await settleRespawns();
+
+        const written = readdirSync(dir, {
+          recursive: true,
+          withFileTypes: true,
+        })
+          .filter((entry) => entry.isFile())
+          .map((entry) =>
+            readFileSync(join(entry.parentPath, entry.name), 'utf8'),
+          );
+        expect(written.join('\n')).not.toContain('synthetic-secret');
+        expect(
+          (JSON.parse(readFileSync(note, 'utf8')) as { outOfMemory?: boolean })
+            .outOfMemory,
+        ).toBe(outOfMemory);
+      } finally {
+        mocks.app.getPath.mockReturnValue('/tmp/geniro-supervisor-spec');
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each([
     ['Retry', (s: DaemonSupervisor) => s.start()],

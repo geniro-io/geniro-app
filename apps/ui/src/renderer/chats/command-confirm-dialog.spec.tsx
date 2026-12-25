@@ -10,6 +10,7 @@ import { ChatActionChips } from './action-chip';
 import { ChatProviders } from './chat-providers';
 import { quotedArgv } from './command-confirm-dialog';
 import { useChatActions } from './use-chat-actions';
+import { forgetPresses } from './waiting-presses';
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -54,6 +55,7 @@ function message(seq: number, label: string): LiveAction {
 
 let root: Root | null = null;
 afterEach(() => {
+  forgetPresses();
   document.body.replaceChildren();
 });
 

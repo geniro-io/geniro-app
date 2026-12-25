@@ -2,7 +2,7 @@ import { PanelsTopLeft } from 'lucide-react';
 import { useContext } from 'react';
 
 import { Card } from '../components/ui/card';
-import { SurfaceBody } from './a2ui-components';
+import { PressStatus, SurfaceBody } from './a2ui-components';
 import type { SurfaceRow } from './a2ui-payload';
 import {
   type SurfaceHost,
@@ -68,6 +68,7 @@ function LiveSurface({
       <SurfaceTitle title={title} />
       <div inert={removed} className={removed ? 'opacity-60' : undefined}>
         <SurfaceBody surface={surface} state={state} inert={removed} />
+        <PressStatus surface={surface} state={state} />
       </div>
       {removed ? (
         <p className="m-0 mt-2 text-xs text-muted-foreground">

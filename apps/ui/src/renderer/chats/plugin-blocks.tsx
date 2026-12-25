@@ -30,7 +30,6 @@ import {
 } from './plugin-surface';
 import { formatRelativeTime } from './relative-time';
 import { useThreadFlag } from './thread-ui-memory';
-import type { SurfacePressPhase } from './use-surface';
 
 export type PluginBlocksApi = Pick<
   PluginsApi,
@@ -121,7 +120,7 @@ export function PluginBlockSection({
   const [pressed, setPressed] = useState<'refresh' | 'retry' | null>(null);
   const loading = inFlight > 0;
   const [requestError, setRequestError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<SurfacePressPhase>({ kind: 'idle' });
+  const [pressing, setPressing] = useState<string | null>(null);
   const [pressNote, setPressNote] = useState<PressNote | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -185,7 +184,7 @@ export function PluginBlockSection({
         pluginButtonOf(block.view, String(component.id)) === buttonId,
     );
     const componentId = typeof pressed?.id === 'string' ? pressed.id : buttonId;
-    setPhase({ kind: 'pressing', componentId });
+    setPressing(componentId);
     setPressNote(null);
     try {
       const outcome = await api.pressPluginButton(
@@ -213,7 +212,7 @@ export function PluginBlockSection({
     } catch (err) {
       setPressNote({ buttonId, ok: false, text: describeDaemonError(err) });
     } finally {
-      setPhase({ kind: 'idle' });
+      setPressing(null);
       void run(false);
     }
   };
@@ -221,7 +220,7 @@ export function PluginBlockSection({
   const onViewPress = (componentId: string): void => {
     const buttonId = pluginButtonOf(block.view, componentId);
     const button = block.buttons.find((candidate) => candidate.id === buttonId);
-    if (button === undefined || phase.kind !== 'idle') {
+    if (button === undefined || pressing !== null) {
       return;
     }
     if (button.confirm) {
@@ -406,14 +405,19 @@ export function PluginBlockSection({
               <div className={cn('min-w-0', !approved && 'opacity-50')}>
                 <SurfaceBody
                   surface={surface}
-                  state={pluginSurfaceState(surface, data, phase, onViewPress)}
+                  state={pluginSurfaceState(
+                    surface,
+                    data,
+                    pressing,
+                    onViewPress,
+                  )}
                   inert={!approved || loading}
                   opensLink={opensPluginLink}
                 />
               </div>
             )
           ) : null}
-          {phase.kind === 'pressing' ? (
+          {pressing !== null ? (
             <p className="text-xs text-muted-foreground">Running…</p>
           ) : pressNote === null ? null : pressNote.ok ? (
             <p className="text-xs text-success">Done</p>

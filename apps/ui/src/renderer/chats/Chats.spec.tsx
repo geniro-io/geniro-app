@@ -128,6 +128,7 @@ import type { WorkingThread } from './working-threads-card';
 const api = vi.hoisted(() => ({
   listChats: vi.fn(),
   listRunItems: vi.fn(),
+  readChatAttachment: vi.fn(),
   listCallMessages: vi.fn(),
   readLocalImage: vi.fn(),
   sendChatMessage: vi.fn(),
@@ -13915,6 +13916,42 @@ describe('Chats — where a new chat starts, and with what', () => {
     return { promise, answer };
   }
 
+  it.each([
+    ['the folder it was picked for', '/billing', 'inBilling·main'],
+    ['a folder chosen since elsewhere', '/elsewhere', 'inelsewhere·main'],
+  ])(
+    'after a reload, keeps the project picked for an unsent chat only on %s',
+    async (_case, folderNow, shown) => {
+      const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
+      const billing = aProject({
+        id: 'p2',
+        name: 'Billing',
+        folder: '/billing',
+      });
+      projectsApi.listProjects.mockResolvedValue([shop, billing]);
+      // A folder the daemon cannot match to its project, as one behind a link.
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+      const container = await mount(aClient());
+      await settle();
+      await pickWhere(container, 'Project', 'Billing');
+      await settle();
+      expect(pillText(container)).toBe('inBilling·main');
+
+      const settings = await window.geniro.getSettings();
+      window.geniro.getSettings = vi
+        .fn()
+        .mockResolvedValue({ ...settings, projectFolder: folderNow });
+      await act(async () => {
+        roots.pop()!.unmount();
+      });
+      document.body.replaceChildren();
+      const again = await mount(aClient());
+      await settle();
+
+      expect(pillText(again)).toBe(shown);
+    },
+  );
+
   it('starts the chat in the folder of the project picked by hand', async () => {
     const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
     const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
@@ -15417,6 +15454,65 @@ describe('Chats queued messages', () => {
       expect(resendButton(container)).toBeDefined();
       expect(container.querySelector('[aria-label="Send now"]')).toBeNull();
     });
+  });
+
+  const dropWhileWorking = async () => {
+    const made = makeClient();
+    const container = await mount(made.client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      made.emitItem(sentIntoTurn(6));
+      made.emitItem(notSentMarker(7));
+    });
+    await settled();
+    expect(composer(container)).toBe('do X instead');
+    return { ...made, container };
+  };
+
+  it('takes the copy left in the composer once its message is resent', async () => {
+    const { container } = await dropWhileWorking();
+
+    await act(async () => resendButton(container)!.click());
+    await settled();
+
+    expect(composer(container)).toBe('');
+    expect(container.textContent).toContain('do X instead');
+  });
+
+  it('takes the pictures a drop put back with the copy its message is resent from', async () => {
+    api.readChatAttachment.mockResolvedValue({ data: PNG_BASE64 });
+    const made = makeClient();
+    const container = await mount(made.client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      made.emitItem({
+        ...sentIntoTurn(6),
+        payload: {
+          text: 'do X instead',
+          deliveryId: 'd-1',
+          images: [{ id: 'a-1', mediaType: 'image/png' }],
+        },
+      });
+      made.emitItem(notSentMarker(7));
+    });
+    await settled();
+    expect(staged(container)).toHaveLength(1);
+
+    await act(async () => resendButton(container)!.click());
+    await settled();
+
+    expect(composer(container)).toBe('');
+    expect(staged(container)).toHaveLength(0);
+  });
+
+  it('keeps a restored copy the user has edited when its message is resent', async () => {
+    const { container } = await dropWhileWorking();
+    await type(container, 'do X instead, and test it');
+
+    await act(async () => resendButton(container)!.click());
+    await settled();
+
+    expect(composer(container)).toBe('do X instead, and test it');
   });
 
   it('queues a Resend behind the turn the agent is working on, and sends it when that turn ends', async () => {

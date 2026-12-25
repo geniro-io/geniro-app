@@ -18,12 +18,21 @@ export interface ParkedDraft {
   images: StagedAttachment[];
   /** Pictures a reload could not bring back, since they were too large to store. */
   lostImages?: number;
+  /** The id of the refused message whose text the box took back. */
+  took?: string;
 }
 
 /** The words a dropped message put back into its box, and the messages they were. */
 export interface RestoredUnsent {
   text: string;
   deliveryIds: string[];
+}
+
+/** The project chosen for the unsent new chat, and the folder it stood with. */
+export interface NewChatProject {
+  projectId: string | null;
+  source: 'config' | 'manual';
+  folder: string | null;
 }
 
 /** Where a new chat kept out of the new-chat box was to start, and why it did not. */
@@ -43,17 +52,28 @@ export interface ComposerDraftStore {
   /** The boxes holding a new chat's message apart; each goes with its draft. */
   keptApart: () => [string, KeptApart][];
   keepApart: (box: string, kept: KeptApart) => void;
+  /** Null where the unsent chat's project is the folder's own. */
+  project: () => NewChatProject | null;
+  keepProject: (project: NewChatProject | null) => void;
 }
 
 const DRAFTS_KEY = 'geniro.composerDrafts';
 const RESTORED_KEY = 'geniro.composerRestored';
 const ATTEMPTS_KEY = 'geniro.composerAttempts';
 const KEPT_KEY = 'geniro.composerKept';
+const PROJECT_KEY = 'geniro.composerProject';
+const PROJECT_BOX = 'new-chat';
 const IMAGES_PREFIX = 'composer:';
+
+export const lostPicturesNotice = (count: number): string =>
+  count === 1
+    ? 'A picture was too large to keep through the reload. Attach it again.'
+    : `${count} pictures were too large to keep through the reload. Attach them again.`;
 
 interface StoredDraft {
   text: string;
   imageCount: number;
+  took?: string;
 }
 
 const isStoredDraft = (value: unknown): value is StoredDraft => {
@@ -88,6 +108,14 @@ const isKeptApart = (value: unknown): value is KeptApart => {
   const kept = value as Partial<KeptApart> | null;
   return (
     typeof kept?.place?.setup?.cwd === 'string' && kept.reason !== undefined
+  );
+};
+
+const isNewChatProject = (value: unknown): value is NewChatProject => {
+  const project = value as Partial<NewChatProject> | null;
+  return (
+    project?.projectId !== undefined &&
+    (project.source === 'config' || project.source === 'manual')
   );
 };
 
@@ -128,7 +156,7 @@ class StoredDrafts extends Map<string, ParkedDraft> {
   constructor(private readonly scope: string | null) {
     super();
     const stored = readRunRecords(scoped(DRAFTS_KEY, scope), isStoredDraft);
-    for (const [box, { text, imageCount }] of Object.entries(stored)) {
+    for (const [box, { text, imageCount, took }] of Object.entries(stored)) {
       const images =
         imageCount === 0 ? [] : readDraftImages(imagesKeyOf(scope, box));
       this.pictures.set(box, images);
@@ -136,6 +164,7 @@ class StoredDrafts extends Map<string, ParkedDraft> {
         text,
         images,
         lostImages: imageCount - images.length,
+        ...(took === undefined ? {} : { took }),
       });
     }
   }
@@ -152,6 +181,7 @@ class StoredDrafts extends Map<string, ParkedDraft> {
     const kept = writeBox(scoped(DRAFTS_KEY, this.scope), box, isStoredDraft, {
       text: draft.text,
       imageCount: draft.images.length,
+      ...(draft.took === undefined ? {} : { took: draft.took }),
     });
     if (kept) {
       this.unsaved.delete(box);
@@ -249,11 +279,25 @@ export function createComposerDraftStore(
         writeBox(scoped(KEPT_KEY, scope), box, isKeptApart, kept);
       }
     },
+    project: () =>
+      readRunRecords(scoped(PROJECT_KEY, scope), isNewChatProject)[
+        PROJECT_BOX
+      ] ?? null,
+    keepProject: (project) => {
+      writeBox(
+        scoped(PROJECT_KEY, scope),
+        PROJECT_BOX,
+        isNewChatProject,
+        project,
+      );
+    },
   };
 }
 
-/** Drop a deleted thread's stored boxes, whichever surface held them. */
+/** Drop a deleted thread's stored boxes, whichever surface held them: its own, and those under it (`<runId>:<call>`). */
 export function forgetStoredComposerDrafts(runId: string): void {
+  const isOfRun = (box: string): boolean =>
+    box === runId || box.startsWith(`${runId}:`);
   const keys = Array.from({ length: localStorage.length }, (_, index) =>
     localStorage.key(index),
   ).filter((key): key is string =>
@@ -261,15 +305,17 @@ export function forgetStoredComposerDrafts(runId: string): void {
       (base) => key === base || key?.startsWith(`${base}:`) === true,
     ),
   );
+  const anything = (value: unknown): value is unknown => value !== undefined;
   for (const key of keys) {
-    writeBox(
-      key,
-      runId,
-      (value): value is unknown => value !== undefined,
-      null,
-    );
+    for (const box of Object.keys(readRunRecords(key, anything)).filter(
+      isOfRun,
+    )) {
+      writeBox(key, box, anything, null);
+    }
   }
   forgetDraftImages(
-    (key) => key.startsWith(IMAGES_PREFIX) && key.endsWith(`:${runId}`),
+    (key) =>
+      key.startsWith(IMAGES_PREFIX) &&
+      (key.endsWith(`:${runId}`) || key.includes(`:${runId}:`)),
   );
 }

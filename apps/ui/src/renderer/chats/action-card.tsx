@@ -22,7 +22,11 @@ import { shortenPath } from './directory-select';
 import { formatClockTime } from './relative-time';
 import { useThreadFlag } from './thread-ui-memory';
 import type { ActionEntry } from './transcript-groups';
-import { type ChatActions, ChatActionsContext } from './use-chat-actions';
+import {
+  type ActionPressPhase,
+  type ChatActions,
+  ChatActionsContext,
+} from './use-chat-actions';
 
 const RESULT_OF_SUCCESS: Record<ActionCardView['kind'], string> = {
   message: 'message sent',
@@ -84,6 +88,32 @@ function actionStatusLine(
     }
   }
   return 'No longer available';
+}
+
+/** Outcomes that say the button's work went through, whoever pressed it. */
+const WENT_STATES: ReadonlySet<ActionOutcomeView['state']> = new Set([
+  'succeeded',
+  'stopped',
+  'running',
+  'pressed',
+]);
+
+/**
+ * What to say of this device's press that did not go: after a reload, and once
+ * the button it was on is gone, since no chip is left to say it.
+ */
+function unsentLine(
+  phase: ActionPressPhase | undefined,
+  gone: boolean,
+  outcome: ActionOutcomeView | null,
+): string | null {
+  const went = outcome !== null && WENT_STATES.has(outcome.state);
+  if (phase?.kind !== 'error' || (gone ? went : phase.note !== true)) {
+    return null;
+  }
+  return phase.message.startsWith('Not ')
+    ? phase.message
+    : `Not sent · ${phase.message}`;
 }
 
 /**
@@ -161,6 +191,11 @@ export function ActionCard({
             entry.outcome,
             isReplaced(chat, entry),
           );
+  const unsent = unsentLine(
+    chat?.phases.get(entry.seq),
+    live === null && !undecided,
+    entry.outcome,
+  );
   const outputTail = entry.outcome?.outputTail ?? null;
   const failed = entry.outcome?.state === 'failed';
   const [outputOpen, setOutputOpen] = useThreadFlag(
@@ -198,7 +233,8 @@ export function ActionCard({
       {entry.action.description === null &&
       entry.action.text === null &&
       entry.action.targets.length === 0 &&
-      entry.action.kind !== 'command' ? null : (
+      entry.action.kind !== 'command' &&
+      unsent === null ? null : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
           {entry.action.description === null ? null : (
             <p className="m-0 text-[12.5px] leading-snug text-muted-foreground">
@@ -219,6 +255,14 @@ export function ActionCard({
           ) : null}
           {outputTail === null || !outputOpen ? null : (
             <ActionOutputText tail={outputTail} />
+          )}
+          {unsent === null ? null : (
+            <p
+              role="status"
+              data-slot="action-unsent"
+              className="m-0 text-[12.5px] leading-snug break-words text-destructive">
+              {unsent}
+            </p>
           )}
         </TranscriptCardBody>
       )}

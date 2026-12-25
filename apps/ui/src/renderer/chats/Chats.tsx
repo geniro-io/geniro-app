@@ -276,7 +276,7 @@ import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
-import { type ParkedDraft } from './composer-draft-store';
+import { lostPicturesNotice, type ParkedDraft } from './composer-draft-store';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import { composerMemoryOf, type SentListener } from './composer-memory';
 import {
@@ -801,7 +801,7 @@ import {
   type WaitingCardEntry,
 } from './waiting-cards';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
-import { connectPresses } from './waiting-presses';
+import { connectPresses, seedPressTurn } from './waiting-presses';
 import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
@@ -1272,11 +1272,6 @@ const UNANSWERED: UnsentReason = {
 
 const DRAFT_UNSAVED =
   'This draft could not be saved on this device — a reload would lose it.';
-
-const lostPicturesNotice = (count: number): string =>
-  count === 1
-    ? 'A picture was too large to keep through the reload. Attach it again.'
-    : `${count} pictures were too large to keep through the reload. Attach them again.`;
 
 /** The strip's source for a refused change of a one-agent chat's settings. */
 const CHAT_SETTINGS_SOURCE = 'chat-settings';
@@ -1896,8 +1891,14 @@ export function Chats({
   // (persisted in settings); each chat records its own cwd, so this is only the
   // default the picker starts from.
   const [folder, setFolder] = useState<string | null>(null);
-  const [composerProject, setComposerProject] =
-    useState<ComposerProject>(FOLDER_PROJECT);
+  const [composerProject, setComposerProject] = useState<ComposerProject>(
+    () => {
+      const kept = composerMemory.project();
+      return kept === null
+        ? FOLDER_PROJECT
+        : { projectId: kept.projectId, source: kept.source };
+    },
+  );
   // Recently used folders (persisted), surfaced as composer suggestion chips.
   const [recentFolders, setRecentFolders] = useState<string[]>([]);
   // OPTIONAL config directory (profile / account) for the NEXT new chat — the
@@ -1941,6 +1942,21 @@ export function Chats({
   const [runConfigs, setRunConfigs] = useState<RunConfig[]>([]);
   const [runConfigsLoaded, setRunConfigsLoaded] = useState(false);
   const [settingsRead, setSettingsRead] = useState(false);
+  // Written only once the folder is known: before that it would name none.
+  useEffect(() => {
+    if (!settingsRead) {
+      return;
+    }
+    composerMemory.keepProject(
+      composerProject.source === 'folder'
+        ? null
+        : {
+            projectId: composerProject.projectId,
+            source: composerProject.source,
+            folder,
+          },
+    );
+  }, [composerMemory, settingsRead, composerProject, folder]);
   const [runConfigPickerOpen, setRunConfigPickerOpen] = useState(false);
   /** Whether the dialog opens on the LIST or straight into a new entry. */
   const [runConfigPickerMode, setRunConfigPickerMode] = useState<
@@ -2238,6 +2254,37 @@ export function Chats({
       }
     };
   }, [composerMemory, composerText, clearSent]);
+
+  /** A Resend pressed here holds the words from now on: the unchanged copy a drop put back goes. */
+  const takeRestoredCopy = useLatestCallback(
+    (runId: string, deliveryId: string): void => {
+      const onScreen = composerOwnerRef.current === runId;
+      const draft = draftsRef.current.get(runId);
+      const text = onScreen ? composerText.get() : (draft?.text ?? '');
+      const images = onScreen ? attachmentsRef.current : (draft?.images ?? []);
+      const sentKeys = images
+        .filter((image) => image.resends === deliveryId)
+        .map((image) => image.key);
+      const restored = restoredUnsentRef.current.get(runId);
+      let typed = '';
+      if (restored?.deliveryIds.includes(deliveryId)) {
+        const left = restored.deliveryIds.filter((id) => id !== deliveryId);
+        if (left.length > 0) {
+          restoredUnsentRef.current.set(runId, {
+            ...restored,
+            deliveryIds: left,
+          });
+        } else {
+          restoredUnsentRef.current.delete(runId);
+          typed = text.trim() === restored.text ? text : '';
+        }
+      }
+      if (typed !== '' || sentKeys.length > 0) {
+        clearSent(runId, { typed, sentKeys });
+      }
+    },
+    [clearSent, composerText],
+  );
 
   /** Move one box's contents, on screen or parked, to another. */
   const moveDraft = useLatestCallback(
@@ -4395,6 +4442,10 @@ export function Chats({
     void read.then(reveal, reveal);
     void read.then((s) => {
       setFolder(s.projectFolder);
+      const kept = composerMemory.project();
+      if (kept !== null && kept.folder !== s.projectFolder) {
+        setComposerProject(FOLDER_PROJECT);
+      }
       setRecentFolders(s.recentFolders ?? []);
       setConfigDirs(s.configDirs ?? {});
       setRecentConfigDirsByAgent(s.recentConfigDirs ?? {});
@@ -4433,6 +4484,7 @@ export function Chats({
     refreshRuns,
     refreshGroups,
     isHosted,
+    composerMemory,
   ]);
 
   useLayoutEffect(() => {
@@ -7767,6 +7819,11 @@ export function Chats({
     () => connectPresses({ chats: chatApi, teams: teamApi }, client),
     [chatApi, teamApi, client],
   );
+  useEffect(() => {
+    for (const run of runs) {
+      seedPressTurn(run.id, !isSettledRunStatus(run.status));
+    }
+  }, [runs]);
   /** The agents' buttons on this chat, and their press — see `useChatActions`. */
   const pressableActions = useChatActions(
     activeTeamId === null ? chatApi : teamApi,
@@ -8425,6 +8482,9 @@ export function Chats({
             clientMessageId: randomId(),
             ...(deliveryId === undefined ? {} : { resends: [deliveryId] }),
           });
+          if (deliveryId !== undefined) {
+            takeRestoredCopy(runId, deliveryId);
+          }
         })
         .catch((err: unknown) => {
           if (activeRunIdRef.current === runId) {
@@ -8432,7 +8492,13 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, sendThroughQueue, refuseHiddenResend],
+    [
+      unsentContent,
+      callQueues,
+      sendThroughQueue,
+      takeRestoredCopy,
+      refuseHiddenResend,
+    ],
   );
   const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
   const notSent = useMemo(

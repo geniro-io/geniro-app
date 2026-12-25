@@ -138,6 +138,7 @@ describe('TeamActionsService (in-memory sqlite)', () => {
         NO_STOPS,
         NO_COMMANDS,
         new ActionCommandRegistry(),
+        items,
       ),
       { sendMessage, sendCallMessage } as unknown as TeamExecutorService,
       surfaces,

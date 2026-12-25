@@ -26,6 +26,7 @@ import {
   UI_OBSCURED_MASK,
   UI_ONE_SHOT_EXTENSION,
 } from '../chat.types';
+import { ItemDao } from '../dao/item.dao';
 import { UiSurfaceDao } from '../dao/ui-surface.dao';
 import {
   applyA2uiMessages,
@@ -40,6 +41,7 @@ import {
   readA2uiMessages,
 } from '../utils/a2ui/a2ui-validate';
 import { randomFenceTag } from '../utils/fence-tag';
+import { assertPressNotTaken } from '../utils/press-taken';
 import { failedInside } from './host-sink.broker';
 import {
   type LocalizedComponents,
@@ -222,6 +224,7 @@ export class SurfaceService {
     private readonly em: EntityManager,
     private readonly surfaces: UiSurfaceDao,
     private readonly media: SurfaceMediaService,
+    private readonly items: ItemDao,
   ) {}
 
   async draw(
@@ -496,6 +499,7 @@ export class SurfaceService {
     deliver: SurfaceDelivery,
   ): Promise<SurfaceWire> {
     return this.serialize(runId, async () => {
+      await assertPressNotTaken(this.items, runId, body.clientMessageId);
       const em = this.em.fork();
       const surface = await this.editable(runId, surfaceId, em);
       const snapshot = parsed<SurfaceSnapshot>(surface.snapshot, {

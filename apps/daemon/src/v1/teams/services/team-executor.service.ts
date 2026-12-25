@@ -500,6 +500,7 @@ import {
   sessionCarryFailedNotice,
   sessionMoveOf,
   SETTINGS_MOVE_TRANSCRIPT_LEAD,
+  windowChoiceOf,
 } from '../utils/run-member-settings';
 import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
@@ -1835,6 +1836,7 @@ export class TeamExecutorService
       next: Team,
       departed: ReadonlySet<string>,
       sessionMoves: ReadonlyMap<string, MemberAccount>,
+      windowMoved: ReadonlySet<string>,
     ) => 'now' | 'next-pass'
   >();
 
@@ -3703,6 +3705,14 @@ export class TeamExecutorService
       ...moved.map((entry) => entry.now.id),
       ...poolMoves.keys(),
     ];
+    const windowMoved = new Set(
+      (before?.members ?? []).flatMap((was) => {
+        const now = next.members.find((member) => member.id === was.id);
+        return now !== undefined && windowChoiceOf(was) !== windowChoiceOf(now)
+          ? [was.id]
+          : [];
+      }),
+    );
     const reaches =
       this.liveRosters.get(runId)?.(
         resolved,
@@ -3713,7 +3723,12 @@ export class TeamExecutorService
             canonicalAccount(accountOf(entry.was)),
           ]),
         ),
+        windowMoved,
       ) ?? 'next-pass';
+    for (const memberId of windowMoved) {
+      await this.nodeStateDao.forgetWindow(runId, memberId, em);
+      this.partials.dropWindow(runId, memberId);
+    }
     for (const { now } of resettled) {
       const from = poolMoves.get(now.id);
       if (from !== undefined) {
@@ -6908,6 +6923,8 @@ export class TeamExecutorService
      * turn (`PartialStreamService.knownWindow`).
      */
     const nodeWindows = new Map<string, number>(run.nodeWindows);
+    /** Bumped when a member's model or window changes, so an older turn's reading is told apart. */
+    const windowGenerations = new Map<string, number>();
     const rememberNodeWindow = (
       memberId: string,
       window: number | null,
@@ -8302,6 +8319,13 @@ export class TeamExecutorService
       // A new turn's ending is news until it proves to be a compaction.
       compactedLeads.clear();
       const adapter = this.adapterFor(node.agent);
+      const windowGeneration = windowGenerations.get(node.id) ?? 0;
+      const windowOutdated = (): boolean =>
+        (windowGenerations.get(node.id) ?? 0) !== windowGeneration;
+      this.partials.resumeWindow(
+        runId,
+        partialOwnerKey(node.id, callContext?.callId ?? null),
+      );
       const callStart =
         callContext === undefined
           ? undefined
@@ -9546,6 +9570,7 @@ export class TeamExecutorService
                 event.contextWindowTokens,
                 event.contextModel ?? null,
                 node.contextWindow ?? null,
+                true,
               );
             if (ownWindow) {
               lastWindowTokens = event.contextWindowTokens ?? lastWindowTokens;
@@ -9573,9 +9598,10 @@ export class TeamExecutorService
             // callback: the queue drains later, and a model change in between
             // deletes that entry — so a deferred read would file null for a
             // reading that had a window at the moment it was taken.
-            const windowTokens =
-              (ownWindow ? event.contextWindowTokens : null) ??
-              this.partials.windowFor(runId, ownerKey);
+            const windowTokens = windowOutdated()
+              ? null
+              : ((ownWindow ? event.contextWindowTokens : null) ??
+                this.partials.windowFor(runId, ownerKey));
             // Separate call conversations keep their readings on the call
             // row; the member's own account and window must stay untouched.
             if (!separateCallState) {
@@ -9587,7 +9613,9 @@ export class TeamExecutorService
                     node.id,
                     {
                       contextTokens: event.contextTokens,
-                      contextWindowTokens: windowTokens,
+                      contextWindowTokens: windowOutdated()
+                        ? null
+                        : windowTokens,
                     },
                     em,
                   )
@@ -9661,6 +9689,7 @@ export class TeamExecutorService
               event.usage?.contextWindowTokens ?? null,
               event.usage?.contextModel ?? null,
               node.contextWindow ?? null,
+              event.usage?.contextCarried,
             );
             if (ownWindow) {
               lastWindowTokens =
@@ -9672,9 +9701,10 @@ export class TeamExecutorService
             // states its total here. A result line that names no window falls
             // back to the live plane, resolved eagerly for the reason the
             // reading above states.
-            const settledWindowTokens =
-              (ownWindow ? event.usage?.contextWindowTokens : null) ??
-              this.partials.windowFor(runId, ownerKey);
+            const settledWindowTokens = windowOutdated()
+              ? null
+              : ((ownWindow ? event.usage?.contextWindowTokens : null) ??
+                this.partials.windowFor(runId, ownerKey));
             if (!separateCallState) {
               rememberNodeWindow(node.id, settledWindowTokens);
               enqueue(() =>
@@ -9684,7 +9714,9 @@ export class TeamExecutorService
                     node.id,
                     {
                       contextTokens: event.usage?.contextTokens ?? null,
-                      contextWindowTokens: settledWindowTokens,
+                      contextWindowTokens: windowOutdated()
+                        ? null
+                        : settledWindowTokens,
                       contextEstimated: event.usage?.contextEstimated === true,
                     },
                     em,
@@ -10184,6 +10216,7 @@ export class TeamExecutorService
                 event.contextWindowTokens,
                 event.contextModel ?? null,
                 node.contextWindow ?? null,
+                true,
               );
             this.partials.context(
               runId,
@@ -10195,9 +10228,10 @@ export class TeamExecutorService
             // in-turn arm files it.
             const reading = {
               contextTokens: event.contextTokens,
-              contextWindowTokens:
-                (ownWindow ? event.contextWindowTokens : null) ??
-                this.partials.windowFor(runId, ownerKey),
+              contextWindowTokens: windowOutdated()
+                ? null
+                : ((ownWindow ? event.contextWindowTokens : null) ??
+                  this.partials.windowFor(runId, ownerKey)),
             };
             if (!separateCallState) {
               await this.nodeStateDao
@@ -10309,10 +10343,11 @@ export class TeamExecutorService
               endedAt: Date.now(),
               promptCacheTtlMs: event.usage?.promptCacheTtlMs ?? null,
               contextTokens: event.usage?.contextTokens ?? null,
-              contextWindowTokens: this.partials.isOwnReading(
+              contextWindowTokens: this.partials.acceptsReading(
                 runId,
                 ownerKey,
                 event.usage?.contextModel ?? null,
+                event.usage?.contextCarried,
               )
                 ? (event.usage?.contextWindowTokens ?? null)
                 : null,
@@ -10812,8 +10847,9 @@ export class TeamExecutorService
           sessionId: capturedSessionId,
           reading: {
             tokens: lastContextTokens,
-            window:
-              lastWindowTokens ?? this.partials.windowFor(runId, ownerKey),
+            window: windowOutdated()
+              ? null
+              : (lastWindowTokens ?? this.partials.windowFor(runId, ownerKey)),
           },
           firstTokens: firstContextTokens,
           sessionKey,
@@ -13959,7 +13995,11 @@ export class TeamExecutorService
     // or after it ended and before the next one: a wake continues the lead in
     // this pass, so its members, callees, blocks and tools move together, and a
     // pass that started with nobody to call registers its calls now.
-    this.liveRosters.set(runId, (next, left, moves) => {
+    this.liveRosters.set(runId, (next, left, moves, windowMoved) => {
+      for (const id of windowMoved) {
+        nodeWindows.delete(id);
+        windowGenerations.set(id, (windowGenerations.get(id) ?? 0) + 1);
+      }
       for (const [id, from] of moves) {
         if (!sessionMoves.has(id)) {
           sessionMoves.set(id, from);

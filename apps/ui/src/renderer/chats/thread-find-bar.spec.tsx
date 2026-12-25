@@ -27,6 +27,7 @@ function Harness({ onJump }: { onJump: (seq: number) => void }) {
         loading: false,
         error: null,
         tooShort: false,
+        retry: () => undefined,
         reset: () => undefined,
       }}
       onClose={() => undefined}

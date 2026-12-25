@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { afterPopstate } from '../__tests__/after-popstate';
 import { rowMenuLabels } from '../__tests__/row-menu';
+import type { ThreadMessage } from '../chats/hosted-thread';
 import { ThreadBoardContext } from '../chats/thread-done-context';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
@@ -33,6 +35,7 @@ const { probes, fakes } = vi.hoisted(() => {
         onOpenThread: (runId: string) => void;
         workingThreads: readonly WorkingThread[];
         managerNotices?: unknown;
+        showMessage?: ThreadMessage | null;
       } | null,
     },
     fakes: {
@@ -341,6 +344,7 @@ async function settle(): Promise<void> {
 interface PageOptions {
   active?: boolean;
   phoneHomeSignal?: number;
+  managerMessage?: ThreadMessage;
   client?: DaemonClient;
 }
 
@@ -354,6 +358,7 @@ function drawPage(options: PageOptions = {}): void {
           client={options.client ?? ({} as DaemonClient)}
           active={options.active ?? true}
           phoneHomeSignal={options.phoneHomeSignal}
+          managerMessage={options.managerMessage}
           onOpenThread={onOpenThread}
         />
       </NoticeHostProvider>,
@@ -457,6 +462,18 @@ describe('CommandCenter — showing a thread on the canvas', () => {
 
     clickOn(container.querySelector('[data-slot="command-center-chat-close"]'));
     expect(chat.hidden).toBe(true);
+  });
+
+  it('opens the manager’s chat on the message a search hit names', async () => {
+    const managerMessage = { runId: 'mgr', seq: 12 };
+    await renderPage({ managerMessage });
+
+    expect(
+      container.querySelector<HTMLElement>(
+        '[data-slot="command-center-chat-bounds"]',
+      )!.hidden,
+    ).toBe(false);
+    expect(probes.dock!.showMessage).toEqual(managerMessage);
   });
 
   it('moves the project filter to the thread’s project when another project is picked', async () => {
@@ -1667,6 +1684,27 @@ describe('CommandCenter — a thread’s question on the graph', () => {
     };
     await renderPage();
     expect(lineOfThread()).not.toBe('Asks: How should it retry?');
+  });
+});
+
+describe('CommandCenter — Back over the Answer popup on a phone', () => {
+  it('closes the popup and stays on the page', async () => {
+    stubMatchMedia(true);
+    fakes.requests = {
+      requests: [openRequestOf('run-a', 'item-7', 'How should it retry?')],
+      error: null,
+      answer: vi.fn(),
+    };
+    await renderPage();
+    const anchor = document.body.appendChild(document.createElement('button'));
+    act(() => probes.graph!.onAnswer('run-a', anchor));
+    await settle();
+    expect(answerPopover()).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(answerPopover()).toBeNull();
+    anchor.remove();
   });
 });
 

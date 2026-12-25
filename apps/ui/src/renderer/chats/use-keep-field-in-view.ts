@@ -1,8 +1,12 @@
 import { useLayoutEffect, useState } from 'react';
 
+import { focusBringsKeyboard } from '../components/hardware-keyboard';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { mediaMatches } from '../components/use-media-query';
-import { takesTyping } from '../components/use-soft-keyboard-open';
+import {
+  KEYBOARD_RISE_MS,
+  takesTyping,
+} from '../components/use-soft-keyboard-open';
 import { watchPress } from '../components/watch-press';
 
 const FOOTER = '[data-slot="transcript-card-footer"]';
@@ -112,10 +116,20 @@ function fitField(field: HTMLElement, scroller: HTMLElement): void {
     const px = (value: string): number => Number.parseFloat(value) || 0;
     const line = px(style.lineHeight) || 20;
     const chrome = px(style.paddingTop) + px(style.paddingBottom);
-    const lines = Math.floor(
-      (field.getBoundingClientRect().height / zoom - over - chrome) / line,
-    );
-    if (lines >= 2) {
+    const linesIn = (height: number): number =>
+      Math.floor((height - chrome) / line);
+    const height = field.getBoundingClientRect().height / zoom;
+    let lines = linesIn(height - over);
+    // A desktop window keeps the field's lines and scrolls the card instead.
+    if (lines < 2 && mediaMatches('(pointer: coarse)')) {
+      // The question cannot stay too: the field still keeps above the buttons.
+      const footer =
+        (footerOver(field, scroller)?.getBoundingClientRect().height ?? 0) /
+        zoom;
+      const above = scroller.clientHeight - footer - FIELD_GAP;
+      lines = above < height ? linesIn(above) : 0;
+    }
+    if (lines >= 2 || (lines === 1 && mediaMatches('(pointer: coarse)'))) {
       field.style.setProperty(FIELD_ROOM, `${lines * line + chrome}px`);
     }
   }
@@ -168,6 +182,13 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     let height = 0;
     let owed = false;
     let frame = 0;
+    // A keyboard on its way resizes the box, and the field is brought into view
+    // then: moved at the tap too, it would move twice.
+    let rising: ReturnType<typeof setTimeout> | undefined;
+    const settleFocus = (): void => {
+      clearTimeout(rising);
+      rising = undefined;
+    };
     const typed = (): HTMLElement | null =>
       scroller === null ? null : typedIn(scroller);
     // A field squeezed while typed in gets its lines back once its box has room.
@@ -203,6 +224,14 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       }
       const before = height;
       height = scroller.clientHeight;
+      // A field whose focus still waits was never brought into view.
+      const waited = rising !== undefined;
+      if (waited) {
+        if (height === before) {
+          return;
+        }
+        settleFocus();
+      }
       const field = typed();
       if (field === null) {
         if (press.held()) {
@@ -217,7 +246,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       // Only a field still in sight before the change: one scrolled away from stays away.
       const room = freeRoom(field, scroller, before);
       const box = field.getBoundingClientRect();
-      if (box.top >= room.bottom || box.bottom <= room.top) {
+      if (!waited && (box.top >= room.bottom || box.bottom <= room.top)) {
         return;
       }
       if (press.held()) {
@@ -257,14 +286,28 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       observer?.observe(box);
       observer?.observe(field);
       keepOffFooter(field, box);
-      if (press.held()) {
-        owed = true;
+      settleFocus();
+      const show = (): void => {
+        if (press.held()) {
+          owed = true;
+          return;
+        }
+        bringIntoView(field, box);
+      };
+      if (focusBringsKeyboard(event)) {
+        rising = setTimeout(() => {
+          rising = undefined;
+          if (typed() === field) {
+            show();
+          }
+        }, KEYBOARD_RISE_MS);
         return;
       }
-      bringIntoView(field, box);
+      show();
     };
     const blurred = (event: FocusEvent): void => {
       if (event.target instanceof HTMLElement && event.target !== scroller) {
+        settleFocus();
         observer?.unobserve(event.target);
         scroller?.style.removeProperty(SCROLL_PADDING);
       }
@@ -273,6 +316,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     root.addEventListener('focusout', blurred);
     return () => {
       press.stop();
+      settleFocus();
       cancelAnimationFrame(frame);
       observer?.disconnect();
       root.removeEventListener('focusin', focused);

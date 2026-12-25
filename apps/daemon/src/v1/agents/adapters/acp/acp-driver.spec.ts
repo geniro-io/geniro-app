@@ -1363,6 +1363,7 @@ describe('AcpSession model selection', () => {
       usedTokens: 101_100,
       windowTokens: 200_000,
       model: null,
+      checkpoint: 'first',
     };
 
     /** Drive a turn that asks for WANTED on an agent sitting on its own model. */
@@ -3784,6 +3785,7 @@ describe('AcpSession off-protocol context reading', () => {
     usedTokens: 101_100,
     windowTokens: 200_000,
     model: 'cursor-grok-4.6',
+    checkpoint: 'first',
   };
   const PROGRESS = {
     type: 'context_progress',
@@ -3823,6 +3825,54 @@ describe('AcpSession off-protocol context reading', () => {
     expect(reading).toBeLessThan(complete);
   });
 
+  /** The flag a finished turn's window carries, or undefined when it has none. */
+  const carriedOf = (events: AgentEvent[]) =>
+    events.find((event) => event.type === 'turn_complete')?.usage
+      ?.contextCarried;
+
+  it('calls a finished turn’s window carried unless a new checkpoint holds it, equal figures or not', () => {
+    let reading = READING;
+    const { h } = opened({ readContext: () => reading });
+
+    expect(
+      carriedOf(h.feed({ id: 3, result: { stopReason: 'end_turn' } })),
+    ).toBe(true);
+
+    h.openTurn({ ...BASE_INPUT, prompt: 'again' });
+    reading = { ...READING, checkpoint: 'second' };
+    const prompt = h.sentAll('session/prompt').at(-1);
+    expect(
+      carriedOf(h.feed({ id: prompt?.id, result: { stopReason: 'end_turn' } })),
+    ).toBeUndefined();
+  });
+
+  it('keeps the checkpoint it opened with when the read at the prompt fails', () => {
+    let reads = 0;
+    const { h } = opened({
+      readContext: () => {
+        reads += 1;
+        if (reads === 2) {
+          throw new Error('store is locked');
+        }
+        return READING;
+      },
+    });
+
+    expect(
+      carriedOf(h.feed({ id: 3, result: { stopReason: 'end_turn' } })),
+    ).toBe(true);
+  });
+
+  it('calls the window of a turn that sends no prompt carried', () => {
+    const h = harness({
+      input: { ...BASE_INPUT, resumeSessionId: 'prior', resumeOnly: true },
+      readContext: () => READING,
+    });
+    h.feed(initializeReply(1, { loadSession: true }));
+
+    expect(carriedOf(h.feed({ id: 2, result: {} }))).toBe(true);
+  });
+
   it('says nothing when the source has no used figure yet', () => {
     // A session the CLI has not written to — a fresh conversation's first turn.
     // An empty window is not a reading of zero, and a ring drawn at 0% would be
@@ -3832,6 +3882,7 @@ describe('AcpSession off-protocol context reading', () => {
         usedTokens: null,
         windowTokens: 200_000,
         model: null,
+        checkpoint: 'first',
       }),
     });
     expect(onSession.some((e) => e.type === 'context_progress')).toBe(false);
@@ -3944,16 +3995,17 @@ describe('AcpSession off-protocol context reading', () => {
       // is a socket emission to every client watching the run.
       const readContext = vi.fn(() => READING);
       const { h } = opened({ readContext });
-      expect(readContext).toHaveBeenCalledTimes(1); // the session reply
+      // The session reply, and the mark of what the source held at the prompt.
+      expect(readContext).toHaveBeenCalledTimes(2);
 
       h.feed(chunk('one'));
       h.feed(chunk('two'));
-      expect(readContext).toHaveBeenCalledTimes(1);
+      expect(readContext).toHaveBeenCalledTimes(2);
 
       vi.advanceTimersByTime(5_000);
       h.feed(chunk('three'));
       h.feed(chunk('four'));
-      expect(readContext).toHaveBeenCalledTimes(2);
+      expect(readContext).toHaveBeenCalledTimes(3);
     });
 
     it('publishes a mid-turn reading only once the figure has MOVED', () => {
@@ -3965,7 +4017,7 @@ describe('AcpSession off-protocol context reading', () => {
         h.feed(chunk('same window')).some((e) => e.type === 'context_progress'),
       ).toBe(false);
 
-      reading = { ...READING, usedTokens: 133_700 };
+      reading = { ...READING, usedTokens: 133_700, checkpoint: 'second' };
       vi.advanceTimersByTime(5_000);
       expect(h.feed(chunk('grown'))).toContainEqual({
         ...PROGRESS,
@@ -4021,6 +4073,7 @@ describe('AcpSession — compacting inside a running turn', () => {
         usedTokens: used,
         windowTokens: WINDOW,
         model: null,
+        checkpoint: `at-${used}`,
       }),
       compactionPrompt: SUMMARY_PROMPT,
       ...overrides,
@@ -4228,6 +4281,7 @@ describe('AcpSession — compacting inside a running turn', () => {
         usedTokens: used,
         windowTokens: WINDOW,
         model: null,
+        checkpoint: `at-${used}`,
       }),
       compactionPrompt: SUMMARY_PROMPT,
     });
@@ -4359,7 +4413,12 @@ describe('AcpSession — compacting inside a running turn', () => {
       readContext: (sessionId) =>
         sessionId === 's-2'
           ? null
-          : { usedTokens: used, windowTokens: WINDOW, model: null },
+          : {
+              usedTokens: used,
+              windowTokens: WINDOW,
+              model: null,
+              checkpoint: `at-${used}`,
+            },
     });
     stopped(h);
     h.feed(chunk('agent_message_chunk', 'NOTES'));

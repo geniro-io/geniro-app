@@ -148,6 +148,10 @@ export async function goalChecksDb(cwd: string) {
   };
   /** The folders the run's own calls name, so a worktree of its repository counts as its own. */
   const named: string[] = [];
+  /** What happens while the run's history is being read for them. */
+  const history: { reading: () => Promise<void> } = {
+    reading: async () => undefined,
+  };
   const makeChecks = (): GoalCheckService => {
     const service = new GoalCheckService(
       goals,
@@ -171,14 +175,15 @@ export async function goalChecksDb(cwd: string) {
       } as unknown as ProfileIdentityService,
       em,
       {
-        named: async (_runId: string, paths: readonly string[]) => ({
-          named: paths.filter((path) => named.includes(path)),
-        }),
+        named: async (_runId: string, paths: readonly string[]) => {
+          await history.reading();
+          return { named: paths.filter((path) => named.includes(path)) };
+        },
       } as unknown as RunNamedPathsService,
     );
     service.useRules({
-      read: async (runId, ticket) => ({
-        folder: await service.folderRefusal(runId, ticket),
+      read: async (runId, ticket, namedByRun) => ({
+        folder: await service.folderRefusal(runId, ticket, namedByRun),
         rules: { status: 'fulfilled', value: null },
         hooks: { status: 'fulfilled', value: [] },
         mode: 'auto',
@@ -263,6 +268,7 @@ export async function goalChecksDb(cwd: string) {
     owed,
     rules,
     named,
+    history,
     checks,
     makeChecks,
     seedRun,

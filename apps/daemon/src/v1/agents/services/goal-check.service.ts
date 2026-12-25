@@ -31,7 +31,7 @@ import { RunDao } from '../dao/run.dao';
 import { COMMAND_SHELL, commandShellLine } from '../utils/command-shell';
 import { randomFenceTag } from '../utils/fence-tag';
 import { isWithinDirectory } from '../utils/path-within';
-import { scriptReadRoots } from '../utils/read-roots';
+import { type NamedByRun, scriptReadRoots } from '../utils/read-roots';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { unprovenReason } from '../utils/run-goals';
 import {
@@ -85,7 +85,12 @@ export interface StartBasis {
 
 /** What the agent behind a check may do, answered by the MCP module. */
 export interface CheckStartRules {
-  read(runId: string, ticket: CheckTicket): Promise<StartBasis>;
+  /** `namedByRun` is what the chat's history named: nothing slow is left to this read. */
+  read(
+    runId: string,
+    ticket: CheckTicket,
+    namedByRun: NamedByRun,
+  ): Promise<StartBasis>;
   /** Decided from `basis` alone; runs the hooks it holds. */
   judge(
     basis: StartBasis,
@@ -210,6 +215,12 @@ export class GoalCheckService
     }
   }
 
+  /** Which worktrees the chat's own calls name, out of its whole history. */
+  private historyOf(runId: string): NamedByRun {
+    return async (paths) =>
+      (await this.namedPaths.named(runId, paths, 'outside-scripts')).named;
+  }
+
   /**
    * The real folder a check runs in: the chat's own, or one inside it or inside
    * a worktree of its repository the chat works in. A path not absolute is
@@ -218,6 +229,7 @@ export class GoalCheckService
   async resolveFolder(
     runId: string,
     asked: string | undefined,
+    namedByRun: NamedByRun = this.historyOf(runId),
   ): Promise<{ folder: string } | { reason: string }> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null || run.cwd === null || run.cwd === '') {
@@ -232,12 +244,7 @@ export class GoalCheckService
       }
       throw err;
     }
-    const roots = await scriptReadRoots(
-      run.cwd,
-      async (candidates) =>
-        (await this.namedPaths.named(runId, candidates, 'outside-scripts'))
-          .named,
-    );
+    const roots = await scriptReadRoots(run.cwd, namedByRun);
     return roots.some((root) => isWithinDirectory(folder, root))
       ? { folder }
       : {
@@ -549,9 +556,22 @@ export class GoalCheckService
     signal: AbortSignal,
   ): Promise<CheckOutcome | null> {
     const { ticket } = job;
-    if (this.rules === null) {
+    const { rules } = this;
+    if (rules === null) {
       throw new Error('nothing answers whether a command may run');
     }
+    // The chat's history can be long and is read in turn with others, so it is
+    // caught up with first; the rest is then read quickly, side by side.
+    const readBasis = async (): Promise<StartBasis> => {
+      let named: string[] = [];
+      await this.resolveFolder(runId, ticket.folder, async (paths) => {
+        named = await this.historyOf(runId)(paths);
+        return named;
+      });
+      return rules.read(runId, ticket, async (paths) =>
+        paths.filter((path) => named.includes(path)),
+      );
+    };
     const refused = (output: string): CheckOutcome => ({
       kind: 'could_not_start',
       output,
@@ -560,11 +580,11 @@ export class GoalCheckService
     if (run === null || (run.archivedAt ?? null) !== null) {
       return { kind: 'stopped' };
     }
-    const basis = await this.rules.read(runId, ticket);
+    const basis = await readBasis();
     if (basis.folder !== null) {
       return refused(basis.folder);
     }
-    const verdict = await this.rules.judge(basis, runId, ticket, signal);
+    const verdict = await rules.judge(basis, runId, ticket, signal);
     if (signal.aborted) {
       return { kind: 'stopped' };
     }
@@ -589,7 +609,7 @@ export class GoalCheckService
       return null;
     }
     const before = await this.stamps.read(runId, ticket.folder);
-    const now = await this.rules.read(runId, ticket);
+    const now = await readBasis();
     if (signal.aborted) {
       return { kind: 'stopped' };
     }
@@ -650,11 +670,12 @@ export class GoalCheckService
   async folderRefusal(
     runId: string,
     { folder }: Pick<CheckTicket, 'folder'>,
+    namedByRun: NamedByRun,
   ): Promise<string | null> {
     if (!existsSync(folder)) {
       return `The folder ${folder} is gone.`;
     }
-    const resolved = await this.resolveFolder(runId, folder);
+    const resolved = await this.resolveFolder(runId, folder, namedByRun);
     if ('reason' in resolved) {
       return `Not started: ${resolved.reason}.`;
     }

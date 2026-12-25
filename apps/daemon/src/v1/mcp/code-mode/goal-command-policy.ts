@@ -17,6 +17,7 @@ import {
 } from '../../agents/services/goal-check.service';
 import type { CheckTicket } from '../../agents/services/goals.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import type { NamedByRun } from '../../agents/utils/read-roots';
 import type { Run } from '../../runs/entity/run.entity';
 import { triggerMemberId } from '../../teams/utils/team-roster';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
@@ -78,12 +79,16 @@ export class GoalCommandPolicy implements CheckStartRules {
     });
   }
 
-  async read(runId: string, ticket: CheckTicket): Promise<StartBasis> {
+  async read(
+    runId: string,
+    ticket: CheckTicket,
+    namedByRun: NamedByRun,
+  ): Promise<StartBasis> {
     const run = await this.runDao.getById(runId, this.em.fork());
     return this.basisOf(
       () => (run === null ? null : this.standingOf(run, ticket)),
       { runId, command: ticket.command },
-      this.checks.folderRefusal(runId, ticket),
+      this.checks.folderRefusal(runId, ticket, namedByRun),
     );
   }
 

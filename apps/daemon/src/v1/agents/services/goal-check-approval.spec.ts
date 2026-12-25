@@ -1,6 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -392,6 +400,56 @@ describe('permission for an agent’s check command', () => {
     expect((await complete('g1')).text).toContain('"result":"could_not_start"');
     expect(existsSync(marker())).toBe(false);
   });
+
+  it.each([
+    ['a rule that denies it appears', 'changed while it was being prepared'],
+    ['its folder stops being a worktree of the chat', 'outside this chat'],
+  ])(
+    'starts no process once %s while the chat’s long history is read before the start',
+    async (what, why) => {
+      const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'goal-wt-')));
+      const worktree = join(elsewhere, 'wt');
+      const git = (...args: string[]) =>
+        execFileSync(
+          'git',
+          ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args],
+          { cwd: dir, stdio: 'ignore' },
+        );
+      git('init', '-q');
+      git('commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'first');
+      git('worktree', 'add', '-q', '-b', 'side', worktree);
+      db.named.push(worktree);
+      turn({ mode: 'auto' });
+      expect((await addGoal(touching(), { folder: worktree })).isError).toBe(
+        false,
+      );
+      let read = false;
+      const code = db.code.read.bind(db.code);
+      vi.spyOn(db.code, 'read').mockImplementation(async (...args) => {
+        read = true;
+        return code(...args);
+      });
+      db.history.reading = async () => {
+        if (!read) {
+          return;
+        }
+        await setTimeout(20);
+        if (what.startsWith('a rule')) {
+          turn({ mode: 'auto', rules: rulesOf('deny', 'touch') });
+        } else if (existsSync(join(worktree, '.git'))) {
+          git('worktree', 'remove', '--force', worktree);
+          mkdirSync(worktree);
+        }
+      };
+
+      const reply = await complete('g1');
+
+      expect(reply.text).toContain('"result":"could_not_start"');
+      expect(reply.text).toContain(why);
+      expect(existsSync(marker())).toBe(false);
+      rmSync(elsewhere, { recursive: true, force: true });
+    },
+  );
 
   it('proves nothing of the code from before a permission hook that wrote into it', async () => {
     const prepared = marker('prepared');

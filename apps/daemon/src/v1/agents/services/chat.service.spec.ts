@@ -5150,11 +5150,13 @@ describe('ChatService', () => {
       });
 
       it.each([
-        ['alone', ['Amber']],
-        ['in one message with another', ['Amber', 'Indigo']],
+        ['alone', ['Amber'], false],
+        ['in one message with another', ['Amber', 'Indigo'], false],
+        ['alone, as beta 150 wrote it', ['Amber'], true],
+        ['with another, as beta 150 wrote them', ['Amber', 'Indigo'], true],
       ])(
         'is left to its Resend when the daemon stopped while handing it over, %s',
-        async (_how, answers) => {
+        async (_how, answers, beta) => {
           const {
             service,
             claude,
@@ -5190,6 +5192,13 @@ describe('ChatService', () => {
           const handedOver = answers.join('\n\n');
           expect(userTexts(itemDao)).toEqual(['hello', handedOver]);
           expect((await service.untakenMessage(run.id))?.text).toBe(handedOver);
+          if (beta) {
+            const row = itemDao.items.findLast(({ role }) => role === 'user')!;
+            const { cardIds: _named, ...written } = JSON.parse(
+              row.payload,
+            ) as Record<string, unknown>;
+            row.payload = JSON.stringify(written);
+          }
 
           const em = fakeEntityManager();
           await new AnswerOutbox(

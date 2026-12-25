@@ -35,7 +35,10 @@ export async function untakenMessage(
     attachments,
     adapter,
   }: {
-    itemDao: Pick<ItemDao, 'newestUserMessages' | 'rowsOfKinds'>;
+    itemDao: Pick<
+      ItemDao,
+      'newestUserMessages' | 'rowsOfKinds' | 'rowsByPayloadId'
+    >;
     attachments: Pick<AttachmentStoreService, 'read'>;
     adapter: Pick<AgentAdapter, 'geniroCommandFor' | 'sessionHoldsMessage'>;
   },
@@ -56,18 +59,14 @@ export async function untakenMessage(
       text: fields?.literal === true ? literalAnswer(text).text : text,
       images: asArray(fields?.images),
       deliveryId: asString(fields?.deliveryId),
-      cardIds: asArray(fields?.cardIds),
+      clientMessageId: asString(fields?.clientMessageId),
+      cardIds: cardIdsOf(fields),
     };
   });
   const at = sent.findIndex(({ deliveryId }) => deliveryId === null);
   const opening = sent[at];
   if (
     opening === undefined ||
-    sent
-      .slice(0, at)
-      .some(({ cardIds }) =>
-        cardIds.some((cardId) => opening.cardIds.includes(cardId)),
-      ) ||
     (opening.text.trim() === '' && opening.images.length === 0) ||
     adapter.geniroCommandFor(opening.text) !== null
   ) {
@@ -91,8 +90,10 @@ export async function untakenMessage(
   });
   const { id, text } = opening;
   const { sessionId } = session;
+  const leftOver = sent.slice(0, at).flatMap(({ cardIds }) => cardIds);
   if (
     ended ||
+    (await handedOver(itemDao, runId, opening, leftOver, em)) ||
     (sessionId !== null &&
       (await adapter.sessionHoldsMessage({
         ...session,
@@ -107,4 +108,39 @@ export async function untakenMessage(
     text,
     images: storedImages({ attachments }, runId, opening.images),
   };
+}
+
+/** The cards an answer's row names; betas 150 to 153 wrote the only one as `answersCard`. */
+function cardIdsOf(fields: Record<string, unknown> | null): string[] {
+  const named = asArray(fields?.cardIds).flatMap((id) => asString(id) ?? []);
+  const only = asString(fields?.answersCard);
+  return named.length > 0 || only === null ? named : [only];
+}
+
+/**
+ * Whether `opening` handed over the answers a stop left shown as not sent, by
+ * their cards. Those betas named no card on a row of several answers: it is
+ * known by two or more of them answered before it, in a row no client sent.
+ */
+async function handedOver(
+  itemDao: Pick<ItemDao, 'rowsByPayloadId'>,
+  runId: string,
+  opening: { seq: number; clientMessageId: string | null; cardIds: string[] },
+  leftOver: readonly string[],
+  em: EntityManager,
+): Promise<boolean> {
+  if (opening.cardIds.length > 0 || opening.clientMessageId !== null) {
+    return leftOver.some((cardId) => opening.cardIds.includes(cardId));
+  }
+  if (leftOver.length < 2) {
+    return false;
+  }
+  const verdicts = await itemDao.rowsByPayloadId(
+    runId,
+    ['approval_verdict'],
+    leftOver,
+    { before: opening.seq },
+    em,
+  );
+  return verdicts.length > 1;
 }

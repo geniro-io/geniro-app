@@ -63,6 +63,13 @@ function read(
             ({ kind, seq }) =>
               kinds.includes(kind) && seq > (range as { after: number }).after,
           ),
+        rowsByPayloadId: async (_run, kinds, ids, range) =>
+          items.filter(
+            ({ kind, payload, seq }) =>
+              kinds.includes(kind) &&
+              seq < (range as { before: number }).before &&
+              ids.includes((JSON.parse(payload) as { id: string }).id),
+          ),
       },
       attachments: {
         read: (_run, id) => {
@@ -190,6 +197,62 @@ describe('untakenMessage', () => {
         cutOff,
       ]);
       expect((await untaken)?.id).toBe('row-0');
+    });
+
+    describe('left by a stop during an answer’s hand-over', () => {
+      const card = (id: string): Row => ({
+        kind: 'approval_verdict',
+        payload: { id, allow: true },
+      });
+      const leftOver = (id: string): Row =>
+        said(id, { deliveryId: `d-${id}`, cardIds: [id] });
+
+      it.each<[string, Row[]]>([
+        [
+          'names its cards',
+          [card('c1'), said('Amber', { cardIds: ['c1'] }), cutOff],
+        ],
+        [
+          'names its one card as betas 150 to 153 wrote it',
+          [card('c1'), said('Amber', { answersCard: 'c1' }), cutOff],
+        ],
+      ])('leaves an answer to its Resend whose row %s', async (_how, rows) => {
+        expect(await read([...rows, leftOver('c1')]).answer).toBeNull();
+        expect((await read([...rows, leftOver('c2')]).answer)?.text).toBe(
+          'Amber',
+        );
+      });
+
+      it('leaves answers sent together to their Resend, whose row those betas gave no card', async () => {
+        const { answer } = read([
+          card('c1'),
+          card('c2'),
+          said('Amber\n\nIndigo'),
+          cutOff,
+          leftOver('c1'),
+          leftOver('c2'),
+        ]);
+        expect(await answer).toBeNull();
+      });
+
+      it.each<[string, Row[]]>([
+        [
+          'typed by the user',
+          [
+            card('c1'),
+            card('c2'),
+            said('Ship it', { clientMessageId: 'm1' }),
+            cutOff,
+          ],
+        ],
+        [
+          'whose turn the cards were answered in',
+          [said('Ship it'), card('c1'), card('c2'), cutOff],
+        ],
+      ])('still gives another message, %s', async (_which, rows) => {
+        const { answer } = read([...rows, leftOver('c1'), leftOver('c2')]);
+        expect((await answer)?.text).toBe('Ship it');
+      });
     });
 
     it('is still given when the same words joined the turn and were not dropped', async () => {

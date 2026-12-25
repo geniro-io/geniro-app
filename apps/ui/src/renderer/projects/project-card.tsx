@@ -13,7 +13,10 @@ import { AgentsApiContext } from '../chats/agents-api-context';
 import { teamSlugOf } from '../chats/composer-values';
 import type { TargetTeam } from '../chats/target-select';
 import { useModelDisplayName } from '../chats/use-model-display-name';
-import { autopilotResumesAt } from '../components/autopilot-mark';
+import {
+  autopilotIntakeClosed,
+  autopilotResumesAt,
+} from '../components/autopilot-mark';
 import { LibraryCard, LibraryCardName } from '../components/library-card';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
@@ -153,11 +156,13 @@ function BoardNow({
 }): React.JSX.Element {
   const paused = !project.autopilotEnabled
     ? null
-    : isBreakerOpen(project)
-      ? 'Autopilot stopped'
-      : autopilotResumesAt(project) !== null
-        ? 'Autopilot waits'
-        : null;
+    : autopilotIntakeClosed(project)
+      ? 'Autopilot needs a column'
+      : isBreakerOpen(project)
+        ? 'Autopilot stopped'
+        : autopilotResumesAt(project) !== null
+          ? 'Autopilot waits'
+          : null;
   const counts = queue?.statusCounts;
   const inReview = counts?.[TaskStatus.InReview] ?? 0;
   const working = queue?.running ?? 0;

@@ -303,9 +303,12 @@ export function runTargetOf(
  */
 function DueDatePicker({
   value,
+  finished,
   onCommit,
 }: {
   value: string | null;
+  /** The card is in Done, where a past day is not late. */
+  finished: boolean;
   onCommit: (next: string | null) => void;
 }): React.JSX.Element {
   return (
@@ -316,7 +319,7 @@ function DueDatePicker({
         value={value ?? ''}
         placeholder="No due date"
         describe={(day) => {
-          const view = dueDateView(day);
+          const view = dueDateView(day, undefined, finished);
           return view === null
             ? null
             : { label: view.label, alert: view.overdue };
@@ -464,6 +467,7 @@ export function TaskBasicRows({
       <PropertyRow name="Due">
         <DueDatePicker
           value={value.dueDate}
+          finished={value.status === TaskStatus.Done}
           onCommit={(dueDate) => {
             onChange({ dueDate });
           }}

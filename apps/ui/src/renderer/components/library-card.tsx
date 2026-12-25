@@ -13,8 +13,11 @@ export const LIBRARY_GRID_CLASS =
  * row holds `top` (a portrait stack, or a project's dot and name) and at its
  * right `aside`, which gives way before the name does; `menu` (the ⋯) takes the aside's slot while the card is
  * hovered or holds focus, so nothing moves, and is not drawn on a phone, where
- * the item's own page holds it. Under it the `title` and one `line` of what
- * matters now. The whole card opens the item; hover is a tint only.
+ * the item's own page holds it. Under it the `title`, the item's own
+ * `description` in at most two lines, and one `line` of what matters now. A
+ * card given a `description`, blank or null too, keeps the room of both lines,
+ * so its height never follows the text. The whole card opens the item; hover
+ * is a tint only.
  */
 export function LibraryCard({
   label,
@@ -23,6 +26,7 @@ export function LibraryCard({
   aside,
   menu,
   title,
+  description,
   line,
 }: {
   /** The accessible name of the card's press, `Open Dev Team`. */
@@ -32,8 +36,10 @@ export function LibraryCard({
   aside?: React.ReactNode;
   menu?: React.ReactNode;
   title?: React.ReactNode;
+  description?: string | null;
   line: React.ReactNode;
 }): React.JSX.Element {
+  const about = description?.trim() ?? '';
   const hasMenu = menu !== undefined && menu !== null;
   const hasAside = aside !== undefined && aside !== null;
   return (
@@ -78,6 +84,14 @@ export function LibraryCard({
       <div className="flex min-w-0 flex-col gap-[4px]">
         {title === undefined ? null : (
           <LibraryCardName>{title}</LibraryCardName>
+        )}
+        {description === undefined ? null : (
+          <p
+            data-slot="library-card-description"
+            title={about === '' ? undefined : about}
+            className="m-0 mb-[4px] line-clamp-2 min-h-[2lh] text-[13px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
+            {about}
+          </p>
         )}
         <div
           data-slot="library-card-line"

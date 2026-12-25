@@ -16,7 +16,10 @@ import { projectChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import { projectColorsOf } from '../command-center/project-colors';
-import { autopilotResumesAt } from '../components/autopilot-mark';
+import {
+  autopilotIntakeClosed,
+  autopilotResumesAt,
+} from '../components/autopilot-mark';
 import {
   CommitMarkingRow,
   ownCommitMarking,
@@ -398,6 +401,7 @@ export function ProjectDetail({
         ? null
         : ((await apis.projects.getProjectChat({ projectId: project.id }))
             .chat ?? null),
+    oneOfSeveral: true,
     onTurnEnded: () => afterChatTurn(),
   });
   const chatWorking = projectChat.working;
@@ -707,6 +711,8 @@ export function ProjectDetail({
           value={
             !project.autopilotEnabled ? (
               'Off'
+            ) : autopilotIntakeClosed(project) ? (
+              <span className="truncate text-attention">Needs a column</span>
             ) : isBreakerOpen(project) ? (
               <span className="truncate text-attention">Stopped</span>
             ) : autopilotResumes !== null ? (

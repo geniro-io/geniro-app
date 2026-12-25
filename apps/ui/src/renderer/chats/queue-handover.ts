@@ -19,6 +19,8 @@ export interface HandedQueue {
   paused: boolean;
   stopping: boolean;
   owedAfterStop: boolean;
+  /** The messages whose Send now the running turn refused as busy: a Stop lets the first of them out. */
+  refusedSends: string[];
 }
 
 /** The always-mounted chat screen, which sends what a closed surface left queued. */
@@ -64,6 +66,7 @@ function storedMessages(
       paused: paused.has(runId),
       stopping: false,
       owedAfterStop: false,
+      refusedSends: [],
     },
   }));
 }

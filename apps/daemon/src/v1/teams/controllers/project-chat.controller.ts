@@ -25,8 +25,8 @@ export class ProjectChatController {
   constructor(private readonly chats: ProjectChatService) {}
 
   /**
-   * The newest of the project's own chats — the one its page follows,
-   * archived ones included — or `chat: null` while there is none. Never
+   * The one of the project's own chats its page follows, archived ones
+   * included — the one at work, else the last used — or `chat: null` while there is none. Never
    * creates one; `POST …/chats` does.
    */
   @Get(':projectId/chat')

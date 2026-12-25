@@ -17,6 +17,7 @@ import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { plural } from '../plural';
+import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { UnifiedDiff } from './diff-view';
 import { QueuedMessagesContext } from './queued-messages-context';
 import {
@@ -466,9 +467,15 @@ function LibraryTeamCard({
             </>
           )}
           {expired && verdict === null ? (
-            <p className="m-0 text-xs text-muted-foreground">
-              ⏱ expired — a newer proposal replaced it, or the chat was archived
-            </p>
+            <ExpiredFoot
+              className="px-0 pb-0"
+              note={
+                <p className="m-0 text-xs text-muted-foreground">
+                  ⏱ expired — a newer proposal replaced it, or the chat was
+                  archived
+                </p>
+              }
+            />
           ) : sending ? (
             <p className="m-0 text-xs text-muted-foreground">Sending…</p>
           ) : verdict === null ? (
@@ -668,6 +675,7 @@ function VerdictForm({
 }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-2">
+      <AnswerRefusalNote />
       {above}
       <VerdictNoteField
         text={note.text}
@@ -1062,9 +1070,15 @@ function RunTeamCard({
             </>
           )}
           {expired && verdict === null ? (
-            <p className="m-0 text-xs text-muted-foreground">
-              ⏱ expired — a newer proposal replaced it, or the chat was archived
-            </p>
+            <ExpiredFoot
+              className="px-0 pb-0"
+              note={
+                <p className="m-0 text-xs text-muted-foreground">
+                  ⏱ expired — a newer proposal replaced it, or the chat was
+                  archived
+                </p>
+              }
+            />
           ) : sending ? (
             <p className="m-0 text-xs text-muted-foreground">Sending…</p>
           ) : verdict === null ? (

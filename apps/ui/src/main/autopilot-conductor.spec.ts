@@ -691,6 +691,96 @@ describe('AutopilotConductor', () => {
     });
   });
 
+  describe('a card whose start the daemon refuses', () => {
+    const TASK = { id: 't1', title: 'head', status: 'todo' };
+    const refused = (status: number, code: string, message: string) => ({
+      status,
+      body: JSON.stringify({ code, message }),
+    });
+
+    it('is reported once with the daemon’s sentence, so no sweep cuts another worktree for it', async () => {
+      const { fetchMock, refuseWith, reports, cards } = daemon({
+        p1: { projectId: 'p1', freeSlots: 1, eligible: [TASK] },
+      });
+      refuseWith.set(
+        '/v1/tasks/t1/runs',
+        refused(400, 'TEAM_NOT_READY', 'claude is not installed.'),
+      );
+      cards.set('t1', 'todo');
+      vi.stubGlobal('fetch', fetchMock);
+      const d = deps();
+      const conductor = new AutopilotConductor(d);
+
+      for (let sweep = 0; sweep < 5; sweep += 1) {
+        await conductor.tick();
+      }
+
+      expect(reports).toEqual([
+        { taskId: 't1', reason: 'claude is not installed.', cause: 'start' },
+      ]);
+      expect(d.prepareWorktree).toHaveBeenCalledOnce();
+      expect(d.discardWorktree).toHaveBeenCalledOnce();
+    });
+
+    it('is reported when it works in the current checkout too', async () => {
+      const { fetchMock, refuseWith, reports } = daemon({
+        p1: { projectId: 'p1', eligible: [{ ...TASK, checkout: true }] },
+      });
+      refuseWith.set(
+        '/v1/tasks/t1/runs',
+        refused(400, 'CONFIG_DIR_MISSING', 'the profile folder is gone'),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      await new AutopilotConductor(deps()).tick();
+
+      expect(reports).toEqual([
+        { taskId: 't1', reason: 'the profile folder is gone', cause: 'start' },
+      ]);
+    });
+
+    it.each([409, 500, 503])(
+      'is left for the next sweep, unreported, on a %i',
+      async (status) => {
+        const { fetchMock, refuseWith, reports, cards } = daemon({
+          p1: { projectId: 'p1', eligible: [TASK] },
+        });
+        refuseWith.set('/v1/tasks/t1/runs', refused(status, 'BUSY', 'busy'));
+        cards.set('t1', 'todo');
+        vi.stubGlobal('fetch', fetchMock);
+
+        await new AutopilotConductor(deps()).tick();
+
+        expect(reports).toEqual([]);
+      },
+    );
+  });
+
+  it.each(['TimeoutError', 'TypeError'])(
+    'keeps the worktree of a start the daemon never answered (%s), and reports nothing',
+    async (name) => {
+      const { fetchMock, reports, cards } = daemon({
+        p1: {
+          projectId: 'p1',
+          eligible: [{ id: 't1', title: 'head', status: 'todo' }],
+        },
+      });
+      cards.set('t1', 'todo');
+      vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST' && String(url).endsWith('/runs')) {
+          throw Object.assign(new Error('no answer'), { name });
+        }
+        return fetchMock(url, init);
+      });
+      const d = deps();
+
+      await new AutopilotConductor(d).tick();
+
+      expect(d.discardWorktree).not.toHaveBeenCalled();
+      expect(reports).toEqual([]);
+    },
+  );
+
   describe('a card whose worktree could not be made', () => {
     /** What `execFile` throws for a failed `git worktree add`: stderr kept. */
     const gitError = (stderr: string): Error =>

@@ -435,10 +435,11 @@ export const BlockedTaskSchema = z
         'overlay',
         'dependency',
         'checkout',
+        'start',
       ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), or the checkout it works in getting free of other threads and uncommitted changes (checkout)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)",
       ),
     retryInMs: z
       .number()
@@ -551,6 +552,8 @@ export interface ProjectQueueRaw {
   configDir: string | null;
   teamSlug: string | null;
   createWorktree: boolean;
+  /** Every setting the project's runs start with, as one comparable text. */
+  runSettings: string;
   /**
    * Every task sitting in the intake column, UNFILTERED — the rows a splitter
    * walks to decide `eligible` vs `blocked`. Full entities rather than a

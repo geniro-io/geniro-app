@@ -9,6 +9,7 @@ import type {
   ActiveTask,
   BlockedTask,
   ProjectQueue,
+  ProjectQueueRaw,
   QueuedTask,
   RawActiveTask,
 } from '../../projects/projects.types';
@@ -17,6 +18,7 @@ import { taskIdentifier } from '../../projects/utils/project-key';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
+import type { Task } from '../entity/task.entity';
 import type { WorkingThread } from '../tasks.types';
 import { leavesFinishedCardsAlone } from '../utils/armed-intake';
 import {
@@ -30,6 +32,8 @@ import {
   unfinishedBlockers,
   waitingOnBlockersReason,
 } from '../utils/task-blockers';
+import { RefusedStartsService } from './refused-starts.service';
+import { TaskEventBus } from './task-events.bus';
 import {
   TaskWorkplaceService,
   workingThreadsText,
@@ -87,6 +91,11 @@ export function worktreeUnpreparedReason(
   return `its worktree could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
 }
 
+/** Why a card is held after its start was refused for a reason waiting does not change: no retry is promised, since none comes. */
+export function startRefusedReason(refusal: string, step: string): string {
+  return `its agent could not be started: ${refusal.replace(/\.$/, '')} — once that is fixed, ${step}, or switch the autopilot off and on; until then it leaves this task alone`;
+}
+
 /** How soon a card whose checkout was not free is looked at again; nothing announces a commit or a chat ending to the board. */
 export const CHECKOUT_RETRY_MS = 60_000;
 
@@ -128,7 +137,62 @@ export class TaskQueueService {
     private readonly overlays: TeamOverlayService,
     private readonly runTeams: RunTeamService,
     private readonly workplaces: TaskWorkplaceService,
+    private readonly refusedStarts: RefusedStartsService,
+    private readonly events: TaskEventBus,
   ) {}
+
+  /**
+   * Hold a card whose start the daemon refused for good, until something its
+   * start is made from changes ({@link RefusedStartsService}). Only a card still
+   * waiting in the intake column: another start may have won meanwhile.
+   */
+  async holdRefusedStart(
+    card: { id: string; projectId: string },
+    reason: string,
+  ): Promise<void> {
+    const raw = await this.projectQueue.readRaw(card.projectId);
+    const task = raw.waitingTasks.find((waiting) => waiting.id === card.id);
+    if (task === undefined) {
+      return;
+    }
+    const teams = await this.teams.list();
+    this.refusedStarts.hold(task, {
+      reason,
+      startedFrom: await this.startedFrom(
+        raw,
+        task,
+        resolveRunTarget([task, raw]),
+        new Map(teams.map((team) => [team.slug, team.updatedAt])),
+      ),
+    });
+    this.events.publishTaskChanged({
+      taskId: task.id,
+      projectId: task.projectId,
+      status: task.status,
+    });
+  }
+
+  /** Everything a person can change that this card's start is made from, as one comparable text. */
+  private async startedFrom(
+    raw: ProjectQueueRaw,
+    task: Task,
+    target: ReturnType<typeof resolveRunTarget>,
+    teamUpdates: ReadonlyMap<string, string>,
+  ): Promise<string> {
+    const slug =
+      !isRunTargetProblem(target) && target.kind === 'team'
+        ? target.teamSlug
+        : null;
+    const overlay =
+      slug === null || slug !== raw.teamSlug
+        ? null
+        : await this.overlays.storedOverlay(slug, raw.projectId);
+    return JSON.stringify([
+      cardContent(task),
+      raw.runSettings,
+      slug === null ? null : [slug, teamUpdates.get(slug), overlay?.hash],
+    ]);
+  }
 
   async read(projectId: string): Promise<ProjectQueue> {
     const raw = await this.projectQueue.readRaw(projectId);
@@ -136,8 +200,12 @@ export class TaskQueueService {
     // `TeamStoreService.get()` THROWS `NotFoundException` for a slug that
     // is not in the library, so per-card would mean a try/catch around every
     // team-targeted waiting task instead of one Set membership check.
+    const summaries = await this.teams.list();
     const teamNames = new Map(
-      (await this.teams.list()).map((summary) => [summary.slug, summary.name]),
+      summaries.map((summary) => [summary.slug, summary.name]),
+    );
+    const teamUpdates = new Map(
+      summaries.map((summary) => [summary.slug, summary.updatedAt]),
     );
     const library = new Set(teamNames.keys());
 
@@ -352,6 +420,23 @@ export class TaskQueueService {
           continue;
         }
       }
+      const refused = raw.enabled
+        ? this.refusedStarts.reasonOf(
+            task.id,
+            await this.startedFrom(raw, task, target, teamUpdates),
+          )
+        : null;
+      if (refused !== null) {
+        blocked.push({
+          id: task.id,
+          title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
+          reason: startRefusedReason(refused, runTaskStep(task)),
+          kind: 'start',
+          retryInMs: null,
+        });
+        continue;
+      }
       // Main could not make this card's worktree on an earlier tick — see
       // `Task.prepareFailedAt`. Asked LAST, so a card that also has a problem
       // the run settings answer is reported as that, not as a timed hold. A
@@ -437,6 +522,30 @@ export class TaskQueueService {
       statusCounts: raw.statusCounts,
     };
   }
+}
+
+/** What a person can edit on a card; its place in the column is not an edit. */
+function cardContent(task: Task): unknown[] {
+  return [
+    task.title,
+    task.description,
+    task.attachments,
+    task.labels,
+    task.blockedBy,
+    task.priority,
+    task.dueDate,
+    task.folder,
+    task.agentKind,
+    task.model,
+    task.effort,
+    task.modelParameters,
+    task.approval,
+    task.configDir,
+    task.teamSlug,
+    task.createWorktree,
+    task.runId,
+    task.runAttachedAt,
+  ];
 }
 
 function toQueued(

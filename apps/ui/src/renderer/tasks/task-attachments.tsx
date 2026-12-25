@@ -11,6 +11,7 @@ import {
 import { cn } from '../components/ui/utils';
 import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { fitsUpload } from './attach-files';
 
 /**
  * The files bound to a card — an archive, a spec, a spreadsheet.
@@ -83,7 +84,11 @@ export function TaskAttachments({
     }
     uploadsInFlight.current += 1;
     setUploading((current) => ({
-      names: [...(current?.names ?? []), ...picked.map((file) => file.name)],
+      // One too large is refused before it is sent.
+      names: [
+        ...(current?.names ?? []),
+        ...picked.filter(fitsUpload).map((file) => file.name),
+      ],
       baseline: current?.baseline ?? files.length,
     }));
     void pending.finally(() => {

@@ -20,6 +20,7 @@ import {
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { aProject, aTask } from './__tests__/fixtures';
+import { UPLOAD_MAX_BYTES } from './attach-files';
 import { soonestRetryInMs } from './queue-holds';
 import { TaskDetail } from './task-detail';
 import {
@@ -83,6 +84,7 @@ function stubApis(
     moveTaskStatus?: ReturnType<typeof vi.fn>;
     deleteTask?: ReturnType<typeof vi.fn>;
     attachTaskFile?: ReturnType<typeof vi.fn>;
+    uploadTaskFile?: ReturnType<typeof vi.fn>;
     detachTaskFile?: ReturnType<typeof vi.fn>;
   } = {},
 ): Stub {
@@ -117,6 +119,7 @@ function stubApis(
       reconcileTasks,
       deleteTask,
       attachTaskFile,
+      uploadTaskFile: over.uploadTaskFile ?? vi.fn().mockResolvedValue(task()),
       detachTaskFile,
     },
   } as unknown as DaemonApis;
@@ -1268,22 +1271,65 @@ describe('useBoard', () => {
       });
     });
 
-    it('stops at the first refusal, having sent only what came before it', async () => {
+    it('goes past a refused file and names it with the reason', async () => {
       const attachTaskFile = vi
         .fn()
         .mockResolvedValueOnce(task())
-        .mockRejectedValueOnce(new Error('daemon refused /b'));
+        .mockRejectedValueOnce(new Error('it is not a file'))
+        .mockResolvedValueOnce(task());
       const { apis } = stubApis({ attachTaskFile });
       const board = await mount(apis);
 
       await act(async () => {
-        await board.current.attachFiles('t1', ['/a', '/b', '/c']);
+        await board.current.attachFiles('t1', ['/d/a', '/d/b.app', '/d/c']);
       });
 
-      // The third file is never sent — a sequential loop that stops on error
-      // does not press on past the one that failed.
-      expect(attachTaskFile).toHaveBeenCalledTimes(2);
-      expect(board.current.error).toContain('daemon refused /b');
+      expect(attachTaskFile).toHaveBeenCalledTimes(3);
+      expect(board.current.error).toBe(
+        'Not attached: b.app (it is not a file)',
+      );
+    });
+
+    it('never sends a phone’s file over the limit, names it, and sends the rest', async () => {
+      const uploadTaskFile = vi.fn().mockResolvedValue(task());
+      const { apis } = stubApis({ uploadTaskFile });
+      const board = await mount(apis);
+      const big = new File(['x'], 'big.mov');
+      Object.defineProperty(big, 'size', { value: UPLOAD_MAX_BYTES + 1 });
+
+      await act(async () => {
+        await board.current.uploadFiles('t1', [
+          new File(['a'], 'a.txt'),
+          big,
+          new File(['c'], 'c.txt'),
+        ]);
+      });
+
+      expect(
+        uploadTaskFile.mock.calls.map(
+          ([sent]) =>
+            (sent as { uploadTaskFileDto: { name: string } }).uploadTaskFileDto
+              .name,
+        ),
+      ).toEqual(['a.txt', 'c.txt']);
+      expect(board.current.error).toBe(
+        'Not attached: big.mov (a file may be at most 25MB)',
+      );
+    });
+
+    it('ends the batch when the daemon stops answering, naming every file left', async () => {
+      const attachTaskFile = vi
+        .fn()
+        .mockRejectedValue(new DOMException('timed out', 'TimeoutError'));
+      const { apis } = stubApis({ attachTaskFile });
+      const board = await mount(apis);
+
+      await act(async () => {
+        await board.current.attachFiles('t1', ['/a', '/b', '/c', '/d', '/e']);
+      });
+
+      expect(attachTaskFile).toHaveBeenCalledTimes(1);
+      expect(board.current.error).toContain('a, b, c and 2 more');
     });
   });
 
@@ -1739,6 +1785,24 @@ describe('creating a card with what the dialog staged', () => {
     expect(created).not.toBeNull();
     expect(stub.updateTask).not.toHaveBeenCalled();
     expect(board.current.error).toContain('5MB limit');
+  });
+
+  it('binds the staged files after a refused one, and names it', async () => {
+    const stub = stagedApis();
+    stub.attachTaskFile
+      .mockRejectedValueOnce(new Error('it is gone'))
+      .mockResolvedValue(task({ id: 'new' }));
+    const board = await mount(stub.apis);
+
+    await act(async () => {
+      await board.current.createTask(
+        { projectId: 'p1', title: 'Bug' },
+        { images: [], files: ['/docs/a.zip', '/docs/b.csv'], uploads: [] },
+      );
+    });
+
+    expect(stub.attachTaskFile).toHaveBeenCalledTimes(2);
+    expect(board.current.error).toContain('a.zip (it is gone)');
   });
 
   it('binds the staged files once the card exists', async () => {

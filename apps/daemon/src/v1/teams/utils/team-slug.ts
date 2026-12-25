@@ -18,6 +18,7 @@ export const RESERVED_TEAM_SLUGS: ReadonlySet<string> = new Set([
   'import',
   'instruction-sizes',
   'avatars',
+  'unreadable',
 ]);
 
 /** Whether `slug` is a segment a route owns — see {@link RESERVED_TEAM_SLUGS}. */

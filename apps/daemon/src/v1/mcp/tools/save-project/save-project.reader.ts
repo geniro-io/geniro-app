@@ -7,7 +7,7 @@ import {
   type SaveProjectArgs,
 } from '../../../projects/projects.types';
 import { AgentKindSchema } from '../../../runs/runs.types';
-import { TaskStatusSchema } from '../../../tasks/tasks.types';
+import { AutopilotIntakeStatusSchema } from '../../../tasks/tasks.types';
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
 
@@ -89,8 +89,8 @@ export const SaveProjectArgsSchema = z
       .describe(
         'Whether the autopilot starts agents on the project’s cards by itself.',
       ),
-    autopilotIntakeStatus: TaskStatusSchema.optional().describe(
-      'The column the autopilot takes cards from.',
+    autopilotIntakeStatus: AutopilotIntakeStatusSchema.optional().describe(
+      'The column the autopilot takes cards from; never done.',
     ),
     autopilotMaxConcurrent: z
       .number()

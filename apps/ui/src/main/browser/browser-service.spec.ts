@@ -260,7 +260,7 @@ function makeService(
     ready: Promise.resolve(),
     mainWindow: () => asWindow(main),
     createPopout,
-    firstTabNumber: 0,
+    tabPrefix: 't',
     ...options,
   });
   return { service, main, createPopout };
@@ -922,20 +922,22 @@ describe('BrowserService', () => {
     expect(h.views).toHaveLength(0);
   });
 
-  it('numbers a new launch’s tabs apart from an earlier one’s', async () => {
+  it('never reuses a tab id of another launch, whatever the clock says', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
     try {
-      const openFirst = async (at: string): Promise<string> => {
-        vi.setSystemTime(new Date(at));
-        const { service } = makeService({ firstTabNumber: undefined });
-        return service.openTab('run-1', 'https://a.test/', { openedBy: null });
+      const launch = async (): Promise<string[]> => {
+        const { service } = makeService({ tabPrefix: undefined });
+        return Promise.all(
+          Array.from({ length: 3 }, () =>
+            service.openTab('run-1', 'https://a.test/', { openedBy: null }),
+          ),
+        );
       };
 
-      const before = await openFirst('2026-01-01T10:00:00Z');
-      const after = await openFirst('2026-01-01T11:00:00Z');
+      const ids = [...(await launch()), ...(await launch())];
 
-      expect(before).toMatch(/^t\d+$/);
-      expect(after).not.toBe(before);
+      expect(new Set(ids).size).toBe(6);
     } finally {
       vi.useRealTimers();
     }

@@ -38,7 +38,6 @@ import {
   pluginButtonOf,
   pluginSurfaceOf,
   pluginSurfaceState,
-  shownRows,
 } from './plugin-surface';
 import { formatRelativeTime } from './relative-time';
 import { useThreadFlag } from './thread-ui-memory';
@@ -375,10 +374,9 @@ export function PluginBlockSection({
   };
 
   const data: unknown = result?.data ?? null;
-  const rows = useMemo(() => shownRows(data), [data]);
   const surface = useMemo(
-    () => pluginSurfaceOf(block.slug, block.view, rows.data),
-    [block.slug, block.view, rows.data],
+    () => pluginSurfaceOf(block.slug, block.view, data),
+    [block.slug, block.view, data],
   );
   const count = rowCount(data);
   const failed = result !== null && result.error !== null;
@@ -603,20 +601,14 @@ export function PluginBlockSection({
                 surface={surface}
                 state={pluginSurfaceState(
                   surface,
-                  rows.data,
+                  data,
                   runningComponents,
                   onViewPress,
                 )}
                 inert={held || loading}
                 opensLink={opensPluginLink}
+                rowLimit={PLUGIN_ROWS_SHOWN}
               />
-              {rows.cut ? (
-                <p
-                  data-slot="plugin-rows-cut"
-                  className="mt-1 text-[11px] text-muted-foreground">
-                  Only the first {PLUGIN_ROWS_SHOWN} rows of a list are shown
-                </p>
-              ) : null}
             </div>
           ) : null}
           {block.buttons.length === 0 ? null : (

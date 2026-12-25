@@ -128,6 +128,7 @@ interface ChatBrowser {
   bounds: BrowserBounds | null;
   popoutBounds: BrowserBounds | null;
   recent: string[];
+  tabPrefix: string;
   counter: number;
   /** Hosts the user opened in this chat themselves; an agent may read them unasked. */
   userHosts: Set<string>;
@@ -156,7 +157,8 @@ export interface BrowserServiceOptions {
   /** Whether a chat's jar folder is on disk from an earlier launch. */
   hasJarOnDisk?: (runId: string) => boolean;
   onDownload?: (download: BrowserDownload) => void;
-  firstTabNumber?: number;
+  /** What every tab id starts with; its own in every chat of every launch when left out. */
+  tabPrefix?: string;
   /** Draws a page `show_artifact` previews; absent where no window can be made. */
   previewArtifact?: (
     pages: ArtifactPreviewPages,
@@ -271,7 +273,6 @@ export class BrowserService {
   private readonly watchedWindows = new WeakSet<BrowserWindow>();
   /** The chat whose browser the user touched last in a window, by the window's own contents. */
   private readonly panesInUse = new WeakMap<WebContents, string>();
-  private readonly firstTabNumber: number;
   private readonly onCertificateError: (
     event: { preventDefault(): void },
     contents: object,
@@ -283,8 +284,6 @@ export class BrowserService {
   ) => void;
 
   constructor(private readonly options: BrowserServiceOptions) {
-    this.firstTabNumber =
-      options.firstTabNumber ?? Math.floor(Date.now() / 1000) % 100_000;
     this.onCertificateError = (
       event,
       contents,
@@ -362,8 +361,7 @@ export class BrowserService {
     options: OpenTabOptions = {},
   ): Promise<string> {
     const chat = this.chatOf(runId);
-    chat.counter += 1;
-    const id = `t${chat.counter}`;
+    const id = this.nextTabId(chat);
     await this.options.ready;
     const ownCookiesLabel = options.ownCookiesLabel ?? null;
     const partition =
@@ -476,10 +474,9 @@ export class BrowserService {
     guest?.setBackgroundThrottling(false);
     const chat = this.chatOf(opener.runId);
     const op = this.operationOf(opener);
-    chat.counter += 1;
     const tab = this.addTab(
       chat,
-      `t${chat.counter}`,
+      this.nextTabId(chat),
       new WebContentsView(
         guest === undefined
           ? { webPreferences: tabWebPreferences(opener.partition) }
@@ -895,12 +892,18 @@ export class BrowserService {
         bounds: null,
         popoutBounds: null,
         recent: [],
-        counter: this.firstTabNumber,
+        tabPrefix: this.options.tabPrefix ?? `t${randomUUID().slice(0, 8)}-`,
+        counter: 0,
         userHosts: new Set(),
       };
       this.chats.set(runId, chat);
     }
     return chat;
+  }
+
+  private nextTabId(chat: ChatBrowser): string {
+    chat.counter += 1;
+    return `${chat.tabPrefix}${chat.counter}`;
   }
 
   private requireTab(runId: string, tabId: string): BrowserTab {

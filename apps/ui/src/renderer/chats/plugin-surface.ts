@@ -12,22 +12,6 @@ const UNDRAWN_COMPONENTS: ReadonlySet<string> = new Set([
   'AudioPlayer',
 ]);
 
-export function shownRows(data: unknown): { data: unknown; cut: boolean } {
-  let cut = false;
-  const walk = (value: unknown): unknown => {
-    if (Array.isArray(value)) {
-      cut ||= value.length > PLUGIN_ROWS_SHOWN;
-      return value.slice(0, PLUGIN_ROWS_SHOWN).map(walk);
-    }
-    return typeof value === 'object' && value !== null
-      ? Object.fromEntries(
-          Object.entries(value).map(([key, child]) => [key, walk(child)]),
-        )
-      : value;
-  };
-  return { data: walk(data), cut };
-}
-
 /**
  * A plugin's view and the command's data as the card renderer reads a
  * surface: the view is the components, the data model is `{data}`, and

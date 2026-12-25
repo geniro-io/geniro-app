@@ -10,6 +10,7 @@ import {
   COMPONENT_CATALOG_URL,
   installApplicationMenu,
   type MenuTargetWindow,
+  sendPageChord,
   showInMainWindow,
 } from './app-menu';
 
@@ -59,6 +60,7 @@ const APP = {
   version: '1.48.1',
   openGuide: vi.fn(),
   openPractice: vi.fn(),
+  pageChord: vi.fn(),
   reload: vi.fn(),
 };
 const VERSION = APP.version;
@@ -241,6 +243,7 @@ describe('applicationMenuTemplate', () => {
       isDev: true,
       openGuide: vi.fn(),
       openPractice: vi.fn(),
+      pageChord: vi.fn(),
       reload: vi.fn(),
     });
     const row = catalogRow();
@@ -255,6 +258,7 @@ describe('applicationMenuTemplate', () => {
       isDev: false,
       openGuide: vi.fn(),
       openPractice: vi.fn(),
+      pageChord: vi.fn(),
       reload: vi.fn(),
     });
     expect(catalogRow()).toBeUndefined();
@@ -389,22 +393,66 @@ describe('applicationMenuTemplate', () => {
     ['Cmd+K', { code: 'KeyK', meta: true }],
     ['Cmd+3', { code: 'Digit3', meta: true }],
   ])(
-    'hands %s, left alone by a browser page, to the focused window',
+    'hands on %s, left alone by a browser page, from a hidden row',
     (accelerator, chord) => {
       const row = submenuOf('View').find(
         (item) => item.accelerator === accelerator,
       );
-      const sent: unknown[][] = [];
-      mocks.focused = {
-        webContents: { send: (...args: unknown[]) => sent.push(args) },
-      };
 
       row?.click?.(null as never, undefined, null as never);
 
       expect(row?.visible).toBe(false);
-      expect(sent).toEqual([[IPC.onMenuChord, chord]]);
+      expect(APP.pageChord).toHaveBeenLastCalledWith(chord);
     },
   );
+});
+
+describe('sendPageChord', () => {
+  const chord = { code: 'KeyK', meta: true };
+
+  function mainWindow() {
+    const calls: unknown[][] = [];
+    const window = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      show: () => calls.push(['show']),
+      focus: () => calls.push(['focus']),
+      webContents: {
+        send: (...args: unknown[]) => calls.push(args),
+        once: vi.fn(),
+      },
+    };
+    return { calls, window: window as unknown as MenuTargetWindow };
+  }
+
+  it('acts in the main window without raising it again when it has the keyboard', () => {
+    const main = mainWindow();
+    mocks.focused = main.window as unknown as typeof mocks.focused;
+
+    sendPageChord(main.window, () => null, chord);
+
+    expect(main.calls).toEqual([[IPC.onMenuChord, chord]]);
+  });
+
+  it('brings the main window forward for a chord pressed in a browser’s own window', () => {
+    const main = mainWindow();
+    const popout = { webContents: { send: vi.fn() } };
+    mocks.focused = popout;
+
+    sendPageChord(main.window, () => null, chord);
+
+    expect(main.calls).toEqual([['show'], ['focus'], [IPC.onMenuChord, chord]]);
+    expect(popout.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when no window has the keyboard', () => {
+    const main = mainWindow();
+    mocks.focused = null;
+
+    sendPageChord(main.window, () => null, chord);
+
+    expect(main.calls).toEqual([]);
+  });
 });
 
 describe('showInMainWindow', () => {

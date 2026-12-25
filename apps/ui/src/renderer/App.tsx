@@ -1263,6 +1263,7 @@ export function App(): React.JSX.Element {
     [runMenuCommand],
   );
   useEffect(() => window.geniro.onMenuChord(replayChord), []);
+  const [debugPlace, setDebugPlace] = useState<HTMLDivElement | null>(null);
   /** Open a chat on the Chats screen from another page, with `draft` in its composer when it has none. */
   const openThreadFromPage = useLatestCallback(
     (runId: string, draft?: string): void => {
@@ -2055,6 +2056,7 @@ export function App(): React.JSX.Element {
                           </DialogTakesBackContext.Provider>
                           {/* Above the debug drawer and, like it, below every view. */}
                           <TerminalPanel
+                            below={debugPlace}
                             terminals={terminals}
                             onNewTab={() =>
                               terminals.openTab(
@@ -2071,13 +2073,15 @@ export function App(): React.JSX.Element {
             screen above it. Mounted only while open: mounting it hidden would
             keep the daemon streaming every agent-stdio line to a panel nobody
             is looking at. */}
-                          {debugOpen && apis && clientRef.current ? (
-                            <DebugPanel
-                              apis={apis}
-                              client={clientRef.current}
-                              onClose={() => setDebugOpen(false)}
-                            />
-                          ) : null}
+                          <div ref={setDebugPlace} className="shrink-0">
+                            {debugOpen && apis && clientRef.current ? (
+                              <DebugPanel
+                                apis={apis}
+                                client={clientRef.current}
+                                onClose={() => setDebugOpen(false)}
+                              />
+                            ) : null}
+                          </div>
                           <NoticeHost />
                         </TaskOpenContext.Provider>
                       </main>

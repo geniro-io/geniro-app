@@ -11,6 +11,7 @@ import { IPC } from '../shared/contracts';
 import {
   acceleratorOf,
   acceleratorOfChord,
+  type Chord,
   type MenuCommand,
   PAGE_CHORD_SHORTCUTS,
   shortcutOf,
@@ -67,6 +68,7 @@ export function applicationMenuTemplate({
   version,
   openGuide,
   openPractice,
+  pageChord,
   reload,
   componentCatalogUrl = null,
 }: {
@@ -78,6 +80,8 @@ export function applicationMenuTemplate({
   openGuide: () => void;
   /** Help → Practice with sample items: bring the main window up and open the practice in it. */
   openPractice: () => void;
+  /** A chord a focused browser page left alone: {@link sendPageChord}. */
+  pageChord: (chord: Chord) => void;
   /** Reload and Force Reload; never the roles, which reload the whole window under the in-app browser. */
   reload: (ignoreCache: boolean) => void;
   /**
@@ -186,7 +190,7 @@ export function applicationMenuTemplate({
         { role: 'togglefullscreen' },
         { type: 'separator' },
         commandItem('toggle-sidebar', 'Toggle Sidebar'),
-        ...pageChordItems(),
+        ...pageChordItems(pageChord),
       ],
     },
     { role: 'windowMenu' },
@@ -204,13 +208,15 @@ export function applicationMenuTemplate({
   ];
 }
 
-function pageChordItems(): MenuItemConstructorOptions[] {
+function pageChordItems(
+  pageChord: (chord: Chord) => void,
+): MenuItemConstructorOptions[] {
   return PAGE_CHORD_SHORTCUTS.flatMap((id) =>
     shortcutOf(id).chords.map((chord) => ({
       label: shortcutOf(id).label,
       accelerator: acceleratorOfChord(chord),
       visible: false,
-      click: () => sendToFocusedWindow(IPC.onMenuChord, chord),
+      click: () => pageChord(chord),
     })),
   );
 }
@@ -230,16 +236,37 @@ export function showInMainWindow(
   window: MenuTargetWindow | null,
   create: () => MenuTargetWindow | null,
   channel: string,
+  ...args: unknown[]
 ): void {
   if (window && !window.isDestroyed()) {
     raiseWindow(window);
-    window.webContents.send(channel);
+    window.webContents.send(channel, ...args);
     return;
   }
   const created = create();
   created?.webContents.once('did-finish-load', () =>
-    created.webContents.send(channel),
+    created.webContents.send(channel, ...args),
   );
+}
+
+/**
+ * The threads, the terminal and the search are the main window's, so a chord
+ * pressed in a browser's own window brings the main one forward and acts there.
+ */
+export function sendPageChord(
+  main: MenuTargetWindow | null,
+  create: () => MenuTargetWindow | null,
+  chord: Chord,
+): void {
+  const focused: unknown = BrowserWindow.getFocusedWindow();
+  if (focused === null) {
+    return;
+  }
+  if (focused === main) {
+    main?.webContents.send(IPC.onMenuChord, chord);
+    return;
+  }
+  showInMainWindow(main, create, IPC.onMenuChord, chord);
 }
 
 function commandItem(
@@ -328,6 +355,7 @@ export function installApplicationMenu({
   isDev,
   openGuide,
   openPractice,
+  pageChord,
   reload,
 }: {
   /**
@@ -339,6 +367,7 @@ export function installApplicationMenu({
   isDev: boolean;
   openGuide: () => void;
   openPractice: () => void;
+  pageChord: (chord: Chord) => void;
   reload: (ignoreCache: boolean) => void;
 }): void {
   Menu.setApplicationMenu(
@@ -348,6 +377,7 @@ export function installApplicationMenu({
         name: app.getName(),
         openGuide,
         openPractice,
+        pageChord,
         reload,
         // The same reading the About panel above this row and the updater's
         // `currentVersion` already take, so the three cannot disagree. Under a

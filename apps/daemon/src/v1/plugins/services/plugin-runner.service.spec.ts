@@ -673,6 +673,66 @@ describe('PluginRunnerService', () => {
     expect((await asked).data).toEqual({ run: 3 });
   });
 
+  it('waits out one outdated run at most, however often a button is pressed meanwhile', async () => {
+    const gates = new Map([
+      [2, deferred<ManagedCommandResult>()],
+      [3, deferred<ManagedCommandResult>()],
+    ]);
+    let dataRuns = 0;
+    respond = (options) => {
+      if (options.label.startsWith('plugin-button:')) {
+        return Promise.resolve(result({ stdout: '', output: 'ok\n' }));
+      }
+      dataRuns += 1;
+      return (
+        gates.get(dataRuns)?.promise ??
+        Promise.resolve(result({ stdout: `{"run":${dataRuns}}` }))
+      );
+    };
+    await approvedPlugin('deploys', {
+      buttons: [{ id: 'retry', command: 'echo retry' }],
+    });
+    const seen = await runner.run('deploys', 'run-1');
+    const outdated = runner.run('deploys', 'run-1', { force: true });
+    await vi.waitFor(() => expect(dataRuns).toBe(2));
+    const read = store.getOrThrow.bind(store);
+    const reads = vi.spyOn(store, 'getOrThrow');
+    await runner.press('deploys', 'retry', 'run-1', seen.at);
+    const asked = [
+      runner.run('deploys', 'run-1'),
+      runner.run('deploys', 'run-1'),
+    ];
+    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(4));
+    await Promise.all(
+      reads.mock.results.map(({ value }) => value as Promise<unknown>),
+    );
+
+    const late = deferred<undefined>();
+    let looks = 0;
+    reads.mockImplementation(async (slug) => {
+      looks += 1;
+      if (looks === 2 || looks === 3) {
+        await late.promise;
+      }
+      return read(slug);
+    });
+    gates.get(2)!.resolve(result({ stdout: '{"run":2}' }));
+    const { at } = await outdated;
+    await vi.waitFor(() => expect(dataRuns).toBe(3));
+    await runner.press('deploys', 'retry', 'run-1', at);
+    late.resolve(undefined);
+    await vi.waitFor(() => expect(looks).toBe(5));
+    await Promise.all(
+      reads.mock.results.map(({ value }) => value as Promise<unknown>),
+    );
+    gates.get(3)!.resolve(result({ stdout: '{"run":3}' }));
+
+    expect((await Promise.all(asked)).map(({ data }) => data)).toEqual([
+      { run: 3 },
+      { run: 3 },
+    ]);
+  });
+
   describe('a run that fails after one that worked', () => {
     const BUTTON = { buttons: [{ id: 'retry', command: 'echo retry' }] };
 

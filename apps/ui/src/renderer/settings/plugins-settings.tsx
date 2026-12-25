@@ -81,6 +81,10 @@ export function PluginsSettings({
   const [askError, setAskError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const finder = useShowInFinder();
+  const editingNow =
+    editing === null
+      ? null
+      : (plugins?.find((row) => row.slug === editing.slug) ?? editing);
 
   const read = useLatestCallback((): void => {
     if (api === null) {
@@ -231,18 +235,11 @@ export function PluginsSettings({
         </DataState>
       </SettingsGroup>
 
-      {editing === null ? null : (
+      {editingNow === null ? null : (
         <FoldersDialog
-          plugin={editing}
+          plugin={editingNow}
           recentFolders={recentFolders}
-          onSave={(folders) =>
-            apply(
-              plugins?.find((row) => row.slug === editing.slug) ?? editing,
-              {
-                folders,
-              },
-            )
-          }
+          onSave={(folders) => apply(editingNow, { folders })}
           onClose={() => setEditing(null)}
         />
       )}
@@ -482,6 +479,10 @@ function PluginRow({
   );
 }
 
+function sameFolders(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((folder) => b.includes(folder));
+}
+
 function FoldersDialog({
   plugin,
   recentFolders,
@@ -494,8 +495,26 @@ function FoldersDialog({
   onClose: () => void;
 }): React.JSX.Element {
   const [folders, setFolders] = useState(plugin.folders);
+  const [editedFrom, setEditedFrom] = useState(plugin.folders);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const moved =
+    plugin.state !== 'invalid' && !sameFolders(plugin.folders, editedFrom);
+  const conflict =
+    moved &&
+    !sameFolders(folders, editedFrom) &&
+    !sameFolders(folders, plugin.folders);
+  if (moved && !conflict) {
+    setEditedFrom(plugin.folders);
+    setFolders(plugin.folders);
+  }
+
+  const resolveWith = (chosen: string[]): void => {
+    setEditedFrom(plugin.folders);
+    setFolders(chosen);
+    setError(null);
+  };
 
   const addFolder = (folder: string): void => {
     setFolders((held) => (held.includes(folder) ? held : [...held, folder]));
@@ -573,7 +592,46 @@ function FoldersDialog({
           aria-label="Add folder"
           title="Add a folder this plugin shows in"
         />
-        {error === null ? null : <ErrorText>{error}</ErrorText>}
+        {conflict ? (
+          <div
+            role="alert"
+            data-slot="folders-changed"
+            className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+            <span>
+              These folders were changed elsewhere while you edited them. The
+              plugin now shows in:
+            </span>
+            {plugin.folders.length === 0 ? (
+              <span className="font-medium">Every folder</span>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {plugin.folders.map((folder) => (
+                  <li key={folder} className="type-mono break-all">
+                    {shortenPath(folder)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => resolveWith(plugin.folders)}>
+                Use those folders
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => resolveWith(folders)}>
+                Keep my list
+              </Button>
+            </div>
+          </div>
+        ) : error === null ? null : (
+          <ErrorText>{error}</ErrorText>
+        )}
         <div className="flex justify-end gap-2">
           <Button
             type="button"
@@ -582,7 +640,11 @@ function FoldersDialog({
             onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" busy={saving} onClick={save}>
+          <Button
+            type="button"
+            busy={saving}
+            disabled={conflict}
+            onClick={save}>
             Save
           </Button>
         </div>

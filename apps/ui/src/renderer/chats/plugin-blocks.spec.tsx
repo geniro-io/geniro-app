@@ -929,8 +929,58 @@ describe('PluginBlockSection', () => {
     expect(container.textContent).toContain(`row-${PLUGIN_ROWS_SHOWN - 1}`);
     expect(container.textContent).not.toContain(`row-${PLUGIN_ROWS_SHOWN}`);
     expect(
-      container.querySelector('[data-slot="plugin-rows-cut"]'),
-    ).not.toBeNull();
+      container.querySelector('[data-slot="a2ui-rows-cut"]')?.textContent,
+    ).toBe(
+      `Only the first ${PLUGIN_ROWS_SHOWN} of ${PLUGIN_ROWS_SHOWN + 5} rows are shown`,
+    );
+  });
+
+  it('cuts a list repeated over an object like one over an array', async () => {
+    const byName = Object.fromEntries(
+      Array.from({ length: PLUGIN_ROWS_SHOWN + 5 }, (_, i) => [
+        `k${i}`,
+        { name: `row-${i}` },
+      ]),
+    );
+    renderBlock(
+      blockOf({
+        view: [
+          {
+            id: 'root',
+            component: 'List',
+            children: { componentId: 'cell', path: '/data/byName' },
+          },
+          { id: 'cell', component: 'Text', text: { '@path': 'name' } },
+        ],
+      }),
+      fakeApi(async () => resultOf({ byName })),
+    );
+    await flush();
+
+    expect(container.textContent).toContain(`row-${PLUGIN_ROWS_SHOWN - 1}`);
+    expect(container.textContent).not.toContain(`row-${PLUGIN_ROWS_SHOWN}`);
+  });
+
+  it('still shows a value bound past the rows a list draws', async () => {
+    const items = Array.from({ length: PLUGIN_ROWS_SHOWN + 5 }, (_, i) => ({
+      name: `row-${i}`,
+    }));
+    renderBlock(
+      blockOf({
+        view: [
+          {
+            id: 'root',
+            component: 'Text',
+            text: { '@path': `/data/items/${PLUGIN_ROWS_SHOWN + 2}/name` },
+          },
+        ],
+      }),
+      fakeApi(async () => resultOf({ items })),
+    );
+    await flush();
+
+    expect(container.textContent).toContain(`row-${PLUGIN_ROWS_SHOWN + 2}`);
+    expect(container.querySelector('[data-slot="a2ui-rows-cut"]')).toBeNull();
   });
 
   it('runs nothing while another screen of the app is on show', async () => {

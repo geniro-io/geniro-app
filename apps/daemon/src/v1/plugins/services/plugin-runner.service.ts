@@ -190,16 +190,18 @@ export class PluginRunnerService {
     slug: string,
     place: RunPlace,
     options: { force?: boolean },
+    waited = false,
   ): Promise<PluginRunResult> {
     const stored = await this.store.getOrThrow(slug);
     const plugin = this.runnable(stored, place);
     const key = keyOf(slug, place.folder);
     const joined = this.inFlight.get(key);
     if (joined !== undefined) {
-      return this.outdated.has(joined)
+      // One wait at most: what runs after it started later than this request.
+      return this.outdated.has(joined) && !waited
         ? joined
             .catch(() => undefined)
-            .then(() => this.runAt(slug, place, options))
+            .then(() => this.runAt(slug, place, options, true))
         : joined;
     }
     const cached = this.cache.get(key);

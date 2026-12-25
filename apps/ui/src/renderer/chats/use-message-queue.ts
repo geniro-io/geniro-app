@@ -1034,13 +1034,6 @@ export function useMessageQueue({
       };
       queuesRef.current = without(queuesRef.current);
       setQueues(without);
-      // A pause lives as long as the messages it holds.
-      if (handed.paused && queuesRef.current[runId]?.length === 0) {
-        const next = new Set(pausedRef.current);
-        next.delete(runId);
-        pausedRef.current = next;
-        setPausedQueues(next);
-      }
       // A drain asleep over one of them reads again and ends.
       drainSleepsRef.current.get(runId)?.wake();
       store();

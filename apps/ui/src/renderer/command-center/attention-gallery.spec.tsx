@@ -391,7 +391,8 @@ describe('AttentionGallery header on a narrow screen', () => {
     const classes = split.className.split(' ');
 
     expect(classes.filter((name) => /(^|:)flex-wrap$/.test(name))).toEqual([]);
-    expect(classes).toContain('max-sm:overflow-x-auto');
+    expect(classes).toContain('overflow-x-auto');
+    expect(classes).not.toContain('overflow-hidden');
   });
 
   const tags = (): HTMLElement[] => [
@@ -431,6 +432,32 @@ describe('AttentionGallery header on a narrow screen', () => {
       expect(tag.textContent).toContain('999');
       expect(tag.className).toContain('max-sm:flex-col');
     }
+  });
+
+  it('drops the words, not a count, where the gallery is too narrow for them, and names each kind in its tooltip', () => {
+    const wordsOf = (kinds: Partial<typeof none>): string[] => {
+      paint([QUESTION], vi.fn(), false, true, undefined, {
+        counts: { ...none, ...kinds },
+      });
+      return tags().map(
+        (tag) => tag.querySelector('span:last-child')!.className,
+      );
+    };
+    const six = {
+      questions: 3,
+      decisions: 4,
+      failed: 3,
+      finished: 5,
+      reviews: 4,
+      other: 2,
+    };
+
+    expect(wordsOf(six)).toEqual(Array(6).fill('max-lg:sr-only'));
+    expect(tags().map((tag) => tag.title)).toContain('2 other');
+    expect(wordsOf({ ...six, approvals: 1, unsent: 1 })).toEqual(
+      Array(8).fill('max-xl:sr-only'),
+    );
+    expect(wordsOf({ other: 2 })).toEqual(['']);
   });
 
   it('leaves a lone kind on one line beside its word', () => {

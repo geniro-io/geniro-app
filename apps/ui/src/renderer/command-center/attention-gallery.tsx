@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useKeepFieldInView } from '../chats/use-keep-field-in-view';
+import { CoveringNoticeHost } from '../components/action-notice';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed, LoadingState } from '../components/load-state';
@@ -11,6 +12,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -266,6 +268,12 @@ export function AttentionGallery({
     // Re-centred whenever the cards or the layout change, so neither moves the card in view.
   }, [open, keysKey, shownKey, phone]);
 
+  useEffect(() => {
+    if (open && focusOnNothing(document.activeElement)) {
+      regionRef.current?.focus({ preventScroll: true });
+    }
+  }, [open, keysKey]);
+
   const keepFocus = (next: number): void => {
     const region = regionRef.current;
     const active = document.activeElement;
@@ -427,6 +435,12 @@ export function AttentionGallery({
   const split = attentionSplitParts(counts);
   // Side by side, seven three-digit counts do not fit a 360px phone.
   const tiled = split.length > 1;
+  // The words need the room of a full-width gallery; below it a kind is its icon and number, named in its tooltip.
+  const wordsClass = !tiled
+    ? undefined
+    : split.length > 7
+      ? 'max-xl:sr-only'
+      : 'max-lg:sr-only';
   const position =
     cards.length === 0 ? 'Nothing waiting' : `${index + 1} of ${cards.length}`;
   return (
@@ -438,7 +452,7 @@ export function AttentionGallery({
       className={cn(
         phone
           ? 'flex h-full flex-col'
-          : 'grid max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none grid-rows-[auto_minmax(0,1fr)]',
+          : 'grid max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]',
       )}
       title={
         <span
@@ -450,7 +464,7 @@ export function AttentionGallery({
           {split.length === 0 ? null : (
             <span
               data-slot="attention-gallery-split"
-              className="flex min-w-0 items-center gap-[6px] overflow-hidden font-normal max-sm:gap-[4px] max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
+              className="flex min-w-0 items-center gap-[6px] overflow-x-auto font-normal [scrollbar-width:none] max-sm:gap-[4px]">
               {split.map((part) => {
                 const { hue, icon: Icon } = ATTENTION_GROUP_LOOK[part.group];
                 return (
@@ -467,10 +481,7 @@ export function AttentionGallery({
                         'max-sm:h-[36px] max-sm:min-w-[28px] max-sm:flex-col max-sm:justify-center max-sm:gap-[2px] max-sm:px-[3px]',
                     )}>
                     {part.count}
-                    <span className={cn(tiled && 'max-sm:sr-only')}>
-                      {' '}
-                      {part.words}
-                    </span>
+                    <span className={wordsClass}> {part.words}</span>
                   </Tag>
                 );
               })}
@@ -486,7 +497,7 @@ export function AttentionGallery({
         aria-roledescription="carousel"
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
-        className="flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
+        className="relative flex h-full min-h-0 flex-col gap-[10px] pb-[max(8px,env(safe-area-inset-bottom))] outline-none max-sm:gap-[4px] max-sm:pb-[max(4px,env(safe-area-inset-bottom))]">
         {error === null || cards.length === 0 ? null : (
           <ErrorBanner
             message={error}
@@ -593,7 +604,7 @@ export function AttentionGallery({
             </div>
             <div
               data-slot="attention-gallery-pager"
-              className="flex shrink-0 items-center justify-center gap-[4px]">
+              className="flex shrink-0 items-center justify-center gap-[4px] sm:h-[50px]">
               <Button
                 type="button"
                 variant="ghost"
@@ -624,6 +635,12 @@ export function AttentionGallery({
             </div>
           </>
         )}
+        {/* A place of the notice's own, there with or without one: under the pager on a phone, right of the count on a wider screen. */}
+        <div
+          data-slot="attention-gallery-notice"
+          className="pointer-events-none relative h-[82px] shrink-0 sm:absolute sm:right-[8px] sm:bottom-[max(8px,env(safe-area-inset-bottom))] sm:h-[50px] sm:w-[calc(50%-52px)]">
+          <CoveringNoticeHost className="inset-y-0 items-center sm:justify-end" />
+        </div>
       </div>
     </Dialog>
   );

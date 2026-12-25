@@ -61,9 +61,11 @@ interface StopTarget {
  * Watches what threads' processes cost and what the machine has left, and
  * keeps the list of {@link ResourceAlert}s that hold right now.
  *
- * It reads anything only while some thread has processes — a kept agent CLI,
- * a monitor, or what the last reading found under a live thread — so an idle
- * app runs no `ps`, `sysctl` or `statfs`. Each reading is one
+ * It reads the threads only while some thread has processes — a kept agent CLI,
+ * a monitor, or what the last reading found under a live thread. With none, it
+ * reads just the memory pressure or the free disk a standing system alert is
+ * about, so that alert clears once there is room again, and an idle app with no
+ * alert runs no `ps`, `sysctl` or `statfs`. Each reading is one
  * {@link RunProcessesService.sampleThreads}. It never stops anything itself:
  * {@link stop} is the user's press, through the reaper's identity checks, and
  * only for a command that was a stop candidate when its alert was raised.
@@ -206,19 +208,29 @@ export class ResourceWatchService
       this.dropWhere(() => true);
       return;
     }
-    if (!this.hasWork()) {
+    const working = this.hasWork();
+    if (!working) {
       this.history.clear();
       this.dropWhere((key) => parseConditionKey(key).scope !== SYSTEM_SCOPE);
-      return;
+      if (this.alerts.size === 0) {
+        return;
+      }
     }
+    const readsPressure =
+      working || this.alerts.has(conditionKey('memory-pressure'));
+    const readsDisk = working || this.alerts.has(conditionKey('low-disk'));
     const [samples, pressureLevel, freeDiskBytes] = await Promise.all([
-      this.processes.sampleThreads(),
-      this.readPressureLevel(),
-      this.readFreeDiskBytes(),
+      working ? this.processes.sampleThreads() : [],
+      readsPressure ? this.readPressureLevel() : null,
+      readsDisk ? this.readFreeDiskBytes() : null,
     ]);
     this.noteUnreadable('the process table', samples === null);
-    this.noteUnreadable('the memory pressure level', pressureLevel === null);
-    this.noteUnreadable('the free disk space', freeDiskBytes === null);
+    if (readsPressure) {
+      this.noteUnreadable('the memory pressure level', pressureLevel === null);
+    }
+    if (readsDisk) {
+      this.noteUnreadable('the free disk space', freeDiskBytes === null);
+    }
     const now = this.now();
     if (samples !== null) {
       this.hadThreads = samples.length > 0;

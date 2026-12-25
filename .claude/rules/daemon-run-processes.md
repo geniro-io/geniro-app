@@ -52,7 +52,7 @@ paths:
 
 ## Resource alerts
 
-- `ResourceWatchService` (`utils/resource-alert-rules.ts`) reads only while some thread has processes. A condition fires once and clears only `RE_ARM_RATIO` below its line; an unreadable value never starts one. Low disk names no thread and never offers Stop, since no process figure shows what fills a disk.
+- `ResourceWatchService` (`utils/resource-alert-rules.ts`) reads the threads only while some thread has processes; with none it reads just the memory pressure or free disk a standing system alert is about, so that alert clears by itself. A condition fires once and clears only `RE_ARM_RATIO` below its line; an unreadable value never starts one. Low disk names no thread and never offers Stop, since no process figure shows what fills a disk.
 - It never stops anything itself: the alert's Stop is the user's press, through `stopRecorded`, only for a process that was a candidate when the alert was raised. A growth alert that clears, is stopped or is dismissed starts a quiet period for its thread.
 
 ## Kill guard

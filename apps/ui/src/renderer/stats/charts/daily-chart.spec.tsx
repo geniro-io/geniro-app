@@ -212,6 +212,63 @@ describe('DailyChartCard', () => {
       el.querySelector('[data-slot="daily-chart-empty"]')!.textContent,
     ).toBe('Nothing measured in this period.');
     expect(el.textContent).not.toContain('$0');
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[aria-label="Show as a table"]',
+      )!.click();
+    });
+    expect(el.querySelector('[data-slot="daily-chart-empty"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('$0');
+  });
+
+  it('shows each day’s total so far in the table of Running total, and the day’s own spend in Per day', () => {
+    const el = draw([
+      { cost: 0.42 },
+      { cost: 0.18 },
+      { cost: null },
+      { cost: 12.14 },
+    ]);
+    const pressText = (text: string): void =>
+      act(() => {
+        [...el.querySelectorAll('button')]
+          .find((button) => button.textContent === text)!
+          .click();
+      });
+    const table = (): HTMLElement => el.querySelector('[role="table"]')!;
+    const spentByDay = (): (string | null)[][] =>
+      [...table().querySelectorAll('[role="row"]')]
+        .map((row) =>
+          [...row.querySelectorAll('[role="cell"]')]
+            .slice(0, 2)
+            .map((cell) => cell.textContent),
+        )
+        .filter((cells) => cells.length > 0);
+
+    pressText('Running total');
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[aria-label="Show as a table"]',
+      )!.click();
+    });
+
+    expect(table().getAttribute('aria-label')).toBe('Spend running total');
+    expect(table().textContent).toContain('Total so far');
+    expect(spentByDay()).toEqual([
+      ['Aug 13', '$12.74'],
+      ['Aug 12', '$0.60'],
+      ['Aug 11', '$0.60'],
+      ['Aug 10', '$0.42'],
+    ]);
+
+    pressText('Per day');
+    expect(table().getAttribute('aria-label')).toBe('Spend per day');
+    expect(spentByDay()).toEqual([
+      ['Aug 13', '$12.14'],
+      ['Aug 12', '—'],
+      ['Aug 11', '$0.18'],
+      ['Aug 10', '$0.42'],
+    ]);
   });
 });
 

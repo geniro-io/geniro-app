@@ -171,6 +171,15 @@ export function dailyMetricOf(id: DailyMetricId): DailyMetric {
   return METRICS[id];
 }
 
+/** What Running total's table says: the figure its line draws, through each day. */
+export const RUNNING_TOTAL_TABLE: readonly TableColumn[] = [
+  {
+    header: 'Total so far',
+    cell: (day) =>
+      markEstimate(formatUsd(day.cumulativeUsd), day.cumulativeEstimatedUsd),
+  },
+];
+
 /** The tokens chart's own figures: input under output, per day. */
 export const TOKENS_TABLE: readonly TableColumn[] = [
   { header: 'In', cell: (day) => orDash(day.inputTokens, formatTokens) },

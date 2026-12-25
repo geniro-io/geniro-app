@@ -901,7 +901,7 @@ describe('CommandCenter — the Inbox gallery', () => {
       document.body.querySelector('[data-slot="action-notice"]')?.textContent,
     ).toContain('the chat is busy');
     clickOn(needsToggle());
-    expect(gallery()!.textContent).not.toContain('the chat is busy');
+    expect(gallery()!.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('shows decisions that could not be read as a failure with Retry, not as an empty Inbox', async () => {
@@ -1709,6 +1709,60 @@ describe('CommandCenter — archiving a finished thread', () => {
       runId: 'run-d',
       closeTaskId: 'task-12',
     });
+  });
+
+  it('offers Undo inside the open Inbox after an archive there, and takes the archive back', async () => {
+    const archiveChat = vi.fn(() => Promise.resolve());
+    const unarchiveChat = vi.fn(() => Promise.resolve());
+    fakes.board = boardOf([cardOf('run-d', 'p2', 'done')]);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { archiveChat, unarchiveChat },
+      lessons: { estimateLessons: () => Promise.resolve(NO_LESSONS) },
+    };
+    await renderPage();
+    clickOn(
+      container.querySelector('[data-slot="command-center-needs-toggle"]'),
+    );
+    const gallery = document.body.querySelector(
+      '[data-slot="attention-gallery"]',
+    )!;
+    const place = gallery.querySelector(
+      '[data-slot="attention-gallery-notice"]',
+    )!;
+    const pager = gallery.querySelector(
+      '[data-slot="attention-gallery-pager"]',
+    )!;
+    expect(place.textContent).toBe('');
+    expect(place.classList).toContain('h-[82px]');
+    expect(place.previousElementSibling).toBe(pager);
+    clickOn(
+      [...gallery.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Archive',
+      )!,
+    );
+    await settle();
+    const confirm = [
+      ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
+    ].at(-1)!;
+    clickOn(
+      [...confirm.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Archive',
+      )!,
+    );
+    await settle();
+    expect(archiveChat).toHaveBeenCalledTimes(1);
+
+    const notices = document.querySelectorAll('[data-slot="action-notice"]');
+    expect(notices).toHaveLength(1);
+    expect(place.contains(notices[0]!)).toBe(true);
+    clickOn(
+      [...notices[0]!.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Undo',
+      )!,
+    );
+    await settle();
+    expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-d' });
   });
 
   describe('Undo puts the thread back where it was', () => {

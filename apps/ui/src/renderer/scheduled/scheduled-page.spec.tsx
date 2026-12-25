@@ -299,6 +299,51 @@ describe('the Scheduled list', () => {
     );
   });
 
+  it('keeps a paused schedule’s state whole beside a name that is cut, and reads the name whole in its detail', async () => {
+    const name =
+      'Audit: collect weekly project summaries, merge notes, and test results for the complete release window';
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule({ name, enabled: false })],
+    });
+    const el = await mount();
+
+    const row = rowNamed(el, name);
+    const state = row.querySelector('[data-slot="status-dot"]')!;
+    expect(state.textContent).toBe('Paused');
+    expect(state.classList).toContain('shrink-0');
+
+    press(row.querySelector('button'));
+    await settle();
+    const sheet = document.body.querySelector('[data-slot="side-sheet"]')!;
+    expect(sheet.getAttribute('aria-label')).toBe(name);
+    const heading = sheet.querySelector('[data-slot="schedule-name"]')!;
+    expect(heading.textContent).toBe(name);
+    expect(heading.classList).toContain('whitespace-normal');
+    expect(heading.classList).toContain('overflow-y-auto');
+  });
+
+  it('gives the detail’s head one height for a short and a long name, so a rename moves no tab', async () => {
+    const headOf = (): HTMLElement =>
+      document.body.querySelector<HTMLElement>('[data-slot="schedule-head"]')!;
+    const el = await mount();
+    press(rowNamed(el, 'Dependency check').querySelector('button'));
+    await settle();
+    const short = headOf().className;
+    expect(short).toMatch(/(^| )h-\[\d+px\]( |$)/);
+
+    const long = 'A'.repeat(116);
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule({ name: long })],
+    });
+    act(() => {
+      changed.forEach((tell) => tell({ scheduleId: 's1', reason: 'updated' }));
+    });
+    await settle();
+
+    expect(headOf().textContent).toContain(long);
+    expect(headOf().className).toBe(short);
+  });
+
   it('narrows to one project through the filter', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [

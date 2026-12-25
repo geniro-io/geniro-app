@@ -306,6 +306,41 @@ describe('Stats', () => {
     expect(mocks.readUsageStats).toHaveBeenCalledTimes(1);
   });
 
+  it('counts the threads with goals out of the tracked ones, and says so on a phone too', async () => {
+    const goals = {
+      ...noGoals().goals,
+      recorded: 5,
+      achieved: 3,
+      open: 2,
+      achievedShare: 0.6,
+      runsWithGoals: 0,
+      measuredRuns: 36,
+      coverage: 0,
+    };
+    mocks.readUsageStats.mockResolvedValue(
+      stats({ metrics: { ...noGoals(), goals } }),
+    );
+    const el = await render(<Stats handle={HANDLE} />);
+    const figure = el.querySelector('[data-slot="goal-figure"]')!;
+    expect(figure.textContent).toBe(
+      'Threads with goals0%0 of 36 tracked threads',
+    );
+
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      const phone = await render(<Stats handle={HANDLE} />);
+      expect(phone.querySelector('[data-slot="goal-line"]')!.textContent).toBe(
+        '0% of 36 tracked threads had goals60% of goals achieved',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('switches Spend to a Running total line labelled with the end value', async () => {
     const el = await render(<Stats handle={HANDLE} />);
     expect(el.querySelector('[data-slot="running-total"]')).toBeNull();

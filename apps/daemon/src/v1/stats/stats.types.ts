@@ -979,7 +979,9 @@ export const GoalFiguresSchema = z
       .describe(
         'achieved over every goal not dropped, an open one counting as not achieved; null with no such goal',
       ),
-    runsWithGoals: z.number(),
+    runsWithGoals: z
+      .number()
+      .describe('measured runs with at least one goal recorded'),
     measuredRuns: z
       .number()
       .describe(
@@ -988,9 +990,7 @@ export const GoalFiguresSchema = z
     coverage: z
       .number()
       .nullable()
-      .describe(
-        'runs with goals over measured runs; null with no measured run',
-      ),
+      .describe('runsWithGoals over measuredRuns; null with no measured run'),
   })
   .meta({ id: 'GoalFigures' });
 export type GoalFiguresWire = z.infer<typeof GoalFiguresSchema>;

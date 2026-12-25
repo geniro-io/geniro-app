@@ -3,8 +3,9 @@ import { act, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aCoveredStrip, aLowDiskAlert } from '../__fixtures__/covered-strip';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { shareCoveredConnection } from './alert-strip';
+import { shareCoveredStrip } from './alert-strip';
 import {
   clampWindow,
   FloatingWindow,
@@ -367,14 +368,13 @@ describe('FloatingWindow', () => {
 describe('FloatingWindow — a lost daemon', () => {
   it('shows the connection line in the phone layer, which covers the strip, and not in a window on a desktop', () => {
     const onRetry = vi.fn();
-    const covered = {
+    const covered = aCoveredStrip({
       connection: {
         reason: 'connect ECONNREFUSED 127.0.0.1:47625',
         retrying: false,
         onRetry,
       },
-      wrap: false,
-    };
+    });
     const window = (phone: boolean): React.ReactElement => (
       <>
         <FloatingWindow
@@ -388,7 +388,7 @@ describe('FloatingWindow — a lost daemon', () => {
         </FloatingWindow>
       </>
     );
-    shareCoveredConnection(covered);
+    shareCoveredStrip(covered);
     try {
       const onPhone = render(window(true));
       expect(
@@ -398,7 +398,38 @@ describe('FloatingWindow — a lost daemon', () => {
       const onDesktop = render(window(false));
       expect(onDesktop.querySelector('[data-slot="alert-strip"]')).toBeNull();
     } finally {
-      shareCoveredConnection(null);
+      shareCoveredStrip(null);
+    }
+  });
+
+  it('shows a disk warning in the phone layer too, with its Dismiss and no way off the layer', () => {
+    const onDismiss = vi.fn();
+    shareCoveredStrip(aCoveredStrip({ alerts: [aLowDiskAlert()], onDismiss }));
+    try {
+      const el = render(
+        <FloatingWindow
+          label="Manager"
+          title="Manager"
+          open
+          phone
+          onClose={() => undefined}>
+          <span>chat</span>
+        </FloatingWindow>,
+      );
+      const strip = el.querySelector('section [data-slot="alert-strip"]')!;
+
+      expect(strip.textContent).toBe(
+        'Only 1.5 GB free on the disk (warning below 10 GB).',
+      );
+      expect(strip.hasAttribute('role')).toBe(false);
+      act(() => {
+        strip
+          .querySelector<HTMLButtonElement>('[aria-label="Dismiss alert"]')!
+          .click();
+      });
+      expect(onDismiss).toHaveBeenCalledWith('disk-1');
+    } finally {
+      shareCoveredStrip(null);
     }
   });
 });

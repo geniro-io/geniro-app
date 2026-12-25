@@ -2,7 +2,7 @@ import { cva } from 'class-variance-authority';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-import { CoveredConnectionStrip } from './alert-strip';
+import { CoveredAlertStrip } from './alert-strip';
 import { heldTabBarStyle, useHeldTabBar } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { hasEscapeLayer } from './ui/escape-layers';
@@ -416,7 +416,7 @@ export function FloatingWindow({
             <X aria-hidden="true" />
           </HeadButton>
         </header>
-        {phone ? <CoveredConnectionStrip /> : null}
+        {phone ? <CoveredAlertStrip /> : null}
         <div
           data-slot={`${slot}-body`}
           className="relative flex min-h-0 flex-1 flex-col">

@@ -26007,10 +26007,11 @@ describe('Chats — every card that waits on the user is pinned', () => {
     await clickRun(container, 'My chat');
 
     expect(dockOf(container)).not.toBeNull();
-    expect(container.querySelector('textarea[aria-label="Message the agent"]')!
-      .getAttribute('placeholder')).toBe(
-      'Answer the question above — your message will queue…',
-    );
+    expect(
+      container
+        .querySelector('textarea[aria-label="Message the agent"]')!
+        .getAttribute('placeholder'),
+    ).toBe('Answer the question above — your message will queue…');
   });
 
   it('with only a recommendations card docked, the composer keeps its usual placeholder and the header shows no awaiting pill', async () => {

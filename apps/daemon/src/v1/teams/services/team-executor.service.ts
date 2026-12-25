@@ -81,6 +81,7 @@ import {
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
+  type TeamRunFacts,
   type UnanswerableWire,
 } from '../../agents/chat.types';
 import {

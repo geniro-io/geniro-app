@@ -1935,10 +1935,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       for (const row of rows) {
         noteRunning(row.id, row.status === 'running');
       }
-      rootsAtZeroRef.current = into(
-        rootsAtZeroRef.current,
-        ids(teamRootsIdle),
-      );
+      rootsAtZeroRef.current = into(rootsAtZeroRef.current, ids(teamRootsIdle));
       const idle = new Set([...rootsAtZeroRef.current].filter(runsOnDaemon));
       rootsIdleRef.current = idle;
       setRootsIdle(idle);

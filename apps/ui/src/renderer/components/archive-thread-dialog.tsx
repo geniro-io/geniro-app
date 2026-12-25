@@ -19,8 +19,8 @@ import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
 import { refOf } from '../chats/use-thread-pull-requests';
 import {
-  daemonErrorStatus,
   type DaemonApis,
+  daemonErrorStatus,
   describeDaemonError,
 } from '../daemon-api';
 import { taskStatusMeta } from '../tasks/task-status';

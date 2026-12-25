@@ -3448,7 +3448,11 @@ export interface HostProjectInstructions {
 /** What the team engine alone knows about a team run's row. */
 export type TeamRunFacts = Pick<
   RunWire,
-  'awaitingCalls' | 'rootsWorking' | 'shellsOpen' | 'subagentsOut' | 'callsWaiting'
+  | 'awaitingCalls'
+  | 'rootsWorking'
+  | 'shellsOpen'
+  | 'subagentsOut'
+  | 'callsWaiting'
 > & { newestShellOpenedAt: number | null };
 
 export interface ProjectChatSource {

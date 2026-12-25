@@ -111,13 +111,13 @@ import {
   type RunReadWire,
   type RunSeenWire,
   type RunWire,
-  type TeamRunFacts,
   SEND_WITHDRAWN,
   type SendExtras,
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type SystemRecommendationApply,
   type TeamProposalOutcome,
+  type TeamRunFacts,
   type UnanswerableWire,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';

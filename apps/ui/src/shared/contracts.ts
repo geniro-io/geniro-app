@@ -1162,6 +1162,7 @@ export function runSettingsOf(
 
 /** The setting objects {@link GeniroApi.patchSettings} merges one level deep. */
 export const NESTED_SETTINGS_KEYS = [
+  'agentOptions',
   'codeModeBridges',
   'commitAttribution',
   'memory',

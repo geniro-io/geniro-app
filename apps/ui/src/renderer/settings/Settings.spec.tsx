@@ -891,11 +891,9 @@ describe('Settings updates section', () => {
       toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    expect(geniro.updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentOptions: { 'cursor-agent': { maxMode: false } },
-      }),
-    );
+    expect(geniro.patchSettings).toHaveBeenCalledWith({
+      agentOptions: { 'cursor-agent': { maxMode: false } },
+    });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
@@ -3306,6 +3304,39 @@ describe('Settings — what another device saves', () => {
     expect(store.get().agentOptions).toEqual({
       claude: { browserTools: true },
       'cursor-agent': { maxMode: true },
+    });
+  });
+
+  it('keeps an agent switch the phone wrote between this page’s read and its write', async () => {
+    capabilitiesApi.getCapabilities.mockResolvedValue(
+      agentOptionsCaps() as never,
+    );
+    const store = withStore({});
+    await mount('agents');
+    await openAgentCard('claude');
+    await openMoreSettings('claude');
+    const phone = { 'cursor-agent': { maxMode: true } };
+    const afterThePhone =
+      <Patch,>(write: (patch: Patch) => Promise<SettingsShape>) =>
+      (patch: Patch): Promise<SettingsShape> => {
+        store.elsewhere({ agentOptions: phone }, { announced: false });
+        return write(patch);
+      };
+    window.geniro.updateSettings = afterThePhone(store.channels.updateSettings);
+    window.geniro.patchSettings = afterThePhone(store.channels.patchSettings);
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '#settings-agent-option-claude-browserTools',
+        )!
+        .click(),
+    );
+    await tick();
+
+    expect(store.get().agentOptions).toEqual({
+      claude: { browserTools: true },
+      ...phone,
     });
   });
 

@@ -299,6 +299,12 @@ export const deleteTeamQuerySchema = z.object({
     .describe(
       'What happens to the entries filed under the team: forget them (restorable), keep them under the slug, or file them as global; default keep',
     ),
+  forgetUpTo: z.iso
+    .datetime()
+    .optional()
+    .describe(
+      'With forget: only entries last saved at or before this are forgotten; one saved later is kept under the slug',
+    ),
   knowledge: z
     .enum(KNOWLEDGE_FATES)
     .optional()

@@ -461,6 +461,7 @@ export function ArtifactFrame({
       onLoad={frameLoaded}
       className={cn(
         'w-full rounded-lg border border-border bg-transparent',
+        fill && 'min-h-0',
         cutOff && 'mask-b-from-70%',
         className,
       )}
@@ -471,7 +472,11 @@ export function ArtifactFrame({
   return (
     <div
       className={cn(
-        fill ? 'relative h-full' : unloaded ? 'relative' : 'contents',
+        fill
+          ? 'relative flex h-full flex-col'
+          : unloaded
+            ? 'relative'
+            : 'contents',
       )}>
       {inlineClip ? (
         <div
@@ -503,7 +508,7 @@ export function ArtifactFrame({
         <div
           className={cn(
             'flex flex-col gap-2',
-            fill ? 'absolute inset-x-2 bottom-2' : 'mt-2',
+            fill ? 'relative shrink-0 p-2' : 'mt-2',
           )}>
           {notices.map((notice) => (
             <ErrorBanner

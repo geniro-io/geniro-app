@@ -1452,6 +1452,11 @@ describe('patchSettings', () => {
       { knowledge: { enabled: true } },
     ],
     [
+      'agentOptions',
+      { 'cursor-agent': { maxMode: false } },
+      { agentOptions: { claude: { browserTools: false } } },
+    ],
+    [
       'lessons',
       { mode: 'off', reflector: LESSON_CHOICE, checker: null },
       { lessons: { mode: 'auto' } },

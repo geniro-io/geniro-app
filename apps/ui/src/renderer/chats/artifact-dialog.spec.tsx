@@ -109,6 +109,56 @@ describe('ArtifactDialog — a link the full-screen page opens', () => {
   });
 });
 
+describe('ArtifactDialog — the keyboard', () => {
+  it('brings focus back to the header when Tab leaves the page', async () => {
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactDialog artifact={ARTIFACT} open onClose={vi.fn()} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    act(() => document.querySelector('iframe')!.focus());
+
+    act(() =>
+      document
+        .querySelector<HTMLElement>('[data-slot="artifact-page-end"]')!
+        .focus(),
+    );
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[role="dialog"] button'),
+    );
+  });
+
+  it('leaves Shift+Tab from the header to the browser, which goes on into the page', async () => {
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactDialog artifact={ARTIFACT} open onClose={vi.fn()} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    const first = document.querySelector<HTMLElement>(
+      '[role="dialog"] button',
+    )!;
+    act(() => first.focus());
+    const press = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => void first.dispatchEvent(press));
+
+    expect(press.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-slot="artifact-page-end"]'),
+    );
+  });
+});
+
 describe('ArtifactDialog — a picture the page shows, then the page', () => {
   const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
 

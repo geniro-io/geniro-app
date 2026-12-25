@@ -12,6 +12,9 @@ export function tabStops(container: HTMLElement): HTMLElement[] {
   ].filter((element) => element.tabIndex >= 0);
 }
 
+/** Marks a last tab stop that stands after a frame: Shift+Tab goes on from it into the frame, which only the browser itself can do. */
+export const TAB_PASSES_THROUGH = 'data-tab-passes-through';
+
 /**
  * Keeps Tab and Shift+Tab inside `container`: from its last tab stop Tab goes to
  * its first, and back.
@@ -32,7 +35,9 @@ export function trapTab(
   const last = stops[stops.length - 1]!;
   const active = document.activeElement;
   if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
+    if (!last.hasAttribute(TAB_PASSES_THROUGH)) {
+      event.preventDefault();
+    }
     last.focus();
   } else if (!event.shiftKey && active === last) {
     event.preventDefault();

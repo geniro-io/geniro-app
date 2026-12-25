@@ -1,4 +1,5 @@
 import {
+  applySettingsDeepPatch,
   DEFAULT_SETTINGS,
   type GeniroApi,
   type Settings,
@@ -49,7 +50,7 @@ export function createSettingsStore(initial: Partial<Settings> = {}): {
       getSettings: () => Promise.resolve(stored),
       updateSettings: (patch) => Promise.resolve(write(patch)),
       patchSettings: (patch) =>
-        Promise.resolve(write(patch as Partial<Settings>)),
+        Promise.resolve(write(applySettingsDeepPatch(stored, patch))),
       applySettingsChange: ({ patch, expected }) => {
         const keys = Object.keys(patch) as (keyof Settings)[];
         if (!keys.every((key) => same(stored[key], expected[key]))) {

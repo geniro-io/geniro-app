@@ -12,10 +12,13 @@ import { cn } from './ui/utils';
  * characters are drawn.
  */
 export function SecretField({
+  secret = true,
   caption = 'Stored in the macOS Keychain',
   className,
   ...inputProps
 }: Omit<React.ComponentProps<'input'>, 'type'> & {
+  /** False: a plain value, drawn as typed in the same input, so a value that stops being a secret mid-word keeps the caret. */
+  secret?: boolean;
   /** The line under the field; null draws none. */
   caption?: string | null;
 }): React.JSX.Element {
@@ -29,28 +32,32 @@ export function SecretField({
       <div className="relative">
         <Input
           {...inputProps}
-          type={revealed ? 'text' : 'password'}
+          type={secret && !revealed ? 'password' : 'text'}
           autoComplete="off"
           spellCheck={false}
-          className="pr-[40px]"
+          className={cn(secret && 'pr-[40px]')}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={toggleLabel}
-          aria-pressed={revealed}
-          title={toggleLabel}
-          className="absolute top-[2px] right-[2px]"
-          onClick={() => setRevealed((shown) => !shown)}>
-          {revealed ? (
-            <EyeOff aria-hidden="true" />
-          ) : (
-            <Eye aria-hidden="true" />
-          )}
-        </Button>
+        {secret ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={toggleLabel}
+            aria-pressed={revealed}
+            title={toggleLabel}
+            className="absolute top-[2px] right-[2px]"
+            onClick={() => setRevealed((shown) => !shown)}>
+            {revealed ? (
+              <EyeOff aria-hidden="true" />
+            ) : (
+              <Eye aria-hidden="true" />
+            )}
+          </Button>
+        ) : null}
       </div>
-      {caption ? <p className="text-[12px] text-hint">{caption}</p> : null}
+      {secret && caption ? (
+        <p className="text-[12px] text-hint">{caption}</p>
+      ) : null}
     </div>
   );
 }

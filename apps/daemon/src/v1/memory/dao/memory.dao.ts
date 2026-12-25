@@ -381,14 +381,21 @@ export class MemoryDao extends BaseDao<Memory> {
     return Number(result.numUpdatedRows);
   }
 
-  /** Forget the active and pending entries of one team or project, each kept restorable. */
+  /**
+   * Forget the active and pending entries of one team or project, each kept
+   * restorable; with `savedUpTo`, only those last saved by then.
+   */
   async forgetFiled(
     { column, id }: FiledUnder,
     at: Date,
     em: EntityManager = this.em,
+    savedUpTo?: Date,
   ): Promise<number> {
-    const result = await this.database(em)
-      .updateTable('memories')
+    let update = this.database(em).updateTable('memories');
+    if (savedUpTo !== undefined) {
+      update = update.where('updated_at', '<=', savedUpTo.getTime());
+    }
+    const result = await update
       .set((eb) => ({
         status_before_forget: eb.ref('status'),
         status: 'forgotten',

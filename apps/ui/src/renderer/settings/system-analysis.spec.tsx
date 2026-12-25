@@ -610,6 +610,38 @@ describe('SystemAnalysisPage', () => {
     expect(api.listSystemAnalyses.mock.calls.length).toBe(before + 1);
   });
 
+  it.each([
+    ['daemon unreachable', 'daemon unreachable', false],
+    [
+      'daemon POST /v1/system-analyses failed (409): {"code":"SYSTEM_ANALYSIS_BUSY","message":"One is running"}',
+      'One is running',
+      true,
+    ],
+  ])(
+    'once the daemon is back, keeps a start’s refusal and drops one that got no answer: %s',
+    async (thrown, shown, kept) => {
+      const api = fakeApi();
+      api.startSystemAnalysis.mockRejectedValue(new Error(thrown));
+      const listeners: (() => void)[] = [];
+      await renderPage({
+        api: asApi(api),
+        client: {
+          onSystemAnalysesChanged: () => () => undefined,
+          onReconnect: (listener: () => void) => {
+            listeners.push(listener);
+            return () => undefined;
+          },
+        },
+      });
+      await press(button(container, 'Start analysis'));
+      expect(container.textContent).toContain(shown);
+
+      await act(async () => listeners.forEach((listener) => listener()));
+
+      expect(container.textContent?.includes(shown)).toBe(kept);
+    },
+  );
+
   it('starts over the thread limit picked', async () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });

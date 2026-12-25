@@ -949,12 +949,12 @@ export function Teams({
    * A file that did not change leaves the editor alone. "Did not change" is the
    * file against what was last LOADED or SAVED, never against the editor, which
    * holds the edits autosave held back meanwhile. When the file moved under
-   * unsaved edits, they stay and the page reads Changed elsewhere. Only the
-   * builder chat's own turn (`replaceHeld`) replaces the edits held while it
-   * worked, and the notice says so.
+   * unsaved edits, they stay and the page reads Changed elsewhere, the builder
+   * chat's own turn (`ownTurn`) included; that turn alone reads past an open
+   * Edit team dialog.
    */
   const readBack = useLatestCallback(
-    async (changed: string, replaceHeld = false): Promise<void> => {
+    async (changed: string, ownTurn = false): Promise<void> => {
       const { slug } = lastSaved.current;
       if (!api || slug === null) {
         return;
@@ -983,12 +983,10 @@ export function Teams({
           }
           return;
         }
-        const replaces = replaceHeld && !staleRef.current;
-        if (!replaces && renameOpenRef.current) {
+        if (renameOpenRef.current && (!ownTurn || staleRef.current)) {
           return;
         }
-        const hadUnsaved = autosave.unsaved();
-        if (hadUnsaved && !replaces) {
+        if (autosave.unsaved()) {
           holdStale(true);
           return;
         }
@@ -1002,11 +1000,7 @@ export function Teams({
             : null,
         );
         markSaved(slug, onDisk);
-        setNotice(
-          hadUnsaved
-            ? `${changed}, replacing the edits made while it worked`
-            : changed,
-        );
+        setNotice(changed);
         await refreshList();
       } catch (err) {
         if (openGeneration.current !== generation) {
@@ -1295,6 +1289,9 @@ export function Teams({
         const { knowledgeRenamed } = await api.deleteTeam({
           slug: question.slug,
           memories: question.memoryFate,
+          ...(question.memoryFate === 'forget' && question.forgetUpTo !== null
+            ? { forgetUpTo: question.forgetUpTo }
+            : {}),
           knowledge: question.knowledgeFate,
         });
         await refreshList();

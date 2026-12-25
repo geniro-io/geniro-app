@@ -93,9 +93,10 @@ export const MEMORY_TRIAGE_TIMEOUT_MS = 4 * 60_000;
 /**
  * The budget for Settings → System analysis's scope read and start. Both build
  * the period's digest, which reads ledgers and transcripts across every thread
- * of the period and takes tens of seconds on a large profile.
+ * of the period and takes tens of seconds on a large profile. Past the phone
+ * gateway's own three minutes, so a phone hears an answer that uses them all.
  */
-export const SYSTEM_ANALYSIS_TIMEOUT_MS = 3 * 60_000;
+export const SYSTEM_ANALYSIS_TIMEOUT_MS = 3.25 * 60_000;
 
 const DAEMON_TIMED_OUT =
   'The daemon did not answer in time — it may still finish the request.';

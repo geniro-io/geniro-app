@@ -885,6 +885,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
           mcpCheckMs: 3_000,
           pluginRunMs: 3_000,
           pluginPressMs: 3_000,
+          systemAnalysisMs: 3_000,
         },
         daemonHandle: () => ({
           host: '127.0.0.1',

@@ -2542,7 +2542,7 @@ describe('ApprovalCard docked above the composer', () => {
       ...el.querySelectorAll<HTMLElement>(
         '[data-slot="transcript-card-footer"] span',
       ),
-    ].find((span) => span.textContent === 'Pick an option or type an answer')!;
+    ].find((span) => span.title === 'Pick an option or type an answer')!;
 
   it('keeps its footer one row, the hint giving way with an ellipsis and its full text in the tooltip', () => {
     const el = render(

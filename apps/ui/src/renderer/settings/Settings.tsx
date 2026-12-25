@@ -1518,22 +1518,16 @@ export function Settings({
    */
   const onToggleAgentOption = useLatestCallback(
     (kind: CliKind, id: string, next: boolean): void => {
-      const flip = (held: AgentOptions): AgentOptions => ({
-        ...held,
-        [kind]: { ...held[kind], [id]: next },
-      });
-      setAgentOptions(flip);
+      const own = { [kind]: { ...agentOptions[kind], [id]: next } };
+      setAgentOptions((held) => ({ ...held, ...own }));
       setError(null);
       void saveState.save
-        .track([`agentOptions:${kind}:${id}`], async () => {
-          const stored = await window.geniro.getSettings();
-          await window.geniro.updateSettings({
-            agentOptions: flip(stored.agentOptions ?? {}),
-          });
-        })
+        .track([`agentOptions:${kind}:${id}`], () =>
+          window.geniro.patchSettings({ agentOptions: own }),
+        )
         .catch(showError);
     },
-    [saveState.save, showError],
+    [agentOptions, saveState.save, showError],
   );
 
   return (

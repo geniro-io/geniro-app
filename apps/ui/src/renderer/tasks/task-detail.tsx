@@ -90,6 +90,7 @@ import {
   type EditAnswer,
   TASK_DESCRIPTION_MAX,
   TASK_TITLE_MAX,
+  titleDrafts,
   useDescriptionEditor,
 } from './use-description-editor';
 import { useDescriptionPaste } from './use-description-paste';
@@ -289,9 +290,25 @@ export function TaskDetail({
     createWorktree?: boolean | null;
   }) => Promise<EditAnswer> | void;
 }): React.JSX.Element {
-  const [editingTitle, setEditingTitle] = useState(false);
-  const title = useOwnLiveValue(task.title);
+  const [leftTitle] = useState(() => titleDrafts.get(task.id) ?? null);
+  const [editingTitle, setEditingTitle] = useState(leftTitle !== null);
+  const title = useOwnLiveValue(leftTitle ?? task.title);
   const titleBefore = useRef(task.title);
+  /** A refused title comes back into its field, so it is not lost to the old one. */
+  const saveTitle = (typed: string): void => {
+    void Promise.resolve(onSave({ title: typed })).then((answer) => {
+      if (answer === 'refused' || answer === 'changed') {
+        titleDrafts.set(task.id, typed);
+        title.set(typed);
+        setEditingTitle(true);
+      }
+    });
+  };
+  const letGoTitle = (): void => {
+    if (titleDrafts.delete(task.id)) {
+      onLetGo?.();
+    }
+  };
   const {
     editing: editingBody,
     text: body,
@@ -464,19 +481,26 @@ export function TaskDetail({
         }
         if (event.key === 'Enter') {
           event.preventDefault();
+          letGoTitle();
           event.currentTarget.blur();
         } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
+          letGoTitle();
           title.set(titleBefore.current);
           event.currentTarget.blur();
         }
       }}
       onBlur={() => {
-        setEditingTitle(false);
         const typed = title.get().trim();
+        // Refused text stays in its field until Enter tries again or Escape lets it go.
+        if (typed !== '' && typed === titleDrafts.get(task.id)) {
+          return;
+        }
+        letGoTitle();
+        setEditingTitle(false);
         if (typed && typed !== titleBefore.current && typed !== task.title) {
-          saveFields({ title: typed });
+          saveTitle(typed);
         }
       }}
     />

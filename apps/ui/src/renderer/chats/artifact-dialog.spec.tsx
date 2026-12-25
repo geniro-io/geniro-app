@@ -109,6 +109,29 @@ describe('ArtifactDialog — a link the full-screen page opens', () => {
   });
 });
 
+describe('ArtifactDialog — the keyboard', () => {
+  it('brings focus back to the header when Tab leaves the page', async () => {
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactDialog artifact={ARTIFACT} open onClose={vi.fn()} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    act(() => document.querySelector('iframe')!.focus());
+
+    act(() =>
+      document
+        .querySelector<HTMLElement>('[data-slot="artifact-focus-back"]')!
+        .focus(),
+    );
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[role="dialog"] button'),
+    );
+  });
+});
+
 describe('ArtifactDialog — a picture the page shows, then the page', () => {
   const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
 

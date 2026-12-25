@@ -7112,6 +7112,21 @@ export function Chats({
       giveBack: giveBackRefused,
       releaseHeld: releaseHeldRows,
       isWorking: () => streamingRef.current,
+      agentBusy: () => {
+        const runId = activeRunIdRef.current;
+        return (
+          streamingRef.current &&
+          runId !== null &&
+          parkedReason({
+            streaming: true,
+            held: holdingRef.current.has(runId),
+            awaitingCalls: awaitingCallsRef.current.has(runId),
+            rootsIdle: rootsIdleRef.current.has(runId),
+            subagentsOut: delegatesOutRef.current.has(runId),
+            shellsOut: shellsOutRef.current.has(runId),
+          }) === null
+        );
+      },
       onHeldForAnswer: (runId) => {
         if (runId === activeRunIdRef.current) {
           setStreaming(runsOnDaemon(runId));

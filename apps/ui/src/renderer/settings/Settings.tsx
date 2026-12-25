@@ -1524,12 +1524,9 @@ export function Settings({
       setAgentOptions(flip);
       setError(null);
       void saveState.save
-        .track([`agentOptions:${kind}:${id}`], async () => {
-          const stored = await window.geniro.getSettings();
-          await window.geniro.updateSettings({
-            agentOptions: flip(stored.agentOptions ?? {}),
-          });
-        })
+        .track([`agentOptions:${kind}:${id}`], () =>
+          rewriteSetting('agentOptions', (stored) => flip(stored ?? {})),
+        )
         .catch(showError);
     },
     [saveState.save, showError],

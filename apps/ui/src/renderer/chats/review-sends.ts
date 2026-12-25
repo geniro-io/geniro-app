@@ -7,7 +7,11 @@ import {
 } from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { randomId } from '../random-id';
-import { readReviewMemory, writeReviewMemory } from './review-memory';
+import {
+  readReviewMemory,
+  runsWithPendingReview,
+  writeReviewMemory,
+} from './review-memory';
 import { isSettledRunStatus } from './run-status';
 import type { ReplyTo } from './use-answered-requests';
 import { ACTION_RETRY_MS } from './use-chat-actions';
@@ -81,15 +85,40 @@ function keptNote(runId: string): LiveValue<string> {
   return note;
 }
 
+/** Keeps a waiting review over a reload or a quit; null once nothing waits. */
+function keepPending(runId: string, pending: PendingSend | null): void {
+  if (pending === null && readReviewMemory(runId).pending === undefined) {
+    return;
+  }
+  writeReviewMemory(runId, (was) => ({
+    ...was,
+    pending:
+      pending === null
+        ? undefined
+        : {
+            clientMessageId: pending.clientMessageId,
+            note: pending.note,
+            outdated: [...pending.outdated],
+            isTeam: pending.isTeam,
+          },
+  }));
+}
+
 export function reviewSendOf(runId: string): ReviewSend {
   const held = sends.get(runId);
   if (held !== undefined) {
     return held;
   }
+  const kept = readReviewMemory(runId).pending;
   const send: ReviewSend = {
-    state: createLiveValue(IDLE),
+    state: createLiveValue<ReviewSendState>(
+      kept === undefined ? IDLE : { sending: 'waiting', error: null },
+    ),
     note: keptNote(runId),
-    pending: null,
+    pending:
+      kept === undefined
+        ? null
+        : { ...kept, working: false, held: true, refused: true },
     working: false,
     timer: null,
   };
@@ -150,6 +179,7 @@ async function deliver(runId: string, send: ReviewSend): Promise<void> {
       : route.api.sendChatReview({ runId, sendReviewDto }));
     reply?.hide();
     send.pending = null;
+    keepPending(runId, null);
     send.note.set((typed) =>
       typed.trim() === (pending.note ?? '') ? '' : typed,
     );
@@ -159,11 +189,13 @@ async function deliver(runId: string, send: ReviewSend): Promise<void> {
     if (isRunBusyError(err)) {
       pending.held = true;
       pending.refused = true;
+      keepPending(runId, pending);
       send.state.set({ sending: 'waiting', error: null });
       schedule(runId, send);
       return;
     }
     send.pending = null;
+    keepPending(runId, null);
     send.state.set({ sending: 'idle', error: reviewErrorText(err) });
   }
 }
@@ -189,6 +221,7 @@ export async function sendReview(
     refused: false,
   };
   if (review.working) {
+    keepPending(runId, send.pending);
     send.state.set({ sending: 'waiting', error: null });
     return;
   }
@@ -203,6 +236,7 @@ export function cancelReview(runId: string): void {
   }
   stopTimer(send);
   send.pending = null;
+  keepPending(runId, null);
   send.state.set(IDLE);
 }
 
@@ -250,6 +284,7 @@ export function connectReviewSends(route: ReviewRoutes): () => void {
     }
   });
   const offReconnect = route.client.onReconnect(offerWaiting);
+  runsWithPendingReview().forEach(reviewSendOf);
   offerWaiting();
   return () => {
     routes.splice(routes.indexOf(route), 1);

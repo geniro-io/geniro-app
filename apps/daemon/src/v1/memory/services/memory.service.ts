@@ -549,7 +549,11 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /** Apply what the user chose for a deleted team's entries. */
-  settleDeletedTeam(slug: string, fate: TeamMemoryFate): Promise<number> {
+  settleDeletedTeam(
+    slug: string,
+    fate: TeamMemoryFate,
+    forgetUpTo?: Date,
+  ): Promise<number> {
     return this.serialize(async () => {
       if (fate === 'keep') {
         return 0;
@@ -559,7 +563,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const team = { column: 'team_slug', id: slug } as const;
       const changed =
         fate === 'forget'
-          ? await this.memories.forgetFiled(team, now, em)
+          ? await this.memories.forgetFiled(team, now, em, forgetUpTo)
           : await this.memories.refileAsGlobal(team, now, em);
       if (changed > 0) {
         this.publishSettled(fate);

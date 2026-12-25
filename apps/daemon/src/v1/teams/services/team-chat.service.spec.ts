@@ -457,13 +457,19 @@ describe('TeamChatService', () => {
     const { slug } = await store.create(WF);
     await overlays.save(slug, 'p1', { members: {} });
 
-    await service.deleteTeam(slug, 'forget');
+    const asked = new Date('2026-12-25T10:00:00.000Z');
+
+    await service.deleteTeam(slug, 'forget', 'global', asked);
 
     await expect(store.get(slug)).rejects.toThrow(NotFoundException);
     expect(await overlays.listForTeam(slug)).toEqual([]);
     expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
     expect(analyses.deleteTeamAnalyses).toHaveBeenCalledWith(slug);
-    expect(memory.settleDeletedTeam).toHaveBeenCalledWith(slug, 'forget');
+    expect(memory.settleDeletedTeam).toHaveBeenCalledWith(
+      slug,
+      'forget',
+      asked,
+    );
   });
 
   it('deletes a team whose file does not load like any other, its file kept in the backups', async () => {

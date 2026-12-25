@@ -60,6 +60,15 @@ export function pluginNeedOf(
 }
 
 /** How many rows a block's data holds, when it is a list or holds one. */
+function changedWords(state: string): string {
+  if (state === 'invalid') {
+    return 'Plugin file does not read · not run';
+  }
+  return state === 'unapproved'
+    ? 'Plugin not approved yet · not run'
+    : 'Plugin file changed · not run since';
+}
+
 function rowCount(data: unknown): number | null {
   if (Array.isArray(data)) {
     return data.length;
@@ -489,43 +498,40 @@ export function PluginBlockSection({
       }>
       {open ? (
         <div data-slot="plugin-block" className="flex flex-col gap-2">
-          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span
-              className="flex min-w-0 items-center gap-1 truncate rounded-control bg-muted px-1.5 py-0.5"
-              title={block.folder}>
-              <Folder aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">{block.folderName}</span>
-            </span>
-            <span className="shrink-0">
-              {result === null
-                ? 'not checked yet'
-                : `checked ${formatRelativeTime(result.at)}`}
-              {` · every ${block.refreshMinutes} min`}
-            </span>
-          </div>
-          {!approved ? (
+          {/* One line of one height either way, so a file that changes moves nothing below. */}
+          {approved ? (
+            <div className="flex h-5 min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span
+                className="flex min-w-0 items-center gap-1 truncate rounded-control bg-muted px-1.5 py-0.5"
+                title={block.folder}>
+                <Folder aria-hidden className="size-3 shrink-0" />
+                <span className="truncate">{block.folderName}</span>
+              </span>
+              <span className="shrink-0">
+                {result === null
+                  ? 'not checked yet'
+                  : `checked ${formatRelativeTime(result.at)}`}
+                {` · every ${block.refreshMinutes} min`}
+              </span>
+            </div>
+          ) : (
             <div
               data-slot="plugin-changed"
-              className="flex items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs">
-              <span>
-                {block.state === 'invalid'
-                  ? 'Plugin file does not read · not run'
-                  : block.state === 'unapproved'
-                    ? 'Plugin not approved yet · not run'
-                    : 'Plugin file changed · not run since'}
+              className="flex h-5 min-w-0 items-center justify-between gap-2 rounded-control bg-warning/10 px-1.5 text-[11px]">
+              <span className="min-w-0 truncate" title={changedWords(block.state)}>
+                {changedWords(block.state)}
               </span>
               {block.state === 'changed' || block.state === 'unapproved' ? (
                 <Button
                   type="button"
-                  size="sm"
-                  variant="outline"
-                  className="px-2 text-xs"
+                  variant="link"
+                  className="h-5 shrink-0 px-0 text-[11px] underline"
                   onClick={() => openFile('review')}>
                   Review
                 </Button>
               ) : null}
             </div>
-          ) : null}
+          )}
           {requestError !== null ||
           (result !== null && result.error !== null) ? (
             <div

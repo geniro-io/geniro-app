@@ -202,6 +202,7 @@ let guards: BeforeSendGuards = createBeforeSendGuards();
 
 beforeEach(() => {
   projectTextDrafts.clear();
+  localStorage.clear();
   projectSaves.clear();
   guards = createBeforeSendGuards();
   knowledgeApi.knowledgeCounts.mockResolvedValue({

@@ -703,6 +703,29 @@ describe('useMessageQueue drain', () => {
     ]);
   });
 
+  it('leaves a message queued when Resume is pressed while the agent works, and sends it once the turn ends', async () => {
+    const queue = mount();
+    const send = vi.fn(() => Promise.resolve());
+    let busy = true;
+    queue.current.handlersRef.current = {
+      ...handlersSending(send),
+      activeRunId: () => 'run-1',
+      agentBusy: () => busy,
+    };
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+    act(() => queue.current.togglePause());
+    await act(async () => queue.current.togglePause());
+
+    expect(send).not.toHaveBeenCalled();
+
+    busy = false;
+    await act(() => queue.current.drain('run-1'));
+
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves no recheck timer behind when the surface unmounts between two rechecks, and sends nothing more', async () => {
     vi.useFakeTimers();
     const queue = mount();

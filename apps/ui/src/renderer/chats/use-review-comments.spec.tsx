@@ -420,6 +420,46 @@ describe('useReviewComments — a review sent while another thread is read', () 
     expect(seen!.note.get()).toBe('');
   });
 
+  it('sends a review that was waiting for its turn after a reload, under the same id', async () => {
+    const api = chatApi();
+    await render(propsOf({ api, agentWorking: true }));
+    await act(async () => {
+      await seen!.send('note for A');
+    });
+
+    forgetReviewSends();
+    root = null;
+    await render(propsOf({ api }));
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(sentTo(api)).toHaveLength(1);
+    expect(seen!.sending).toBe('idle');
+  });
+
+  it('does not send a review whose wait was cancelled, even after a reload', async () => {
+    const api = chatApi();
+    await render(propsOf({ api, agentWorking: true }));
+    await act(async () => {
+      await seen!.send('note for A');
+    });
+    await act(async () => seen!.cancelWaiting());
+
+    forgetReviewSends();
+    root = null;
+    await render(propsOf({ api }));
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(sentTo(api)).toEqual([]);
+  });
+
   it('still waits, note and all, when the thread is opened again before its turn ends', async () => {
     const api = chatApi();
     await render(propsOf({ api, agentWorking: true }));

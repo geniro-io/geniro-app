@@ -2149,7 +2149,7 @@ describe('Teams — text typed just before a write or a read-back', () => {
     );
   });
 
-  it('counts the text typed while the agent worked as an edit the agent’s change replaced', async () => {
+  it('keeps the text typed while the agent worked over the agent’s change, and says Changed elsewhere', async () => {
     await openBuilder();
     await selectMember('QA');
     await openView('role');
@@ -2164,11 +2164,12 @@ describe('Teams — text typed just before a write or a read-back', () => {
     await endTurn();
 
     expect(document.body.textContent).toContain(
-      'replacing the edits made while it worked',
+      'Changed elsewhere — your edits are not saved',
     );
     expect(
       container.querySelector<HTMLTextAreaElement>('#member-role')?.value,
-    ).toBe('Reviews the diff.');
+    ).toBe('Tests changes.');
+    expect(saveTeam).not.toHaveBeenCalled();
   });
 });
 
@@ -3402,6 +3403,30 @@ describe('Teams — deleting a team that keeps memories', () => {
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
       memories: 'keep',
+      knowledge: 'global',
+    });
+  });
+
+  it('forgets only the memories the question counted, not one saved after it was asked', async () => {
+    listMemories.mockImplementation(async (request: { teamSlug?: string }) => ({
+      memories:
+        request.teamSlug === 'dev-team'
+          ? [
+              { id: 'e2', updatedAt: '2026-12-25T10:00:00.000Z' },
+              { id: 'e1', updatedAt: '2026-12-24T10:00:00.000Z' },
+            ]
+          : [],
+      next: null,
+    }));
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      memories: 'forget',
+      forgetUpTo: '2026-12-25T10:00:00.000Z',
       knowledge: 'global',
     });
   });

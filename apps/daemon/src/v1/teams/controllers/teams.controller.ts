@@ -700,6 +700,7 @@ export class TeamsController {
       query.slug,
       query.memories ?? 'keep',
       query.knowledge ?? 'global',
+      query.forgetUpTo === undefined ? undefined : new Date(query.forgetUpTo),
     );
     return { deleted: true, knowledgeRenamed };
   }

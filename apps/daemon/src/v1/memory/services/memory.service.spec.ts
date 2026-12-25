@@ -1939,6 +1939,12 @@ describe('MemoryService', () => {
       expect(await placeOf(kept.a.id)).toEqual(['forgotten', 'a']);
       expect(await placeOf(kept.b.id)).toEqual(['active', 'b']);
 
+      // Saved after the delete question was asked, so it was never offered.
+      expect(
+        await db.service.settleDeletedTeam('b', 'forget', new Date(0)),
+      ).toBe(0);
+      expect(await placeOf(kept.b.id)).toEqual(['active', 'b']);
+
       expect(await db.service.settleDeletedTeam('b', 'global')).toBe(1);
       expect(await placeOf(kept.b.id)).toEqual(['active', null]);
       expect(await placeOf(kept.global.id)).toEqual(['active', null]);

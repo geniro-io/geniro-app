@@ -944,7 +944,7 @@ function QuestionCard({
   const nextTab = nextUnansweredFrom(activeIndex);
   const answeredCurrent = answerAt(activeIndex).length > 0;
   const answeredCount = questions.length - unanswered.length;
-  const PICK_HINT = 'Pick an option or type an answer';
+  const PICK_HINT = 'Pick or type an answer';
   const footerNote =
     showTabs && nextTab !== null
       ? answeredCurrent

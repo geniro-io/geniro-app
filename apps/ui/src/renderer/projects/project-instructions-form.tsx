@@ -24,6 +24,7 @@ import {
   daemonErrorStatus,
   describeDaemonError,
 } from '../daemon-api';
+import { KeptMap } from '../kept-map';
 import {
   MAX_PROJECT_INSTRUCTION_BLOCKS,
   newProjectBlock,
@@ -50,14 +51,34 @@ interface Texts {
   blocks: ProjectInstructionBlock[];
 }
 
+interface TextDraft {
+  texts: Texts;
+  saved: Texts;
+  revision: number;
+  refusal: string | null;
+}
+
+const isTexts = (value: unknown): value is Texts =>
+  typeof (value as Texts | null)?.description === 'string' &&
+  Array.isArray((value as Texts).blocks);
+
+function isTextDraft(value: unknown): value is TextDraft {
+  const draft = value as TextDraft | null;
+  return (
+    isTexts(draft?.texts) &&
+    isTexts(draft?.saved) &&
+    typeof draft?.revision === 'number'
+  );
+}
+
 /**
  * Texts the daemon has not taken, by project, with the saved copy and revision
  * they were typed over: a project left with them opens on them again.
  */
-export const projectTextDrafts = new Map<
-  string,
-  { texts: Texts; saved: Texts; revision: number; refusal: string | null }
->();
+export const projectTextDrafts = new KeptMap(
+  'geniro.projectTextDrafts',
+  isTextDraft,
+);
 
 const EVERY_RUN = '__every_run__';
 

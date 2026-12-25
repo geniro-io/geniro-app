@@ -36,6 +36,15 @@ export interface ReviewMemory {
   texts: Record<string, string>;
   /** The note typed for the whole review; absent when a thread has none. */
   note?: string;
+  /** A review sent and still waiting for its turn to end. */
+  pending?: StoredReview;
+}
+
+export interface StoredReview {
+  clientMessageId: string;
+  note: string | null;
+  outdated: string[];
+  isTeam: boolean;
 }
 
 interface Entries {
@@ -64,6 +73,13 @@ const isMemory = (value: unknown): value is ReviewMemory =>
   isObject(value.targets) &&
   isObject(value.editing) &&
   isObject(value.texts);
+
+/** The threads with a review still waiting, as this device remembers them. */
+export function runsWithPendingReview(): string[] {
+  return Object.entries(readRunRecords(KEY, isMemory))
+    .filter(([, memory]) => memory.pending !== undefined)
+    .map(([runId]) => runId);
+}
 
 export function readReviewMemory(runId: string): ReviewMemory {
   return readRunRecords(KEY, isMemory)[runId] ?? EMPTY;

@@ -1004,6 +1004,9 @@ export function ProjectDetail({
                 onStaleChange={overlayStale}
                 onSaveChange={overlaySaveChanged}
                 onLeftUnsaved={overlayLeft}
+                onPageClosing={(draft) =>
+                  keepOverlayDraft(kept, draft.slug, draft)
+                }
                 drafts={kept.overlayDrafts}
                 onDraftTaken={overlayDraftTaken}>
                 {content}

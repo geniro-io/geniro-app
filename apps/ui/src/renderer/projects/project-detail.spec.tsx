@@ -31,6 +31,7 @@ let container: HTMLDivElement | null = null;
 const openRoot = mountRoots();
 
 beforeEach(() => {
+  localStorage.clear();
   projectTextDrafts.clear();
   projectSaves.clear();
 });

@@ -4,6 +4,7 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { ErrorBanner } from '../components/error-banner';
 import { Button } from '../components/ui/button';
 import { Dialog, VIEWER_HEADER_BUTTON_CLASS } from '../components/ui/dialog';
+import { tabStops } from '../components/ui/focus-trap';
 import { ArtifactFrame } from './artifact-frame';
 import { ArtifactSaveButton, type ArtifactSaver } from './artifact-save';
 import { ArtifactShareButton } from './artifact-share';
@@ -170,8 +171,33 @@ export function ArtifactDialog({
             short={updated ?? 'Update time not recorded'}
           />
         </footer>
+        <FocusBack />
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * Keys pressed inside the page never reach the dialog's trap, so Tab out of the
+ * page's last control lands here and goes back to the header.
+ */
+function FocusBack() {
+  return (
+    <span
+      data-slot="artifact-focus-back"
+      tabIndex={0}
+      className="sr-only"
+      onFocus={(event) => {
+        const marker = event.currentTarget;
+        const card = marker.closest<HTMLElement>('[role="dialog"]');
+        const stops = card
+          ? tabStops(card).filter((stop) => stop !== marker)
+          : [];
+        // Shift+Tab from the first control wraps here: it goes on into the page.
+        const backwards = event.relatedTarget === stops[0];
+        (backwards ? stops.at(-1) : stops[0])?.focus();
+      }}
+    />
   );
 }
 

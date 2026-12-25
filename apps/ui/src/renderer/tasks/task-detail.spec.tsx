@@ -12,7 +12,11 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { aTask } from './__tests__/fixtures';
 import { TaskDetail } from './task-detail';
-import { descriptionDrafts, type EditAnswer } from './use-description-editor';
+import {
+  descriptionDrafts,
+  type EditAnswer,
+  titleDrafts,
+} from './use-description-editor';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -36,6 +40,7 @@ function unmountPrevious(): void {
 afterEach(() => {
   unmountPrevious();
   descriptionDrafts.clear();
+  titleDrafts.clear();
 });
 
 const task = (over: Partial<TaskDto> = {}): TaskDto =>
@@ -1846,6 +1851,24 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(titleField()).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps a title the daemon refused in its field, until Escape lets it go', async () => {
+    const onSave = vi.fn<Props['onSave']>(async () => 'refused' as const);
+    show({ title: 'Old name' }, { onSave });
+    openTitle();
+    typeInto(titleField()!, 'New name');
+    await leaveField();
+    expect(titleField()!.value).toBe('New name');
+
+    await leaveField();
+    expect(titleField()!.value).toBe('New name');
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    act(() => titleField()!.focus());
+    keyIn(titleField()!, 'Escape');
+    expect(titleField()).toBeNull();
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 
   it('leaves a description somebody else changed alone when nothing was typed', async () => {

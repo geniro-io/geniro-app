@@ -297,6 +297,59 @@ describe('what a turn spent past its last result', () => {
     },
   );
 
+  it.each([
+    [
+      'for a background sub-agent',
+      { work: 'task-1', phase: 'started', unit: 'agent' },
+    ],
+  ])('keeps a result held %s that a Stop cut off', async (_, held) => {
+    const events: AgentEvent[] = [];
+    const recorded: number[] = [];
+    const { session, child } = openSession(
+      undefined,
+      undefined,
+      undefined,
+      (costUsd) => recorded.push(costUsd),
+    );
+    const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+    line(child, held);
+    line(child, { done: true, cost: 5, estimated: 2 });
+    line(child, { live: 1 });
+    handle?.cancel();
+    session.close('user-stop');
+    child.emit('close', null, 'SIGTERM');
+    await handle?.done;
+
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn_cancelled',
+      usage: { costUsd: 6, estimatedCostUsd: 2 },
+    });
+    // The held result billed itself: only the running figure is told back.
+    expect(recorded).toEqual([1]);
+  });
+
+  it('records once a result held for a follow-up that a continuation answered', async () => {
+    const events: AgentEvent[] = [];
+    const { session, child } = openSession();
+    const handle = session.startTurn({
+      onEvent: (e) => events.push(e),
+      buildFollowUpPayload: (message) => `${message.text}\n`,
+      followUpConsumptionReported: true,
+    });
+    handle?.sendUserMessage({ text: 'also', images: undefined });
+    line(child, { done: true, cost: 5 });
+    line(child, { continuationDone: true });
+    line(child, { state: 'idle' });
+    await handle?.done;
+
+    expect(events.filter((e) => e.type === 'turn_complete')).toEqual([
+      expect.objectContaining({
+        answeredByContinuation: true,
+        usage: expect.objectContaining({ costUsd: 5 }),
+      }),
+    ]);
+  });
+
   it('is added to a held result the turn settles on', async () => {
     const events: AgentEvent[] = [];
     const recorded: number[] = [];
@@ -1863,6 +1916,64 @@ describe('cancelling a session turn', () => {
       expect(events.some((event) => event.type === 'follow_up_dropped')).toBe(
         false,
       );
+    });
+
+    describe('when the turn failed and the process lives on', () => {
+      const failedWithUntaken = () => {
+        const offTurn: AgentEvent[] = [];
+        const { session, child } = openSession(undefined, undefined, (event) =>
+          offTurn.push(event),
+        );
+        const events: AgentEvent[] = [];
+        const handle = session.startTurn(consuming(events));
+        for (const [text, deliveryId] of [
+          ['taken', 'delivery-1'],
+          ['also the docs', 'delivery-2'],
+        ] as const) {
+          handle?.sendUserMessage({ text, images: undefined, deliveryId });
+        }
+        line(child, { taken: 'taken' });
+        line(child, { failed: true });
+        const drops = () =>
+          [...events, ...offTurn].filter(
+            (event) => event.type === 'follow_up_dropped',
+          );
+        return { session, child, events, drops };
+      };
+
+      it('names it on the error, and reports it once the process ends without taking it', () => {
+        const { session, child, events, drops } = failedWithUntaken();
+        expect(events).toEqual([
+          {
+            type: 'error',
+            message: 'result: is_error',
+            untakenFollowUps: ['delivery-2'],
+          },
+        ]);
+
+        session.close();
+        child.emit('close', null, 'SIGTERM');
+
+        expect(drops()).toEqual([
+          { type: 'follow_up_dropped', deliveryIds: ['delivery-2'] },
+        ]);
+      });
+
+      it.each([
+        ['by itself', false],
+        ['in the next turn', true],
+      ])('reports nothing when the CLI takes it %s', (_when, nextTurn) => {
+        const { session, child, events, drops } = failedWithUntaken();
+        if (nextTurn) {
+          session.startTurn(consuming(events));
+        }
+        line(child, { taken: 'also the docs' });
+
+        session.close();
+        child.emit('close', null, 'SIGTERM');
+
+        expect(drops()).toEqual([]);
+      });
     });
 
     it('is not reported once the CLI echoed it as taken', () => {

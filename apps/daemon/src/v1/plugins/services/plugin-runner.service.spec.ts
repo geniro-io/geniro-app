@@ -12,6 +12,7 @@ import type {
   ManagedCommandResult,
 } from '../../agents/utils/managed-command';
 import type { ProjectRootsService } from '../../projects/services/project-roots.service';
+import { PluginEventBus } from './plugin-events.bus';
 import { PluginRunnerService } from './plugin-runner.service';
 import { PluginStoreService } from './plugin-store.service';
 
@@ -19,6 +20,22 @@ const COMMAND = 'echo {"ok":true}';
 const VIEW = [
   { id: 'root', component: 'Column', children: ['title'] },
   { id: 'title', component: 'Text', text: { '@path': '/title' } },
+];
+const ROW_BUTTON_VIEW = [
+  {
+    id: 'root',
+    component: 'List',
+    children: { componentId: 'row', path: '/data/items' },
+  },
+  { id: 'row', component: 'Card', child: 'cells' },
+  { id: 'cells', component: 'Row', children: ['rollback'] },
+  {
+    id: 'rollback',
+    component: 'Button',
+    child: 'label',
+    action: { event: { name: 'rollback' } },
+  },
+  { id: 'label', component: 'Text', text: 'Rollback' },
 ];
 const TEN_MINUTES_MS = 600_000;
 
@@ -58,6 +75,7 @@ describe('PluginRunnerService', () => {
     options: ManagedCommandOptions,
   ) => Promise<ManagedCommandResult>;
   let runner: PluginRunnerService;
+  let events: PluginEventBus;
 
   const folder = async (name: string): Promise<string> => {
     await mkdir(join(root, name));
@@ -93,11 +111,13 @@ describe('PluginRunnerService', () => {
     const roots = {
       rootsOf: async () => new Map(rootOf),
     } as unknown as ProjectRootsService;
+    events = new PluginEventBus();
     runner = new PluginRunnerService(
       store,
       {} as unknown as ProcessRegistry,
       runDao,
       roots,
+      events,
     );
     runner.useCommandRunner((options) => {
       calls.push(options);
@@ -357,6 +377,7 @@ describe('PluginRunnerService', () => {
       expect(blocks[0]).toMatchObject({
         folder: work,
         state: 'approved',
+        hash: (await store.getOrThrow('deploys')).hash,
         result: { data: { ok: true } },
       });
       expect(blocks[1]?.result).toBeNull();
@@ -399,7 +420,7 @@ describe('PluginRunnerService', () => {
         timeoutMs: TEN_MINUTES_MS,
         env: { PLUGIN_TITLE: 'Build 7', PLUGIN_COUNT: '3' },
       });
-      expect(pressed).toEqual({
+      expect(pressed).toMatchObject({
         exitCode: 0,
         outputTail: 'pressed\n',
         error: null,
@@ -469,6 +490,90 @@ describe('PluginRunnerService', () => {
         exitCode: 0,
         outputTail: 'done\n',
       });
+    });
+
+    it('keeps a running press and how it ended for every client of the folder, announcing both, so an outcome nobody waited for is still told', async () => {
+      const started = deferred<void>();
+      const gate = deferred<ManagedCommandResult>();
+      respond = (options) => {
+        if (options.label.startsWith('plugin-button:')) {
+          started.resolve();
+          return gate.promise;
+        }
+        return Promise.resolve(result());
+      };
+      await approvedPlugin('deploys', {
+        folders: [],
+        buttons: [{ id: 'deploy', command: 'make deploy' }],
+      });
+      runs.set('same-folder', { id: 'same-folder', cwd: work });
+      runs.set('elsewhere', { id: 'elsewhere', cwd: other });
+      const pressesSeenBy = async (runId: string) =>
+        (await runner.blocksForRun(runId))[0]?.presses;
+      const announced: unknown[] = [];
+      events.allChanges().subscribe((event) => announced.push(event));
+      const seen = await runner.run('deploys', 'run-1');
+
+      const pressed = runner.press('deploys', 'deploy', 'run-1', seen.at);
+      await started.promise;
+      expect(announced).toEqual([{ slug: 'deploys' }]);
+      expect(await pressesSeenBy('same-folder')).toMatchObject([
+        { buttonId: 'deploy', finishedAt: null },
+      ]);
+
+      gate.resolve(result({ code: 1, output: 'no space left\n' }));
+      const ended = await pressed;
+
+      expect(announced).toEqual([{ slug: 'deploys' }, { slug: 'deploys' }]);
+      expect(ended).toMatchObject({
+        finishedAt: expect.any(String),
+        error: 'exit 1',
+        outputTail: 'no space left\n',
+      });
+      expect(await pressesSeenBy('same-folder')).toEqual([ended]);
+      expect(await pressesSeenBy('elsewhere')).toEqual([]);
+    });
+
+    it('frees the button and tells the failure when its command could not be run at all', async () => {
+      respond = (options) =>
+        options.label.startsWith('plugin-button:')
+          ? Promise.reject(new Error('no more processes'))
+          : Promise.resolve(result());
+      await approvedPlugin('deploys', {
+        buttons: [{ id: 'deploy', command: 'make deploy' }],
+      });
+      const seen = await runner.run('deploys', 'run-1');
+      const press = () => runner.press('deploys', 'deploy', 'run-1', seen.at);
+
+      await expect(press()).rejects.toThrow('no more processes');
+      expect((await runner.blocksForRun('run-1'))[0]?.presses).toMatchObject([
+        { finishedAt: expect.any(String), error: expect.any(String) },
+      ]);
+      await expect(press()).rejects.toThrow('no more processes');
+    });
+
+    it('refuses a button repeated in every row of a list, which would act on one fixed row, while its data still shows', async () => {
+      respond = async () =>
+        result({ stdout: '{"items":[{"id":"a"},{"id":"b"}]}' });
+      await approvedPlugin('deploys', {
+        view: ROW_BUTTON_VIEW,
+        buttons: [
+          {
+            id: 'rollback',
+            command: 'rollback "$PLUGIN_ID"',
+            env: { PLUGIN_ID: '/items/0/id' },
+          },
+        ],
+      });
+      const seen = await runner.run('deploys', 'run-1');
+      expect(seen.error).toBeNull();
+
+      await expect(
+        runner.press('deploys', 'rollback', 'run-1', seen.at),
+      ).rejects.toMatchObject({ errorCode: 'PLUGIN_ROW_BUTTON' });
+      expect(
+        calls.filter((call) => call.label.startsWith('plugin-button')),
+      ).toEqual([]);
     });
 
     it('returns the end of the button output, cut to its last 4096 characters', async () => {

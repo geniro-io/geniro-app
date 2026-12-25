@@ -201,7 +201,8 @@ describe('TurnBlock identity frame', () => {
       );
       act(() => {
         root.render(
-          <RetryContext.Provider value={() => undefined}>
+          <RetryContext.Provider
+            value={{ retry: () => undefined, tried: new Set() }}>
             {entries.map((entry, index) => (
               <TranscriptEntryView
                 key={index}

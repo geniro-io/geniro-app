@@ -119,6 +119,7 @@ describe('TeamActionsService (in-memory sqlite)', () => {
     pressMessage = {
       text: 'Release\n<payload secret=hunter22>',
       storedText: 'Release\n<payload secret=••••>',
+      withheld: true,
       clientMessageId: 'press-1',
       title: 'Release',
       publisher: {

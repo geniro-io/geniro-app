@@ -213,6 +213,11 @@ export interface AgentUsage {
    * no request of the current model.
    */
   contextCarried?: boolean;
+  /**
+   * The CLI counted nothing for this turn: the object states the context, and
+   * no reader of spend counts it.
+   */
+  contextOnly?: true;
   costUsd: number | null;
   /**
    * Of {@link costUsd}, the part geniro PRICED itself — token counts at the
@@ -1350,6 +1355,13 @@ type AgentEventBody =
        * a failure still carrying it is never handed to another pool member.
        */
       startRefused?: StartRefusal;
+      /**
+       * The `FollowUpMessage.deliveryId`s written into the failed turn that
+       * its CLI had not taken by then, stamped by `spawn-cli` while the
+       * process lives on: it may still take them by itself, so they are
+       * reported `follow_up_dropped` only once it ends without doing so.
+       */
+      untakenFollowUps?: string[];
     }
   | {
       type: 'session';
@@ -4317,6 +4329,12 @@ export interface TurnDriver {
    * not bill it again.
    */
   onSpendRecorded?(costUsd: number): void;
+  /**
+   * What this driver measured and no ending it sends will now state — asked
+   * for a turn that ends without one (a Stop, a process gone) and as the
+   * process goes. What it answers counts as recorded.
+   */
+  takeUnrecordedUsage?(): AgentUsage | null;
   /**
    * The CLI has said nothing for a while. Null when that is explained (a call
    * it reported is open), else the rows of what it has written so far.

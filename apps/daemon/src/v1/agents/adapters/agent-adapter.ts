@@ -3357,6 +3357,9 @@ export abstract class AgentAdapter {
         askFinalSpend: driver.askFinalSpend
           ? () => driver.askFinalSpend!()
           : undefined,
+        takeUnrecordedUsage: driver.takeUnrecordedUsage
+          ? () => driver.takeUnrecordedUsage!()
+          : undefined,
         spawn: this.options.spawn,
         logger: this.options.logger,
         questionToolName: this.getConfig().questionToolName,

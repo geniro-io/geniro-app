@@ -169,6 +169,12 @@ import {
   restatesRunAsWorking,
   terminalStatus,
 } from '../utils/event-to-item';
+import {
+  assertNothingWithheld,
+  type FailedTurn,
+  failedTurn,
+  withheldMark,
+} from '../utils/failed-turn';
 import { firstTurnWindow } from '../utils/first-turn-window';
 import { refusedFolderAt } from '../utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../utils/follow-up-background-work';
@@ -244,14 +250,18 @@ import { threadCardFields } from '../utils/host-thread-message';
 import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { interruptedSpendPayload } from '../utils/interrupted-spend';
 import { itemToWire } from '../utils/item-wire';
-import { literalAnswer, literalMark } from '../utils/literal-answer';
+import {
+  literalAnswer,
+  literalMark,
+  type SentWords,
+} from '../utils/literal-answer';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
   gatewayNotesRow,
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../utils/mcp-gateway';
-import { messageToResend } from '../utils/message-to-resend';
+import { resendContent } from '../utils/message-to-resend';
 import {
   readModelParameters,
   sanitizeModelParameters,
@@ -502,6 +512,8 @@ function parsePayload(raw: string): unknown {
  * run through {@link ChatService.restatusAfterOffTurnEvent}.
  */
 const DELEGATE_ROW_LEASE_MS = 5 * 60 * 1000;
+/** The newest host turn prompts kept, so Retry can send a failed one again. */
+const HELD_HOST_PROMPTS = 64;
 const STOPPED_BEFORE_LAUNCH = 'the chat was stopped before the agent started';
 
 /** What `ChatService.toRunWire` reads for one run beyond its row. */
@@ -678,6 +690,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly stopsRequested = new Set<string>();
   /** Fired by a Stop that finds its chat's turn still being prepared. */
   private readonly startStops = new Map<string, AbortController>();
+  /** Prompts of turns geniro started, by `runId:openingSeq`; in memory only. */
+  private readonly hostPrompts = new Map<string, string>();
 
   beforeApplicationShutdown(): void {
     this.shuttingDown = true;
@@ -7120,8 +7134,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * (`AcpAgentFailureProtocol`), and reloading a session that never went away
    * would report a recovery that recovered nothing.
    */
-  async retry(runId: string): Promise<{ retried: boolean }> {
-    return this.carryOn(runId, null);
+  async retry(
+    runId: string,
+    seq: number | null = null,
+  ): Promise<{ retried: boolean }> {
+    return this.carryOn(runId, seq, null);
   }
 
   /**
@@ -7133,11 +7150,44 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const em = this.em.fork();
     assertChatRun(await this.runDao.getById(runId, em), runId);
     const trusted = await refusedFolderAt(this.itemDao, runId, seq, em);
-    return this.carryOn(runId, trusted.folder);
+    return this.carryOn(runId, seq, trusted.folder);
+  }
+
+  /** What the failed turn was sent, or null when nothing of it is held. */
+  private retriedMessage(
+    runId: string,
+    failed: FailedTurn,
+  ):
+    (SentWords & { images: SendMessageImage[]; hostRow?: HostRowWire }) | null {
+    const added = resendContent(this.attachments, runId, failed.asked);
+    if (failed.hostSeq === null) {
+      return added;
+    }
+    const prompt = this.hostPrompts.get(`${runId}:${failed.hostSeq}`);
+    if (prompt === undefined) {
+      return null;
+    }
+    return {
+      text: [prompt, ...(added?.text ? [added.text] : [])].join('\n\n'),
+      images: added?.images ?? [],
+      hostRow: {
+        severity: 'info',
+        message: 'Running the failed turn again.',
+        woke: true,
+      },
+    };
+  }
+
+  private holdHostPrompt(runId: string, seq: number, prompt: string): void {
+    this.hostPrompts.set(`${runId}:${seq}`, prompt);
+    if (this.hostPrompts.size > HELD_HOST_PROMPTS) {
+      this.hostPrompts.delete(this.hostPrompts.keys().next().value!);
+    }
   }
 
   private async carryOn(
     runId: string,
+    seq: number | null,
     trustedFolder: string | null,
   ): Promise<{ retried: boolean }> {
     const trust = trustedFolder === null ? {} : { trustedFolder };
@@ -7190,17 +7240,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // cannot answer for costs the user nothing: closing first would take the
     // session down and then refuse, leaving the chat worse off than the failed
     // turn did.
-    const resend = await messageToResend(
-      { itemDao: this.itemDao, attachments: this.attachments },
-      runId,
-      em,
-    );
+    const failed = await failedTurn(this.itemDao, runId, seq, em);
+    if (failed !== null) {
+      assertNothingWithheld(failed.asked);
+    }
+    const retryOf = failed === null ? {} : { retryOf: failed.errorSeq };
+    const resend = failed === null ? null : this.retriedMessage(runId, failed);
     if (resend !== null) {
       this.sessions.close(runId, 'its turn was retried');
       await this.sendMessage(runId, resend.text, resend.images, {
         ...trust,
+        ...retryOf,
+        ownTurn: true,
+        ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
         storedText: resend.storedText,
-        resends: resend.resends,
       });
       return { retried: true };
     }
@@ -7216,11 +7269,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (cannotReopen !== null) {
       throw new ConflictException(
         'RUN_NOT_RESUMABLE',
-        'there is no message to send again — write your next one and the agent continues from where it left off',
+        failed === null || failed.hostSeq === null
+          ? 'there is no message to send again — write your next one and the agent continues from where it left off'
+          : 'Geniro started that turn itself and no longer holds what it sent — write your next message and the agent continues from where it left off',
       );
     }
     this.sessions.close(runId, 'its turn was retried');
-    await this.sendMessage(runId, '', [], { resumeOnly: true, ...trust });
+    await this.sendMessage(runId, '', [], {
+      resumeOnly: true,
+      ...retryOf,
+      ...trust,
+    });
     return { retried: true };
   }
 
@@ -7293,6 +7352,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       deliveryId?: string;
       /** What the user's row keeps when it must not hold `text` itself (a card's hidden field). */
       storedText?: string;
+      /** A press on a card with a hidden field, which is never sent again. */
+      withheld?: boolean;
       /** The review this message sends, kept on the user's row for its transcript card. */
       review?: ReviewPayload;
       /** The deferred card this message answers, kept on the user's row: the card shows the answer. */
@@ -7303,6 +7364,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       messageId?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
       trustedFolder?: string;
+      /** The error row a retry answers, stamped on its opening row so it runs once. */
+      retryOf?: number;
     } & SendExtras = {},
   ): Promise<ItemWire> {
     const em = this.em.fork();
@@ -7392,11 +7455,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       joinOnly?: boolean;
       deliveryId?: string;
       storedText?: string;
+      withheld?: boolean;
       review?: ReviewPayload;
       answersCard?: string;
       cardIds?: readonly string[];
       messageId?: string;
       trustedFolder?: string;
+      retryOf?: number;
     } & SendExtras,
   ): Promise<ItemWire> {
     const runId = run.id;
@@ -7826,6 +7891,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // (`deliverIntoRunningTurn`) writes a user item on its own request
       // chain — and a local counter cannot see that row, so it reissued the
       // seq the follow-up had just taken. See {@link ItemSeqAllocator}.
+      const retryOf =
+        options.retryOf === undefined ? {} : { retryOf: options.retryOf };
       const sentWire =
         options.resumeOnly === true
           ? // A retry writes a SYSTEM row where the message would go. It sends
@@ -7842,6 +7909,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 message:
                   'Reopened this conversation. Your next message carries on ' +
                   'from here — nothing was sent again.',
+                ...retryOf,
               },
             )
           : options.hostRow !== undefined
@@ -7851,8 +7919,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 await this.seqs.reserve(runId),
                 'system',
                 null,
-                options.hostRow,
+                { ...options.hostRow, ...retryOf },
               ).then((wire) => {
+                this.holdHostPrompt(runId, wire.seq, text);
                 options.onHostRowWritten?.();
                 return wire;
               })
@@ -7878,6 +7947,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.cardIds === undefined
                     ? {}
                     : { cardIds: options.cardIds }),
+                  ...withheldMark(options.storedText ?? text, options.withheld),
+                  ...retryOf,
                   ...(options.resends === undefined
                     ? {}
                     : { resends: options.resends }),
@@ -10709,7 +10780,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     backgroundWork?: FollowUpBackgroundWork,
     joined?: { row: HostRowWire; deliveryId: string },
     storedText?: string,
-    { resends, beforeHandOff }: SendExtras = {},
+    {
+      withheld,
+      resends,
+      beforeHandOff,
+    }: SendExtras & { withheld?: boolean } = {},
   ): Promise<ItemWire> {
     const busy = new ConflictException(
       'RUN_BUSY',
@@ -10786,6 +10861,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       text: storedText ?? text,
       ...literalMark({ text, storedText }),
       ...(attachments.length > 0 ? { images: attachments } : {}),
+      ...withheldMark(storedText ?? text, withheld),
       ...(resends === undefined ? {} : { resends }),
       deliveryId,
       // NOT stamped with how it was sent. A `midTurn: true` flag used to ride

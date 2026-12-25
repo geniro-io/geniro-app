@@ -496,6 +496,19 @@ class FakeItemDao {
     );
   }
 
+  async userMessagesDelivered(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item[]> {
+    return this.items.filter(
+      (item) =>
+        item.runId === runId &&
+        item.kind === 'message' &&
+        item.role === 'user' &&
+        deliveryIds.includes(JSON.parse(item.payload).deliveryId),
+    );
+  }
+
   items: Item[] = [];
   async stageChangeRows(runId: string): Promise<Item[]> {
     return this.items
@@ -9484,6 +9497,76 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
     completeTurn(claude.starts[0]!, 'done');
     await drain();
+  });
+
+  it('sends the mask of a hidden card value to no agent, on Resend or on a trusted folder', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const envelope = (value: string) =>
+      [
+        'From A (card "Login"):',
+        'Log in',
+        '<card-action-5c15747d899a>',
+        JSON.stringify({
+          action: {
+            surfaceId: 'login',
+            sourceComponentId: 'go',
+            context: { pass: value },
+          },
+        }),
+        '</card-action-5c15747d899a>',
+      ].join('\n');
+    const masked = envelope('••••');
+    const press = await service.sendMessage(
+      run.id,
+      envelope('hunter2'),
+      [],
+      'press-1',
+      undefined,
+      masked,
+    );
+    const { deliveryId } = press.payload as { deliveryId: string };
+
+    await expect(
+      service.sendMessage(
+        run.id,
+        masked,
+        [],
+        'resend-1',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        [deliveryId],
+      ),
+    ).rejects.toMatchObject({ errorCode: 'RETRY_NEEDS_SECRET' });
+    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+
+    claude.starts[0]!.emit({
+      type: 'error',
+      message: 'not trusted',
+      detail: {
+        untrustedFolder: {
+          path: dir,
+          press: 'Trust this folder',
+          consequence: 'It will be remembered.',
+        },
+      },
+    });
+    claude.starts[0]!.finish();
+    await drain();
+    const seq = itemDao.items.find((item) => item.kind === 'error')!.seq;
+    await expect(service.trustFolder(run.id, seq)).rejects.toMatchObject({
+      errorCode: 'RETRY_NEEDS_SECRET',
+    });
+    expect(claude.starts).toHaveLength(1);
   });
 
   it('sends a message marked not sent again once as a settled run’s next pass', async () => {

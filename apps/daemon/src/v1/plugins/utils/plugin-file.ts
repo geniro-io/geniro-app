@@ -6,10 +6,13 @@ import { Document, isMap, parseDocument } from 'yaml';
 import type { z } from 'zod';
 
 import { MAX_UI_COMPONENTS } from '../../agents/chat.types';
+import { childRefs } from '../../agents/utils/a2ui/a2ui-apply';
 import { readA2uiMessages } from '../../agents/utils/a2ui/a2ui-validate';
 import {
   type Plugin,
   PLUGIN_REFUSED_COMPONENTS,
+  type PluginButtonFile,
+  type PluginButtonWire,
   type PluginFile,
   PluginFileSchema,
 } from '../plugins.types';
@@ -102,6 +105,47 @@ export function pluginViewError(
     }
   }
   return null;
+}
+
+/**
+ * The view Buttons a list template repeats in every row, each by its index in
+ * the view and the plugin button it presses. A press carries no row, so every
+ * one of them would act on the same data.
+ */
+export function pluginRowButtons(
+  view: readonly Record<string, unknown>[],
+): { index: number; buttonId: string }[] {
+  const byId = new Map(view.map((component) => [component.id, component]));
+  const inRow = new Set<string>();
+  const pending = view.flatMap(({ children }) =>
+    isRecord(children) && typeof children.componentId === 'string'
+      ? [children.componentId]
+      : [],
+  );
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    if (inRow.has(id)) {
+      continue;
+    }
+    inRow.add(id);
+    pending.push(...childRefs(byId.get(id) ?? {}).map((ref) => ref.id));
+  }
+  return view.flatMap((component, index) => {
+    const event = isRecord(component.action) ? component.action.event : null;
+    return inRow.has(String(component.id)) &&
+      isRecord(event) &&
+      typeof event.name === 'string'
+      ? [{ index, buttonId: event.name }]
+      : [];
+  });
+}
+
+export function pluginButtonWire({
+  id,
+  command,
+  confirm,
+  env,
+}: PluginButtonFile): PluginButtonWire {
+  return { id, command, confirm, env: env ?? {} };
 }
 
 /** A plugin's fields checked whole, with its folders resolved. */

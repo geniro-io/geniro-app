@@ -1517,6 +1517,7 @@ function GraphCanvas({
           </div>
           {phoneCard === undefined || phoneThread === undefined ? null : (
             <PhoneThreadCard
+              key={phoneThread.id}
               card={{
                 runId: phoneThread.id,
                 identity: threadCardIdentity(phoneThread.view),

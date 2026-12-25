@@ -85,7 +85,7 @@ import {
   type SystemRecommendationsApplier,
   SystemRecommendationsApplyContext,
 } from './recommendations-apply-context';
-import { RetryContext } from './retry-context';
+import { RetryContext, type RetryOffer } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import {
   type RunCommitMembers,
@@ -286,7 +286,7 @@ export function ChatProviders({
   runSettledAt: RunSettleAt;
   /** Which sign-in cures a given row's failure — see `SignInResolver`. */
   signIn: SignInResolver | null;
-  retry: (() => void) | null;
+  retry: RetryOffer | null;
   /** The refusals a press on Trust this folder answers — see `FolderTrust`. */
   folderTrust?: FolderTrust | null;
   /** Opens the change of a team member's CLI settings; null outside a live team run. */

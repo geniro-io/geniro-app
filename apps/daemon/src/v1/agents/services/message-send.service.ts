@@ -3,6 +3,7 @@ import { ConflictException } from '@packages/common';
 
 import type { ItemWire, PressTrace, RunWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
 import { literalAnswer, type SentWords } from '../utils/literal-answer';
 
@@ -26,6 +27,7 @@ export class MessageSendService {
     if (clientMessageId === undefined && resends.length === 0) {
       return deliver();
     }
+    await this.assertResendable(runId, text, resends);
     // Reserve synchronously: concurrent retries must not both see no row and
     // deliver before either one's message has been committed.
     const previous = this.pending.get(runId) ?? Promise.resolve();
@@ -83,6 +85,20 @@ export class MessageSendService {
         this.pending.delete(runId);
       }
     }
+  }
+
+  private async assertResendable(
+    runId: string,
+    text: string,
+    resends: readonly string[],
+  ): Promise<void> {
+    if (resends.length === 0) {
+      return;
+    }
+    const asked = await this.items.userMessagesDelivered(runId, resends);
+    assertNothingWithheld(
+      asked.length > 0 ? asked : [{ payload: JSON.stringify({ text }) }],
+    );
   }
 
   /** The words a message goes out with: a card's answer sent again is still no command. */

@@ -14,6 +14,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/command-end-wake*"
   - "apps/daemon/src/v1/agents/**/subagent-recovery*"
   - "apps/daemon/src/v1/agents/**/chat-shells*"
+  - "apps/daemon/src/v1/agents/**/failed-turn*"
   - "apps/daemon/src/v1/agents/**/shell-output*"
   - "apps/daemon/src/v1/agents/adapters/*.ts"
   - "apps/daemon/src/v1/agents/**/agent-session*"
@@ -43,7 +44,7 @@ In `utils/spawn-cli.ts` unless noted.
 
 ## Follow-ups and Stop
 
-- A follow-up written into a turn holds it until the CLI echoes it (`unconsumedFollowUps`). One the process dies with is reported `follow_up_dropped`; one sent while the turn's own prompt is held is written right behind it, never ahead. A turn asked to stop refuses every further follow-up, or the message is steered into the stopping turn and lost.
+- A follow-up written into a turn holds it until the CLI echoes it (`unconsumedFollowUps`). One the process dies with is reported `follow_up_dropped`. One untaken when the turn FAILS in a process that lives on is named on the error row (`untakenMessages`), which Retry leaves out, and reported dropped only if the process ends without taking it (`outlivedFollowUps`). One sent while the turn's own prompt is held is written right behind it, never ahead. A turn asked to stop refuses every further follow-up, or the message is steered into the stopping turn and lost.
 - A message that would cancel background sub-agents (`subagentsAFollowUpCancels`, cursor) is never delivered unasked: `ask` answers `FOLLOW_UP_CANCELS_SUBAGENTS` and writes nothing, `cancel` is the user's confirmation.
 - Any ending but a completed one keeps the unfinished message: the live tail is filed (`persistPartialTail`, `partial: true`) ahead of the ending's row.
 - Closing a session under a stopped turn waits for that turn's own end, at most `TurnDriver.closeGraceMs`: claude's `result` line carries what the turn spent since the last poll. A stretch stopped between turns asks the cost first (`askFinalSpend`), within the same bound.
@@ -67,6 +68,10 @@ In `utils/spawn-cli.ts` unless noted.
   - it reports a backgrounded command FINISHED (`unreportedDetachReason`), so `sweepDetachedShells` checks answered execute calls against the CLI's own record, else by text in the table under the CLI, polling only while something is out;
   - it sends nothing while it waits on a command it detached (`silentWaitReason`), so a quiet turn with such a command alive is announced `turn_held` with `unit: 'command'` and takes extra silence windows. Never read the agent's prose for this. Known limit: a model thinking past the window over a dev server reads as waiting;
   - it tells its agent nothing about a command that ends after the turn (`lateEndWakeReason`), so `CommandEndWakeService` gathers the ends into ONE host wake. Never behind a running turn, never once any turn of that conversation started, never for a command the user stopped, a callee conversation or an end that conversation's last turn already covered, never after the user's Stop, an archive or a delete (a wait under way is dropped, `forgetRun`), and never past `MAX_COMMAND_END_WAKES` in a row without the user. The exit code comes only from a record that ended after this call was made, never from an earlier run of the same line.
+
+## Retry
+
+- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`. A press on a card with a hidden field is never sent again, whatever it sent: Retry, Resend and a trusted folder all refuse `RETRY_NEEDS_SECRET` (`assertNothingWithheld`) and leave the card as it is; the user asks the agent to show it again. A row's `withheld` says so (`false`: a mask the user wrote). Never work out from names or values whether a press carried a hidden one. A press stored without the key (an older build, a team) is refused once its envelope holds the mask.
 
 ## Delegates (sub-agents)
 

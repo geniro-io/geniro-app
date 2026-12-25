@@ -92,12 +92,18 @@ import { forgetReviewSends } from './review-sends';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
 import { forgetHeldNotes, holdNotes } from './thread-notes-held';
+import { writeReplyDraft } from './thread-reply';
 import {
   forgetThread,
   readThreadFlag,
   writeThreadFlag,
 } from './thread-ui-memory';
 import type * as turnBlockModule from './turn-block';
+import {
+  failUnsentReply,
+  pressUnsentReply,
+  unsentReplyOf,
+} from './unsent-replies';
 import { HISTORY_PAGE } from './use-chat-run';
 import {
   LOST_ANSWER_RESENDS,
@@ -618,7 +624,7 @@ function makeClient(): {
   client: DaemonClient;
   emitItem: (item: ChatItem) => void;
   fireDisconnect: () => void;
-  fireReconnect: () => void;
+  fireReconnect: (error?: Error) => void;
   fireVerdictAck: (ack: VerdictAck) => void;
   fireGroupsChanged: () => void;
   emitLiveText: (event: LiveTextEvent) => void;
@@ -772,9 +778,9 @@ function makeClient(): {
         listener();
       }
     },
-    fireReconnect: () => {
+    fireReconnect: (error) => {
       for (const listener of [...reconnectListeners]) {
-        listener();
+        listener(error);
       }
     },
     fireVerdictAck: (ack) => {
@@ -1248,6 +1254,7 @@ beforeEach(() => {
   // behind would be drained into the next one's run.
   localStorage.removeItem('geniro.queuedMessages');
   localStorage.removeItem('geniro.queuedMessages:team-chat:dev-team');
+  localStorage.removeItem('geniro.queuedMessages:command-center-thread:h1');
   forgetThread('w1');
   forgetThread('r1');
   forgetThread('r2');
@@ -9372,7 +9379,7 @@ describe('Chats team runs', () => {
       ]);
       api.trustChatFolder.mockRejectedValue(
         new Error(
-          'daemon POST /v1/chats/r1/trust-folder failed (409): RUN_BUSY: this chat is still working',
+          'daemon POST /v1/chats/r1/trust-folder failed (409): {"code":"RUN_BUSY","message":"this chat is still working"}',
         ),
       );
       const { client } = makeClient();
@@ -9384,11 +9391,14 @@ describe('Chats team runs', () => {
       expect(api.trustChatFolder.mock.calls).toEqual([
         [{ runId: run1.id, trustFolderDto: { seq: 1 } }],
       ]);
-      const said = container.querySelector(
-        '[data-slot="folder-trust"]',
-      )?.textContent;
-      expect(said).toContain('this chat is still working');
-      expect(said).not.toContain('/v1/chats');
+      // Above the message box, where nothing floats over it.
+      const said = container.querySelector('[role="alert"]')!;
+      expect(said.textContent).toContain('this chat is still working');
+      expect(said.closest('[data-slot="folder-trust"]')).toBeNull();
+
+      api.trustChatFolder.mockReset().mockResolvedValue({ retried: true });
+      await press(container);
+      expect(container.querySelector('[role="alert"]')).toBeNull();
     });
 
     it('starts a team lead’s refused turn again', async () => {
@@ -15257,6 +15267,52 @@ describe('Chats queued messages', () => {
     await settled();
 
     expect(sentTexts()).toEqual(['do X instead', 'next one']);
+  });
+
+  describe('a card press that hid what was typed', () => {
+    const MASKED =
+      'Log in\n<card-action-1>\n{"action":{"context":{"pass":"••••"}}}\n</card-action-1>';
+    const openWithDroppedPress = async () => {
+      const made = makeClient();
+      const container = await mount(made.client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        made.emitRunStatus({ runId: 'r1', status: 'running' });
+        made.emitItem({
+          ...sentIntoTurn(6),
+          payload: { text: MASKED, deliveryId: 'd-1', withheld: true },
+        });
+        made.emitItem(notSentMarker(7));
+      });
+      await settled();
+      return container;
+    };
+
+    it('stays out of the composer once it is dropped', async () => {
+      expect(composer(await openWithDroppedPress())).toBe('');
+    });
+
+    it('says at once on Resend why it cannot go again, queueing nothing while the agent works', async () => {
+      const detail = 'ask the agent to show the card again';
+      api.sendChatMessage.mockRejectedValueOnce(
+        new Error(
+          `daemon POST /v1/chats/r1/messages failed (409): {"code":"RETRY_NEEDS_SECRET","message":"${detail}"}`,
+        ),
+      );
+      const container = await openWithDroppedPress();
+
+      await act(async () => resendButton(container)!.click());
+      await settled();
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(api.sendChatMessage).toHaveBeenCalledWith({
+        runId: 'r1',
+        sendMessageDto: expect.objectContaining({ resends: ['d-1'] }),
+      });
+      expect(container.textContent).toContain(detail);
+      expect(resendButton(container)).toBeDefined();
+      expect(container.querySelector('[aria-label="Send now"]')).toBeNull();
+    });
   });
 
   it('queues a Resend behind the turn the agent is working on, and sends it when that turn ends', async () => {
@@ -21204,6 +21260,81 @@ describe('Chats sidebar list', () => {
     ).toBeUndefined();
     // Nothing was asked of the daemon: the run is already gone.
     expect(api.deleteChat).not.toHaveBeenCalled();
+  });
+
+  it('forgets what a card kept of an unsent reply once its thread is deleted', async () => {
+    pressUnsentReply('r1', 'Ship it', []);
+    failUnsentReply('r1', 'the thread was stopped');
+    const { client, emitRunDeleted } = makeClient();
+    await mountArchived(client);
+
+    await act(async () => {
+      emitRunDeleted('r1');
+    });
+
+    expect(unsentReplyOf('r1')).toBeNull();
+  });
+
+  describe('what this device keeps for a thread deleted unheard', () => {
+    const keep = (runId: string): void => {
+      pressUnsentReply(runId, `words for ${runId}`, []);
+      failUnsentReply(runId, 'the thread was stopped');
+      writeReplyDraft(runId, `words for ${runId}`);
+    };
+    const onDevice = (): string => Object.values({ ...localStorage }).join();
+    const listing = (rows: ChatRun[]): void => {
+      api.listChats.mockImplementation((query?: { runId?: string }) =>
+        query?.runId === 'unread'
+          ? Promise.reject(new Error('offline'))
+          : Promise.resolve(
+              rows.filter(
+                (row) => query?.runId === undefined || row.id === query.runId,
+              ),
+            ),
+      );
+    };
+    const other = { ...run1, id: 'gone', title: 'Other chat' };
+
+    it('is forgotten once the page is loaded again', async () => {
+      listing([run1]);
+      keep('gone');
+
+      await mount(makeClient().client);
+      await flushChats();
+
+      expect(unsentReplyOf('gone')).toBeNull();
+      expect(onDevice()).not.toContain('words for gone');
+    });
+
+    it('is forgotten after a reconnect', async () => {
+      listing([run1, other]);
+      keep('gone');
+      const { client, fireReconnect } = makeClient();
+      await mount(client);
+      await flushChats();
+      expect(onDevice()).toContain('words for gone');
+
+      listing([run1]);
+      await act(async () => {
+        fireReconnect();
+      });
+      await flushChats();
+
+      expect(unsentReplyOf('gone')).toBeNull();
+      expect(onDevice()).not.toContain('words for gone');
+    });
+
+    it('is kept for a thread that is archived, or could not be read', async () => {
+      listing([run1, { ...other, archivedAt: '2026-09-24T10:00:00.000Z' }]);
+      keep('gone');
+      keep('unread');
+
+      await mount(makeClient().client);
+      await flushChats();
+
+      expect(unsentReplyOf('gone')).not.toBeNull();
+      expect(unsentReplyOf('unread')).not.toBeNull();
+    });
   });
 
   /** The sidebar row whose text includes `title`, if any. */
@@ -28592,6 +28723,24 @@ describe('Chats — a queue in a thread you are not watching', () => {
     });
   });
 
+  it('sends it after a reconnect when that thread’s turn ended while the connection was down', async () => {
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', QUEUED));
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await queueThenLookAway(container);
+
+    await act(async () => {
+      fireDisconnect();
+    });
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }, run2]);
+    await act(async () => {
+      fireReconnect();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('does NOT send it when that thread was STOPPED', async () => {
     // Same rule the live path follows: Stop is the user closing the door, and
     // a queue released by it opens a fresh turn behind them. The `completed`
@@ -31217,7 +31366,10 @@ describe('Chats — system chats', () => {
       expect(guard).toHaveBeenCalledTimes(1);
       expect(api.retryChat).not.toHaveBeenCalled();
       await savePage();
-      expect(api.retryChat).toHaveBeenCalledWith({ runId: 'builder-1' });
+      expect(api.retryChat).toHaveBeenCalledWith({
+        runId: 'builder-1',
+        retryChatDto: { seq: 1 },
+      });
     });
 
     it('starts an ordinary chat’s turn with no page to wait for', async () => {
@@ -34291,5 +34443,674 @@ describe('Chats — the Needs your decision strip', () => {
     expect(
       container.querySelector('[data-slot="user-flag-message"]'),
     ).toBeNull();
+  });
+});
+
+describe('Chats — a Command center card’s thread', () => {
+  const HELD: ChatRun = {
+    ...run1,
+    id: 'h1',
+    title: 'Fix the login redirect',
+    status: 'completed',
+  };
+  const T1 = '2026-10-06T10:00:00.000Z';
+  const card = (run: ChatRun = HELD): HostedThread => ({
+    open: async () => run,
+    queueScope: 'command-center-thread:h1',
+    queueRunId: 'h1',
+    hideHeader: true,
+    compact: true,
+    emptyText: 'Nothing has been said in this thread yet.',
+    composerLabel: 'Message this thread',
+    composerPlaceholder: 'Write to this thread…',
+  });
+  const field = (container: HTMLElement): HTMLTextAreaElement =>
+    container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Message this thread"]',
+    )!;
+  const write = async (container: HTMLElement, text: string): Promise<void> => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(container), text);
+      field(container).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const press = async (
+    container: HTMLElement,
+    label: string,
+  ): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+        .click();
+    });
+  };
+  const close = async (): Promise<void> => {
+    await act(async () => {
+      roots.pop()!.unmount();
+    });
+  };
+
+  it('reports the look at a finished thread read in the card', async () => {
+    const { client } = makeClient();
+    await mount(client, undefined, {
+      hosted: card({ ...HELD, attentionAt: T1, seenAt: null }),
+    });
+
+    expect(api.markRunSeen).toHaveBeenCalledWith({
+      runId: 'h1',
+      attentionAt: T1,
+    });
+  });
+
+  it('reports no look from a card nobody can see', async () => {
+    const { client } = makeClient();
+    await mount(client, undefined, {
+      hosted: card({ ...HELD, attentionAt: T1, seenAt: null }),
+      active: false,
+    });
+
+    expect(api.markRunSeen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the unsent text while the card is closed', async () => {
+    const { client } = makeClient();
+    const first = await mount(client, undefined, { hosted: card() });
+    await write(first, 'half written thought');
+    await close();
+
+    const second = await mount(client, undefined, { hosted: card() });
+
+    expect(field(second).value).toBe('half written thought');
+  });
+
+  it('forgets a text the user cleared before closing the card', async () => {
+    const { client } = makeClient();
+    const first = await mount(client, undefined, { hosted: card() });
+    await write(first, 'never mind');
+    await write(first, '');
+    await close();
+
+    const second = await mount(client, undefined, { hosted: card() });
+
+    expect(field(second).value).toBe('');
+  });
+
+  it('empties the reopened card once the message sent before it closed lands, and presses it again under the same id', async () => {
+    let land: () => void = () => undefined;
+    api.sendChatMessage.mockImplementation(
+      (request: {
+        sendMessageDto: { text: string; clientMessageId: string };
+      }) =>
+        new Promise((resolve) => {
+          land = () =>
+            resolve({
+              ...msg(1, 'user', request.sendMessageDto.text),
+              runId: 'h1',
+              payload: {
+                text: request.sendMessageDto.text,
+                clientMessageId: request.sendMessageDto.clientMessageId,
+              },
+            });
+        }),
+    );
+    const { client } = makeClient();
+    const first = await mount(client, undefined, { hosted: card() });
+    await write(first, 'ship it');
+    await press(first, 'Send');
+    await close();
+
+    const second = await mount(client, undefined, { hosted: card() });
+    expect(field(second).value).toBe('ship it');
+    await press(second, 'Send');
+    const ids = api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { clientMessageId: string } })
+          .sendMessageDto.clientMessageId,
+    );
+    expect(new Set(ids).size).toBe(1);
+    await act(async () => {
+      land();
+    });
+
+    expect(field(second).value).toBe('');
+  });
+
+  describe('its queued messages', () => {
+    const RUNNING: ChatRun = { ...HELD, status: 'running' };
+    const CARD_STORE = 'geniro.queuedMessages:command-center-thread:h1';
+    const sentTexts = (): string[] =>
+      api.sendChatMessage.mock.calls.map(
+        ([request]) =>
+          (request as { sendMessageDto: { text: string } }).sendMessageDto.text,
+      );
+    const sentIds = (): string[] =>
+      api.sendChatMessage.mock.calls.map(
+        ([request]) =>
+          (request as { sendMessageDto: { clientMessageId: string } })
+            .sendMessageDto.clientMessageId,
+      );
+    const answerSends = (): void => {
+      api.sendChatMessage.mockImplementation(
+        async (request: {
+          sendMessageDto: { text: string; clientMessageId: string };
+        }) => ({
+          ...msg(5, 'user', request.sendMessageDto.text),
+          runId: 'h1',
+          payload: {
+            text: request.sendMessageDto.text,
+            clientMessageId: request.sendMessageDto.clientMessageId,
+          },
+        }),
+      );
+    };
+    let stored: ChatRun;
+    beforeEach(() => {
+      stored = RUNNING;
+      api.listChats.mockImplementation(async () => [stored]);
+      answerSends();
+    });
+
+    async function app(): Promise<{
+      main: HTMLElement;
+      card: HTMLElement;
+      h: ReturnType<typeof makeClient>;
+    }> {
+      const h = makeClient();
+      const main = await mount(h.client);
+      const opened = await mount(h.client, undefined, {
+        hosted: card(stored),
+      });
+      return { main, card: opened, h };
+    }
+    const queue = async (
+      container: HTMLElement,
+      text: string,
+    ): Promise<void> => {
+      await write(container, text);
+      await press(container, 'Queue');
+    };
+    const settle = async (
+      h: ReturnType<typeof makeClient>,
+      status: 'completed' | 'cancelled' = 'completed',
+    ): Promise<void> => {
+      stored = { ...stored, status };
+      await act(async () => {
+        h.emitItem({ ...terminal(4), runId: 'h1' });
+        h.emitRunStatus({ runId: 'h1', status });
+      });
+    };
+    const rows = (container: HTMLElement): number =>
+      container.querySelectorAll('[data-slot="queued-message"]').length;
+    const reopen = async (
+      h: ReturnType<typeof makeClient>,
+    ): Promise<HTMLElement> =>
+      mount(h.client, undefined, { hosted: card(stored) });
+
+    it('sends what was queued exactly once at the turn’s end, with the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      expect(queueText(opened)).toContain('then run the tests');
+      await close();
+      expect(sentTexts()).toEqual([]);
+
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('shows the queued row in Chats after the card closes', async () => {
+      const { main, card: opened } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await clickRun(main, 'Fix the login redirect');
+
+      expect(queueText(main)).toContain('then run the tests');
+    });
+
+    it('sends once when Chats has the same thread open', async () => {
+      const { main, card: opened, h } = await app();
+      await clickRun(main, 'Fix the login redirect');
+      await queue(opened, 'then run the tests');
+      await close();
+      expect(sentTexts()).toEqual([]);
+
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(rows(main)).toBe(0);
+    });
+
+    it('gives the row back to a reopened card and sends it once', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      const again = await reopen(h);
+      expect(queueText(again)).toContain('then run the tests');
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(queueText(again)).not.toContain('then run the tests');
+    });
+
+    it('keeps one row and one id through a remount of the card', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      let again!: HTMLElement;
+      await act(async () => {
+        roots.pop()!.unmount();
+        again = document.createElement('div');
+        document.body.appendChild(again);
+        const root = createRoot(again);
+        roots.push(root);
+        root.render(
+          <Chats client={h.client} handle={handle} hosted={card(stored)} />,
+        );
+      });
+
+      expect(rows(again)).toBe(1);
+      await settle(h);
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('holds a message queued before a Stop', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await press(opened, 'Stop');
+      await close();
+
+      await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    const dropAndReturn = async (
+      h: ReturnType<typeof makeClient>,
+      meanwhile: ChatRun['status'],
+    ): Promise<void> => {
+      await act(async () => {
+        h.fireDisconnect();
+      });
+      stored = { ...stored, status: meanwhile };
+      await act(async () => {
+        h.fireReconnect();
+      });
+    };
+
+    it('sends once what was queued when the turn ended while the connection was down, with the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'completed');
+      await dropAndReturn(h, 'completed');
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('sends once when the dropped turn’s thread is the one Chats has open', async () => {
+      const { main, card: opened, h } = await app();
+      await clickRun(main, 'Fix the login redirect');
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'completed');
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(rows(main)).toBe(0);
+    });
+
+    it('sends what the thread Chats had open at the drop was owed, once the user moved on', async () => {
+      api.listChats.mockImplementation(async () => [stored, run1]);
+      const { main, card: opened, h } = await app();
+      await clickRun(main, 'Fix the login redirect');
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await act(async () => {
+        h.fireDisconnect();
+      });
+      await clickRun(main, 'My chat');
+      stored = { ...stored, status: 'completed' };
+      await act(async () => {
+        h.fireReconnect();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('sends once on a reconnect that no disconnect announced', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      stored = { ...stored, status: 'completed' };
+      await act(async () => {
+        h.fireReconnect();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('sends once when a failed reconnect comes before the clean one', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await act(async () => {
+        h.fireDisconnect();
+      });
+      stored = { ...stored, status: 'completed' };
+      await act(async () => {
+        h.fireReconnect(new Error('join timed out'));
+      });
+      expect(sentTexts()).toEqual([]);
+      await act(async () => {
+        h.fireReconnect();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('keeps a paused queue paused through a reconnect', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await clickEl(pauseButton(opened));
+      await close();
+
+      await dropAndReturn(h, 'completed');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    it('waits for the turn’s end when the thread still works after a reconnect', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'running');
+      expect(sentTexts()).toEqual([]);
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+    });
+
+    it('holds a queue through a reconnect that finds the thread stopped', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await dropAndReturn(h, 'cancelled');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    describe('in a thread the list page does not hold', () => {
+      let offline: boolean;
+      beforeEach(() => {
+        offline = false;
+        api.listChats.mockImplementation(
+          async (request?: { runId?: string }) => {
+            if (offline) {
+              throw new Error('offline');
+            }
+            return request?.runId === 'h1' ? [stored] : [run1];
+          },
+        );
+      });
+
+      it('sends once what was queued when the turn ended while disconnected', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await close();
+
+        await dropAndReturn(h, 'completed');
+        await dropAndReturn(h, 'completed');
+
+        expect(sentTexts()).toEqual(['then run the tests']);
+        expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+      });
+
+      it('sends at the turn’s end when the thread still works after the reconnect', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await close();
+
+        await dropAndReturn(h, 'running');
+        expect(sentTexts()).toEqual([]);
+        await dropAndReturn(h, 'completed');
+
+        expect(sentTexts()).toEqual(['then run the tests']);
+      });
+
+      it('sends what the card left while the connection was already down', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await act(async () => {
+          h.fireDisconnect();
+        });
+        offline = true;
+        await close();
+        offline = false;
+        stored = { ...stored, status: 'completed' };
+        await act(async () => {
+          h.fireReconnect();
+        });
+
+        expect(sentTexts()).toEqual(['then run the tests']);
+      });
+
+      it('holds it when the thread was stopped meanwhile', async () => {
+        const { card: opened, h } = await app();
+        await queue(opened, 'then run the tests');
+        await close();
+
+        await dropAndReturn(h, 'cancelled');
+
+        expect(sentTexts()).toEqual([]);
+      });
+    });
+
+    it('leaves a queue stored for an idle thread unsent through a reconnect', async () => {
+      localStorage.setItem(
+        CARD_STORE,
+        JSON.stringify({
+          queues: {
+            h1: [{ id: 'q1', text: 'left from last time', images: [] }],
+          },
+          paused: [],
+          sending: {},
+        }),
+      );
+      stored = { ...HELD, status: 'completed' };
+      const h = makeClient();
+      await mount(h.client);
+
+      await dropAndReturn(h, 'completed');
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    const pauseButton = (container: HTMLElement): HTMLButtonElement =>
+      [...container.querySelectorAll('button')].find((button) =>
+        ['Pause', 'Resume'].includes(button.textContent?.trim() ?? ''),
+      )!;
+
+    it('keeps a paused queue paused through a close', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await clickEl(pauseButton(opened));
+      await close();
+
+      await settle(h);
+
+      expect(sentTexts()).toEqual([]);
+      const again = await reopen(h);
+      expect(pauseButton(again).textContent?.trim()).toBe('Resume');
+    });
+
+    it('sends once a queued message refused as busy after the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      let refuse: () => void = () => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () =>
+              reject(
+                new Error(
+                  'daemon POST /v1/chats/h1/messages failed (409): ' +
+                    '{"statusCode":409,"code":"RUN_BUSY","message":"busy"}',
+                ),
+              );
+          }),
+      );
+      await settle(h);
+      await close();
+
+      await act(async () => {
+        refuse();
+      });
+
+      expect(sentTexts()).toEqual(['then run the tests', 'then run the tests']);
+      expect(new Set(sentIds()).size).toBe(1);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('sends a message written after a Stop once the turn has stopped', async () => {
+      const { card: opened, h } = await app();
+      await press(opened, 'Stop');
+      await queue(opened, 'do it the other way');
+      await close();
+
+      await settle(h, 'cancelled');
+
+      expect(sentTexts()).toEqual(['do it the other way']);
+    });
+
+    it('sends only the head when the turn ended unheard before the card closed', async () => {
+      const { card: opened } = await app();
+      await queue(opened, 'first');
+      await queue(opened, 'second');
+      stored = { ...stored, status: 'completed' };
+
+      await close();
+
+      expect(sentTexts()).toEqual(['first']);
+    });
+
+    it('does not lose a message whose direct send was refused after the card closed', async () => {
+      stored = HELD;
+      let refuse: () => void = () => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () =>
+              reject(
+                new Error(
+                  'daemon POST /v1/chats/h1/messages failed (409): ' +
+                    '{"statusCode":409,"code":"RUN_BUSY","message":"busy"}',
+                ),
+              );
+          }),
+      );
+      const { card: opened } = await app();
+      await write(opened, 'ship it');
+      await press(opened, 'Send');
+      await close();
+
+      await act(async () => {
+        refuse();
+      });
+
+      expect(sentTexts()).toEqual(['ship it', 'ship it']);
+      expect(new Set(sentIds()).size).toBe(1);
+    });
+
+    it('drops a message the daemon took after the card closed', async () => {
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      let land: () => void = () => undefined;
+      api.sendChatMessage.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            land = () =>
+              resolve({ ...msg(5, 'user', 'then run the tests'), runId: 'h1' });
+          }),
+      );
+      await act(async () => {
+        h.emitItem({ ...terminal(4), runId: 'h1' });
+      });
+      await close();
+      await act(async () => {
+        land();
+      });
+      await settle(h);
+
+      expect(sentTexts()).toEqual(['then run the tests']);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('sends a team thread the list has not paged in by the team route', async () => {
+      stored = { ...RUNNING, teamId: 'team-1', rootsWorking: 1 };
+      api.listChats.mockImplementation(async (request?: { runId?: string }) =>
+        request?.runId === 'h1' ? [stored] : [run1],
+      );
+      teamApi.sendTeamRunMessage.mockResolvedValue({
+        ...msg(5, 'user', 'then run the tests'),
+        runId: 'h1',
+      });
+      const { card: opened, h } = await app();
+      await queue(opened, 'then run the tests');
+      await close();
+
+      await settle(h);
+
+      expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(1);
+      expect(sentTexts()).toEqual([]);
+    });
+
+    it('sends nothing to a thread that was deleted', async () => {
+      const { card: opened } = await app();
+      await queue(opened, 'then run the tests');
+      api.listChats.mockResolvedValue([run1]);
+
+      await close();
+
+      expect(sentTexts()).toEqual([]);
+      expect(localStorage.getItem('geniro.queuedMessages')).toBeNull();
+    });
+
+    it('takes over a queue left in storage without starting a turn', async () => {
+      stored = HELD;
+      localStorage.setItem(
+        CARD_STORE,
+        JSON.stringify({
+          queues: {
+            h1: [{ id: 'q-1', text: 'left behind', images: [] }],
+          },
+          paused: [],
+          sending: {},
+        }),
+      );
+      const h = makeClient();
+
+      await mount(h.client);
+
+      expect(sentTexts()).toEqual([]);
+      expect(localStorage.getItem(CARD_STORE)).toBeNull();
+      expect(localStorage.getItem('geniro.queuedMessages')).toContain(
+        'left behind',
+      );
+    });
   });
 });

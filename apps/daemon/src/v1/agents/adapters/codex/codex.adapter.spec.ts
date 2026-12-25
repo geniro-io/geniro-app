@@ -2686,3 +2686,222 @@ describe('CodexAdapter sub-agent recovery references', () => {
     );
   });
 });
+
+describe('what a stopped codex turn keeps of its spend', () => {
+  const TURN = '01a0e3aa-959f-7493-8c1f-01cff8862a2a';
+  const SUB = '01a0e3aa-7dc4-7703-8a60-497958241fd3';
+  const PRICE = {
+    input: 4,
+    output: 20,
+    cacheRead: 0.4,
+    cacheWrite: 5,
+    tiers: [],
+    contextTokens: null,
+  };
+
+  /** A turn on a kept process, past its handshake, as a chat runs one. */
+  function runningTurn() {
+    const { spawn, child } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    const between: AgentEvent[] = [];
+    const input = { prompt: 'go', cwd: '/repo' };
+    const session = adapterWith({
+      spawn,
+      prices: { priceOf: () => PRICE },
+    }).startSession(input, {
+      onBetweenTurnEvent: (event) => between.push(event),
+    });
+    const handle = session.startTurn(input, (event) => events.push(event))!;
+    const say = (frame: Record<string, unknown>): void =>
+      child.stdout.emitData(`${JSON.stringify(frame)}\n`);
+    const sent = (method: string): { id: number } =>
+      child.stdin.written
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line) as { id: number; method?: string })
+        .findLast((frame) => frame.method === method)!;
+    say({ id: sent('initialize').id, result: {} });
+    say({
+      id: sent('thread/start').id,
+      result: { thread: { id: THREAD }, model: 'gpt-5.5' },
+    });
+    say({ id: sent('turn/start').id, result: { turn: { id: TURN } } });
+    /** The first request of a thread: what it spent is all the thread has. */
+    const counted = (threadId: string, input: number, output: number) => {
+      const breakdown = {
+        totalTokens: input + output,
+        inputTokens: input,
+        outputTokens: output,
+      };
+      say({
+        method: 'thread/tokenUsage/updated',
+        params: {
+          threadId,
+          turnId: TURN,
+          tokenUsage: { total: breakdown, last: breakdown },
+        },
+      });
+    };
+    const ended = (status: string): void =>
+      say({
+        method: 'turn/completed',
+        params: { threadId: THREAD, turn: { id: TURN, status } },
+      });
+    /** A chat's Stop: the turn is cancelled and its process closed at once. */
+    const stop = (): void => {
+      handle.cancel();
+      session.close('user-stop');
+      child.emit('close', null, 'SIGTERM');
+    };
+    const endings = () =>
+      events.filter(
+        (event) =>
+          event.type === 'turn_complete' ||
+          event.type === 'turn_cancelled' ||
+          event.type === 'error',
+      );
+    return {
+      child,
+      between,
+      handle,
+      session,
+      say,
+      sent,
+      counted,
+      ended,
+      stop,
+      endings,
+    };
+  }
+
+  const spent = (inputTokens: number, outputTokens: number) => ({
+    inputTokens,
+    outputTokens,
+    costUsd: expect.closeTo(
+      (inputTokens * PRICE.input + outputTokens * PRICE.output) / 1e6,
+      10,
+    ) as number,
+  });
+
+  it('files the request counted before a Stop codex never answered', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.stop();
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+  });
+
+  it('files nothing for a Stop before any request was counted', () => {
+    const turn = runningTurn();
+    turn.stop();
+
+    expect(turn.endings()).toEqual([{ type: 'turn_cancelled' }]);
+  });
+
+  it('files the request once when codex does answer the Stop', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.handle.cancel();
+    turn.ended('interrupted');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+  });
+
+  it('files the count of a stopped ending still waiting on a steer', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    expect(turn.handle.sendUserMessage({ text: 'and this' })).toBe(true);
+    turn.handle.cancel();
+    turn.ended('interrupted');
+    expect(turn.endings()).toEqual([]);
+
+    turn.session.close('user-stop');
+    turn.child.emit('close', null, 'SIGTERM');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+  });
+
+  it('files a held ending and what a sub-agent spent meanwhile, each once', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.handle.sendUserMessage({ text: 'and this' });
+    turn.handle.cancel();
+    turn.ended('interrupted');
+    turn.counted(SUB, 100, 10);
+    turn.session.close('user-stop');
+    turn.child.emit('close', null, 'SIGTERM');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(119, 14)),
+      }),
+    ]);
+    expect(turn.between.filter((event) => 'usage' in event)).toEqual([]);
+  });
+
+  it('files a held ending once when codex answers the steer', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.handle.sendUserMessage({ text: 'and this' });
+    turn.handle.cancel();
+    turn.ended('interrupted');
+    turn.say({ id: turn.sent('turn/steer').id, result: {} });
+    turn.session.close('user-stop');
+    turn.child.emit('close', null, 'SIGTERM');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+    expect(turn.between.filter((event) => 'usage' in event)).toEqual([]);
+  });
+
+  it('files what a sub-agent spent after its turn, as the process goes', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.ended('completed');
+    turn.counted(SUB, 100, 10);
+    turn.session.close();
+    turn.child.emit('close', null, 'SIGTERM');
+
+    expect(
+      turn.between.filter((event) => event.type === 'turn_complete'),
+    ).toEqual([
+      expect.objectContaining({
+        insideTurn: true,
+        usage: expect.objectContaining(spent(100, 10)),
+      }),
+    ]);
+  });
+
+  it('files what a turn had counted when its process died under it', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.child.emit('close', 1, null);
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'error',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+  });
+});

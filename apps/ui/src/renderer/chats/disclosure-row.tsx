@@ -186,7 +186,7 @@ function FailureBlock({
         <p
           data-slot="error-note"
           className="m-0 pl-[22px] text-[12px] text-muted-foreground">
-          The conversation is kept. Retry carries on from this point.
+          The conversation is kept. Retry runs this turn again.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-[12px] pl-[22px]">

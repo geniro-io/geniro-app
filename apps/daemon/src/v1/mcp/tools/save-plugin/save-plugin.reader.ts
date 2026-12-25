@@ -31,7 +31,7 @@ const ButtonArgSchema = z
       .record(z.string(), z.string())
       .optional()
       .describe(
-        'PLUGIN_* variable name → JSON pointer into the data (e.g. {"PLUGIN_ID": "/items/0/id"})',
+        'PLUGIN_* variable name → JSON pointer into the data (e.g. {"PLUGIN_ID": "/latest/id"})',
       ),
   })
   .strict();
@@ -60,7 +60,7 @@ export const SavePluginArgsSchema = z
       .array(z.string())
       .optional()
       .describe(
-        "Absolute folders the block shows in (and inside them); leave it out for this chat's folder, [] for everywhere",
+        "Absolute folders the block shows in (and inside them); leave it out for this chat's folder (the repository when it is a worktree), [] for everywhere",
       ),
     refresh_minutes: z
       .number()

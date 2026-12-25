@@ -1,6 +1,5 @@
 import { useContext, useState } from 'react';
 
-import { ErrorText } from '../components/error-text';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import {
@@ -27,19 +26,12 @@ export function FolderTrustAction({
 }): React.JSX.Element | null {
   const trust = useContext(FolderTrustContext);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   if (trust === null) {
     return null;
   }
   const press = (): void => {
     setBusy(true);
-    setError(null);
-    trust
-      .trust(target)
-      .catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : String(reason)),
-      )
-      .finally(() => setBusy(false));
+    void trust.trust(target).finally(() => setBusy(false));
   };
   return (
     <div
@@ -70,9 +62,6 @@ export function FolderTrustAction({
           {folder.consequence}
         </span>
       </div>
-      {error === null ? null : (
-        <ErrorText className="basis-full text-[12px]">{error}</ErrorText>
-      )}
     </div>
   );
 }

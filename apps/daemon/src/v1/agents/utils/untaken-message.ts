@@ -6,8 +6,7 @@ import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
-import { literalAnswer } from './literal-answer';
-import { storedImages } from './message-to-resend';
+import { resendContent } from './message-to-resend';
 
 /** How far back the message a cut-off turn opened with is looked for. */
 const USER_MESSAGES_READ = 50;
@@ -52,12 +51,10 @@ export async function untakenMessage(
     await itemDao.newestUserMessages(runId, USER_MESSAGES_READ, em)
   ).map(({ id, seq, payload }) => {
     const fields = asRecord(parseJsonColumn(payload));
-    const text = asString(fields?.text) ?? '';
     return {
       id,
       seq,
-      text: fields?.literal === true ? literalAnswer(text).text : text,
-      images: asArray(fields?.images),
+      payload,
       deliveryId: asString(fields?.deliveryId),
       clientMessageId: asString(fields?.clientMessageId),
       cardIds: cardIdsOf(fields),
@@ -65,10 +62,12 @@ export async function untakenMessage(
   });
   const at = sent.findIndex(({ deliveryId }) => deliveryId === null);
   const opening = sent[at];
+  const content =
+    opening === undefined ? null : resendContent(attachments, runId, [opening]);
   if (
     opening === undefined ||
-    (opening.text.trim() === '' && opening.images.length === 0) ||
-    adapter.geniroCommandFor(opening.text) !== null
+    content === null ||
+    adapter.geniroCommandFor(content.text) !== null
   ) {
     return null;
   }
@@ -88,7 +87,7 @@ export async function untakenMessage(
       fields?.insideTurn !== true
     );
   });
-  const { id, text } = opening;
+  const { id } = opening;
   const { sessionId } = session;
   const leftOver = sent.slice(0, at).flatMap(({ cardIds }) => cardIds);
   if (
@@ -105,8 +104,8 @@ export async function untakenMessage(
   }
   return {
     id,
-    text,
-    images: storedImages({ attachments }, runId, opening.images),
+    text: content.text,
+    images: content.images,
   };
 }
 

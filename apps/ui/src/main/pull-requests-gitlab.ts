@@ -94,7 +94,7 @@ function objectOf(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Which hosts `glab` is signed in to, from `glab auth status --all --output json`,
+ * Which hosts `glab` is signed in to, from `glab auth status --output json`,
  * or null when the answer is not that JSON — a `glab` too old to print it.
  * Read from stdout whatever the exit code: `glab` exits non-zero when any one
  * host is signed out.
@@ -369,41 +369,87 @@ function noAccess(host: string, target: QueryTarget): PullRequestAccess {
   };
 }
 
+type HostStanding = HostLogin | 'unread' | 'outdated-cli';
+
 function loginOn(
-  logins: Map<string, HostLogin> | null,
+  logins: ReadonlyMap<string, HostStanding>,
   host: string,
-): { login: HostLogin } | { access: PullRequestAccess } {
-  const login = logins?.get(host);
-  if (logins !== null && login?.state === 'success') {
-    return { login };
+): { login: HostLogin } | { access: PullRequestAccess } | { unread: 'failed' } {
+  const login = logins.get(host);
+  if (login === 'unread') {
+    return { unread: 'failed' };
   }
-  return {
-    access:
-      logins === null
-        ? {
-            reason: 'outdated-cli',
-            cli: 'glab',
-            host,
-            command: ['brew', 'upgrade', 'glab'],
-          }
-        : {
-            reason: 'signed-out',
-            cli: 'glab',
-            host,
-            command: ['glab', 'auth', 'login', '--hostname', host],
-          },
-  };
+  if (login === 'outdated-cli') {
+    return {
+      access: {
+        reason: 'outdated-cli',
+        cli: 'glab',
+        host,
+        command: ['brew', 'upgrade', 'glab'],
+      },
+    };
+  }
+  return login?.state === 'success'
+    ? { login }
+    : {
+        access: {
+          reason: 'signed-out',
+          cli: 'glab',
+          host,
+          command: ['glab', 'auth', 'login', '--hostname', host],
+        },
+      };
 }
 
-async function hostLogins({
-  run,
-}: ProviderContext): Promise<Map<string, HostLogin> | null> {
-  const status = await run(['auth', 'status', '--all', '--output', 'json']);
-  return (
-    parseAuthStatus(status.stdout) ??
-    (NO_LOGIN.test(`${status.stderr}\n${status.stdout}`)
-      ? new Map<string, HostLogin>()
-      : null)
+/** What one `glab auth status` said; no output at all is a run that was cut short, which says nothing of `glab`'s age. */
+function readLogins({
+  stdout,
+  stderr,
+}: Awaited<ReturnType<ProviderContext['run']>>):
+  ReadonlyMap<string, HostLogin> | 'unread' | 'outdated-cli' {
+  const logins = parseAuthStatus(stdout);
+  if (logins !== null) {
+    return logins;
+  }
+  if (NO_LOGIN.test(`${stderr}\n${stdout}`)) {
+    return new Map();
+  }
+  return `${stdout}${stderr}`.trim() === '' ? 'unread' : 'outdated-cli';
+}
+
+/**
+ * Where each of `refs`' hosts stands. `--all` asks every server `glab` knows one
+ * after another, so one that never answers holds it past its timeout; the hosts
+ * these refs are on are then asked one by one.
+ */
+async function hostLogins(
+  refs: readonly { host: string }[],
+  { run }: ProviderContext,
+): Promise<ReadonlyMap<string, HostStanding>> {
+  const hosts = [...new Set(refs.map((ref) => ref.host))];
+  const all = readLogins(
+    await run(['auth', 'status', '--all', '--output', 'json']),
+  );
+  if (all === 'outdated-cli') {
+    return new Map(hosts.map((host) => [host, all]));
+  }
+  if (all !== 'unread') {
+    return all;
+  }
+  return new Map(
+    await Promise.all(
+      hosts.map(async (host): Promise<[string, HostStanding]> => {
+        const own = readLogins(
+          await run(['auth', 'status', '--hostname', host, '--output', 'json']),
+        );
+        return [
+          host,
+          typeof own === 'string'
+            ? 'unread'
+            : (own.get(host) ?? { state: '', subfolder: '' }),
+        ];
+      }),
+    ),
   );
 }
 
@@ -484,7 +530,7 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     command: ['brew', 'install', 'glab'],
   }),
   async read(refs, context) {
-    const logins = await hostLogins(context);
+    const logins = await hostLogins(refs, context);
     const answers: ProviderAnswer[] = refs.map(() => ({ pullRequest: null }));
     const byHost = new Map<string, number[]>();
     refs.forEach((ref, at) => {
@@ -492,9 +538,9 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     });
     for (const [host, indices] of byHost) {
       const on = loginOn(logins, host);
-      if ('access' in on) {
+      if (!('login' in on)) {
         for (const at of indices) {
-          answers[at] = { pullRequest: null, access: on.access };
+          answers[at] = { pullRequest: null, ...on };
         }
         continue;
       }
@@ -513,31 +559,31 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     return answers;
   },
   async readCommits(refs, context) {
-    const logins = await hostLogins(context);
+    const logins = await hostLogins(refs, context);
     return readSideBySide(refs, async (ref): Promise<ProviderCommits> => {
       const on = loginOn(logins, ref.host);
-      return 'access' in on
-        ? {
+      return 'login' in on
+        ? readGitlabCommits(ref, on.login, context.run)
+        : {
             commits: [],
             truncated: false,
             unavailableReason: COMMITS_UNREAD,
-            access: on.access,
-          }
-        : readGitlabCommits(ref, on.login, context.run);
+            ...('access' in on ? { access: on.access } : {}),
+          };
     });
   },
   async readChanges(refs, context) {
-    const logins = await hostLogins(context);
+    const logins = await hostLogins(refs, context);
     return readSideBySide(refs, async (ref): Promise<ProviderChanges> => {
       const on = loginOn(logins, ref.host);
-      return 'access' in on
-        ? {
+      return 'login' in on
+        ? readGitlabFiles(ref, on.login, context.run)
+        : {
             changes: [],
             truncated: false,
             unavailableReason: `${FILES_UNREAD}.`,
-            access: on.access,
-          }
-        : readGitlabFiles(ref, on.login, context.run);
+            ...('access' in on ? { access: on.access } : {}),
+          };
     });
   },
 };

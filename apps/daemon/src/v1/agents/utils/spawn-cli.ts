@@ -2836,6 +2836,9 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       type: 'shell_info',
       toolCallId,
       workId: event.id,
+      ...(event.outcome === undefined || event.outcome === 'untracked'
+        ? {}
+        : { outcome: event.outcome }),
       ...(event.ending === undefined ? {} : { ending: event.ending }),
       ...(event.stoppedByShutdown === true ? { stoppedByShutdown: true } : {}),
     };

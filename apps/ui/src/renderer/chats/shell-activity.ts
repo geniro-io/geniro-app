@@ -44,9 +44,11 @@ import { payloadBoolean, payloadString } from './transcript-payload';
  *
  * `killed` is separate from `completed` because it is the one ending the USER's
  * agent chose rather than the command reaching its own end, and `failed` covers
- * both a non-zero exit and a tool reply the CLI marked as an error.
+ * both a non-zero exit and a tool reply the CLI marked as an error. `ended` is
+ * a command known only to be over: nothing said how.
  */
-export type ShellStatus = 'running' | 'completed' | 'failed' | 'killed';
+export type ShellStatus =
+  'running' | 'completed' | 'failed' | 'killed' | 'ended';
 
 /**
  * A shell's state said in the RUN vocabulary's words — the same translation
@@ -62,6 +64,7 @@ export const RUN_STATUS_OF_SHELL: Record<ShellStatus, RunStatusKind> = {
   completed: 'completed',
   failed: 'failed',
   killed: 'cancelled',
+  ended: 'completed',
 };
 
 /** One shell an agent started, as the panel lists it. */
@@ -252,14 +255,15 @@ function readProbedStatus(
  * carries the call on one of its two channels and not the other.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/event-to-item.ts` writes the
- * two keys read here (`id` = the launching tool call, `workId` = the CLI's own
- * id). An item payload is `z.unknown()` on the wire BY DESIGN — every kind
+ * keys read here (`id` = the launching tool call, `workId` = the CLI's own
+ * id, `outcome` and `exitCode` = how it went, absent when nothing said). An item payload is `z.unknown()` on the wire BY DESIGN — every kind
  * carries a different shape — so no generated type spans the two sides, and a
  * key renamed there must be renamed here.
  */
 function settleFromShellInfo(
   callId: string | null,
   workId: string | null,
+  payload: unknown,
   index: {
     byCall: Map<string, ShellRun>;
     byHandle: Map<string, ShellRun>;
@@ -269,11 +273,17 @@ function settleFromShellInfo(
     (callId === null ? undefined : index.byCall.get(callId)) ??
     (workId === null ? undefined : index.byHandle.get(workId));
   // Only a shell still believed to be RUNNING. One a probe has already settled
-  // knows HOW it ended (`failed`, `killed`, with an exit code); this channel
-  // reports only that the unit is no longer open, so letting it through would
-  // coarsen a finer answer that is already correct.
+  // knows HOW it ended (`failed`, `killed`, with an exit code), which this
+  // channel may not.
   if (target !== undefined && target.status === 'running') {
-    target.status = 'completed';
+    const { outcome, exitCode } = asRecord(payload) ?? {};
+    target.status =
+      outcome === 'completed' || outcome === 'failed'
+        ? outcome
+        : outcome === 'stopped'
+          ? 'killed'
+          : 'ended';
+    target.exitCode = typeof exitCode === 'number' ? exitCode : null;
   }
 }
 
@@ -428,7 +438,7 @@ export function shellRuns(items: readonly ChatItem[]): ShellRun[] {
       // BEFORE the id guard below, because this row's `id` is legitimately null
       // — a settle channel that names no launching call still names the unit,
       // and that is the whole point of carrying both.
-      settleFromShellInfo(callId, payloadString(payload, 'workId'), {
+      settleFromShellInfo(callId, payloadString(payload, 'workId'), payload, {
         byCall,
         byHandle,
       });

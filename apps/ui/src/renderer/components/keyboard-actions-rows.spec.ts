@@ -7,7 +7,7 @@ const RENDERER_ROOT = join(__dirname, '..');
 
 /** Every phone form whose own actions row ends its body, and a button of that row. */
 const FORMS: readonly (readonly [file: string, button: string])[] = [
-  ['tasks/task-detail.tsx', 'Save'],
+  ['tasks/task-detail.tsx', 'Cancel'],
   ['scheduled/schedule-editor.tsx', 'Save'],
   ['tasks/run-task-dialog.tsx', 'Cancel'],
   ['chats/goals-list.tsx', 'Close goal'],

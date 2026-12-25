@@ -525,7 +525,9 @@ export function PhoneThreadCard({
   onOpenInChats: () => void;
   chat: React.ReactNode;
 }): React.JSX.Element {
-  const back = usePhoneBackEntry('command-center-card', active, onClose);
+  const back = usePhoneBackEntry('command-center-card', active, onClose, {
+    stackedOwners: ['thread-inspector'],
+  });
   return (
     <section
       aria-label={`${card.identity.title}, its chat`}

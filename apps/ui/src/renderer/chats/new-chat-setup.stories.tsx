@@ -19,7 +19,9 @@ import type {
 import { ErrorBanner } from '../components/error-banner';
 import { FastActionBar } from './fast-action-bar';
 import { NewChatSetup } from './new-chat-setup';
+import { blankRunConfigDraft } from './run-config';
 import { SavedConfigurations } from './run-config-picker';
+import { type NewChatPlace, UnsentMessages } from './unsent-messages';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 
@@ -167,11 +169,13 @@ function NewChatScreen({
   defaultOpen = false,
   width = 1000,
   notice,
+  unsent,
 }: {
   defaultOpen?: boolean;
   /** The screen's width: 1000 on the desktop, 390 on a phone. */
   width?: number;
   notice?: React.ReactNode;
+  unsent?: React.ReactNode;
 }): React.JSX.Element {
   const [projectId, setProjectId] = useState<string | null>('p-atlas');
   const [folder, setFolder] = useState<string | null>(
@@ -187,6 +191,7 @@ function NewChatScreen({
         <NewChatSetup
           phone={phone}
           notice={notice}
+          unsent={unsent}
           where={
             <WherePill
               projects={PROJECTS}
@@ -300,3 +305,47 @@ export const DeskNotice: Story = { args: { notice: REFUSAL } };
 
 /** On the phone the notice sits right above the docked composer, not under the rows at the top. */
 export const PhoneNotice: Story = { args: { width: 390, notice: REFUSAL } };
+
+const placeOf = (
+  projectName: string,
+  branch: string,
+  teamName: string | null = null,
+): NewChatPlace => ({
+  setup: blankRunConfigDraft({ cwd: '/Users/me/code/atlas-web', branch }),
+  projectSource: 'manual',
+  projectName,
+  teamName,
+  otherFolder: false,
+});
+
+const UNSENT = (
+  <UnsentMessages
+    messages={[
+      {
+        box: '1',
+        text: 'Add a test for the refund flow.',
+        place: placeOf('Atlas', 'main', 'Dev Team'),
+        reason: {
+          said: 'the folder no longer exists',
+          detail: null,
+          lost: false,
+        },
+      },
+      {
+        box: '2',
+        text: 'Rename the settings page.',
+        place: placeOf('Geniro app', 'release/4.12'),
+        reason: null,
+      },
+    ]}
+    goneFrom={() => ({ project: false, team: false })}
+    onOpen={() => undefined}
+    onDelete={() => undefined}
+  />
+);
+
+/** The new chats that were not made wait at the top of the page, over nothing. */
+export const DeskUnsent: Story = { args: { unsent: UNSENT } };
+
+/** On the phone they stand right above the docked composer. */
+export const PhoneUnsent: Story = { args: { width: 390, unsent: UNSENT } };

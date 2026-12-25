@@ -97,6 +97,7 @@ describe('useRunTeamNotes', () => {
         moved = listener;
         return stop;
       },
+      onReconnect: () => () => undefined,
     };
     const Watching = (): null => {
       seen = useRunTeamNotes(api, 'run-1', 5, client);
@@ -154,7 +155,7 @@ describe('useRunTeamNotes', () => {
     expect(texts()).toEqual(['from run 2']);
   });
 
-  it('reads nothing without a run, and a failed re-read drops the notes it held', async () => {
+  it('reads nothing without a run, and a failed re-read keeps the notes it held and says so', async () => {
     let fail = false;
     const read = vi.fn(async () => {
       if (fail) {
@@ -173,7 +174,8 @@ describe('useRunTeamNotes', () => {
 
     fail = true;
     await render(read, 'run-1', 9);
-    expect(texts()).toEqual([]);
+    expect(texts()).toEqual(['held']);
     expect(seen?.loaded).toBe(true);
+    expect(seen?.error).not.toBeNull();
   });
 });

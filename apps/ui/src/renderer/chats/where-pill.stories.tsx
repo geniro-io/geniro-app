@@ -36,14 +36,14 @@ const RECENTS = [
 function WhereDemo({
   defaultOpen = false,
   initialProject = 'p-atlas',
+  initialFolder = '/Users/me/code/atlas-web',
 }: {
   defaultOpen?: boolean;
   initialProject?: string | null;
+  initialFolder?: string;
 }): React.JSX.Element {
   const [projectId, setProjectId] = useState<string | null>(initialProject);
-  const [folder, setFolder] = useState<string | null>(
-    '/Users/me/code/atlas-web',
-  );
+  const [folder, setFolder] = useState<string | null>(initialFolder);
   return (
     <div className="h-[260px] w-[420px] bg-background p-3 text-foreground">
       <WherePill
@@ -77,6 +77,11 @@ export const Closed: Story = {};
 
 /** The Project / Folder / Branch rows, with the Folder level open to the right of it. */
 export const Open: Story = { args: { defaultOpen: true } };
+
+/** A folder that is not the project's own is named beside it. */
+export const AnotherFolder: Story = {
+  args: { initialFolder: '/Users/me/code/price-crawler' },
+};
 
 /** No project applies: the pill names the folder instead. */
 export const FolderOnly: Story = {

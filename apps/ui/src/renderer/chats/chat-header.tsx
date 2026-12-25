@@ -69,6 +69,8 @@ import {
 } from './agent-activity';
 import type { AgentStanding } from './agent-standing';
 import { folderName } from './directory-select';
+import { ProofGlyph } from './goal-marks';
+import { type ProofCount, proofHeadline } from './goal-state';
 import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
@@ -1136,6 +1138,8 @@ export function ChatHeader({
   onArchive,
   onOpenProgress,
   progressSummary = null,
+  proof = null,
+  onOpenGoals,
   onBack,
   onShowList,
 }: {
@@ -1248,6 +1252,10 @@ export function ChatHeader({
   onOpenProgress?: () => void;
   /** The phone sheet's Timeline value, e.g. "5 of 8 goals". */
   progressSummary?: string | null;
+  /** How many goals are proven, in a thread whose goals carry checks. */
+  proof?: ProofCount | null;
+  /** Opens the Goals view from the count. */
+  onOpenGoals?: () => void;
   /** Phone: the back chevron at the left. */
   onBack?: () => void;
   /** Phone: how many threads wait on the user, before the members (`WaitingStatus` compact). */
@@ -1671,6 +1679,17 @@ export function ChatHeader({
                 </span>
               )}
             </span>
+            {proof === null ? null : (
+              <span
+                data-slot="chat-header-proof"
+                role="img"
+                aria-label={proofHeadline(proof)}
+                className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
+                ·
+                <ProofGlyph state={proof.state} className="size-[12px]" />
+                {proof.proven}/{proof.counted}
+              </span>
+            )}
             {pill.settled ? (
               <span className="shrink-0 whitespace-nowrap">
                 · {formatRelativeTime(lastActivityAt)}
@@ -1721,6 +1740,21 @@ export function ChatHeader({
               short={compact}
             />
           ) : null}
+          {proof === null ? null : (
+            <button
+              type="button"
+              data-slot="chat-header-proof"
+              title={proofHeadline(proof)}
+              aria-label={proofHeadline(proof)}
+              onClick={onOpenGoals}
+              className="flex h-[24px] shrink-0 cursor-pointer items-center gap-[5px] rounded-md px-[4px] text-[12px] whitespace-nowrap text-muted-foreground transition-colors duration-fast focus-outline is-hover:bg-accent">
+              <ProofGlyph state={proof.state} />
+              <b className="font-semibold text-foreground tabular-nums">
+                {proof.proven}/{proof.counted}
+              </b>
+              {narrow ? null : 'proven'}
+            </button>
+          )}
         </div>
       )}
 

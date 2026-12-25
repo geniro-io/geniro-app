@@ -986,6 +986,54 @@ describe('parseRunStatus — the run_status twin', () => {
       ).toEqual({ ...outcome, at: null });
     });
 
+    it('keeps a goal’s check through an announce, and one bad field costs only itself', () => {
+      const check = {
+        command: 'pnpm test',
+        folder: '/repo',
+        timeoutMinutes: 10,
+        setBy: 'agent',
+        setByMember: 'dev',
+        approved: true,
+        activity: 'none',
+        approvalRequestId: null,
+        result: 'passed',
+        lastAttempt: null,
+        exitCode: 0,
+        startedAt: '2026-11-01T00:04:00.000Z',
+        finishedAt: '2026-11-01T00:05:00.000Z',
+        touched: [],
+        stamp: { root: '/repo', sha: 'a1b2c3d4', branch: 'main', dirty: false },
+        stampNote: null,
+        proof: 'current',
+        neverStale: false,
+        proven: true,
+      };
+      const checked = {
+        ...goal,
+        byUser: true,
+        closedBy: 'geniro',
+        check,
+        unprovenAtTurnEnd: true,
+        pendingChange: { kind: 'drop', requestId: 'req-1', reason: 'moved' },
+      };
+      const read = (entry: unknown) =>
+        parseRunStatus({ runId: 'r1', status: null, goals: [entry] })?.goals;
+
+      expect(read(checked)).toEqual([checked]);
+      expect(
+        read({
+          ...checked,
+          closedBy: 'nobody',
+          pendingChange: { kind: 'rename', requestId: 'req-1' },
+          check: { ...check, activity: 'sleeping' },
+        }),
+      ).toEqual([{ ...goal, byUser: true, unprovenAtTurnEnd: true }]);
+      expect(
+        read({ ...checked, check: { ...check, stampNote: 'lost' } })?.[0]
+          ?.check,
+      ).toEqual(check);
+    });
+
     it('drops a list with an unreadable goal, keeps an empty one and a null outcome', () => {
       expect(
         parseRunStatus({

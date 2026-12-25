@@ -30,6 +30,7 @@ import {
   FolderTrustAction,
 } from './folder-trust-action';
 import { isGeniroCardKind } from './geniro-tool';
+import { GoalEventLine } from './goal-event-row';
 import { KeychainErrorRow } from './keychain-error-row';
 import { LateResultDivider } from './late-result-divider';
 import {
@@ -612,6 +613,14 @@ export const TranscriptItem = memo(function TranscriptItem({
       }
       if (view.kind === 'settings-notice') {
         return <SettingsNoticeCard row={view.row} />;
+      }
+      if (view.kind === 'goal-event') {
+        return (
+          <GoalEventLine
+            event={view.event}
+            time={formatClockTime(item.createdAt)}
+          />
+        );
       }
       if (view.kind === 'mcp-notes') {
         return <McpNotesRow message={view.message} notes={view.notes} />;

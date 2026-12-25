@@ -37,6 +37,7 @@ export function VerdictFooter({
   primaryDestructive = false,
   denyLabel = 'Deny',
   primaryUnavailable,
+  keepFirst = false,
 }: {
   verdict: boolean | null;
   expired: boolean;
@@ -64,6 +65,8 @@ export function VerdictFooter({
   denyLabel?: string;
   /** Stands in for the filled button, saying why it is not offered here (a phone's Mac-only settings). */
   primaryUnavailable?: string;
+  /** For a change the user guards: keeping what is there is the filled button, accepting stands beside it. */
+  keepFirst?: boolean;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
@@ -99,7 +102,30 @@ export function VerdictFooter({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-[8px]">
-        {primaryUnavailable === undefined ? (
+        {keepFirst ? (
+          <>
+            <Button
+              type="button"
+              className={cn(
+                PHONE_BUTTON_CLASS,
+                gallery && GALLERY_ACTION_CLASS,
+              )}
+              onClick={() => respond(false)}>
+              {denyLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className={cn(
+                PHONE_BUTTON_CLASS,
+                gallery && GALLERY_ACTION_CLASS,
+              )}
+              disabled={gate.blocksApprove}
+              onClick={() => respond(true)}>
+              {primaryLabel}
+            </Button>
+          </>
+        ) : primaryUnavailable === undefined ? (
           <Button
             type="button"
             variant={primaryDestructive ? 'solid-destructive' : undefined}
@@ -119,17 +145,19 @@ export function VerdictFooter({
           </div>
         )}
         {detailsButton}
-        <Button
-          type="button"
-          variant={primaryDestructive ? 'ghost' : 'destructive'}
-          className={cn(
-            PHONE_BUTTON_CLASS,
-            gallery && GALLERY_ACTION_CLASS,
-            'ml-auto max-sm:order-1 max-sm:bg-accent max-sm:text-foreground',
-          )}
-          onClick={() => respond(false)}>
-          {denyLabel}
-        </Button>
+        {keepFirst ? null : (
+          <Button
+            type="button"
+            variant={primaryDestructive ? 'ghost' : 'destructive'}
+            className={cn(
+              PHONE_BUTTON_CLASS,
+              gallery && GALLERY_ACTION_CLASS,
+              'ml-auto max-sm:order-1 max-sm:bg-accent max-sm:text-foreground',
+            )}
+            onClick={() => respond(false)}>
+            {denyLabel}
+          </Button>
+        )}
       </div>
       {notes}
     </TranscriptCardFooter>

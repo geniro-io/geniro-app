@@ -249,6 +249,8 @@ const goals: RunGoals = {
     edit: async () => ({}),
     close: async () => ({}),
     reopen: async () => ({}),
+    runCheck: async () => ({}),
+    stopCheck: async () => ({}),
   },
 };
 

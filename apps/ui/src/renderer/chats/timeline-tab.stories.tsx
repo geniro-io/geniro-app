@@ -87,6 +87,8 @@ const ACTIONS: RunGoals['actions'] = {
   edit: async () => ({}),
   close: async () => ({}),
   reopen: async () => ({}),
+  runCheck: async () => ({}),
+  stopCheck: async () => ({}),
 };
 
 const SOME_GOALS: RunGoals = {

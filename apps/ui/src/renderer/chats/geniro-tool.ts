@@ -133,6 +133,12 @@ export const BROWSER_HOST_CARD = 'browser_host';
  */
 export const THREAD_QUESTION_CARD = 'thread_question';
 
+/** The permission card for commands an agent set as goal checks. TWIN: the daemon's `HOST_GOAL_CHECK_CARD` in `chat.types.ts`. */
+export const GOAL_CHECK_CARD = 'goal_check';
+
+/** The card for an agent's change of a goal the user protects. TWIN: the daemon's `HOST_GOAL_CHANGE_CARD` in `chat.types.ts`. */
+export const GOAL_CHANGE_CARD = 'goal_change';
+
 /** `propose_team`'s name before the rename, which the rows recorded then still carry. */
 export const LEGACY_PROPOSE_TEAM = 'propose_workflow';
 
@@ -510,8 +516,8 @@ export function geniroCardKindOf(
 
 /**
  * Whether an approval card for this tool stands ACROSS turns — `propose_team`,
- * `run_team` and the browser's new-host card — so it waits on the user only while no turn
- * runs, the daemon's `awaitingOf` rule.
+ * `run_team`, the browser's new-host card and a goal's two cards — so it waits on
+ * the user only while no turn runs, the daemon's `awaitingOf` rule.
  *
  * TWIN PARSER: `PendingApproval.standing` in
  * `apps/daemon/src/v1/agents/services/approval-registry.ts`, set for every card
@@ -523,7 +529,9 @@ export function standsAcrossTurns(toolName: string | null): boolean {
     isTeamProposalTool(toolName) ||
     toolName === BROWSER_HOST_CARD ||
     toolName === THREAD_QUESTION_CARD ||
-    toolName === PROPOSE_SCHEDULE
+    toolName === PROPOSE_SCHEDULE ||
+    toolName === GOAL_CHECK_CARD ||
+    toolName === GOAL_CHANGE_CARD
   );
 }
 

@@ -86,7 +86,7 @@ export abstract class ResourceCardTool<TArgs> extends BaseMcpTool {
       if (!prepared.ok) {
         return this.text(`${prepared.code}: ${prepared.message}`, true);
       }
-      const outcome = await context.whileCancellable((signal) =>
+      const outcome = await this.waiting(context, (signal) =>
         this.cards.propose(
           runId,
           memberId,

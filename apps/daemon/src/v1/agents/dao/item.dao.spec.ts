@@ -507,6 +507,32 @@ describe('ItemDao (in-memory sqlite)', () => {
     ]);
   });
 
+  it('knows a dropped message that was a card’s answer of the same words', async () => {
+    const add = (seq: number, payload: Record<string, unknown>) =>
+      dao.create({
+        runId: 'run-a',
+        seq,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '/compact', ...payload }),
+      });
+    await add(0, { deliveryId: 'typed' });
+    await add(1, { deliveryId: 'answer', literal: true });
+
+    expect(await dao.isLiteralAnswer('run-a', ['answer'], '/compact')).toBe(
+      true,
+    );
+    expect(await dao.isLiteralAnswer('run-a', ['answer'], '/clear')).toBe(
+      false,
+    );
+    expect(await dao.isLiteralAnswer('run-a', ['typed'], '/compact')).toBe(
+      false,
+    );
+    expect(await dao.isLiteralAnswer('run-b', ['answer'], '/compact')).toBe(
+      false,
+    );
+  });
+
   it('stores the press trace as an object beside the client message id', async () => {
     const row = await dao.create({
       runId: 'run-a',

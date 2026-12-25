@@ -36,6 +36,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import type { ItemKind } from '../../runs/runs.types';
+import { UsageEvent } from '../../stats/entity/usage-event.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
@@ -139,6 +140,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
           Project,
           ProjectInstructionChange,
           Task,
+          UsageEvent,
         ],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,

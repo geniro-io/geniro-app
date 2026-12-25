@@ -106,6 +106,7 @@ import {
   type RunGroupColor,
   type RunHoldUnit,
   type RunListPage,
+  type RunNotesWire,
   type RunPreview,
   type RunReadWire,
   type RunSeenWire,
@@ -249,6 +250,11 @@ import { threadCardFields } from '../utils/host-thread-message';
 import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { interruptedSpendPayload } from '../utils/interrupted-spend';
 import { itemToWire } from '../utils/item-wire';
+import {
+  literalAnswer,
+  literalMark,
+  type SentWords,
+} from '../utils/literal-answer';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
   gatewayNotesRow,
@@ -344,6 +350,7 @@ import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';
 import { AnalysisReportsService } from './analysis-reports.service';
+import { AnswerOutbox } from './answer-outbox.service';
 import { ApprovalRegistry, type PendingApproval } from './approval-registry';
 import { ArtifactBroker } from './artifact.broker';
 import {
@@ -379,6 +386,7 @@ import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
 import { HeldWorkService } from './held-work.service';
+import { HostCallWaits } from './host-call-waits';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
 import { HostWakeBus, lateResultRow, lateResultWake } from './host-wake.bus';
 import { ItemCallIndexService } from './item-call-index.service';
@@ -442,6 +450,11 @@ function changeChatSummaryOf(run: Run): ChangeChatSummary {
 
 /** A deferred card another module raised — one that stands across turns. */
 /** The sentence under the badge while a turn is held for `count` units. */
+/** Notes as the row holds them: null for blank ones. */
+function storedNotesOf(text: string): string | null {
+  return text.trim() === '' ? null : text;
+}
+
 function heldActivity(count: number, unit?: 'command'): string | null {
   if (count === 0) {
     return null;
@@ -502,6 +515,34 @@ interface RunWireRead {
   projectName: string | null;
   /** Whether the chat holds a CLI session its next turn resumes. */
   sessionStarted: boolean;
+}
+
+/** What a card's press tells the agent as the run's next message. */
+interface CardReply {
+  text: string;
+  /** The cards it answers; none for an owned card's verdict. */
+  answers: readonly string[];
+  /** Several replies in one message, which no single card shows. */
+  joined?: true;
+  /** Called once the agent has it, or nothing will send it any more. */
+  settled?: () => void;
+}
+
+function joinReplies(replies: readonly CardReply[]): CardReply {
+  const [only] = replies;
+  if (only !== undefined && replies.length === 1) {
+    return only;
+  }
+  return {
+    text: replies.map((reply) => reply.text).join('\n\n'),
+    answers: replies.flatMap((reply) => reply.answers),
+    joined: true,
+    settled: () => {
+      for (const reply of replies) {
+        reply.settled?.();
+      }
+    },
+  };
 }
 
 /** What identifies a deferred plan, so an identical re-ask adopts the card. */
@@ -746,12 +787,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly archiving = new Set<string>();
 
   /**
-   * Owned-card verdicts pressed while a turn ran, per run, sent when it ends
-   * ({@link deliverOwnedCardVerdict}). In memory only: the verdict row and
-   * the write are already durable, and a restart in between leaves the agent
-   * unaware of a verdict the transcript still shows.
+   * What a card tells the agent, pressed while a turn ran, per run, sent when
+   * it ends. An owned card's verdict is in memory only: its row and its write
+   * are already durable. An answer is in {@link answerOutbox} as well.
    */
-  private readonly heldVerdicts = new Map<string, string[]>();
+  private readonly heldReplies = new Map<string, CardReply[]>();
+  /** Replies on their way into a turn, each with its run: a queued message waits behind them. */
+  private readonly leavingReplies = new Map<CardReply, string>();
   /** Work an owned card's verdict waits to do until the chat's turn ends ({@link whenTurnEnds}). */
   private readonly heldActions = new Map<string, (() => Promise<void>)[]>();
   /** Told each time a chat's turn has ended — how held host turns are released. */
@@ -904,6 +946,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * owns.
    */
   private readonly leaseClaims = new Map<string, symbol>();
+
+  /**
+   * The cards raised between turns, by run and card id, each with whether the
+   * process that asked is still the run's: no turn sweeps them, so they end
+   * with that process ({@link closeOrphanedCards}).
+   */
+  private readonly betweenTurnCards = new Map<
+    string,
+    Map<string, () => boolean>
+  >();
 
   /**
    * Runs whose off-turn `running` flip is in flight — the same claim, for
@@ -1132,6 +1184,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly monitorStops?: MonitorStopNotes,
     /** Its handed-back script calls still running. Optional for the positional specs. */
     @Optional() private readonly scriptWaits?: ScriptWaits,
+    /** The turn a call to geniro's tools keeps waiting. Optional for the positional specs. */
+    @Optional() private readonly hostCallWaits?: HostCallWaits,
+    /** The answers no agent has been handed yet. Optional for the positional specs. */
+    @Optional() private readonly answerOutbox?: AnswerOutbox,
   ) {}
 
   /**
@@ -1659,6 +1715,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       allow,
       answer,
     );
+    if (snapshot.kind !== 'question' || allow) {
+      await this.answerOutbox?.accept(
+        runId,
+        snapshot.requestId,
+        delivery.message,
+      );
+    }
     try {
       await this.clearOwnPendingCard(runId, snapshot.requestId, em);
       await this.persist(
@@ -1685,18 +1748,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `run ${runId} deferred verdict write failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    try {
-      await this.sendMessage(runId, delivery.message, [], {
-        answersCard: snapshot.requestId,
+    await new Promise<void>((settled) => {
+      this.replyToAgent(runId, {
+        text: delivery.message,
+        answers: [snapshot.requestId],
+        settled,
       });
-    } catch (err) {
-      // An archived run, a run being deleted, a CLI that refused the send: the
-      // card is answered either way and the transcript says so, so this is the
-      // agent not hearing it rather than the answer being lost.
-      this.logger.error(
-        `run ${runId} could not deliver a deferred answer: ${err instanceof Error ? err.message : String(err)}`,
-      );
+    });
+  }
+
+  /** Send a card's answer now, behind any that already wait for the turn to end. */
+  private replyToAgent(runId: string, reply: CardReply): void {
+    if (this.heldReplies.has(runId)) {
+      this.holdReply(runId, reply);
+      this.releaseHeldReplies(runId);
+      return;
     }
+    void this.sendCardReply(runId, reply);
   }
 
   /**
@@ -1973,11 +2041,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ...(answer === undefined ? {} : { answer }),
       ...(outcome === undefined ? {} : { outcome }),
     });
+    const reply: CardReply = { text: message, answers: [] };
     if (this.mustHoldVerdict(runId)) {
-      this.holdVerdict(runId, message);
+      this.holdReply(runId, reply);
       return;
     }
-    await this.sendOwnedVerdict(runId, message);
+    await this.sendCardReply(runId, reply);
   }
 
   /**
@@ -2200,35 +2269,75 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     );
   }
 
-  private holdVerdict(runId: string, message: string): void {
-    this.heldVerdicts.set(runId, [
-      ...(this.heldVerdicts.get(runId) ?? []),
-      message,
+  private hasReplyToSend(runId: string): boolean {
+    return (
+      this.heldReplies.has(runId) ||
+      [...this.leavingReplies.values()].includes(runId)
+    );
+  }
+
+  private holdReply(runId: string, reply: CardReply): void {
+    this.heldReplies.set(runId, [
+      ...(this.heldReplies.get(runId) ?? []),
+      reply,
     ]);
   }
 
+  /** The answers among `replies` stay in the thread as not sent; the rest is dropped. */
+  private giveUpReplies(
+    runId: string,
+    replies: readonly CardReply[],
+    reason?: string,
+  ): void {
+    const answers = replies.flatMap((reply) => reply.answers);
+    // A deleted chat's rows are going, so none is written for it.
+    const recorded = this.deleting.has(runId)
+      ? this.answerOutbox?.handedOver(runId, answers)
+      : this.answerOutbox?.notSent(runId, answers, reason);
+    void Promise.resolve(recorded).finally(() => {
+      for (const reply of replies) {
+        reply.settled?.();
+      }
+    });
+  }
+
   /**
-   * Send the verdicts held behind a turn, now that it has ended — decided now,
-   * not when they were held: a chat being deleted or archived drops them (it
-   * would refuse the message, after writing a row for it), and a question card
-   * still standing keeps them waiting for the turn its answer starts.
+   * Send what was held behind a turn, now that it has ended — decided now, not
+   * when it was held: a chat being deleted or archived sends nothing (it would
+   * refuse the message, after writing a row for it), and a question card still
+   * standing keeps it waiting for the turn its answer starts. An answer never
+   * starts a chat whose turn the user `stopped`, and one the daemon's own stop
+   * interrupts is left to the next launch ({@link AnswerOutbox}).
    */
-  private releaseHeldVerdicts(runId: string): void {
+  private releaseHeldReplies(runId: string, stopped = false): void {
     this.releaseHeldActions(runId);
-    const held = this.heldVerdicts.get(runId);
-    if (held === undefined) {
+    const held = this.heldReplies.get(runId);
+    if (held === undefined || this.shuttingDown) {
       return;
     }
     if (this.deleting.has(runId) || this.archiving.has(runId)) {
-      this.heldVerdicts.delete(runId);
+      this.heldReplies.delete(runId);
       this.heldActions.delete(runId);
+      this.giveUpReplies(runId, held);
       return;
     }
-    if (this.mustHoldVerdict(runId)) {
+    const kept = stopped
+      ? held.filter((reply) => reply.answers.length === 0)
+      : held;
+    if (kept.length < held.length) {
+      this.giveUpReplies(
+        runId,
+        held.filter((reply) => !kept.includes(reply)),
+      );
+    }
+    if (kept.length > 0 && this.mustHoldVerdict(runId)) {
+      this.heldReplies.set(runId, kept);
       return;
     }
-    this.heldVerdicts.delete(runId);
-    void this.sendOwnedVerdict(runId, held.join('\n\n'));
+    this.heldReplies.delete(runId);
+    if (kept.length > 0) {
+      void this.sendCardReply(runId, joinReplies(kept));
+    }
   }
 
   /**
@@ -2333,34 +2442,54 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   releaseForTeam(runId: string): void {
     this.dropKeptHostTools(runId);
-    this.heldVerdicts.delete(runId);
+    this.heldReplies.delete(runId);
     this.heldActions.delete(runId);
     this.runPosture.delete(runId);
     this.sessions.close(runId, 'the chat became a team');
   }
 
-  private async sendOwnedVerdict(
-    runId: string,
-    message: string,
-  ): Promise<void> {
+  /**
+   * Hand a card's reply to the agent. Refused as busy (a turn whose sub-agents
+   * it would cancel, one claimed in between, a compaction) it is held for that
+   * turn's end; refused for good, an answer stays in the thread as not sent.
+   */
+  private async sendCardReply(runId: string, reply: CardReply): Promise<void> {
     if (this.deleting.has(runId) || this.archiving.has(runId)) {
+      this.giveUpReplies(runId, [reply]);
       return;
     }
+    const [answersCard] = reply.answers;
+    const { text, storedText } = literalAnswer(reply.text);
+    this.leavingReplies.set(reply, runId);
     try {
-      await this.sendMessage(runId, message, [], { ownTurn: true });
+      await this.sendMessage(runId, text, [], {
+        storedText,
+        ...(answersCard === undefined ? { ownTurn: true } : {}),
+        ...(answersCard === undefined || reply.joined === true
+          ? {}
+          : { answersCard }),
+      });
     } catch (err) {
-      // Busy after all (a turn claimed in between, a compaction): held for that
-      // turn's end instead. An archived or deleted run refuses for good — the
-      // card is answered either way and the transcript says so, so this is the
-      // agent not hearing it rather than the answer being lost.
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
-        this.holdVerdict(runId, message);
+        this.holdReply(runId, reply);
+        // The turn that refused it may be over by now, with nothing left to
+        // release it.
+        if (!this.registry.has(runId) && !this.finalizing.has(runId)) {
+          this.releaseHeldReplies(runId);
+        }
         return;
       }
+      const reason = err instanceof Error ? err.message : String(err);
       this.logger.error(
-        `run ${runId} could not deliver an owned-card verdict: ${err instanceof Error ? err.message : String(err)}`,
+        `run ${runId} could not deliver a card's answer: ${reason}`,
       );
+      this.giveUpReplies(runId, [reply], reason);
+      return;
+    } finally {
+      this.leavingReplies.delete(reply);
     }
+    await this.answerOutbox?.handedOver(runId, reply.answers);
+    reply.settled?.();
   }
 
   /**
@@ -4367,7 +4496,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * not an execution command that must reach the right engine.
    */
   async rename(runId: string, title: string): Promise<RunWire> {
-    return this.patchRunRow(runId, { title });
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (!run) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    await this.runDao.updateWithoutActivity(runId, { title }, em);
+    run.title = title;
+    const previews = await this.wireReads([run], em);
+    return this.announceRefiled(this.toRunWire(run, previews.of(runId)));
   }
 
   /**
@@ -4376,11 +4513,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * `updatedAt` so jotting a note does not move the thread up the sidebar.
    * Blank (whitespace only) clears them, so a row can never carry a notes
    * marker over an empty preview.
+   *
+   * `base` is the text the edit began from. When the thread's notes no longer
+   * read so, another device changed them meanwhile: nothing is written and the
+   * notes that stand come back.
    */
-  async setNotes(runId: string, notes: string): Promise<RunWire> {
-    return this.patchRunRow(runId, {
-      notes: notes.trim() === '' ? null : notes,
-    });
+  async setNotes(
+    runId: string,
+    notes: string,
+    base: string,
+  ): Promise<RunNotesWire> {
+    const em = this.em.fork();
+    const saved = await this.runDao.replaceNotes(
+      runId,
+      storedNotesOf(base),
+      storedNotesOf(notes),
+      em,
+    );
+    const run = await this.runDao.getById(runId, em);
+    if (!run) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    if (saved) {
+      const previews = await this.wireReads([run], em);
+      this.announceRefiled(this.toRunWire(run, previews.of(runId)));
+    }
+    return { saved, notes: run.notes };
   }
 
   /**
@@ -4435,26 +4593,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
     }
     return { runId, lastReadRootSeq: run.lastReadRootSeq };
-  }
-
-  /**
-   * Write user-owned fields of the run ROW and tell every window — the shared
-   * body of {@link rename} and {@link setNotes}. Without bumping `updatedAt`,
-   * so editing a label never re-sorts the sidebar.
-   */
-  private async patchRunRow(
-    runId: string,
-    patch: Partial<Pick<Run, 'title' | 'notes'>>,
-  ): Promise<RunWire> {
-    const em = this.em.fork();
-    const run = await this.runDao.getById(runId, em);
-    if (!run) {
-      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
-    }
-    await this.runDao.updateWithoutActivity(runId, patch, em);
-    Object.assign(run, patch);
-    const previews = await this.wireReads([run], em);
-    return this.announceRefiled(this.toRunWire(run, previews.of(runId)));
   }
 
   /**
@@ -4702,9 +4840,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // archive IS deleting the thread.
       this.teardown.endProcesses(runId);
       await this.retireStandingCard(runId);
-      // An archived run refuses messages, so a verdict held for it would only
-      // be refused at release.
-      this.heldVerdicts.delete(runId);
+      // An archived run refuses messages, so what is held for it goes no
+      // further: an answer is shown as not sent.
+      this.releaseHeldReplies(runId);
       this.heldActions.delete(runId);
       const archivedAt = new Date();
       // Shelving is not activity: the archive lists threads by when they were
@@ -4795,8 +4933,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.registry.cancel(run.id);
   }
 
-  /** Put an archived run back on the desk. Nothing else about it changed. */
-  async unarchive(runId: string): Promise<RunWire> {
+  /**
+   * Put an archived run back on the desk. `pinnedPosition` is the pin slot it
+   * held before its archive cleared it, for an Undo; without one it comes back
+   * unpinned.
+   */
+  async unarchive(
+    runId: string,
+    pinnedPosition: number | null = null,
+  ): Promise<RunWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
@@ -4805,8 +4950,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     await this.runDao.updateWithoutActivity(runId, { archivedAt: null }, em);
     run.archivedAt = null;
     this.teardown.resumeProcesses(runId);
+    if (pinnedPosition !== null) {
+      const band = await this.runDao.pinnedInScope(run.groupId, em);
+      await this.runDao.applyPinnedOrder(
+        band
+          .filter((row) => row.id !== runId)
+          .toSpliced(pinnedPosition, 0, run),
+        em,
+      );
+    }
     const previews = await this.wireReads([run], em);
-    return this.announceRefiled(this.toRunWire(run, previews.of(runId)));
+    const answer = this.toRunWire(run, previews.of(runId));
+    await this.announceBands(
+      pinnedPosition === null ? [] : [run.groupId],
+      [answer],
+      em,
+    );
+    return answer;
   }
 
   async getHistory(
@@ -5017,7 +5177,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // every other sweep's obligation: the transcript it would be written
       // into has just been destroyed.
       this.approvals.sweepDeferred(runId);
-      this.heldVerdicts.delete(runId);
+      this.giveUpReplies(runId, this.heldReplies.get(runId) ?? []);
+      this.heldReplies.delete(runId);
       this.heldActions.delete(runId);
       this.offTurnToolCalls.delete(runId);
       this.holds.forget(runId);
@@ -5223,7 +5384,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       adapter.getConfig().questionToolName,
       event.toolName,
     );
-    if (isQuestion && !stillKept()) {
+    if (!stillKept()) {
       respond(false);
       return true;
     }
@@ -5265,13 +5426,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         );
         return;
       }
-      if (isQuestion && !stillKept()) {
+      if (!stillKept()) {
         this.withdrawnWhileRaising.add(cardId);
         respond(false);
       }
       if (await this.finishRaising(runId, cardId, event.toolName)) {
         return;
       }
+      const raised =
+        this.betweenTurnCards.get(runId) ?? new Map<string, () => boolean>();
+      raised.set(cardId, stillKept);
+      this.betweenTurnCards.set(runId, raised);
       this.approvals.track({
         runId,
         memberId: SINGLE_AGENT_NODE,
@@ -6200,6 +6365,49 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
+  /** Close the cards whose asking process is gone: nothing can take their answer. */
+  private closeOrphanedCards(runId: string): void {
+    const raised = this.betweenTurnCards.get(runId);
+    if (raised === undefined) {
+      return;
+    }
+    const orphaned: PendingApproval[] = [];
+    for (const [cardId, stillKept] of raised) {
+      if (stillKept()) {
+        continue;
+      }
+      raised.delete(cardId);
+      const card = this.approvals.abandon(runId, cardId);
+      if (card !== null) {
+        orphaned.push(card);
+      }
+    }
+    if (raised.size === 0) {
+      this.betweenTurnCards.delete(runId);
+    }
+    if (orphaned.length === 0 || this.deleting.has(runId)) {
+      return;
+    }
+    this.announceAwaiting(runId);
+    void (async () => {
+      const em = this.em.fork();
+      for (const card of orphaned) {
+        await this.persist(
+          em,
+          runId,
+          await this.seqs.reserve(runId),
+          'unanswerable',
+          null,
+          unanswerablePayload(card),
+        );
+      }
+    })().catch((err: unknown) => {
+      this.logger.error(
+        `run ${runId} could not close the cards of its ended process: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
+
   /**
    * The run's CLI process is gone, so no terminal event is ever coming.
    *
@@ -6248,6 +6456,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     exited = false,
     cause: SessionCloseCause | null = null,
   ): Promise<void> {
+    this.closeOrphanedCards(runId);
     this.clearDelegateLease(runId);
     // No process, so nothing is held for: a hold announced between turns has
     // no finalizer to clear it, and its own release arrives after the session
@@ -6908,11 +7117,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private retriedMessage(
     runId: string,
     failed: FailedTurn,
-  ): {
-    text: string;
-    images: SendMessageImage[];
-    hostRow?: HostRowWire;
-  } | null {
+  ):
+    (SentWords & { images: SendMessageImage[]; hostRow?: HostRowWire }) | null {
     const added = resendContent(this.attachments, runId, failed.asked);
     if (failed.hostSeq === null) {
       return added;
@@ -7007,6 +7213,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...retryOf,
         ownTurn: true,
         ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
+        storedText: resend.storedText,
       });
       return { retried: true };
     }
@@ -7138,11 +7345,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (options.hostRow === undefined) {
       this.commandEndWakes?.userSpoke(runId);
     }
+    const { storedText, resends } = options;
+    const said =
+      resends === undefined
+        ? { text, storedText }
+        : await this.messageSends.wordsOf(runId, { text, storedText }, resends);
     return this.messageSends.send(
       runId,
-      options.storedText ?? text,
+      storedText ?? text,
       options.clientMessageId,
-      () => this.sendMessageOnce(em, run, text, images, options),
+      () =>
+        this.sendMessageOnce(em, run, said.text, images, {
+          ...options,
+          storedText: said.storedText,
+        }),
       options.pressTrace,
       options.resends,
     );
@@ -7246,6 +7462,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // Synchronous, so it cannot open a window ahead of the claim below.
     if (this.compactingRuns.has(runId)) {
       throw runBusy('the agent is compacting its conversation');
+    }
+    if (options.waitForAnswer === true && this.hasReplyToSend(runId)) {
+      throw runBusy('your answer goes to the agent first');
     }
     // Reserve the run synchronously BEFORE any further await — this closes the
     // check-then-act window where two concurrent messages would both pass the
@@ -7357,7 +7576,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.compactingRuns.delete(runId);
       }
     };
-    const endFailedStart = (): void => {
+    const endFailedStart = (stopped = false): void => {
       this.startStops.delete(runId);
       // A Stop pressed while this turn was only CLAIMED has no terminal event
       // left to consume it; dropped here, before the claim is, so it cannot be
@@ -7370,7 +7589,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.announceAwaiting(runId);
       }
       releaseCompaction();
-      this.releaseHeldVerdicts(runId);
+      this.releaseHeldReplies(runId, stopped);
       this.notifyTurnSettled(runId);
     };
     // Whether any window shows this run working — already `running` from an
@@ -7665,6 +7884,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 'user',
                 {
                   text: options.storedText ?? text,
+                  ...literalMark({ text, storedText: options.storedText }),
                   ...(attachments.length > 0 ? { images: attachments } : {}),
                   ...(options.apply === undefined
                     ? {}
@@ -8024,7 +8244,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * same turn (measured — 14 seconds later on the reported run), and a map
        * outliving the turn would offer a card the sweep has already closed.
        */
-      const standingQuestions = new StandingQuestions();
+      const standingQuestions = new StandingQuestions((requestId) => {
+        void this.answerOutbox?.handedOver(runId, [requestId]);
+        heldAnswers.get(requestId)?.();
+      });
+      /** What ends the wait on each answer given while no ask was on the line. */
+      const heldAnswers = new Map<string, () => void>();
       /** What each of this turn's own cards asks, by request id, for a hand-over at its end. */
       const askedCards = new Map<
         string,
@@ -8220,14 +8445,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   return false;
                 }
                 // Reaches the agent when one is still on the line; otherwise
-                // the client's 60s deadline lapsed while the user was
-                // answering and the outcome is HELD for the retry, which is
-                // the whole point of the card outliving the call.
-                standingQuestions.deliver(
+                // its client gave the call up while the user was answering, and
+                // the outcome is HELD: a retry collects it, or the turn's end
+                // sends it as the next message ({@link sendHeldAnswers}).
+                const heard = standingQuestions.deliver(
                   key,
                   record,
                   hostQuestionOutcomeOf(allow, answer),
                 );
+                if (!heard && allow) {
+                  void this.answerOutbox?.accept(
+                    runId,
+                    requestId,
+                    deferredAnswerMessage(allow, answer),
+                  );
+                }
+                const handedOver = heard
+                  ? undefined
+                  : new Promise<void>((resolve) => {
+                      heldAnswers.set(requestId, resolve);
+                    });
                 this.announceAwaiting(
                   runId,
                   runningToolActivity() ?? idleActivity(),
@@ -8249,7 +8486,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     },
                   );
                 });
-                return chain;
+                return handedOver === undefined
+                  ? chain
+                  : chain.then(() => handedOver);
               },
             });
             this.announceAwaiting(runId);
@@ -9830,6 +10069,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       owningSession = this.sessions.peek(runId);
       this.registry.register(runId, handle);
+      this.hostCallWaits?.turnStarted(runId, SINGLE_AGENT_NODE, handle);
       this.startStops.delete(runId);
       this.commandEndWakes?.turnStarted(chatWakeOwner(runId));
       // A Stop can arrive during the claim→register window, before there is
@@ -9935,6 +10175,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             : { status: 'unavailable', reason: TURN_ENDED_UNANSWERED },
         );
       };
+      /** The answers no retry collected: with no ask left to take them, they go as the next message. */
+      const sendHeldAnswers = (): void => {
+        for (const { requestId, outcome } of standingQuestions.takeHeld()) {
+          this.holdReply(runId, {
+            text: deferredAnswerMessage(
+              outcome.status === 'answered',
+              outcome.status === 'answered' ? outcome.answer : undefined,
+            ),
+            answers: [requestId],
+            settled: heldAnswers.get(requestId),
+          });
+        }
+      };
       const finalized = handle.done
         .then(async () => {
           await chain; // drain pending persists before finalizing
@@ -9946,6 +10199,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // has just been drained, so a report landing after this point would
           // reserve a seq against a turn that has finished writing.
           disposeHostTools();
+          sendHeldAnswers();
           await handOverQuestion();
           standingQuestions.sweep({
             status: 'unavailable',
@@ -10140,7 +10394,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // compaction claim is gone: a verdict held behind this turn starts the
       // next one (`deliverOwnedCardVerdict`).
       void finalized.finally(() => {
-        this.releaseHeldVerdicts(runId);
+        this.releaseHeldReplies(runId, settledStatus === 'cancelled');
         this.notifyTurnSettled(runId);
       });
       // After the finalizer rather than inside it: the claim this turn held
@@ -10189,7 +10443,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               { reason: 'stopped before the agent started' },
             );
             await this.setRunStatus(em, runId, 'cancelled');
-            endFailedStart();
+            endFailedStart(true);
             return openingWire;
           }
         } catch (stopErr) {
@@ -10540,6 +10794,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const seq = await this.seqs.reserve(runId);
     return this.persist(em, runId, seq, 'message', 'user', {
       text: storedText ?? text,
+      ...literalMark({ text, storedText }),
       ...(attachments.length > 0 ? { images: attachments } : {}),
       ...withheldMark(storedText ?? text, withheld),
       ...(resends === undefined ? {} : { resends }),

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   addPolledSpendToTotals,
   applyPolledSpend,
-  nodePolledSpend,
   polledDollars,
   pollsSpendFor,
   withNodePolledSpend,
@@ -56,48 +55,6 @@ describe('addPolledSpendToTotals', () => {
         polledCostEvents: null,
       }),
     ).toBe(totals);
-  });
-});
-
-describe('nodePolledSpend', () => {
-  const polled = (kind: string | null) => kind === 'cursor-agent';
-
-  it('answers a polled member’s own figure', () => {
-    expect(
-      nodePolledSpend(
-        {
-          agentKind: 'cursor-agent',
-          polledCostCents: 300,
-          polledCostEvents: 1,
-        },
-        polled,
-      ),
-    ).toEqual({ polledCostCents: 300, polledCostEvents: 1 });
-  });
-
-  it('never gives a member of a self-pricing CLI a polled bill', () => {
-    // Its turns carry their own price; a stray figure on its row must not be
-    // read as a second one.
-    expect(
-      nodePolledSpend(
-        { agentKind: 'claude', polledCostCents: 300, polledCostEvents: 1 },
-        polled,
-      ),
-    ).toEqual({ polledCostCents: null, polledCostEvents: null });
-  });
-});
-
-describe('nodePolledSpend — agent pool', () => {
-  const polled = (kind: string | null) => kind === 'cursor-agent';
-
-  it('answers a pooled member’s bill when a pool member other than its stamp polls', () => {
-    expect(
-      nodePolledSpend(
-        { agentKind: 'claude', polledCostCents: 300, polledCostEvents: 1 },
-        polled,
-        ['claude', 'cursor-agent'],
-      ),
-    ).toEqual({ polledCostCents: 300, polledCostEvents: 1 });
   });
 });
 

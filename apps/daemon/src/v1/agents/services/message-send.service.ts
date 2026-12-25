@@ -10,6 +10,7 @@ import {
 import { ItemDao } from '../dao/item.dao';
 import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
+import { literalAnswer, type SentWords } from '../utils/literal-answer';
 
 /** The shared replay boundary for chat, team and call-message sends. */
 @Injectable()
@@ -104,6 +105,20 @@ export class MessageSendService {
     assertNothingWithheld(
       asked.length > 0 ? asked : [{ payload: JSON.stringify({ text }) }],
     );
+  }
+
+  /** The words a message goes out with: a card's answer sent again is still no command. */
+  async wordsOf(
+    runId: string,
+    words: SentWords,
+    resends: readonly string[],
+  ): Promise<SentWords> {
+    const literal = literalAnswer(words.text);
+    return words.storedText === undefined &&
+      literal.storedText !== undefined &&
+      (await this.items.isLiteralAnswer(runId, resends, words.text))
+      ? literal
+      : words;
   }
 
   /**

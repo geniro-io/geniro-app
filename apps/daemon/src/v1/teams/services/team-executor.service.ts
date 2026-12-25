@@ -108,6 +108,7 @@ import {
 } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import {
@@ -134,6 +135,7 @@ import { FreshSessionContextRecorder } from '../../agents/services/fresh-session
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import { HeldWorkService } from '../../agents/services/held-work.service';
+import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import {
   HostWakeBus,
@@ -250,6 +252,7 @@ import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import {
+  deferredAnswerMessage,
   HOST_MCP_SERVER_NAME,
   hostCardQuestions,
   hostQuestionCardInput,
@@ -263,6 +266,7 @@ import {
   asString,
   parseJsonColumn,
 } from '../../agents/utils/json-util';
+import { literalMark, type SentWords } from '../../agents/utils/literal-answer';
 import {
   endsReasoningStretch,
   isLiveWordsEvent,
@@ -299,7 +303,6 @@ import {
 } from '../../agents/utils/open-shells';
 import { persistItemAndEmit, runToWire } from '../../agents/utils/persist-item';
 import {
-  nodePolledSpend,
   pollsSpendFor,
   withNodePolledSpend,
 } from '../../agents/utils/polled-spend';
@@ -374,6 +377,7 @@ import {
   threadMessagesRow,
 } from '../../agents/utils/thread-message-text';
 import { isFolderGone } from '../../agents/utils/turn-folder';
+import { turnKindReader } from '../../agents/utils/turn-kinds';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -1006,18 +1010,20 @@ function callNotRunning(): ConflictException {
 
 /** A user message row's payload — pictures only when there are any. */
 function messagePayload(
-  text: string,
+  words: SentWords,
   stored: readonly AttachmentWire[],
   review?: ReviewPayload,
   resends?: readonly string[],
 ): {
   text: string;
+  literal?: true;
   images?: AttachmentWire[];
   review?: ReviewPayload;
   resends?: readonly string[];
 } {
   return {
-    text,
+    text: words.storedText ?? words.text,
+    ...literalMark(words),
     ...(stored.length > 0 ? { images: [...stored] } : {}),
     ...(review === undefined ? {} : { review }),
     ...(resends === undefined ? {} : { resends }),
@@ -1367,6 +1373,10 @@ export class TeamExecutorService
     @Optional() private readonly cliProfiles?: CliProfilesService,
     /** How members mark their commits. Optional for the positional specs. */
     @Optional() private readonly commitAttribution?: CommitAttributionService,
+    /** The turn a call to geniro's tools keeps waiting. Optional for the positional specs. */
+    @Optional() private readonly hostCallWaits?: HostCallWaits,
+    /** The answers no agent has been handed yet. Optional for the positional specs. */
+    @Optional() private readonly answerOutbox?: AnswerOutbox,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -3280,6 +3290,10 @@ export class TeamExecutorService
     this.commandEndWakes?.userSpoke(runId);
     const held =
       readRestartContinuation(run.restartContinuation ?? null)?.held === true;
+    const said =
+      resends === undefined
+        ? { text, storedText }
+        : await this.messageSends.wordsOf(runId, { text, storedText }, resends);
     return this.messageSends.send(
       runId,
       storedText ?? text,
@@ -3297,9 +3311,8 @@ export class TeamExecutorService
         void this.memberQuestionCards?.retireForUserMessage(runId);
         if (held) {
           const continued = await this.heldContinuation(runId, {
-            text,
+            ...said,
             images,
-            storedText,
             review: review?.payload,
             resends,
           });
@@ -3310,10 +3323,10 @@ export class TeamExecutorService
         return this.deliverOrWalk(
           em,
           run,
-          text,
+          said.text,
           images,
           backgroundWork,
-          storedText,
+          said.storedText,
           review,
           { resends },
         );
@@ -3885,7 +3898,7 @@ export class TeamExecutorService
       resend.images,
       null,
       { leadTurn: true, trustedFolder: folder },
-      undefined,
+      resend.storedText,
       undefined,
       { resends: resend.resends },
     );
@@ -4222,7 +4235,7 @@ export class TeamExecutorService
       seedRow === null ? 'user' : null,
       seedRow ??
         messagePayload(
-          storedText ?? text,
+          { text, storedText },
           storedImages,
           review,
           extras?.resends,
@@ -5580,8 +5593,12 @@ export class TeamExecutorService
     // what a polled bill is added to (`withNodePolledSpend`).
     const selfPriced = new Map<string, ChatTotalsWire>();
     const callSelfPriced = new Map<string, ChatTotalsWire>();
-    const stampKinds = new Map(
-      rows.map((row) => [row.memberId, row.agentKind]),
+    const pollsSpend = (kind: string | null): boolean =>
+      pollsSpendFor(adapters, kind);
+    const turnKindOf = await turnKindReader(
+      usageRows,
+      new Map(rows.map((row) => [row.memberId, row.agentKind])),
+      () => this.nodeStateDao.recordedTurnKinds(runId, em),
     );
     // Each conversation's newest turn ending and the lifetime last stated for
     // it, per call and per member's own conversation — what its prompt-cache
@@ -5674,12 +5691,7 @@ export class TeamExecutorService
       if (figures === null) {
         continue;
       }
-      if (
-        !pollsSpendFor(
-          adapters,
-          member?.agentKind ?? stampKinds.get(turn.memberId) ?? null,
-        )
-      ) {
+      if (!pollsSpend(turnKindOf(turn, payload))) {
         addTo(selfPriced, turn.memberId, figures);
         if (callId !== null) {
           addTo(callSelfPriced, callId, figures);
@@ -5867,11 +5879,7 @@ export class TeamExecutorService
       totals: withNodePolledSpend(
         byMember.get(row.memberId) ?? emptyTotals(),
         selfPriced.get(row.memberId) ?? emptyTotals(),
-        nodePolledSpend(
-          row,
-          (kind) => pollsSpendFor(adapters, kind),
-          poolKinds.get(row.memberId),
-        ),
+        row,
       ),
       mainTotals: byOwnConversation.get(row.memberId) ?? emptyTotals(),
       promptCacheExpiresAt: cacheExpiryOf(mainCache.get(row.memberId)),
@@ -8683,7 +8691,12 @@ export class TeamExecutorService
       const deferQuestions =
         adapter.getConfig().hostQuestionDeferredReason !== null;
       /** The question cards this turn has up, swept when it ends. */
-      const standingQuestions = new StandingQuestions();
+      const standingQuestions = new StandingQuestions((requestId) => {
+        void this.answerOutbox?.handedOver(runId, [requestId]);
+        heldAnswers.get(requestId)?.();
+      });
+      /** What ends the wait on each answer given while no ask was on the line. */
+      const heldAnswers = new Map<string, () => void>();
       /** What each of this turn's own cards asks, by card id, for a hand-over at its end. */
       const askedCards = new Map<
         string,
@@ -8869,11 +8882,23 @@ export class TeamExecutorService
                 }
                 openCards.delete(cardId);
                 this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
-                standingQuestions.deliver(
+                const heard = standingQuestions.deliver(
                   key,
                   card,
                   hostQuestionOutcomeOf(allow, answer),
                 );
+                if (!heard && allow) {
+                  void this.answerOutbox?.accept(
+                    runId,
+                    cardId,
+                    deferredAnswerMessage(allow, answer),
+                  );
+                }
+                const handedOver = heard
+                  ? undefined
+                  : new Promise<void>((resolve) => {
+                      heldAnswers.set(cardId, resolve);
+                    });
                 enqueue(async () => {
                   await persistItem(node.id, 'approval_verdict', null, {
                     id: cardId,
@@ -8883,7 +8908,9 @@ export class TeamExecutorService
                   });
                 });
                 this.announceAwaiting(runId);
-                return drained();
+                return handedOver === undefined
+                  ? drained()
+                  : drained().then(() => handedOver);
               },
             });
             this.announceAwaiting(runId);
@@ -8898,14 +8925,20 @@ export class TeamExecutorService
           !onDemand.has(node.id) &&
           nodePoolMembers.has(node.id));
       // Stamped on every row that can carry this turn's spend, in the turn and
-      // after it: which CLI and model that spend is filed under (`turnMemberOf`).
-      const usageOwner = (kind: string): Record<string, string> =>
-        stampUsage && carriesUsage(kind)
+      // after it: which CLI and model that spend is filed under
+      // (`turnMemberOf`), and on a member's own turn the CLI alone, which a
+      // later move to another one must not change (`turnAgentKindOf`).
+      const usageOwner = (kind: string): Record<string, string> => {
+        if (!carriesUsage(kind)) {
+          return {};
+        }
+        return stampUsage
           ? {
               agentKind: node.agent,
               ...(node.model !== undefined ? { agentModel: node.model } : {}),
             }
-          : {};
+          : { turnAgentKind: node.agent };
+      };
       // A sub-agent can outweigh the turn in `usage.contextModel`, so the announced model is stamped.
       const turnStamp = (
         kind: string,
@@ -10641,6 +10674,32 @@ export class TeamExecutorService
           });
       };
       /**
+       * The user's answers no retry collected: with no ask left to take them,
+       * they wake this conversation, unless the user stopped it.
+       */
+      const sendHeldAnswers = (): void => {
+        const held = standingQuestions.takeHeld();
+        if (callContext !== undefined || this.shuttingDown) {
+          return;
+        }
+        for (const { requestId, outcome: said } of held) {
+          const settled = heldAnswers.get(requestId);
+          if (outcome === 'cancelled') {
+            void Promise.resolve(
+              this.answerOutbox?.notSent(runId, [requestId]),
+            ).finally(settled);
+          } else if (said.status === 'answered' || said.status === 'declined') {
+            this.memberQuestionCards?.tell(
+              runId,
+              node.id,
+              requestId,
+              said,
+              settled,
+            );
+          }
+        }
+      };
+      /**
        * A completed callee turn whose question to its caller is still
        * unanswered leaves the question standing and its call open: the call is
        * held on it, and the answer continues the callee inside the same call.
@@ -10677,6 +10736,7 @@ export class TeamExecutorService
           if (callContext === undefined) {
             this.keepMemberAsker(runId, node.id);
           }
+          sendHeldAnswers();
           handOverQuestion();
           keepAskedCaller();
           standingQuestions.sweep({
@@ -10707,6 +10767,7 @@ export class TeamExecutorService
         callsBySessionKey.set(sessionKey, calls);
       }
       conversationTurns.set(caller, handle);
+      this.hostCallWaits?.turnStarted(runId, caller, handle);
       let turnEnded = false;
       const endTurn = (): void => {
         turnEnded = true;
@@ -13348,7 +13409,7 @@ export class TeamExecutorService
       try {
         item = await persistUserMessage(null, {
           ...messagePayload(
-            storedText ?? text,
+            { text, storedText },
             stored,
             review?.payload,
             extras?.resends,
@@ -13427,7 +13488,7 @@ export class TeamExecutorService
         }
         noteCallMessage(callId, storedText ?? text);
         return persistUserMessage(node.id, {
-          ...messagePayload(storedText ?? text, [], undefined, resends),
+          ...messagePayload({ text, storedText }, [], undefined, resends),
           nodeId: node.id,
           callId,
         });
@@ -13461,7 +13522,7 @@ export class TeamExecutorService
       // the conversation this call speaks in.
       releaseWaitsFor(callee, conversationId);
       return persistUserMessage(callee.id, {
-        ...messagePayload(storedText ?? text, stored, undefined, resends),
+        ...messagePayload({ text, storedText }, stored, undefined, resends),
         nodeId: callee.id,
         callId,
         deliveryId,
@@ -14060,7 +14121,7 @@ export class TeamExecutorService
           null,
           'message',
           'user',
-          messagePayload(seedPrompt, run.seedAttachments),
+          messagePayload({ text: seedPrompt }, run.seedAttachments),
         );
       });
     }

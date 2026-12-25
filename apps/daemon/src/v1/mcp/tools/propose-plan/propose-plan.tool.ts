@@ -46,7 +46,7 @@ export class ProposePlanTool extends BaseMcpTool {
     // unlike the drawing tools — unless this CLI
     // will not hold the call open, when the sink answers `posted` at once and
     // the verdict arrives as the run's next message.
-    const outcome = await context.whileCancellable((signal) =>
+    const outcome = await this.waiting(context, (signal) =>
       this.plans.propose(
         runId,
         memberId,

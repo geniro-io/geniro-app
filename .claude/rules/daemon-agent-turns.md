@@ -38,7 +38,7 @@ In `utils/spawn-cli.ts` unless noted.
 - These holds are what each adapter's `backgroundWork.agentNote` promises the agent: change a hold, re-check its note. Never put a hold's bounds in the note. `DELEGATE_HOLD_IDLE_MS` stays under spawn-cli's silence deadline.
 - Every user-facing claude turn runs on a kept (`session`) process. Never send one back to a stdin-closed process: there claude holds back its own first result, waits on background commands too, and stops its agents after 10 idle minutes. A process spawned without the permission dialogue is respawned, never re-moded.
 - A turn never settles on a continuation's result (`turn_complete.continuation`), unless the continuation absorbed this turn's prompt.
-- The silence deadline does not run while a verdict is outstanding.
+- The silence deadline does not run while a verdict is outstanding, nor while a waiting call to geniro's own tools is open (`HostCallWaits`, `AgentTurnHandle.pauseSilence`): geniro is what the CLI waits on. A full window starts when it ends.
 
 ## Follow-ups and Stop
 

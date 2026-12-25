@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   app,
   BrowserWindow,
+  dialog,
   nativeImage,
   powerMonitor,
   powerSaveBlocker,
@@ -125,6 +126,11 @@ import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
 import { ToolUsageConfigPush } from './tool-usage-config-push';
 import { reportUncaughtErrors } from './uncaught-error-report';
+import {
+  discardEditsQuestion,
+  editsSettled,
+  type Leaving,
+} from './unsaved-edits';
 import { createUpdateService } from './update-service';
 import {
   describeLoadFailure,
@@ -647,6 +653,8 @@ let mainWindow: BrowserWindow | null = null;
  * `close` handler can tell a quit from a ⌘W — see `createWindow`.
  */
 let isQuitting = false;
+/** A ⌘Q is waiting on the window's edits or tearing down, so a second one starts nothing. */
+let quitAsked = false;
 let teardownDone = false;
 /**
  * Built inside `whenReady`, once `registerIpc` has returned the `IpcRegistry`
@@ -883,6 +891,37 @@ function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
   });
 }
 
+/** Whether the main window may go: its edits are on disk, or the user discards what is not. */
+async function mayLeaveEdits(leaving: Leaving): Promise<boolean> {
+  try {
+    return await editsSettled(
+      mainWindow,
+      async (unsaved) => {
+        if (mainWindow === null || mainWindow.isDestroyed()) {
+          return true;
+        }
+        showWindow(mainWindow);
+        const { response } = await dialog.showMessageBox(
+          mainWindow,
+          discardEditsQuestion(leaving, unsaved),
+        );
+        return response === 0;
+      },
+      (message, context) => {
+        void reportMainLog(supervisor.getHandle(), 'warn', message, context);
+      },
+    );
+  } catch (err) {
+    void reportMainLog(
+      supervisor.getHandle(),
+      'error',
+      `could not ask about unsaved edits: ${err instanceof Error ? err.message : String(err)}`,
+      { source: 'unsaved-edits' },
+    );
+    return true;
+  }
+}
+
 function createWindow(): void {
   // Asked, not applied: `themeSource` is already current (set at launch and by
   // every theme change), so this path only needs to KNOW what is being painted.
@@ -945,6 +984,24 @@ function createWindow(): void {
       event.preventDefault();
       win.hide();
     }
+  });
+
+  // A page that holds edits keeps the window from unloading; Electron then drops the reload in silence.
+  let reloadConfirmed = false;
+  win.webContents.on('will-prevent-unload', (event) => {
+    if (isQuitting || reloadConfirmed) {
+      event.preventDefault();
+      return;
+    }
+    void mayLeaveEdits('reload').then((leave) => {
+      if (leave && !win.isDestroyed()) {
+        reloadConfirmed = true;
+        win.webContents.reload();
+      }
+    });
+  });
+  win.webContents.on('did-finish-load', () => {
+    reloadConfirmed = false;
   });
 
   win.on('ready-to-show', () => showWindow(win));
@@ -1449,9 +1506,6 @@ function main(): void {
 
   // Tear the owned daemon down cleanly before the app exits.
   app.on('before-quit', (event) => {
-    // First, and unconditionally: the windows close after this, and each one's
-    // `close` handler must see a quit rather than a ⌘W to hide.
-    isQuitting = true;
     if (teardownDone) {
       return;
     }
@@ -1459,6 +1513,24 @@ function main(): void {
     // whatever any step below does — a step that throws must never be able to
     // swallow the quit.
     event.preventDefault();
+    if (quitAsked) {
+      return;
+    }
+    quitAsked = true;
+    void mayLeaveEdits('quit').then((leave) => {
+      if (leave) {
+        quitNow();
+        return;
+      }
+      quitAsked = false;
+      quitCause = 'quit';
+    });
+  });
+
+  function quitNow(): void {
+    // The windows close after this, and each one's `close` handler must see a
+    // quit rather than a ⌘W to hide.
+    isQuitting = true;
     void teardownThenQuit(
       [
         // Nothing should fire a check into a process that is on its way out —
@@ -1491,10 +1563,13 @@ function main(): void {
       ],
       () => {
         teardownDone = true;
+        if (quitCause === 'self-update') {
+          app.relaunch();
+        }
         app.quit();
       },
     );
-  });
+  }
 
   // Put a downloaded update in place — HERE, and nowhere earlier. By now every
   // window is closed and the daemon has stopped, so nothing is reading the

@@ -1040,7 +1040,7 @@ describe('createUpdateService', () => {
 
     (service as unknown as { deps: UpdateServiceDeps }).deps.relaunch();
 
-    expect(electron.calls).toEqual(['before-relaunch', 'relaunch', 'quit']);
+    expect(electron.calls).toEqual(['before-relaunch', 'quit']);
   });
 });
 

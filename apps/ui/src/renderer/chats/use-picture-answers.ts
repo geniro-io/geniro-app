@@ -25,6 +25,8 @@ export interface PictureAnswer<Card> {
   runId: string;
   requestId: string;
   answer: string;
+  /** The answer as one message with its pictures reads, kept when neither was sent. */
+  unsentAnswer?: string;
   images: SendMessageDtoImagesInner[];
   /** What the surface draws the question from, kept while the answer is not in. */
   card: Card;
@@ -85,7 +87,7 @@ export function usePictureAnswers<Card>(
         runId,
         requestId,
         card,
-      }: Omit<PictureAnswer<Card>, 'answer' | 'images'>,
+      }: Omit<PictureAnswer<Card>, 'answer' | 'unsentAnswer' | 'images'>,
       reason: string,
       isClosed: boolean,
     ): void => {
@@ -116,6 +118,7 @@ export function usePictureAnswers<Card>(
       runId,
       requestId,
       answer,
+      unsentAnswer,
       images,
       card,
     }: PictureAnswer<Card>): Promise<void> => {
@@ -130,7 +133,7 @@ export function usePictureAnswers<Card>(
           apis.chats.answerWithImages({
             runId,
             requestId,
-            answerWithImagesDto: { answer, images },
+            answerWithImagesDto: { answer, unsentAnswer, images },
           }),
         );
       } catch (err) {

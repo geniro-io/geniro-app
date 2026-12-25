@@ -40,6 +40,7 @@ import type {
   LocalFileWire,
   LocalImageWire,
   RunArtifactsWire,
+  RunNotesWire,
   RunOutcomesWire,
   RunProcessesWire,
   RunReadWire,
@@ -98,6 +99,7 @@ import {
   RetryChatDto,
   RunArtifactsDto,
   RunDto,
+  RunNotesDto,
   RunOutcomesDto,
   RunProcessesDto,
   RunReadDto,
@@ -125,6 +127,7 @@ import {
   ThreadOverviewQueryDto,
   ToldMonitorStopDto,
   TrustFolderDto,
+  UnarchiveRunQueryDto,
   UpdateChatSettingsDto,
   UploadChatFileDto,
 } from '../dto/chat.dto';
@@ -286,12 +289,12 @@ export class ChatController {
 
   @Patch(':runId/notes')
   @ApiOperation({ operationId: 'setRunNotes' })
-  @ZodResponse({ status: 200, type: RunDto })
+  @ZodResponse({ status: 200, type: RunNotesDto })
   setNotes(
     @Param('runId') runId: string,
     @Body() dto: SetRunNotesDto,
-  ): Promise<RunWire> {
-    return this.chatService.setNotes(runId, dto.notes);
+  ): Promise<RunNotesWire> {
+    return this.chatService.setNotes(runId, dto.notes, dto.base);
   }
 
   @Post(':runId/seen')
@@ -990,8 +993,11 @@ export class ChatController {
   @Post(':runId/unarchive')
   @ApiOperation({ operationId: 'unarchiveChat' })
   @ZodResponse({ status: 200, type: RunDto })
-  unarchive(@Param('runId') runId: string): Promise<RunWire> {
-    return this.chatService.unarchive(runId);
+  unarchive(
+    @Param('runId') runId: string,
+    @Query() query: UnarchiveRunQueryDto,
+  ): Promise<RunWire> {
+    return this.chatService.unarchive(runId, query.pinnedPosition);
   }
 
   @Delete(':runId')

@@ -155,6 +155,11 @@ const press = async (
   await flush();
 };
 const COMMAND_D = { key: 'd', code: 'KeyD', metaKey: true };
+/** Never 0, which React reads as an event without a time. */
+let eventTime = 1;
+const holdOn = (): void => {
+  eventTime += HOLD_MS;
+};
 
 /** A mouse press as the browser makes it: what is under the pointer by then takes the focus, unless the press was kept from it. */
 const clickWithMouse = async (pressed: HTMLElement): Promise<void> => {
@@ -225,6 +230,9 @@ async function show(...fields: React.JSX.Element[]): Promise<void> {
 }
 
 beforeEach(() => {
+  vi.spyOn(Event.prototype, 'timeStamp', 'get').mockImplementation(
+    () => eventTime,
+  );
   runtime.remote = false;
   dictation.cancel();
   dictation.offer(null);
@@ -371,9 +379,7 @@ describe('dictating into a message field', () => {
     await show(<Field key="a" id="a" />);
     act(() => button('Dictate (⌘D)')!.click());
     await flush();
-    await new Promise((resolve) => {
-      setTimeout(resolve, HOLD_MS + 50);
-    });
+    holdOn();
     act(() => {
       window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
     });
@@ -384,9 +390,7 @@ describe('dictating into a message field', () => {
     await show(<Field key="a" id="a" />);
     field('a').focus();
     await press(field('a'), COMMAND_D);
-    await new Promise((resolve) => {
-      setTimeout(resolve, HOLD_MS + 50);
-    });
+    holdOn();
     await press(field('a'), { key: 'Meta', code: 'MetaLeft' }, 'keyup');
     expect(field('a').value).toBe('сделай commit');
   });

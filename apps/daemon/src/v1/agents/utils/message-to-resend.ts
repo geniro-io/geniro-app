@@ -4,6 +4,7 @@ import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
+import { literalAnswer, type SentWords } from './literal-answer';
 
 /**
  * The user message a retry re-sends, with its attachments read back as bytes.
@@ -30,12 +31,14 @@ export async function messageToResend(
   },
   runId: string,
   em: EntityManager,
-): Promise<{
-  text: string;
-  images: SendMessageImage[];
-  /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
-  resends?: string[];
-} | null> {
+): Promise<
+  | (SentWords & {
+      images: SendMessageImage[];
+      /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
+      resends?: string[];
+    })
+  | null
+> {
   const row = await itemDao.latestUserMessage(runId, em);
   if (row === null) {
     return null;
@@ -54,12 +57,12 @@ export function resendContent(
   attachments: Pick<AttachmentStoreService, 'read'>,
   runId: string,
   rows: readonly { payload: string }[],
-): { text: string; images: SendMessageImage[] } | null {
+): (SentWords & { images: SendMessageImage[] }) | null {
   const payloads = rows.map((row) => asRecord(parseJsonColumn(row.payload)));
-  const text = payloads
-    .map((payload) => asString(payload?.['text']) ?? '')
-    .filter((each) => each.trim() !== '')
-    .join('\n\n');
+  const worded = payloads.filter(
+    (payload) => (asString(payload?.['text']) ?? '').trim() !== '',
+  );
+  const text = worded.map((payload) => payload?.['text']).join('\n\n');
   const stored = payloads.flatMap((payload) => asArray(payload?.['images']));
   if (text === '' && stored.length === 0) {
     return null;
@@ -77,5 +80,8 @@ export function resendContent(
       // See the doc block: a missing file costs its image, never the retry.
     }
   }
-  return { text, images };
+  // Only what opens a message can be taken for a command.
+  const words =
+    worded[0]?.['literal'] === true ? literalAnswer(text) : { text };
+  return { ...words, images };
 }

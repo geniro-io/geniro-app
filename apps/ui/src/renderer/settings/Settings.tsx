@@ -2431,7 +2431,7 @@ export function Settings({
                   onConflict={setActionConflict}
                 />
               ) : section === 'remote-access' ? (
-                <RemoteAccess />
+                <RemoteAccess onTurnedOff={() => setRemoteAccessOn(false)} />
               ) : section === 'sharing' ? (
                 <Sharing api={apis?.shares ?? null} />
               ) : section === 'storage' ? (

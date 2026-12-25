@@ -57,6 +57,7 @@ function controllerWith(plan: RemovalPlan, remove: Remove) {
     practice: { ...DEFAULT_PRACTICE, startedAt: 'now' },
     sampleItems: { runIds: new Set<string>(), projectId: null, teamSlug: null },
     sampleProject: null,
+    sampleProjectMissing: false,
     sampleTeamName: null,
     projectPreset: null,
     reward: null,
@@ -76,10 +77,12 @@ function controllerWith(plan: RemovalPlan, remove: Remove) {
 
 function Harness({
   controller,
+  onRestart,
 }: {
   controller: PracticeController;
+  onRestart?: () => void;
 }): React.JSX.Element {
-  const removal = useSampleRemoval(controller);
+  const removal = useSampleRemoval(controller, onRestart);
   return (
     <div>
       <button type="button" onClick={removal.ask}>
@@ -101,13 +104,16 @@ afterEach(() => {
   mounted = [];
 });
 
-async function open(controller: PracticeController): Promise<HTMLElement> {
+async function open(
+  controller: PracticeController,
+  onRestart?: () => void,
+): Promise<HTMLElement> {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted.push({ root, container });
   await act(async () => {
-    root.render(<Harness controller={controller} />);
+    root.render(<Harness controller={controller} onRestart={onRestart} />);
   });
   await click(button(container, 'Ask'));
   return container;
@@ -237,7 +243,7 @@ describe('useSampleRemoval', () => {
     expect(document.querySelector('[data-slot="practice-removal"]')).toBeNull();
   });
 
-  it('shows a failure once, on the block that failed, says the rest is removed and tries again with what is left', async () => {
+  it('shows a failure once, in the place of the lead line, marks the block that failed and tries again with what is left', async () => {
     const controller = controllerWith(FULL, async (_plan, progress) => {
       for (const step of [
         'configs',
@@ -258,25 +264,31 @@ describe('useSampleRemoval', () => {
       };
     });
     const container = await open(controller);
+    const above = (): Element[] => [
+      ...document.querySelectorAll('[data-slot="practice-removal"] > :not(ul)'),
+    ];
+    expect(above()).toHaveLength(1);
+    const room = /(?:^| )h-\[\d+px\]/;
+    expect(above()[0]?.className).toMatch(room);
 
     await click(button(document.body, 'Remove sample items'));
 
     expect(title()).toBe('The sample folder was not removed');
+    expect(above()).toHaveLength(1);
+    expect(above()[0]?.className).toMatch(room);
     expect(states()).toEqual({
       project: 'done',
       team: 'done',
       threads: 'done',
       folder: 'failed',
     });
-    expect(
-      document.querySelector('[data-slot="practice-removal-lead"]')
-        ?.textContent,
-    ).toBe('Everything else is removed. Only the folder is left.');
     const errors = document.querySelectorAll('[role="alert"]');
     expect(errors).toHaveLength(1);
-    expect(block('folder').textContent).toContain(
+    expect(errors[0]).toBe(above()[0]);
+    expect(errors[0]?.textContent).toBe(
       'The sample folder could not be removed.',
     );
+    expect(block('folder').textContent).toContain('Not removed');
     expect(
       container.querySelector('[data-testid="caller-error"]')?.textContent,
     ).toBe('');
@@ -285,6 +297,38 @@ describe('useSampleRemoval', () => {
     controller.remove.mockImplementationOnce(async () => ({ kind: 'removed' }));
     await click(button(document.body, 'Try again'));
     expect(controller.remove).toHaveBeenLastCalledWith(LEFT, expect.anything());
+  });
+
+  it('keeps room in both buttons for the names they take before and after a failure', async () => {
+    const names = (text: string): (string | undefined)[] => {
+      const label = button(document.body, text).querySelector<HTMLElement>(
+        '[data-other]',
+      );
+      return [label?.textContent ?? undefined, label?.dataset.other].sort();
+    };
+    await open(
+      controllerWith(FULL, async () => ({
+        kind: 'failed',
+        step: 'project',
+        plan: FULL,
+        error: 'busy',
+      })),
+      vi.fn(),
+    );
+    const cancel = names('Cancel');
+    const confirm = names('Remove and start');
+    const padding = (text: string): string[] =>
+      button(document.body, text).className.match(/(?:^| )px-\S+/g) ?? [];
+    const confirmPadding = padding('Remove and start');
+    expect(cancel).toEqual(['Cancel', 'Close']);
+    expect(confirm).toEqual(['Remove and start', 'Try again']);
+
+    await click(button(document.body, 'Remove and start'));
+
+    expect(names('Close')).toEqual(cancel);
+    expect(names('Try again')).toEqual(confirm);
+    expect(confirmPadding).toHaveLength(1);
+    expect(padding('Try again')).toEqual(confirmPadding);
   });
 
   it('shows the new list and removes nothing when a project took the team while the dialog was open', async () => {
@@ -336,6 +380,94 @@ describe('useSampleRemoval', () => {
       'Nothing the practice made is left.',
     );
     expect(button(document.body, 'Remove sample items').disabled).toBe(true);
+  });
+});
+
+describe('useSampleRemoval before a new practice', () => {
+  it('removes the old items first, then starts', async () => {
+    const onRestart = vi.fn();
+    let finish: (outcome: RemovalOutcome) => void = () => undefined;
+    const controller = controllerWith(
+      FULL,
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await open(controller, onRestart);
+
+    expect(title()).toBe('Remove the old sample items first?');
+    await click(button(document.body, 'Remove and start'));
+    expect(controller.remove).toHaveBeenCalledWith(FULL, expect.anything());
+    expect(onRestart).not.toHaveBeenCalled();
+
+    await act(async () => finish({ kind: 'removed' }));
+    expect(onRestart).toHaveBeenCalledOnce();
+    expect(title()).toBeUndefined();
+  });
+
+  it('starts and removes nothing on Keep them and start', async () => {
+    const onRestart = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    await open(controller, onRestart);
+
+    await click(button(document.body, 'Keep them and start'));
+
+    expect(onRestart).toHaveBeenCalledOnce();
+    expect(controller.remove).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing on Cancel', async () => {
+    const onRestart = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    await open(controller, onRestart);
+
+    await click(button(document.body, 'Cancel'));
+
+    expect(onRestart).not.toHaveBeenCalled();
+    expect(controller.remove).not.toHaveBeenCalled();
+    expect(title()).toBeUndefined();
+  });
+
+  it('starts at once when only the sample folder is left', async () => {
+    const onlyFolder = vi.fn();
+    await open(
+      controllerWith(LEFT, async () => ({ kind: 'removed' })),
+      onlyFolder,
+    );
+    expect(onlyFolder).toHaveBeenCalledOnce();
+  });
+
+  it('starts nothing when the list cannot be read, says so and reads it again on Try again', async () => {
+    const onRestart = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    controller.planRemoval.mockRejectedValueOnce(new Error('daemon busy'));
+    await open(controller, onRestart);
+
+    expect(title()).toBe('The old sample items could not be checked');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'daemon busy',
+    );
+    expect(onRestart).not.toHaveBeenCalled();
+
+    await click(button(document.body, 'Try again'));
+
+    expect(title()).toBe('Remove the old sample items first?');
+    expect(onRestart).not.toHaveBeenCalled();
+    expect(controller.remove).not.toHaveBeenCalled();
+  });
+
+  it('leaves the last practice as it was when the unread list is cancelled', async () => {
+    const onRestart = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    controller.planRemoval.mockRejectedValueOnce(new Error('daemon busy'));
+    await open(controller, onRestart);
+
+    await click(button(document.body, 'Cancel'));
+
+    expect(title()).toBeUndefined();
+    expect(onRestart).not.toHaveBeenCalled();
+    expect(controller.planRemoval).toHaveBeenCalledOnce();
   });
 });
 

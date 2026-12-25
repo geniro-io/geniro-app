@@ -554,6 +554,36 @@ describe('usePractice', () => {
     expect(settings.practice.sample.projectId).toBeNull();
   });
 
+  it('offers the sample project at a later step once the daemon says there is none', async () => {
+    folderPractice(
+      {},
+      { pin: 'done', color: 'done', group: 'done', project: 'skipped' },
+    );
+    await mount();
+
+    expect(controller.sampleProjectMissing).toBe(true);
+    expect(controller.projectPreset?.folder).toBe('/practice');
+
+    projectList = [projectOf({ id: 'p1' })];
+    await pushProjects();
+
+    expect(controller.sampleProjectMissing).toBe(false);
+    expect(controller.projectPreset).toBeNull();
+  });
+
+  it('never calls the sample project missing while the projects cannot be read', async () => {
+    folderPractice({}, { project: 'skipped' });
+    vi.spyOn(apis.projects, 'listProjects').mockRejectedValue(
+      new Error('daemon busy'),
+    );
+    try {
+      await mount();
+      expect(controller.sampleProjectMissing).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('ticks config once a run config points at the sample project', async () => {
     folderPractice({ projectId: 'p1' }, { project: 'done' });
     projectList = [

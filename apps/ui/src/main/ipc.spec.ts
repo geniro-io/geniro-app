@@ -15,6 +15,7 @@ import { type RemoteAccessState, TUNNEL_OFF } from '../shared/remote';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
+import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import type * as taskRunStartModule from './task-run-start';
 import type { RunStartDeps } from './task-run-start';
@@ -1039,6 +1040,7 @@ describe('registerIpc remote-access channels', () => {
     state: vi.fn(() => rawState),
     regenerateCode: vi.fn(() => rawState),
     revokeDevice: vi.fn(() => rawState),
+    sync: vi.fn(async () => undefined),
   };
   let registry: ReturnType<typeof registerIpc>;
 
@@ -1052,6 +1054,25 @@ describe('registerIpc remote-access channels', () => {
       noTerminals,
       () => remoteAccess as unknown as RemoteAccess,
     );
+  });
+
+  it('turns remote access off at once for the Mac, and only after the answer for a paired device', async () => {
+    const off = { remoteAccessEnabled: false };
+    await handler(IPC.updateSettings)({}, off);
+    expect(remoteAccess.sync).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    try {
+      const { runLeft } = await answerRemotely(async () =>
+        handler(IPC.updateSettings)({}, off),
+      );
+      runLeft();
+      expect(remoteAccess.sync).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(REMOTE_ANSWER_GRACE_MS);
+      expect(remoteAccess.sync).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // The DESKTOP call — through the plain handler, as `ipc.ts` itself invokes

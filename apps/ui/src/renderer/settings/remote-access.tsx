@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { RemoteAccessState } from '../../shared/remote';
 import { formatRelativeTime } from '../chats/relative-time';
+import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
 import { ErrorText } from '../components/error-text';
 import { DataState, LoadingState } from '../components/load-state';
@@ -19,7 +20,7 @@ import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { describeDaemonError } from '../daemon-api';
+import { describeDaemonError, readableDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
@@ -61,6 +62,12 @@ export const REMOTE_ACCESS_POLL_WINDOW_MS = 5 * 60_000;
  * code that stopped working moments later.
  */
 const EXPIRY_REREAD_MARGIN_MS = 1_000;
+/** How long a paired device waits for the Mac's answer before it counts as lost. */
+export const REMOTE_ACCESS_ANSWER_MS = 4_000;
+/** Turning it off from a paired device got no answer: it may or may not have reached the Mac. */
+const OFF_UNCONFIRMED =
+  'Your Mac isn’t answering, so remote access may still be on. Geniro checks again when it answers.';
+const ON_AFTER_ALL = 'Your Mac answers again: remote access is on.';
 const DEVICES_SHOWN = 5;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
@@ -74,6 +81,19 @@ const PUBLIC_GROUP_HINT =
   'By default only devices on your own network can connect. A public address lets a phone on mobile data connect too, through a free tunnel program you already have installed. Geniro starts it when you press the button and stops it when you close the address. Works from any network, not just this Wi-Fi.';
 
 type TunnelPress = 'open' | 'close';
+
+/** `call`, or a refusal once the Mac has kept a paired device waiting. */
+function answered<T>(call: Promise<T>): Promise<T> {
+  return Promise.race([
+    call,
+    new Promise<never>((_resolve, reject) => {
+      setTimeout(
+        () => reject(new Error(OFF_UNCONFIRMED)),
+        REMOTE_ACCESS_ANSWER_MS,
+      );
+    }),
+  ]);
+}
 
 /** The six digits as the screen shows them: "482 913". */
 function formatPairingCode(code: string): string {
@@ -326,6 +346,7 @@ function DeviceRow({
  */
 export function RemoteAccess({
   remote = isRemoteRuntime(),
+  onTurnedOff,
 }: {
   /**
    * This page is open on a PAIRED device rather than on the Mac. The gateway
@@ -334,6 +355,8 @@ export function RemoteAccess({
    * has to say where the code is instead of reading "No code yet".
    */
   remote?: boolean;
+  /** Turned off from this paired device, which hears nothing from the Mac after it. */
+  onTurnedOff?: () => void;
 } = {}): React.JSX.Element {
   const save = useSettingsSave();
   const [state, setState] = useState<RemoteAccessState | null>(null);
@@ -351,6 +374,11 @@ export function RemoteAccess({
   // waited for `updateSettings` to resolve before moving would read as an
   // unresponsive control on a slow launch.
   const [togglePending, setTogglePending] = useState(false);
+  const [askingOff, setAskingOff] = useState(false);
+  /** This device turned the access off, which cut it off from the Mac. */
+  const [cutOff, setCutOff] = useState(false);
+  /** This device asked to turn it off and never heard whether that was done. */
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     // Re-armed in the effect BODY, not only cleared in the cleanup. React's
@@ -382,9 +410,19 @@ export function RemoteAccess({
       .then((next) => {
         if (mountedRef.current && epoch === pressEpochRef.current) {
           setState(next);
+          if (next.enabled) {
+            setCutOff(false);
+          }
+          if (unconfirmed) {
+            setUnconfirmed(false);
+            setError(next.enabled ? ON_AFTER_ALL : null);
+          }
         }
       })
       .catch((err: unknown) => {
+        if (cutOff || unconfirmed) {
+          return;
+        }
         // Said rather than swallowed: with nothing read, the switch sits
         // disabled and the page would give no reason why.
         if (mountedRef.current && epoch === pressEpochRef.current) {
@@ -418,7 +456,7 @@ export function RemoteAccess({
         return;
       }
       timer = setInterval(() => {
-        if (!visible() || Date.now() >= until) {
+        if (!visible() || (Date.now() >= until && !unconfirmed)) {
           stop();
           return;
         }
@@ -437,13 +475,15 @@ export function RemoteAccess({
       start();
     }
     window.addEventListener('focus', onLook);
+    window.addEventListener('online', onLook);
     document.addEventListener('visibilitychange', onLook);
     return () => {
       stop();
       window.removeEventListener('focus', onLook);
+      window.removeEventListener('online', onLook);
       document.removeEventListener('visibilitychange', onLook);
     };
-  }, [refresh, tunnelConnecting]);
+  }, [refresh, tunnelConnecting, unconfirmed]);
 
   // The code's own clock, which outlives the poll's window: re-read just past
   // the stated expiry, when main has minted the next one. Re-armed whenever
@@ -461,34 +501,77 @@ export function RemoteAccess({
     return () => clearTimeout(timer);
   }, [codeExpiresAt, refresh]);
 
-  const onToggle = useLatestCallback(
+  /**
+   * Off from a paired device is off only once the Mac says so: it answers
+   * before it closes the connection. A lost answer is asked about once more,
+   * and stays unconfirmed while the Mac is silent.
+   */
+  const writeOffFromDevice = async (): Promise<void> => {
+    try {
+      await answered(
+        window.geniro.updateSettings({ remoteAccessEnabled: false }),
+      );
+    } catch (err) {
+      const now = await answered(window.geniro.getRemoteAccess()).catch(
+        () => null,
+      );
+      if (now === null) {
+        setUnconfirmed(true);
+        throw new Error(OFF_UNCONFIRMED, { cause: err });
+      }
+      if (now.enabled) {
+        throw err;
+      }
+    }
+  };
+
+  const turn = useLatestCallback(
     (next: boolean): void => {
       pressEpochRef.current += 1;
       setError(null);
       setTogglePending(true);
+      setUnconfirmed(false);
+      const offFromDevice = remote && !next;
       // Optimistic, on the same reasoning every other switch in this screen's
       // parent follows — the write is a settings patch keyed by ONE field, so
       // a refusal is a genuine surprise rather than the common case.
-      setState((prev) => (prev ? { ...prev, enabled: next } : prev));
+      if (!offFromDevice) {
+        setState((prev) => (prev ? { ...prev, enabled: next } : prev));
+      }
       void save
         .track(
           ['remoteAccessEnabled'],
-          () => window.geniro.updateSettings({ remoteAccessEnabled: next }),
-          () => onToggle(next),
+          () =>
+            offFromDevice
+              ? writeOffFromDevice()
+              : window.geniro.updateSettings({ remoteAccessEnabled: next }),
+          () => turn(next),
         )
         .then(() => {
           // The GATEWAY takes a moment to bind or tear down its listener, so
           // the freshly-fetched state is what says whether it is actually
           // LISTENING — `enabled` alone would read "on" the instant before a
           // bind failure sets `unavailableReason`.
-          if (mountedRef.current) {
-            refresh();
+          if (offFromDevice) {
+            onTurnedOff?.();
           }
+          if (!mountedRef.current) {
+            return;
+          }
+          if (offFromDevice) {
+            pressEpochRef.current += 1;
+            setState((prev) => (prev ? { ...prev, enabled: false } : prev));
+            setError(null);
+            setCutOff(true);
+            return;
+          }
+          refresh();
         })
         .catch((err: unknown) => {
           if (!mountedRef.current) {
             return;
           }
+          pressEpochRef.current += 1;
           setState((prev) => (prev ? { ...prev, enabled: !next } : prev));
           setError(describeDaemonError(err));
         })
@@ -601,8 +684,19 @@ export function RemoteAccess({
 
   return (
     <SettingsGroups>
-      {error && state !== null ? <ErrorText>{error}</ErrorText> : null}
-
+      <ConfirmDialog
+        open={askingOff}
+        title="Turn off remote access?"
+        confirmLabel="Turn off"
+        busyLabel="Turning off…"
+        onCancel={() => setAskingOff(false)}
+        onConfirm={() => {
+          setAskingOff(false);
+          turn(false);
+        }}>
+        This device and every other paired one lose Geniro at once. You can turn
+        it on again only in Geniro on your Mac.
+      </ConfirmDialog>
       {state === null ? (
         <DataState
           what="remote access"
@@ -625,17 +719,35 @@ export function RemoteAccess({
             <SettingsPanelRow
               {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
               htmlFor="settings-remote-access"
-              description={rowDescription(
-                REMOTE_ACCESS_SETTINGS.remoteAccess,
-                state?.enabled
-                  ? REMOTE_ACCESS_STATE_LINE.on
-                  : REMOTE_ACCESS_STATE_LINE.off,
-              )}>
+              description={
+                <span className="relative block">
+                  <span className={error === null ? undefined : 'invisible'}>
+                    {rowDescription(
+                      REMOTE_ACCESS_SETTINGS.remoteAccess,
+                      state.enabled
+                        ? REMOTE_ACCESS_STATE_LINE.on
+                        : cutOff
+                          ? REMOTE_ACCESS_STATE_LINE.offFromPhone
+                          : REMOTE_ACCESS_STATE_LINE.off,
+                    )}
+                  </span>
+                  {error === null ? null : (
+                    <span
+                      role="alert"
+                      data-slot="remote-access-error"
+                      className="absolute inset-0 overflow-y-auto wrap-anywhere text-destructive">
+                      {readableDaemonError(error)}
+                    </span>
+                  )}
+                </span>
+              }>
               <Switch
                 id="settings-remote-access"
                 checked={state?.enabled ?? false}
-                disabled={state === null || togglePending}
-                onCheckedChange={onToggle}
+                disabled={state === null || togglePending || cutOff}
+                onCheckedChange={(next) =>
+                  remote && !next ? setAskingOff(true) : turn(next)
+                }
               />
             </SettingsPanelRow>
             {/* Exactly the state `enabled`/`listening` are two fields for: the

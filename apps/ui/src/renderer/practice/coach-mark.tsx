@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { PracticeStepId } from '../../shared/contracts';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
-import { showInTopLayer } from '../components/ui/top-layer';
+import { raiseInTopLayer } from '../components/ui/top-layer';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   type CoachContext,
@@ -209,7 +209,7 @@ export function CoachMark({
     <div
       ref={(node) => {
         if (node !== null) {
-          showInTopLayer(node);
+          raiseInTopLayer(node);
         }
       }}
       popover="manual"

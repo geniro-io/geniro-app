@@ -610,6 +610,7 @@ describe('Settings notifications section', () => {
         teamSlug: null,
       },
       sampleProject: null,
+      sampleProjectMissing: false,
       sampleTeamName: null,
       projectPreset: null,
       reward: null,

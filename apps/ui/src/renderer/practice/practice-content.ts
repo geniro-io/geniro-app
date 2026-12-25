@@ -31,6 +31,10 @@ export const SAMPLE_TEAM_NAME = 'Plan, build, review (sample)';
 export const PROJECT_NEEDS_MODEL =
   'Project made. Now pick a model in Runs with.';
 
+/** The card of steps 5 to 7 while there is no sample project to do them in. */
+export const STEP_NEEDS_SAMPLE_PROJECT =
+  'This step works in the sample project. Create it first.';
+
 export const SAMPLE_PROJECT_FAILED =
   'The sample project could not be made in the sample folder. Try again, or choose Use another folder.';
 
@@ -76,7 +80,7 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     example: '“Shop website” always uses Claude with Sonnet.',
     result: 'New cards here now run as your pick, marked “from the project”.',
     resultLine: 'New cards run as your pick',
-    warning: null,
+    warning: 'Keep the sample folder: steps 5 to 7 need this project.',
     sampleTitle: null,
   },
   {

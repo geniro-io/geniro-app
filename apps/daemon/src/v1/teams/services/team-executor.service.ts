@@ -8337,7 +8337,7 @@ export class TeamExecutorService
         nodeId: memberId,
         status: 'running',
         ...(callId ? { callId } : {}),
-        // Not a turn starting: `pausedSpansFrom` ends a lost card only on that.
+        // Not a turn starting: `teamClockFrom` ends a lost card only on that.
         offTurn: true,
       });
     };

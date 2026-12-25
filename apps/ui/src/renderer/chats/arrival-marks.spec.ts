@@ -34,10 +34,11 @@ describe('arrivalMarks', () => {
       row(8, 'status', { payload: { status: 'completed' } }),
       row(9, 'message', { role: 'assistant' }),
       row(10, 'status', { payload: { status: 'completed', callId: 'c1' } }),
+      row(11, 'call_question', { payload: { callId: 'c1' } }),
     ]);
 
     expect(marks.turnEnds).toBe(3);
-    expect(marks.clockRows).toBe(5);
+    expect(marks.clockRows).toBe(6);
   });
 
   it('takes the newest seq of each refresh kind, and the agent’s side excludes the user’s messages', () => {

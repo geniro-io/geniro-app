@@ -9781,6 +9781,27 @@ describe('Chats team runs', () => {
       payload: { ...payload, callId },
       createdAt: new Date(T - secondsAgo * 1000).toISOString(),
     });
+    const clockReading = (over: {
+      endMs: number;
+      workingSince: number | null;
+    }) => ({
+      totals: {
+        turns: 1,
+        costedTurns: 0,
+        costUsd: null,
+        estimatedCostUsd: null,
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        ownerKey: null,
+        thinkingTokens: null,
+        workedMs: 40_000,
+      },
+      activeSpans: [{ startMs: T - 100_000, endMs: over.endMs }],
+      pausedSpans: [],
+      workingSince: over.workingSince,
+    });
     const parallel = [
       inCall(1, 'c1', 100, 'status', { status: 'running' }),
       inCall(2, 'c2', 90, 'status', { status: 'running' }),
@@ -9816,24 +9837,9 @@ describe('Chats team runs', () => {
         vi.setSystemTime(T);
         teamApi.listTeamRuns.mockResolvedValue([{ ...wfRun, status }]);
         api.listRunItems.mockResolvedValue(rows);
-        api.readChatTotals.mockResolvedValue({
-          totals: {
-            turns: 1,
-            costedTurns: 0,
-            costUsd: null,
-            estimatedCostUsd: null,
-            inputTokens: null,
-            outputTokens: null,
-            cacheReadTokens: null,
-            cacheCreationTokens: null,
-            ownerKey: null,
-            thinkingTokens: null,
-            workedMs: 40_000,
-          },
-          activeSpans: [{ startMs: T - 100_000, endMs: T - 60_000 }],
-          pausedSpans: [],
-          workingSince,
-        });
+        api.readChatTotals.mockResolvedValue(
+          clockReading({ endMs: T - 60_000, workingSince }),
+        );
         const { client } = makeClient();
         const container = await mount(client);
         await clickRun(container, 'Review team');
@@ -9846,6 +9852,56 @@ describe('Chats team runs', () => {
           await vi.advanceTimersByTimeAsync(30_000);
         });
         expect(clock()).toBe(shown[1]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the time it showed until the daemon’s reading of the ended call lands', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.setSystemTime(T);
+        teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+        api.listRunItems.mockResolvedValue(parallel);
+        api.readChatTotals.mockResolvedValue(
+          clockReading({ endMs: T - 60_000, workingSince: T - 90_000 }),
+        );
+        const { client, emitItem, emitRunStatus } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'Review team');
+        const clock = (): string =>
+          container.querySelector('[data-slot="thread-metrics"]')
+            ?.textContent ?? '';
+        expect(clock()).toBe('1m 40s');
+
+        let land = (_: ReturnType<typeof clockReading>): void => undefined;
+        api.readChatTotals.mockReturnValue(
+          new Promise((resolve) => {
+            land = resolve;
+          }),
+        );
+        await act(async () => {
+          emitItem(inCall(5, 'c2', 0, 'turn_complete', { usage: null }));
+          emitItem(inCall(6, 'c2', 0, 'status', { status: 'completed' }));
+          emitItem({
+            ...wfItem(7, 'turn_complete', null),
+            createdAt: new Date(T).toISOString(),
+          });
+          emitRunStatus({ runId: 'w1', status: 'completed' });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(
+          container.querySelector('[data-slot="thread-status"]')?.textContent,
+        ).toContain('Done');
+        expect(clock()).toBe('1m 40s');
+
+        await act(async () => {
+          land(clockReading({ endMs: T + 1_000, workingSince: null }));
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(clock()).toBe('1m 41s');
       } finally {
         vi.useRealTimers();
       }

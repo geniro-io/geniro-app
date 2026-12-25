@@ -422,12 +422,15 @@ const CLOCK_ROW_KINDS: ReadonlySet<string> = new Set([
   'shell_open',
   'shell_info',
   'subagent_info',
+  'call_question',
+  'call_answer',
 ]);
 
 /**
  * Whether a row is one the daemon folds a team's clock from: a card or
- * background unit opening or closing, a turn starting, or a call ending. A
- * turn's own ending is counted apart (`ArrivalMarks.turnEnds`).
+ * background unit opening or closing, a callee's question to its caller and the
+ * answer, a turn starting, or a call ending. A turn's own ending is counted
+ * apart (`ArrivalMarks.turnEnds`).
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/active-spans.ts` →
  * `SPAN_ROW_KINDS` / `teamClockFrom`.

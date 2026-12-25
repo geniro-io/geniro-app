@@ -23,7 +23,8 @@ export interface SpanRow {
  *
  * TWIN PARSER: `apps/ui/src/renderer/chats/turn-duration.ts` →
  * `movesTeamClock`, the rows on whose arrival the renderer re-reads the clock
- * (cards, background units, `running` status rows and a call's ending one).
+ * (cards, background units, questions between agents, `running` status rows and
+ * a call's ending one).
  */
 export const SPAN_ROW_KINDS = [
   'status',
@@ -36,6 +37,9 @@ export const SPAN_ROW_KINDS = [
   'shell_open',
   'shell_info',
   'subagent_info',
+  'call_started',
+  'call_question',
+  'call_answer',
 ] as const satisfies readonly ItemKind[];
 
 const TURN_ENDING_KINDS: ReadonlySet<string> = new Set<ItemKind>([
@@ -79,202 +83,288 @@ export interface TeamClock {
  * (`failed`, or `continues`) is left out, downtime being no wait of the call's.
  * A member's own conversation between its turns counts nothing.
  *
- * The union then loses every {@link pausedSpansFrom} stretch — a card waiting
- * on the user with no background work running: an open turn does not count as
- * work through it.
- *
- * Rows must arrive in `seq` order.
- */
-export function teamClockFrom(rows: readonly SpanRow[]): TeamClock {
-  const openSince = new Map<string, number>();
-  const spans: ActiveSpan[] = [];
-  const close = (key: string, at: number): void => {
-    const since = openSince.get(key);
-    openSince.delete(key);
-    if (since !== undefined && since < at) {
-      spans.push({ startMs: since, endMs: at });
-    }
-  };
-  for (const row of rows) {
-    const at = row.createdAt.getTime();
-    if (
-      !Number.isFinite(at) ||
-      (row.kind !== 'status' && !TURN_ENDING_KINDS.has(row.kind))
-    ) {
-      continue;
-    }
-    const body = parseJsonColumn(row.payload);
-    const record = asRecord(body);
-    const callId = payloadString(body, 'callId');
-    // Parallel calls run one member in several conversations at once.
-    const key = `${row.memberId ?? ''}\u0000${callId ?? ''}`;
-    if (row.kind === 'status') {
-      const status = record?.status;
-      if (status === 'running' && !openSince.has(key)) {
-        openSince.set(key, at);
-      } else if (
-        status === 'completed' ||
-        status === 'failed' ||
-        status === 'cancelled' ||
-        status === 'skipped'
-      ) {
-        if (
-          callId !== null &&
-          status !== 'failed' &&
-          record?.continues !== true
-        ) {
-          close(key, at);
-        }
-        // A stretch that ended with no row of its own ending — an off-turn
-        // badge restored — must not lend its start to the member's NEXT turn,
-        // or that one would be measured from here. A turn writes the row that
-        // ends it before this one.
-        openSince.delete(key);
-      }
-      continue;
-    }
-    if (openSince.has(key)) {
-      close(key, at);
-      if (
-        row.kind === 'turn_complete' &&
-        (callId !== null || record?.insideTurn === true)
-      ) {
-        openSince.set(key, at);
-      }
-      continue;
-    }
-    const durationMs = usageFiguresFromRaw(row.payload)?.durationMs ?? null;
-    if (durationMs !== null && durationMs > 0) {
-      spans.push({ startMs: at - durationMs, endMs: at });
-    }
-  }
-  const pausedSpans = pausedSpansFrom(rows);
-  return {
-    activeSpans: subtractSpans(mergeSpans(spans), pausedSpans),
-    pausedSpans,
-    workingSince: openSince.size === 0 ? null : Math.min(...openSince.values()),
-  };
-}
-
-/**
- * The stretches in which the run waited on the USER and nothing else was going
- * on: an approval or question card open, with no background shell and no
- * background delegate running.
- *
- * Whatever turns were open meanwhile are not counted as working through it — a
- * Manager sitting in `await_agent` on an Engineer parked on a question is the
- * case this exists for. A background command or delegate IS work, so it keeps
- * the clock going through a card. A unit still open at the last row runs to
- * `Infinity`; the spans this is subtracted from bound it.
+ * The union then loses every stretch in which the run waited on the USER and
+ * nothing else went on: a card is open, no background shell or delegate runs,
+ * and no open conversation works. One does not work while it waits on a card of
+ * its own, on its caller's answer, or on a call it made (that call says whether
+ * work goes on) — a Manager sitting in `await_agent` on an Engineer parked on a
+ * question is two open turns and no work, and a second Engineer at work beside
+ * them keeps the clock going. A wait still open at the last row runs to
+ * `Infinity`.
  *
  * Card and shell ids are per-process counters (`n:0`, `bash_1`), so every unit
  * is keyed by its member as well. A card that never got a closing row ends when
  * its own conversation starts its next turn, so one lost close cannot stop the
  * clock for the rest of the run.
+ *
+ * Rows must arrive in `seq` order.
  */
-function pausedSpansFrom(rows: readonly SpanRow[]): ActiveSpan[] {
-  const cards = new Map<
-    string,
-    { since: number; memberId: string | null; callId: string | null }
-  >();
-  const shells = new Map<string, { since: number; keys: string[] }>();
-  const delegates = new Map<string, number>();
-  const waits: ActiveSpan[] = [];
-  const background: ActiveSpan[] = [];
+export function teamClockFrom(rows: readonly SpanRow[]): TeamClock {
+  const open = new Map<string, OpenConversation>();
+  const waits = new WaitFold(open);
+  const spans: ActiveSpan[] = [];
+  const pausedSpans: ActiveSpan[] = [];
+  let pausedSince: number | null = null;
   for (const row of rows) {
     const at = row.createdAt.getTime();
-    if (!Number.isFinite(at) || TURN_ENDING_KINDS.has(row.kind)) {
+    if (!Number.isFinite(at)) {
       continue;
     }
     const body = parseJsonColumn(row.payload);
+    if (row.kind === 'status' || TURN_ENDING_KINDS.has(row.kind)) {
+      foldTurnRow(open, spans, row, body, at);
+    }
+    waits.read(row, body);
+    if (waits.onlyOnUser) {
+      pausedSince ??= at;
+    } else if (pausedSince !== null) {
+      pausedSpans.push({ startMs: pausedSince, endMs: at });
+      pausedSince = null;
+    }
+  }
+  if (pausedSince !== null) {
+    pausedSpans.push({
+      startMs: pausedSince,
+      endMs: Number.POSITIVE_INFINITY,
+    });
+  }
+  return {
+    activeSpans: subtractSpans(mergeSpans(spans), pausedSpans),
+    pausedSpans,
+    workingSince:
+      open.size === 0
+        ? null
+        : Math.min(...[...open.values()].map((each) => each.since)),
+  };
+}
+
+/** A turn or a call under way: its member, the call it answers, and since when it counts. */
+interface OpenConversation {
+  memberId: string;
+  callId: string | null;
+  since: number;
+}
+
+/** Parallel calls run one member in several conversations at once. */
+const keyOf = (memberId: string, id: string | null): string =>
+  `${memberId}\u0000${id ?? ''}`;
+
+/** Opens, closes and measures conversations by one `status` or turn-ending row. */
+function foldTurnRow(
+  open: Map<string, OpenConversation>,
+  spans: ActiveSpan[],
+  row: SpanRow,
+  body: unknown,
+  at: number,
+): void {
+  const record = asRecord(body);
+  const callId = payloadString(body, 'callId');
+  const memberId = row.memberId ?? '';
+  const key = keyOf(memberId, callId);
+  const opened = open.get(key);
+  const measure = (): void => {
+    if (opened !== undefined && opened.since < at) {
+      spans.push({ startMs: opened.since, endMs: at });
+    }
+  };
+  if (row.kind === 'status') {
+    const status = record?.status;
+    if (status === 'running') {
+      if (opened === undefined) {
+        open.set(key, { memberId, callId, since: at });
+      }
+    } else if (
+      status === 'completed' ||
+      status === 'failed' ||
+      status === 'cancelled' ||
+      status === 'skipped'
+    ) {
+      if (
+        callId !== null &&
+        status !== 'failed' &&
+        record?.continues !== true
+      ) {
+        measure();
+      }
+      // A stretch that ended with no row of its own ending — an off-turn
+      // badge restored — must not lend its start to the member's NEXT turn,
+      // or that one would be measured from here. A turn writes the row that
+      // ends it before this one.
+      open.delete(key);
+    }
+    return;
+  }
+  if (opened !== undefined) {
+    measure();
+    if (
+      row.kind === 'turn_complete' &&
+      (callId !== null || record?.insideTurn === true)
+    ) {
+      open.set(key, { memberId, callId, since: at });
+    } else {
+      open.delete(key);
+    }
+    return;
+  }
+  const durationMs = usageFiguresFromRaw(row.payload)?.durationMs ?? null;
+  if (durationMs !== null && durationMs > 0) {
+    spans.push({ startMs: at - durationMs, endMs: at });
+  }
+}
+
+/** What each open conversation waits for, folded row by row — see {@link teamClockFrom}. */
+class WaitFold {
+  /** Open cards, by member and card id: the conversation each one holds. */
+  private readonly cards = new Map<string, string>();
+  /** The calls whose callee waits on its caller's answer. */
+  private readonly questions = new Set<string>();
+  /** Each call's caller and the conversation the call belongs to. */
+  private readonly calls = new Map<
+    string,
+    { caller: string; conversation: string }
+  >();
+  private readonly shells = new Map<string, readonly string[]>();
+  private readonly delegates = new Set<string>();
+
+  constructor(private readonly open: ReadonlyMap<string, OpenConversation>) {}
+
+  /** Whether the run waits on the user and nothing in it works. */
+  get onlyOnUser(): boolean {
+    if (
+      this.cards.size === 0 ||
+      this.shells.size > 0 ||
+      this.delegates.size > 0
+    ) {
+      return false;
+    }
+    const held = new Set(this.cards.values());
+    const callers = new Set<string>();
+    for (const { callId } of this.open.values()) {
+      const caller = callId === null ? undefined : this.calls.get(callId)?.caller;
+      if (caller !== undefined) {
+        callers.add(caller);
+      }
+    }
+    for (const [key, { memberId, callId }] of this.open) {
+      const waits =
+        held.has(key) ||
+        (callId !== null && this.questions.has(callId)) ||
+        callers.has(
+          keyOf(
+            memberId,
+            callId === null
+              ? null
+              : (this.calls.get(callId)?.conversation ?? callId),
+          ),
+        );
+      if (!waits) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  read(row: SpanRow, body: unknown): void {
+    const memberId = row.memberId ?? '';
+    const callId = payloadString(body, 'callId');
     // Not the payload's `callId`: an `unanswerable` close carries none.
     const unitKey = (id: string | null): string | null =>
-      id === null ? null : `${row.memberId ?? ''}\u0000${id}`;
-    if (row.kind === 'status') {
-      // An off-turn badge is activity between turns, not the conversation
-      // taking its next turn — a deferred question stays open through it.
-      const record = asRecord(body);
-      if (record?.status !== 'running' || record.offTurn === true) {
-        continue;
-      }
-      const callId = payloadString(body, 'callId');
-      for (const [id, card] of cards) {
-        if (card.memberId === row.memberId && card.callId === callId) {
-          cards.delete(id);
-          waits.push({ startMs: card.since, endMs: at });
+      id === null ? null : keyOf(memberId, id);
+    switch (row.kind) {
+      case 'status': {
+        // An off-turn badge is activity between turns, not the conversation
+        // taking its next turn — a deferred question stays open through it.
+        const record = asRecord(body);
+        if (record?.status === 'running' && record.offTurn !== true) {
+          const key = keyOf(memberId, callId);
+          for (const [id, holds] of this.cards) {
+            if (holds === key) {
+              this.cards.delete(id);
+            }
+          }
         }
+        return;
       }
-    } else if (row.kind === 'approval_request') {
-      const id = unitKey(payloadString(body, 'id'));
-      if (id !== null && !cards.has(id)) {
-        cards.set(id, {
-          since: at,
-          memberId: row.memberId,
-          callId: payloadString(body, 'callId'),
-        });
-      }
-    } else if (row.kind === 'approval_verdict' || row.kind === 'unanswerable') {
-      const id = unitKey(payloadString(body, 'id'));
-      const card = id === null ? undefined : cards.get(id);
-      if (id !== null && card !== undefined) {
-        cards.delete(id);
-        waits.push({ startMs: card.since, endMs: at });
-      }
-    } else if (row.kind === 'shell_open') {
-      // Either id may be the one its settle names, so both find the shell.
-      const keys = [
-        unitKey(payloadString(body, 'workId')),
-        unitKey(payloadString(body, 'id')),
-      ].filter((key): key is string => key !== null);
-      if (keys.length > 0 && !keys.some((key) => shells.has(key))) {
-        const shell = { since: at, keys };
-        for (const key of keys) {
-          shells.set(key, shell);
+      case 'approval_request': {
+        const id = unitKey(payloadString(body, 'id'));
+        if (id !== null && !this.cards.has(id)) {
+          this.cards.set(id, keyOf(memberId, callId));
         }
+        return;
       }
-    } else if (row.kind === 'shell_info') {
-      const shell =
-        shells.get(unitKey(payloadString(body, 'workId')) ?? '') ??
-        shells.get(unitKey(payloadString(body, 'id')) ?? '');
-      if (shell !== undefined) {
-        for (const key of shell.keys) {
-          shells.delete(key);
+      case 'approval_verdict':
+      case 'unanswerable':
+        this.cards.delete(unitKey(payloadString(body, 'id')) ?? '');
+        return;
+      case 'call_started':
+        if (callId !== null) {
+          const thread = payloadString(body, 'thread');
+          this.calls.set(callId, {
+            caller: keyOf(
+              payloadString(body, 'callerNodeId') ?? memberId,
+              payloadString(body, 'callerConversationId'),
+            ),
+            conversation:
+              (thread === null
+                ? undefined
+                : this.calls.get(thread)?.conversation) ?? callId,
+          });
         }
-        background.push({ startMs: shell.since, endMs: at });
+        return;
+      case 'call_question':
+        if (callId !== null) {
+          this.questions.add(callId);
+        }
+        return;
+      case 'call_answer':
+        // A message of the caller's own, delivered or not, answers no question.
+        if (
+          callId !== null &&
+          payloadString(body, 'message') === null
+        ) {
+          this.questions.delete(callId);
+        }
+        return;
+      case 'shell_open': {
+        // Either id may be the one its settle names, so both find the shell.
+        const keys = [
+          unitKey(payloadString(body, 'workId')),
+          unitKey(payloadString(body, 'id')),
+        ].filter((key): key is string => key !== null);
+        if (!keys.some((key) => this.shells.has(key))) {
+          for (const key of keys) {
+            this.shells.set(key, keys);
+          }
+        }
+        return;
       }
-    } else if (row.kind === 'subagent_info') {
-      // `openDelegateIds`' ranking: a stated outcome outranks `backgroundOpen`.
-      const id = unitKey(delegateIdOf(body));
-      const record = asRecord(body);
-      if (id === null || record === null) {
-        continue;
+      case 'shell_info': {
+        const keys =
+          this.shells.get(unitKey(payloadString(body, 'workId')) ?? '') ??
+          this.shells.get(unitKey(payloadString(body, 'id')) ?? '');
+        for (const key of keys ?? []) {
+          this.shells.delete(key);
+        }
+        return;
       }
-      const closed =
-        asString(record.backgroundOutcome) !== null ||
-        record.backgroundOpen === false;
-      const since = delegates.get(id);
-      if (closed && since !== undefined) {
-        delegates.delete(id);
-        background.push({ startMs: since, endMs: at });
-      } else if (
-        !closed &&
-        record.backgroundOpen === true &&
-        since === undefined
-      ) {
-        delegates.set(id, at);
+      case 'subagent_info': {
+        // `openDelegateIds`' ranking: a stated outcome outranks `backgroundOpen`.
+        const id = unitKey(delegateIdOf(body));
+        const record = asRecord(body);
+        if (id === null || record === null) {
+          return;
+        }
+        if (
+          asString(record.backgroundOutcome) !== null ||
+          record.backgroundOpen === false
+        ) {
+          this.delegates.delete(id);
+        } else if (record.backgroundOpen === true) {
+          this.delegates.add(id);
+        }
       }
     }
   }
-  for (const card of cards.values()) {
-    waits.push({ startMs: card.since, endMs: Number.POSITIVE_INFINITY });
-  }
-  for (const shell of new Set(shells.values())) {
-    background.push({ startMs: shell.since, endMs: Number.POSITIVE_INFINITY });
-  }
-  for (const since of delegates.values()) {
-    background.push({ startMs: since, endMs: Number.POSITIVE_INFINITY });
-  }
-  return subtractSpans(mergeSpans(waits), mergeSpans(background));
 }
 
 /**

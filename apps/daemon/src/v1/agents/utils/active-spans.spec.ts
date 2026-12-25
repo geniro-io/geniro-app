@@ -43,14 +43,39 @@ const asked = (memberId: string, s: number, id: string): SpanRow =>
   row('approval_request', memberId, s, { id, toolName: 'ask_user_question' });
 const answered = (memberId: string, s: number, id: string): SpanRow =>
   row('approval_verdict', memberId, s, { id, allow: true });
+const called = (
+  callId: string,
+  caller: string,
+  callee: string,
+  s: number,
+  extra: Record<string, unknown> = {},
+): SpanRow =>
+  row('call_started', caller, s, {
+    callId,
+    callerNodeId: caller,
+    calleeNodeId: callee,
+    ...extra,
+  });
+/** One row of a callee's own turn, under the call it answers. */
+const under = (
+  callId: string,
+  callee: string,
+  s: number,
+  kind: string,
+  payload: Record<string, unknown> = {},
+): SpanRow => row(kind, callee, s, { ...payload, callId });
 /** A Manager awaiting its Engineer, who asks the user at 20s and is answered at 80s. */
 const parkedCall = (between: SpanRow[] = []): SpanRow[] => [
   status('manager', 0, 'running'),
-  status('engineer', 10, 'running'),
-  asked('engineer', 20, 'q1'),
+  called('c1', 'manager', 'engineer', 10),
+  under('c1', 'engineer', 10, 'status', { status: 'running' }),
+  under('c1', 'engineer', 20, 'approval_request', { id: 'q1' }),
   ...between,
   answered('engineer', 80, 'q1'),
-  done('engineer', 90, 30_000),
+  under('c1', 'engineer', 90, 'turn_complete', {
+    usage: { durationMs: 30_000 },
+  }),
+  under('c1', 'engineer', 90, 'status', { status: 'completed' }),
   done('manager', 100, 100_000),
 ];
 
@@ -399,12 +424,13 @@ describe('teamClockFrom — waiting on the user', () => {
         asked('qa', 10, 'n:0'),
         asked('engineer', 20, 'n:0'),
         answered('qa', 30, 'n:0'),
+        done('qa', 40),
         answered('engineer', 60, 'n:0'),
-        done('qa', 70),
         done('engineer', 80),
       ]),
     ).toEqual([
-      { startMs: T0, endMs: T0 + 10_000 },
+      { startMs: T0, endMs: T0 + 20_000 },
+      { startMs: T0 + 30_000, endMs: T0 + 40_000 },
       { startMs: T0 + 60_000, endMs: T0 + 80_000 },
     ]);
   });
@@ -445,31 +471,120 @@ describe('teamClockFrom — waiting on the user', () => {
     ]);
   });
 
+  it('leaves a card open on an off-turn badge of the same conversation', () => {
+    expect(
+      activeSpansFrom(
+        parkedCall([
+          under('c1', 'engineer', 40, 'status', {
+            status: 'running',
+            offTurn: true,
+          }),
+        ]),
+      ),
+    ).toEqual([
+      { startMs: T0, endMs: T0 + 20_000 },
+      { startMs: T0 + 80_000, endMs: T0 + 100_000 },
+    ]);
+  });
+
   it.each([
     [
       'another member',
-      row('status', 'qa', 40, { memberId: 'qa', status: 'running' }),
+      [
+        called('c2', 'manager', 'qa', 40),
+        under('c2', 'qa', 40, 'status', { status: 'running' }),
+        under('c2', 'qa', 60, 'turn_complete', { usage: null }),
+        under('c2', 'qa', 60, 'status', { status: 'completed' }),
+      ],
     ],
     [
       'another call of the same member',
-      row('status', 'engineer', 40, {
-        memberId: 'engineer',
-        callId: 'c2',
-        status: 'running',
-      }),
+      [
+        called('c2', 'manager', 'engineer', 40),
+        under('c2', 'engineer', 40, 'status', { status: 'running' }),
+        under('c2', 'engineer', 60, 'turn_complete', { usage: null }),
+        under('c2', 'engineer', 60, 'status', { status: 'completed' }),
+      ],
     ],
     [
-      'an off-turn badge of the same conversation',
-      row('status', 'engineer', 40, {
-        memberId: 'engineer',
-        status: 'running',
-        offTurn: true,
-      }),
+      'another call that waits on its own monitor',
+      [
+        called('c2', 'manager', 'qa', 40),
+        under('c2', 'qa', 40, 'status', { status: 'running' }),
+        under('c2', 'qa', 41, 'turn_complete', { usage: null }),
+        under('c2', 'qa', 60, 'status', { status: 'completed' }),
+      ],
     ],
-  ])('leaves a card open on %s', (_, started) => {
-    expect(activeSpansFrom(parkedCall([started]))).toEqual([
+  ])('counts through a card while %s is under way', (_, working) => {
+    expect(activeSpansFrom(parkedCall(working))).toEqual([
       { startMs: T0, endMs: T0 + 20_000 },
+      { startMs: T0 + 40_000, endMs: T0 + 60_000 },
       { startMs: T0 + 80_000, endMs: T0 + 100_000 },
+    ]);
+  });
+
+  describe('a callee’s question the lead puts to the user', () => {
+    const relayed = [
+      called('c1', 'manager', 'engineer', 0),
+      under('c1', 'engineer', 0, 'status', { status: 'running' }),
+      row('call_question', 'manager', 10, { callId: 'c1' }),
+      status('manager', 12, 'running'),
+      asked('manager', 20, 'card'),
+    ];
+    const other = under('c2', 'engineer', 5, 'status', { status: 'running' });
+
+    it('stands while every member waits for the answer', () => {
+      expect(teamClockFrom(relayed).pausedSpans).toEqual([
+        { startMs: T0 + 20_000, endMs: Number.POSITIVE_INFINITY },
+      ]);
+    });
+
+    it('goes on while the callee’s other call works', () => {
+      expect(
+        teamClockFrom([
+          called('c2', 'manager', 'engineer', 0),
+          other,
+          ...relayed,
+        ]).pausedSpans,
+      ).toEqual([]);
+    });
+
+    it('goes on from the answer to the callee, whatever card is still open', () => {
+      expect(
+        teamClockFrom([
+          ...relayed,
+          row('call_answer', 'manager', 25, {
+            callId: 'c1',
+            message: 'any news?',
+            outcome: 'message',
+          }),
+          row('call_answer', 'manager', 30, {
+            callId: 'c1',
+            answer: 'CSV',
+            outcome: 'answered',
+          }),
+        ]).pausedSpans,
+      ).toEqual([{ startMs: T0 + 20_000, endMs: T0 + 30_000 }]);
+    });
+  });
+
+  it('stands through a chain of calls when its last callee waits on the user', () => {
+    // c3 continues c1's conversation, so the call c4 it makes names c1.
+    const chain = [
+      status('manager', 0, 'running'),
+      called('c1', 'manager', 'engineer', 0),
+      under('c1', 'engineer', 0, 'status', { status: 'running' }),
+      under('c1', 'engineer', 5, 'turn_complete', { usage: null }),
+      under('c1', 'engineer', 5, 'status', { status: 'completed' }),
+      called('c3', 'manager', 'engineer', 10, { thread: 'c1' }),
+      under('c3', 'engineer', 10, 'status', { status: 'running' }),
+      called('c4', 'engineer', 'qa', 15, { callerConversationId: 'c1' }),
+      under('c4', 'qa', 15, 'status', { status: 'running' }),
+      under('c4', 'qa', 20, 'approval_request', { id: 'q1' }),
+    ];
+
+    expect(teamClockFrom(chain).pausedSpans).toEqual([
+      { startMs: T0 + 20_000, endMs: Number.POSITIVE_INFINITY },
     ]);
   });
 

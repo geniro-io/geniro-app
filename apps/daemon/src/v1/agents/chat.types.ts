@@ -4442,7 +4442,7 @@ export type ActiveSpan = z.infer<typeof ActiveSpanSchema>;
 
 /**
  * One stretch in which a run waited on the user with nothing running
- * (`utils/active-spans.ts` → `pausedSpansFrom`); `endMs` null while it lasts.
+ * (`utils/active-spans.ts` → `teamClockFrom`); `endMs` null while it lasts.
  */
 export const PausedSpanSchema = z
   .object({

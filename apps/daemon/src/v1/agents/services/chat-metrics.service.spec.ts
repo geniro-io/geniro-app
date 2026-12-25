@@ -2168,6 +2168,9 @@ describe('ChatMetricsService.readTotalsResponse', () => {
         'shell_open',
         'shell_info',
         'subagent_info',
+        'call_started',
+        'call_question',
+        'call_answer',
       ],
       'fresh',
     );

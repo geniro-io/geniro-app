@@ -4,6 +4,7 @@ import type { SessionLogger } from '../../utils/spawn-cli';
 import type {
   AgentEvent,
   AgentTurnInput,
+  AgentUsage,
   ApprovalOption,
   BackgroundUnitOutcome,
   DelegateFigures,
@@ -361,6 +362,10 @@ export class CodexSession implements TurnDriver {
 
   closeGraceMs(): number {
     return this.turn.closeGraceMs();
+  }
+
+  takeUnrecordedUsage(): AgentUsage | null {
+    return this.turn.takeUnrecordedUsage();
   }
 
   /** Whether `turn` is the one this session is serving now. */

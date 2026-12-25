@@ -5,6 +5,7 @@ import type {
   AgentApprovalMode,
   AgentEvent,
   AgentTurnHandle,
+  AgentUsage,
   ApprovalOption,
   CommandRecord,
   FollowUpMessage,
@@ -377,6 +378,8 @@ export interface CliSessionOptions {
   onSpendRecorded?: (costUsd: number) => void;
   /** `TurnDriver.askFinalSpend`. */
   askFinalSpend?: () => number;
+  /** `TurnDriver.takeUnrecordedUsage`. */
+  takeUnrecordedUsage?: () => AgentUsage | null;
   /**
    * Put a request the policy will not decide in front of the USER now, rather
    * than holding it until some later turn happens to adopt it.
@@ -1156,6 +1159,26 @@ function withUnbilledSpend(
   }
   const spent = spendOnlyUsage(costUsd, estimatedCostUsd);
   return { ...ending, usage: foldUsage(ending.usage ?? null, spent) ?? spent };
+}
+
+/**
+ * A failed or stopped ending that states no usage, carrying what the driver
+ * measured — which holds the running cost, so that is not added beside it.
+ */
+function withUnrecordedUsage(
+  ending: AgentEvent,
+  take: (() => AgentUsage | null) | undefined,
+): { ending: AgentEvent; taken: boolean } {
+  if (
+    (ending.type !== 'error' && ending.type !== 'turn_cancelled') ||
+    ending.usage
+  ) {
+    return { ending, taken: false };
+  }
+  const usage = take?.() ?? null;
+  return usage === null
+    ? { ending, taken: false }
+    : { ending: { ...ending, usage }, taken: true };
 }
 
 /**
@@ -2366,12 +2389,20 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       return;
     }
     turn.terminalEmitted = true;
+    // A held result this ending takes the place of was spent all the same.
+    let earlier = turn.continuedSegment;
+    for (const held of [turn.supersededTerminal, turn.deferredTerminal]) {
+      if (held?.type === 'turn_complete' && held !== ending) {
+        earlier = earlier ? foldTurnComplete(earlier, held) : held;
+      }
+    }
     turn.deferredTerminal = null;
     turn.supersededTerminal = null;
+    const own = withUnrecordedUsage(ending, opts.takeUnrecordedUsage);
     const event = withUnbilledSpend(
-      withContinuedSegment(turn.continuedSegment, ending),
-      turn.liveCostUsd,
-      turn.liveEstimatedCostUsd,
+      withContinuedSegment(earlier, own.ending),
+      own.taken ? 0 : turn.liveCostUsd,
+      own.taken ? 0 : turn.liveEstimatedCostUsd,
     );
     if (turn.liveCostUsd > 0) {
       opts.onSpendRecorded?.(turn.liveCostUsd);
@@ -4029,24 +4060,31 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     releaseOffTurnHold(current !== null);
     const continued = offTurnContinued;
     offTurnContinued = null;
-    if (continued || offTurnLiveCostUsd > 0) {
+    // A turn still owed its ending takes its own, with that ending.
+    const unrecorded =
+      current === null || current.terminalEmitted
+        ? (opts.takeUnrecordedUsage?.() ?? null)
+        : null;
+    if (continued || offTurnLiveCostUsd > 0 || unrecorded) {
       const settle = takeOffTurnUnbilled();
       publishOffTurnLiveCost();
+      const ending: Extract<AgentEvent, { type: 'turn_complete' }> =
+        continued && !current && closeCause !== 'user-stop'
+          ? continued
+          : {
+              ...(continued ?? {
+                type: 'turn_complete',
+                usage: null,
+                stopReason: null,
+                finalText: null,
+              }),
+              insideTurn: true,
+              ...(closeCause === 'user-stop' ? { billsStopped: true } : {}),
+            };
       opts.onBetweenTurnEvent?.(
-        settle(
-          continued && !current && closeCause !== 'user-stop'
-            ? continued
-            : {
-                ...(continued ?? {
-                  type: 'turn_complete',
-                  usage: null,
-                  stopReason: null,
-                  finalText: null,
-                }),
-                insideTurn: true,
-                ...(closeCause === 'user-stop' ? { billsStopped: true } : {}),
-              },
-        ),
+        unrecorded === null
+          ? settle(ending)
+          : { ...ending, usage: foldUsage(ending.usage, unrecorded) },
       );
     }
     if (current) {

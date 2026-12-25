@@ -301,6 +301,9 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
     await turn('run-a', 0, { stopReason: 'end_turn' });
     await turn('run-a', 1, 'not json {');
     await turn('run-a', 2);
+    await turn('run-a', 3, {
+      usage: { contextOnly: true, contextTokens: 214 },
+    });
 
     const result = await service.backfill();
 

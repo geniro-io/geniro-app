@@ -87,6 +87,19 @@ export function baselineOf(first: CodexTokenUsage): CodexTokenBreakdown {
   };
 }
 
+/** codex restates its last count: on a resume, a compaction, a stop or a refusal. */
+export function restates(
+  usage: CodexTokenUsage,
+  previous: CodexTokenUsage | null,
+): boolean {
+  return (
+    previous !== null &&
+    (Object.keys(usage.total) as (keyof CodexTokenBreakdown)[]).every(
+      (field) => usage.total[field] === previous.total[field],
+    )
+  );
+}
+
 /**
  * What a thread spent between two of its running totals, in the units every
  * reader here means: input FRESH (cache reads and writes are details of

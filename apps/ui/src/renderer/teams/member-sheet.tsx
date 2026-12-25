@@ -830,7 +830,7 @@ export function MemberSheet({
           )
         }
         phonePage
-        bodyClassName="gap-[16px] pt-[4px] pb-[24px]">
+        bodyClassName="gap-[16px] pt-[4px] pb-[24px] *:shrink-0">
         {shown === null ? face : shown.body}
       </SideSheet>
       <ConfirmDialog

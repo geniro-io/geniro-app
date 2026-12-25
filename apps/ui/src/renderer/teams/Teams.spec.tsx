@@ -3664,6 +3664,14 @@ describe('Teams — an open team changed on another device', () => {
     ).toBeNull();
   });
 
+  it('scrolls a member’s sheet too tall for the screen instead of cutting its rows', async () => {
+    await openBuilder();
+    await edit();
+    expect(
+      document.querySelector('[data-slot="side-sheet-body"]')?.className,
+    ).toContain('*:shrink-0');
+  });
+
   it('keeps refused edits when a builder turn ends', async () => {
     const file = teamFile();
     await openBuilder();

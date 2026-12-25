@@ -350,6 +350,34 @@ describe('the expanded readout the meter opens onto', () => {
     render(tree(load, runId, live));
   }
 
+  it('drops the breakdown it holds once the window is dropped, keeping the cost', async () => {
+    const load = vi
+      .fn<ChatMetricsLoader>()
+      .mockResolvedValueOnce(METRICS)
+      .mockReturnValue(new Promise(() => {}));
+    const reading = (window: number | null): React.ReactNode => (
+      <ChatMetricsLoaderContext.Provider value={load}>
+        <ContextMeter
+          contextTokens={62_444}
+          contextWindowTokens={window}
+          runId="run-1"
+        />
+      </ChatMetricsLoaderContext.Provider>
+    );
+    render(reading(1_000_000));
+    openMeter();
+    await act(async () => {});
+    expect(panel()?.textContent).toContain('System prompt');
+
+    render(reading(null));
+    await act(async () => {});
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(panel()?.textContent).not.toContain('System prompt');
+    expect(panel()?.textContent).not.toContain('1M');
+    expect(threadFigure('Turns')).toBe('3');
+  });
+
   it('stays open while the pointer travels from the ring onto the panel', () => {
     // The reported defect. `Popover` anchors the panel 6px clear of the trigger,
     // so the journey from the ring to the thing the ring opened leaves BOTH of

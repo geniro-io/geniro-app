@@ -2495,6 +2495,7 @@ function saveContext(
   sessionStoreDir: string,
   used: number,
   window: number,
+  rootId = 'root',
 ): void {
   const varint = (value: number): number[] =>
     value < 0x80
@@ -2520,17 +2521,60 @@ function saveContext(
   ];
   mkdirSync(join(sessionStoreDir, 's'), { recursive: true });
   const db = new DatabaseSync(join(sessionStoreDir, 's', 'store.db'));
-  db.exec('CREATE TABLE meta (value TEXT)');
-  db.exec('CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB)');
+  db.exec('CREATE TABLE IF NOT EXISTS meta (value TEXT)');
+  db.exec('CREATE TABLE IF NOT EXISTS blobs (id TEXT PRIMARY KEY, data BLOB)');
+  db.exec('DELETE FROM meta');
   db.prepare('INSERT INTO meta (value) VALUES (?)').run(
-    Buffer.from(JSON.stringify({ latestRootBlobId: 'root' })).toString('hex'),
+    Buffer.from(JSON.stringify({ latestRootBlobId: rootId })).toString('hex'),
   );
-  db.prepare('INSERT INTO blobs (id, data) VALUES (?, ?)').run(
-    'root',
+  db.prepare('INSERT OR REPLACE INTO blobs (id, data) VALUES (?, ?)').run(
+    rootId,
     new Uint8Array(field(5, breakdown)),
   );
   db.close();
 }
+
+describe('CursorAcpAdapter — whose measurement a finished turn carries', () => {
+  const finishedTurn = (write: (sessionStoreDir: string) => void) => {
+    const sessionStoreDir = mkdtempSync(join(tmpdir(), 'cursor-checkpoint-'));
+    dirs.push(sessionStoreDir);
+    const { spawn, child } = fakeSpawn();
+    const adapter = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+      sessionStoreDir,
+    });
+    const events: AgentEvent[] = [];
+    saveContext(sessionStoreDir, 119_801, 300_000, 'root-before');
+    adapter.start(BASE, (event) => events.push(event));
+    handshake(child);
+    write(sessionStoreDir);
+    child.stdout.emitData(
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 3,
+        result: { stopReason: 'end_turn' },
+      }),
+    );
+    return events.find((event) => event.type === 'turn_complete')?.usage;
+  };
+
+  it('counts a new checkpoint as this turn’s own, equal totals included', () => {
+    const usage = finishedTurn((dir) =>
+      saveContext(dir, 119_801, 300_000, 'root-after'),
+    );
+
+    expect(usage).toMatchObject({ contextWindowTokens: 300_000 });
+    expect(usage).not.toHaveProperty('contextCarried');
+  });
+
+  it('calls the checkpoint that was there before the request carried', () => {
+    expect(finishedTurn(() => undefined)).toMatchObject({
+      contextWindowTokens: 300_000,
+      contextCarried: true,
+    });
+  });
+});
 
 describe('CursorAcpAdapter — a threshold passed inside a running turn', () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));

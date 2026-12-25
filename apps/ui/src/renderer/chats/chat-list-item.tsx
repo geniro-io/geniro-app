@@ -142,6 +142,7 @@ export const ChatListItem = memo(function ChatListItem({
   owed = false,
   naming = false,
   renameRequest = 0,
+  onRenameTaken,
   onActivate,
   onRename,
   onDelete,
@@ -276,8 +277,10 @@ export const ChatListItem = memo(function ChatListItem({
    * that once the wait was measured.
    */
   naming?: boolean;
-  /** A counter the screen bumps to open this row's rename field from outside (the thread header's Rename). */
+  /** Not zero, and new each time, to open this row's rename field from outside (the thread header's Rename), also as the row first appears. */
   renameRequest?: number;
+  /** The rename field opened for {@link renameRequest}. */
+  onRenameTaken?: () => void;
   onActivate: (runId: string) => void;
   /** Commit a new title. Rejects to report the failure back into the row. */
   onRename: (runId: string, title: string) => Promise<void>;
@@ -404,15 +407,16 @@ export const ChatListItem = memo(function ChatListItem({
       });
   };
 
-  const seenRename = useRef(renameRequest);
+  const seenRename = useRef(0);
   useEffect(() => {
-    if (renameRequest !== seenRename.current) {
+    if (renameRequest !== 0 && renameRequest !== seenRename.current) {
       seenRename.current = renameRequest;
       draft.set(label);
       setError(null);
       setEditing(true);
+      onRenameTaken?.();
     }
-  }, [renameRequest, label, draft]);
+  }, [renameRequest, label, draft, onRenameTaken]);
 
   useEffect(() => {
     if (editing) {

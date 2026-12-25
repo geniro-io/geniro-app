@@ -128,15 +128,12 @@ export function TeamUsedBy({
 
 /** In a team's delete confirm: the projects that default to it or keep overrides of it. */
 export function TeamDeleteProjects({
-  api,
-  slug,
+  scopes: listed,
 }: {
-  api: TeamsApi | null;
-  slug: string | null;
+  /** The projects that list the team; null when they could not be read. */
+  scopes: readonly TeamOverlayScope[] | null;
 }): React.JSX.Element | null {
-  const { scopes: listed, failed } = useTeamScopes(api, slug);
-  const scopes = listed.filter((scope) => scope.active || scope.hasOverlay);
-  if (failed) {
+  if (listed === null) {
     return (
       <p data-slot="team-delete-projects">
         Could not read which projects use it: any project’s overrides of it are
@@ -144,6 +141,7 @@ export function TeamDeleteProjects({
       </p>
     );
   }
+  const scopes = listed.filter((scope) => scope.active || scope.hasOverlay);
   if (scopes.length === 0) {
     return null;
   }

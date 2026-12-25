@@ -83,6 +83,10 @@ import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ConfigDirPinService } from './config-dir-pin.service';
 import { HeldWorkService } from './held-work.service';
+import {
+  partialOwnerKey,
+  PartialStreamService,
+} from './partial-stream.service';
 import { PolledSpendService } from './polled-spend.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 
@@ -210,6 +214,7 @@ export class ChatMetricsService implements OnModuleInit {
     private readonly wallTurns: WallTurnDao,
     private readonly kindRows: RunKindRowsCache,
     private readonly callContextDao: CallContextDao,
+    private readonly partials: PartialStreamService,
     @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
@@ -319,6 +324,7 @@ export class ChatMetricsService implements OnModuleInit {
   ): Promise<ChatMetricsWire> {
     // From here on this agent is worth keeping a reading warm for.
     this.watched.add(target.sessionKey);
+    const awaitedAtStart = this.awaitsMeasurement(target);
     // A stored reading whose `atSeq` still matches the transcript describes THIS
     // conversation as it stands — nothing has been said since it was taken — so
     // asking again would spend 1.84–2.18s (measured, warm claude) to be told the
@@ -391,14 +397,17 @@ export class ChatMetricsService implements OnModuleInit {
       this.turnRows(target),
     ]);
     const payloads = turnRows.map((row) => row.payload);
+    // Asked again: the model may have changed while the agent was answering.
+    const outdated = awaitedAtStart || this.awaitsMeasurement(target);
     // A live answer is FILED, which is the other half of making the next open
     // instant — without it the very first open of a chat pays two seconds, and
     // so does every open after it, since nothing was written down. Not awaited:
     // the user is waiting on this reply and the write is for the next reader.
-    if (usable === null && (agent.context !== null || agent.plan !== null)) {
+    const answered = outdated ? null : agent.context;
+    if (usable === null && (answered !== null || agent.plan !== null)) {
       void this.store(
         target,
-        agent.context ?? current?.context ?? null,
+        outdated ? null : (answered ?? current?.context ?? null),
         agent.plan,
       );
     }
@@ -407,7 +416,9 @@ export class ChatMetricsService implements OnModuleInit {
     // and a reading nobody could take is what this exists for.
     const stored =
       agent.context === null || agent.plan === null ? current : null;
-    const context = agent.context ?? stored?.context ?? null;
+    const context = outdated
+      ? null
+      : (agent.context ?? stored?.context ?? null);
     const planReading = this.settlePlan(target, {
       ...agent,
       // The shortcut's answer is as old as the reading it reused, not now.
@@ -418,12 +429,14 @@ export class ChatMetricsService implements OnModuleInit {
       refresh,
     });
     const plan = planReading?.plan ?? null;
-    const named = context?.model
-      ? { model: context.model, agentKind: target.agentKind }
-      : (newestOwnTurnModel(payloads, target) ?? {
-          model: await this.runModelOf(target),
-          agentKind: target.agentKind,
-        });
+    const named = outdated
+      ? { model: null, agentKind: target.agentKind }
+      : context?.model
+        ? { model: context.model, agentKind: target.agentKind }
+        : (newestOwnTurnModel(payloads, target) ?? {
+            model: await this.runModelOf(target),
+            agentKind: target.agentKind,
+          });
     return {
       context,
       model: named.model,
@@ -434,7 +447,7 @@ export class ChatMetricsService implements OnModuleInit {
               this.adapters.for(named.agentKind).modelPriceOf(named.model),
             ),
       breakdownReason:
-        context === null
+        context === null && !outdated
           ? this.absenceReason(
               target.agentKind,
               agent.askedContext,
@@ -1040,6 +1053,27 @@ export class ChatMetricsService implements OnModuleInit {
     };
   }
 
+  /** Whether the breakdown on hand may still describe the previous model. */
+  private awaitsMeasurement(target: ReadingTarget): boolean {
+    const { runId, callIds, agentKind } = target;
+    // A CLI with no breakdown has none to withhold, and may report no window ever.
+    if (
+      agentKind !== null &&
+      this.adapters.for(agentKind).getConfig().usage.breakdown.kind ===
+        'unavailable'
+    ) {
+      return false;
+    }
+    const memberId = target.memberId ?? SINGLE_AGENT_NODE;
+    const owners =
+      callIds === null
+        ? [memberId]
+        : callIds.map((callId) => partialOwnerKey(memberId, callId));
+    return owners.every((owner) =>
+      this.partials.awaitsMeasurement(runId, owner),
+    );
+  }
+
   /**
    * The last reading this run's agent gave before its process was closed, or
    * null when there is none worth showing.
@@ -1185,7 +1219,10 @@ export class ChatMetricsService implements OnModuleInit {
       ) {
         return;
       }
+      const awaitedAtStart = this.awaitsMeasurement(target);
       const agent = await this.readFromAgent(target, em, false);
+      const context =
+        awaitedAtStart || this.awaitsMeasurement(target) ? null : agent.context;
       // Shared with the account even when nothing is filed below: a prewarm
       // is the commonest moment a fresh allowance is taken at all.
       this.settlePlan(target, {
@@ -1194,10 +1231,10 @@ export class ChatMetricsService implements OnModuleInit {
         stored: null,
         refresh: false,
       });
-      if (agent.context === null && agent.plan === null) {
+      if (context === null && agent.plan === null) {
         return;
       }
-      await this.store(target, agent.context, agent.plan);
+      await this.store(target, context, agent.plan);
     } catch (err) {
       this.logger.warn(
         `the last reading for ${sessionKey} could not be taken: ${

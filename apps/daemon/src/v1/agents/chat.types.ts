@@ -25,6 +25,7 @@ import type {
 } from './utils/managed-command';
 import {
   isOrderedWindow,
+  type RunActivityCursor,
   UNORDERED_WINDOW_MESSAGE,
 } from './utils/run-activity';
 import { RUN_PROCESS_CAP } from './utils/run-process-scan';
@@ -11339,6 +11340,11 @@ export type ChatListScope = z.infer<typeof ChatListScopeSchema>;
 export interface RunListPage {
   limit?: number;
   before?: { createdAt: Date; id: string };
+  /**
+   * Last active first (`utils/run-activity.ts`) instead of newest made, from
+   * the run after `before`.
+   */
+  byActivity?: { before?: RunActivityCursor };
   runId?: string;
   /** Narrows the listing to these runs; an empty list answers none. */
   runIds?: readonly string[];
@@ -11758,7 +11764,15 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   chatTeamSize: true,
   taskIdentifier: true,
   pullRequests: true,
-}).meta({ id: 'ChatSearchThread' });
+})
+  .extend({
+    commandCenter: z
+      .boolean()
+      .describe(
+        "The command center's manager chat, which is read there and in no chat list",
+      ),
+  })
+  .meta({ id: 'ChatSearchThread' });
 export type ChatSearchThread = z.infer<typeof ChatSearchThreadSchema>;
 
 /**
@@ -11867,6 +11881,7 @@ export interface ChatTextDatabase {
     analysis_source_run_id: Run['analysisSourceRunId'];
     analysis_team_slug: Run['analysisTeamSlug'];
     analysis_purpose: Run['analysisPurpose'];
+    updated_at: StoredDate;
     deleted_at: StoredDate | null;
   };
   chat_text: {

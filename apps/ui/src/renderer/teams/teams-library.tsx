@@ -33,6 +33,8 @@ export function TeamsLibrary({
   projects,
   onOpen,
   onDelete,
+  deleteAsking = null,
+  onDeleteDropped,
   onNew,
   onImport,
   warningsOf,
@@ -43,6 +45,9 @@ export function TeamsLibrary({
   projects?: readonly ProjectTargetRef[];
   onOpen: (slug: string) => void;
   onDelete: (summary: TeamSummary) => void;
+  /** The slug of the team whose delete question is being read, or null. */
+  deleteAsking?: string | null;
+  onDeleteDropped?: () => void;
   onNew: () => void;
   onImport: () => void;
   /** The setup problems the daemon found for a team; undefined until it has read it. */
@@ -107,6 +112,8 @@ export function TeamsLibrary({
                       projects={projectsOf.get(summary.slug)}
                       onOpen={onOpen}
                       onDelete={onDelete}
+                      deleteAsking={deleteAsking === summary.slug}
+                      onDeleteDropped={onDeleteDropped}
                     />
                   );
                 })}

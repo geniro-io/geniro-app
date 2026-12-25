@@ -15,6 +15,7 @@ import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
 import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { useReturnFocus } from './return-focus';
 import { rowHintInk } from './row';
+import { Spinner } from './spinner';
 import { showInTopLayer, TOP_LAYER_PANEL } from './top-layer';
 import { cn } from './utils';
 
@@ -117,6 +118,11 @@ export interface MenuItem {
    * Enter on a highlighted row cannot slip past it.
    */
   disabled?: boolean;
+  /**
+   * Working on its press in a menu held open: it takes no other press and keeps
+   * focus, so Escape still closes the menu. Its icon turns into the spinner.
+   */
+  busy?: boolean;
 }
 
 /** A titled block of rows ("Recents", "Agents", "Teams"). */
@@ -807,7 +813,7 @@ export function Menu({
   }
 
   const commit = (item: MenuItem): void => {
-    if (item.disabled) {
+    if (item.disabled || item.busy) {
       return;
     }
     // A row with a second level OPENS rather than chooses — it has no value of
@@ -1116,6 +1122,7 @@ export function Menu({
                           }
                         : { 'aria-selected': selected })}
                       disabled={item.disabled}
+                      aria-disabled={item.busy || undefined}
                       className={cn(
                         'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard max-sm:min-h-touch',
                         // The colour rides a border on the row's own box, so
@@ -1134,10 +1141,11 @@ export function Menu({
                           'text-destructive [&>svg]:text-destructive',
                         active &&
                           !item.disabled &&
+                          !item.busy &&
                           (item.tone === 'destructive'
                             ? 'bg-destructive-soft'
                             : 'bg-accent text-accent-foreground'),
-                        item.disabled &&
+                        (item.disabled || item.busy) &&
                           'cursor-not-allowed text-hint [&>svg]:text-hint',
                       )}
                       onMouseEnter={(event) => {
@@ -1164,7 +1172,11 @@ export function Menu({
                         submenuTriggerRef.current = event.currentTarget;
                         commit(item);
                       }}>
-                      {item.icon}
+                      {item.busy && item.icon !== undefined ? (
+                        <Spinner className="size-[14px]" />
+                      ) : (
+                        item.icon
+                      )}
                       {/* A column so a sub-label stacks under the label rather
                           than beside it. `items-center` on the row then centres
                           the glyph, the hint and the mark against the pair,

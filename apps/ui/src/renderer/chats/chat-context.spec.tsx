@@ -59,6 +59,27 @@ describe('chatContextFigures', () => {
     });
   });
 
+  it('takes no window from an older source once the run row holds a count without one', () => {
+    const run = { contextTokens: 140_000, contextWindowTokens: null };
+    const transcript = {
+      contextTokens: 140_000,
+      contextWindowTokens: 200_000,
+    };
+    expect(chatContextFigures(sources({ run, transcript }))).toEqual({
+      tokens: 140_000,
+      window: null,
+    });
+    const live = { contextTokens: 150_000, contextWindowTokens: 1_000_000 };
+    expect(chatContextFigures(sources({ live, run, transcript }))).toEqual({
+      tokens: 150_000,
+      window: 1_000_000,
+    });
+    const uncounted = { contextTokens: null, contextWindowTokens: null };
+    expect(
+      chatContextFigures(sources({ run: uncounted, transcript })).window,
+    ).toBe(200_000);
+  });
+
   it('recalls a remembered stand-in still marked as one', () => {
     const recall = (): ContextReading => ({
       tokens: 900,

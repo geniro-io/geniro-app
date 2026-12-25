@@ -424,6 +424,46 @@ describe('GroupHeader options menu', () => {
   });
 });
 
+describe('GroupHeader — renaming', () => {
+  it('names the limit a longer name breaks and keeps what was typed, before anything is sent', () => {
+    const onRename = vi.fn(() => Promise.resolve());
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        autoFocusName
+        onToggle={() => {}}
+        onRename={onRename}
+        onCommand={() => {}}
+        teams={[]}
+      />,
+    );
+    const field = el.querySelector('input')!;
+    const save = (name: string): void => {
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(field, name);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        field.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
+    };
+
+    save('n'.repeat(61));
+    expect(el.textContent).toContain('60');
+    expect(field.value).toBe('n'.repeat(61));
+    expect(onRename).not.toHaveBeenCalled();
+
+    save('n'.repeat(60));
+    expect(onRename).toHaveBeenCalledWith('g1', 'n'.repeat(60));
+  });
+});
+
 describe('GroupHeader options menu — focus', () => {
   let focusVisible: ReturnType<typeof stubFocusVisible>;
   let topLayer: ReturnType<typeof stubTopLayer>;

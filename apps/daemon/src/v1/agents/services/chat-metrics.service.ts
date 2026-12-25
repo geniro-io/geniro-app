@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
+import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import {
@@ -50,7 +51,6 @@ import {
 import {
   addPolledSpendToTotals,
   applyPolledSpend,
-  nodePolledSpend,
   type PolledSpend,
   withNodePolledSpend,
 } from '../utils/polled-spend';
@@ -69,8 +69,8 @@ import {
   snapshotMemberProfile,
   snapshotNodeConfigDirs,
   snapshotNodePoolProfiles,
-  snapshotPoolKinds,
 } from '../utils/snapshot-config-dirs';
+import { turnKindReader } from '../utils/turn-kinds';
 import {
   reportedModelOf,
   sumUsagePayloads,
@@ -377,7 +377,7 @@ export class ChatMetricsService implements OnModuleInit {
       this.sessions.peek(target.sessionKey) !== null
         ? current
         : null;
-    const [agent, payloads] = await Promise.all([
+    const [agent, turnRows] = await Promise.all([
       usable === null
         ? this.readFromAgent(target, em, refresh)
         : Promise.resolve({
@@ -394,8 +394,9 @@ export class ChatMetricsService implements OnModuleInit {
             askedPlan: true,
             planNotReported: false,
           }),
-      this.turnPayloads(target),
+      this.turnRows(target),
     ]);
+    const payloads = turnRows.map((row) => row.payload);
     // Asked again: the model may have changed while the agent was answering.
     const outdated = awaitedAtStart || this.awaitsMeasurement(target);
     // A live answer is FILED, which is the other half of making the next open
@@ -492,11 +493,10 @@ export class ChatMetricsService implements OnModuleInit {
       totals: withNodePolledSpend(
         sumUsagePayloads(payloads),
         sumUsagePayloads(
-          payloads.filter(
-            (payload) =>
-              !this.polledSpend.pollsSpend(
-                turnAgentKindOf(parseJsonColumn(payload)) ?? target.agentKind,
-              ),
+          await this.selfPricedPayloads(
+            target.runId,
+            turnRows,
+            new Map([[target.memberId, target.agentKind]]),
           ),
         ),
         target.polled,
@@ -591,11 +591,7 @@ export class ChatMetricsService implements OnModuleInit {
       account: this.account(run, state.agentKind, configDir),
       storedReading: state.lastMetricsReading ?? null,
       atSeq: await this.itemDao.maxSeq(runId, em, memberId),
-      polled: nodePolledSpend(
-        state,
-        (kind) => this.polledSpend.pollsSpend(kind),
-        snapshotPoolKinds(run.teamSnapshot).get(memberId),
-      ),
+      polled: state,
     };
   }
 
@@ -704,32 +700,47 @@ export class ChatMetricsService implements OnModuleInit {
   }
 
   /**
-   * The `turn_complete` payloads a target's spend is summed over: the whole
+   * The `turn_complete` rows a target's spend is summed over: the whole
    * run for a chat, one member's for a member, and the calls of one conversation
    * for a call — the turns a callee ran under a call carry its `callId`.
    */
-  private async turnPayloads(target: ReadingTarget): Promise<string[]> {
+  private async turnRows(target: ReadingTarget): Promise<Item[]> {
     const rows = await this.kindRows.rowsOf(target.runId, USAGE_ITEM_KINDS);
     if (target.callIds === null) {
-      return rows
-        .filter(
-          (row) => target.memberId === null || row.memberId === target.memberId,
-        )
-        .map((row) => row.payload);
+      return rows.filter(
+        (row) => target.memberId === null || row.memberId === target.memberId,
+      );
     }
     const calls = new Set(target.callIds);
+    return rows.filter((row) => {
+      if (row.memberId !== target.memberId) {
+        return false;
+      }
+      const payload = parseJsonColumn(row.payload);
+      const callId =
+        typeof payload === 'object' && payload !== null
+          ? (payload as { callId?: unknown }).callId
+          : undefined;
+      return typeof callId === 'string' && calls.has(callId);
+    });
+  }
+
+  /**
+   * The payloads of the turns whose own price counts: those that ran on a CLI
+   * that prices its turns, whatever its member runs on now.
+   */
+  private async selfPricedPayloads(
+    runId: string,
+    rows: readonly Item[],
+    kindNow: ReadonlyMap<string | null, AgentKind | null>,
+  ): Promise<string[]> {
+    const pollsSpend = (kind: string | null): boolean =>
+      this.polledSpend.pollsSpend(kind);
+    const kindOf = await turnKindReader(rows, kindNow, () =>
+      this.nodeStateDao.recordedTurnKinds(runId, this.em.fork()),
+    );
     return rows
-      .filter((row) => {
-        if (row.memberId !== target.memberId) {
-          return false;
-        }
-        const payload = parseJsonColumn(row.payload);
-        const callId =
-          typeof payload === 'object' && payload !== null
-            ? (payload as { callId?: unknown }).callId
-            : undefined;
-        return typeof callId === 'string' && calls.has(callId);
-      })
+      .filter((row) => !pollsSpend(kindOf(row, parseJsonColumn(row.payload))))
       .map((row) => row.payload);
   }
 
@@ -852,25 +863,16 @@ export class ChatMetricsService implements OnModuleInit {
     // run's whole cost. A polled member's own turn costs are left out of the sum
     // so a CLI that starts reporting cannot be counted twice.
     const nodeStates = await this.nodeStateDao.listByRun(runId, em);
-    const nodeKinds = new Map(
-      nodeStates.map((row) => [row.memberId, row.agentKind]),
-    );
     const rows = await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS);
     const all = sumUsagePayloads(rows.map((row) => row.payload));
-    // Judged per TURN: a pooled member's calls run on several CLIs, and its
-    // turn rows name the pool member's CLI where it is not the member's own.
+    // Judged per TURN: a pooled member's calls run on several CLIs, and a
+    // member moved to another CLI keeps the turns it took on the one before.
     const priced = sumUsagePayloads(
-      rows
-        .filter(
-          (row) =>
-            row.memberId === null ||
-            !this.polledSpend.pollsSpend(
-              turnAgentKindOf(parseJsonColumn(row.payload)) ??
-                nodeKinds.get(row.memberId) ??
-                null,
-            ),
-        )
-        .map((row) => row.payload),
+      await this.selfPricedPayloads(
+        runId,
+        rows,
+        new Map(nodeStates.map((row) => [row.memberId, row.agentKind])),
+      ),
     );
     return addPromptCacheWarmupSpend(
       addPolledSpendToTotals(

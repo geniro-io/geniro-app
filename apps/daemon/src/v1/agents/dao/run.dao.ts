@@ -2191,6 +2191,26 @@ export class RunDao extends BaseDao<Run> {
     return moved > 0;
   }
 
+  /**
+   * Put `notes` in place of `base` in one statement, so a write begun from
+   * notes another device has since replaced changes nothing. Notes that already
+   * read `notes` count as written: the answer to that write was lost.
+   */
+  async replaceNotes(
+    runId: string,
+    base: string | null,
+    notes: string | null,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const written = await em.nativeUpdate(
+      Run,
+      { id: runId, $or: [{ notes: base }, { notes }] },
+      { notes },
+    );
+    return written > 0;
+  }
+
   /** Lower the run's standing flag; whether one stood. */
   async clearUserFlag(runId: string, txEm?: EntityManager): Promise<boolean> {
     const em = txEm ?? this.em.fork();

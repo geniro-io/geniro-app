@@ -160,6 +160,10 @@ function watchKeyboard(): () => void {
   };
   read();
   viewport?.addEventListener('resize', resized);
+  // A window that shrinks is laid out a few frames before its viewport tells.
+  const layout =
+    typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
+  layout?.observe(root);
   document.addEventListener('focusin', read);
   document.addEventListener('focusout', leave);
   return () => {
@@ -168,6 +172,7 @@ function watchKeyboard(): () => void {
     stopAwaiting();
     watch.disconnect();
     viewport?.removeEventListener('resize', resized);
+    layout?.disconnect();
     document.removeEventListener('focusin', read);
     document.removeEventListener('focusout', leave);
   };

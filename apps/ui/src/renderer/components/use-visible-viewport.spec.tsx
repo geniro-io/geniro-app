@@ -115,6 +115,57 @@ describe('useVisibleViewport', () => {
     expect(published()).toEqual({ top: '131px', height: '449px' });
   });
 
+  it('cuts the page to a shrunk window whose viewport tells of an offset with no scroll behind it', () => {
+    stubDevice({ touch: true, phone: true });
+    const viewport = new FakeViewport();
+    const field = mountWith(viewport);
+    vi.stubGlobal('innerHeight', 481);
+    viewport.offsetTop = 60;
+    viewport.height = 481;
+    act(() => {
+      field.focus();
+    });
+    expect(published()).toEqual({ top: '60px', height: '421px' });
+
+    vi.stubGlobal('scrollY', 60);
+    act(() => {
+      viewport.dispatchEvent(new Event('scroll'));
+    });
+    expect(published()).toEqual({ top: '60px', height: '481px' });
+  });
+
+  describe('a tap on a field', () => {
+    const tap = (field: HTMLElement): void => {
+      act(() => {
+        field.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      });
+    };
+
+    it('focuses it with no scroll of the document on a phone, and leaves a field already typed in alone', () => {
+      stubDevice({ touch: true, phone: true });
+      const field = mountWith(new FakeViewport());
+      const focus = vi.spyOn(field, 'focus');
+
+      tap(field);
+      tap(field);
+
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+      expect(document.activeElement).toBe(field);
+    });
+
+    it.each([
+      ['a tablet', true, false],
+      ['a narrow desktop window', false, true],
+    ])('is left to the browser on %s', (_name, touch, phone) => {
+      stubDevice({ touch, phone });
+      const field = mountWith(new FakeViewport());
+
+      tap(field);
+
+      expect(document.activeElement).not.toBe(field);
+    });
+  });
+
   it('takes the values back and stops listening once the keyboard goes down', () => {
     stubDevice({ touch: true, phone: true });
     const viewport = new FakeViewport();

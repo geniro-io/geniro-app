@@ -1,5 +1,6 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
+import { focusRaisesKeyboard } from './hardware-keyboard';
 import { useNarrowViewport } from './use-narrow-viewport';
 import {
   KEYBOARD_RISE_MS,
@@ -222,6 +223,22 @@ export function keepTypedFieldInView(): void {
 }
 
 /**
+ * Focuses a tapped field before the browser does, so iOS plans no scroll of the
+ * document for it. Its page is about to be cut to the visible part, where that
+ * scroll ends nowhere, and the header would drop to the middle of the screen
+ * and glide back up with the keyboard.
+ */
+function focusWithoutScroll({ target }: MouseEvent): void {
+  const field =
+    target instanceof Element
+      ? target.closest<HTMLElement>('input, textarea, [contenteditable]')
+      : null;
+  if (field !== document.activeElement && focusRaisesKeyboard(field)) {
+    field?.focus({ preventScroll: true });
+  }
+}
+
+/**
  * Takes back the scroll iOS gives the document for a field its keyboard would
  * cover. Every surface is cut to the visible part and brings the field into
  * view itself, and that scroll carries it off the screen until the keyboard
@@ -261,6 +278,15 @@ export function useVisibleViewport(): void {
   const phone = useNarrowViewport();
   const active = keyboard && phone;
 
+  useEffect(() => {
+    if (!phone) {
+      return;
+    }
+    document.addEventListener('mousedown', focusWithoutScroll, true);
+    return () =>
+      document.removeEventListener('mousedown', focusWithoutScroll, true);
+  }, [phone]);
+
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
     if (!active || viewport === null || viewport === undefined) {
@@ -276,8 +302,10 @@ export function useVisibleViewport(): void {
     const write = (): void => {
       // `offsetTop` tells of an undone scroll for a frame or two more.
       const top = undone && window.scrollY === 0 ? 0 : viewport.offsetTop;
+      const below = window.innerHeight - (top - window.scrollY);
+      const height = Math.min(viewport.height, below);
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${top}px`);
-      root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
+      root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${height}px`);
       const { room, ground } = actionsDock();
       root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${room}px`);
       root.toggleAttribute(DOCKED_ACTIONS_ROOT, room > 0);

@@ -349,6 +349,43 @@ describe('useSoftKeyboardOpen beside the visible viewport', () => {
     windowHeight.mockRestore();
   });
 
+  it('counts a shrunk window as soon as it is laid out, before its viewport tells', async () => {
+    let laidOut: () => void = () => undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          laidOut = callback;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    stubPointer(true);
+    stubViewport();
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(FULL);
+    function TakenProbe(): React.JSX.Element {
+      return <span>{useKeyboardTakenHeight()}</span>;
+    }
+    const probe = openRoot();
+    await act(async () => {
+      probe.root.render(<TakenProbe />);
+    });
+    const textarea = document.createElement('textarea');
+    probe.container.appendChild(textarea);
+    await focus(textarea);
+
+    windowHeight.mockReturnValue(CUT);
+    await act(async () => laidOut());
+
+    expect(probe.container.querySelector('span')!.textContent).toBe(
+      String(FULL - CUT),
+    );
+    windowHeight.mockRestore();
+  });
+
   it('judges a turned phone by its own height', async () => {
     vi.useFakeTimers();
     stubPointer(true);

@@ -28,6 +28,8 @@ export interface KeptPress {
   doneForMs?: number;
   clientMessageId: string;
   state: KeptState;
+  /** The thread refused it as busy at least once, so it goes again only when the turn ends. */
+  busy?: boolean;
   /** Null where a hidden field was part of the card: none of its values is written. */
   request: KeptRequest | null;
 }

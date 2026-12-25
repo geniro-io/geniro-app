@@ -14,6 +14,7 @@ import {
   keptPresses,
   type KeptState,
 } from './kept-presses';
+import { readRunById } from './read-run';
 import { isSettledRunStatus } from './run-status';
 
 /** How often a press refused RUN_BUSY with no turn open (a compaction, a team's agent) asks again. */
@@ -36,8 +37,11 @@ export type PressPhase =
   | { kind: 'done' };
 
 export interface PressApis {
-  chats: Pick<ChatsApi, 'pressChatAction' | 'pressChatSurface'>;
-  teams: Pick<TeamsApi, 'pressTeamAction' | 'pressTeamSurface'>;
+  chats: Pick<ChatsApi, 'listChats' | 'pressChatAction' | 'pressChatSurface'>;
+  teams: Pick<
+    TeamsApi,
+    'listTeamRuns' | 'pressTeamAction' | 'pressTeamSurface'
+  >;
 }
 
 export interface Press {
@@ -55,6 +59,8 @@ export interface Press {
   keep?: Pick<KeptPress, 'clientMessageId' | 'request'>;
   /** Read back after a reload: a refusal is said as not sent. */
   restored?: boolean;
+  /** Refused as busy, see {@link KeptPress.busy}. */
+  busy?: boolean;
 }
 
 type Phases = ReadonlyMap<string, PressPhase>;
@@ -63,8 +69,8 @@ interface Thread {
   groups: Map<string, LiveValue<Phases>>;
   waiting: Set<Press>;
   turnOpen: boolean;
-  /** Whether anything has said how the turn stands since the page loaded. */
-  turnKnown: boolean;
+  /** The daemon's own word on whether a turn runs; null until it is asked again. */
+  running: boolean | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -84,7 +90,7 @@ function threadOf(runId: string): Thread {
     groups: new Map(),
     waiting: new Set(),
     turnOpen: false,
-    turnKnown: false,
+    running: null,
     timer: null,
   };
   threads.set(runId, thread);
@@ -118,12 +124,20 @@ export function setPressPhase(
   });
 }
 
+/** Waits for a status, not a timer; a team announces no turn of the agent it waits for. */
+function held(thread: Thread, press: Press): boolean {
+  return (
+    !press.isTeam &&
+    (thread.turnOpen || (press.busy === true && thread.running === true))
+  );
+}
+
 function schedule(thread: Thread, delayMs: number): void {
   if (thread.timer !== null) {
     clearTimeout(thread.timer);
     thread.timer = null;
   }
-  if ([...thread.waiting].every((press) => thread.turnOpen && !press.isTeam)) {
+  if ([...thread.waiting].every((press) => held(thread, press))) {
     return;
   }
   thread.timer = setTimeout(() => {
@@ -132,21 +146,52 @@ function schedule(thread: Thread, delayMs: number): void {
   }, delayMs);
 }
 
+/** A press refused as busy goes again only on the daemon's word that no turn runs. */
+async function mayGo(thread: Thread, press: Press): Promise<boolean> {
+  const now = connected.at(-1);
+  if (press.isTeam || press.busy !== true || now === undefined) {
+    return true;
+  }
+  if (thread.running === null) {
+    const running = await readRunById(now.chats, now.teams, press.runId, {
+      includeSystem: true,
+    }).then(
+      (run) => run !== undefined && !isSettledRunStatus(run.status),
+      () => null,
+    );
+    // A status heard during the read is the newer word.
+    thread.running ??= running;
+  }
+  return thread.running === false;
+}
+
 /** One after another: the first one taken opens the turn the next waits for. */
 async function offer(thread: Thread): Promise<void> {
   for (const press of [...thread.waiting]) {
     // A press read back from storage has no sender of its own.
     const unreachable = press.restored === true && connected.length === 0;
-    if (thread.waiting.has(press) && !unreachable) {
+    if (!thread.waiting.has(press) || unreachable) {
+      continue;
+    }
+    // Looked up again: the press may have been sent or dropped during the read.
+    if ((await mayGo(thread, press)) && thread.waiting.has(press)) {
       await sendPress(press);
     }
+  }
+  // The read failed: nothing else would ask again.
+  if (
+    thread.running === null &&
+    thread.timer === null &&
+    connected.length > 0
+  ) {
+    schedule(thread, ACTION_RETRY_MS);
   }
 }
 
 function keepAs(press: Press, state: KeptState): void {
-  const { keep, runId, group, id, isTeam, doneForMs } = press;
+  const { keep, runId, group, id, isTeam, doneForMs, busy } = press;
   if (keep !== undefined) {
-    keepPress({ runId, group, id, isTeam, doneForMs, ...keep, state });
+    keepPress({ runId, group, id, isTeam, doneForMs, ...keep, state, busy });
   }
 }
 
@@ -172,6 +217,8 @@ export async function sendPress(press: Press): Promise<void> {
       const lost = daemonAnswerLost(err);
       if (busy || (lost && press.restored === true)) {
         if (busy) {
+          press.busy = true;
+          thread.running = null;
           keepAs(press, 'waiting');
         }
         thread.waiting.add(press);
@@ -194,6 +241,8 @@ export async function sendPress(press: Press): Promise<void> {
       return;
     }
   }
+  // What the daemon last said of the turn is older than this press.
+  thread.running = null;
   forget(press);
   if (press.doneForMs === 0) {
     setPressPhase(press, null);
@@ -224,6 +273,7 @@ function sendAgain(
     doneForMs,
     keep: { clientMessageId, request },
     restored: true,
+    busy: kept.busy === true || kept.state === 'waiting',
     post: async (now) => {
       if (now === undefined) {
         throw new Error('nothing is connected to send this press through');
@@ -313,20 +363,23 @@ export function dropPress(runId: string, group: string, id: string): void {
   setPressPhase({ runId, group, id }, null);
 }
 
-/** What is known of a one-agent thread's turn: presses wait while it is open. */
-export function notePressTurn(runId: string, open: boolean): void {
-  const thread = threadOf(runId);
-  thread.turnKnown = true;
-  if (thread.turnOpen !== open) {
+function turnSaid(
+  thread: Thread,
+  open: boolean,
+  running: boolean | null,
+): void {
+  if (thread.turnOpen !== open || thread.running !== running) {
     thread.turnOpen = open;
+    thread.running = running;
     schedule(thread, 0);
   }
 }
 
-/** A thread's turn as the loaded list has it, for a kept press nothing has spoken for yet. */
-export function seedPressTurn(runId: string, open: boolean): void {
-  if (threads.get(runId)?.turnKnown === false) {
-    notePressTurn(runId, open);
+/** A screen's reading of a thread's turn; a closed one is only a reason to ask, as a screen says it before its rows are read. */
+export function notePressTurn(runId: string, open: boolean): void {
+  const thread = threadOf(runId);
+  if (thread.turnOpen !== open) {
+    turnSaid(thread, open, open ? true : null);
   }
 }
 
@@ -343,13 +396,22 @@ export function connectPresses(
       void offer(thread);
     }
   };
+  // Nothing heard before a gap in the link, or before a new one, still holds.
+  const askAgain = (): void => {
+    for (const thread of threads.values()) {
+      thread.running = null;
+    }
+    offerAll();
+  };
   const offStatus = client.onRunStatus(({ runId, status }) => {
-    if (status !== null && threads.has(runId)) {
-      notePressTurn(runId, !isSettledRunStatus(status));
+    const thread = threads.get(runId);
+    if (status !== null && thread !== undefined) {
+      const open = !isSettledRunStatus(status);
+      turnSaid(thread, open, open);
     }
   });
-  const offReconnect = client.onReconnect(offerAll);
-  offerAll();
+  const offReconnect = client.onReconnect(askAgain);
+  askAgain();
   return () => {
     connected.splice(connected.indexOf(apis), 1);
     window.removeEventListener('storage', dropBorrowedNotice);

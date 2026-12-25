@@ -14130,29 +14130,48 @@ describe('Chats — where a new chat starts, and with what', () => {
     },
   );
 
-  it('keeps the project of a message still in the new-chat box when New chat is pressed again', async () => {
-    const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
-    const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
-    projectsApi.listProjects.mockResolvedValue([shop, billing]);
-    projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
-    const container = await mount(aClient());
-    await settle();
-    await pickWhere(container, 'Project', 'Billing');
-    await settle();
-    await typeTask(container, 'a message for Billing');
+  it.each([
+    ['nothing typed yet', ''],
+    ['a message typed', 'a message for Billing'],
+  ])(
+    'after a reload, New chat still shows the project picked before it, with %s',
+    async (_case, typed) => {
+      const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
+      const billing = aProject({
+        id: 'p2',
+        name: 'Billing',
+        folder: '/billing',
+      });
+      projectsApi.listProjects.mockResolvedValue([shop, billing]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+      const container = await mount(aClient());
+      await settle();
+      await pickWhere(container, 'Project', 'Billing');
+      await settle();
+      if (typed !== '') {
+        await typeTask(container, typed);
+      }
+      await act(async () => {
+        roots.pop()!.unmount();
+      });
+      document.body.replaceChildren();
+      const again = await mount(aClient());
+      await settle();
+      const pressNewChat = async (): Promise<void> => {
+        await clickEl(again.querySelector('button[aria-label="New chat"]')!);
+        await settle();
+      };
 
-    // A phone returns to the unsent chat by this press after a reload.
-    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
-    await settle();
+      // A phone lands on the list after a reload and returns by this press.
+      await pressNewChat();
+      expect(boxText(again)).toBe(typed);
+      expect(pillText(again)).toBe('inBilling·main');
 
-    expect(boxText(container)).toBe('a message for Billing');
-    expect(pillText(container)).toBe('inBilling·main');
-
-    await typeTask(container, '');
-    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
-    await settle();
-    expect(pillText(container)).toBe('inbilling·main');
-  });
+      // A later one is a new chat asked for on purpose.
+      await pressNewChat();
+      expect(pillText(again)).toBe('inbilling·main');
+    },
+  );
 
   it('starts the chat in the folder of the project picked by hand', async () => {
     const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });

@@ -796,7 +796,7 @@ import {
   type WaitingCardEntry,
 } from './waiting-cards';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
-import { connectPresses, seedPressTurn } from './waiting-presses';
+import { connectPresses } from './waiting-presses';
 import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
@@ -870,6 +870,8 @@ const OPENING_IMAGES_WAIT_MS = 1500;
 interface ComposerProject {
   projectId: string | null;
   source: 'config' | 'manual' | 'folder';
+  /** Read back after a reload, and kept through the first New chat: a phone returns to the unsent chat by that press. */
+  restored?: true;
 }
 const FOLDER_PROJECT: ComposerProject = { projectId: null, source: 'folder' };
 
@@ -1891,7 +1893,7 @@ export function Chats({
       const kept = composerMemory.project();
       return kept === null
         ? FOLDER_PROJECT
-        : { projectId: kept.projectId, source: kept.source };
+        : { projectId: kept.projectId, source: kept.source, restored: true };
     },
   );
   // Recently used folders (persisted), surfaced as composer suggestion chips.
@@ -5671,15 +5673,11 @@ export function Chats({
    * both, and its Send waits until the user picks who and what it is for.
    */
   const recipientGone = targetTeamGone || chosenProjectGone;
-  const newChatBoxEmpty = useLatestCallback(
-    (): boolean =>
+  const settleGoneRecipient = useLatestCallback((): void => {
+    const empty =
       composerOwnerRef.current === NEW_CHAT_DRAFT
         ? composerText.get() === '' && attachmentsRef.current.length === 0
-        : !draftsRef.current.has(NEW_CHAT_DRAFT),
-    [composerText],
-  );
-  const settleGoneRecipient = useLatestCallback((): void => {
-    const empty = newChatBoxEmpty();
+        : !draftsRef.current.has(NEW_CHAT_DRAFT);
     if (targetTeamGone && empty) {
       setTarget(CLI_KINDS[0]!);
     }
@@ -6283,17 +6281,18 @@ export function Chats({
    *  row filed away or deleted re-files itself, and a re-list would move and
    *  re-mark every other row in the same frame. */
   const closeOpenThread = useLatestCallback((): void => {
-    const unsent = !newChatBoxEmpty();
     deactivateRun();
     if (chosenProjectGone) {
       settleGoneRecipient();
       return;
     }
-    // A message still in the new-chat box keeps the project it was written for.
-    setComposerProject((current) =>
-      unsent || current.source === 'folder' ? current : FOLDER_PROJECT,
-    );
-  }, [deactivateRun, newChatBoxEmpty, settleGoneRecipient]);
+    setComposerProject((current) => {
+      if (current.restored === true) {
+        return { projectId: current.projectId, source: current.source };
+      }
+      return current.source === 'folder' ? current : FOLDER_PROJECT;
+    });
+  }, [deactivateRun, settleGoneRecipient]);
 
   /** The sidebar's + : back to the new-run composer. Nothing is created —
    *  the run (chat or team) is only seeded when the composer sends. The
@@ -7862,11 +7861,6 @@ export function Chats({
     () => connectPresses({ chats: chatApi, teams: teamApi }, client),
     [chatApi, teamApi, client],
   );
-  useEffect(() => {
-    for (const run of runs) {
-      seedPressTurn(run.id, !isSettledRunStatus(run.status));
-    }
-  }, [runs]);
   /** The agents' buttons on this chat, and their press — see `useChatActions`. */
   const pressableActions = useChatActions(
     activeTeamId === null ? chatApi : teamApi,

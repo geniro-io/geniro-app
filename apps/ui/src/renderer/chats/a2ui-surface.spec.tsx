@@ -78,6 +78,31 @@ const TWO_FIELDS = [
   TEXT('save_label', 'Save'),
 ];
 
+const TWO_BUTTONS_AND_SECRET = [
+  { id: 'root', component: 'Column', children: ['pw', 'cut', 'dry'] },
+  {
+    id: 'pw',
+    component: 'TextField',
+    label: 'Password',
+    value: { '@path': '/password' },
+    variant: 'obscured',
+  },
+  {
+    id: 'cut',
+    component: 'Button',
+    child: 'cut_label',
+    action: { event: { name: 'cut', context: {} } },
+  },
+  TEXT('cut_label', 'Cut the release'),
+  {
+    id: 'dry',
+    component: 'Button',
+    child: 'dry_label',
+    action: { event: { name: 'dry', context: {} } },
+  },
+  TEXT('dry_label', 'Dry run'),
+];
+
 const GREET = [
   { id: 'root', component: 'Column', children: ['who', 'send'] },
   {
@@ -173,6 +198,7 @@ function fakeApi(surface: SurfaceDto, mediaType = 'image/png') {
       data: 'AAAA',
     })),
     pressChatSurface: vi.fn(async (_args: PressArgs) => surface),
+    listChats: vi.fn(async (): Promise<{ id: string; status: string }[]> => []),
   };
 }
 
@@ -230,7 +256,10 @@ async function reload(api: ReturnType<typeof fakeApi>): Promise<void> {
   forgetPresses();
   await act(async () => {
     disconnectPresses = connectPresses(
-      { chats: api, teams: {} } as unknown as PressApis,
+      {
+        chats: api,
+        teams: { listTeamRuns: async () => [] },
+      } as unknown as PressApis,
       { onRunStatus: () => () => {}, onReconnect: () => () => {} },
     );
   });
@@ -568,6 +597,48 @@ describe('SurfaceCard', () => {
     expect(second).toEqual({ ...first, changes: {} });
     await reload(api);
     expect(pressed(api)).toHaveLength(2);
+  });
+
+  it('keeps a reloaded press waiting while the daemon says the turn runs, whatever the screen drew first', async () => {
+    const surface = surfaceOf({ components: GREET });
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValueOnce(daemonError(409, 'RUN_BUSY'));
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    typeInto(fieldInput('Who'), 'Ada');
+    await act(async () => buttonNamed('Greet').click());
+    api.listChats.mockResolvedValue([{ id: 'run-1', status: 'running' }]);
+
+    await reload(api);
+    // The thread's rows are not read yet, so the screen knows of no turn.
+    await renderCard(hostOf(surface, api));
+
+    expect(pressed(api)).toHaveLength(1);
+    expect(container.textContent).toContain(
+      'Waiting — sent when the turn ends',
+    );
+  });
+
+  it('says what became of each press of one card, not only the first', async () => {
+    const surface = surfaceOf({ components: TWO_BUTTONS_AND_SECRET });
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValueOnce(
+      new FetchError(new TypeError('Failed to fetch'), 'lost'),
+    );
+    api.pressChatSurface.mockReturnValueOnce(
+      Promise.withResolvers<SurfaceDto>().promise,
+    );
+    await renderCard(hostOf(surface, api));
+    await act(async () => buttonNamed('Cut the release').click());
+    await act(async () => buttonNamed('Dry run').click());
+
+    await reload(api);
+    await renderCard(hostOf(surface, api));
+
+    const said = container.querySelector(
+      '[data-slot="a2ui-press-status"]',
+    )?.textContent;
+    expect(said).toContain('Cut the release · Not confirmed as sent');
+    expect(said).toContain('Dry run · Not confirmed as sent');
   });
 
   it('writes nothing a hidden field held, and says after a reload that the waiting press was not sent', async () => {

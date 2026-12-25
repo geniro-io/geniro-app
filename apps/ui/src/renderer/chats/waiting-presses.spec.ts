@@ -50,7 +50,21 @@ function fakeClient() {
   };
 }
 
-const apis = (): PressApis => ({ chats: {}, teams: {} }) as PressApis;
+/** The daemon's listings, which say whether the thread r1 still runs. */
+const listing = (status: string | null) => ({
+  listChats: vi
+    .fn()
+    .mockResolvedValue(status === null ? [] : [{ id: 'r1', status }]),
+  listTeamRuns: vi.fn().mockResolvedValue([]),
+});
+
+const apis = (status: string | null = null): PressApis => {
+  const { listChats, listTeamRuns } = listing(status);
+  return {
+    chats: { listChats },
+    teams: { listTeamRuns },
+  } as unknown as PressApis;
+};
 
 const pressOf = (post: Press['post'], isTeam = false): Press => ({
   runId: 'r1',
@@ -139,6 +153,20 @@ describe('waiting presses', () => {
     expect(post.mock.calls.at(-1)![0]).toBe(after);
   });
 
+  it('asks the daemon how the turn stands after a reconnect, before a press goes again', async () => {
+    const { client, reconnect } = fakeClient();
+    disconnect = connectPresses(apis('running'), client);
+    const post = vi.fn<Press['post']>().mockRejectedValue(refusal('RUN_BUSY'));
+    notePressTurn('r1', true);
+    await sendPress(pressOf(post));
+
+    reconnect();
+    await settle(ACTION_RETRY_MS * 3);
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(phaseOf()).toEqual({ kind: 'waiting' });
+  });
+
   it('keeps the refusal of a press nobody watched, for the button to show', async () => {
     const post = vi
       .fn<Press['post']>()
@@ -166,11 +194,16 @@ const TAKEN = refusal('PRESS_ALREADY_TAKEN');
 const unreachable = () =>
   new FetchError(new TypeError('Failed to fetch'), 'unreachable');
 
-function actionApis() {
+function actionApis(status: string | null = null) {
   const pressChatAction = vi.fn().mockResolvedValue(null);
+  const { listChats, listTeamRuns } = listing(status);
   return {
     pressChatAction,
-    apis: { chats: { pressChatAction }, teams: {} } as unknown as PressApis,
+    listChats,
+    apis: {
+      chats: { listChats, pressChatAction },
+      teams: { listTeamRuns },
+    } as unknown as PressApis,
   };
 }
 
@@ -226,6 +259,77 @@ describe('a press kept through a reload', () => {
       [{ runId: 'r1', seq: 5, pressActionDto: { clientMessageId: 'press-1' } }],
     ]);
     expect(keptRecords()).toEqual([]);
+  });
+
+  const sent = [
+    [{ runId: 'r1', seq: 5, pressActionDto: { clientMessageId: 'press-1' } }],
+  ];
+
+  it('waits out the turn it was refused for, after a reload as before it', async () => {
+    await sendPress(kept(vi.fn().mockRejectedValue(refusal('RUN_BUSY'))));
+    const { apis, pressChatAction } = actionApis('running');
+    const client = fakeClient();
+
+    await loadAgain(apis, client.client);
+    await settle(ACTION_RETRY_MS * 3);
+    client.reconnect();
+    await settle();
+    expect(pressChatAction).not.toHaveBeenCalled();
+    expect(phaseAt()).toEqual({ kind: 'waiting' });
+
+    client.emitStatus({ runId: 'r1', status: 'completed' });
+    await settle();
+    expect(pressChatAction.mock.calls).toEqual(sent);
+  });
+
+  it('waits out the turn too when the page reloaded as it was being asked again', async () => {
+    localStorage.setItem(
+      OTHER_TAB,
+      JSON.stringify(record({ state: 'out', busy: true })),
+    );
+    const { apis, pressChatAction } = actionApis('running');
+
+    await loadAgain(apis);
+    await settle(ACTION_RETRY_MS * 3);
+
+    expect(pressChatAction).not.toHaveBeenCalled();
+    expect(phaseAt()).toEqual({ kind: 'waiting' });
+  });
+
+  it('keeps asking how the turn stands while the daemon cannot say', async () => {
+    localStorage.setItem(OTHER_TAB, JSON.stringify(record()));
+    const { apis, pressChatAction, listChats } = actionApis();
+    listChats.mockRejectedValueOnce(unreachable());
+
+    await loadAgain(apis);
+    expect(pressChatAction).not.toHaveBeenCalled();
+    await settle(ACTION_RETRY_MS);
+
+    expect(pressChatAction.mock.calls).toEqual(sent);
+  });
+
+  it('holds a second press for the turn the first one starts', async () => {
+    localStorage.setItem(OTHER_TAB, JSON.stringify(record()));
+    localStorage.setItem(
+      `${KEPT_PRESS_PREFIX}r1|actions|6:another-tab`,
+      JSON.stringify(
+        record({
+          id: '6',
+          clientMessageId: 'press-2',
+          request: { kind: 'action', seq: 6 },
+        }),
+      ),
+    );
+    const { apis, pressChatAction, listChats } = actionApis('running');
+    listChats.mockResolvedValueOnce([]);
+
+    await loadAgain(apis);
+    await settle(ACTION_RETRY_MS * 3);
+
+    expect(pressChatAction).toHaveBeenCalledTimes(1);
+    expect(pressPhases('r1', 'actions').get().get('6')).toEqual({
+      kind: 'waiting',
+    });
   });
 
   it('keeps nothing of a press that may never go again by itself', async () => {

@@ -1823,6 +1823,31 @@ export class RunDao extends BaseDao<Run> {
     return row?.unrecordedSpend ?? null;
   }
 
+  /** Replace a run's {@link Run.unmeasuredContext}, leaving `updatedAt` alone. */
+  async setUnmeasuredContext(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { unmeasuredContext: value },
+    );
+  }
+
+  async listRunsWithUnmeasuredContext(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'unmeasuredContext'>[]> {
+    const rows = await this.getRepo(txEm).find(
+      { unmeasuredContext: { $ne: null } },
+      { fields: ['id', 'unmeasuredContext'], disableIdentityMap: true },
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      unmeasuredContext: row.unmeasuredContext,
+    }));
+  }
+
   /** Replace a run's {@link Run.delegateSpend}, leaving `updatedAt` alone. */
   async setDelegateSpend(
     runId: string,

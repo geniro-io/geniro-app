@@ -2,7 +2,12 @@ import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
 import { CoveredConnectionStrip } from './alert-strip';
-import { useBottomTabBarShown } from './bottom-tab-bar';
+import {
+  aboveTabBarClass,
+  heldTabBarStyle,
+  useBottomTabBarShown,
+  useHeldTabBar,
+} from './bottom-tab-bar';
 import {
   FLOATING_STATUS_SCROLLER,
   FloatingStatus,
@@ -154,6 +159,7 @@ export function SideSheet({
 
   const narrow = useNarrowViewport();
   const tabBarShown = useBottomTabBarShown();
+  const heldTabBar = useHeldTabBar();
 
   if (!mounted) {
     return null;
@@ -183,7 +189,7 @@ export function SideSheet({
         data-placement={placement}
         data-visible-viewport={page && !tabBarShown ? '' : undefined}
         data-state={leaving ? 'closed' : 'open'}
-        style={{ width }}
+        style={{ width, ...(page ? heldTabBarStyle(heldTabBar) : undefined) }}
         className={cn(
           'flex max-w-full flex-col border-l border-border bg-sidebar text-foreground',
           placement === 'over'
@@ -192,7 +198,8 @@ export function SideSheet({
           leaving ? 'animate-sheet-out-right' : 'animate-sheet-in-right',
           page &&
             'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
-          page && (tabBarShown ? 'max-sm:bottom-tab-bar' : 'max-sm:bottom-0'),
+          page &&
+            (tabBarShown ? aboveTabBarClass(heldTabBar) : 'max-sm:bottom-0'),
           page && !tabBarShown && VISIBLE_VIEWPORT_BOX,
           className,
         )}>

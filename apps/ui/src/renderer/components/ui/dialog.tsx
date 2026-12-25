@@ -3,7 +3,13 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 
 import { CoveredConnectionStrip } from '../alert-strip';
-import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
+import {
+  aboveTabBarClass,
+  heldTabBarStyle,
+  TabBarScrim,
+  useBottomTabBarShown,
+  useHeldTabBar,
+} from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
@@ -219,6 +225,7 @@ export function Dialog({
     }
   }, [open]);
   const tabBarShown = useBottomTabBarShown();
+  const heldTabBar = useHeldTabBar();
   const limitedByTabBar = dismissible && tabBarShown;
   // The Escape layer must not re-register on a render: that would move an OUTER
   // dialog back to the top of the stack, over the dialog the user opened last.
@@ -330,6 +337,7 @@ export function Dialog({
       data-covers-browser={coversBrowser ? '' : undefined}
       data-visible-viewport={tabBarShown ? undefined : ''}
       data-leaving={leaving ? '' : undefined}
+      style={dismissible ? heldTabBarStyle(heldTabBar) : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
         // beneath an overlay, regardless of its z-index. Exclude the whole
@@ -341,7 +349,7 @@ export function Dialog({
           'h-dvh pt-[max(1rem,env(safe-area-inset-top),var(--window-controls-top,0px))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom),var(--window-controls-top,0px))] pl-[max(1rem,env(safe-area-inset-left))]',
         !isViewer &&
           'h-full px-[16px] py-[max(16px,var(--window-controls-top,0px))]',
-        limitedByTabBar && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        limitedByTabBar && ['max-sm:h-auto', aboveTabBarClass(heldTabBar)],
         !tabBarShown && VISIBLE_VIEWPORT_BOX,
         viewer &&
           !fullScreen &&
@@ -362,7 +370,7 @@ export function Dialog({
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"
       />
-      {limitedByTabBar ? <TabBarScrim /> : null}
+      {dismissible ? <TabBarScrim /> : null}
       {leaving ? (
         <div
           role="status"

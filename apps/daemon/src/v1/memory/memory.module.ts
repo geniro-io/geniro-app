@@ -17,6 +17,7 @@ import { MemoryService } from './services/memory.service';
 import { MemoryEventBus } from './services/memory-events.bus';
 import { MemoryFindingsService } from './services/memory-findings.service';
 import { MemoryMarksService } from './services/memory-marks.service';
+import { MemoryProjectRemovalService } from './services/memory-project-removal.service';
 import { MemoryReviewService } from './services/memory-review.service';
 import { MemoryTextIndexService } from './services/memory-text-index.service';
 import { MemoryUsageService } from './services/memory-usage.service';
@@ -52,6 +53,7 @@ import { MemoryUsageBackfillService } from './services/memory-usage-backfill.ser
     MemoryEventBus,
     MemoryFindingsService,
     MemoryMarksService,
+    MemoryProjectRemovalService,
     MemoryReviewService,
     MemoryTextIndexService,
     MemoryUsageService,

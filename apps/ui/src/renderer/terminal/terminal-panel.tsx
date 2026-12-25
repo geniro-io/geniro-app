@@ -1,5 +1,5 @@
 import { ChevronDown, Plus, TerminalIcon, X } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
@@ -171,6 +171,7 @@ function TerminalTabButton({
 }): React.JSX.Element {
   const label = terminalTabLabel(tab);
   const [editing, setEditing] = useState(false);
+  const nameRef = useRef<HTMLButtonElement | null>(null);
 
   return (
     <div
@@ -197,6 +198,7 @@ function TerminalTabButton({
           maxLength={MAX_TERMINAL_TAB_NAME}
           ariaLabel={`Rename terminal ${label}`}
           className="h-[22px] w-32 px-[4px] text-[12px]"
+          returnFocus={() => nameRef.current}
           onCommit={(name) => {
             setEditing(false);
             onRename(name);
@@ -205,6 +207,7 @@ function TerminalTabButton({
         />
       ) : (
         <button
+          ref={nameRef}
           type="button"
           aria-pressed={active}
           title={`${tab.cwd ?? 'Home folder'} — double-click to rename`}

@@ -31,6 +31,7 @@ import {
   type SurfaceRowPayload,
   UI_OBSCURED_MASK,
 } from '../chat.types';
+import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { UiSurfaceDao } from '../dao/ui-surface.dao';
 import {
@@ -122,6 +123,12 @@ const ONE_SHOT_COMPONENTS = [
 
 let orm: MikroORM;
 let dao: UiSurfaceDao;
+/** The ids of presses whose message the thread already holds. */
+let taken = new Set<string>();
+const items = {
+  userMessageByClientId: (_runId: string, clientMessageId: string) =>
+    Promise.resolve(taken.has(clientMessageId) ? {} : null),
+} as unknown as ItemDao;
 
 beforeAll(async () => {
   orm = await MikroORM.init(
@@ -163,12 +170,17 @@ beforeEach(async () => {
         Promise.reject(new RemoteImageError('no download in this spec')),
     },
   );
-  service = new SurfaceService(orm.em, dao, media);
+  taken = new Set();
+  service = new SurfaceService(orm.em, dao, media, items);
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
+
+function markTaken(clientMessageId: string): void {
+  taken.add(clientMessageId);
+}
 
 function draw(
   messages: unknown[],
@@ -364,6 +376,7 @@ describe('SurfaceService.draw', () => {
             })) as unknown as typeof downloadRemoteFile,
         },
       ),
+      items,
     );
 
     const outcome = await unstorable.draw(
@@ -575,6 +588,32 @@ describe('SurfaceService.press', () => {
       errorCode: 'UI_ALREADY_PRESSED',
       statusCode: 409,
     });
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a press whose message the thread already holds, before the card is judged', async () => {
+    await drawForm();
+    const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+    markTaken('g1');
+
+    await expect(
+      service.press(
+        runId,
+        'form',
+        pressBody({ sourceComponentId: 'go', clientMessageId: 'g1' }),
+        deliver,
+      ),
+    ).rejects.toMatchObject({
+      errorCode: 'PRESS_ALREADY_TAKEN',
+      statusCode: 409,
+    });
+    expect(deliver).not.toHaveBeenCalled();
+    await service.press(
+      runId,
+      'form',
+      pressBody({ sourceComponentId: 'go', clientMessageId: 'g2' }),
+      deliver,
+    );
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
@@ -1076,6 +1115,7 @@ describe('SurfaceService.draw — a download does not hold the run', () => {
         { getById: () => Promise.resolve({ cwd: root }) } as unknown as RunDao,
         { download },
       ),
+      items,
     );
     await gated.draw(
       runId,

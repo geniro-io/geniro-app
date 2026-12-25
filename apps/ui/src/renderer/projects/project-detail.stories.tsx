@@ -162,6 +162,8 @@ const meta = {
     onOpenKnowledge: () => {},
     onBack: () => {},
     onRequestDelete: () => {},
+    deleteAsking: false,
+    onDeleteDropped: () => {},
   },
   decorators: [
     (story) => (

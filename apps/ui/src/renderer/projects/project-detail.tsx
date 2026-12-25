@@ -204,6 +204,8 @@ export function ProjectDetail({
   startWithDetails = false,
   sectionAsk = null,
   onRequestDelete,
+  deleteAsking,
+  onDeleteDropped,
 }: {
   project: ProjectDto;
   projects: readonly ProjectDto[];
@@ -233,6 +235,9 @@ export function ProjectDetail({
   onBack: () => void;
   /** Ask for the delete: the screen's own confirm dialog asks. */
   onRequestDelete: (project: ProjectDto) => void;
+  /** Its delete question is being read: the menu stays open on it. */
+  deleteAsking: boolean;
+  onDeleteDropped: () => void;
   /** Open with the details dialog up, from a gallery card's menu. */
   startWithDetails?: boolean;
   /** The section a link asks for: the page opens on it, and turns to it when asked again. */
@@ -962,6 +967,8 @@ export function ProjectDetail({
                 label="More project actions"
                 onDetails={() => setDetailsOpen(true)}
                 onDelete={() => onRequestDelete(project)}
+                deleteAsking={deleteAsking}
+                onDeleteDropped={onDeleteDropped}
                 onError={failed}
               />
             </>

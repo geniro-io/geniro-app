@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
+import { dialogCardOf, useFocusBack } from '../components/ui/return-focus';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { markHiddenChars } from './hidden-char-marks';
@@ -62,6 +63,7 @@ export function ReviewCommentEditor({
   autoFocus = true,
   onSubmit,
   onCancel,
+  returnFocus,
 }: {
   heading: string;
   /** What the field was opened on, when the diff no longer says where that is. */
@@ -71,8 +73,19 @@ export function ReviewCommentEditor({
   autoFocus?: boolean;
   onSubmit: (body: string) => Promise<void>;
   onCancel: () => void;
+  /** Where the keyboard goes once the field closes; the dialog's card when nothing is there. */
+  returnFocus?: () => HTMLElement | null | undefined;
 }): React.JSX.Element {
   const texts = useReviewEntries('texts');
+  const stoodIn = useRef<Element | null>(null);
+  const closing = useFocusBack(
+    true,
+    () => returnFocus?.() ?? dialogCardOf(stoodIn.current),
+  );
+  const close = (): void => {
+    closing();
+    onCancel();
+  };
   const [kept] = useState(() =>
     draftKey === undefined ? null : texts.read(draftKey),
   );
@@ -109,7 +122,7 @@ export function ReviewCommentEditor({
     try {
       await onSubmit(text);
       drop();
-      onCancel();
+      close();
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err));
     } finally {
@@ -118,11 +131,14 @@ export function ReviewCommentEditor({
   };
   return (
     <div
+      ref={(node) => {
+        stoodIn.current = node?.closest('[role="dialog"]') ?? stoodIn.current;
+      }}
       data-slot="review-comment-editor"
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 font-sans"
       onKeyDown={reviewFieldKeys(
         () => void submit(),
-        busy ? () => undefined : onCancel,
+        busy ? () => undefined : close,
       )}>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <span>{heading}</span>
@@ -149,7 +165,7 @@ export function ReviewCommentEditor({
           disabled={busy}
           onClick={() => {
             drop();
-            onCancel();
+            close();
           }}>
           Cancel
         </Button>
@@ -194,6 +210,7 @@ export function ReviewCommentThread({
       comment.status === 'draft' && editingEntries.read(comment.id) === true,
   );
   const [pressed, setPressed] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
   const setEditing = (next: boolean): void => {
     setEditingState(next);
     editingEntries.write(comment.id, next ? true : null);
@@ -232,6 +249,7 @@ export function ReviewCommentThread({
         autoFocus={pressed}
         onSubmit={onEdit}
         onCancel={() => setEditing(false)}
+        returnFocus={() => editRef.current}
       />
     );
   }
@@ -284,6 +302,7 @@ export function ReviewCommentThread({
       <div className="flex flex-wrap justify-end gap-1">
         {draft ? (
           <Button
+            ref={editRef}
             type="button"
             variant="ghost"
             size="sm"

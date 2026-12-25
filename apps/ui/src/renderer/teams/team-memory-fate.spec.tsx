@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonApis } from '../daemon-api';
 import {
-  countTeamMemories,
+  countMemories,
   type TeamMemoryFate,
   TeamMemoryFatePick,
 } from './team-memory-fate';
@@ -51,7 +51,10 @@ async function draw(
   apis: DaemonApis,
   onChange: (fate: TeamMemoryFate) => void = () => undefined,
 ): Promise<void> {
-  const total = await countTeamMemories(apis.memories, 'dev');
+  const total = await countMemories(apis.memories, {
+    scope: 'team',
+    teamSlug: 'dev',
+  });
   act(() => {
     root.render(
       <TeamMemoryFatePick total={total} value="forget" onChange={onChange} />,

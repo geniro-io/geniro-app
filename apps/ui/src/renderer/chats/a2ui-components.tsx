@@ -1103,9 +1103,10 @@ function buttonName(
 }
 
 /**
- * What became of the card's presses, on one line that stands from the start:
+ * What became of the card's presses, on a line that stands from the start:
  * a line that came with a press would move the next button from under the
- * pointer. Which button each word is about is the mark on that button.
+ * pointer. Which button each word is about is the mark on that button. Each
+ * refused press says its own.
  */
 export function PressStatus({
   surface,
@@ -1125,18 +1126,26 @@ export function PressStatus({
   const phaseOf = (button: A2uiComponent) => state.phases.get(button.id);
   const spent = (button: A2uiComponent): boolean =>
     isOneShot(button) && surface.oneShotPressed.includes(button.id);
-  const failed = buttons.find(
-    (button) => !spent(button) && phaseOf(button)?.kind === 'error',
-  );
-  const failure = failed === undefined ? undefined : phaseOf(failed);
-  if (failed !== undefined && failure?.kind === 'error') {
-    const name = buttonName(components, failed, state.model);
+  const failures = buttons.flatMap((button) => {
+    const phase = phaseOf(button);
+    return spent(button) || phase?.kind !== 'error'
+      ? []
+      : [{ button, message: phase.message }];
+  });
+  if (failures.length > 0) {
     return (
       <p
         role="status"
         data-slot="a2ui-press-status"
         className={cn(PRESS_STATUS_CLASS, 'text-destructive')}>
-        {name === '' ? failure.message : `${name} · ${failure.message}`}
+        {failures.map(({ button, message }) => {
+          const name = buttonName(components, button, state.model);
+          return (
+            <span key={button.id} className="block">
+              {name === '' ? message : `${name} · ${message}`}
+            </span>
+          );
+        })}
       </p>
     );
   }

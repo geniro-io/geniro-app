@@ -325,7 +325,11 @@ describe('project resource cards (in-memory sqlite)', () => {
           detail: expect.stringMatching(/ on disk — not touched$/),
           path: true,
         },
-        { kind: 'kept', label: 'Knowledge', detail: 'moves to Global' },
+        {
+          kind: 'kept',
+          label: 'Knowledge and memory',
+          detail: 'move to Global',
+        },
         { kind: 'none', label: 'No chats' },
       ],
     });

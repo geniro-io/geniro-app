@@ -1764,6 +1764,7 @@ export class DaemonClient {
   private readonly liveTextListeners = new Set<
     (event: LiveTextEvent) => void
   >();
+  private readonly firstConnectListeners = new Set<() => void>();
   private readonly reconnectListeners = new Set<(error?: Error) => void>();
   private readonly disconnectListeners = new Set<() => void>();
   /** The `browser_request`s main is running for this connection. */
@@ -1922,6 +1923,10 @@ export class DaemonClient {
               listener(error);
             }
           });
+      } else {
+        for (const listener of this.firstConnectListeners) {
+          listener();
+        }
       }
     });
     socket.on('disconnect', (reason: string) => {
@@ -2538,6 +2543,14 @@ export class DaemonClient {
     this.itemListeners.add(listener);
     return () => {
       this.itemListeners.delete(listener);
+    };
+  }
+
+  /** The socket's first open: what was read over HTTP before it may have changed unheard. */
+  onFirstConnect(listener: () => void): () => void {
+    this.firstConnectListeners.add(listener);
+    return () => {
+      this.firstConnectListeners.delete(listener);
     };
   }
 

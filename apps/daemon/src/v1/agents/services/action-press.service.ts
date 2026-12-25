@@ -18,9 +18,11 @@ import {
   type ActionVia,
   type LiveAction,
 } from '../chat.types';
+import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import type { ActionFold } from '../utils/action-fold';
 import { randomFenceTag } from '../utils/fence-tag';
+import { assertPressNotTaken } from '../utils/press-taken';
 import { assertChatRun, assertTeamRun } from '../utils/run-kind';
 import {
   ActionCommandRegistry,
@@ -117,6 +119,7 @@ export class ActionPressService {
     private readonly stops: ActionStopService,
     private readonly commands: ActionCommandService,
     private readonly commandSlots: ActionCommandRegistry,
+    private readonly items: ItemDao,
   ) {}
 
   /** A press in a 1:1 chat: the message goes to the chat's own agent. */
@@ -144,6 +147,7 @@ export class ActionPressService {
     const pressed = await this.actions.serialize(
       runId,
       async (): Promise<ActionPressWire | LiveAction> => {
+        await assertPressNotTaken(this.items, runId, input.clientMessageId);
         const action = await this.liveAt(runId, seq);
         if (action.spec.kind === 'stop') {
           this.stopping.add(actionSlot(runId, seq));

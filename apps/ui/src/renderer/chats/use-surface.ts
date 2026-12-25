@@ -11,7 +11,8 @@ import {
   isRunBusyError,
 } from '../daemon-api';
 import { randomId } from '../random-id';
-import { overlayDrafts } from './a2ui-model';
+import { type A2uiComponent, overlayDrafts } from './a2ui-model';
+import { type KeptRequest, lostPressId } from './kept-presses';
 import {
   notePressTurn,
   type PressPhase,
@@ -65,6 +66,13 @@ export interface SurfaceState {
 export interface SurfaceReading {
   reading: boolean;
   retry: () => void;
+}
+
+function hasHiddenField(surface: SurfaceDto | null): boolean {
+  return ((surface?.components ?? []) as A2uiComponent[]).some(
+    ({ component, variant }) =>
+      component === 'TextField' && variant === 'obscured',
+  );
 }
 
 function covers(outer: string, inner: string): boolean {
@@ -201,7 +209,18 @@ export function useSurface(
       context: Record<string, unknown>,
     ): void => {
       const { teamPress, beforePress, pressSettled } = host;
-      const clientMessageId = randomId();
+      const at = { runId, group, id: componentId };
+      const request: KeptRequest | null =
+        secrets.size > 0 || hasHiddenField(surfaceRef.current)
+          ? null
+          : {
+              kind: 'card',
+              surfaceId,
+              sourceComponentId: componentId,
+              userMessage,
+              context,
+            };
+      const clientMessageId = lostPressId(at, request) ?? randomId();
       const hidden = Object.fromEntries(
         Object.entries(edits).filter(([pointer]) => secrets.has(pointer)),
       );
@@ -209,12 +228,11 @@ export function useSurface(
       let changes = edits;
       pressedHere.current.add(componentId);
       void sendPress({
-        runId,
-        group,
-        id: componentId,
+        ...at,
         isTeam: teamPress !== null,
+        keep: { clientMessageId, request },
         post: async (now) => {
-          const request = {
+          const body = {
             runId,
             surfaceId,
             pressSurfaceDto: {
@@ -232,8 +250,8 @@ export function useSurface(
             await beforePress?.();
             const next =
               teamPress === null
-                ? await (now?.chats ?? api).pressChatSurface(request)
-                : await (now?.teams ?? teamPress).pressTeamSurface(request);
+                ? await (now?.chats ?? api).pressChatSurface(body)
+                : await (now?.teams ?? teamPress).pressTeamSurface(body);
             adopt(next);
             setEdits((current) =>
               Object.fromEntries(
@@ -244,10 +262,14 @@ export function useSurface(
             );
             pressSettled?.(true);
           } catch (err) {
+            const code = daemonErrorCode(err);
             if (!isRunBusyError(err)) {
-              pressSettled?.(false);
+              pressSettled?.(code === 'PRESS_ALREADY_TAKEN');
             }
-            if (daemonErrorCode(err) === 'UI_ALREADY_PRESSED') {
+            if (
+              code === 'UI_ALREADY_PRESSED' ||
+              code === 'PRESS_ALREADY_TAKEN'
+            ) {
               void reread();
             }
             throw err;

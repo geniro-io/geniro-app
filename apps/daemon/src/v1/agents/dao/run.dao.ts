@@ -1,6 +1,7 @@
 import { EntityManager, type FilterQuery } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
+import { sql } from 'kysely';
 
 import { readOffThread } from '../../../db/off-thread-read';
 import { Run } from '../../runs/entity/run.entity';
@@ -259,7 +260,10 @@ export class RunDao extends BaseDao<Run> {
       ranked = ranked.where('r.archived_at', 'is', null);
     }
     if (filter.query !== null) {
-      ranked = ranked.where('r.title', 'like', `%${filter.query}%`);
+      const titled = await this.idsTitled(filter.query, em);
+      ranked = ranked.where(
+        sql<boolean>`r.id in (select value from json_each(${JSON.stringify(titled)}))`,
+      );
     }
     if (filter.projectId !== null) {
       ranked = ranked.where('r.project_id', '=', filter.projectId);
@@ -327,6 +331,18 @@ export class RunDao extends BaseDao<Run> {
             }
           : null,
     };
+  }
+
+  /** Matched here, not by `LIKE`: SQLite folds letter case for ASCII only. */
+  private async idsTitled(query: string, em: EntityManager): Promise<string[]> {
+    const term = query.toLowerCase();
+    const runs = await this.getRepo(em).find(
+      { title: { $ne: null } },
+      { fields: ['id', 'title'], disableIdentityMap: true },
+    );
+    return runs
+      .filter((run) => run.title?.toLowerCase().includes(term))
+      .map((run) => run.id);
   }
 
   /**

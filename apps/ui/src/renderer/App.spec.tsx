@@ -178,6 +178,9 @@ vi.mock('./daemon-client', () => ({
       this.reconnectListeners.push(listener);
       return () => {};
     }
+    onFirstConnect(): () => void {
+      return () => {};
+    }
     onMcpRegistryChanged(): () => void {
       return () => {};
     }

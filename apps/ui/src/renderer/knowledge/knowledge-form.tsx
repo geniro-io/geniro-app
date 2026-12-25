@@ -27,6 +27,7 @@ import {
   KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgePlace,
+  NO_PLACE,
   placeLabel,
 } from './knowledge-text';
 
@@ -239,6 +240,15 @@ export function clearErrors(
 
 type TextMode = 'write' | 'preview';
 
+/** The fields a save may find empty, in the order a refusal takes the focus to the first of them. */
+const FIELD_ORDER = ['title', 'whenToRead', 'place', 'body'] as const;
+const FIELD_IDS = {
+  title: 'title',
+  whenToRead: 'when',
+  place: 'place',
+  body: 'body',
+} as const;
+
 function refuseEmpty(value: KnowledgeFormValue): KnowledgeFieldErrors {
   return {
     ...(value.title.trim().length === 0
@@ -246,6 +256,9 @@ function refuseEmpty(value: KnowledgeFormValue): KnowledgeFieldErrors {
       : {}),
     ...(value.whenToRead.trim().length === 0
       ? { whenToRead: 'Say when to read it: agents choose by this line.' }
+      : {}),
+    ...(value.place === NO_PLACE
+      ? { place: 'Pick who can read this document.' }
       : {}),
     ...(value.body.trim().length === 0
       ? { body: 'Write the text of the document.' }
@@ -426,8 +439,11 @@ export function KnowledgeForm({
         event.preventDefault();
         const empty = refuseEmpty(draft.get());
         setLocal(empty);
-        if (Object.keys(empty).length === 0) {
+        const first = FIELD_ORDER.find((name) => empty[name] !== undefined);
+        if (first === undefined) {
           onSubmit();
+        } else {
+          document.getElementById(`${id}-${FIELD_IDS[first]}`)?.focus();
         }
       }}>
       <div className="grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-x-[12px] max-sm:grid-cols-1">
@@ -461,7 +477,11 @@ export function KnowledgeForm({
             groups={placeGroups(places)}
             side="bottom"
             value={place}
-            placeholder={placeLabel(place, names)}
+            placeholder={
+              place === NO_PLACE
+                ? 'Pick who can read it'
+                : placeLabel(place, names)
+            }
             triggerLabel={
               deletedName === undefined ? undefined : (
                 <DeletedPlaceName name={deletedName} />

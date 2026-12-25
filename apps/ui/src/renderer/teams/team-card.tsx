@@ -10,13 +10,13 @@ import { AvatarStack } from '../components/member-avatar';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import type { MenuItem } from '../components/ui/menu';
 import { Tag } from '../components/ui/tag';
+import { checkingItem } from '../components/use-delete-question';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { WarnPill } from '../components/warn-pill';
 import { plural } from '../plural';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
 import { PracticeSampleContext } from '../practice/practice-sample-context';
 import { formatUpdated } from './format-updated';
-import { checkingItem } from './team-delete';
 
 /**
  * One team in the library: its people, its name, what it is for, how many they

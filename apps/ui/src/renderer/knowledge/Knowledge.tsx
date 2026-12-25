@@ -72,12 +72,7 @@ import {
 import { appliedRevisions } from './knowledge-history';
 import { KnowledgeList } from './knowledge-list';
 import { approvalOf, ReviewActions } from './knowledge-review-bar';
-import {
-  currentOf,
-  GLOBAL_PLACE,
-  placeLabel,
-  referenceOf,
-} from './knowledge-text';
+import { currentOf, NO_PLACE, placeLabel, referenceOf } from './knowledge-text';
 import {
   type KnowledgeStatusFilter,
   useKnowledgeList,
@@ -162,7 +157,7 @@ const EMPTY_FORM: KnowledgeFormValue = {
   whenToRead: '',
   handle: '',
   body: '',
-  place: GLOBAL_PLACE,
+  place: NO_PLACE,
 };
 
 function sameForm(a: KnowledgeFormValue, b: KnowledgeFormValue): boolean {
@@ -629,7 +624,7 @@ export function Knowledge({
   const startNew = (): void => {
     const next = {
       ...EMPTY_FORM,
-      place: place ?? places[0]?.key ?? GLOBAL_PLACE,
+      place: place ?? NO_PLACE,
     };
     const begin = (): void => {
       closeDocument();
@@ -981,7 +976,7 @@ export function Knowledge({
         document: shown,
       };
     }
-    const { id, title, rev, place, handle, approvedAt } = shown;
+    const { id, title, rev, place, handle, listed } = shown;
     deleted.current.set(id, title);
     let answer: { deleted: boolean };
     try {
@@ -994,7 +989,7 @@ export function Knowledge({
             rev,
             place,
             handle,
-            indexed: approvedAt !== null,
+            indexed: listed,
           },
         });
       }
@@ -1202,9 +1197,7 @@ export function Knowledge({
               tab={tab}
               phone={phone}
               listed={
-                listing?.id === document.id
-                  ? listing.listed
-                  : document.approvedAt !== null
+                listing?.id === document.id ? listing.listed : document.listed
               }
               onTab={setTab}
               onListed={(listed) => void setListed(listed)}

@@ -22,7 +22,11 @@ import { ColorRenameMenu } from '../../components/color-rename-menu';
 import { EmptyState } from '../../components/empty-state';
 import { ErrorBanner } from '../../components/error-banner';
 import { InlineRenameInput } from '../../components/inline-rename-input';
-import { tabPanelId, TabStrip } from '../../components/tab-strip';
+import {
+  tabId as tabButtonId,
+  tabPanelId,
+  TabStrip,
+} from '../../components/tab-strip';
 import { Button } from '../../components/ui/button';
 import { Menu, type MenuGroup } from '../../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../../components/ui/palette';
@@ -332,6 +336,11 @@ export function BrowserPane({
                       maxLength={BROWSER_TAB_NAME_MAX}
                       ariaLabel={`Rename tab ${tabLabel(tab)}`}
                       className="w-36"
+                      returnFocus={() =>
+                        document.getElementById(
+                          tabButtonId(`browser-${runId}`, tab.id),
+                        )
+                      }
                       onCommit={(name) => {
                         setRenaming(null);
                         labelTab(tab.id, {

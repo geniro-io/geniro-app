@@ -113,6 +113,19 @@ beforeEach(() => {
 });
 
 describe('DaemonClient', () => {
+  it('fires onFirstConnect for the first open of the socket only', () => {
+    const client = new DaemonClient(handle, {});
+    const opened: number[] = [];
+    client.onFirstConnect(() => opened.push(1));
+    client.connect();
+    expect(opened).toHaveLength(0);
+
+    fireConnect();
+    fireConnect();
+
+    expect(opened).toHaveLength(1);
+  });
+
   it('fires onReconnect only after the active room is re-joined', async () => {
     const client = new DaemonClient(handle, {});
     const reconnects: number[] = [];

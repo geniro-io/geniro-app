@@ -15,7 +15,7 @@ import type {
   KnowledgeStatus,
   KnowledgeTextDatabase,
 } from '../knowledge.types';
-import { GLOBAL_PLACE_KEY } from '../utils/knowledge-text';
+import { GLOBAL_PLACE_KEY, listedInNewChats } from '../utils/knowledge-text';
 
 export interface KnowledgeHeadFilter {
   placeKeys?: readonly string[];
@@ -48,6 +48,7 @@ const HEAD_COLUMNS = [
   'status',
   'rev',
   'approved_at',
+  'search_only',
   'source_actor',
   'source_run_id',
   'source_agent_kind',
@@ -78,6 +79,7 @@ function toHead(row: HeadRow): KnowledgeHead {
     status: row.status,
     rev: row.rev,
     approvedAt: dateOf(row.approved_at),
+    listed: listedInNewChats(row.approved_at, row.search_only !== 0),
     sourceActor: row.source_actor,
     sourceRunId: row.source_run_id,
     sourceAgentKind: row.source_agent_kind,

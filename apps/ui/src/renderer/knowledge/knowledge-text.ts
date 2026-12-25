@@ -51,6 +51,9 @@ export interface KnowledgePlace {
 /** What a deleted place's name ends in. */
 export const DELETED_MARK = ' (deleted)';
 
+/** A new document's place until the user picks who can read it. */
+export const NO_PLACE = '';
+
 export function placeLabel(
   key: string,
   places: readonly KnowledgePlace[],
@@ -167,35 +170,6 @@ export function diffFigures(diff: string): { added: number; removed: number } {
     }
   }
   return { added, removed };
-}
-
-/** `text` cut into runs, those matching a word of `query` flagged. */
-export function highlightRuns(
-  text: string,
-  query: string,
-): { text: string; hit: boolean }[] {
-  const words = [
-    ...new Set(
-      query
-        .trim()
-        .split(/\s+/)
-        .filter((word) => word.length > 0),
-    ),
-  ];
-  if (words.length === 0) {
-    return [{ text, hit: false }];
-  }
-  const pattern = new RegExp(
-    `(${words
-      .toSorted((a, b) => b.length - a.length)
-      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      .join('|')})`,
-    'giu',
-  );
-  return text
-    .split(pattern)
-    .map((run, index) => ({ text: run, hit: index % 2 === 1 }))
-    .filter((run) => run.text.length > 0);
 }
 
 /** The sentence instructions cite a document by. */

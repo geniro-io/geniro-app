@@ -29,20 +29,21 @@ const FATES: readonly {
 /** The most entries one read counts before the dialog says "or more". */
 const COUNT_LIMIT = 200;
 
-/** How many memories are filed under a team, as its delete dialog words it; null when the count failed. */
-export function countTeamMemories(
+/** How many memories are filed under one team or project, waiting ones included and forgotten ones only when asked for, as its delete dialog words it; null when the count failed. */
+export function countMemories(
   memoriesApi: DaemonApis['memories'],
-  slug: string,
+  filed: (
+    | { scope: 'team'; teamSlug: string }
+    | { scope: 'project'; projectId: string }
+  ) & { status?: 'forgotten' },
 ): Promise<string | null> {
-  return memoriesApi
-    .listMemories({ scope: 'team', teamSlug: slug, limit: COUNT_LIMIT })
-    .then(
-      (list) =>
-        list.next === null
-          ? String(list.memories.length)
-          : `${list.memories.length} or more`,
-      () => null,
-    );
+  return memoriesApi.listMemories({ ...filed, limit: COUNT_LIMIT }).then(
+    (list) =>
+      list.next === null
+        ? String(list.memories.length)
+        : `${list.memories.length} or more`,
+    () => null,
+  );
 }
 
 /**
@@ -55,7 +56,7 @@ export function TeamMemoryFatePick({
   value,
   onChange,
 }: {
-  /** What {@link countTeamMemories} read. */
+  /** What {@link countMemories} read. */
   total: string | null;
   value: TeamMemoryFate;
   onChange: (fate: TeamMemoryFate) => void;

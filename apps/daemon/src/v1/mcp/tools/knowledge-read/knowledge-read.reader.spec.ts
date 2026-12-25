@@ -27,6 +27,7 @@ const DOC: KnowledgeDocumentDto = {
   updatedAt: '2026-10-02T00:00:00.000Z',
   lastReadAt: null,
   approvedAt: '2026-10-02T00:00:00.000Z',
+  listed: true,
   body: 'Tag after CI.',
 };
 

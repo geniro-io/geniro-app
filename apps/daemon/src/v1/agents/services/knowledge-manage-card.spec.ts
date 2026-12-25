@@ -143,7 +143,10 @@ describe('KnowledgeManageCard', () => {
       status: 'saved',
       note: `- release-guide in team Crew (${TEAM}), rev 1, active, not listed in new chats.`,
     });
-    expect((await knowledge.get(made.id))?.approvedAt).toBeNull();
+    expect(await knowledge.get(made.id)).toMatchObject({
+      approvedAt: made.approvedAt,
+      listed: false,
+    });
 
     const back = await prepared({
       action: 'index',

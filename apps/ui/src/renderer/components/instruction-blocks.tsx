@@ -2,6 +2,7 @@ import { FileText, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
+import { ConfirmActionButton } from './confirm-action-button';
 import { ErrorText } from './error-text';
 import { ExpandableTextarea } from './expandable-textarea';
 import { ReadOnlyText } from './read-only-text';
@@ -26,6 +27,8 @@ export interface InstructionBlockMeasure {
 
 const FLAT_FIELD =
   'border-transparent bg-muted/40 shadow-none hover:border-field-border focus-visible:border-field-border';
+
+const REMOVE_CLASS = 'ml-auto shrink-0 text-destructive';
 
 const TITLE_BOX =
   'col-start-1 row-start-1 min-h-0 px-[10px] py-[6px] text-[13px] leading-[20px] font-medium whitespace-pre-wrap wrap-anywhere max-sm:text-[16px] max-sm:leading-[22px]';
@@ -96,8 +99,8 @@ function firstLineOf(text: string): string {
  * first line while it has none), the `summary` (who reads it) and a chevron;
  * what is wrong with it stands under the title. A press opens it. Open, it
  * is the title field, `headerExtra` (the audience pick), the text, the size
- * with `carriedBy` and Delete block in the destructive text. A block that
- * is still empty opens by itself.
+ * with `carriedBy` and Delete block in the destructive text, which asks first
+ * unless the block holds nothing. A block that is still empty opens by itself.
  */
 export function InstructionBlockCard({
   id,
@@ -200,6 +203,13 @@ export function InstructionBlockCard({
     );
   }
 
+  const empty = text.trim() === '' && (fixedTitle || title.trim() === '');
+  const remove = (
+    <>
+      <Trash2 aria-hidden="true" className="size-[14px]" />
+      {removeLabel}
+    </>
+  );
   const footnote = [
     sizeText === null ? null : `${sizeText} tokens`,
     carriedBy,
@@ -277,15 +287,27 @@ export function InstructionBlockCard({
             </span>
           ))}
         </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="ml-auto shrink-0 text-destructive"
-          onClick={onRemove}>
-          <Trash2 aria-hidden="true" className="size-[14px]" />
-          {removeLabel}
-        </Button>
+        {empty ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={REMOVE_CLASS}
+            onClick={onRemove}>
+            {remove}
+          </Button>
+        ) : (
+          <ConfirmActionButton
+            variant="ghost"
+            className={REMOVE_CLASS}
+            question={`${removeLabel} “${name}”?`}
+            description="Its text goes with it. This cannot be undone."
+            confirmLabel={removeLabel}
+            busyLabel="Deleting…"
+            onConfirm={onRemove}>
+            {remove}
+          </ConfirmActionButton>
+        )}
       </div>
     </li>
   );

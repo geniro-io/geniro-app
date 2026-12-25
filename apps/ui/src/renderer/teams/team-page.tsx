@@ -1,5 +1,7 @@
+import { MessagesSquare } from 'lucide-react';
 import { useRef } from 'react';
 
+import { FileActions } from '../chats/file-viewer';
 import {
   FLOATING_STATUS_SCROLLER,
   FloatingStatus,
@@ -10,6 +12,7 @@ import {
   PageHeader,
   PEOPLE_PAGE_COLUMN,
 } from '../components/page-header';
+import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useSectionFocus } from '../components/use-section-focus';
 
@@ -113,15 +116,29 @@ export function TeamPage({
   );
 }
 
-/** A team's page while its team is read: its header at once, then the loader, or why it did not open. */
+/** A team whose file does not load: what is wrong with it and the ways to repair it. */
+export interface TeamRepair {
+  path: string;
+  reason: string;
+  /** Opens a chat whose agent repairs the file. */
+  onFixWithChat: () => void;
+  opening: boolean;
+}
+
+/**
+ * A team's page while its team is read: its header at once, then the loader, or
+ * why it did not open, with `repair` for a file that does not load.
+ */
 export function TeamOpening({
   title,
   error,
+  repair = null,
   onRetry,
   onBack,
 }: {
   title: string;
   error: string | null;
+  repair?: TeamRepair | null;
   onRetry: () => void;
   onBack: () => void;
 }): React.JSX.Element {
@@ -134,11 +151,35 @@ export function TeamOpening({
         onBack={onBack}
         phoneSub=""
       />
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {error === null ? (
           <LoadingState>Opening the team…</LoadingState>
-        ) : (
+        ) : repair === null ? (
           <LoadFailed what="the team" message={error} onRetry={onRetry} />
+        ) : (
+          <div
+            data-slot="team-unreadable"
+            className="flex flex-col items-center gap-[8px] px-[24px] pt-[16vh] pb-[24px]">
+            <LoadFailed
+              what="the team"
+              message={repair.reason}
+              onRetry={onRetry}
+              className="h-auto w-full p-0"
+            />
+            <div className="flex w-full max-w-[420px] flex-wrap items-center justify-center gap-[4px] text-center">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="max-sm:h-touch"
+                busy={repair.opening}
+                onClick={repair.onFixWithChat}>
+                <MessagesSquare className="size-3.5" />
+                Fix with chat
+              </Button>
+              <FileActions path={repair.path} editable />
+            </div>
+          </div>
         )}
       </div>
     </section>

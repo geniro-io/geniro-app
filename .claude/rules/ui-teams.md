@@ -18,6 +18,7 @@ paths:
 - A status that comes and goes (a save error, Reloaded, Changed elsewhere) floats over the end of the page or of the phone's member panel (`components/floating-status.tsx`), never in the flow above the cards or fields: nothing moves when it appears. The scroller under it takes `FLOATING_STATUS_SCROLLER`, so a control reached by a key is never left under a card; only a focused control the card would cover is scrolled clear of it.
 - `Teams.tsx` holds the state (load, autosave, the followed builder chat, dialogs); `teams-library.tsx` and `team-page.tsx` draw it. Never a canvas.
 - The Teams and Projects pages show the people first, one card each (`components/person-card.tsx`), then one `ValueRow` per setting that states its value and opens a section (user decision 2026-12-23): no tabs, no summary, never a second list of the members. A pool is "Backups" on these pages, a line inside the member and never cards of its own.
+- A library file that does not load is a card of its own (`GET /v1/teams/unreadable`) and never a missing team; its page says why, opens the file on the Mac and starts the chat that repairs it, and turns into the team once the file loads.
 - Every figure, mark and version diff is the daemon's; the heavy statistics read runs only while its page is on view.
 - Only the open team's page asks health with `probe=true`, which starts the user's stdio MCP servers; the library reads the cheap one. Only a red problem stops a run (`TEAM_NOT_READY`).
 - The page lists distinct problems, not member findings (`team-problems.ts`).
@@ -36,14 +37,15 @@ paths:
 - A card names the model alone; the panel's Model row adds the effort and a profile that is not the CLI's default.
 - A member's MCP switches (`mcpDisabled`, `mcpRegistryDisabled`, `mcpAllowed`) are member fields and write nothing the CLI keeps. A project's own servers can be picked only on the project's page (user decision).
 - Agent pools are capped at the twin `MAX_AGENT_POOL_EXTRA_MEMBERS`.
-- Stages are edited in `stages-dialog.tsx`; `components/stage-graph.tsx` is the chat surfaces' only.
+- Stages are edited in `stages-dialog.tsx`, a draft every way of closing asks about once it changed; a deleted stage hands its next stages to the ones before it. `components/stage-graph.tsx` is the chat surfaces' only.
 
 ## What the builder must never lose (pinned in `Teams.spec.tsx`)
 
 - Every save quotes the `hash` the team was loaded or saved at. `TEAM_CHANGED` holds autosave and offers Reload; nothing is written over a newer file.
-- `readBack` is the one way the open team is read again: on return to the page, on `teams_changed`, at a turn's end. With nothing unsaved it takes the newer file; over unsaved edits it keeps them and reads Changed elsewhere, and only Reload drops them. An answer older than a save that landed meanwhile is asked for again. In a header under 640px (a phone, or beside an open panel) `ChangedElsewhereNotice` says the whole of it, with Reload. While Stages or Edit team is open it waits for the dialog to close: a fresh hash under an old draft would write over the change.
+- `readBack` is the one way the open team is read again: on return to the page, on `teams_changed`, at a turn's end. With nothing unsaved it takes the newer file; over unsaved edits it keeps them and reads Changed elsewhere, and only Reload drops them. An answer older than a save that landed meanwhile is asked for again. In a header under 640px (a phone, or beside an open panel) `ChangedElsewhereNotice` says the whole of it, with Reload. While Edit team is open it waits for the dialog to close: a fresh hash under an old draft would write over the change. The Stages dialog keeps the stages its draft was taken from instead: once the team's differ, Done names the difference and asks whether to save the draft or take the new ones.
 - Every write goes through autosave, Edit team's Save included, so whatever holds autosave holds it too.
 - A page that keeps edits registers them with `useUnsavedEdits` (`renderer/unsaved-edits.ts`): they are written as the page is hidden, closed, reloaded or quit, and the user is asked before any that cannot be written are lost.
+- The page follows, of the chats about the team (or the project), the one at work, else the last used (`useFollowedChat`'s `oneOfSeveral`): an earlier chat can be continued.
 - Autosave is paused while the builder chat's agent works. Before every turn there the `team:<slug>` guard waits for a running re-read, reads the team again, then writes the editor. The post-turn re-read compares against the last load or save, never against the editor; it alone replaces edits, those held while that turn worked, and says so.
 - Leaving by any path, a chat card's Open team included, waits for `flush`; when it fails the page stays and asks before dropping the edits. A late answer for another team is dropped.
 - Every save writes `normalizedTeam`, with an empty stage list ABSENT, never `[]`: a dropped field would be lost or loop autosave.

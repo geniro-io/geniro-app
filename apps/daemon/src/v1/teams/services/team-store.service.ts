@@ -30,6 +30,7 @@ import {
   type TeamSummary,
   type TeamWire,
   TeamYamlSchema,
+  type UnreadableTeam,
 } from '../teams.types';
 import { teamFileHash } from '../utils/team-hash';
 import {
@@ -72,6 +73,12 @@ function portraitOf(team: Team): TeamSummary['portrait'] {
   return team.members
     .slice(0, TEAM_PORTRAIT_SIZE)
     .map(({ id, name, avatar }) => ({ id, name, avatar }));
+}
+
+function statedNameOf(source: string): string | null {
+  const doc = parseDocument(source);
+  const name = doc.errors.length === 0 ? doc.get('name') : null;
+  return typeof name === 'string' && name.trim() !== '' ? name : null;
 }
 
 export interface TeamStoreOptions {
@@ -214,49 +221,68 @@ export class TeamStoreService {
     return path;
   }
 
-  /** Validate beyond the zod shape: members, trigger, ids and stages. */
+  /** Every team of the library that loads, newest-updated first. */
   async list(): Promise<TeamSummary[]> {
-    await mkdir(this.dir, { recursive: true });
-    const entries = await readdir(this.dir);
-    // Read + stat every file concurrently — a large library listed
-    // sequentially pays one disk round-trip pair per team.
-    const summaries = (
-      await Promise.all(
-        entries
-          .filter((e) => e.endsWith(TEAM_SUFFIX))
-          .map(async (entry): Promise<TeamSummary | null> => {
-            const path = join(this.dir, entry);
-            try {
-              const team = parseTeamYaml(await readFile(path, 'utf8'));
-              const stats = await stat(path);
-              return {
-                slug: entry.slice(0, -TEAM_SUFFIX.length),
-                name: team.name,
-                description: team.description ?? null,
-                memberCount: team.members.length,
-                stageCount: team.stages?.length ?? 0,
-                agentCounts: agentCountsOf(team),
-                portrait: portraitOf(team),
-                updatedAt: stats.mtime.toISOString(),
-              };
-            } catch (err) {
-              // A corrupt file must not hide the rest of the library; it stays
-              // on disk for the user to repair and is only skipped from the
-              // listing.
-              this.logger.warn(
-                `skipping unreadable team ${entry}: ${String(err)}`,
-              );
-              return null;
-            }
-          }),
-      )
-    ).filter((s): s is TeamSummary => s !== null);
+    const { teams, unreadable } = await this.readLibrary();
+    for (const { path, reason } of unreadable) {
+      this.logger.warn(`skipping unreadable team ${path}: ${reason}`);
+    }
     // Newest-updated first (ISO strings compare chronologically); slug breaks
     // ties so same-mtime files keep a stable order between listings.
-    return summaries.sort(
+    return teams.sort(
       (a, b) =>
         b.updatedAt.localeCompare(a.updatedAt) || a.slug.localeCompare(b.slug),
     );
+  }
+
+  /** The files {@link list} leaves out, each with why it does not load. */
+  async listUnreadable(): Promise<UnreadableTeam[]> {
+    const { unreadable } = await this.readLibrary();
+    return unreadable.sort((a, b) => a.slug.localeCompare(b.slug));
+  }
+
+  private async readLibrary(): Promise<{
+    teams: TeamSummary[];
+    unreadable: UnreadableTeam[];
+  }> {
+    await mkdir(this.dir, { recursive: true });
+    const teams: TeamSummary[] = [];
+    const unreadable: UnreadableTeam[] = [];
+    // Read + stat every file concurrently — a large library listed
+    // sequentially pays one disk round-trip pair per team.
+    await Promise.all(
+      (await this.slugs()).map(async (slug): Promise<void> => {
+        const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
+        let source: string | null = null;
+        try {
+          source = await readFile(path, 'utf8');
+          const team = parseTeamYaml(source);
+          const stats = await stat(path);
+          teams.push({
+            slug,
+            name: team.name,
+            description: team.description ?? null,
+            memberCount: team.members.length,
+            stageCount: team.stages?.length ?? 0,
+            agentCounts: agentCountsOf(team),
+            portrait: portraitOf(team),
+            updatedAt: stats.mtime.toISOString(),
+          });
+        } catch (err) {
+          // Deleted between the listing and the read: gone, not broken.
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+            return;
+          }
+          unreadable.push({
+            slug,
+            name: (source === null ? null : statedNameOf(source)) ?? slug,
+            path,
+            reason: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }),
+    );
+    return { teams, unreadable };
   }
 
   /**
@@ -265,10 +291,7 @@ export class TeamStoreService {
    * parse or names nothing; a missing file is still the store's 404.
    */
   async nameOf(slug: string): Promise<string | null> {
-    const source = await this.readSource(this.fileFor(slug), slug);
-    const doc = parseDocument(source);
-    const name = doc.errors.length === 0 ? doc.get('name') : null;
-    return typeof name === 'string' && name.trim() !== '' ? name : null;
+    return statedNameOf(await this.readSource(this.fileFor(slug), slug));
   }
 
   async get(slug: string): Promise<TeamWire> {

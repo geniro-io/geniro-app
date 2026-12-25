@@ -13,8 +13,10 @@ export const LIBRARY_GRID_CLASS =
  * row holds `top` (a portrait stack, or a project's dot and name) and at its
  * right `aside`, which gives way before the name does; `menu` (the ⋯) takes the aside's slot while the card is
  * hovered or holds focus, so nothing moves, and is not drawn on a phone, where
- * the item's own page holds it. Under it the `title` and one `line` of what
- * matters now. The whole card opens the item; hover is a tint only.
+ * the item's own page holds it. Under it the `title`, the item's own
+ * `description` in at most two lines, and one `line` of what matters now,
+ * which cards in one row draw at the same height. The whole card opens the
+ * item; hover is a tint only.
  */
 export function LibraryCard({
   label,
@@ -23,6 +25,7 @@ export function LibraryCard({
   aside,
   menu,
   title,
+  description,
   line,
 }: {
   /** The accessible name of the card's press, `Open Dev Team`. */
@@ -32,8 +35,10 @@ export function LibraryCard({
   aside?: React.ReactNode;
   menu?: React.ReactNode;
   title?: React.ReactNode;
+  description?: string | null;
   line: React.ReactNode;
 }): React.JSX.Element {
+  const about = description?.trim() ?? '';
   const hasMenu = menu !== undefined && menu !== null;
   const hasAside = aside !== undefined && aside !== null;
   return (
@@ -46,7 +51,7 @@ export function LibraryCard({
         'group/card min-w-0 rounded-card bg-card p-[16px] shadow-panel-sm is-hover:bg-accent/50',
         CARD_HOVER_CLASS,
       )}
-      contentClassName="gap-[12px]">
+      contentClassName="flex-1 gap-[12px]">
       <div className="flex min-h-[20px] min-w-0 items-center gap-[8px]">
         <div className="flex min-w-0 flex-auto items-center gap-[10px]">
           {top}
@@ -75,13 +80,21 @@ export function LibraryCard({
           ) : null}
         </div>
       </div>
-      <div className="flex min-w-0 flex-col gap-[4px]">
+      <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
         {title === undefined ? null : (
           <LibraryCardName>{title}</LibraryCardName>
         )}
+        {about === '' ? null : (
+          <p
+            data-slot="library-card-description"
+            title={about}
+            className="m-0 line-clamp-2 text-[13px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
+            {about}
+          </p>
+        )}
         <div
           data-slot="library-card-line"
-          className="flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:min-h-[1.45em] max-sm:text-[15px] max-sm:leading-[1.45]">
+          className="mt-auto flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:min-h-[1.45em] max-sm:text-[15px] max-sm:leading-[1.45]">
           {line}
         </div>
       </div>

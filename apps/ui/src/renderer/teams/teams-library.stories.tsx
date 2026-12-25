@@ -93,6 +93,20 @@ export const WithProjects: Story = {
   },
 };
 
+export const WithUnreadable: Story = {
+  args: {
+    unreadable: [
+      {
+        slug: 'night-shift',
+        name: 'Night shift',
+        path: '/Users/ada/Library/Application Support/Geniro/teams/night-shift.team.yaml',
+        reason:
+          'members.0.approval: Invalid option: expected one of "auto"|"ask"|"acceptEdits"|"autoReview"',
+      },
+    ],
+  },
+};
+
 export const Empty: Story = { args: { summaries: [] } };
 
 export const Loading: Story = { args: { summaries: null } };

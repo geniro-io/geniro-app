@@ -160,6 +160,7 @@ export function Dialog({
   coversBrowser = true,
   dismissible = true,
   closeHeld = false,
+  draft,
   label,
 }: {
   open: boolean;
@@ -205,13 +206,23 @@ export function Dialog({
    * (`usePhoneBackHold`).
    */
   closeHeld?: boolean;
+  /**
+   * Edits the dialog keeps until its own Save, which `onClose` asks about
+   * before it drops them. The phone's tab bar asks for itself while they are
+   * `unsaved`, then closes through `drop`. While the dialog's question is up
+   * (`asking`) the dialog holds no Back entry and Cancel gives it a new one: a
+   * Back may have raised the question, and the browser's own Back skips an
+   * entry pushed right after a Back.
+   */
+  draft?: { unsaved: () => boolean; asking: boolean; drop: () => void };
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
   const titleId = React.useId();
   const takesBack = React.useContext(DialogTakesBackContext);
   const isViewer = fullScreen || viewer;
   const [leaving, setLeaving] = React.useState(false);
-  const holdsEntry = open && dismissible && (isViewer || takesBack);
+  const holdsEntry =
+    open && dismissible && draft?.asking !== true && (isViewer || takesBack);
   usePhoneBackHold(open && closeHeld);
   const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
   const close = usePhoneBackEntry(
@@ -258,6 +269,8 @@ export function Dialog({
     });
   }, [open, close]);
 
+  const draftRef = React.useRef(draft);
+  draftRef.current = draft;
   const typedRef = React.useRef(false);
   React.useEffect(() => {
     if (!open || !dismissible) {
@@ -267,10 +280,10 @@ export function Dialog({
     return registerOverlayCloser(
       () => {
         if (!phoneBackSettling()) {
-          onCloseRef.current();
+          (draftRef.current?.drop ?? onCloseRef.current)();
         }
       },
-      () => typedRef.current,
+      () => draftRef.current?.unsaved() ?? typedRef.current,
     );
   }, [open, dismissible]);
 

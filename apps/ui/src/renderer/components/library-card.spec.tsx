@@ -41,4 +41,25 @@ describe('LibraryCard', () => {
     act(() => press.click());
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it('says what the item is for in at most two lines, the whole of it in the tooltip, and nothing for a blank one', () => {
+    const about = 'Plans a change, builds it and reviews it. '.repeat(6).trim();
+    const draw = (description: string): HTMLElement | null =>
+      mount(
+        <LibraryCard
+          label="Open Dev Team"
+          onOpen={() => undefined}
+          top={null}
+          title="Dev Team"
+          description={description}
+          line="3 members"
+        />,
+      ).querySelector<HTMLElement>('[data-slot="library-card-description"]');
+
+    const shown = draw(about)!;
+    expect(shown.textContent).toBe(about);
+    expect(shown.title).toBe(about);
+    expect(shown.className).toContain('line-clamp-2');
+    expect(draw('  ')).toBeNull();
+  });
 });

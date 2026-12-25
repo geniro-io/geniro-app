@@ -62,6 +62,18 @@ describe('InstructionBlockCard', () => {
     expect(container.querySelector('[aria-label="Block text"]')).not.toBeNull();
   });
 
+  it('deletes a block that holds nothing without asking', () => {
+    const onRemove = vi.fn();
+    draw(card({ title: '', text: '', onRemove }));
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Delete block')!
+        .click(),
+    );
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('opens by itself when the block is still empty', () => {
     draw(card({ title: '', text: '' }));
     expect(container.querySelector('[data-open="true"]')).not.toBeNull();

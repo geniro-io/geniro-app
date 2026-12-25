@@ -12354,6 +12354,50 @@ describe('ChatService', () => {
     expect(await service.findProjectChat('p1', newer.id)).toBeNull();
   });
 
+  it('follows the chat about a team or a project that works, else the last used, not the newest', async () => {
+    const { service, runDao } = setup();
+    const about = [{ editsTeamSlug: 'team' }, { editsProjectId: 'p1' }];
+    for (const subject of about) {
+      const earlier = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        ...subject,
+      });
+      const newest = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        ...subject,
+      });
+      const row = (id: string): Run => runDao.runs.get(id)!;
+      Object.assign(row(earlier.id), {
+        createdAt: new Date('2026-12-01T10:00:00Z'),
+        updatedAt: new Date('2026-12-01T10:00:00Z'),
+        status: 'completed',
+      });
+      Object.assign(row(newest.id), {
+        createdAt: new Date('2026-12-10T10:00:00Z'),
+        updatedAt: new Date('2026-12-10T10:00:00Z'),
+        status: 'completed',
+      });
+      const followed = async (): Promise<string | undefined> =>
+        ('editsTeamSlug' in subject
+          ? await service.findTeamChat('team')
+          : await service.findProjectChat('p1')
+        )?.id;
+
+      expect(await followed()).toBe(newest.id);
+
+      row(earlier.id).status = 'running';
+      expect(await followed()).toBe(earlier.id);
+
+      Object.assign(row(earlier.id), {
+        status: 'completed',
+        updatedAt: new Date('2026-12-11T10:00:00Z'),
+      });
+      expect(await followed()).toBe(earlier.id);
+    }
+  });
+
   it('offers a builder chat no analysis tools while its team has no run', async () => {
     const { service, analyses, claude } = setup({
       analysisSink: (turn) => ({ turn }) as never,

@@ -636,6 +636,40 @@ describe('AgentConfigList — the update band', () => {
     expect(onUpdate).toHaveBeenCalledWith('claude');
   });
 
+  it('offers the next version once a later check finds one newer than the last update installed', () => {
+    const rowsAfterUpdate = (latestVersion: string): number =>
+      updateButtons(
+        render(
+          <AgentConfigList
+            {...baseProps}
+            clis={[
+              det('claude', {
+                update: {
+                  available: true,
+                  latestVersion,
+                  checkUnavailableReason: null,
+                },
+              }),
+            ]}
+            onUpdate={vi.fn()}
+            updateResults={{
+              claude: {
+                kind: 'claude',
+                ok: true,
+                previousVersion: 'codex-cli 1.0.0',
+                version: 'codex-cli 1.1.0',
+                output: null,
+                reason: null,
+              },
+            }}
+          />,
+        ),
+      ).length;
+
+    expect(rowsAfterUpdate('1.1.0')).toBe(0);
+    expect(rowsAfterUpdate('1.2.0')).toBe(1);
+  });
+
   it('says WHY a failed update failed on the card, with the full output on hover', () => {
     const el = render(
       <AgentConfigList

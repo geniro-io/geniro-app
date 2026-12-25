@@ -243,6 +243,40 @@ describe('composeReviewText — a pull request read from its host', () => {
   });
 });
 
+describe('composeReviewText — a pull request checked out in the folder', () => {
+  it('says which one each comment was made on, since the folder may be on another by now', () => {
+    const on = (
+      number: number,
+      pullRequest: string | null,
+    ): ReturnType<typeof snapshotOf> =>
+      snapshotOf({
+        number,
+        folder: FOLDER,
+        path: 'src/app.ts',
+        pullRequest,
+        side: 'new',
+        startLine: 3,
+        endLine: 3,
+        quote: 'const a = 2;',
+        body: `Comment ${number}`,
+      });
+
+    const text = composeReviewText(
+      null,
+      [on(1, 'acme/web#2'), on(2, 'acme/web#3'), on(3, null)],
+      FOLDER,
+    );
+
+    expect(text).toContain(
+      'src/app.ts (pull request acme/web#2)\n  #1 · line 3 (new):',
+    );
+    expect(text).toContain(
+      'src/app.ts (pull request acme/web#3)\n  #2 · line 3 (new):',
+    );
+    expect(text).toContain('src/app.ts\n  #3 · line 3 (new):');
+  });
+});
+
 describe('composeReviewText — an outdated comment', () => {
   it('says a comment the review screen read as outdated is no longer in the diff', () => {
     const text = composeReviewText(

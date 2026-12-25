@@ -23,7 +23,11 @@ afterEach(() => {
   container.remove();
 });
 
-function render(props: { phone: boolean; notice?: React.ReactNode }): void {
+function render(props: {
+  phone: boolean;
+  notice?: React.ReactNode;
+  unsent?: React.ReactNode;
+}): void {
   act(() => {
     root.render(
       <NewChatSetup
@@ -33,6 +37,7 @@ function render(props: { phone: boolean; notice?: React.ReactNode }): void {
         fastActions={<span data-testid="fast" />}
         configurations={<span data-testid="configs" />}
         notice={props.notice}
+        unsent={props.unsent}
       />,
     );
   });
@@ -95,4 +100,34 @@ describe('NewChatSetup notice', () => {
       expect(container.querySelector('.invisible')).toBeNull();
     },
   );
+});
+
+describe('NewChatSetup unsent messages', () => {
+  const unsent = <div data-testid="unsent">Message to Shop was not sent.</div>;
+
+  it('take only the free room above the column on a wide screen, over nothing', () => {
+    render({ phone: false, unsent });
+
+    const [above, column, below, ...rest] =
+      container.firstElementChild!.children;
+    expect(rest).toEqual([]);
+    expect(above!.contains(part('unsent'))).toBe(true);
+    expect(column!.contains(part('composer'))).toBe(true);
+    // Equal halves keep the column centred until the rows fill theirs.
+    for (const half of [above!, below!]) {
+      expect(half.classList.contains('flex-1')).toBe(true);
+      expect(half.classList.contains('basis-0')).toBe(true);
+    }
+    expect(container.querySelector('.absolute')).toBeNull();
+    expect(container.querySelector('.invisible')).toBeNull();
+  });
+
+  it('stand by the docked composer on a phone', () => {
+    render({ phone: true, unsent });
+
+    expect(part('unsent').parentElement!.parentElement).toBe(
+      part('composer').parentElement,
+    );
+    expect(part('unsent').closest('.overflow-y-auto')).toBeNull();
+  });
 });

@@ -41,6 +41,7 @@ import {
   type VoiceInputSettings,
 } from '../shared/contracts';
 import { DICTATION_WORDS_MAX } from '../shared/dictation';
+import { MAX_SHARE_DESTINATIONS } from '../shared/share-destination';
 import {
   autoRevokeAfterDaysSchema,
   cliKindSchema,
@@ -49,7 +50,6 @@ import {
   knowledgeSchema,
   lessonChoiceSchema,
   lessonsSchema,
-  MAX_SHARE_DESTINATIONS,
   memorySchema,
   resourceAlertsSchema,
   semanticSearchSchema,

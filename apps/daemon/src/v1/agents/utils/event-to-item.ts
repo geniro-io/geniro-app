@@ -83,6 +83,24 @@ function approvalOptionsField(options: readonly ApprovalOption[]): {
   return options.length > 0 ? { options: publicApprovalOptions(options) } : {};
 }
 
+/** How a detached command went, when the CLI or the daemon knows; absent otherwise. */
+function shellOutcome({
+  outcome,
+  ending,
+}: Pick<Extract<AgentEvent, { type: 'shell_info' }>, 'outcome' | 'ending'>): {
+  outcome?: 'completed' | 'failed' | 'stopped';
+  exitCode?: number;
+} {
+  const exitCode = ending?.exitCode ?? null;
+  const said =
+    outcome ??
+    (exitCode === null ? null : exitCode === 0 ? 'completed' : 'failed');
+  return {
+    ...(said === null ? {} : { outcome: said }),
+    ...(exitCode === null ? {} : { exitCode }),
+  };
+}
+
 function mapEventBody(event: AgentEvent): MappedItem | null {
   switch (event.type) {
     case 'session':
@@ -369,6 +387,7 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
         payload: {
           id: event.toolCallId,
           workId: event.workId,
+          ...shellOutcome(event),
           ...(event.stoppedByShutdown === true
             ? { stoppedByShutdown: true }
             : {}),

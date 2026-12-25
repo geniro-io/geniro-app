@@ -361,4 +361,53 @@ describe('RunProcesses — monitors', () => {
     });
     expect(stop).toHaveBeenCalledExactlyOnceWith([500], ['m1', 'm2']);
   });
+
+  it('asks to stop what runs now when a process ended while the question stood', async () => {
+    let live = [500, 600];
+    const stop = vi.fn(async (pids: number[]) => {
+      if (pids.some((pid) => !live.includes(pid))) {
+        throw new Error('a selected process is no longer detached');
+      }
+    });
+    const draw = (): void =>
+      act(() =>
+        root!.render(
+          <RunProcesses
+            data={reading({
+              trees: [],
+              detached: live.map((pid) =>
+                proc({ pid, name: 'node', args: `node server-${pid}.js` }),
+              ),
+              processes: live.length,
+            })}
+            loading={false}
+            error={null}
+            onStopDetached={stop}
+          />,
+        ),
+      );
+    const pressLast = (label: string): Promise<void> =>
+      act(async () => {
+        [...document.querySelectorAll('button')]
+          .filter((button) => button.textContent === label)
+          .at(-1)!
+          .click();
+      });
+    ({ root } = openRoot());
+    draw();
+    await pressLast('Stop all');
+    live = [500];
+    draw();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'This stops 1 detached',
+    );
+    await pressLast('Stop all');
+    expect(stop).toHaveBeenCalledExactlyOnceWith([500], []);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await pressLast('Stop all');
+    live = [];
+    draw();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
 });

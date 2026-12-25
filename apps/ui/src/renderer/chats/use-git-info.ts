@@ -3,6 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GitInfo } from '../../shared/contracts';
 import type { BannerTone } from '../components/error-banner';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { reportRendererIssue } from '../debug/report-ui-errors';
+import { sameJson } from '../same-json';
+import { failureCause, stripFailureOf } from '../strip-failure';
 
 const NOT_A_REPO: GitInfo = {
   isRepo: false,
@@ -12,6 +15,20 @@ const NOT_A_REPO: GitInfo = {
   worktrees: [],
   worktreeOf: null,
 };
+
+/**
+ * The strip for a git action whose call itself failed: amber where the Mac
+ * keeps the action to itself, red where something broke.
+ */
+function failedNotice(err: unknown, action: string): GitNotice {
+  return {
+    message: stripFailureOf(err, { action }).message,
+    tone: failureCause(err).kind === 'refused' ? 'warning' : 'error',
+    offerPull: false,
+    carryTo: null,
+    useFolder: null,
+  };
+}
 
 /** What the composer's strip should say about git, and how loudly. */
 export interface GitNotice {
@@ -47,28 +64,41 @@ export interface GitNotice {
  * current branch, or switch and bring the work along.
  *
  * The chip is absent for a plain folder, so the hook reports `isRepo: false`
- * for a null dir and while the first read is in flight — a chip that appeared
+ * for a null dir and until `dir`'s own first read answers — a chip that appeared
  * and then vanished would be worse than one that arrives a beat late.
+ *
+ * Every answer belongs to the folder it was asked about: one that lands after
+ * the user moved to another folder says nothing there, neither its branch nor
+ * its offers, which would act on the folder now on screen.
  *
  * A switch re-reads the state afterwards on EITHER outcome: on success the
  * branch changed, and on refusal the dirty flag the chip shows is exactly what
- * the user needs to see to understand the refusal.
+ * the user needs to see to understand the refusal. The branch also moves
+ * without this app, so it is read again when `shown` turns true and when the
+ * user comes back to the window.
  */
-export function useGitInfo(dir: string | null): {
+export function useGitInfo(
+  dir: string | null,
+  shown = true,
+): {
   info: GitInfo;
   notice: GitNotice | null;
   switching: boolean;
   pulling: boolean;
   carrying: boolean;
-  switchTo: (branch: string) => Promise<void>;
-  pull: () => Promise<void>;
+  /** Each of the three answers whether it did what it was pressed for. */
+  switchTo: (branch: string) => Promise<boolean>;
+  pull: () => Promise<boolean>;
   /** Switch to the refused branch, taking the uncommitted work along. */
-  carry: () => Promise<void>;
-  /** Re-read `dir`, or an explicit folder the caller has just switched to. */
+  carry: () => Promise<boolean>;
+  /** Re-read `dir`; a `target` the user has already left is not read. */
   refresh: (target?: string) => Promise<void>;
   clearError: () => void;
 } {
-  const [info, setInfo] = useState<GitInfo>(NOT_A_REPO);
+  const [answer, setAnswer] = useState<{ dir: string; info: GitInfo } | null>(
+    null,
+  );
+  const info = answer !== null && answer.dir === dir ? answer.info : NOT_A_REPO;
   const [notice, setNotice] = useState<GitNotice | null>(null);
   const [switching, setSwitching] = useState(false);
   const [pulling, setPulling] = useState(false);
@@ -80,63 +110,105 @@ export function useGitInfo(dir: string | null): {
    * just written by one callback is not visible to another read from closure.
    */
   const pendingSwitchTarget = useRef<string | null>(null);
+  const dirRef = useRef(dir);
+  dirRef.current = dir;
+  const reads = useRef(0);
+  const readDir = useRef<string | null>(null);
+
+  const refresh = useLatestCallback(async (target?: string): Promise<void> => {
+    const at = target ?? dirRef.current;
+    if (at === null || at !== dirRef.current) {
+      return;
+    }
+    const mine = ++reads.current;
+    try {
+      const next = await window.geniro.getGitInfo(at);
+      if (mine === reads.current && at === dirRef.current) {
+        setAnswer((held) =>
+          held?.dir === at && sameJson(held.info, next)
+            ? held
+            : { dir: at, info: next },
+        );
+      }
+    } catch (err) {
+      reportRendererIssue("could not read the folder's branch", {
+        error: String(err),
+      });
+    }
+  }, []);
 
   useEffect(() => {
     pendingSwitchTarget.current = null;
-    if (dir === null) {
-      setInfo(NOT_A_REPO);
-      return;
-    }
-    let cancelled = false;
-    void window.geniro.getGitInfo(dir).then((next) => {
-      // A folder switch while this read was in flight must not paint the OLD
-      // folder's branch onto the new one's chip.
-      if (!cancelled) {
-        setInfo(next);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
+    setNotice(null);
   }, [dir]);
 
+  useEffect(() => {
+    if (shown || readDir.current !== dir) {
+      readDir.current = dir;
+      void refresh();
+    }
+    if (!shown) {
+      return;
+    }
+    const onReturn = (): void => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+      }
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [dir, shown, refresh]);
+
   const switchTo = useLatestCallback(
-    async (branch: string): Promise<void> => {
+    async (branch: string): Promise<boolean> => {
       if (dir === null) {
-        return;
+        return false;
       }
       setSwitching(true);
       setNotice(null);
       try {
         const result = await window.geniro.switchBranch(dir, branch);
+        if (dirRef.current !== dir) {
+          return result.ok;
+        }
         // `?? null` rather than a bare read: this crosses the IPC boundary, so
         // an older main process — one running while the renderer reloads onto
         // new code — answers without the field, and `undefined !== null` would
         // turn every refusal into an offer to open the folder `undefined`.
         const useFolder = result.worktree ?? null;
-        if (!result.ok && result.error !== null) {
+        if (result.error !== null) {
           // A refusal over uncommitted work is the guard working, not a
           // failure — main tells the two apart so this does not have to guess
-          // from the sentence.
+          // from the sentence. So is a branch another worktree holds: a guard
+          // with a way out. And a switch that went through with something to
+          // say about it did not fail either.
           setNotice({
             message: result.error,
-            // A branch another worktree holds is the same KIND of thing as the
-            // dirty refusal — a guard with a way out, not a failure — so it
-            // takes the warning tone rather than the red one.
-            tone: result.dirty || useFolder !== null ? 'warning' : 'error',
+            tone:
+              result.ok || result.dirty || useFolder !== null
+                ? 'warning'
+                : 'error',
             offerPull: result.dirty,
             carryTo: result.dirty ? branch : null,
             useFolder,
           });
-          // Only a dirty refusal is one the strip's offers can act on —
-          // remember the branch it was FOR so "bring changes along" reaches
-          // this exact branch.
-          pendingSwitchTarget.current = result.dirty ? branch : null;
-        } else {
-          pendingSwitchTarget.current = null;
         }
-        setInfo(await window.geniro.getGitInfo(dir));
+        // Only a dirty refusal is one the strip's offers can act on —
+        // remember the branch it was FOR so "bring changes along" reaches
+        // this exact branch.
+        pendingSwitchTarget.current = result.dirty ? branch : null;
+        return result.ok;
+      } catch (err) {
+        if (dirRef.current === dir) {
+          setNotice(failedNotice(err, `switch to ${branch}`));
+        }
+        return false;
       } finally {
+        await refresh(dir);
         setSwitching(false);
       }
     },
@@ -152,13 +224,16 @@ export function useGitInfo(dir: string | null): {
    * this button once looked like it did nothing at all. The strip instead says
    * what the pull did, and keeps the offer that does reach the picked branch.
    */
-  const pull = useLatestCallback(async (): Promise<void> => {
+  const pull = useLatestCallback(async (): Promise<boolean> => {
     if (dir === null) {
-      return;
+      return false;
     }
     setPulling(true);
     try {
       const result = await window.geniro.pullBranch(dir);
+      if (dirRef.current !== dir) {
+        return result.ok;
+      }
       const carryTo = pendingSwitchTarget.current;
       if (!result.ok) {
         // A failed pull REPLACES the strip with git's own reason, as an error
@@ -183,62 +258,52 @@ export function useGitInfo(dir: string | null): {
           useFolder: null,
         });
       }
-      setInfo(await window.geniro.getGitInfo(dir));
+      return result.ok;
+    } catch (err) {
+      if (dirRef.current === dir) {
+        setNotice(failedNotice(err, 'pull this branch'));
+      }
+      return false;
     } finally {
+      await refresh(dir);
       setPulling(false);
     }
   }, [dir]);
 
-  const carry = useLatestCallback(async (): Promise<void> => {
+  const carry = useLatestCallback(async (): Promise<boolean> => {
     const target = pendingSwitchTarget.current;
     if (dir === null || target === null) {
-      return;
+      return false;
     }
     setCarrying(true);
     try {
       const result = await window.geniro.carryChangesToBranch(dir, target);
+      if (dirRef.current !== dir) {
+        return result.ok;
+      }
       pendingSwitchTarget.current = null;
       setNotice(
-        result.ok
+        result.error === null
           ? null
           : {
-              message: result.error ?? 'git switch failed',
-              tone: 'error',
+              message: result.error,
+              tone: result.ok ? 'warning' : 'error',
               offerPull: false,
               carryTo: null,
               useFolder: null,
             },
       );
-      setInfo(await window.geniro.getGitInfo(dir));
+      return result.ok;
+    } catch (err) {
+      if (dirRef.current === dir) {
+        setNotice(failedNotice(err, `switch to ${target}`));
+      }
+      return false;
     } finally {
+      await refresh(dir);
       setCarrying(false);
     }
   }, [dir]);
-
-  /**
-   * Re-read a folder's git state without switching anything.
-   *
-   * The effect above only fires when `dir` CHANGES, so a branch moved by some
-   * other path — anything that switches through the IPC directly — leaves this
-   * hook painting the branch the folder was on before.
-   *
-   * **The directory is a PARAMETER, not read from the closure.** A caller that
-   * has just changed the folder is the main reason to call this, and React
-   * state is not visible to the callback that set it — reading `dir` here would
-   * refetch the folder the app was on BEFORE the apply, and (because this runs
-   * after a `git switch` round trip) land after the effect's read for the new
-   * one, overwriting the correct answer with the previous repository's.
-   */
-  const refresh = useLatestCallback(
-    async (target?: string): Promise<void> => {
-      const at = target ?? dir;
-      if (at === null) {
-        return;
-      }
-      setInfo(await window.geniro.getGitInfo(at));
-    },
-    [dir],
-  );
 
   const clearError = useLatestCallback(() => {
     // A dismissed notice must not leave a stale target for a later pull to

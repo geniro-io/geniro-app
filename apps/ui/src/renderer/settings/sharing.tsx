@@ -6,6 +6,21 @@ import {
   type ShareDestination,
   type SharingSettings,
 } from '../../shared/contracts';
+import {
+  hasShellCharacters,
+  MAX_SHARE_DESTINATIONS,
+  SHARE_BUCKET,
+  SHARE_COMMAND_LINE_MAX,
+  SHARE_COMMAND_LINES_MAX,
+  SHARE_NAME_MAX,
+  SHARE_PATTERN_MAX,
+  SHARE_PATTERNS_MAX,
+  SHARE_PREFIX,
+  SHARE_PREFIX_MAX,
+  SHARE_PROFILE,
+  SHARE_REGION,
+  startsShell,
+} from '../../shared/share-destination';
 import type {
   Share,
   ShareCheckResultDto,
@@ -21,7 +36,9 @@ import { AttentionBar } from '../components/attention-bar';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { CopyButton } from '../components/copy-button';
 import { ErrorBanner } from '../components/error-banner';
+import { ErrorText } from '../components/error-text';
 import { Field } from '../components/field';
+import { ipcErrorText } from '../components/ipc-error-text';
 import { LiveInput, LiveTextarea } from '../components/live-text-fields';
 import {
   createLiveValue,
@@ -147,6 +164,23 @@ const lines = (text: string): string[] =>
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 
+/** Why a command cannot run as typed, or null; the program itself comes first. */
+function commandProblem(label: string, argv: readonly string[]): string | null {
+  if (argv.length > SHARE_COMMAND_LINES_MAX) {
+    return `${label} has more than ${SHARE_COMMAND_LINES_MAX} lines.`;
+  }
+  if (argv.some((token) => token.length > SHARE_COMMAND_LINE_MAX)) {
+    return `${label} has a line longer than ${SHARE_COMMAND_LINE_MAX} characters.`;
+  }
+  if (startsShell(argv)) {
+    return `${label} starts a shell. Name the program itself.`;
+  }
+  const token = argv.find(hasShellCharacters);
+  return token === undefined
+    ? null
+    : `${label} runs without a shell, so it can’t use "${token}".`;
+}
+
 /** The draft as a destination, or the reason it is not one yet. */
 function destinationFrom(draft: Draft): ShareDestination | string {
   const name = draft.name.trim();
@@ -154,8 +188,14 @@ function destinationFrom(draft: Draft): ShareDestination | string {
   if (name === '') {
     return 'Give it a name.';
   }
+  if (name.length > SHARE_NAME_MAX) {
+    return `Keep the name under ${SHARE_NAME_MAX + 1} characters.`;
+  }
   if (!linkBase.startsWith('https://')) {
     return 'The link address must start with https://.';
+  }
+  if (!URL.canParse(linkBase)) {
+    return 'The link address is not a web address.';
   }
   const base = { id: randomId(), name, linkBase };
   const optional = (value: string): string | undefined =>
@@ -168,6 +208,19 @@ function destinationFrom(draft: Draft): ShareDestination | string {
     }
     const login = lines(draft.login);
     const patterns = lines(draft.patterns);
+    const problem =
+      commandProblem('The upload command', upload) ??
+      commandProblem('The remove command', remove) ??
+      commandProblem('The login command', login);
+    if (problem !== null) {
+      return problem;
+    }
+    if (patterns.length > SHARE_PATTERNS_MAX) {
+      return `Keep up to ${SHARE_PATTERNS_MAX} phrases that mean sign-in is required.`;
+    }
+    if (patterns.some((pattern) => pattern.length > SHARE_PATTERN_MAX)) {
+      return `Keep each sign-in phrase up to ${SHARE_PATTERN_MAX} characters.`;
+    }
     const signIn = {
       ...(login.length === 0 ? {} : { login }),
       ...(patterns.length === 0 ? {} : { patterns }),
@@ -183,7 +236,18 @@ function destinationFrom(draft: Draft): ShareDestination | string {
   if (draft.bucket.trim() === '') {
     return 'Name the bucket.';
   }
+  if (!SHARE_BUCKET.test(draft.bucket.trim())) {
+    return 'Enter just the bucket’s name, without gs:// or s3://, in small letters.';
+  }
   const prefix = optional(draft.prefix);
+  if (
+    prefix !== undefined &&
+    (prefix.length > SHARE_PREFIX_MAX ||
+      !SHARE_PREFIX.test(prefix) ||
+      prefix.split('/').includes('..'))
+  ) {
+    return 'Write the folder as reports/2026, with no slash at either end and no spaces.';
+  }
   if (draft.kind === 'gcs') {
     return {
       kind: 'gcs',
@@ -194,6 +258,12 @@ function destinationFrom(draft: Draft): ShareDestination | string {
   }
   const profile = optional(draft.profile);
   const region = optional(draft.region);
+  if (profile !== undefined && !SHARE_PROFILE.test(profile)) {
+    return 'The AWS profile has only letters, digits, dots, dashes and underscores.';
+  }
+  if (region !== undefined && !SHARE_REGION.test(region)) {
+    return 'Write the AWS region as eu-west-1.';
+  }
   return {
     kind: 's3',
     ...base,
@@ -441,6 +511,7 @@ export function Sharing({
   const [retryNotes, setRetryNotes] = useState<Record<string, string>>({});
   const [links, setLinks] = useState<Record<string, string>>({});
   const [savingPlace, setSavingPlace] = useState(false);
+  const [placeError, setPlaceError] = useState<string | null>(null);
   const current = sharing ?? DEFAULT_SHARING;
   const {
     shown: shownPlaces,
@@ -502,8 +573,11 @@ export function Sharing({
     [],
   );
 
-  /** Resolves true once the file holds `next`; on refusal the screen goes back. */
-  const save = (next: SharingSettings): Promise<boolean> => {
+  /** Resolves true once the file holds `next`; on refusal the screen goes back and `refused` says why. */
+  const save = (
+    next: SharingSettings,
+    refused: (message: string) => void = setError,
+  ): Promise<boolean> => {
     setError(null);
     const before = sharing;
     setSharing(next);
@@ -524,7 +598,7 @@ export function Sharing({
       })
       .catch((err: unknown) => {
         setSharing(before);
-        setError(describeDaemonError(err));
+        refused(describeDaemonError(ipcErrorText(err)));
         return false;
       });
   };
@@ -545,19 +619,26 @@ export function Sharing({
     if (draft === null) {
       return;
     }
-    const made = destinationFrom(draft.get());
+    const made =
+      current.destinations.length >= MAX_SHARE_DESTINATIONS
+        ? `Geniro keeps up to ${MAX_SHARE_DESTINATIONS} places. Remove one first.`
+        : destinationFrom(draft.get());
     if (typeof made === 'string') {
-      setError(made);
+      setPlaceError(made);
       return;
     }
+    setPlaceError(null);
     // The form stays filled until the write lands, so a refusal (a value
     // main's schema rejects) leaves what the user typed to correct.
     setSavingPlace(true);
-    void save({
-      ...current,
-      destinations: [...current.destinations, made],
-      defaultDestinationId: current.defaultDestinationId ?? made.id,
-    }).then((saved) => {
+    void save(
+      {
+        ...current,
+        destinations: [...current.destinations, made],
+        defaultDestinationId: current.defaultDestinationId ?? made.id,
+      },
+      setPlaceError,
+    ).then((saved) => {
       setSavingPlace(false);
       if (saved) {
         setDraft(null);
@@ -685,7 +766,10 @@ export function Sharing({
       className="gap-[6px]"
       title="Set up a new storage place to upload shared pages to."
       disabled={sharing === null}
-      onClick={() => setDraft(createLiveValue(EMPTY_DRAFT))}>
+      onClick={() => {
+        setPlaceError(null);
+        setDraft(createLiveValue(EMPTY_DRAFT));
+      }}>
       <Plus aria-hidden="true" className="size-3.5" />
       Add a place
     </Button>
@@ -797,6 +881,7 @@ export function Sharing({
         open={draft !== null}
         onClose={() => setDraft(null)}
         title="Add a place"
+        className="max-w-[520px]"
         flush>
         {draft === null ? null : (
           <DestinationForm
@@ -804,6 +889,7 @@ export function Sharing({
             onCancel={() => setDraft(null)}
             onSave={addDestination}
             saving={savingPlace}
+            error={placeError}
           />
         )}
       </Dialog>
@@ -949,11 +1035,14 @@ function DestinationForm({
   onCancel,
   onSave,
   saving,
+  error,
 }: {
   draft: LiveValue<Draft>;
   onCancel: () => void;
   onSave: () => void;
   saving: boolean;
+  /** Why the last Add place press saved nothing. */
+  error: string | null;
 }): React.JSX.Element {
   const id = useId();
   const kind = useLiveValueFact(draft, (current) => current.kind);
@@ -1101,6 +1190,13 @@ function DestinationForm({
       <div
         data-keyboard-actions=""
         className="flex items-center justify-end gap-[8px] border-t border-border px-[16px] py-[12px]">
+        <div className="flex h-[42px] min-w-0 flex-1 items-center">
+          {error === null ? null : (
+            <ErrorText className="max-h-full overflow-y-auto text-[12px] leading-[17px] wrap-anywhere">
+              {error}
+            </ErrorText>
+          )}
+        </div>
         <Button
           type="button"
           variant="ghost"

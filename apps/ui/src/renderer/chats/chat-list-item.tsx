@@ -28,6 +28,7 @@ import { ContextMenu, useContextMenu } from '../components/ui/context-menu';
 import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { paletteMenuItems } from '../components/ui/palette-menu';
+import { useFocusBack } from '../components/ui/return-focus';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
@@ -380,6 +381,8 @@ export const ChatListItem = memo(function ChatListItem({
         }) ?? (lastMessage ? plainPreview(lastMessage) : null));
   const identities = useContext(AgentIdentityContext);
   const [editing, setEditing] = useState(false);
+  const activateRef = useRef<HTMLButtonElement>(null);
+  const closedByKey = useFocusBack(editing, () => activateRef.current);
   const draft = useOwnLiveValue(label);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -672,6 +675,7 @@ export const ChatListItem = memo(function ChatListItem({
     } catch (err) {
       // Stay open carrying the reason: closing would discard the typed name
       // and leave the failure invisible.
+      closedByKey(false);
       setError(describeDaemonError(err));
     } finally {
       setBusy(false);
@@ -693,6 +697,7 @@ export const ChatListItem = memo(function ChatListItem({
         dragging && 'opacity-40',
       )}
       activateLabel={label}
+      activateRef={activateRef}
       suspendActivation={editing}
       attention={owed || unseen}
       data={{
@@ -775,8 +780,12 @@ export const ChatListItem = memo(function ChatListItem({
                 return;
               }
               if (event.key === 'Enter') {
+                // Focus moves before `keypress`, which would press the row.
+                event.preventDefault();
+                closedByKey();
                 void commit();
               } else if (event.key === 'Escape') {
+                closedByKey();
                 setError(null);
                 setEditing(false);
               }

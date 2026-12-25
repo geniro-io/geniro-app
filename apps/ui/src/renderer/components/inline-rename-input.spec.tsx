@@ -69,6 +69,21 @@ describe('InlineRenameInput', () => {
     expect(onCommit).toHaveBeenCalledWith('dev server');
   });
 
+  it('uses up the Enter that saves, so it cannot press what focus moves to', async () => {
+    const { field } = await mount();
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => {
+      field.dispatchEvent(enter);
+    });
+
+    expect(enter.defaultPrevented).toBe(true);
+  });
+
   it('saves on leaving the field', async () => {
     const { field, onCommit } = await mount();
 

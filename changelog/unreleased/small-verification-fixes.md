@@ -1,0 +1,6 @@
+### Fixed
+
+- Enter, Escape or Cancel in a rename or comment field leaves the keyboard where you were instead of jumping to the top of the window
+- Searching inside a thread marks every word you typed in the results, not only the whole phrase
+- An agent searching threads by title finds `%` and `_` as you wrote them, and finds a title in any letter case, Russian included
+- The note you write under **Send review** stays after Geniro is reloaded

@@ -832,6 +832,41 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(await threads({ projectId: 'p2' })).toEqual([review.id]);
     });
 
+    it('reads %, _ and \\ in the query as typed, never as wildcards', async () => {
+      const percent = await dao.create({
+        title: '100% coverage',
+        createdAt: new Date(4_000),
+      });
+      await dao.create({
+        title: '1000 coverage',
+        createdAt: new Date(3_000),
+      });
+      const underscore = await dao.create({
+        title: 'fix run_id',
+        createdAt: new Date(2_000),
+      });
+      await dao.create({ title: 'fix run-id', createdAt: new Date(1_000) });
+      const slash = await dao.create({
+        title: 'path a\\b',
+        createdAt: new Date(500),
+      });
+
+      expect(await threads({ query: '100%' })).toEqual([percent.id]);
+      expect(await threads({ query: 'run_id' })).toEqual([underscore.id]);
+      expect(await threads({ query: 'a\\b' })).toEqual([slash.id]);
+    });
+
+    it('finds a title in any letter case, in scripts SQLite does not fold', async () => {
+      const review = await dao.create({
+        title: 'Проверка ревью',
+        createdAt: new Date(2_000),
+      });
+      await dao.create({ title: 'Поиск по чатам', createdAt: new Date(1_000) });
+
+      expect(await threads({ query: 'проверка' })).toEqual([review.id]);
+      expect(await threads({ query: 'РЕВЬЮ' })).toEqual([review.id]);
+    });
+
     it('takes the window on the newest row: the start inclusive, the end exclusive, archived threads only when asked', async () => {
       const since = new Date('2026-11-16T00:00:00.000Z');
       const until = new Date('2026-11-17T00:00:00.000Z');

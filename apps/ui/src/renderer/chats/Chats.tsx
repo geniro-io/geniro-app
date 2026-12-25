@@ -3070,6 +3070,8 @@ export function Chats({
   /** New-run model for one CLI — remembered per CLI, like the mode above. */
   const changeModel = useLatestCallback(
     (kind: CliKind, model: string | null): void => {
+      // A setting picked for the agent on show is a pick of that agent too.
+      pickedHere.current.add('target');
       // Absent, not empty: "no entry" IS the CLI default, and an empty string
       // would reach `--model` as a blank argument.
       editPicks('lastModels', (kept) => withEntry(kept, kind, model));
@@ -3094,6 +3096,7 @@ export function Chats({
   /** New-run reasoning effort for one CLI — remembered per CLI, like the model. */
   const changeEffort = useLatestCallback(
     (kind: CliKind, effort: string | null): void => {
+      pickedHere.current.add('target');
       editPicks('lastEfforts', (kept) => withEntry(kept, kind, effort));
     },
     [],
@@ -3119,6 +3122,7 @@ export function Chats({
    */
   const changeContextWindow = useLatestCallback(
     (kind: CliKind, contextWindow: string | null): void => {
+      pickedHere.current.add('target');
       editPicks('lastContextWindows', (kept) =>
         withEntry(kept, kind, contextWindow),
       );
@@ -3135,6 +3139,7 @@ export function Chats({
    */
   const changeModelParameter = useLatestCallback(
     (kind: CliKind, parameterId: string, value: string | null): void => {
+      pickedHere.current.add('target');
       editPicks('lastModelParameters', (kept) => {
         const forKind = withEntry(kept[kind] ?? {}, parameterId, value);
         return withEntry(
@@ -5619,6 +5624,7 @@ export function Chats({
    */
   const chooseConfigDir = useLatestCallback(
     (agent: CliKind, chosen: string | null): void => {
+      pickedHere.current.add('target');
       editPicks('configDirs', (kept) => withEntry(kept, agent, chosen));
       if (chosen !== null) {
         rememberConfigDir(agent, chosen);

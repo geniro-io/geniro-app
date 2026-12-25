@@ -12575,6 +12575,16 @@ describe('Chats composer memory & suggestions', () => {
       expect(asked()).not.toHaveProperty('modelParameters');
     });
 
+    it('stays on the agent whose model was picked, not the one the settings last started', async () => {
+      const { container, land } = await mountUnread();
+
+      await pickSetting(container, 'Model', 'opus');
+      await land({ lastChatTarget: 'codex', lastModels: { codex: 'gpt-5' } });
+      await sendTask(container);
+
+      expect(asked()).toMatchObject({ agentKind: 'claude', model: 'opus' });
+    });
+
     it('starts the chat on the default profile when that is the pick', async () => {
       const { container, land } = await mountUnread();
 

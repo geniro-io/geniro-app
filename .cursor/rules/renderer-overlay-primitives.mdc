@@ -41,6 +41,7 @@ alwaysApply: false
 - During a hold the platform's Back closes nothing, however often it is pressed (`usePhoneBackHold`; a burst that queues while the page is stalled can still get past it): each takes one of `HELD_SPARES` spare entries and the hold goes forward again, and the shell reads no route from that traversal (`keepsHeldAddress`). The spares are stepped back when the hold ends, a task later, unless the address changed by then. Never push an entry after a Back with no press since: a browser's own Back skips every entry of the page from then on.
 - A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) takes the first Back itself; a Back or ‹ that leaves that thread withdraws it, unless its request is already on its way.
 - A pick that closes a sheet leaves its entry in place (`passWhenClosed`): popping it would race whatever the pick opens. The command center's Answer popup holds an entry on a phone the same way.
+- A way back never waits on the browser alone: a tab iOS restored takes `navigation.traverseTo` and does nothing, so a close that has not landed in `LANDING_MS` closes the page anyway.
 - Check a change here with a browser-initiated Back (`chrome.tabs.goBack`), never `history.back()` alone.
 - With no press at all a Back leaves the app, and no history entry can prevent it.
 

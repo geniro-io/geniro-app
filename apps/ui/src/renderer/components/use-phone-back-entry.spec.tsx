@@ -10,6 +10,7 @@ import {
   HELD_SPARES,
   HISTORY_CAP,
   keepsHeldAddress,
+  LANDING_MS,
   pushViewOverPage,
   usePhoneBackEntry,
   usePhoneBackHold,
@@ -317,6 +318,37 @@ describe('usePhoneBackEntry', () => {
 
     expect(traverseTo).toHaveBeenCalledWith('under');
     expect(historyBack).not.toHaveBeenCalled();
+  });
+
+  it('closes on the one press a restored iOS tab ignores, and steps back through history from then on', async () => {
+    const traverseTo = vi.fn(() => ({
+      committed: new Promise(() => {}),
+      finished: new Promise(() => {}),
+    }));
+    const onBack = vi.fn();
+    await draw(true, onBack);
+    stubNavigation(['under', 'page'], traverseTo);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      act(() => back());
+      expect(onBack).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(LANDING_MS);
+      });
+      expect(onBack).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.runAllTimers();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await draw(false, onBack);
+    await draw(true, onBack);
+    await afterPopstate(() => back(), 'the press after the ignored one');
+
+    expect(traverseTo).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(2);
   });
 
   it('works where `crypto.randomUUID` does not exist — the phone’s plain-http LAN page', async () => {

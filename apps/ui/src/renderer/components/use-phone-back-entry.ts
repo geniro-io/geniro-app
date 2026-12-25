@@ -34,6 +34,22 @@ function isStacked(stacked: string, token: string): boolean {
     .some((kind) => kind !== '' && token.startsWith(`${kind}:`));
 }
 
+/** How long a close waits for its traversal to land before it closes the page without it. */
+export const LANDING_MS = 300;
+
+/** The Navigation API that took a traversal and never made it. */
+let ignored: Navigation | undefined;
+
+/**
+ * The Navigation API, until it ignores a traversal: in a tab iOS restored after
+ * putting the browser away, `traverseTo` neither moves nor fails, on every
+ * press, while `history.back()` still works.
+ */
+function navigationApi(): Navigation | undefined {
+  const { navigation } = window as { navigation?: Navigation };
+  return navigation === ignored ? undefined : navigation;
+}
+
 /** The page tokens whose entries an open page holds right now. */
 const held = new Set<string>();
 
@@ -73,7 +89,7 @@ function rewriteUnder(token: string): void {
 
 /** Whether the entries under the page now current hold fewer than the pages open under `token`'s need. */
 function underDropped(token: string): boolean {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index;
   if (index === undefined) {
     return true;
@@ -94,7 +110,7 @@ function underDropped(token: string): boolean {
  * {@link usePhoneBackEntry}). A negative depth goes forward.
  */
 function goBack(depth: number): void {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index ?? -1;
   const target =
     index >= depth ? navigation?.entries()[index - depth] : undefined;
@@ -202,7 +218,7 @@ let returning = false;
 
 /** How many entries the current one is under the hold's top spare. */
 function underTopSpare(): number {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index;
   if (index !== undefined && topSpare !== null) {
     const top = navigation!.entries().findIndex((e) => e.key === topSpare);
@@ -315,7 +331,7 @@ export function usePhoneBackHold(active: boolean): void {
       for (let place = 1; place <= HELD_SPARES; place++) {
         history.pushState({ ...current, [HELD]: token, place }, '');
       }
-      const navigation = (window as { navigation?: Navigation }).navigation;
+      const navigation = navigationApi();
       topSpare = navigation?.currentEntry?.key ?? null;
       window.addEventListener('popstate', returnToTopSpare);
     });
@@ -400,7 +416,7 @@ let passingHeard = false;
  * the pick) is that view's entry now, and its Back takes no step further.
  */
 function poppedHref(): string | null | false {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index;
   if (navigation === undefined || index === undefined) {
     return null;
@@ -570,6 +586,9 @@ export function usePhoneBackEntry(
   const tokenRef = useRef<string | null>(null);
   /** The app's own back asked for a pop that has not been delivered yet. */
   const poppingRef = useRef(false);
+  const landingRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   /** A stacked page's entry this page reopened under, while it stays on top. */
   const aboveRef = useRef<string | null>(null);
   /** An open page above took the Back under way: it ends on this page's entry and closes nothing more. */
@@ -595,6 +614,7 @@ export function usePhoneBackEntry(
   const cappedRef = useRef(false);
   const closed = (): void => {
     const token = tokenRef.current;
+    clearTimeout(landingRef.current);
     settled(token);
     poppingRef.current = false;
     if (cappedRef.current && token !== null) {
@@ -635,6 +655,7 @@ export function usePhoneBackEntry(
         clearTimeout(steps.timer);
       }
       stepsRef.current = null;
+      clearTimeout(landingRef.current);
       settled(tokenRef.current);
       if (tokenRef.current !== null) {
         forget(tokenRef.current);
@@ -846,7 +867,7 @@ export function usePhoneBackEntry(
           ? top.place
           : 0;
       const depth = (index < 0 ? 1 : stack.length - index) + spares;
-      const navigation = (window as { navigation?: Navigation }).navigation;
+      const navigation = navigationApi();
       const capped = overFrameRef.current && history.length >= HISTORY_CAP;
       cappedRef.current = capped;
       const current = navigation?.currentEntry?.index ?? -1;
@@ -865,10 +886,17 @@ export function usePhoneBackEntry(
         stepBack();
       } else {
         goBack(depth);
+        landingRef.current = setTimeout(() => {
+          if (poppingRef.current && openRef.current) {
+            ignored = navigation ?? ignored;
+            closed();
+          }
+        }, LANDING_MS);
       }
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry
       // took it, so the page closes without one.
+      clearTimeout(landingRef.current);
       settled(tokenRef.current);
       poppingRef.current = false;
       onBackRef.current();

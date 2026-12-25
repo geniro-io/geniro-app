@@ -633,6 +633,12 @@ export type MemoryPurgeResult = z.infer<typeof MemoryPurgeResultSchema>;
 
 export const MemoryForgetBatchRequestSchema = z.object({
   ids: z.array(z.string().min(1).max(200)).min(1).max(MEMORY_FORGET_BATCH_MAX),
+  includeKept: z
+    .boolean()
+    .optional()
+    .describe(
+      'Forget an entry the user keeps too: set when the user pressed Forget on that very entry. Otherwise a kept entry is skipped.',
+    ),
 });
 export type MemoryForgetBatchRequest = z.infer<
   typeof MemoryForgetBatchRequestSchema
@@ -642,7 +648,7 @@ export const MemoryForgetBatchResultSchema = z.object({
   /** Null when nothing was forgotten. */
   batchId: z.string().nullable(),
   forgotten: z.number().int(),
-  /** Entries left as they were: gone, or already forgotten meanwhile. */
+  /** Entries left as they were: gone, already forgotten, or kept by the user. */
   skipped: z.array(
     z.object({
       id: z.string(),

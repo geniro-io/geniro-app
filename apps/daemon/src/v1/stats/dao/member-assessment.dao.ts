@@ -75,7 +75,8 @@ function itemsOf(text: string): MemberAssessmentRow['items'] {
 /**
  * The ledger of a team's member assessments (see the entity). A card's
  * assessments are filed once: the live copy and the boot sweep may both reach
- * one card, and the second write changes nothing.
+ * one card, and the second write changes nothing, except on a row filed with
+ * fewer runs than its card names, which takes the card's.
  */
 @Injectable()
 export class MemberAssessmentDao extends BaseDao<MemberAssessmentRecord> {
@@ -120,7 +121,14 @@ export class MemberAssessmentDao extends BaseDao<MemberAssessmentRecord> {
         })),
       )
       .onConflict((conflict) =>
-        conflict.columns(['chat_run_id', 'card_seq', 'member_id']).doNothing(),
+        conflict
+          .columns(['chat_run_id', 'card_seq', 'member_id'])
+          .doUpdateSet((eb) => ({
+            runs: eb.ref('excluded.runs'),
+            run_ids: eb.ref('excluded.run_ids'),
+            updated_at: now,
+          }))
+          .whereRef('member_assessments.runs', '<', 'excluded.runs'),
       )
       .execute();
   }

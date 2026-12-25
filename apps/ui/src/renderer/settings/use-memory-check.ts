@@ -243,7 +243,7 @@ export function useMemoryCheck(
     const dropped = side === 'a' ? finding.b : finding.a;
     void decide(finding, async () => {
       const result = await api.forgetMemoryBatch({
-        forgetMemoryBatchDto: { ids: [dropped.id] },
+        forgetMemoryBatchDto: { ids: [dropped.id], includeKept: true },
       });
       return {
         text:

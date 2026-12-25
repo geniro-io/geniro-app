@@ -4,6 +4,7 @@ import type { DelegateFigures } from '../adapters/adapter.types';
 import type { RunDeltaEvent } from '../chat.types';
 import { FakeContextWindowStore } from './__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from './__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from './__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from './__tests__/fake-unrecorded-spend-store';
 import type { AgentEventBus } from './agent-events.bus';
 import {
@@ -36,6 +37,7 @@ beforeEach(() => {
     windowStore.asStore(),
     spendStore.asStore(),
     delegateStore.asStore(),
+    new FakeUnmeasuredContextStore().asStore(),
   );
 });
 
@@ -235,6 +237,59 @@ describe('PartialStreamService — delegate figures', () => {
 
     expect(flush).toHaveBeenCalledWith(RUN);
     expect(delegateStore.of(RUN)).toEqual({ 'call-1': figuresWith() });
+  });
+});
+
+describe('PartialStreamService — a model change drops the window', () => {
+  const windows = () => published.map((event) => event.contextWindowTokens);
+
+  it('tells clients at once and ignores the old turn until the next one starts', () => {
+    service.useModel(RUN, OWNER, AGENT, 'claude-haiku-5-5');
+    service.rememberWindow(RUN, OWNER, 200_000, 'claude-haiku-5-5');
+    service.context(RUN, OWNER, null, 140_000);
+    expect(last().contextWindowTokens).toBe(200_000);
+
+    service.dropWindow(RUN, OWNER);
+
+    expect(last()).toMatchObject({
+      contextTokens: 140_000,
+      contextWindowTokens: null,
+    });
+    published = [];
+    expect(
+      service.rememberWindow(RUN, OWNER, 200_000, 'claude-haiku-5-5'),
+    ).toBe(false);
+    service.useModel(RUN, OWNER, AGENT, 'claude-haiku-5-5');
+    service.context(RUN, OWNER, null, 150_000);
+    service.clearRun(RUN);
+    expect(windows()).toEqual([null, null]);
+
+    service.resumeWindow(RUN, OWNER);
+    service.useModel(RUN, OWNER, AGENT, 'claude-sonnet-5-5');
+    service.rememberWindow(RUN, OWNER, 1_000_000, 'claude-sonnet-5-5');
+    service.context(RUN, OWNER, null, 160_000);
+    expect(last().contextWindowTokens).toBe(1_000_000);
+  });
+
+  it('drops every conversation of a member, one whose turn is over included', () => {
+    const own = partialOwnerKey('lead', null);
+    const call = partialOwnerKey('lead', 'call-1');
+    const other = partialOwnerKey('leader', null);
+    for (const owner of [own, call, other]) {
+      service.useModel(RUN, owner, AGENT, 'claude-haiku-5-5');
+      service.rememberWindow(RUN, owner, 200_000, 'claude-haiku-5-5');
+      service.context(RUN, owner, 'lead', 140_000);
+    }
+    service.clearRun(RUN);
+    published = [];
+
+    service.dropWindow(RUN, own);
+
+    expect(published.map((event) => event.ownerKey).sort()).toEqual(
+      [own, call].sort(),
+    );
+    expect(windows()).toEqual([null, null]);
+    expect(service.windowFor(RUN, other)).toBe(200_000);
   });
 });
 
@@ -463,6 +518,7 @@ describe('PartialStreamService — every method stays total', () => {
       new FakeContextWindowStore().asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     expect(() => fragile.append(RUN, OWNER, null, 'x')).not.toThrow();
     expect(() => fragile.thinking(RUN, OWNER, null, 1)).not.toThrow();
@@ -862,6 +918,7 @@ describe('PartialStreamService — unrecorded spend is DURABLE', () => {
       new FakeContextWindowStore().asStore(),
       restoredStore.asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     const before = published.length;
 
@@ -889,6 +946,7 @@ describe('PartialStreamService — unrecorded spend is DURABLE', () => {
       new FakeContextWindowStore().asStore(),
       spendStore.asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     await restored.rehydrateUnrecordedSpend();
 
@@ -914,6 +972,7 @@ describe('PartialStreamService — the window survives a daemon restart', () => 
       }).asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
 
     restarted.useModel(RUN, OWNER, AGENT, 'claude-opus-5');
@@ -959,6 +1018,7 @@ describe('PartialStreamService — knownWindow, asked before a turn exists', () 
       windowStore.asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
     expect(restarted.knownWindow(AGENT, 'claude-haiku-5-5')).toBe(1_000_000);
     expect(restarted.knownWindow(AGENT, 'a-model-nobody-has-run')).toBeNull();
@@ -978,6 +1038,7 @@ describe('PartialStreamService — knownWindow, asked before a turn exists', () 
       seeded.asStore(),
       new FakeUnrecordedSpendStore().asStore(),
       new FakeDelegateSpendStore().asStore(),
+      new FakeUnmeasuredContextStore().asStore(),
     );
 
     expect(fresh.knownWindow('codex', 'gpt-6.1-sol', '872k')).toBe(828_400);
@@ -1269,5 +1330,126 @@ describe('PartialStreamService — a tool call being WRITTEN', () => {
     published.length = 0;
     service.clearRun(RUN);
     expect(last().composingTool).toBeNull();
+  });
+});
+
+describe('PartialStreamService — a model change awaits the new measurement', () => {
+  const awaits = (ownerKey: string): boolean =>
+    service.awaitsMeasurement(RUN, ownerKey);
+
+  it('holds from the change until the new turn reports a window', () => {
+    expect(awaits(OWNER)).toBe(false);
+
+    service.dropWindow(RUN, OWNER);
+    service.rememberWindow(RUN, OWNER, 1_000_000);
+    expect(awaits(OWNER)).toBe(true);
+
+    service.resumeWindow(RUN, OWNER);
+    expect(awaits(OWNER)).toBe(true);
+
+    service.rememberWindow(RUN, OWNER, 200_000);
+    expect(awaits(OWNER)).toBe(false);
+  });
+
+  it('covers a conversation of the member it has not streamed yet', () => {
+    service.dropWindow(RUN, OWNER);
+
+    expect(awaits(partialOwnerKey(OWNER, 'call-9'))).toBe(true);
+    expect(awaits('another')).toBe(false);
+  });
+
+  it('holds again after a second change', () => {
+    service.dropWindow(RUN, OWNER);
+    service.resumeWindow(RUN, OWNER);
+    service.rememberWindow(RUN, OWNER, 200_000);
+
+    service.dropWindow(RUN, OWNER);
+
+    expect(awaits(OWNER)).toBe(true);
+  });
+
+  it('forgets the run', () => {
+    service.dropWindow(RUN, OWNER);
+    service.forgetRun(RUN);
+
+    expect(awaits(OWNER)).toBe(false);
+  });
+});
+
+describe('PartialStreamService — the measurement it awaits survives a restart', () => {
+  let column: FakeUnmeasuredContextStore;
+
+  const boot = async (): Promise<PartialStreamService> => {
+    const plane = new PartialStreamService(
+      { publishDelta: () => undefined } as unknown as AgentEventBus,
+      new FakeContextWindowStore().asStore(),
+      new FakeUnrecordedSpendStore().asStore(),
+      new FakeDelegateSpendStore().asStore(),
+      column.asStore(),
+    );
+    await plane.rehydrateUnmeasuredContext();
+    return plane;
+  };
+
+  beforeEach(() => {
+    column = new FakeUnmeasuredContextStore();
+  });
+
+  it('still awaits in a new process until the new model reports', async () => {
+    (await boot()).dropWindow(RUN, OWNER);
+
+    const restarted = await boot();
+    expect(restarted.awaitsMeasurement(RUN, OWNER)).toBe(true);
+
+    restarted.rememberWindow(RUN, OWNER, 200_000);
+    expect((await boot()).awaitsMeasurement(RUN, OWNER)).toBe(false);
+  });
+
+  it('keeps which conversation of a member has reported since the change', async () => {
+    const first = await boot();
+    first.dropWindow(RUN, OWNER);
+    first.resumeWindow(RUN, partialOwnerKey(OWNER, 'call-1'));
+    first.rememberWindow(RUN, partialOwnerKey(OWNER, 'call-1'), 200_000);
+
+    const restarted = await boot();
+
+    expect(
+      restarted.awaitsMeasurement(RUN, partialOwnerKey(OWNER, 'call-1')),
+    ).toBe(false);
+    expect(restarted.awaitsMeasurement(RUN, OWNER)).toBe(true);
+  });
+
+  it('keeps waiting through a reading the conversation already held', async () => {
+    const partials = await boot();
+    partials.dropWindow(RUN, OWNER);
+    partials.resumeWindow(RUN, OWNER);
+
+    expect(partials.rememberWindow(RUN, OWNER, 300_000, null, null, true)).toBe(
+      false,
+    );
+    expect(partials.awaitsMeasurement(RUN, OWNER)).toBe(true);
+    expect(partials.rememberWindow(RUN, OWNER, 600_000, null)).toBe(true);
+    expect(partials.awaitsMeasurement(RUN, OWNER)).toBe(false);
+    expect(partials.rememberWindow(RUN, OWNER, 600_000, null, null, true)).toBe(
+      true,
+    );
+  });
+
+  it('publishes the window as a finished turn ends the wait', async () => {
+    service.dropWindow(RUN, OWNER);
+    service.resumeWindow(RUN, OWNER);
+    const before = published.length;
+
+    service.rememberWindow(RUN, OWNER, 600_000, null);
+
+    expect(published.slice(before)).toEqual([
+      expect.objectContaining({ contextWindowTokens: 600_000 }),
+    ]);
+  });
+
+  it('boots over a column it cannot read', async () => {
+    column.runs.set(RUN, 'not json');
+
+    expect((await boot()).awaitsMeasurement(RUN, OWNER)).toBe(false);
   });
 });

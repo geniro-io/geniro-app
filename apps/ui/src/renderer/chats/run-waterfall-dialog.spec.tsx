@@ -147,6 +147,15 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('RunWaterfallDialog', () => {
+  // A 360px phone has no room for the title, the tabs, the zoom and the ✕ in one row.
+  it('wraps its header controls onto a second row on a phone', () => {
+    const view = show(dto());
+
+    const row = view.querySelector('[data-slot="waterfall-scale"]')!
+      .parentElement!.parentElement!;
+    expect(row.classList).toContain('max-sm:flex-wrap');
+  });
+
   it('draws one lane per member, with that member’s cost beside its track', () => {
     const view = show(
       dto({

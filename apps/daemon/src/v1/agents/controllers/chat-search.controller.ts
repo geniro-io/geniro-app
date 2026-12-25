@@ -26,11 +26,16 @@ export class ChatSearchController {
     @Query() query: GlobalChatSearchQueryDto,
   ): Promise<GlobalChatSearchPage> {
     const result = await this.search.search(query);
+    const [runs, manager] = await Promise.all([
+      this.chats.runWiresOf([...new Set(result.hits.map((hit) => hit.runId))]),
+      this.chats.findCommandCenterChat(),
+    ]);
     return {
       ...result,
-      runs: await this.chats.runWiresOf([
-        ...new Set(result.hits.map((hit) => hit.runId)),
-      ]),
+      runs: runs.map((run) => ({
+        ...run,
+        commandCenter: run.id === manager?.id,
+      })),
     };
   }
 }

@@ -177,6 +177,7 @@ export function artifactUrlBuilder(
  * the frame that saved gets it back from `save`, with what it confirmed.
  */
 export interface ArtifactAnswersStore {
+  runId: string;
   read(artifactId: string): Promise<Record<string, unknown>>;
   /** Merges `changes` into the kept answers and answers the whole merged set. */
   save(
@@ -201,6 +202,7 @@ export function artifactAnswersStore(
     Map<symbol, (values: Record<string, unknown>) => void>
   >();
   return {
+    runId,
     read: async (artifactId) =>
       (await chats.readArtifactAnswers({ runId, artifactId })).values,
     save: async (artifactId, changes, from) => {

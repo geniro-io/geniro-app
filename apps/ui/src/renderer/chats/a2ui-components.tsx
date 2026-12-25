@@ -203,12 +203,20 @@ const BUTTON_VARIANT = {
   borderless: 'ghost',
 } as const;
 
+const HTML_COMMENT = /<!--[\s\S]*?-->|<![a-z][^>]*>/gi;
+const BRACKETED_LINK = /<(?:[a-z][a-z0-9+.-]*:|[^\s<>@]+@)[^\s<>]*>/gi;
+const TAG_SHAPE = /<\/?([a-z][a-z0-9-]*)(?:\s[^<>]*\w=[^\s<>][^<>]*)?\s*\/?>/gi;
+
 /** Links, pictures and raw HTML stay out of a card's text: an agent's link is a button the user presses. */
 export function cardMarkdown(text: string): string {
   return text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, '');
+    .replace(HTML_COMMENT, '')
+    .replace(BRACKETED_LINK, '')
+    .replace(TAG_SHAPE, (tag, name: string) =>
+      document.createElement(name) instanceof HTMLUnknownElement ? tag : '',
+    );
 }
 
 interface SurfaceRender {
@@ -705,6 +713,15 @@ function useBinding(component: A2uiComponent, scope: Scope) {
   };
 }
 
+/** The number typed, or the text itself where a number would not hold it whole. */
+function typedNumber(raw: string): number | string {
+  const number = Number(raw);
+  const held =
+    Number.isFinite(number) &&
+    (!Number.isInteger(number) || Number.isSafeInteger(number));
+  return raw !== '' && held ? number : raw;
+}
+
 function TextFieldView({
   component,
   scope,
@@ -717,7 +734,17 @@ function TextFieldView({
     scope,
   );
   const variant = str(component.variant, 'shortText');
-  const text = value === undefined || value === null ? '' : String(value);
+  const [typed, setTyped] = useState<{ raw: string; value: unknown } | null>(
+    null,
+  );
+  // A number's own text is not always what was typed ("0.0", "-0"): the typed
+  // text stays while the value is still the one it stands for.
+  const text =
+    typed !== null && typed.value === value
+      ? typed.raw
+      : value === undefined || value === null
+        ? ''
+        : String(value);
   const placeholder =
     component.placeholder === undefined
       ? undefined
@@ -749,12 +776,13 @@ function TextFieldView({
           disabled={render.inert}
           onChange={(event) => {
             const raw = event.currentTarget.value;
-            write(
-              variant === 'number' && raw !== '' && Number.isFinite(Number(raw))
-                ? Number(raw)
-                : raw,
-              variant === 'obscured',
-            );
+            if (variant !== 'number') {
+              write(raw, variant === 'obscured');
+              return;
+            }
+            const next = typedNumber(raw);
+            setTyped({ raw, value: next });
+            write(next);
           }}
         />
       )}

@@ -127,6 +127,59 @@ describe('the speed tier a turn asks for', () => {
   });
 });
 
+describe('a window codex restates rather than measures', () => {
+  const count = (turnId: string) => ({
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: THREAD,
+      turnId,
+      tokenUsage: {
+        total: { totalTokens: 100, inputTokens: 100, outputTokens: 0 },
+        last: { totalTokens: 10, inputTokens: 10, outputTokens: 0 },
+        modelContextWindow: 200_000,
+      },
+    },
+  });
+  const carriedAtEnd = (
+    session: ReturnType<typeof openConversation>['session'],
+    turnId: string,
+  ) =>
+    session
+      .onMessage({
+        method: 'turn/completed',
+        params: {
+          threadId: THREAD,
+          turn: { id: turnId, status: 'completed' },
+        },
+      })
+      .find((event) => event.type === 'turn_complete')?.usage?.contextCarried;
+
+  it('calls a window carried until a count arrives under the finished turn’s own id', () => {
+    const { session, request, io } = openConversation({
+      prompt: 'Hello',
+      cwd: '/repo',
+    });
+    session.onMessage({
+      id: request('thread/start')!.id,
+      result: { thread: { id: THREAD } },
+    });
+    session.onMessage(count('earlier-turn'));
+    session.onMessage({
+      id: request('turn/start')!.id,
+      result: { turn: { id: TURN } },
+    });
+    expect(carriedAtEnd(session, TURN)).toBe(true);
+
+    session.openTurn(io, { prompt: 'again', cwd: '/repo' });
+    session.onMessage({
+      id: request('turn/start')!.id,
+      result: { turn: { id: 'next-turn' } },
+    });
+    session.onMessage(count('next-turn'));
+    expect(carriedAtEnd(session, 'next-turn')).toBeUndefined();
+  });
+});
+
 describe('the model codex reports for a turn', () => {
   it('posts one notice across the thread and usage reports, naming both ids', () => {
     const { session, events } = conversation('gpt-5.5', 'gpt-5.4');

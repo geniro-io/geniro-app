@@ -299,14 +299,26 @@ export function parseStoreHeader(hexOrJson: string): string | null {
   }
 }
 
+/**
+ * One session's breakdown off disk with the checkpoint it was read from, or
+ * null for every way that can fail.
+ */
+export function readCursorContextCheckpoint(
+  storePath: string,
+  warn?: (message: string) => void,
+): { usage: AgentContextUsage; checkpoint: string } | null {
+  return readCursorStoreRoot(storePath, warn, (root, _db, checkpoint) => {
+    const usage = parseCursorContextBlob(root);
+    return usage === null ? null : { usage, checkpoint };
+  });
+}
+
 /** Read one session's breakdown off disk, or null for every way that can fail. */
 export function readCursorContextUsage(
   storePath: string,
   warn?: (message: string) => void,
 ): AgentContextUsage | null {
-  return readCursorStoreRoot(storePath, warn, (root) =>
-    parseCursorContextBlob(root),
-  );
+  return readCursorContextCheckpoint(storePath, warn)?.usage ?? null;
 }
 
 /** One blob of an open store, or null when it is missing or not bytes. */
@@ -334,7 +346,7 @@ export function readStoreBlob(db: DatabaseSync, id: string): Uint8Array | null {
 export function readCursorStoreRoot<T>(
   storePath: string,
   warn: ((message: string) => void) | undefined,
-  read: (root: Uint8Array, db: DatabaseSync) => T | null,
+  read: (root: Uint8Array, db: DatabaseSync, rootId: string) => T | null,
   withoutRoot: T | null = null,
 ): T | null {
   let db: DatabaseSync | null = null;
@@ -353,7 +365,7 @@ export function readCursorStoreRoot<T>(
       return withoutRoot;
     }
     const root = readStoreBlob(db, rootId);
-    return root === null ? null : read(root, db);
+    return root === null ? null : read(root, db, rootId);
   } catch (err) {
     // Debug-level in spirit, warn in practice for the same reason the rest of
     // this adapter warns: when the format moves, the panel goes quiet, and the

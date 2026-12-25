@@ -256,6 +256,40 @@ describe('useResourceAlerts', () => {
     expect(state?.error).toBeNull();
   });
 
+  it('takes a stop of a command that already ended as done', async () => {
+    listed = [alert('ra1')];
+    stopResourceAlertCommand.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/resource-alerts/ra1/stop failed (404): no resource alert: ra1',
+      ),
+    );
+    act(() => root.render(<Probe />));
+    await flush();
+    listed = [];
+
+    await act(async () => {
+      await state?.stop('ra1');
+    });
+
+    expect(state?.alerts).toEqual([]);
+    expect(state?.error).toBeNull();
+  });
+
+  it('puts the failure away with the alert it was about', async () => {
+    listed = [alert('ra1')];
+    stopResourceAlertCommand.mockRejectedValueOnce(new Error('boom'));
+    act(() => root.render(<Probe />));
+    await flush();
+    await act(async () => {
+      await state?.stop('ra1');
+    });
+    expect(state?.error).not.toBeNull();
+
+    act(() => state?.dismiss('ra1'));
+
+    expect(state?.error).toBeNull();
+  });
+
   it('says why a stop was refused', async () => {
     listed = [alert('ra1')];
     stopResourceAlertCommand.mockRejectedValueOnce(

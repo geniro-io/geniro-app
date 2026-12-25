@@ -9,6 +9,7 @@ import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredConnection } from '../alert-strip';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { Dialog, DOUBLE_TAP_MS } from './dialog';
 import { Popover } from './popover';
 import { Select } from './select';
@@ -652,6 +653,38 @@ describe('Dialog — the phone tab bar', () => {
     }
   });
 
+  it('keeps the tab bar’s room at the tap on a field, giving it up only as the window shrinks', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(844);
+    try {
+      renderPhoneDialog({ fullScreen: true });
+      act(() => {
+        container
+          .querySelector<HTMLTextAreaElement>('[data-slot="composer"]')!
+          .focus();
+      });
+
+      expect(overlayOf().style.getPropertyValue('--keyboard-taken')).toBe(
+        '0px',
+      );
+      for (const each of VISIBLE_VIEWPORT_BOX.split(' ')) {
+        expect(overlayOf().classList).toContain(each);
+      }
+    } finally {
+      windowHeight.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([
     ['a full-screen dialog', true],
     ['a card', false],
@@ -674,12 +707,9 @@ describe('Dialog — the phone tab bar', () => {
             .focus();
         });
 
-        expect(overlayOf().classList).toContain(
-          'max-sm:top-[var(--visible-viewport-top,0px)]',
-        );
-        expect(overlayOf().classList).toContain(
-          'max-sm:h-[var(--visible-viewport-height,100%)]',
-        );
+        for (const each of VISIBLE_VIEWPORT_BOX.split(' ')) {
+          expect(overlayOf().classList).toContain(each);
+        }
         expect(overlayOf().classList).toContain('inset-0');
         expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(true);
       } finally {

@@ -343,6 +343,32 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       );
     });
 
+    it('keeps the team’s lessons setting, its commit marking and each member’s commit address', async () => {
+      const current: Team = {
+        ...newer,
+        lessons: 'off',
+        commitAttribution: 'off',
+        members: newer.members.map((one) =>
+          one.id === 'lead' ? { ...one, commitEmail: 'lead@example.com' } : one,
+        ),
+      };
+      await store.save('dev-team', current);
+
+      await restoring.restore(
+        'dev-team',
+        OLDER,
+        (await store.get('dev-team')).hash,
+      );
+
+      const { team } = await store.get('dev-team');
+      expect(teamVersionOf(team)).toBe(OLDER);
+      expect(team).toMatchObject({ lessons: 'off', commitAttribution: 'off' });
+      expect(team.members.map((one) => [one.id, one.commitEmail])).toEqual([
+        ['lead', 'lead@example.com'],
+        ['dev', undefined],
+      ]);
+    });
+
     it('restores the cap, trigger and blocks of a version over a file that differs in each', async () => {
       const differingFile: Team = {
         ...newer,

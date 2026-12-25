@@ -59,6 +59,7 @@ const APP = {
   version: '1.48.1',
   openGuide: vi.fn(),
   openPractice: vi.fn(),
+  reload: vi.fn(),
 };
 const VERSION = APP.version;
 
@@ -172,6 +173,24 @@ describe('applicationMenuTemplate', () => {
     }
   });
 
+  it('reloads through the app, never by the role that takes the whole window and its terminals', () => {
+    const reload = vi.fn();
+    const view = applicationMenuTemplate({ ...APP, reload }).find(
+      (item) => item.label === 'View',
+    );
+    const rows = Array.isArray(view?.submenu) ? view.submenu : [];
+
+    for (const accelerator of ['CmdOrCtrl+R', 'Shift+CmdOrCtrl+R']) {
+      rows
+        .find((row) => row.accelerator === accelerator)
+        ?.click?.(null as never, undefined, null as never);
+    }
+
+    expect(reload.mock.calls).toEqual([[false], [true]]);
+    expect(rows.map((row) => row.role)).not.toContain('reload');
+    expect(rows.map((row) => row.role)).not.toContain('forceReload');
+  });
+
   it('leads Help with Geniro guide, and that row opens the guide', () => {
     const openGuide = vi.fn();
     const help = applicationMenuTemplate({ ...APP, openGuide }).find(
@@ -222,6 +241,7 @@ describe('applicationMenuTemplate', () => {
       isDev: true,
       openGuide: vi.fn(),
       openPractice: vi.fn(),
+      reload: vi.fn(),
     });
     const row = catalogRow();
     expect(row).toBeDefined();
@@ -235,6 +255,7 @@ describe('applicationMenuTemplate', () => {
       isDev: false,
       openGuide: vi.fn(),
       openPractice: vi.fn(),
+      reload: vi.fn(),
     });
     expect(catalogRow()).toBeUndefined();
   });

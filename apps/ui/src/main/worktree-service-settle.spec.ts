@@ -30,6 +30,7 @@ import {
 } from './__tests__/worktree-service-repo';
 import {
   prepareWorktree,
+  pruneDeletedCardWorktree,
   pruneWorktreeForTask,
   readRegistry,
   settleFinishedWorktree,
@@ -201,6 +202,63 @@ describe('pruneWorktreeForTask', () => {
       await expect(pruneWorktreeForTask('t1')).resolves.toBe(false);
 
       expect(existsSync(join(target, 'inner', 'precious.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('pruneDeletedCardWorktree', () => {
+  it(
+    'keeps the worktree of a deleted card an agent still works in, and removes it once the daemon calls it free',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => new Set<string>()),
+      ).resolves.toBe(false);
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => null),
+      ).resolves.toBe(false);
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => {
+          throw new Error('daemon gone');
+        }),
+      ).resolves.toBe(false);
+      expect(existsSync(made.path)).toBe(true);
+
+      await expect(
+        pruneDeletedCardWorktree('t1', async (ids) => new Set(ids)),
+      ).resolves.toBe(true);
+      expect(existsSync(made.path)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'asks the daemon and removes in one turn, so nobody is handed the worktree between the two',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      let answer: (finished: ReadonlySet<string>) => void = () => undefined;
+      const pruned = pruneDeletedCardWorktree(
+        't1',
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const handed = prepareWorktree({ taskId: 't1', folder: repo });
+      const first = await Promise.race([
+        handed,
+        new Promise<null>((resolve) => {
+          setTimeout(() => resolve(null), 300);
+        }),
+      ]);
+      answer(new Set(['t1']));
+
+      await expect(pruned).resolves.toBe(true);
+      expect(first).toBeNull();
+      expect((await handed).reused).toBe(false);
+      expect(existsSync(made.path)).toBe(true);
     },
     TIMEOUT_MS,
   );

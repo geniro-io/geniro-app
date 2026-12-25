@@ -395,7 +395,7 @@ function CardMark({
   waitsForFolder: boolean;
   reportReady: boolean;
 }): React.JSX.Element | null {
-  if (working) {
+  if (working && owed !== 'asking') {
     return <StateMark state="working" label="Working" />;
   }
   if (owed !== null) {

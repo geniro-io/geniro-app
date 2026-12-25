@@ -977,9 +977,30 @@ export async function reapFinishedWorktrees(
  * reach a path this app recorded creating.
  */
 export async function pruneWorktreeForTask(taskId: string): Promise<boolean> {
+  return inWorktreeTurn(taskWorktreePath(taskId), () =>
+    pruneTaskRecord(taskId),
+  );
+}
+
+async function pruneTaskRecord(taskId: string): Promise<boolean> {
+  const record = readRegistry().find((row) => row.taskId === taskId);
+  return record === undefined ? false : pruneRecord(record);
+}
+
+/**
+ * {@link pruneWorktreeForTask} for a card that was deleted, once the daemon
+ * says that no agent works in its worktree. A board that had not heard the
+ * agent was back at work, or a card another agent deleted, asks for this under
+ * a live agent; the worktree then stays until its work ends, and an answer
+ * that could not be had keeps it too.
+ */
+export async function pruneDeletedCardWorktree(
+  taskId: string,
+  isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+): Promise<boolean> {
   return inWorktreeTurn(taskWorktreePath(taskId), async () => {
-    const record = readRegistry().find((row) => row.taskId === taskId);
-    return record === undefined ? false : pruneRecord(record);
+    const finished = await isFinished([taskId]).catch(() => null);
+    return finished?.has(taskId) === true && (await pruneTaskRecord(taskId));
   });
 }
 

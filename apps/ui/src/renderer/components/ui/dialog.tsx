@@ -81,13 +81,14 @@ function isTypedInput(target: EventTarget): boolean {
  * swallowed: the second tap of a double tap would otherwise land on what the
  * view covered (the thread header's ⋯ under its ×) once a Navigation API
  * closes it between the two taps. A tap anywhere else (a tab) goes through.
+ * `ConfirmDialog` uses it where its button comes to mean another action.
  */
 export const DOUBLE_TAP_MS = 400;
 
 /** How far from the × a tap still counts as the second tap of a double tap. */
 export const DOUBLE_TAP_SLOP_PX = 24;
 
-function swallowFollowingTap(near: DOMRect): void {
+export function swallowFollowingTap(near: DOMRect): () => void {
   const types = ['pointerdown', 'pointerup', 'click'] as const;
   const swallow = (event: Event): void => {
     const { clientX, clientY } = event as MouseEvent;
@@ -105,11 +106,14 @@ function swallowFollowingTap(near: DOMRect): void {
   for (const type of types) {
     window.addEventListener(type, swallow, true);
   }
-  setTimeout(() => {
+  const stop = (): void => {
+    clearTimeout(timer);
     for (const type of types) {
       window.removeEventListener(type, swallow, true);
     }
-  }, DOUBLE_TAP_MS);
+  };
+  const timer = setTimeout(stop, DOUBLE_TAP_MS);
+  return stop;
 }
 
 /**

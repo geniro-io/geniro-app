@@ -13,6 +13,7 @@ import {
   pressStartsTurn,
   useChatActions,
 } from './use-chat-actions';
+import { forgetPresses } from './waiting-presses';
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -44,6 +45,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
 afterEach(() => {
+  forgetPresses();
   vi.useRealTimers();
 });
 

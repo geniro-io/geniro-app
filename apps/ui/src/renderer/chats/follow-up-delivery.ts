@@ -187,18 +187,19 @@ export function followUpButton(
       title: parked === null ? 'Send' : PARKED_SEND_TITLE[parked],
     };
   }
-  if (decision.rule === 'agent-working') {
+  if (paused) {
     return {
       label: 'Queue',
       title:
-        'Queue — goes out when the turn ends, or send it now from the queue above',
+        'Queue — the queue is paused, so this waits behind the messages held there',
     };
   }
   return {
     label: 'Queue',
-    title: paused
-      ? 'Queue — the queue is paused, so this waits behind the messages held there'
-      : 'Queue — earlier messages are waiting, so this goes behind them and they start going out now',
+    title:
+      decision.rule === 'agent-working'
+        ? 'Queue — goes out when the turn ends, or send it now from the queue above'
+        : 'Queue — earlier messages are waiting, so this goes behind them and they start going out now',
   };
 }
 

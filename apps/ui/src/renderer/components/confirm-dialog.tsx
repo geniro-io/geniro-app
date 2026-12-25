@@ -1,8 +1,9 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
-import { Dialog } from './ui/dialog';
+import { Dialog, swallowFollowingTap } from './ui/dialog';
+import { swallowHeldKey } from './ui/held-key';
 
 /**
  * The one modal confirmation for a destructive action — a title, what is about
@@ -14,6 +15,11 @@ import { Dialog } from './ui/dialog';
  * dialog up carrying `error`, mirroring `TeamMetaDialog`'s contract.
  * While `busy`, Cancel/Escape/backdrop are inert — a half-finished delete
  * must not have its dialog yanked out from under it.
+ *
+ * The question is its title, its `confirmLabel`, its text and `asks`. One that
+ * changes while the dialog is open asks anew, so the press that answered the
+ * first never answers it: focus leaves the confirm button for Cancel, and a key
+ * still held down or the second tap of a double tap is swallowed.
  */
 export function ConfirmDialog({
   open,
@@ -22,6 +28,7 @@ export function ConfirmDialog({
   errorInPlace = false,
   title,
   confirmLabel,
+  asks,
   confirmVariant = 'destructive',
   busyLabel,
   confirmDisabled = false,
@@ -47,6 +54,12 @@ export function ConfirmDialog({
   title: string;
   /** Label of the destructive button (e.g. "Delete"). */
   confirmLabel: string;
+  /**
+   * What confirming acts on, where the title, the label and a plain-text body
+   * can stay the same while it changes: the revision a refusal brought, a list
+   * read again.
+   */
+  asks?: string;
   /**
    * `default` for a confirm that destroys NOTHING — archiving a settled chat
    * asks because the row leaves the list, not because anything is lost, and a
@@ -78,6 +91,47 @@ export function ConfirmDialog({
 }): React.JSX.Element {
   const working = busy || alternative?.busy === true;
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const question = JSON.stringify([
+    title,
+    confirmLabel,
+    typeof children === 'string' ? children : null,
+    asks,
+  ]);
+  const asked = useRef<string | null>(null);
+  const answered = useRef(false);
+  /** The question changed under a press; the rest of that multi-click is no answer. */
+  const changedUnderPress = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) {
+      asked.current = null;
+      answered.current = false;
+      changedUnderPress.current = false;
+      return;
+    }
+    // Cancel takes no focus while the action is in flight.
+    if (working) {
+      return;
+    }
+    const before = asked.current;
+    asked.current = question;
+    const wasAnswered = answered.current;
+    answered.current = false;
+    const button = confirmButton.current;
+    if (before === null || before === question || button === null) {
+      return;
+    }
+    const guards: (() => void)[] = [];
+    if (wasAnswered) {
+      changedUnderPress.current = true;
+      guards.push(swallowFollowingTap(button.getBoundingClientRect()));
+    }
+    if (document.activeElement === button) {
+      cancelButton.current?.focus();
+      guards.push(swallowHeldKey());
+    }
+    return () => guards.forEach((stop) => stop());
+  }, [open, working, question]);
   return (
     <Dialog
       open={open}
@@ -142,13 +196,21 @@ export function ConfirmDialog({
                 {cancelLabel}
               </Button>
               <Button
+                ref={confirmButton}
                 type="button"
                 variant={confirmVariant}
                 className="max-sm:h-touch"
                 busy={busy}
                 aria-label={busy ? busyLabel : undefined}
                 disabled={confirmDisabled || alternative?.busy === true}
-                onClick={onConfirm}>
+                onClick={(event) => {
+                  if (changedUnderPress.current && event.detail > 1) {
+                    return;
+                  }
+                  changedUnderPress.current = false;
+                  answered.current = true;
+                  onConfirm();
+                }}>
                 {confirmLabel}
               </Button>
             </>

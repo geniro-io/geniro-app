@@ -1,8 +1,8 @@
 import { TriangleAlert } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
 
 import { HINT_PANEL_CLASS, HoverPopover } from './hover-popover';
 import { cn } from './ui/utils';
+import { useTextCut } from './use-text-cut';
 
 /**
  * A one-line error, cut with an ellipsis; while it is cut, Details holds the
@@ -23,21 +23,7 @@ export function ErrorLine({
   /** `top` for a line at the foot of the screen. */
   detailsSide?: 'top' | 'bottom';
 }): React.JSX.Element {
-  const textRef = useRef<HTMLSpanElement | null>(null);
-  const [cut, setCut] = useState(false);
-  useLayoutEffect(() => {
-    const span = textRef.current;
-    if (span === null || typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const measure = (): void => {
-      setCut(span.scrollWidth > span.clientWidth);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(span);
-    return () => observer.disconnect();
-  }, [text]);
+  const { ref: textRef, cut } = useTextCut(text);
   return (
     <div
       role="alert"

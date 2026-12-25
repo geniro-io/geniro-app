@@ -3,7 +3,7 @@ import { type Observable, Subject } from 'rxjs';
 
 import type { PluginsChangedEvent } from '../plugins.types';
 
-/** In-process pub-sub for plugin file writes; the gateway broadcasts each as `plugins_changed`. */
+/** In-process pub-sub for plugin file writes and button presses; the gateway broadcasts each as `plugins_changed`. */
 @Injectable()
 export class PluginEventBus {
   private readonly changes = new Subject<PluginsChangedEvent>();

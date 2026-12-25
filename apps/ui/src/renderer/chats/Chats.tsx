@@ -403,6 +403,7 @@ import {
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
+import { type OpenPluginFile, PluginDialogs } from './plugin-dialogs';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -10758,11 +10759,9 @@ export function Chats({
     }),
     [client],
   );
-  const pluginBlocks = usePluginBlocks(
-    apis.plugins,
-    pluginEvents,
-    activeRun?.id ?? null,
-  );
+  const { blocks: pluginBlocks, refresh: refreshPluginBlocks } =
+    usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
+  const [pluginFile, setPluginFile] = useState<OpenPluginFile | null>(null);
   const teamNotesRead = useRunTeamNotes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
@@ -16485,6 +16484,8 @@ export function Chats({
                             blocks: pluginBlocks,
                             api: apis.plugins,
                             runId: activeRun.id,
+                            onOpenFile: setPluginFile,
+                            onStale: refreshPluginBlocks,
                             onOpenSettings: onOpenSettings
                               ? () => onOpenSettings('plugins')
                               : undefined,
@@ -16620,6 +16621,12 @@ export function Chats({
                           }}
                         />
                       ) : null}
+
+                      <PluginDialogs
+                        file={pluginFile}
+                        api={apis.plugins}
+                        onChange={setPluginFile}
+                      />
 
                       {activeRun ? (
                         <RunPopups

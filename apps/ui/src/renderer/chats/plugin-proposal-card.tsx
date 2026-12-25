@@ -272,7 +272,7 @@ export function PluginProposalCard({
                     state={pluginSurfaceState(
                       surface,
                       card.sample,
-                      null,
+                      [],
                       () => undefined,
                     )}
                     inert

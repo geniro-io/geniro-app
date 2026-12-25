@@ -9,7 +9,7 @@ import {
   PluginListSchema,
   PluginPatchRequestSchema,
   PluginPressRequestSchema,
-  PluginPressResultSchema,
+  PluginPressSchema,
   PluginRemovedSchema,
   PluginRunRequestSchema,
   PluginRunResultSchema,
@@ -36,8 +36,8 @@ export class PluginPressRequestDto extends createZodDto(
   PluginPressRequestSchema,
 ) {}
 
-export class PluginPressResultDto extends createZodDto(
-  PluginPressResultSchema,
+export class PluginPressDto extends createZodDto(
+  z.object(PluginPressSchema.shape),
 ) {}
 
 export class PluginApproveRequestDto extends createZodDto(

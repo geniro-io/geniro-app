@@ -14,6 +14,7 @@ import { type PluginFileApi, PluginFileDialog } from './plugin-file-dialog';
 
 const DETAIL: PluginDetailDto = {
   slug: 'deploys',
+  name: 'Deploys',
   text: 'name: Deploys',
   approvedText: 'name: Deploys',
   hash: 'h1',
@@ -231,6 +232,21 @@ describe('PluginFileDialog', () => {
     expect(document.body.textContent).toContain('Discard your changes?');
     expect(onClose).not.toHaveBeenCalled();
     push.mockRestore();
+  });
+
+  it('keeps the typed text when the daemon restarts, and saves it against the hash it opened', async () => {
+    await open(apiWith());
+    type('name: Deploys v2');
+
+    const restarted = apiWith();
+    await open(restarted);
+    expect(field().value).toBe('name: Deploys v2');
+
+    await press('Save');
+    expect(restarted.savePluginFile).toHaveBeenCalledWith({
+      slug: 'deploys',
+      pluginFileSaveRequestDto: { text: 'name: Deploys v2', baseHash: 'h1' },
+    });
   });
 
   it('asks before closing with edits that are not saved, and closes at once without them', async () => {

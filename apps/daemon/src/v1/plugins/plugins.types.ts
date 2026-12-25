@@ -152,8 +152,32 @@ export const PluginButtonWireSchema = z
     id: z.string(),
     command: z.string(),
     confirm: z.boolean(),
+    env: z
+      .record(z.string(), z.string())
+      .describe(
+        'Each variable the command reads, and the JSON pointer into the data its value comes from',
+      ),
   })
   .meta({ id: 'PluginButton' });
+export type PluginButtonWire = z.infer<typeof PluginButtonWireSchema>;
+
+export const PluginPressSchema = z
+  .object({
+    buttonId: z.string(),
+    startedAt: z.string().describe('When the command started (ISO 8601)'),
+    finishedAt: z
+      .string()
+      .nullable()
+      .describe('When it ended (ISO 8601), or null while it still runs'),
+    exitCode: z.number().int().nullable(),
+    outputTail: z.string(),
+    error: z
+      .string()
+      .nullable()
+      .describe('Why it failed, or null when it succeeded or still runs'),
+  })
+  .meta({ id: 'PluginPress' });
+export type PluginPress = z.infer<typeof PluginPressSchema>;
 
 export const PluginSummarySchema = z
   .object({
@@ -189,6 +213,7 @@ export const PluginBlockSchema = z
     slug: z.string(),
     name: z.string(),
     state: z.enum(PLUGIN_STATES),
+    hash: z.string().describe("The file's hash: it moves with every edit"),
     folder: z.string().describe('The folder the command runs in for this run'),
     folderName: z
       .string()
@@ -199,6 +224,11 @@ export const PluginBlockSchema = z
     refreshMinutes: z.number().int(),
     buttons: z.array(PluginButtonWireSchema),
     result: PluginRunResultSchema.nullable(),
+    presses: z
+      .array(PluginPressSchema)
+      .describe(
+        'The latest press of each button in this folder, running or ended, since the daemon started',
+      ),
   })
   .meta({ id: 'PluginBlock' });
 export type PluginBlock = z.infer<typeof PluginBlockSchema>;
@@ -210,6 +240,7 @@ export type PluginBlockList = z.infer<typeof PluginBlockListSchema>;
 
 export const PluginDetailSchema = z.object({
   slug: z.string(),
+  name: z.string().nullable().describe('Null when the file does not read'),
   text: z.string(),
   approvedText: z.string().nullable(),
   hash: z.string(),
@@ -231,13 +262,6 @@ export const PluginPressRequestSchema = z.object({
     .min(1)
     .describe('The `at` of the result the user saw when pressing'),
 });
-
-export const PluginPressResultSchema = z.object({
-  exitCode: z.number().int().nullable(),
-  outputTail: z.string(),
-  error: z.string().nullable(),
-});
-export type PluginPressResult = z.infer<typeof PluginPressResultSchema>;
 
 export const PluginApproveRequestSchema = z.object({
   hash: z.string().min(1),
@@ -265,7 +289,7 @@ export const PluginPatchRequestSchema = z.object({
 
 export const PluginRemovedSchema = z.object({ removed: z.boolean() });
 
-/** `plugins_changed`: a plugin file geniro wrote; null slug for several at once. */
+/** `plugins_changed`: a plugin file geniro wrote, or a button that started or ended; null slug for several at once. */
 export interface PluginsChangedEvent {
   slug: string | null;
 }

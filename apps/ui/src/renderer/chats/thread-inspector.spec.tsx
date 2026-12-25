@@ -68,12 +68,14 @@ function pluginBlock(
     slug,
     name: slug,
     state: 'approved',
+    hash: 'h1',
     folder: '/Users/me/proj',
     folderName: 'proj',
     view: PLUGIN_VIEW,
     refreshMinutes: 5,
     buttons: [],
     result: null,
+    presses: [],
     ...over,
   };
 }
@@ -92,17 +94,16 @@ function pluginApi(
   return {
     runPlugin: vi.fn(run),
     pressPluginButton: vi.fn(),
-    readPlugin: vi.fn(),
-    approvePlugin: vi.fn(),
-    savePluginFile: vi.fn(),
   };
 }
+
+const PAGE = { runId: 'run-1', onOpenFile: vi.fn(), onStale: vi.fn() };
 
 function withPlugins(
   blocks: PluginBlock[],
   api: PluginBlocksApi = pluginApi(),
 ): Pick<ThreadInspectorProps, 'plugins'> {
-  return { plugins: { blocks, api, runId: 'run-1' } };
+  return { plugins: { blocks, api, ...PAGE } };
 }
 
 function inspector(
@@ -123,7 +124,7 @@ function inspector(
     },
     pullRequests: { results: [], outcomes: [] },
     notes: { threadNotes: null, teamNotes: [], agentName: () => 'Agent' },
-    plugins: { blocks: [], api: pluginApi(), runId: 'run-1' },
+    plugins: { blocks: [], api: pluginApi(), ...PAGE },
     ...over,
   };
 }

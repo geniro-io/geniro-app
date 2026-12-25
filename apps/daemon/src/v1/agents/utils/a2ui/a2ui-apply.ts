@@ -90,7 +90,9 @@ export function pointerCovers(outer: string, inner: string): boolean {
   );
 }
 
-function childRefs(component: A2uiComponent): { at: string; id: string }[] {
+export function childRefs(
+  component: Record<string, unknown>,
+): { at: string; id: string }[] {
   const refs: { at: string; id: string }[] = [];
   const single = (field: string): void => {
     const value = component[field];

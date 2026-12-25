@@ -86,6 +86,7 @@ import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
+import { TaskRunsService } from './task-runs.service';
 import { TasksService } from './tasks.service';
 
 /**
@@ -171,6 +172,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly taskDao: TaskDao,
     private readonly projectDao: ProjectDao,
     private readonly tasks: TasksService,
+    private readonly taskRuns: TaskRunsService,
     private readonly files: TaskFilesService,
     private readonly teams: TeamStoreService,
     private readonly vocabulary: TaskBoardVocabularyService,
@@ -785,7 +787,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         true,
       );
     }
-    await this.tasks.remove(task.id);
+    await this.taskRuns.removeCard(task.id);
     return withJson(
       `Deleted ${key ?? `card ${task.id}`} "${task.title}" from \`${task.status}\` on project ${projectLabel(project)}. ` +
         'The chats that worked it and its branch are kept.',

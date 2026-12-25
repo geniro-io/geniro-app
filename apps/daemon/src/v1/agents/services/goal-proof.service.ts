@@ -31,9 +31,8 @@ export class GoalProofService implements OnModuleInit {
 
   /**
    * Compare the code of every passed check, and of everything shown to the user,
-   * with the code there now, one
-   * reading per folder; `turnEnd` also settles what the goals say of the
-   * outcome. Never throws.
+   * with the code there now, one reading per folder; `turnEnd` also settles
+   * what the goals say of the outcome. Never throws.
    */
   async refresh(runId: string, turnEnd = false): Promise<void> {
     try {

@@ -32,7 +32,8 @@ import { GoalsService } from '../services/goals.service';
 /**
  * The user's own hand on a run's goals: list, add, edit, close and reopen, and
  * the check that proves one: set, run, stop, read what it printed, or confirm
- * what was shown. Open to paired devices, like the rest of a chat. Every write is the user's.
+ * what was shown. Open to paired devices, like the rest of a chat. Every write
+ * is the user's.
  */
 @Controller('v1/chats/:runId/goals')
 @ApiTags('chats')

@@ -412,12 +412,12 @@ export function writeProvenGoals(
     {
       text: 'All payment tests pass',
       ...passed,
-      check: { command: PAYMENTS, ranAgo: 8, ...PASSED },
+      check: { command: PAYMENTS, ranAgo: 8, ...PASSED, neverStale: true },
     },
     {
       text: 'Types and lint are clean',
       ...passed,
-      check: { command: TYPES, ranAgo: 8, ...PASSED },
+      check: { command: TYPES, ranAgo: 8, ...PASSED, neverStale: true },
     },
     {
       text: 'The policy is written down',

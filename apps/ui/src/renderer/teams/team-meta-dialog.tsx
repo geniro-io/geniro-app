@@ -73,8 +73,7 @@ export function TeamMetaDialog({
   limit.current = limited ? maxActiveTurns : undefined;
 
   // A reopened dialog starts from `initial` (or blank) — never from the
-  // previous visit's abandoned draft. While it stays open, a change of the team
-  // under it reaches only the fields the user has not changed.
+  // previous visit's abandoned draft.
   useEffect(() => {
     if (!open) {
       prefilled.current = null;

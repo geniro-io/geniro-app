@@ -1,4 +1,4 @@
-import { looksSecret } from '../../shared/secret-like';
+import { isEnvReference, looksSecret } from '../../shared/secret-like';
 import type {
   McpDiscoveredServer,
   McpRegistryServer,
@@ -176,6 +176,10 @@ function remoteBody(
   draft: McpServerDraft,
 ): McpServerAddRequestDto {
   if (draft.signIn === 'key') {
+    const value =
+      draft.headerValue === ''
+        ? null
+        : headerValueOf(draft.headerName, draft.headerValue);
     return {
       name,
       projectId: null,
@@ -184,11 +188,8 @@ function remoteBody(
       auth: 'key',
       headers: {
         [draft.headerName.trim()]: {
-          value:
-            draft.headerValue === ''
-              ? null
-              : headerValueOf(draft.headerName, draft.headerValue),
-          secret: true,
+          value,
+          secret: value === null || !isEnvReference(value),
         },
       },
     };

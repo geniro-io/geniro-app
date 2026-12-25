@@ -1025,7 +1025,10 @@ function ReviewScreen({
         data-slot="review-scope"
         className={cn(
           'shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink',
-          onlyRefresh && 'max-sm:col-span-2 max-sm:col-start-1',
+          // The line under the header says it, and here it would take a third one.
+          onlyRefresh
+            ? 'max-sm:col-span-2 max-sm:col-start-1'
+            : 'max-sm:hidden',
         )}>
         {plan.hasPullRequests
           ? scopeLine(plan)
@@ -1043,7 +1046,7 @@ function ReviewScreen({
           type="button"
           variant="ghost"
           size="icon"
-          className="text-muted-foreground"
+          className={cn('text-muted-foreground', PHONE_TOUCH_REACH_CLASS)}
           aria-label="Refresh"
           title={plan.hasPullRequests ? 'Read again' : 'Read the folder again'}
           onClick={refresh}>

@@ -1421,7 +1421,14 @@ function QuestionCard({
                           'text-[12px] text-hint',
                           docked && 'min-w-0 flex-1 truncate',
                         )}>
-                        {footerNote}
+                        {footerNote === PICK_HINT ? (
+                          <>
+                            <span className="sm:hidden">Pick or type one</span>
+                            <span className="max-sm:hidden">{PICK_HINT}</span>
+                          </>
+                        ) : (
+                          footerNote
+                        )}
                       </span>
                     )}
                     {typedAnything ? (

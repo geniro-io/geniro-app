@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { type LiveValue, useOwnLiveValue } from '../components/live-value';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { KeptMap } from '../kept-map';
+import { usePageLeaving } from '../use-page-leaving';
 
 /** TWIN: TASK_TITLE_MAX and TASK_DESCRIPTION_MAX in apps/daemon/src/v1/tasks/tasks.types.ts. */
 export const TASK_TITLE_MAX = 200;
@@ -25,8 +27,18 @@ interface DescriptionDraft {
   trouble: DescriptionTrouble;
 }
 
+const isDraft = (value: unknown): value is DescriptionDraft =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as DescriptionDraft).text === 'string' &&
+  typeof (value as DescriptionDraft).base === 'string' &&
+  ['refused', 'changed'].includes((value as DescriptionDraft).trouble);
+
 /** Typed descriptions the daemon has not taken, by card: a closed card opens on its own again. */
-export const descriptionDrafts = new Map<string, DescriptionDraft>();
+export const descriptionDrafts = new KeptMap(
+  'geniro.descriptionDrafts',
+  isDraft,
+);
 
 export interface DescriptionEditor {
   editing: boolean;
@@ -192,6 +204,14 @@ export function useDescriptionEditor({
     }
   };
 
+  const keepTyped = (): void => {
+    descriptionDrafts.set(taskId, {
+      text: text.get(),
+      base: base.current,
+      trouble: trouble ?? 'refused',
+    });
+  };
+
   const leaveForGood = useLatestCallback((): void => {
     if (!editingRef.current) {
       return;
@@ -202,11 +222,7 @@ export function useDescriptionEditor({
     } else if (descriptionOverLimit(typed) === 0) {
       write(typed);
     } else {
-      descriptionDrafts.set(taskId, {
-        text: typed,
-        base: base.current,
-        trouble: trouble ?? 'refused',
-      });
+      keepTyped();
     }
   }, []);
   useEffect(() => {
@@ -216,6 +232,12 @@ export function useDescriptionEditor({
       leaveForGood();
     };
   }, [leaveForGood]);
+
+  usePageLeaving(() => {
+    if (editingRef.current && !nothingToSave()) {
+      keepTyped();
+    }
+  });
 
   const landLate = useLatestCallback(
     (reference: string, before: string, stored: string | null): void => {

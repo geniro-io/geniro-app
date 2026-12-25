@@ -129,6 +129,8 @@ export interface MessageQueueHandlers {
   releaseHeld?: () => void;
   /** Whether a turn is running right now — read before a Send-now's POST. */
   isWorking: () => boolean;
+  /** Whether the open run's agent is at work on its reply: its end sends the queue. */
+  agentBusy?: () => boolean;
   /** The drain's send was held back for a card or a sign-in, so no turn started. */
   onHeldForAnswer: (runId: string) => void;
   /**
@@ -870,7 +872,7 @@ export function useMessageQueue({
   /**
    * Hold the open run's queue, or let it flow again. RESUMING kicks the drain:
    * the automatic drain fires on a turn ENDING, which is usually already in the
-   * past by the time the user reaches this control.
+   * past by the time the user reaches this control. One still to come sends it.
    */
   const togglePause = useLatestCallback((): void => {
     const runId = handlersRef.current.activeRunId();
@@ -884,7 +886,7 @@ export function useMessageQueue({
     }
     pausedRef.current = next;
     setPausedQueues(next);
-    if (resuming) {
+    if (resuming && handlersRef.current.agentBusy?.() !== true) {
       void drain(runId);
     }
   }, [drain]);

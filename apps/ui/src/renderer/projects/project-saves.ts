@@ -6,6 +6,7 @@ import {
   createTrackedSaveStore,
   type TrackedSaveStore,
 } from '../components/use-tracked-save';
+import { KeptMap } from '../kept-map';
 import type { UnsentOverlay } from '../teams/use-team-overlay';
 import type { ProjectInstructionsActions } from './project-instructions-form';
 
@@ -25,6 +26,18 @@ export interface KeptProjectSave {
   /** By team: what was typed for it on a page since left, and the daemon did not take. */
   overlayDrafts: LiveValue<ReadonlyMap<string, UnsentOverlay>>;
 }
+
+type Drafts = Readonly<Record<string, UnsentOverlay>>;
+
+const isDrafts = (value: unknown): value is Drafts =>
+  typeof value === 'object' &&
+  value !== null &&
+  Object.values(value).every(
+    (draft: Partial<UnsentOverlay> | null) =>
+      typeof draft?.slug === 'string' &&
+      typeof draft.persisted === 'string' &&
+      typeof draft.overlay === 'object',
+  );
 
 /**
  * Each visited project's writes and their state: leaving its page neither
@@ -54,14 +67,24 @@ export function keepOverlayDraft(
 export function projectSaveOf(projectId: string): KeptProjectSave {
   let kept = projectSaves.get(projectId);
   if (kept === undefined) {
+    const onDevice = new KeptMap('geniro.unsentTeamEdits', isDrafts);
     kept = {
       store: createTrackedSaveStore(),
       page: { current: null },
       instructions: { current: null },
       overlayDrafts: createLiveValue<ReadonlyMap<string, UnsentOverlay>>(
-        new Map(),
+        new Map(Object.entries(onDevice.get(projectId) ?? {})),
       ),
     };
+    const { overlayDrafts } = kept;
+    overlayDrafts.subscribe(() => {
+      const drafts = overlayDrafts.get();
+      if (drafts.size === 0) {
+        onDevice.delete(projectId);
+      } else {
+        onDevice.set(projectId, Object.fromEntries(drafts));
+      }
+    });
     projectSaves.set(projectId, kept);
   }
   return kept;

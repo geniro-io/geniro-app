@@ -499,43 +499,43 @@ export function PluginBlockSection({
       }>
       {open ? (
         <div data-slot="plugin-block" className="flex flex-col gap-2">
-          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex h-[20px] min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
             <span
               className="flex min-w-0 items-center gap-1 truncate rounded-control bg-muted px-1.5 py-0.5"
               title={block.folder}>
               <Folder aria-hidden className="size-3 shrink-0" />
               <span className="truncate">{block.folderName}</span>
             </span>
-            <span className="shrink-0">
-              {result === null
-                ? 'not checked yet'
-                : `checked ${formatRelativeTime(result.at)}`}
-              {` · every ${block.refreshMinutes} min`}
-            </span>
-          </div>
-          {!approved ? (
-            <div
-              data-slot="plugin-changed"
-              className="flex items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs">
-              <span>
-                {block.state === 'invalid'
-                  ? 'Plugin file does not read · not run'
-                  : block.state === 'unapproved'
-                    ? 'Plugin not approved yet · not run'
-                    : 'Plugin file changed · not run since'}
+            {approved ? (
+              <span className="shrink-0">
+                {result === null
+                  ? 'not checked yet'
+                  : `checked ${formatRelativeTime(result.at)}`}
+                {` · every ${block.refreshMinutes} min`}
               </span>
-              {block.state === 'changed' || block.state === 'unapproved' ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="px-2 text-xs"
-                  onClick={() => openFile('review')}>
-                  Review
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+            ) : (
+              <>
+                <span
+                  data-slot="plugin-changed"
+                  className="shrink-0 rounded-control bg-warning/10 px-1.5 py-0.5 text-foreground">
+                  {block.state === 'invalid'
+                    ? 'Plugin file does not read · not run'
+                    : block.state === 'unapproved'
+                      ? 'Plugin not approved yet · not run'
+                      : 'Plugin file changed · not run since'}
+                </span>
+                {block.state === 'changed' || block.state === 'unapproved' ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="ml-auto h-[20px] px-0 text-[11px] underline max-sm:z-[1] max-sm:after:top-[-6px] max-sm:after:min-w-touch max-sm:after:translate-y-0"
+                    onClick={() => openFile('review')}>
+                    Review
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </div>
           {requestError !== null ||
           (result !== null && result.error !== null) ? (
             <div

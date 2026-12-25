@@ -19,7 +19,7 @@ import {
 } from '../knowledge/knowledge-fate';
 import { teamPlace } from '../knowledge/knowledge-text';
 import {
-  countMemories,
+  readFiledMemories,
   type TeamMemoryFate,
   TeamMemoryFatePick,
 } from './team-memory-fate';
@@ -31,6 +31,8 @@ export interface TeamDeleteQuestion {
   name: string;
   /** Null when the count failed. */
   memories: string | null;
+  /** When the newest memory the question counted was last saved. */
+  forgetUpTo: string | null;
   documents: number | null;
   /** The projects that list the team; null when they could not be read. */
   projects: readonly TeamOverlayScope[] | null;
@@ -68,10 +70,13 @@ export function useTeamDelete({
         return;
       }
       await askFor(slug, async () => {
-        const [memories, documents, projects] = !nameUsable
-          ? (['0', 0, []] as const)
+        const [filed, documents, projects] = !nameUsable
+          ? ([{ count: '0', newestSavedAt: null }, 0, []] as const)
           : await Promise.all([
-              countMemories(apis.memories, { scope: 'team', teamSlug: slug }),
+              readFiledMemories(apis.memories, {
+                scope: 'team',
+                teamSlug: slug,
+              }),
               countKnowledge(apis.knowledge, teamPlace(slug)),
               apis.teams.listTeamOverlays({ slug }).then(
                 ({ scopes }) => scopes,
@@ -81,11 +86,13 @@ export function useTeamDelete({
         return {
           slug,
           name,
-          memories,
+          memories: filed.count,
+          // Only memories the user was asked about may be forgotten.
+          forgetUpTo: filed.newestSavedAt,
           documents,
           projects,
-          // Only memories the user was asked about may be forgotten.
-          memoryFate: memories === null || memories === '0' ? 'keep' : 'forget',
+          memoryFate:
+            filed.count === null || filed.count === '0' ? 'keep' : 'forget',
           knowledgeFate: 'global',
         };
       });

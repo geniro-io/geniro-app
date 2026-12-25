@@ -116,6 +116,7 @@ export interface TeamsApiCreateTeamRequest {
 export interface TeamsApiDeleteTeamRequest {
     slug: string;
     memories?: DeleteTeamMemoriesEnum;
+    forgetUpTo?: string;
     knowledge?: DeleteTeamKnowledgeEnum;
 }
 
@@ -724,6 +725,10 @@ export class TeamsApi extends runtime.BaseAPI {
 
         if (requestParameters['memories'] != null) {
             queryParameters['memories'] = requestParameters['memories'];
+        }
+
+        if (requestParameters['forgetUpTo'] != null) {
+            queryParameters['forgetUpTo'] = requestParameters['forgetUpTo'];
         }
 
         if (requestParameters['knowledge'] != null) {

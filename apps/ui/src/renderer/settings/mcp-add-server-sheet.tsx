@@ -753,22 +753,15 @@ function EnvRow({
           <X aria-hidden="true" />
         </Button>
       </Row>
-      {row.secret ? (
-        <SecretField
-          aria-label="Secret value"
-          {...keyHint(row.storedAs !== undefined, missing, undefined)}
-          value={row.value}
-          onChange={(event) => onChange({ value: event.target.value })}
-        />
-      ) : (
-        <Input
-          aria-label="Value"
-          autoComplete="off"
-          spellCheck={false}
-          value={row.value}
-          onChange={(event) => onChange({ value: event.target.value })}
-        />
-      )}
+      <SecretField
+        secret={row.secret}
+        aria-label={row.secret ? 'Secret value' : 'Value'}
+        {...(row.secret
+          ? keyHint(row.storedAs !== undefined, missing, undefined)
+          : {})}
+        value={row.value}
+        onChange={(event) => onChange({ value: event.target.value })}
+      />
     </div>
   );
 }

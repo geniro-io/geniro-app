@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   PLUGIN_PRESS_TIMEOUT_MS,
   PLUGIN_RUN_TIMEOUT_MS,
+  SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from '../../renderer/daemon-api';
 import type { DaemonHandle } from '../../shared/contracts';
 import {
@@ -372,6 +373,15 @@ describe('responseTimeoutFor', () => {
     );
     expect(press).toBeGreaterThan(60 * 60_000);
     expect(press).toBeLessThan(PLUGIN_PRESS_TIMEOUT_MS);
+  });
+
+  it('gives a system analysis its whole three minutes to start on a phone, and answers before the renderer gives up', () => {
+    const start = responseTimeoutFor('POST', '/v1/system-analyses');
+    expect(start).toBeGreaterThanOrEqual(3 * 60_000);
+    expect(start).toBeLessThan(SYSTEM_ANALYSIS_TIMEOUT_MS);
+    expect(responseTimeoutFor('GET', '/v1/system-analyses')).toBe(
+      DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
+    );
   });
 
   it('gives the MCP Check more room than the ordinary window, and no other route', () => {

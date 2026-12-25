@@ -34,14 +34,19 @@ import {
  * command: a refresh asked after a press waits out the run the press outdated,
  * then runs its own (twins: `PLUGIN_TIMEOUT_SECONDS_MAX` and `PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX` in the
  * daemon's `plugins.types.ts`) and under the renderer's own
- * `PLUGIN_RUN_TIMEOUT_MS` and `PLUGIN_PRESS_TIMEOUT_MS`. No other route gets
- * more than the ordinary window.
+ * `PLUGIN_RUN_TIMEOUT_MS` and `PLUGIN_PRESS_TIMEOUT_MS`.
+ *
+ * `systemAnalysisMs` is for starting a system analysis, which reads the whole
+ * period's history before it answers; under the renderer's own
+ * `SYSTEM_ANALYSIS_TIMEOUT_MS`. No other route gets more than the ordinary
+ * window.
  */
 export interface DaemonResponseTimeouts {
   ordinaryMs: number;
   mcpCheckMs: number;
   pluginRunMs: number;
   pluginPressMs: number;
+  systemAnalysisMs: number;
 }
 
 export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
@@ -49,12 +54,14 @@ export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
   mcpCheckMs: 45_000,
   pluginRunMs: 255_000,
   pluginPressMs: 60.5 * 60_000,
+  systemAnalysisMs: 180_000,
 };
 
 const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
   [/^\/v1\/mcp-registry\/servers\/[^/]+\/[^/]+\/check$/, 'mcpCheckMs'],
   [/^\/v1\/plugins\/[^/]+\/run$/, 'pluginRunMs'],
   [/^\/v1\/plugins\/[^/]+\/buttons\/[^/]+\/press$/, 'pluginPressMs'],
+  [/^\/v1\/system-analyses$/, 'systemAnalysisMs'],
 ];
 
 /** The response window of one request: the ordinary one, or its route's own. */

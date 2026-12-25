@@ -308,12 +308,13 @@ export class TeamChatService implements OnModuleInit {
     slug: string,
     memories: TeamMemoryFate,
     knowledge: KnowledgeFate = 'global',
+    forgetUpTo?: Date,
   ): Promise<KnowledgeRenamed[]> {
     await this.store.delete(slug);
     await this.overlays.deleteForTeam(slug);
     await this.discard(slug);
     await this.analyses.deleteTeamAnalyses(slug);
-    await this.memory.settleDeletedTeam(slug, memories);
+    await this.memory.settleDeletedTeam(slug, memories, forgetUpTo);
     return (await this.knowledge.settleDeletedTeam(slug, knowledge)).renamed;
   }
 }

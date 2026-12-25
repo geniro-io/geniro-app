@@ -250,6 +250,30 @@ describe('MemoryImportDialog', () => {
     };
   }
 
+  it('sends to the AI sort the ticked notes alone: one ticked by hand, never one unticked', () => {
+    const triage = triageWith();
+    const el = render({
+      triage,
+      preview: {
+        rows: [
+          memoryImportRow({ key: 'kept' }),
+          memoryImportRow({ key: 'unticked' }),
+          memoryImportRow({ key: 'by-hand', forgottenEarlier: true }),
+        ],
+        sources: [],
+        triageAgents: ['claude'],
+      },
+    });
+    act(() => tick(el, 'unticked').click());
+    act(() => tick(el, 'by-hand').click());
+
+    act(() => button(el, 'Sort 2 notes').click());
+
+    expect(
+      vi.mocked(triage.start).mock.calls[0]?.[0].map((row) => row.key),
+    ).toEqual(['kept', 'by-hand']);
+  });
+
   function chooseFilter(el: HTMLElement, label: string): void {
     act(() => {
       el.querySelector<HTMLElement>(

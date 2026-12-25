@@ -330,6 +330,32 @@ beforeEach(() => {
 
 const openRoot = mountRoots();
 
+describe('Settings section change', () => {
+  it('opens a section at its top, wherever the one before it was scrolled to', async () => {
+    await mount('general');
+    const pane = container.querySelector<HTMLElement>(
+      '[data-slot="settings-pane"]',
+    )!;
+    const show = (section: SettingsSection) =>
+      act(async () => {
+        root!.render(
+          <Settings
+            handle={handle}
+            section={section}
+            onRunOnboarding={runOnboarding}
+          />,
+        );
+      });
+    pane.scrollTop = 492;
+    await show('general');
+    expect(pane.scrollTop).toBe(492);
+
+    await show('knowledge');
+
+    expect(pane.scrollTop).toBe(0);
+  });
+});
+
 describe('Settings system analysis section', () => {
   const PAST_ANALYSIS = {
     period: {

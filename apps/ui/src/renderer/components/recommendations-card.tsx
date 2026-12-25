@@ -1323,6 +1323,13 @@ export function RecommendationsCard({
       actions.onAction('report', [], null);
       return;
     }
+    const filesCards = items.some(
+      (item) => item.target === 'geniro' && selected.includes(item.id),
+    );
+    if (!filesCards) {
+      actions.onAction(action, [...selected], null);
+      return;
+    }
     setChoosing(action);
   };
 

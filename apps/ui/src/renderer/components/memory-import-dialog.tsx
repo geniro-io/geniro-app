@@ -563,7 +563,7 @@ export function MemoryImportDialog({
 
   const triageAgents = preview?.triageAgents ?? [];
   const untriaged = rows.filter(
-    (row) => tickedByDefault(row) && !verdicts.has(row.key),
+    (row) => isTicked(row) && !verdicts.has(row.key),
   );
 
   const filterGroups: SelectGroup[] = [

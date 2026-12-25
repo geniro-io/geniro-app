@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type AnalysisConfig,
   DEFAULT_SETTINGS,
+  runSettingsOf,
   type Settings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import {
@@ -51,6 +53,8 @@ const REMEMBERED: AnalysisConfig = {
   modelParameters: {},
   approval: null,
 };
+
+const RUN_SETTINGS = runSettingsOf(DEFAULT_SETTINGS);
 
 const PERIOD = {
   from: '2026-11-15T00:00:00.000Z',
@@ -144,7 +148,9 @@ function analysisRow(
     status: 'filed',
     filed: 1,
     started: 0,
+    applied: 0,
     failed: 0,
+    costUsd: null,
     ...over,
   };
 }
@@ -489,7 +495,12 @@ describe('SystemAnalysisPage', () => {
 
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
       {
-        startSystemAnalysisDto: { agentKind: 'claude', model: 'opus', days: 3 },
+        startSystemAnalysisDto: {
+          ...RUN_SETTINGS,
+          agentKind: 'claude',
+          model: 'opus',
+          days: 3,
+        },
       },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
@@ -499,6 +510,103 @@ describe('SystemAnalysisPage', () => {
     expect(writes.at(-1)).toMatchObject({
       lastAnalysisConfig: { agent: 'claude', model: 'opus' },
     });
+  });
+
+  it('gives the analysis the reply language and instructions every other run gets', async () => {
+    install({
+      lastAnalysisConfig: REMEMBERED,
+      replyLanguage: 'Russian',
+      customInstructions: 'Keep it short.',
+    });
+    const api = fakeApi();
+    await renderPage({ api: asApi(api) });
+
+    await press(button(container, 'Start analysis'));
+
+    expect(
+      api.startSystemAnalysis.mock.calls[0]?.[0].startSystemAnalysisDto,
+    ).toMatchObject({
+      replyLanguage: 'Russian',
+      customInstructions: 'Keep it short.',
+    });
+  });
+
+  it('a start left behind opens no report over another screen, and the page opened again offers no second one', async () => {
+    const api = fakeApi();
+    let started: (run: RunDto) => void = () => undefined;
+    api.startSystemAnalysis.mockReturnValueOnce(
+      new Promise<RunDto>((resolve) => {
+        started = resolve;
+      }),
+    );
+    const onOpenReport = vi.fn();
+    await renderPage({ api: asApi(api), onOpenReport });
+    await press(button(container, 'Start analysis'));
+
+    await act(async () => root.render(<p>Another screen</p>));
+    await renderPage({ api: asApi(api), onOpenReport });
+    const again = button(container, 'Start analysis');
+    expect(isBusyButton(again)).toBe(true);
+    await press(again);
+    expect(api.startSystemAnalysis).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.render(<p>Another screen</p>));
+    await act(async () => started({ id: 'run-new' } as unknown as RunDto));
+    await settle();
+
+    expect(onOpenReport).not.toHaveBeenCalled();
+    await renderPage({ api: asApi(api), onOpenReport });
+    expect(isBusyButton(button(container, 'Start analysis'))).toBe(false);
+  });
+
+  it('says what each past analysis cost, or that it was not measured, and how a decided one ended', async () => {
+    const at = '2026-11-22T09:00:00.000Z';
+    await renderPage({
+      api: asApi(
+        fakeApi(undefined, () => ({
+          analyses: [
+            analysisRow('paid', at, {
+              status: 'applied',
+              applied: 1,
+              costUsd: 1.84,
+            }),
+            analysisRow('unmeasured', at, { status: 'empty', proposals: 0 }),
+            analysisRow('stopped', at, { status: 'stopped', proposals: 0 }),
+          ],
+          next: null,
+        })),
+      ),
+    });
+    const texts = [
+      ...container.querySelectorAll('[data-slot="system-analysis-row"]'),
+    ].map((row) => row.textContent);
+
+    expect(texts[0]).toContain('$1.84');
+    expect(texts[0]).toContain('1 applied');
+    expect(texts[1]).toContain('cost not measured');
+    expect(texts[1]).toContain('No proposals');
+    expect(texts[2]).toContain('Stopped');
+    expect(texts.join()).not.toContain('Waiting for you');
+  });
+
+  it('reads the past analyses again after a lost connection', async () => {
+    const api = fakeApi();
+    let reconnected: () => void = () => undefined;
+    await renderPage({
+      api: asApi(api),
+      client: {
+        onSystemAnalysesChanged: () => () => undefined,
+        onReconnect: (listener) => {
+          reconnected = () => listener();
+          return () => undefined;
+        },
+      },
+    });
+    const before = api.listSystemAnalyses.mock.calls.length;
+
+    await act(async () => reconnected());
+
+    expect(api.listSystemAnalyses.mock.calls.length).toBe(before + 1);
   });
 
   it('starts over the thread limit picked', async () => {
@@ -511,6 +619,7 @@ describe('SystemAnalysisPage', () => {
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
       {
         startSystemAnalysisDto: {
+          ...RUN_SETTINGS,
           agentKind: 'claude',
           model: 'opus',
           days: 7,
@@ -529,7 +638,13 @@ describe('SystemAnalysisPage', () => {
     await press(button(container, 'Start analysis'));
 
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
-      { startSystemAnalysisDto: { agentKind: 'codex', days: 7 } },
+      {
+        startSystemAnalysisDto: {
+          ...RUN_SETTINGS,
+          agentKind: 'codex',
+          days: 7,
+        },
+      },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
@@ -574,6 +689,7 @@ describe('SystemAnalysisPage', () => {
     expect(api.startSystemAnalysis).toHaveBeenCalledWith(
       {
         startSystemAnalysisDto: {
+          ...RUN_SETTINGS,
           agentKind: 'claude',
           model: 'sonnet',
           days: 7,

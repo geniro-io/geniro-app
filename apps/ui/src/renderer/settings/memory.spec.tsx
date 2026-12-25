@@ -4,9 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  applySettingsDeepPatch,
   DEFAULT_SETTINGS,
   type MemorySettings,
   type Settings,
+  type SettingsDeepPatch,
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
@@ -56,7 +58,7 @@ import { importNote } from './use-memory-import';
 
 let container: HTMLDivElement;
 let root: Root;
-let writes: Partial<Settings>[];
+let writes: SettingsDeepPatch[];
 let stored: Settings;
 
 const ACTIVE = memoryEntry({ id: 'e1', handle: 'm1', title: 'Use pnpm' });
@@ -88,6 +90,11 @@ function install(memory: MemorySettings = DEFAULT_SETTINGS.memory): void {
     updateSettings: (patch) => {
       writes.push(patch);
       stored = { ...stored, ...patch };
+      return Promise.resolve(stored);
+    },
+    patchSettings: (patch) => {
+      writes.push(patch);
+      stored = applySettingsDeepPatch(stored, patch);
       return Promise.resolve(stored);
     },
   });
@@ -384,7 +391,13 @@ function fakeApi(
 
 function fakeClient() {
   const listeners = new Set<(event: MemoryChangedEvent) => void>();
+  const reconnects = new Set<() => void>();
   return {
+    onReconnect: (listener: () => void) => {
+      reconnects.add(listener);
+      return () => reconnects.delete(listener);
+    },
+    reconnect: () => reconnects.forEach((listener) => listener()),
     onMemoryChanged: (listener: (event: MemoryChangedEvent) => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -661,9 +674,7 @@ describe('Memory', () => {
       document.querySelector<HTMLElement>('#settings-memory-enabled')!,
     );
 
-    expect(writes).toEqual([
-      { memory: { ...DEFAULT_SETTINGS.memory, enabled: false } },
-    ]);
+    expect(writes).toEqual([{ memory: { enabled: false } }]);
     expect(await memoryRowActions(rowOf('m1'))).toContain('Edit');
   });
 
@@ -759,15 +770,8 @@ describe('Memory', () => {
         rows: [{ key: 'claude:/n.md#1', type: 'project', projectId: null }],
       },
     });
-    expect(writes).toEqual([
-      {
-        memory: {
-          ...DEFAULT_SETTINGS.memory,
-          agentWrites: 'pending',
-          nativeMemoryOff: true,
-        },
-      },
-    ]);
+    expect(writes).toEqual([{ memory: { nativeMemoryOff: true } }]);
+    expect(stored.memory.agentWrites).toBe('pending');
     expect(document.body.textContent).toContain(
       "Imported 1 note; 1 note could not be imported. Each CLI's own memory is now off for new chats",
     );
@@ -927,9 +931,7 @@ describe('Memory', () => {
     await press(button(document.body, 'Import 1001'));
 
     expect(api.importMemories).toHaveBeenCalledTimes(2);
-    expect(writes).toContainEqual({
-      memory: { ...DEFAULT_SETTINGS.memory, nativeMemoryOff: true },
-    });
+    expect(writes).toContainEqual({ memory: { nativeMemoryOff: true } });
     expect(document.body.textContent).toContain('Imported 1000 notes.');
     expect(document.body.textContent).toContain(
       'the notes sent before it were imported',
@@ -2542,5 +2544,345 @@ describe('Memory loading states', () => {
     await press(button(failed, 'Retry'));
     expect(api.listMemoryReview.mock.calls.length).toBe(reads + 1);
     expect(dialog.querySelector('[data-slot="load-failed"]')).toBeNull();
+  });
+});
+
+describe('Memory keeps typed text and says what failed', () => {
+  const OTHER = memoryEntry({ id: 'e9', handle: 'm9', title: 'Other entry' });
+  const inDialog = () =>
+    document.body.querySelector<HTMLElement>('[data-slot="memory-cleanup"]')!;
+  const form = () =>
+    document.querySelector<HTMLElement>('[data-slot="memory-form"]');
+  const title = () => form()?.querySelector<HTMLInputElement>('input') ?? null;
+  const question = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
+      (dialog) => dialog.textContent?.includes('Leave without saving?'),
+    ) ?? null;
+  const conflict = (code: string, message: string) =>
+    new Error(`daemon POST failed (409): ${JSON.stringify({ code, message })}`);
+
+  async function edit(handle: string, text: string): Promise<void> {
+    await pressMemoryRowAction(rowOf(handle), 'Edit');
+    await type(title()!, text);
+  }
+
+  it('asks before another entry’s Edit, New entry, Cancel or Escape drops typed text, and keeps it on Cancel', async () => {
+    await render({ api: fakeApi([ACTIVE, OTHER]) });
+    await edit('m1', 'Half typed');
+
+    const leaves = [
+      () => pressMemoryRowAction(rowOf('m9'), 'Edit'),
+      () => press(button(document.body, 'New entry')),
+      () => press(button(form()!, 'Cancel')),
+      () =>
+        act(async () => {
+          title()!.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+          );
+        }),
+    ];
+    for (const leave of leaves) {
+      await leave();
+      expect(question()).not.toBeNull();
+      await press(button(question()!, 'Cancel'));
+      expect(title()?.value).toBe('Half typed');
+    }
+
+    await pressMemoryRowAction(rowOf('m9'), 'Edit');
+    await press(button(question()!, 'Discard'));
+    expect(title()?.value).toBe('Other entry');
+  });
+
+  it('closes an untouched form without asking', async () => {
+    await render();
+    await pressMemoryRowAction(rowOf('m1'), 'Edit');
+
+    await press(button(form()!, 'Cancel'));
+
+    expect(question()).toBeNull();
+    expect(form()).toBeNull();
+  });
+
+  it('a slow save closes its own form, never the one opened since', async () => {
+    const api = fakeApi([ACTIVE, OTHER]);
+    let done: (value: MemoryEntry) => void = () => undefined;
+    api.updateMemory.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          done = resolve;
+        }),
+    );
+    await render({ api });
+    await edit('m1', 'Edited A');
+    await press(button(form()!, 'Save'));
+    await pressMemoryRowAction(rowOf('m9'), 'Edit');
+    await press(button(question()!, 'Discard'));
+    await type(title()!, 'Typing B now');
+
+    await act(async () => done(ACTIVE));
+    await settle();
+
+    expect(title()?.value).toBe('Typing B now');
+  });
+
+  it('keeps the form of a waiting entry a new note pushes off the first ten', async () => {
+    const waiting = (n: number) =>
+      Array.from({ length: n }, (_, at) =>
+        memoryEntry({
+          id: `w${at}`,
+          handle: `m10${at}`,
+          title: `W${at}`,
+          status: 'pending',
+        }),
+      );
+    const api = fakeApi(waiting(10), undefined, { ...SUMMARY, pending: 10 });
+    const client = fakeClient();
+    await render({ api, client });
+    await edit('m109', 'Half typed');
+    const field = title();
+    api.listMemories.mockImplementation((request = {}) =>
+      Promise.resolve<MemoryListDto>({
+        memories:
+          request.status === 'pending'
+            ? [
+                memoryEntry({
+                  id: 'new',
+                  handle: 'm200',
+                  title: 'New',
+                  status: 'pending',
+                }),
+                ...waiting(10),
+              ]
+            : [],
+        tracks: [],
+        next: null,
+      }),
+    );
+
+    client.reconnect();
+    await settle(300);
+
+    expect(rowOf('m200')).toBeDefined();
+    expect(title()).toBe(field);
+    expect(title()?.value).toBe('Half typed');
+  });
+
+  it('shows an entry changed elsewhere beside the typed text, and saves over it on the next press', async () => {
+    const theirs = { ...ACTIVE, rev: ACTIVE.rev + 1, title: 'Their title' };
+    const api = fakeApi([ACTIVE]);
+    await render({ api });
+    await edit('m1', 'My title');
+    api.updateMemory.mockRejectedValueOnce(
+      conflict('MEMORY_STALE', 'the entry changed since it was read'),
+    );
+    api.listMemories.mockResolvedValueOnce({
+      memories: [theirs],
+      tracks: [],
+      next: null,
+    });
+
+    await press(button(form()!, 'Save'));
+
+    expect(title()?.value).toBe('My title');
+    expect(
+      form()?.querySelector('[data-slot="memory-form-changed"]')?.textContent,
+    ).toContain('Their title');
+
+    await press(button(form()!, 'Save over it'));
+
+    expect(api.updateMemory).toHaveBeenLastCalledWith({
+      memoryId: 'e1',
+      updateMemoryDto: expect.objectContaining({
+        title: 'My title',
+        rev: theirs.rev,
+      }),
+    });
+    expect(form()).toBeNull();
+  });
+
+  it('saves one switch alone, so a setting another device changed since stands', async () => {
+    await render();
+    stored = {
+      ...stored,
+      memory: { ...stored.memory, agentWrites: 'pending' },
+    };
+
+    await press(
+      document.querySelector<HTMLElement>('#settings-memory-native-off')!,
+    );
+
+    expect(writes).toEqual([
+      { memory: { nativeMemoryOff: !DEFAULT_SETTINGS.memory.nativeMemoryOff } },
+    ]);
+    expect(stored.memory.agentWrites).toBe('pending');
+  });
+
+  it('says why Keep, Restore or an Undo did nothing', async () => {
+    const api = fakeApi(
+      undefined,
+      ({ tab: asked }) => ({
+        rows: asked === 'forgotten' ? [reviewRow(GONE)] : [COLD],
+        total: 1,
+        younger: 0,
+        next: null,
+      }),
+      { ...SUMMARY, ...passOf([MARKS[0]!]) },
+    );
+    api.keepMemory.mockRejectedValue(new Error('KEEP REFUSED'));
+    api.updateMemory.mockRejectedValue(new Error('RESTORE REFUSED'));
+    api.restoreMemoryBatch.mockRejectedValue(new Error('UNDO REFUSED'));
+    await render({ api });
+
+    await press(button(groupNamed('Clean up'), 'Undo'));
+    expect(document.body.textContent).toContain('UNDO REFUSED');
+
+    await press(button(document.body, 'Review…'));
+    await pressMemoryRowAction(dialogRow('m21'), 'Keep');
+    expect(inDialog().textContent).toContain('KEEP REFUSED');
+
+    await press(tab(inDialog(), 'Forgotten'));
+    expect(inDialog().textContent).not.toContain('KEEP REFUSED');
+    await pressMemoryRowAction(dialogRow('m3'), 'Restore');
+    expect(inDialog().textContent).toContain('RESTORE REFUSED');
+  });
+
+  it('takes one Undo at a time, so a double press never says there was nothing to restore', async () => {
+    const api = fakeApi(undefined, undefined, {
+      ...SUMMARY,
+      ...passOf([MARKS[0]!]),
+    });
+    api.restoreMemoryBatch
+      .mockResolvedValueOnce({ restored: 1 })
+      .mockResolvedValue({ restored: 0 });
+    await render({ api });
+    const undo = button(groupNamed('Clean up'), 'Undo');
+
+    await act(async () => {
+      undo.click();
+      undo.click();
+    });
+    await settle();
+
+    expect(api.restoreMemoryBatch).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain('Restored 1 entry');
+    expect(document.body.textContent).not.toContain('Nothing to restore');
+  });
+
+  it('reads the entries, the figures and the waiting lessons again after a lost connection', async () => {
+    const api = fakeApi();
+    const client = fakeClient();
+    const listLessonProposals = vi.fn(() => Promise.resolve({ proposals: [] }));
+    const never = () => new Promise(() => {});
+    let lessonsBack: (() => void)[] = [];
+    await render({
+      api,
+      client,
+      lessonsApi: {
+        listLessonProposals,
+        getLessonsSpend: never,
+        listLessonHistory: never,
+      } as unknown as DaemonApis['lessons'],
+      lessonsClient: {
+        onLessonsChanged: () => () => undefined,
+        onReconnect: (listener) => {
+          lessonsBack = [...lessonsBack, () => listener()];
+          return () => undefined;
+        },
+      },
+    });
+    const lists = api.listMemories.mock.calls.length;
+    const figures = api.memoryReviewSummary.mock.calls.length;
+    const lessons = listLessonProposals.mock.calls.length;
+
+    await act(async () => {
+      client.reconnect();
+      lessonsBack.forEach((back) => back());
+    });
+    await settle(300);
+
+    expect(api.listMemories.mock.calls.length).toBeGreaterThan(lists);
+    expect(api.memoryReviewSummary.mock.calls.length).toBeGreaterThan(figures);
+    expect(listLessonProposals.mock.calls.length).toBe(lessons + 2);
+  });
+
+  it('drops a read error once Retry reads the entries', async () => {
+    const api = fakeApi();
+    api.listMemories.mockRejectedValueOnce(new Error('BOOM'));
+    await render({ api });
+    expect(document.body.textContent).toContain('BOOM');
+
+    await press(button(document.body, 'Retry'));
+
+    expect(rowOf('m1')).toBeDefined();
+    expect(document.body.textContent).not.toContain('BOOM');
+  });
+
+  it('reads the settings again on Retry, so a failed read leaves no switch dead', async () => {
+    const read = window.geniro.getSettings;
+    let refuse = true;
+    window.geniro.getSettings = () =>
+      refuse ? Promise.reject(new Error('NO FILE')) : read();
+    await render();
+    const toggle = () =>
+      document.querySelector<HTMLButtonElement>('#settings-memory-enabled')!;
+    expect(toggle().disabled).toBe(true);
+
+    refuse = false;
+    const failed = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="load-failed"]'),
+    ].find((line) => line.textContent?.includes('the memory settings'))!;
+    await press(button(failed, 'Retry'));
+
+    expect(toggle().disabled).toBe(false);
+    expect(failed.isConnected).toBe(false);
+  });
+
+  it('offers Retry for pairs and findings that could not be read, in place of a spinner without end', async () => {
+    const api = fakeApi();
+    api.listMemoryReviewPairs.mockRejectedValueOnce(new Error('NO PAIRS'));
+    api.listMemoryFindings.mockRejectedValue(new Error('NO FINDINGS'));
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    await press(tab(inDialog(), 'Conflicts'));
+
+    expect(inDialog().textContent).not.toContain('Finding likely pairs');
+    expect(inDialog().textContent).toContain('NO PAIRS');
+    api.listMemoryFindings.mockResolvedValue({ findings: [FINDING] });
+    for (const what of ['the likely pairs', 'the findings']) {
+      const failed = [
+        ...inDialog().querySelectorAll<HTMLElement>(
+          '[data-slot="load-failed"]',
+        ),
+      ].find((line) => line.textContent?.includes(what))!;
+      await press(button(failed, 'Retry'));
+    }
+
+    expect(inDialog().querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(
+      inDialog().querySelector('[data-slot="memory-finding"]'),
+    ).not.toBeNull();
+  });
+
+  it('merges past a third similar entry on the second press, naming it', async () => {
+    const api = fakeApi(undefined, undefined, undefined, {
+      findings: [FINDING],
+    });
+    api.mergeMemories.mockRejectedValueOnce(
+      conflict('MEMORY_NEAR_DUPLICATE', 'similar entries exist: m33'),
+    );
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    await press(tab(inDialog(), 'Conflicts'));
+    await press(button(inDialog(), 'Merge…'));
+
+    await press(button(inDialog(), 'Save merged entry'));
+    expect(inDialog().textContent).toContain(
+      'Similar entries exist: m33. Save again to keep this one anyway.',
+    );
+    await press(button(inDialog(), 'Save merged entry'));
+
+    expect(api.mergeMemories).toHaveBeenLastCalledWith({
+      mergeMemoriesDto: expect.objectContaining({ notDuplicateOf: ['m33'] }),
+    });
   });
 });

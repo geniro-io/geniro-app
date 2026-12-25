@@ -8,38 +8,76 @@ import {
 } from '../daemon-api';
 import { createLiveValue, type LiveValue } from './live-value';
 import type { MemoryFormValue } from './memory-form';
+import { useLatestCallback } from './use-latest-callback';
 
-/**
- * The entry form that is open: a new entry, or one being edited at its rev.
- * `value` is the form's own store, so typing redraws the form's fields alone.
- */
+interface MemoryFormState {
+  /** The form's own store, so typing redraws the form's fields alone. */
+  value: LiveValue<MemoryFormValue>;
+  /** What the form held before anything was typed. */
+  start: MemoryFormValue;
+  vouched: string[];
+}
+
+/** The entry form that is open: a new entry, or one being edited at its rev. */
 export type MemoryEditing =
-  | { kind: 'new'; value: LiveValue<MemoryFormValue>; vouched: string[] }
-  | {
+  | (MemoryFormState & { kind: 'new' })
+  | (MemoryFormState & {
       kind: 'edit';
       entry: MemoryEntry;
-      value: LiveValue<MemoryFormValue>;
-      vouched: string[];
-    };
+      /** The entry as another save left it while the form was open; the next save goes over it. */
+      changed?: MemoryEntry;
+    });
+
+type FiledScope = Pick<MemoryFormValue, 'projectId' | 'teamSlug'>;
+
+/** An empty form for a new entry, filed in `scope`. */
+export function newEditing(
+  scope: FiledScope = { projectId: null, teamSlug: null },
+): MemoryEditing {
+  const start: MemoryFormValue = {
+    title: '',
+    body: '',
+    type: 'project',
+    ...scope,
+  };
+  return { kind: 'new', vouched: [], start, value: createLiveValue(start) };
+}
+
+function hasTypedText(editing: MemoryEditing | null): boolean {
+  if (editing === null) {
+    return false;
+  }
+  const now = editing.value.get();
+  const { start } = editing;
+  return (
+    now.title !== start.title ||
+    now.body !== start.body ||
+    now.type !== start.type ||
+    now.projectId !== start.projectId ||
+    now.teamSlug !== start.teamSlug
+  );
+}
 
 /** The edit form opened on `entry`, filed in `scope` — its own unless a surface pins one. */
 export function editingOf(
   entry: MemoryEntry,
-  scope: Pick<MemoryFormValue, 'projectId' | 'teamSlug'> = {
+  scope: FiledScope = {
     projectId: entry.projectId,
     teamSlug: entry.teamSlug,
   },
 ): MemoryEditing {
+  const start: MemoryFormValue = {
+    title: entry.title,
+    body: entry.body,
+    type: entry.type,
+    ...scope,
+  };
   return {
     kind: 'edit',
     entry,
     vouched: [],
-    value: createLiveValue({
-      title: entry.title,
-      body: entry.body,
-      type: entry.type,
-      ...scope,
-    }),
+    start,
+    value: createLiveValue(start),
   };
 }
 
@@ -116,10 +154,17 @@ export function similarEntriesMessage(
 
 export interface MemoryEditor {
   editing: MemoryEditing | null;
-  setEditing: (editing: MemoryEditing | null) => void;
+  /** Opens a form in place of the one that is open, asking first when that would lose typed text. */
+  open: (editing: MemoryEditing) => void;
   formError: string | null;
-  setFormError: (error: string | null) => void;
+  /** The open form's save is out. */
   saving: boolean;
+  /** Typed text is about to be lost, and the user is asked. */
+  leaving: boolean;
+  stay: () => void;
+  discard: () => void;
+  /** Fills the form with the text another save left; what was typed goes. */
+  takeChanged: () => void;
   /** The id of the entry whose status write is out, or null. */
   busy: string | null;
   /** Approve or restore (`active`), or forget, one entry, then re-read. */
@@ -132,10 +177,11 @@ export interface MemoryEditor {
   /**
    * Save the open form: create or update at the read rev. A near-duplicate
    * refusal keeps the form open, vouching on the next save past the handles
-   * it named and the ones vouched for before, until the form changes.
+   * it named and the ones vouched for before, until the form changes. One
+   * refused as stale keeps the typed text beside the entry as it now reads.
    */
   submit: () => Promise<void>;
-  /** Close the form, dropping what it said. */
+  /** Close the form, asking first when that would lose typed text. */
   close: () => void;
 }
 
@@ -147,7 +193,11 @@ export interface MemoryEditor {
 export function useMemoryEditor(
   api: Pick<
     MemoriesApi,
-    'createMemory' | 'updateMemory' | 'indexMemory' | 'searchOnlyMemory'
+    | 'createMemory'
+    | 'updateMemory'
+    | 'indexMemory'
+    | 'searchOnlyMemory'
+    | 'listMemories'
   > | null,
   {
     onSaved,
@@ -162,7 +212,11 @@ export function useMemoryEditor(
 ): MemoryEditor {
   const [editing, setEditing] = useState<MemoryEditing | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [savingForm, setSavingForm] =
+    useState<LiveValue<MemoryFormValue> | null>(null);
+  const [leaving, setLeaving] = useState<{
+    next: MemoryEditing | null;
+  } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const liveValue = editing?.value ?? null;
 
@@ -221,59 +275,130 @@ export function useMemoryEditor(
     );
   };
 
-  const close = (): void => {
-    setEditing(null);
+  const show = useLatestCallback((next: MemoryEditing | null): void => {
+    setLeaving(null);
+    setEditing(next);
     setFormError(null);
+  }, []);
+
+  const leaveFor = (next: MemoryEditing | null): void => {
+    if (hasTypedText(editing)) {
+      setLeaving({ next });
+    } else {
+      show(next);
+    }
+  };
+
+  /** Runs with this render's state, which a save that took a while needs. */
+  const saved = useLatestCallback((form: LiveValue<MemoryFormValue>): void => {
+    if (editing?.value === form) {
+      show(leaving?.next ?? null);
+    }
+    onSaved();
+  }, []);
+
+  const refused = useLatestCallback(
+    (
+      sent: MemoryEditing,
+      message: string,
+      next: MemoryEditing = sent,
+    ): void => {
+      if (editing?.value !== sent.value) {
+        onStatusError(message);
+        return;
+      }
+      setEditing(next);
+      setFormError(message === '' ? null : message);
+    },
+    [],
+  );
+
+  const refusedStale = async (
+    sent: MemoryEditing,
+    entry: MemoryEntry,
+    reason: string,
+  ): Promise<void> => {
+    const page = await api
+      ?.listMemories({ handle: entry.handle })
+      .catch(() => null);
+    const now = page?.memories[0];
+    if (now === undefined || now.status === 'forgotten') {
+      refused(
+        sent,
+        page
+          ? 'This entry was forgotten or deleted while you were editing. Copy your text to keep it.'
+          : reason,
+      );
+      return;
+    }
+    refused(sent, '', { ...sent, kind: 'edit', entry: now, changed: now });
   };
 
   const submit = async (): Promise<void> => {
     if (api === null || editing === null) {
       return;
     }
-    setSaving(true);
+    const sent = editing;
+    setSavingForm(sent.value);
     setFormError(null);
-    const value = filed(editing.value.get());
-    const notDuplicateOf =
-      editing.vouched.length > 0 ? editing.vouched : undefined;
+    const value = filed(sent.value.get());
+    const notDuplicateOf = sent.vouched.length > 0 ? sent.vouched : undefined;
     try {
-      if (editing.kind === 'new') {
+      if (sent.kind === 'new') {
         await api.createMemory({
           createMemoryDto: { ...value, notDuplicateOf },
         });
       } else {
         await api.updateMemory({
-          memoryId: editing.entry.id,
-          updateMemoryDto: { ...value, rev: editing.entry.rev, notDuplicateOf },
+          memoryId: sent.entry.id,
+          updateMemoryDto: { ...value, rev: sent.entry.rev, notDuplicateOf },
         });
       }
-      setEditing(null);
-      onSaved();
+      saved(sent.value);
     } catch (err: unknown) {
       const similar = nearDuplicateHandles(err);
       if (similar !== null && similar.length > 0) {
-        setEditing({
-          ...editing,
-          vouched: vouchedAfterRefusal(editing.vouched, similar),
+        refused(sent, similarEntriesMessage(similar, 'Save'), {
+          ...sent,
+          vouched: vouchedAfterRefusal(sent.vouched, similar),
         });
-        setFormError(similarEntriesMessage(similar, 'Save'));
+      } else if (
+        sent.kind === 'edit' &&
+        daemonErrorCode(err) === 'MEMORY_STALE'
+      ) {
+        await refusedStale(sent, sent.entry, describeDaemonError(err));
       } else {
-        setFormError(describeDaemonError(err));
+        refused(sent, describeDaemonError(err));
       }
     } finally {
-      setSaving(false);
+      setSavingForm((form) => (form === sent.value ? null : form));
+    }
+  };
+
+  const takeChanged = (): void => {
+    if (editing?.kind === 'edit' && editing.changed !== undefined) {
+      show(
+        editingOf(editing.changed, {
+          projectId: editing.changed.projectId,
+          teamSlug: editing.changed.teamSlug,
+        }),
+      );
     }
   };
 
   return {
     editing,
-    setEditing,
+    open: leaveFor,
     formError,
-    setFormError,
-    saving,
+    saving: editing !== null && savingForm === editing.value,
+    leaving: leaving !== null,
+    stay: () => setLeaving(null),
+    discard: () => show(leaving?.next ?? null),
+    takeChanged,
     busy,
     setStatus,
     setIndexed,
     submit,
-    close,
+    close: () => leaveFor(null),
   };
 }

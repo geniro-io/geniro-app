@@ -14,7 +14,7 @@ import {
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { MemoryRow } from '../components/memory-row';
 import { memoryTypeLabel } from '../components/memory-types';
 import { sentence } from '../components/recommendations-card';
@@ -24,6 +24,7 @@ import { ProgressBar } from '../components/ui/progress-bar';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { Tag, type TagTone } from '../components/ui/tag';
+import { useVouch } from '../components/use-vouch';
 import type { MemoryCheck, MemoryMergeText } from './use-memory-check';
 
 const KIND_LABEL: Record<MemoryFindingKindEnum, string> = {
@@ -106,7 +107,7 @@ function MergeForm({
 }: {
   finding: MemoryFinding;
   busy: boolean;
-  onSave: (text: MemoryMergeText) => Promise<string | null>;
+  onSave: (text: MemoryMergeText) => Promise<void>;
   onCancel: () => void;
   projectName: (projectId: string | null) => string | null;
   teamName: (slug: string | null) => string | null;
@@ -117,6 +118,7 @@ function MergeForm({
   const [scope, setScope] = useState(scopeKey(preferred));
   const [type, setType] = useState<MemoryEntry['type']>(preferred.type);
   const [error, setError] = useState<string | null>(null);
+  const vouch = useVouch(setError);
   const sources = [finding.a, finding.b];
   const scopeLabel = (entry: MemoryEntry): string =>
     entry.teamSlug !== null
@@ -139,17 +141,18 @@ function MergeForm({
     setError(null);
     const filed =
       sources.find((entry) => scopeKey(entry) === scope) ?? preferred;
-    const failure = await onSave({
-      title: title.get(),
-      body: body.get(),
-      type,
-      projectId: filed.projectId,
-      teamSlug: filed.teamSlug,
-    });
-    if (failure !== null) {
-      setError(failure);
-    } else {
+    try {
+      await onSave({
+        title: title.get(),
+        body: body.get(),
+        type,
+        projectId: filed.projectId,
+        teamSlug: filed.teamSlug,
+        ...vouch.body,
+      });
       onCancel();
+    } catch (err: unknown) {
+      vouch.refused(err, 'Save');
     }
   };
   return (
@@ -165,11 +168,11 @@ function MergeForm({
       </p>
       <Label className="flex flex-col items-start gap-1 text-xs">
         Title
-        <LiveInput text={title} />
+        <LiveInput text={title} onChange={() => vouch.drop()} />
       </Label>
       <Label className="flex flex-col items-start gap-1 text-xs">
         Text
-        <LiveTextarea rows={6} text={body} />
+        <LiveTextarea rows={6} text={body} onChange={() => vouch.drop()} />
       </Label>
       <div
         data-slot="memory-finding-merge-filing"
@@ -413,7 +416,14 @@ export function MemoryCheckPanel({
         <span
           data-slot="memory-check-estimate"
           className="text-xs text-muted-foreground tabular-nums">
-          {check.pairsLoading || estimate === null ? (
+          {check.pairsError !== null ? (
+            <LoadFailed
+              layout="inline"
+              what="the likely pairs"
+              message={check.pairsError}
+              onRetry={check.retryPairs}
+            />
+          ) : check.pairsLoading || estimate === null ? (
             <span className="inline-flex items-center gap-1">
               <Spinner /> Finding likely pairs…
             </span>
@@ -425,7 +435,12 @@ export function MemoryCheckPanel({
           type="button"
           size="sm"
           title="Ask your agent about these pairs, a batch at a time. It is billed to its account."
-          disabled={settings === null || check.pairsLoading || count === 0}
+          disabled={
+            settings === null ||
+            check.pairsLoading ||
+            check.pairsError !== null ||
+            count === 0
+          }
           onClick={check.start}>
           {count === 0 && !check.pairsLoading && estimate !== null
             ? 'No new pairs to check'
@@ -446,9 +461,17 @@ export function MemoryCheckPanel({
             : check.error}
         </ErrorText>
       )}
+      {check.findingsError === null ? null : (
+        <LoadFailed
+          layout="inline"
+          what="the findings"
+          message={check.findingsError}
+          onRetry={check.retryFindings}
+        />
+      )}
       {check.findings.length === 0 ? (
         check.running ? null : !check.findingsLoaded ? (
-          check.error === null ? (
+          check.findingsError === null ? (
             <LoadingState className="h-auto py-8">
               Loading findings…
             </LoadingState>

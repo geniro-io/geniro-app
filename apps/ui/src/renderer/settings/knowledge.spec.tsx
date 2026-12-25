@@ -4,9 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  applySettingsDeepPatch,
   DEFAULT_SETTINGS,
   type KnowledgeSettings,
   type Settings,
+  type SettingsDeepPatch,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { runtime } from '../__tests__/remote-runtime';
@@ -30,7 +32,7 @@ vi.mock('../remote/remote-session', async (importOriginal) =>
 
 let container: HTMLDivElement;
 let root: Root;
-let writes: Partial<Settings>[];
+let writes: SettingsDeepPatch[];
 
 function install(knowledge: KnowledgeSettings): void {
   writes = [];
@@ -40,6 +42,11 @@ function install(knowledge: KnowledgeSettings): void {
     updateSettings: (patch) => {
       writes.push(patch);
       stored = { ...stored, ...patch };
+      return Promise.resolve(stored);
+    },
+    patchSettings: (patch) => {
+      writes.push(patch);
+      stored = applySettingsDeepPatch(stored, patch);
       return Promise.resolve(stored);
     },
   });
@@ -138,9 +145,7 @@ describe('Knowledge settings', () => {
 
     await press(switchOf());
 
-    expect(writes).toEqual([
-      { knowledge: { enabled: false, agentWrites: 'direct' } },
-    ]);
+    expect(writes).toEqual([{ knowledge: { enabled: false } }]);
     expect(agentWritesOptions().every((option) => option.disabled)).toBe(true);
   });
 
@@ -150,9 +155,7 @@ describe('Knowledge settings', () => {
 
     await press(agentWritesOption('Wait for my review'));
 
-    expect(writes).toEqual([
-      { knowledge: { enabled: true, agentWrites: 'review' } },
-    ]);
+    expect(writes).toEqual([{ knowledge: { agentWrites: 'review' } }]);
   });
 });
 
@@ -199,9 +202,7 @@ describe('Knowledge settings — a narrow window', () => {
     ].find((button) => button.textContent === 'Wait for my review')!;
     await press(option);
 
-    expect(writes).toEqual([
-      { knowledge: { enabled: true, agentWrites: 'review' } },
-    ]);
+    expect(writes).toEqual([{ knowledge: { agentWrites: 'review' } }]);
   });
 });
 

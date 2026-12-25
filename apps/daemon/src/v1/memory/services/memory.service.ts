@@ -612,6 +612,12 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     return run ? this.scope.placeOf(run) : { projectId: null, teamSlug: null };
   }
 
+  /** One entry by its id, whatever its scope and status; null once it is purged. */
+  async entryById(id: string): Promise<MemoryEntry | null> {
+    const row = await this.memories.getById(id, this.em.fork());
+    return row ? toEntry(row) : null;
+  }
+
   /** {@link scopeOf} for a run whose row does not exist yet. */
   scopeFor(facts: RunPlaceFacts): Promise<RunPlace> {
     return this.scope.placeFor(facts);
@@ -1492,8 +1498,8 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   /**
    * Write one new entry of the user's in place of several and forget those as
    * one cleanup batch, each linked to the new one. All or nothing: a refusal
-   * of the new entry — a near-duplicate of a third entry included — forgets
-   * nothing. The user saw and edited the whole text, so the new entry is the
+   * of the new entry — a near-duplicate of a third entry the user did not
+   * vouch past included — forgets nothing. The user saw and edited the whole text, so the new entry is the
    * user's own and reaches every run's index.
    */
   merge(input: MemoryMergeRequest): Promise<MemoryMergeOutcome> {
@@ -1527,7 +1533,10 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         title: input.title,
         body: input.body,
         type: input.type,
-        notDuplicateOf: sources.map((row) => memoryHandle(row.handle)),
+        notDuplicateOf: [
+          ...sources.map((row) => memoryHandle(row.handle)),
+          ...(input.notDuplicateOf ?? []),
+        ],
       };
       let written: Memory;
       try {

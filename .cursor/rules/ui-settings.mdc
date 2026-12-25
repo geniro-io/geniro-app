@@ -10,6 +10,7 @@ alwaysApply: false
 
 - Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own.
 - A static row's label, hint and description live once, in `settings/catalog/<section>.ts`, and the row spreads `settingRow(entry)`, so search, onboarding and the screen read one text. A row hidden on a paired device is `desktopOnly`.
+- A nested settings object is read and written through `useNestedSetting`: one field a write, read again on `onSettingsChanged`, so a phone and the Mac never put back each other's values.
 - Every settings write goes through `useSettingsSave().track`, so the header reads Saving…, Saved or Not saved with Retry. Free text saves through `useDebouncedPersist`; an unsavable value stays on screen with its error and is never written.
 - Settings are never hidden behind a tab, and what waits on the user shows first (user decision).
 - Lists are the daemon's, re-read on their change announce and after a reconnect, never folded or edited in place. Usage figures are never polled.
@@ -50,6 +51,7 @@ alwaysApply: false
 
 ## Memory and lessons
 
+- `useMemoryEditor` is the one entry form of Settings, a team's page and the thread's card: every way out of typed text asks first, a list read again never closes it, and a stale save keeps the text and shows the entry as it stands.
 - An agent's entry not yet approved offers Approve; which entries the index may list: `daemon-memory.md` → _What a run carries_.
 - Least used draws no filters; its batch Forget asks nothing, since Undo covers it; a row's own Forget asks (user decisions). Arming automatic forgetting confirms with the daemon's figure first. The sweep is the daemon's.
 - A merge keeps the narrower scope by default, so a project's facts never turn global unasked.

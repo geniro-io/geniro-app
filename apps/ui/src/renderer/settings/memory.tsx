@@ -27,8 +27,8 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { CountBadge } from '../components/count-badge';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { createLiveValue, useOwnLiveValue } from '../components/live-value';
-import { DataState, LoadingState } from '../components/load-state';
+import { useOwnLiveValue } from '../components/live-value';
+import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import {
   BatchSummary,
   MemoryCleanupDialog,
@@ -36,12 +36,12 @@ import {
 } from '../components/memory-cleanup-dialog';
 import {
   MemoryForm,
-  type MemoryFormValue,
   type MemoryTeamOption,
   scopeSelectValue,
   teamSlugOfScope,
 } from '../components/memory-form';
 import { MemoryImportDialog } from '../components/memory-import-dialog';
+import { MemoryLeaveQuestion } from '../components/memory-leave-question';
 import { MemoryRow } from '../components/memory-row';
 import { MemorySortPanel } from '../components/memory-sort-panel';
 import { MEMORY_TYPES, memoryTypeLabel } from '../components/memory-types';
@@ -59,15 +59,20 @@ import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
+import type { LessonsChangeClient } from '../components/use-lessons-changes';
+import {
+  type MemoryChangeClient,
+  useMemoryChanges,
+} from '../components/use-memory-changes';
 import {
   awaitsApproval,
   editingOf,
   movableReach,
+  newEditing,
   useMemoryEditor,
 } from '../components/use-memory-editor';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
-import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { LessonsSettingsPanel } from './lessons-settings';
@@ -83,6 +88,7 @@ import { type CheckClient, useMemoryCheck } from './use-memory-check';
 import { type CleanupClient, useMemoryCleanup } from './use-memory-cleanup';
 import { type TeamsClient, useMemoryImport } from './use-memory-import';
 import { useMemoryTriage } from './use-memory-triage';
+import { useNestedSetting } from './use-nested-setting';
 import {
   LessonProposalRow,
   SavedLessons,
@@ -260,8 +266,14 @@ export function cleanupLine(summary: MemoryReviewSummaryDto): string {
   return `${parts.join(' · ')}.${since}`;
 }
 
-function emptyValue(projectId: string | null): MemoryFormValue {
-  return { title: '', body: '', type: 'project', projectId, teamSlug: null };
+/** `entries` with the one being edited always among them, so its form stays where it is typed in. */
+function withEdited(
+  entries: readonly MemoryEntry[],
+  edited: MemoryEntry | null,
+): readonly MemoryEntry[] {
+  return edited === null || entries.some((entry) => entry.id === edited.id)
+    ? entries
+    : [...entries, edited];
 }
 
 /**
@@ -289,10 +301,10 @@ export function Memory({
   cliDetections = null,
 }: {
   api: MemoriesClient | null;
-  client: Pick<DaemonClient, 'onMemoryChanged'> | null;
+  client: MemoryChangeClient | null;
   /** The lessons spend reads, and the live socket that re-reads them. */
   lessonsApi?: DaemonApis['lessons'] | null;
-  lessonsClient?: Pick<DaemonClient, 'onLessonsChanged'> | null;
+  lessonsClient?: LessonsChangeClient | null;
   /** A waiting lesson's target picker lists the project's documents. */
   knowledgeApi?: DaemonApis['knowledge'] | null;
   /** Which CLIs this machine can run, for the lessons pickers; null until probed. */
@@ -312,7 +324,11 @@ export function Memory({
   capabilities?: CapabilitiesDto | null;
   capabilitiesLoading?: boolean;
 }): React.JSX.Element {
-  const [memory, setMemory] = useState<MemorySettings | null>(null);
+  const memorySetting = useNestedSetting('memory', (settings) => {
+    setAutoForgetDays(settings.memoryAutoForgetAfterDays);
+    setRemoveNotUseful(settings.memoryRemoveNotUseful);
+  });
+  const memory = memorySetting.value;
   const [autoForgetDays, setAutoForgetDays] = useState<number | null>();
   const [removeNotUseful, setRemoveNotUseful] = useState<boolean>();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -348,30 +364,21 @@ export function Memory({
   const [approvingAll, setApprovingAll] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const pendingShow = useShowAll(pending, PENDING_SHOWN);
+  /** Why a press did nothing; {@link readError} is the lists' own. */
   const [error, setError] = useState<string | null>(null);
-  const {
-    editing,
-    setEditing,
-    formError,
-    setFormError,
-    saving,
-    busy,
-    setStatus,
-    setIndexed,
-    submit,
-  } = useMemoryEditor(api, {
+  const [readError, setReadError] = useState<string | null>(null);
+  const editor = useMemoryEditor(api, {
     onSaved: () => read(),
     onStatusError: setError,
   });
+  const { editing, formError, saving, busy, setStatus, setIndexed } = editor;
+  const edited = editing?.kind === 'edit' ? editing.entry : null;
   const [note, setNote] = useState<string | null>(null);
   const memoryImport = useMemoryImport({
     api,
     teams,
     onSettingsRead: (settings) => adoptTriageSettings(settings),
-    onImported: (line, imported) => {
-      if (imported !== null) {
-        setMemory(imported);
-      }
+    onImported: (line) => {
       setNote(line);
       read();
     },
@@ -563,10 +570,11 @@ export function Memory({
           setIndexFit(everyChat);
         }
         setLoaded(true);
+        setReadError(null);
       })
       .catch((err: unknown) => {
         if (mine === generation.current) {
-          setError(describeDaemonError(err));
+          setReadError(describeDaemonError(err));
         }
       });
   }, [api, filters, focus, query]);
@@ -590,35 +598,7 @@ export function Memory({
     };
   }, [query, read]);
 
-  useEffect(() => {
-    if (client === null) {
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const off = client.onMemoryChanged(() => {
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-      timer = setTimeout(read, REFRESH_DELAY_MS);
-    });
-    return () => {
-      off();
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-    };
-  }, [client, read]);
-
-  useEffect(() => {
-    void window.geniro
-      .getSettings()
-      .then((settings) => {
-        setMemory(settings.memory);
-        setAutoForgetDays(settings.memoryAutoForgetAfterDays);
-        setRemoveNotUseful(settings.memoryRemoveNotUseful);
-      })
-      .catch((err: unknown) => setError(describeDaemonError(err)));
-  }, []);
+  useMemoryChanges(client, read);
 
   const current = memory ?? DEFAULT_MEMORY;
   const lastPass = cleanup.summary?.lastPass ?? [];
@@ -645,16 +625,11 @@ export function Memory({
     }
   };
 
-  const saveSettings = (nextMemory: MemorySettings): void => {
-    const before = memory;
-    setMemory(nextMemory);
+  const saveSettings = (patch: Partial<MemorySettings>): void => {
     setError(null);
-    void window.geniro
-      .updateSettings({ memory: nextMemory })
-      .catch((err: unknown) => {
-        setMemory(before);
-        setError(describeDaemonError(err));
-      });
+    memorySetting
+      .change(patch)
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   };
 
   const pickTriage = (next: MemoryTriageConfig): void => {
@@ -881,11 +856,10 @@ export function Memory({
         saving={saving}
         error={formError}
         submitLabel="Save"
-        onSubmit={() => void submit()}
-        onCancel={() => {
-          setEditing(null);
-          setFormError(null);
-        }}
+        changed={editing.changed}
+        onTakeChanged={editor.takeChanged}
+        onSubmit={() => void editor.submit()}
+        onCancel={editor.close}
       />
     ) : (
       <MemoryRow
@@ -900,10 +874,7 @@ export function Memory({
         onEdit={
           entry.status === 'forgotten'
             ? undefined
-            : () => {
-                setFormError(null);
-                setEditing(editingOf(entry));
-              }
+            : () => editor.open(editingOf(entry))
         }
         onForget={
           entry.status === 'forgotten'
@@ -972,14 +943,7 @@ export function Memory({
                 size="sm"
                 title="Write a note yourself that agents can use."
                 disabled={api === null}
-                onClick={() => {
-                  setFormError(null);
-                  setEditing({
-                    kind: 'new',
-                    vouched: [],
-                    value: createLiveValue(emptyValue(null)),
-                  });
-                }}>
+                onClick={() => editor.open(newEditing())}>
                 <Plus aria-hidden="true" />
                 New entry
               </Button>
@@ -1017,19 +981,20 @@ export function Memory({
               saving={saving}
               error={formError}
               submitLabel="Add"
-              onSubmit={() => void submit()}
-              onCancel={() => {
-                setEditing(null);
-                setFormError(null);
-              }}
+              onSubmit={() => void editor.submit()}
+              onCancel={editor.close}
             />
           ) : null}
         </>
       ) : null}
       <DataState
         what="memory entries"
-        data={loaded ? entries : null}
-        error={error}
+        data={
+          loaded
+            ? withEdited(entries, edited?.status === 'pending' ? null : edited)
+            : null
+        }
+        error={readError}
         loading={
           <LoadingState className="h-auto py-8">
             Loading memory entries…
@@ -1049,9 +1014,9 @@ export function Memory({
             </EmptyState>
           )
         }>
-        {() => (
+        {(listed) => (
           <SettingsList aria-label="Memory entries">
-            {entries.map((entry) => (
+            {listed.map((entry) => (
               <li key={entry.id}>{row(entry)}</li>
             ))}
           </SettingsList>
@@ -1104,7 +1069,10 @@ export function Memory({
             ) : null
           }>
           <SettingsList aria-label="Waiting entries and lessons">
-            {pendingShow.shown.map((entry) => (
+            {withEdited(
+              pendingShow.shown,
+              edited?.status === 'pending' ? edited : null,
+            ).map((entry) => (
               <li key={entry.id}>{row(entry, true)}</li>
             ))}
             {lessonShow.shown.map((proposal) => (
@@ -1167,9 +1135,7 @@ export function Memory({
               id="settings-memory-enabled"
               checked={current.enabled}
               disabled={memory === null}
-              onCheckedChange={(on) =>
-                saveSettings({ ...current, enabled: on })
-              }
+              onCheckedChange={(on) => saveSettings({ enabled: on })}
             />
           </SettingsPanelRow>
           <SettingsPanelRow
@@ -1182,9 +1148,7 @@ export function Memory({
               value={current.agentWrites}
               disabled={memory === null}
               size={narrow ? 'touch' : 'default'}
-              onSelect={(agentWrites) =>
-                saveSettings({ ...current, agentWrites })
-              }
+              onSelect={(agentWrites) => saveSettings({ agentWrites })}
             />
           </SettingsPanelRow>
           <SettingsPanelRow
@@ -1195,9 +1159,7 @@ export function Memory({
               id="settings-memory-native-off"
               checked={current.nativeMemoryOff}
               disabled={memory === null || !current.enabled}
-              onCheckedChange={(on) =>
-                saveSettings({ ...current, nativeMemoryOff: on })
-              }
+              onCheckedChange={(on) => saveSettings({ nativeMemoryOff: on })}
             />
           </SettingsPanelRow>
         </SettingsPanel>
@@ -1236,6 +1198,7 @@ export function Memory({
                 size="sm"
                 variant="outline"
                 title="Bring back every entry the last cleanup forgot."
+                busy={cleanup.undoing.length > 0}
                 onClick={() =>
                   cleanup.undoPass(lastPass.map((batch) => batch.batchId))
                 }>
@@ -1252,6 +1215,7 @@ export function Memory({
                 size="sm"
                 variant="outline"
                 title="Bring back the entries the last cleanup forgot."
+                busy={cleanup.undoing.length > 0}
                 onClick={() => {
                   const last = cleanup.summary?.lastBatch;
                   if (last) {
@@ -1353,8 +1317,30 @@ export function Memory({
 
   return (
     <div data-slot="memory" className="flex min-w-0 flex-col gap-[16px]">
-      {error !== null && loaded && (
+      {error === null ? null : (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
+      )}
+      {cleanup.open || cleanup.actionError === null ? null : (
+        <ErrorBanner
+          message={cleanup.actionError}
+          onDismiss={cleanup.dismissActionError}
+        />
+      )}
+      {readError === null || !loaded ? null : (
+        <LoadFailed
+          layout="inline"
+          what="the newest entries"
+          message={readError}
+          onRetry={read}
+        />
+      )}
+      {memorySetting.readError === null ? null : (
+        <LoadFailed
+          layout="inline"
+          what="the memory settings"
+          message={memorySetting.readError}
+          onRetry={memorySetting.retry}
+        />
       )}
       {note !== null && (
         <p className="type-meta text-muted-foreground" role="status">
@@ -1367,6 +1353,7 @@ export function Memory({
         {entriesGroup}
       </SettingsGroups>
 
+      <MemoryLeaveQuestion editor={editor} />
       <MemoryCleanupDialog
         open={cleanup.open}
         onOpenChange={(open) =>
@@ -1392,7 +1379,9 @@ export function Memory({
         loading={cleanup.loading}
         answered={cleanup.answered}
         onRetry={cleanup.retry}
-        error={cleanup.error}
+        error={cleanup.readError}
+        actionError={cleanup.actionError}
+        undoing={cleanup.undoing}
         selected={cleanup.selected}
         tickSkipped={cleanup.tickSkipped}
         ticking={cleanup.ticking}

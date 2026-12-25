@@ -15,6 +15,7 @@ import {
   type KnowledgeToolEntry,
   knowledgeToolEntryOf,
   KnowledgeToolRow,
+  searchNamedPlace,
 } from './knowledge-tool-row';
 import type { ToolPair } from './transcript-groups';
 
@@ -1102,5 +1103,32 @@ describe('a knowledge_read sent under another name for the handle', () => {
         pair('knowledge_read', { [key]: 'release-checklist' }),
       ),
     ).toMatchObject({ tool: 'knowledge_read', handle: 'release-checklist' });
+  });
+});
+
+describe('searchNamedPlace', () => {
+  it('asks each place the call named on its own, so other places’ documents never crowd its matches out', async () => {
+    const listKnowledge = vi.fn((request: { place?: string } = {}) =>
+      Promise.resolve({
+        documents: [aKnowledgeHead({ id: `in ${request.place ?? 'any'}` })],
+        next: null,
+      }),
+    );
+
+    const found = await searchNamedPlace(
+      { listKnowledge } as unknown as Parameters<typeof searchNamedPlace>[0],
+      { project: null, team: 'dev-team' },
+      { search: 'release', archived: true },
+    );
+
+    expect(found.map(({ id }) => id)).toEqual([
+      'in team:dev-team',
+      'in global',
+    ]);
+    expect(listKnowledge).toHaveBeenCalledWith({
+      place: 'team:dev-team',
+      q: 'release',
+      status: 'archived',
+    });
   });
 });

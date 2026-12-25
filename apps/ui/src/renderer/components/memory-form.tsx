@@ -141,6 +141,8 @@ export function MemoryForm({
   saving,
   error,
   submitLabel,
+  changed = null,
+  onTakeChanged,
   onSubmit,
   onCancel,
 }: {
@@ -153,6 +155,9 @@ export function MemoryForm({
   saving: boolean;
   error: string | null;
   submitLabel: string;
+  /** The entry as another save left it meanwhile: shown beside the typed text, which the next save puts over it. */
+  changed?: MemoryEntry | null;
+  onTakeChanged?: () => void;
   onSubmit: () => void;
   onCancel: () => void;
 }): React.JSX.Element {
@@ -271,6 +276,32 @@ export function MemoryForm({
           />
         </Field>
       )}
+      {changed === null ? null : (
+        <div
+          role="status"
+          data-slot="memory-form-changed"
+          className="flex min-w-0 flex-col gap-2 rounded-lg bg-attention-soft p-3 text-[12.5px]">
+          <p className="m-0">
+            Changed elsewhere. Your text is kept above; the entry now reads:
+          </p>
+          <div className="max-h-[160px] min-w-0 overflow-y-auto">
+            <p className="m-0 font-medium break-words">{changed.title}</p>
+            <p className="m-0 break-words whitespace-pre-wrap text-muted-foreground">
+              {changed.body}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            title="Fill the form with that text. What you typed goes."
+            disabled={saving}
+            onClick={onTakeChanged}>
+            Use that text
+          </Button>
+        </div>
+      )}
       {error === null ? null : <ErrorText>{error}</ErrorText>}
       <div data-keyboard-actions="" className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
@@ -281,7 +312,7 @@ export function MemoryForm({
           size="sm"
           disabled={!canSubmit}
           onClick={onSubmit}>
-          {submitLabel}
+          {changed === null ? submitLabel : 'Save over it'}
         </Button>
       </div>
     </div>

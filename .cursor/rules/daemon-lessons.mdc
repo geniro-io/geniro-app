@@ -12,7 +12,7 @@ alwaysApply: false
 
 - Archiving a thread closes its stretch and queues it only when it holds a learning signal (`utils/lesson-signals.fold.ts`, model-free) and reflections are on: the app's mode, then the team's, then the project's; the app's `off` wins. Nothing else closes a stretch (user decision). A thread has at most one queued stretch (a later close extends it) and one reflection at a time; Reflect now takes the queued stretch over, so nothing is read and billed twice. An analysis, builder or project chat is never reflected on.
 - The archive dialog's own choice (`?lessons=reflect|skip`) beats the settings for that archive, handed over before the archive lands and dropped when it fails. `skip` marks the stretch skipped, a queued one of that thread included, and moves the thread's watermark past it in one transaction, so nothing reflects on it later.
-- `LessonAutoRunner` runs one queued segment at a time under a lease and never reads the settings again. A lease that runs out cancels that hidden chat first, then counts a failed attempt. A reflection that ended cleanly without filing is asked once in the same chat to file; any other ending without it, or a second miss, is a failed attempt; past the attempts it is `failed` with its reason. No spend limit (user decision). A delete takes no lessons.
+- `LessonAutoRunner` starts nothing before the lessons settings arrive, runs one queued segment at a time under a lease and never reads the settings again. A lease that runs out cancels that hidden chat first, then counts a failed attempt. A reflection that ended cleanly without filing is asked once in the same chat to file; any other ending without it, or a second miss, is a failed attempt; past the attempts it is `failed` with its reason. No spend limit (user decision). A delete takes no lessons.
 - It runs as the press says, else the configured reflector, else as the source thread ran. Nothing falls back to another CLI or account.
 
 ## The hidden chat
@@ -33,6 +33,7 @@ alwaysApply: false
 ## The user's decisions
 
 - Open to paired devices. Update rule and Move up refuse an entry outside the scope the lesson aims at (`entryInTargetPlace`, the test auto-apply makes too), and the wire says so before the press.
+- Edit refuses with `LESSON_ENTRY_CHANGED` once the entry no longer holds the lesson's text: the form shows the lesson, so its save would undo what stands there. An entry approved or forgotten in the memory itself settles its lesson's outcome too.
 - Each decision writes a `lesson_outcome` row, the newest per proposal winning. Lists and counts are folded over every row, never a page.
 
 ## Spend

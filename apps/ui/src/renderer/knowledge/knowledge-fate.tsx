@@ -40,6 +40,18 @@ export interface KnowledgeHeld {
   settled: boolean;
 }
 
+/** How many documents `place` holds; null when the count failed. */
+export function countKnowledge(
+  knowledgeApi: DaemonApis['knowledge'],
+  place: string,
+): Promise<number | null> {
+  return knowledgeApi.knowledgeCounts().then(
+    (counts) =>
+      counts.places.find((row) => row.place === place)?.documents ?? 0,
+    () => null,
+  );
+}
+
 /**
  * How many documents `place` holds, read when it is named. A delete must not go
  * ahead on the default fate before the user could see the question.
@@ -59,13 +71,7 @@ export function useKnowledgeHeld(
       return;
     }
     let live = true;
-    knowledgeApi
-      .knowledgeCounts()
-      .then(
-        (counts) =>
-          counts.places.find((row) => row.place === place)?.documents ?? 0,
-        () => null,
-      )
+    countKnowledge(knowledgeApi, place)
       .then((count) => {
         if (live) {
           setRead({ place, count });

@@ -1085,7 +1085,7 @@ export function CommandCenter({
     sameJson,
   );
   const { groups: rosterMonitors, refresh: refreshRosterMonitors } =
-    useRosterMonitors(apis.chats, rosterMonitorThreads);
+    useRosterMonitors(apis.chats, rosterMonitorThreads, client);
   const rosterPullRequests = useKeptWhileSame(
     useMemo(
       () =>

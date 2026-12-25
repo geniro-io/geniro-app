@@ -102,15 +102,19 @@ function pendingReads() {
 
 function boardChanges() {
   let announce: (() => void) | null = null;
+  let lost: (() => void) | null = null;
   const client = {
     onCommandCenterChanged: (listener: () => void) => {
       announce = listener;
       return () => undefined;
     },
     onCommandCenterContact: () => () => undefined,
-    onReconnect: () => () => undefined,
+    onReconnect: (listener: () => void) => {
+      lost = listener;
+      return () => undefined;
+    },
   } as unknown as DaemonClient;
-  return { client, change: () => announce!() };
+  return { client, change: () => announce!(), reconnect: () => lost!() };
 }
 
 const openRoot = mountRoots();
@@ -197,6 +201,112 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
     expect(state.hasMore).toBe(true);
   });
 
+  async function reconnectAndRead(
+    board: ReturnType<typeof boardChanges>,
+  ): Promise<void> {
+    await act(async () => {
+      board.reconnect();
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+  }
+
+  it('starts the list again when a full page after a reconnect reaches nothing held', async () => {
+    const { reads, board } = await open();
+    await act(async () => state.loadOlder());
+    await act(async () => {
+      reads
+        .read(1)
+        .answer(pageOf([event('e1', '2026-11-17T10:00:00.000Z')], null));
+    });
+    await reconnectAndRead(board);
+
+    await act(async () => {
+      reads
+        .read(2)
+        .answer(
+          pageOf(
+            [event('e9', '2026-11-17T18:00:00.000Z')],
+            '2026-11-17T18:00:00.000Z',
+          ),
+        );
+    });
+
+    expect(state.events.map((item) => item.id)).toEqual(['e9']);
+    expect(state.hasMore).toBe(true);
+  });
+
+  it('starts the list again although a read sent before the reconnect answered after it', async () => {
+    const { reads, board } = await open();
+    await act(async () => state.loadOlder());
+    await act(async () => {
+      reads
+        .read(1)
+        .answer(pageOf([event('e1', '2026-11-17T10:00:00.000Z')], null));
+    });
+    await boardChangesAndNewestReadStarts(board);
+    await act(async () => board.reconnect());
+    await act(async () => {
+      reads
+        .read(2)
+        .answer(
+          pageOf(
+            [
+              event('e3', '2026-11-17T12:00:00.000Z'),
+              event('e2', '2026-11-17T11:00:00.000Z'),
+            ],
+            '2026-11-17T11:00:00.000Z',
+          ),
+        );
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+
+    await act(async () => {
+      reads
+        .read(3)
+        .answer(
+          pageOf(
+            [event('e9', '2026-11-17T18:00:00.000Z')],
+            '2026-11-17T18:00:00.000Z',
+          ),
+        );
+    });
+
+    expect(state.events.map((item) => item.id)).toEqual(['e9']);
+    expect(state.hasMore).toBe(true);
+  });
+
+  it('keeps what was held after a reconnect when the new page reaches it', async () => {
+    const { reads, board } = await open();
+    await act(async () => state.loadOlder());
+    await act(async () => {
+      reads
+        .read(1)
+        .answer(pageOf([event('e1', '2026-11-17T10:00:00.000Z')], null));
+    });
+    await reconnectAndRead(board);
+
+    await act(async () => {
+      reads
+        .read(2)
+        .answer(
+          pageOf(
+            [
+              event('e4', '2026-11-17T13:00:00.000Z'),
+              event('e3', '2026-11-17T12:00:00.000Z'),
+            ],
+            '2026-11-17T12:00:00.000Z',
+          ),
+        );
+    });
+
+    expect(state.events.map((item) => item.id)).toEqual([
+      'e4',
+      'e3',
+      'e2',
+      'e1',
+    ]);
+  });
+
   it('keeps the older page, and the list whole, when the refresh that landed first carried new events', async () => {
     const { reads, board } = await open();
     await act(async () => state.loadOlder());
@@ -210,8 +320,9 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
             [
               event('e5', '2026-11-17T14:00:00.000Z'),
               event('e4', '2026-11-17T13:00:00.000Z'),
+              event('e3', '2026-11-17T12:00:00.000Z'),
             ],
-            '2026-11-17T13:00:00.000Z',
+            '2026-11-17T12:00:00.000Z',
           ),
         );
     });

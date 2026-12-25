@@ -10,7 +10,6 @@ import type {
 import {
   ApprovalModeSelect,
   approvalOptions,
-  MODE_LABELS,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
 import {
@@ -46,6 +45,7 @@ import {
   type RegistryServers,
   withNodeSwitches,
 } from './node-mcp-switches';
+import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 import { useNodeMcp } from './use-node-mcp';
 
@@ -288,7 +288,6 @@ export function MemberBackup({
     (entry) => entry.agent === backup.agent,
   );
   const approval = backup.approval ?? memberApproval;
-  const unoffered = approvals?.modes.includes(approval) === false;
   return (
     <>
       <ValueRows>
@@ -344,16 +343,11 @@ export function MemberBackup({
                 onChange({ ...backup, approval: next as TeamApproval })
               }
             />
-            {unoffered ? (
-              <p
-                data-slot="backup-approval-note"
-                className="m-0 px-[14px] pb-[9px] text-[12px] text-warning">
-                This CLI does not offer “
-                {MODE_LABELS.find((mode) => mode.value === approval)?.label ??
-                  approval}
-                ”, so calls on it may stop to ask.
-              </p>
-            ) : null}
+            <UnofferedApprovalNote
+              slot="backup-approval-note"
+              capability={approvals}
+              mode={approval}
+            />
           </div>
         )}
       </ValueRows>

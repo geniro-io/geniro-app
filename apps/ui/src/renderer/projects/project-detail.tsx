@@ -998,6 +998,7 @@ export function ProjectDetail({
                 projectId={project.id}
                 slug={teamSlug}
                 apis={apis}
+                client={client}
                 chatWorking={chatWorking}
                 reloadKey={chatTurns}
                 flushRef={overlayFlush}

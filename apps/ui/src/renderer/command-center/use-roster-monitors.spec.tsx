@@ -34,8 +34,16 @@ let container: HTMLDivElement;
 let root: Root;
 let seen: readonly MonitorGroup[] = [];
 
+let reconnect: () => void = () => undefined;
+const client = {
+  onReconnect: (listener: () => void) => {
+    reconnect = listener;
+    return () => undefined;
+  },
+};
+
 function Probe({ threads }: { threads: readonly RosterMonitorThread[] }): null {
-  ({ groups: seen } = useRosterMonitors(api, threads));
+  ({ groups: seen } = useRosterMonitors(api, threads, client));
   return null;
 }
 
@@ -114,6 +122,18 @@ describe('useRosterMonitors', () => {
       stopDetachedProcessesDto: { monitorIds: ['b1'] },
     });
     expect(readRunState).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads again on a reconnect, a thread whose read had failed included', async () => {
+    readRunState.mockRejectedValueOnce(new Error('daemon gone'));
+    await render([thread('run-a', 1)]);
+    expect(seen).toEqual([]);
+
+    await act(async () => {
+      reconnect();
+    });
+
+    expect(seen.map((group) => group.id)).toEqual(['run-a']);
   });
 
   it('hands the row why a stop failed and reads the threads again', async () => {

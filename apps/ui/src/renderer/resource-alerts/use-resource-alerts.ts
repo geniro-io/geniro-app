@@ -128,7 +128,14 @@ export function useResourceAlerts({
       setStoppingId(id);
       setError(null);
       try {
-        await apis.chats.stopResourceAlertCommand({ alertId: id });
+        const answer = await apis.chats.stopResourceAlertCommand({
+          alertId: id,
+        });
+        if (answer.stoppedPids.length === 0) {
+          setError(
+            'Nothing was stopped: the command had already ended or could not be stopped.',
+          );
+        }
       } catch (err) {
         // The daemon no longer knows the alert: its command has ended.
         if (daemonErrorStatus(err) !== 404) {

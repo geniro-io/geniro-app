@@ -250,13 +250,14 @@ export interface FireMark {
 export function runMark(
   state: ScheduleFireState,
   hold: ScheduleBusy | null,
+  reason: string | null = null,
 ): FireMark {
   if (hold === ScheduleBusy.Waiting) {
     return { state: 'needs-you', word: 'Waiting on you' };
   }
-  return fireMark(
-    hold === ScheduleBusy.Working ? ScheduleFireState.Started : state,
-  );
+  return hold === ScheduleBusy.Working
+    ? fireMark(ScheduleFireState.Started)
+    : fireMark(state, reason);
 }
 
 /** The Last run column: the chat that holds the schedule, else the newest fire. */
@@ -272,10 +273,16 @@ export function lastRunOf(
   }
   return lastRun === null
     ? null
-    : { mark: fireMark(lastRun.state), at: lastRun.at };
+    : { mark: fireMark(lastRun.state, lastRun.reason), at: lastRun.at };
 }
 
-export function fireMark(state: ScheduleFireState): FireMark {
+export function fireMark(
+  state: ScheduleFireState,
+  reason: string | null = null,
+): FireMark {
+  if (state === ScheduleFireState.Done && reason === 'stopped') {
+    return { state: 'stopped', word: 'Stopped' };
+  }
   switch (state) {
     case ScheduleFireState.Claimed:
       return { state: 'working', word: 'Starting' };

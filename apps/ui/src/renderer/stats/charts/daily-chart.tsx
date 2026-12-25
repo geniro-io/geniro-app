@@ -150,7 +150,8 @@ function Bar({
         } as React.CSSProperties
       }
       className={cn(
-        'min-h-[2px] bg-[var(--bar)] transition-colors duration-fast ease-standard',
+        'bg-[var(--bar)] transition-colors duration-fast ease-standard',
+        height > 0 && 'min-h-[2px]',
         hovered !== undefined && 'group-hover/col:bg-[var(--bar-hovered)]',
         className,
       )}

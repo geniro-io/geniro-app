@@ -83,6 +83,28 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
     });
   });
 
+  it('reads each schedule’s last run off its newest fire, with why it did not run', async () => {
+    const other = (await db.seedSchedule((await db.seedProject()).id)).id;
+    await db.seedFire(scheduleId, {
+      state: 'done',
+      createdAt: new Date(Date.now() - 60_000),
+    });
+    await db.seedFire(scheduleId, {
+      state: 'missed',
+      reason: 'the Mac was asleep',
+    });
+    await db.seedFire(other, { state: 'failed', reason: 'no folder' });
+
+    const listed = await h.schedules.list();
+
+    expect(
+      Object.fromEntries(listed.map((row) => [row.id, row.lastRun])),
+    ).toMatchObject({
+      [scheduleId]: { state: 'missed', reason: 'the Mac was asleep' },
+      [other]: { state: 'failed', reason: 'no folder' },
+    });
+  });
+
   it('names the chat that holds the schedule after a later fire was skipped', async () => {
     await db.seedRun('r1', { scheduleId, status: 'running' });
     const fire = await db.seedFire(scheduleId, {

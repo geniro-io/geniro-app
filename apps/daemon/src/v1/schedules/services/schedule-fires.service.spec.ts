@@ -711,6 +711,34 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       });
     });
 
+    it('keeps why the marked run was missed after a later start fails for another reason', async () => {
+      const schedule = await db.seedSchedule(project.id, {
+        nextFireAt: at(9, 0, 16),
+      });
+      vi.setSystemTime(at(11, 55));
+      await db.seedFire(schedule.id, { state: 'claimed', dueAt: at(11, 55) });
+      vi.setSystemTime(at(12, 6));
+      await h.fires.claimDue();
+      vi.setSystemTime(at(12, 7));
+      const retry = await db.seedFire(schedule.id, {
+        state: 'claimed',
+        dueAt: at(12, 7),
+      });
+      h.startProjectRun.mockRejectedValueOnce(new Error('no worktree'));
+      await expect(h.fires.start(retry.id, START)).rejects.toThrow();
+
+      const [read] = await h.schedules.list();
+
+      expect(read?.missed).toMatchObject({
+        dueAt: at(11, 55).toISOString(),
+        reason: 'Geniro could not start it in time',
+      });
+      expect(read?.lastRun).toMatchObject({
+        state: 'failed',
+        reason: 'no worktree',
+      });
+    });
+
     it('pauses the schedule when the third start in a row fails', async () => {
       const schedule = await db.seedSchedule(project.id);
       h.startProjectRun.mockRejectedValue(new Error('no worktree'));

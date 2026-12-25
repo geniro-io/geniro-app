@@ -124,7 +124,14 @@ export function Stats({
     };
   }, [apis]);
   const projects = useProjectRefs(apis, client);
-  const { data, error, reload, dismiss } = useStats(apis, period, client);
+  const {
+    data: reading,
+    error,
+    reload,
+    dismiss,
+  } = useStats(apis, period, client);
+  const data = reading?.stats ?? null;
+  const shownPeriod = reading?.period ?? period;
   const points = useMemo(() => (data ? toDayPoints(data.days) : []), [data]);
 
   if (!handle) {
@@ -132,7 +139,7 @@ export function Stats({
   }
 
   const dates = data
-    ? formatPeriodDates(data.from, data.to, period === 'all')
+    ? formatPeriodDates(data.from, data.to, shownPeriod === 'all')
     : null;
   const periodControl = phone ? (
     <PeriodChip period={period} onSelect={setPeriod} />
@@ -217,20 +224,29 @@ export function Stats({
           ) : !data ? (
             <StatsSkeleton />
           ) : (
-            <StatsBody
-              data={data}
-              period={period}
-              points={points}
-              metric={
-                metric === 'lines' && data.activity.linesAdded === null
-                  ? 'cost'
-                  : metric
-              }
-              onMetric={setMetric}
-              phone={phone}
-              dates={dates ?? ''}
-              dimensions={dimensionsOf(data, teamNames, projects, identities)}
-            />
+            <div
+              data-slot="stats-figures"
+              aria-busy={shownPeriod !== period || undefined}
+              className={cn(
+                'flex flex-col gap-[18px] transition-opacity duration-fast ease-standard max-sm:gap-[12px]',
+                shownPeriod !== period && 'opacity-50',
+              )}>
+              <StatsBody
+                data={data}
+                period={shownPeriod}
+                points={points}
+                metric={
+                  metric === 'lines' && data.activity.linesAdded === null
+                    ? 'cost'
+                    : metric
+                }
+                onMetric={setMetric}
+                phone={phone}
+                dates={dates ?? ''}
+                dimensions={dimensionsOf(data, teamNames, projects, identities)}
+                agentLabelOf={(kind) => agentShortName(identities, kind)}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -368,6 +384,7 @@ function StatsBody({
   phone,
   dates,
   dimensions,
+  agentLabelOf,
 }: {
   data: UsageStatsDto;
   period: StatsPeriodId;
@@ -377,6 +394,7 @@ function StatsBody({
   phone: boolean;
   dates: string;
   dimensions: Record<DimensionId, DimensionSpec>;
+  agentLabelOf: (kind: string) => string;
 }): React.JSX.Element {
   const { totals, activity } = data;
   const nothingRan =
@@ -420,7 +438,7 @@ function StatsBody({
   const noCostReason =
     unpriced.length === 0
       ? 'no agent reported a cost'
-      : `${unpriced.join(' and ')} reported no cost`;
+      : `${unpriced.map(agentLabelOf).join(' and ')} reported no cost`;
   const tiles: {
     id: (typeof HERO_METRIC_IDS)[number];
     caption: string;

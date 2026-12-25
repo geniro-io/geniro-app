@@ -157,6 +157,7 @@ export function Projects({
     listed.projects !== null,
     sources,
     setActionError,
+    client,
   );
 
   const writeConfigs = useLatestCallback(
@@ -237,7 +238,9 @@ export function Projects({
       ? failure.message
       : null;
   const listError =
-    listed.error !== null && listed.error !== dismissedListError
+    listed.projects !== null &&
+    listed.error !== null &&
+    listed.error !== dismissedListError
       ? listed.error
       : null;
 

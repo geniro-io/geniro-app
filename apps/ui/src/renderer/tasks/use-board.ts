@@ -85,6 +85,8 @@ function sendFiles(
 /** Shown where the card that holds the typed text is not open. */
 const DESCRIPTION_CONFLICT =
   'Your description was not saved: the task’s description changed meanwhile. Open the task to choose which one stays.';
+const PICTURES_LEFT_OUT =
+  'its description was edited first, so that text was kept without the pictures — paste them again';
 const NO_BLOCKED: BlockedTask[] = [];
 const NO_WORKING: ActiveTask[] = [];
 const NO_TASKS: TaskDto[] = [];
@@ -371,8 +373,8 @@ export interface BoardApi {
     /** The presser was shown that the checkout is not free, and starts anyway. */
     confirmed?: boolean,
   ) => Promise<boolean>;
-  /** The card whose run is being started right now, or null. */
-  startingTaskId: string | null;
+  /** The cards whose runs are being started right now. */
+  startingTaskIds: ReadonlySet<string>;
   dismissError: () => void;
   /** Re-read the project list — the board calls this when it becomes visible. */
   refreshProjects: () => void;
@@ -492,7 +494,9 @@ export function useBoard(
       failure.projectId === selectedProjectId)
       ? failure
       : null;
-  const [startingTaskId, setStartingTaskId] = useState<string | null>(null);
+  const [startingTaskIds, setStartingTaskIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [projectsNonce, setProjectsNonce] = useState(0);
   const [connection, setConnection] = useState(0);
   /**
@@ -871,6 +875,16 @@ export function useBoard(
         },
       });
       const created = task;
+      const keep = (answered: TaskDto): void => {
+        task = answered;
+        setTasks((current) =>
+          current.map((row) =>
+            row.id === answered.id
+              ? withEditsInFlight(answered, editsInFlight.current)
+              : row,
+          ),
+        );
+      };
       setTasks((current) => [...current, created]);
       onCreated?.();
       // Pinned from the create: every call below answers with the whole card,
@@ -902,17 +916,23 @@ export function useBoard(
       description = stripStagedImages(description).trim();
       if (description !== bare) {
         try {
-          task = await apis.tasks.updateTask({
-            taskId,
-            updateTaskDto: { description },
-          });
+          keep(
+            await apis.tasks.updateTask({
+              taskId,
+              updateTaskDto: {
+                description,
+                expectedDescription: created.description,
+              },
+            }),
+          );
         } catch (err: unknown) {
-          failures.push(describeDaemonError(err));
+          failures.push(
+            daemonErrorCode(err) === 'TASK_DESCRIPTION_CHANGED'
+              ? PICTURES_LEFT_OUT
+              : describeDaemonError(err),
+          );
         }
       }
-      const keep = (answered: TaskDto): void => {
-        task = answered;
-      };
       // Files a phone picked go up by their BYTES once the card exists — it has
       // no path on this machine to bind (`TaskAttachments.onUpload`).
       failures.push(
@@ -922,19 +942,15 @@ export function useBoard(
         ].filter((refused): refused is string => refused !== null),
       );
 
-      const final = task;
-      if (final !== created) {
-        setTasks((current) =>
-          current.map((row) => (row.id === final.id ? final : row)),
-        );
-      }
       if (failures.length > 0) {
         setError(
           `The task was created, but not everything staged for it could be attached: ${[...new Set(failures)].join('; ')}`,
           dto.projectId,
+          null,
+          taskId,
         );
       }
-      return final;
+      return task;
     },
     [apis],
   );
@@ -1276,7 +1292,7 @@ export function useBoard(
       if (!apis || task === undefined) {
         return false;
       }
-      setStartingTaskId(taskId);
+      setStartingTaskIds((current) => new Set([...current, taskId]));
       setFailure((current) => (current?.taskId === taskId ? null : current));
       const takeBack = (): void => {
         setTasks((current) =>
@@ -1322,7 +1338,9 @@ export function useBoard(
         setError(failureCause(err).said, task.projectId, null, taskId);
         return false;
       } finally {
-        setStartingTaskId(null);
+        setStartingTaskIds(
+          (current) => new Set([...current].filter((id) => id !== taskId)),
+        );
       }
     },
     [apis, tasks, reload],
@@ -1427,7 +1445,7 @@ export function useBoard(
     placeTask,
     deleteTask,
     runTask,
-    startingTaskId,
+    startingTaskIds,
     dismissError,
     refreshProjects,
     refreshTasks: reload,

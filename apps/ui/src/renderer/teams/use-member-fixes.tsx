@@ -171,7 +171,7 @@ export function useMemberFixes({
 }: {
   apis: DaemonApis | null;
   client?: DaemonClient | null;
-  openMember: (memberId: string) => void;
+  openMember: (memberId: string, poolMember: number | null) => void;
   openSettings: (section: 'agents' | 'mcp') => void;
   /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
   openMemberMcp: (request: MemberMcpOpen) => void;
@@ -277,17 +277,17 @@ export function useMemberFixes({
       case 'profile_missing':
         return {
           label: 'Choose profile',
-          run: () => openMember(problem.memberId),
+          run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'model_not_offered':
         return {
           label: 'Choose model',
-          run: () => openMember(problem.memberId),
+          run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'effort_not_offered':
         return {
           label: 'Choose effort',
-          run: () => openMember(problem.memberId),
+          run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'no_trigger':
       case 'stage_member_missing':

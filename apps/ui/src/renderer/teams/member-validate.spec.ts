@@ -95,7 +95,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
       {
         field: 'pool',
         message:
-          'Pool member 2: Config directory contains an invisible NUL character.',
+          'Backup 1: Config directory contains an invisible NUL character.',
       },
     ]);
   });
@@ -130,7 +130,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
       },
       {
         field: 'pool',
-        message: expect.stringContaining('Pool member 2: the switched-off'),
+        message: expect.stringContaining('Backup 1: the switched-off'),
       },
     ]);
   });
@@ -161,7 +161,7 @@ describe('validateMember mcpAllowed', () => {
       },
       {
         field: 'pool',
-        message: expect.stringContaining('Pool member 2: the allowed'),
+        message: expect.stringContaining('Backup 1: the allowed'),
       },
     ]);
   });

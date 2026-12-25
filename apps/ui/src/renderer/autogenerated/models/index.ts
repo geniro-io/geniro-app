@@ -22500,6 +22500,12 @@ export interface ScheduleLastRun {
      * @type {string}
      * @memberof ScheduleLastRun
      */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleLastRun
+     */
     at: string;
 }
 
@@ -22522,6 +22528,12 @@ export interface ScheduleMissed {
      * @memberof ScheduleMissed
      */
     count: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleMissed
+     */
+    reason: string | null;
     /**
      * 
      * @type {string}

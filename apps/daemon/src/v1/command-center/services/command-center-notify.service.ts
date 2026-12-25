@@ -378,6 +378,32 @@ export class CommandCenterNotifyService
     if (column !== 'done' || previous === 'done') {
       return;
     }
+    let told = false;
+    try {
+      await this.announceDone(managerRunId, entry, run, previous, em, () => {
+        told = true;
+      });
+    } catch (error) {
+      if (!told) {
+        if (previous === undefined) {
+          this.columns.delete(runId);
+        } else {
+          this.columns.set(runId, previous);
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async announceDone(
+    managerRunId: string,
+    entry: CommandCenterRosterEntry,
+    run: RunWire,
+    previous: CommandCenterColumn | undefined,
+    em: EntityManager,
+    onTold: () => void,
+  ): Promise<void> {
+    const runId = run.id;
     const after = (
       await readAfterOutcome(this.itemDao, this.answers, [run], em)
     ).get(runId);
@@ -442,6 +468,7 @@ export class CommandCenterNotifyService
         this.columns.delete(runId);
         return;
       }
+      onTold();
     }
     if (wake) {
       this.wakes.publish(

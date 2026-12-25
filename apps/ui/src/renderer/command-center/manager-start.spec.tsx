@@ -165,6 +165,17 @@ describe('ManagerStart', () => {
     expect(onOpened).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the press is under way and sends no second request while it is', async () => {
+    const openCommandCenterChat = vi.fn(() => new Promise<never>(() => {}));
+    await renderStart(CHOICE, vi.fn(), vi.fn(), openCommandCenterChat);
+
+    await click(button('Open the manager'));
+    await click(button('Open the manager'));
+
+    expect(button('Open the manager').getAttribute('aria-busy')).toBe('true');
+    expect(openCommandCenterChat).toHaveBeenCalledTimes(1);
+  });
+
   it('offers the approval mode without plan, and reports the pick', async () => {
     const onPick = vi.fn();
     await renderStart({ ...CHOICE, agent: 'claude' }, onPick, vi.fn(), vi.fn());

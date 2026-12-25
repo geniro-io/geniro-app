@@ -374,17 +374,31 @@ export class SchedulesService implements OnModuleInit {
       fire.runId === null ? [] : [fire.runId],
     );
     const live = await this.runDao.existingIds(runIds);
+    const missedReasons = await this.fireDao.missedReasonsOf(
+      rows.flatMap((row) =>
+        row.missedDueAt === null
+          ? []
+          : [{ scheduleId: row.id, dueAt: row.missedDueAt }],
+      ),
+    );
     const holding = await Promise.all(
       rows.map((row) => this.runs.busyOf(row.id)),
     );
     return rows.map((row, index) =>
-      this.toWire(row, latest.get(row.id), live, holding[index]!),
+      this.toWire(
+        row,
+        latest.get(row.id),
+        missedReasons.get(row.id) ?? null,
+        live,
+        holding[index]!,
+      ),
     );
   }
 
   private toWire(
     row: Schedule,
     last: ScheduleFire | undefined,
+    missedReason: string | null,
     liveRuns: ReadonlySet<string>,
     { busy, busyRun }: Pick<ScheduleWire, 'busy' | 'busyRun'>,
   ): ScheduleWire {
@@ -405,6 +419,7 @@ export class SchedulesService implements OnModuleInit {
           : {
               dueAt: row.missedDueAt.toISOString(),
               count: row.missedCount,
+              reason: missedReason,
               notifiedAt: row.missedNotifiedAt?.toISOString() ?? null,
             },
       pausedNotifiedAt: row.pausedNotifiedAt?.toISOString() ?? null,
@@ -418,6 +433,7 @@ export class SchedulesService implements OnModuleInit {
                   ? last.runId
                   : null,
               state: last.state,
+              reason: last.reason,
               at: last.dueAt.toISOString(),
             },
       busy,

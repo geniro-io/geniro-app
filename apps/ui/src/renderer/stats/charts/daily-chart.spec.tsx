@@ -116,6 +116,15 @@ describe('DailyChartCard', () => {
       />,
     );
 
+  it('paints no floor under an exact zero, only under a value above it', () => {
+    const el = draw([{ cost: 2 }, { cost: 0 }, { cost: 0.001 }]);
+
+    const floored = [...el.querySelectorAll('[data-slot="daily-bar"]')].map(
+      (bar) => bar.classList.contains('min-h-[2px]'),
+    );
+    expect(floored).toEqual([true, false, true]);
+  });
+
   it('leaves a day nobody measured without a column bar, not a zero one', () => {
     const rows = days([{ cost: 2 }, { cost: 2 }, { cost: 2 }]);
     rows[1] = { ...rows[1]!, costUsd: null };

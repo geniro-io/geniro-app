@@ -8,13 +8,13 @@ import { shortenPath } from '../chats/directory-select';
 import type { TargetTeam } from '../chats/target-select';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
-import { FormErrorSlot } from '../components/form-error-slot';
 import { useOwnLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
 import { Spinner } from '../components/ui/spinner';
+import { cn } from '../components/ui/utils';
 import { checkoutNeedsConfirm, CheckoutNotes } from './checkout-notes';
 import { runTargetOf } from './task-fields';
 import { taskIdentifier } from './task-identifier';
@@ -127,7 +127,9 @@ export function RunTaskDialog({
   const checking = task !== null && !task.runAttached && reading;
   const uncheckedWhy =
     task !== null && !task.runAttached && place === null ? error : null;
-  const needsConfirm = place !== null && checkoutNeedsConfirm(place);
+  /** What the folder's latest read found; a failed one leaves nothing to vouch for. */
+  const found = error === null ? place : null;
+  const needsConfirm = found !== null && checkoutNeedsConfirm(found);
 
   const run = async (): Promise<void> => {
     if (task === null) {
@@ -174,42 +176,22 @@ export function RunTaskDialog({
                 </>
               )}
             </p>
-            <p
-              data-slot="run-task-place"
-              role="status"
-              className="flex min-w-0 items-center gap-[6px] text-[13px] text-muted-foreground">
-              {checking ? <Spinner className="size-3 shrink-0" /> : null}
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {placeWords(task, place, expectsCheckout)}
-                {checking ? ' · checking the folder…' : null}
-              </span>
-            </p>
-            {place?.place === 'worktree' && expectsCheckout ? (
-              <p className="text-[12px] text-muted-foreground">
-                This task already has a worktree, so its agent keeps working
-                there.
-              </p>
-            ) : null}
             {continues ? (
               <p className="text-[12px] text-muted-foreground">
                 Continues this task’s existing thread, so the agent still has
                 everything said there.
               </p>
             ) : null}
-          </div>
-        )}
-
-        {place === null ? null : <CheckoutNotes place={place} />}
-        {uncheckedWhy === null ? null : (
-          <div
-            data-slot="run-task-place-error"
-            className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px]">
-            <ErrorText className="min-w-0 flex-1">
-              {`Couldn’t check the folder: ${uncheckedWhy}`}
-            </ErrorText>
-            <Button variant="outline" size="sm" onClick={retry}>
-              Check again
-            </Button>
+            <p
+              data-slot="run-task-place"
+              role="status"
+              className="flex h-[40px] shrink-0 items-start gap-[6px] overflow-y-auto text-[13px] leading-5 text-muted-foreground">
+              {checking ? <Spinner className="mt-1 size-3 shrink-0" /> : null}
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {placeWords(task, place, expectsCheckout)}
+                {checking ? ' · checking the folder…' : null}
+              </span>
+            </p>
           </div>
         )}
 
@@ -236,11 +218,32 @@ export function RunTaskDialog({
           ) : null}
         </div>
 
-        <FormErrorSlot>
-          {refused && (refusal === null || refusal !== uncheckedWhy)
-            ? (refusal ?? error)
-            : null}
-        </FormErrorSlot>
+        <div
+          data-slot="run-task-notice"
+          className={cn(
+            'flex shrink-0 flex-col gap-[6px] overflow-y-auto text-[12px] leading-[17px] *:shrink-0',
+            expectsCheckout ? 'h-[108px] max-sm:h-[125px]' : 'h-[51px]',
+          )}>
+          {refused && (refusal === null || refusal !== uncheckedWhy) ? (
+            <NoticeError>{refusal ?? error}</NoticeError>
+          ) : null}
+          {uncheckedWhy === null ? null : (
+            <div
+              data-slot="run-task-place-error"
+              className="flex items-start gap-[10px]">
+              <NoticeError>{`Couldn’t check the folder: ${uncheckedWhy}`}</NoticeError>
+              <Button
+                variant="outline"
+                size="sm"
+                className="sticky top-0"
+                busy={checking}
+                onClick={retry}>
+                Check again
+              </Button>
+            </div>
+          )}
+          {found === null ? null : <CheckoutNotes place={found} />}
+        </div>
 
         <div
           data-keyboard-actions=""
@@ -249,6 +252,7 @@ export function RunTaskDialog({
             Cancel
           </Button>
           <Button
+            className="min-w-[116px]"
             busy={starting}
             disabled={task === null || checking}
             onClick={() => void run()}>
@@ -258,6 +262,18 @@ export function RunTaskDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function NoticeError({
+  children,
+}: {
+  children: string | null;
+}): React.JSX.Element | null {
+  return children === null ? null : (
+    <ErrorText className="min-w-0 flex-1 text-[12px] leading-[17px]">
+      {children}
+    </ErrorText>
   );
 }
 
@@ -274,6 +290,9 @@ function placeWords(
   }
   if (place.place === 'thread') {
     return 'in its attached thread';
+  }
+  if (place.place === 'worktree' && expectsCheckout) {
+    return `${WORKPLACE_META.worktree.label}: this task already has one, so its agent keeps working there`;
   }
   if (place.place === 'checkout' && !place.repository) {
     return `${WORKPLACE_META.folder.label}, which is not a git repository`;

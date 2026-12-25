@@ -204,7 +204,7 @@ export function ProjectDetail({
   apis: DaemonApis | null;
   client: DaemonClient | null;
   sources: RunConfigSources;
-  /** The page's error strip, drawn above everything. */
+  /** The page's error strip: drawn over the foot of the page, in room its end keeps, so it moves nothing. */
   banner: React.ReactNode;
   /**
    * A write to the project's name, run settings or autopilot landed: the list
@@ -850,34 +850,50 @@ export function ProjectDetail({
           )
         }
       />
-      <div
-        ref={scroller}
-        tabIndex={-1}
-        data-slot="project-page"
-        className={cn(PAGE_BODY_SCROLL, 'outline-none')}>
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <div
+          ref={scroller}
+          tabIndex={-1}
+          data-slot="project-page"
           className={cn(
-            PEOPLE_PAGE_COLUMN,
-            'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
+            PAGE_BODY_SCROLL,
+            'outline-none',
+            banner !== null && 'scroll-pb-[96px]',
           )}>
-          {banner}
-          {apis === null || teamSlug === null ? (
-            content(null)
-          ) : (
-            <ProjectTeamScope
-              key={teamSlug}
-              projectId={project.id}
-              slug={teamSlug}
-              apis={apis}
-              chatWorking={chatWorking}
-              reloadKey={chatTurns}
-              flushRef={overlayFlush}
-              onStaleChange={overlayStale}
-              onSaveChange={overlaySaveChanged}>
-              {content}
-            </ProjectTeamScope>
-          )}
+          <div
+            className={cn(
+              PEOPLE_PAGE_COLUMN,
+              'flex flex-col gap-[28px] pt-[24px] pb-[96px] max-sm:gap-[24px] max-sm:pt-[16px]',
+            )}>
+            {apis === null || teamSlug === null ? (
+              content(null)
+            ) : (
+              <ProjectTeamScope
+                key={teamSlug}
+                projectId={project.id}
+                slug={teamSlug}
+                apis={apis}
+                chatWorking={chatWorking}
+                reloadKey={chatTurns}
+                flushRef={overlayFlush}
+                onStaleChange={overlayStale}
+                onSaveChange={overlaySaveChanged}>
+                {content}
+              </ProjectTeamScope>
+            )}
+          </div>
         </div>
+        {banner === null ? null : (
+          <div
+            data-slot="project-page-error"
+            className="pointer-events-none absolute inset-x-0 bottom-4 z-30">
+            <div className={PEOPLE_PAGE_COLUMN}>
+              <div className="pointer-events-auto animate-notice-in rounded-lg bg-background shadow-[0_0_0_1px_var(--border),0_12px_32px_rgb(0_0_0/0.3)]">
+                {banner}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

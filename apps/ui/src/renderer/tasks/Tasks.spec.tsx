@@ -934,10 +934,10 @@ describe('typed text the daemon refuses', () => {
     await pressButton('Run task', el);
     await type(area('run-task-prompt'), 'The tests still fail');
     const dialog = document.querySelector('[data-slot="run-task"]')!;
-    const slot = dialog.querySelector('[data-slot="form-error-slot"]');
+    const slot = dialog.querySelector('[data-slot="run-task-notice"]');
     expect(slot?.textContent).toBe('');
     await pressButton('Run task', dialog);
-    expect(dialog.querySelector('[data-slot="form-error-slot"]')).toBe(slot);
+    expect(dialog.querySelector('[data-slot="run-task-notice"]')).toBe(slot);
 
     expect(area('run-task-prompt').value).toBe('The tests still fail');
     expect(dialog.textContent).toContain('Another thread is working');

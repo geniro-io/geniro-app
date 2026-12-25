@@ -809,6 +809,25 @@ describe('Projects page', () => {
     },
   );
 
+  it('shows a refused save outside the scrolling page, so its fields stay where they are', async () => {
+    vi.useFakeTimers();
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ instructions: 'Old text' }),
+    ]);
+    projectsApi.updateProject.mockRejectedValue(new Error('daemon down'));
+    await mountSection('instructions');
+    await openBlock('b1');
+    const page = container!.querySelector('[data-slot="project-page"]')!;
+    const column = page.firstElementChild!;
+    const before = [...column.children];
+    type(field('block-b1-text'), 'A long new instruction');
+    await afterDebounce();
+
+    expect(container!.textContent).toContain('daemon down');
+    expect(page.textContent).not.toContain('daemon down');
+    expect([...column.children]).toEqual(before);
+  });
+
   it('keeps a refused save’s reason off the page of another project', async () => {
     vi.useFakeTimers();
     projectsApi.listProjects.mockResolvedValue([

@@ -1466,6 +1466,50 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
   });
 });
 
+describe('ChatHeader — the automatic fixes of the thread', () => {
+  it('checks Fix pull requests in the ⋯ menu while they are on, switches them from there, and has no such row without a switch', () => {
+    const toggle = vi.fn();
+    const menuRows = (el: HTMLElement): HTMLElement[] => {
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    };
+    const fixRow = (rows: HTMLElement[]): HTMLElement | undefined =>
+      rows.find(
+        (row) =>
+          row.querySelector('[data-slot="menu-item-label"]')?.textContent ===
+          'Fix pull requests',
+      );
+
+    const row = fixRow(
+      menuRows(
+        render(
+          <ChatHeader
+            {...baseProps}
+            agentKind="claude"
+            onRename={vi.fn()}
+            fixPullRequests={{ on: true, disabled: false, toggle }}
+          />,
+        ),
+      ),
+    )!;
+    expect(row.getAttribute('aria-selected')).toBe('true');
+    act(() => row.click());
+    expect(toggle).toHaveBeenCalledTimes(1);
+
+    const without = menuRows(
+      render(
+        <ChatHeader {...baseProps} agentKind="claude" onRename={vi.fn()} />,
+      ),
+    );
+    expect(without.length).toBeGreaterThan(0);
+    expect(fixRow(without)).toBeUndefined();
+  });
+});
+
 describe('ChatHeader — a system chat’s own actions', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

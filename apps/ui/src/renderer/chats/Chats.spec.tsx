@@ -32407,6 +32407,26 @@ describe('Chats — system chats', () => {
     expect(ordinary.some((item) => item.startsWith('Reflect'))).toBe(true);
   });
 
+  it('offers Fix pull requests in the header menu of an ordinary chat and not of a system chat', async () => {
+    api.listChats.mockResolvedValue([LOOSE, BUILDER]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    const menuLabels = async (title: string): Promise<string[]> => {
+      await clickRun(container, title);
+      const labels = (await headerMenuRows(container)).map(
+        (row) =>
+          row.querySelector('[data-slot="menu-item-label"]')?.textContent ?? '',
+      );
+      await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
+      return labels;
+    };
+
+    expect(await menuLabels('Second chat')).toContain('Fix pull requests');
+    const system = await menuLabels('Dev Team change');
+    expect(system.length).toBeGreaterThan(0);
+    expect(system).not.toContain('Fix pull requests');
+  });
+
   it('does not file a system chat into a group when it is dropped on one, where a chat row files', async () => {
     groupApi.listRunGroups.mockResolvedValue([WORK]);
     api.listChats.mockResolvedValue([LOOSE, BUILDER]);

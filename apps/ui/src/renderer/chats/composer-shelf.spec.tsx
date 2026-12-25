@@ -4,6 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import {
+  CLEAR_LANDING,
+  PULL_REQUEST_URL,
+  pullRequestFixing,
+  pullRequestResult,
+} from '../__fixtures__/pull-request-follows';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
@@ -450,6 +456,41 @@ describe('ThreadPullRequestChips with groups', () => {
     expect(
       document.querySelector('[data-slot="pull-request-review"]'),
     ).toBeNull();
+  });
+});
+
+describe('ThreadPullRequestChips — automatic fixes', () => {
+  it('names on the chip that the pull request waits for the user, and its list sends it to the agent again', async () => {
+    const send = vi.fn();
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[
+          pullRequestResult({
+            landing: { ...CLEAR_LANDING, checks: 'failed' },
+          }),
+        ]}
+        fixing={pullRequestFixing({ follow: { needsUser: 'tries' }, send })}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="pull-request-chip"]')!.textContent,
+    ).toContain('needs you');
+
+    await press(el, 'pull-request-chip');
+
+    const list = document.querySelector<HTMLElement>(
+      '[data-slot="thread-pull-request-list"]',
+    )!;
+    expect(list.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(
+      list.querySelector('[data-slot="pull-request-line"]')!.textContent,
+    ).toContain('CI still fails after 3 tries');
+    await act(async () => {
+      [...list.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Try again')!
+        .click();
+    });
+    expect(send).toHaveBeenCalledWith(PULL_REQUEST_URL);
   });
 });
 

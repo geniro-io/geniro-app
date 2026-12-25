@@ -2893,3 +2893,61 @@ describe('TranscriptItem — an ending its caller was told and then woken for', 
     expect(line?.textContent).toMatch(/after Epilogue failed$/);
   });
 });
+
+describe('TranscriptItem — what Geniro says about a pull request', () => {
+  it('draws the news as one line that opens on the exact words the agent was told', () => {
+    const told =
+      'Geniro checked pull request #12 after all its checks finished (commit aaaaaaa).\n\nFind the cause, fix it and push to the same branch. Do not merge.';
+    render(
+      <TranscriptItem
+        item={item(
+          'system',
+          {
+            severity: 'info',
+            message: 'CI failed on #12',
+            woke: false,
+            pullRequestChecks: [
+              {
+                key: 'k',
+                delivery: 'd1',
+                label: '#12',
+                url: 'https://github.com/o/r/pull/12',
+                failed: ['Unit tests'],
+                conflict: false,
+                try: 1,
+                maxTries: 3,
+                text: told,
+              },
+            ],
+          },
+          null,
+        )}
+      />,
+    );
+    const line = container.querySelector<HTMLButtonElement>(
+      '[data-slot="pull-request-news"] button',
+    )!;
+    expect(line.textContent).toContain('CI failed on #12');
+    expect(container.textContent).not.toContain('Find the cause');
+
+    act(() => line.click());
+
+    expect(container.querySelector('pre')?.textContent).toBe(told);
+  });
+
+  it('names Geniro as the author of a flag no agent raised', () => {
+    render(
+      <TranscriptItem
+        item={item(
+          'user_flag',
+          { message: 'CI still fails on #12', nodeId: null },
+          null,
+        )}
+        nodes={NODES}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="user-flag"]')?.textContent,
+    ).toContain('Geniro');
+  });
+});

@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { createPreloadStub } from '../__fixtures__/preload-stub';
+import {
+  CLEAR_LANDING,
+  followRecord,
+  PULL_REQUEST_HEAD,
+  PULL_REQUEST_URL,
+  pullRequestResult,
+} from '../__fixtures__/pull-request-follows';
 import { pastDoubleTap } from '../__tests__/changed-question';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -1023,8 +1031,10 @@ async function renderCard({
   teams = [],
   working = true,
   tasksApi = null,
+  pullRequestsApi = null,
 }: {
   tasksApi?: DaemonApis['tasks'] | null;
+  pullRequestsApi?: DaemonApis['pullRequests'] | null;
   status?: TaskDto['status'];
   listChats: () => Promise<RunDto[]>;
   listTeamRuns?: () => Promise<RunDto[]>;
@@ -1060,10 +1070,89 @@ async function renderCard({
         teams={teams}
         working={working}
         tasksApi={tasksApi}
+        pullRequestsApi={pullRequestsApi}
       />,
     );
   });
 }
+
+describe('TaskDetail — the pull request of the card’s thread', () => {
+  it('says under it what geniro does about it, and switches its automatic fixes for that thread', async () => {
+    const preload = window.geniro;
+    window.geniro = createPreloadStub({
+      getPullRequestsByRef: async (refs) =>
+        refs.map((ref) => ({
+          ...pullRequestResult({
+            landing: { ...CLEAR_LANDING, checks: 'failed' },
+          }),
+          ref,
+        })),
+    });
+    onTestFinished(() => {
+      window.geniro = preload;
+    });
+    const setPullRequestFix = vi.fn(async () => ({ follows: [] }));
+    await renderCard({
+      status: 'in_review',
+      listChats: async () => [
+        {
+          ...runRow('run-1', null),
+          pullRequestFix: { on: true, from: 'app' },
+        },
+      ],
+      over: {
+        pullRequests: [
+          {
+            owner: 'o',
+            repo: 'r',
+            number: 482,
+            url: PULL_REQUEST_URL,
+            seq: 1,
+          },
+        ],
+      },
+      pullRequestsApi: {
+        listPullRequestFollows: async () => ({
+          follows: [
+            followRecord({
+              phase: 'told',
+              toldSha: PULL_REQUEST_HEAD,
+              problem: 'checks',
+              tries: 1,
+            }),
+          ],
+        }),
+        setPullRequestFix,
+      } as unknown as DaemonApis['pullRequests'],
+    });
+
+    await act(async () => {
+      buttonNamed(container!, 'Result').click();
+    });
+
+    expect(container!.textContent).toContain(
+      'Fix CI and conflicts in this chat',
+    );
+    expect(
+      container!.querySelector('[data-slot="pull-request-line"]')?.textContent,
+    ).toContain('the agent is fixing it, try 1 of 3');
+    await act(async () => {
+      container!
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="pull-request-fix-switch"]',
+        )!
+        .click();
+    });
+
+    expect(setPullRequestFix).toHaveBeenCalledWith({
+      setPullRequestFixDto: {
+        runId: 'run-1',
+        url: PULL_REQUEST_URL,
+        on: false,
+      },
+    });
+  });
+});
 
 describe('TaskDetail — the Worktree row of a card', () => {
   const openWith = async (

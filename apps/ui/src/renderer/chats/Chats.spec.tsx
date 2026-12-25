@@ -24699,22 +24699,61 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       }
     }
 
-    async function answerOnRelay(
+    async function openRelay(
       questions: string[],
-      typed: string[],
-      cardPicture: boolean,
-    ): Promise<{ answer: string; unsentAnswer: string; images: unknown[] }> {
+      options: { label: string }[] = [],
+    ): Promise<{ container: HTMLElement; card: Element }> {
       api.answerWithImages.mockResolvedValue(undefined);
       api.listRunItems.mockResolvedValue([
         msg(0, 'user', 'hi'),
         relayedQuestions(
-          questions.map((question) => ({ question, options: [] })),
+          questions.map((question) => ({ question, options })),
           `thread-quote-${++threads}`,
         ),
       ]);
       const container = await mount(makeClient().client);
       await clickRun(container, 'My chat');
-      const card = container.querySelector('[data-slot="pinned-request"]')!;
+      return {
+        container,
+        card: container.querySelector('[data-slot="pinned-request"]')!,
+      };
+    }
+
+    async function typeAnswer(card: Element, words: string): Promise<void> {
+      const field = card.querySelector('textarea')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, words);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    function cardButton(card: Element, name: RegExp): HTMLButtonElement {
+      return [...card.querySelectorAll('button')].find((b) =>
+        name.test(b.textContent),
+      )!;
+    }
+
+    function sentAnswer(): {
+      answer: string;
+      unsentAnswer: string;
+      images: unknown[];
+    } {
+      expect(api.answerWithImages).toHaveBeenCalledTimes(1);
+      const [request] = api.answerWithImages.mock.calls[0]! as [
+        { answerWithImagesDto: ReturnType<typeof sentAnswer> },
+      ];
+      return request.answerWithImagesDto;
+    }
+
+    async function answerOnRelay(
+      questions: string[],
+      typed: string[],
+      cardPicture: boolean,
+    ): Promise<ReturnType<typeof sentAnswer>> {
+      const { container, card } = await openRelay(questions);
       if (cardPicture) {
         await pasteIntoAnswer(container);
       }
@@ -24730,32 +24769,78 @@ describe('Chats — a screenshot pasted into a question answer', () => {
             card.querySelectorAll<HTMLElement>('[role="tab"]')[index]!.click();
           });
         }
-        const field = card.querySelector('textarea')!;
-        await act(async () => {
-          Object.getOwnPropertyDescriptor(
-            HTMLTextAreaElement.prototype,
-            'value',
-          )!.set!.call(field, words);
-          field.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeAnswer(card, words);
       }
       await act(async () => {
-        [...card.querySelectorAll('button')]
-          .find((b) => /^(Send answer|Submit answers)$/.test(b.textContent))!
-          .click();
+        cardButton(card, /^(Send answer|Submit answers)$/).click();
       });
-      expect(api.answerWithImages).toHaveBeenCalledTimes(1);
-      const [request] = api.answerWithImages.mock.calls[0]! as [
-        {
-          answerWithImagesDto: {
-            answer: string;
-            unsentAnswer: string;
-            images: unknown[];
-          };
-        },
-      ];
-      return request.answerWithImagesDto;
+      return sentAnswer();
     }
+
+    describe('an answer as long as the daemon takes', () => {
+      const MOST = 32_768;
+      const LEFT_RIGHT = [{ label: 'Left' }, { label: 'Right one' }];
+
+      it.each([
+        { questions: ['Q1'], cardPicture: false, press: /^Send answer$/ },
+        { questions: ['Q1'], cardPicture: true, press: /^Send answer$/ },
+        { questions: ['Q1'], cardPicture: false, press: /^Right one$/ },
+        { questions: ['Q1'], cardPicture: true, press: /^Right one$/ },
+        { questions: ['Q1', 'Q2'], cardPicture: false, press: /^Submit/ },
+        { questions: ['Q1', 'Q2'], cardPicture: true, press: /^Submit/ },
+      ])(
+        'takes all the field lets in: $questions, card picture $cardPicture, $press',
+        async ({ questions, cardPicture, press }) => {
+          const { container, card } = await openRelay(questions, LEFT_RIGHT);
+          if (cardPicture) {
+            await pasteIntoAnswer(container);
+          }
+          await pickInComposer(container);
+          await settle(() => composerPictures(container) === 1);
+          for (const index of questions.keys()) {
+            if (questions.length > 1) {
+              await act(async () => {
+                card
+                  .querySelectorAll<HTMLElement>('[role="tab"]')
+                  [index]!.click();
+              });
+            }
+            const room = card.querySelector('textarea')!.maxLength;
+            expect(room).toBeGreaterThan(MOST / questions.length - 200);
+            await typeAnswer(card, 'x'.repeat(room));
+          }
+
+          await act(async () => {
+            cardButton(card, press).click();
+          });
+
+          const sent = sentAnswer();
+          expect(sent.answer.length).toBeLessThanOrEqual(MOST);
+          expect(sent.answer.length).toBeGreaterThan(MOST - 60);
+          expect(sent.images).toHaveLength(cardPicture ? 2 : 1);
+        },
+      );
+
+      it('sends nothing and says why when the picture added after the text takes it over', async () => {
+        const { container, card } = await openRelay(['Q1'], LEFT_RIGHT);
+        await typeAnswer(
+          card,
+          'x'.repeat(card.querySelector('textarea')!.maxLength),
+        );
+        expect(cardButton(card, /^Send answer$/).disabled).toBe(false);
+
+        await pickInComposer(container);
+        await settle(() => composerPictures(container) === 1);
+
+        expect(cardButton(card, /^Send answer$/).disabled).toBe(true);
+        expect(card.textContent).toContain('is the most the agent can receive');
+        await act(async () => {
+          cardButton(card, /^Right one$/).click();
+        });
+        expect(api.answerWithImages).not.toHaveBeenCalled();
+        expect(card.querySelector('textarea')!.value).toMatch(/^x+$/);
+      });
+    });
 
     describe.each([
       { form: 'short', quote: SHORT },

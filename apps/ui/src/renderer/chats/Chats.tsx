@@ -191,6 +191,8 @@ import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
 import {
   ApprovalCard,
+  borrowedCount,
+  ComposerPicturesContext,
   imagesAttachedNote,
   imagesInsideNote,
   questionsOfRelay,
@@ -6813,7 +6815,7 @@ export function Chats({
         composerOwnerRef.current === item.runId
           ? attachmentsRef.current.slice(
               0,
-              Math.max(0, MAX_ATTACHMENTS - cardCount),
+              borrowedCount(attachmentsRef.current.length, cardCount),
             )
           : [];
       const sentAnswer =
@@ -15285,12 +15287,15 @@ export function Chats({
                   gets typed — the question and the reply belong on the same
                   edge of the screen. */}
                               {docked ? (
-                                <PinnedRequests
-                                  key={activeRunId ?? undefined}
-                                  requests={dockShown}
-                                  renderCard={renderDockCard}
-                                  askerOf={dockAskerOf}
-                                />
+                                <ComposerPicturesContext.Provider
+                                  value={attachments.attachments.length}>
+                                  <PinnedRequests
+                                    key={activeRunId ?? undefined}
+                                    requests={dockShown}
+                                    renderCard={renderDockCard}
+                                    askerOf={dockAskerOf}
+                                  />
+                                </ComposerPicturesContext.Provider>
                               ) : null}
                             </SettingsNoticesScope>
                           </TranscriptContexts>

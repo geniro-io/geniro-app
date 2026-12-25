@@ -3759,6 +3759,15 @@ describe('Teams — a team deleted while it is open', () => {
     expect(container.textContent).toContain(
       'Fix the problems marked on this page, then save it as a new team.',
     );
+
+    await type(
+      document.body.querySelector<HTMLInputElement>('#member-name'),
+      'Lead',
+    );
+    await wait(900);
+    expect(container.textContent).not.toContain(
+      'Fix the problems marked on this page',
+    );
   });
 });
 

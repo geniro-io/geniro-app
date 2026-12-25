@@ -532,6 +532,10 @@ export function Teams({
   // open now.
   const openGeneration = useRef(0);
   const [error, setError] = useState<string | null>(null);
+  const refusedNewTeam = useRef<string | null>(null);
+  useEffect(() => {
+    setError((shown) => (shown === refusedNewTeam.current ? null : shown));
+  }, [team]);
   /** The team on its opening page whose file does not load. */
   const broken = useLiveValueFact(library, (entries) =>
     team === null && opening !== null
@@ -1026,10 +1030,10 @@ export function Teams({
     const problems = problemsOf(current, []);
     if (problems.count > 0) {
       const [issue] = [...problems.blocks.values()].flat();
-      setError(
+      refusedNewTeam.current =
         issue?.message ??
-          'Fix the problems marked on this page, then save it as a new team.',
-      );
+        'Fix the problems marked on this page, then save it as a new team.';
+      setError(refusedNewTeam.current);
       return;
     }
     const generation = openGeneration.current;

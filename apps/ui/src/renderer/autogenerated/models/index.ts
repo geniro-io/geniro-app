@@ -17640,6 +17640,12 @@ export interface PressSurfaceDto {
     context: { [key: string]: any; };
     /**
      * 
+     * @type {Array<string>}
+     * @memberof PressSurfaceDto
+     */
+    hidden?: Array<string>;
+    /**
+     * 
      * @type {string}
      * @memberof PressSurfaceDto
      */

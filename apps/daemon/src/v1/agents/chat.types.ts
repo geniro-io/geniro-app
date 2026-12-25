@@ -2961,6 +2961,8 @@ export const SurfacePressBodySchema = z.object({
   changes: z.record(z.string().max(512), z.unknown()),
   userMessage: z.string().max(4000).nullable(),
   context: z.record(z.string().max(200), z.unknown()),
+  /** The pointers of `changes` typed while their field was hidden, whatever the card shows by now. */
+  hidden: z.array(z.string().max(512)).optional(),
   clientMessageId: z.string().min(1).max(200),
 });
 export type SurfacePressBody = z.infer<typeof SurfacePressBodySchema>;
@@ -4585,6 +4587,8 @@ export interface SendExtras {
    * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
    */
   resends?: readonly string[];
+  /** The team member this message answers, on its row; absent when it is for the lead. */
+  answerFor?: string;
   /** Called right before the message is recorded or handed to the agent; throws to call it off. */
   beforeHandOff?: () => void;
 }

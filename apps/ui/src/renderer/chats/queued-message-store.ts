@@ -15,6 +15,8 @@ export interface QueuedMessage {
   lostImages?: number;
   /** The `deliveryId`s of the "not sent" messages it sends again. */
   resends?: string[];
+  /** The words of the "not sent" row a Resend took: the same as `text` until the user rewrites it. */
+  resentText?: string;
   pressTrace?: SendMessageDtoPressTrace;
   /** A send of it went unanswered, so the daemon may have taken it already. */
   answerLost?: boolean;

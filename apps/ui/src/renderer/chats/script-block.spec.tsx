@@ -159,9 +159,14 @@ describe('ScriptBlock', () => {
     expect(row?.textContent).not.toContain('failed');
   });
 
-  it.each(['mcp__geniro__goals', 'mcp__geniro__browser_click', 'Write'])(
-    'reads %s the script stopped before sending as not sent, not as failed',
-    (name) => {
+  it.each([
+    ['mcp__geniro__goals', 'Goals'],
+    ['mcp__geniro__browser_click', 'Browser click'],
+    ['Write', 'Write'],
+    ['Bash', 'Command'],
+  ])(
+    'reads %s the script stopped before sending as not sent, not as failed or done',
+    (name, phrase) => {
       const unsent: ToolPair = {
         call: callCall('x1#1', name),
         result: item('tool_result', {
@@ -178,6 +183,7 @@ describe('ScriptBlock', () => {
       expect(container.textContent).toContain('1 call not sent');
       const row = container.querySelector('[data-slot="script-call"]');
       expect(row?.getAttribute('data-state')).toBe('notSent');
+      expect(row?.textContent).toMatch(new RegExp(`^${phrase}`));
       expect(row?.textContent).toContain('not sent');
       expect(row?.textContent).not.toContain('failed');
     },

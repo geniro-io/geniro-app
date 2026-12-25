@@ -180,10 +180,13 @@ export function summarizeCall(call: ScriptCallView): ScriptCallSummary {
     call.state === 'done' || (call.state === 'unknown' && call.tool === 'Bash');
   const answer = answered ? answerValueOf(call.text) : null;
   const describe = DESCRIBERS[call.tool];
-  const told = describe?.(input, answer, call.state) ?? {
-    kind: 'generic' as const,
-    phrase: `Called ${spaced(call.tool)}`,
-  };
+  const told: Told =
+    call.state === 'notSent'
+      ? { kind: 'generic', phrase: unsentPhrase(call.tool, input) }
+      : (describe?.(input, answer, call.state) ?? {
+          kind: 'generic',
+          phrase: `Called ${spaced(call.tool)}`,
+        });
   return {
     kind: told.kind,
     state: call.state,
@@ -192,6 +195,15 @@ export function summarizeCall(call: ScriptCallView): ScriptCallSummary {
     note: told.note ?? null,
     refs: uniqueRefs([...(told.refs ?? []), ...pullRequestRefs(answer)]),
   };
+}
+
+/** Names the call without saying it did anything. */
+function unsentPhrase(tool: string, input: Record<string, unknown>): string {
+  if (tool === 'Bash') {
+    return named('Command', input.command);
+  }
+  const name = spaced(tool);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
 interface Told {
@@ -362,9 +374,7 @@ function unmadeFile(
         ? 'failed'
         : state === 'unknown'
           ? 'unconfirmed'
-          : state === 'notSent'
-            ? 'not sent'
-            : null;
+          : null;
   if (verdict === null) {
     return null;
   }

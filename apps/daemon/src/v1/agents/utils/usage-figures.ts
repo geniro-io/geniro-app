@@ -74,7 +74,7 @@ export function carriesUsage(kind: string): boolean {
 
 /**
  * Read one `turn_complete` payload's figures, or null when it carries no usage
- * at all.
+ * at all, or a context reading alone (`AgentUsage.contextOnly`).
  *
  * **This is the single point where "the CLI did not report it" becomes null**,
  * and every field is read independently for exactly that reason. A field this
@@ -86,7 +86,7 @@ export function carriesUsage(kind: string): boolean {
  */
 export function usageFiguresFrom(payload: unknown): UsageFigures | null {
   const usage = asRecord(asRecord(payload)?.usage);
-  if (!usage) {
+  if (!usage || usage.contextOnly === true) {
     return null;
   }
   // `asNumber` answers null for a string, a NaN, an Infinity or a missing key,

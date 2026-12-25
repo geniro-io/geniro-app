@@ -27,30 +27,46 @@ import {
  * window has closed. Cut there, a paired phone read "daemon unreachable" over
  * a check that was about to say what went wrong. It sits between the daemon's
  * deadline and the renderer's `MCP_ROUTE_TIMEOUT_MS`, so the daemon always
- * speaks first and a dead one is still let go before the client gives up. No
- * other route gets more.
+ * speaks first and a dead one is still let go before the client gives up.
+ *
+ * `pluginRunMs` and `pluginPressMs` are for a plugin's command and its button,
+ * each past the longest time the plugin file may give it (twins:
+ * `PLUGIN_TIMEOUT_SECONDS_MAX` and `PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX` in the
+ * daemon's `plugins.types.ts`) and under the renderer's own
+ * `PLUGIN_RUN_TIMEOUT_MS` and `PLUGIN_PRESS_TIMEOUT_MS`. No other route gets
+ * more than the ordinary window.
  */
 export interface DaemonResponseTimeouts {
   ordinaryMs: number;
   mcpCheckMs: number;
+  pluginRunMs: number;
+  pluginPressMs: number;
 }
 
 export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
   ordinaryMs: 30_000,
   mcpCheckMs: 45_000,
+  pluginRunMs: 135_000,
+  pluginPressMs: 60.5 * 60_000,
 };
 
-const MCP_CHECK_PATH = /^\/v1\/mcp-registry\/servers\/[^/]+\/[^/]+\/check$/;
+const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
+  [/^\/v1\/mcp-registry\/servers\/[^/]+\/[^/]+\/check$/, 'mcpCheckMs'],
+  [/^\/v1\/plugins\/[^/]+\/run$/, 'pluginRunMs'],
+  [/^\/v1\/plugins\/[^/]+\/buttons\/[^/]+\/press$/, 'pluginPressMs'],
+];
 
-/** The response window of one request: the ordinary one, or the MCP Check's. */
+/** The response window of one request: the ordinary one, or its route's own. */
 export function responseTimeoutFor(
   method: string | undefined,
   pathname: string,
   timeouts: DaemonResponseTimeouts = DAEMON_RESPONSE_TIMEOUTS,
 ): number {
-  return method === 'POST' && MCP_CHECK_PATH.test(pathname)
-    ? timeouts.mcpCheckMs
-    : timeouts.ordinaryMs;
+  const long =
+    method === 'POST'
+      ? LONG_POSTS.find(([path]) => path.test(pathname))
+      : undefined;
+  return timeouts[long?.[1] ?? 'ordinaryMs'];
 }
 
 /** How long a WebSocket upgrade has to reach the daemon's loopback port. */

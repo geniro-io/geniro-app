@@ -9,6 +9,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { rowMenuLabels } from '../__tests__/row-menu';
 import type { ThreadMessage } from '../chats/hosted-thread';
 import { ThreadBoardContext } from '../chats/thread-done-context';
+import { dismissFailedReply, readReplyDraft } from '../chats/thread-reply';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
@@ -355,7 +356,13 @@ function drawPage(options: PageOptions = {}): void {
         <NoticeHost />
         <CommandCenter
           handle={{} as DaemonHandle}
-          client={options.client ?? ({} as DaemonClient)}
+          client={
+            options.client ??
+            ({
+              onRunStatus: () => () => undefined,
+              onReconnect: () => () => undefined,
+            } as unknown as DaemonClient)
+          }
           active={options.active ?? true}
           phoneHomeSignal={options.phoneHomeSignal}
           managerMessage={options.managerMessage}
@@ -1168,6 +1175,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        onReconnect: () => () => undefined,
       } as unknown as DaemonClient;
       await renderPage({ client });
 
@@ -1216,6 +1224,134 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
       });
       expect(sendChatMessage).not.toHaveBeenCalled();
       expect((fakes.board as { reload: unknown }).reload).toHaveBeenCalled();
+    });
+
+    describe('that a stopped turn refused, once the board drops the finish', () => {
+      const busy = new Error(
+        'daemon POST /v1/chats/run-b/messages failed (409): ' +
+          '{"statusCode":409,"code":"RUN_BUSY","fields":[]}',
+      );
+      const notSentCard = (): HTMLElement | null =>
+        document.body.querySelector(
+          '[data-slot="attention-card"][data-kind="unsent-reply"]',
+        );
+      const reason = (): string | null =>
+        notSentCard()?.querySelector('[data-slot="inbox-card-reply-error"]')
+          ?.textContent ?? null;
+      const stopAndRefresh = async (
+        sendChatMessage: ReturnType<typeof vi.fn>,
+        ...viewing: string[]
+      ): Promise<void> => {
+        fakes.apis = {
+          teams: { listTeams: () => Promise.resolve([]) },
+          chats: { sendChatMessage },
+        };
+        const listeners = new Set<(event: RunStatusEvent) => void>();
+        const client = {
+          onRunStatus: (listener: (event: RunStatusEvent) => void) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+          onReconnect: () => () => undefined,
+        } as unknown as DaemonClient;
+        await renderPage({ client });
+        await reply();
+        for (const slot of viewing) {
+          clickOn(document.body.querySelector(`[data-slot="${slot}"]`));
+        }
+        await act(async () => {
+          for (const listener of [...listeners]) {
+            listener({ runId: 'run-b', status: 'cancelled' });
+          }
+        });
+        fakes.board = boardOf([
+          cardOf('run-a', 'p1'),
+          cardOf('run-b', 'p2'),
+          ...(viewing.length === 0 ? [] : [cardOf('run-c', 'p2', 'done')]),
+        ]);
+        await renderPage({ client });
+      };
+
+      afterEach(() => dismissFailedReply('run-b'));
+
+      it('keeps the thread as not sent, with the text, why and Retry, until it goes out once', async () => {
+        const sendChatMessage = vi
+          .fn()
+          .mockRejectedValueOnce(busy)
+          .mockResolvedValue({});
+
+        await stopAndRefresh(sendChatMessage);
+
+        expect(notSentCard()!.textContent).toContain('Not sent');
+        expect(reason()).toContain('The thread was stopped');
+        expect(notSentCard()!.querySelector('textarea')!.value).toBe(
+          'Ship it, please',
+        );
+
+        press(notSentCard()!, 'inbox-card-reply-retry');
+        await settle();
+
+        expect(sendChatMessage).toHaveBeenCalledTimes(2);
+        expect(sendChatMessage.mock.calls[1]).toEqual(
+          sendChatMessage.mock.calls[0],
+        );
+        expect(notSentCard()).toBeNull();
+        expect(readReplyDraft('run-b')).toBe('');
+      });
+
+      it('stays while Retry is on its way and after a second refusal', async () => {
+        let refuse = (_error: Error): void => undefined;
+        const sendChatMessage = vi
+          .fn()
+          .mockRejectedValueOnce(busy)
+          .mockImplementationOnce(
+            () =>
+              new Promise((_, reject) => {
+                refuse = reject;
+              }),
+          );
+        await stopAndRefresh(sendChatMessage);
+
+        press(notSentCard()!, 'inbox-card-reply-retry');
+        await settle();
+
+        expect(notSentCard()).not.toBeNull();
+        expect(reason()).toBeNull();
+
+        await act(async () => refuse(new Error('the daemon is gone')));
+        await settle();
+
+        expect(reason()).toContain('the daemon is gone');
+      });
+
+      it('stays with an emptied field, and goes on Dismiss with what was written kept', async () => {
+        await stopAndRefresh(vi.fn().mockRejectedValue(busy));
+
+        type('');
+        expect(notSentCard()).not.toBeNull();
+
+        type('Later, then');
+        press(notSentCard()!, 'inbox-card-dismiss');
+        await settle();
+
+        expect(notSentCard()).toBeNull();
+        expect(readReplyDraft('run-b')).toBe('Later, then');
+      });
+
+      it('keeps the thread in view when its finished card turns into it', async () => {
+        fakes.board = boardOf([
+          cardOf('run-a', 'p1'),
+          cardOf('run-b', 'p2', 'done'),
+          cardOf('run-c', 'p2', 'done'),
+        ]);
+
+        await stopAndRefresh(
+          vi.fn().mockRejectedValue(busy),
+          'attention-gallery-step-next',
+        );
+
+        expect(notSentCard()!.getAttribute('aria-current')).toBe('true');
+      });
     });
   });
 });

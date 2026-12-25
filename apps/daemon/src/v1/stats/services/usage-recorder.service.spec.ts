@@ -281,6 +281,22 @@ describe('UsageRecorderService', () => {
     expect(recordOnce).not.toHaveBeenCalled();
   });
 
+  it('writes nothing for a turn that states its context and no spend', async () => {
+    start();
+
+    bus.publish({
+      runId: 'run-a',
+      item: usageItem({
+        payload: { usage: { contextOnly: true, contextTokens: 214 } },
+      }),
+    });
+
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    expect(recordOnce).not.toHaveBeenCalled();
+  });
+
   it('attributes a team member’s turn to the member’s own agent and model', async () => {
     // A team run names no single agent — reading the run alone would
     // attribute every member's spend to nothing.

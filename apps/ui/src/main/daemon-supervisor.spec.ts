@@ -2028,6 +2028,12 @@ describe('defaultCheckBusy', () => {
     await expect(defaultCheckBusy(HANDLE)).resolves.toBe(true);
   });
 
+  it('does not read a chat nobody has sent anything in as busy, so Compact can restart', async () => {
+    answering({ '/v1/chats': [{ status: 'pending' }], '/v1/teams/runs': [] });
+
+    await expect(defaultCheckBusy(HANDLE)).resolves.toBe(false);
+  });
+
   it('asks a daemon built before the rename for its runs where it serves them', async () => {
     const asked = answering({
       '/v1/chats': [],

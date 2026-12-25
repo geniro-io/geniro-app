@@ -6,6 +6,10 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import {
+  PLUGIN_PRESS_TIMEOUT_MS,
+  PLUGIN_RUN_TIMEOUT_MS,
+} from '../../renderer/daemon-api';
 import type { DaemonHandle } from '../../shared/contracts';
 import {
   DAEMON_RESPONSE_TIMEOUTS,
@@ -358,6 +362,18 @@ describe('proxyHttp', () => {
 describe('responseTimeoutFor', () => {
   const MCP_CHECK = '/v1/mcp-registry/servers/global/linear/check';
 
+  it('waits for a plugin’s command and its button past the longest time their file may allow, and answers before the renderer gives up', () => {
+    const run = responseTimeoutFor('POST', '/v1/plugins/deploys/run');
+    expect(run).toBeGreaterThan(120_000);
+    expect(run).toBeLessThan(PLUGIN_RUN_TIMEOUT_MS);
+    const press = responseTimeoutFor(
+      'POST',
+      '/v1/plugins/deploys/buttons/deploy/press',
+    );
+    expect(press).toBeGreaterThan(60 * 60_000);
+    expect(press).toBeLessThan(PLUGIN_PRESS_TIMEOUT_MS);
+  });
+
   it('gives the MCP Check more room than the ordinary window, and no other route', () => {
     expect(responseTimeoutFor('POST', MCP_CHECK)).toBe(
       DAEMON_RESPONSE_TIMEOUTS.mcpCheckMs,
@@ -378,6 +394,9 @@ describe('responseTimeoutFor', () => {
       ['GET', '/v1/mcp-registry/servers'],
       ['POST', '/v1/mcp-registry/servers/global/linear/check/extra'],
       ['POST', '/v1/mcp-registry/servers/global/check'],
+      ['GET', '/v1/plugins/deploys/run'],
+      ['POST', '/v1/plugins/deploys/approve'],
+      ['POST', '/v1/plugins/deploys/buttons/press'],
       ['POST', '/v1/chats'],
     ] as const) {
       expect(responseTimeoutFor(method, path), `${method} ${path}`).toBe(

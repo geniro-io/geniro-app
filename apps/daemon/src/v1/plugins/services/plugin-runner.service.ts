@@ -30,10 +30,13 @@ import {
   PLUGIN_OUTPUT_MAX_CHARS,
   PLUGIN_REFRESH_SLACK_MS,
   type PluginBlock,
-  type PluginPressResult,
+  type PluginButtonFile,
+  type PluginPress,
   type PluginRunResult,
   type StoredPlugin,
 } from '../plugins.types';
+import { pluginButtonWire, pluginRowButtons } from '../utils/plugin-file';
+import { PluginEventBus } from './plugin-events.bus';
 import { PluginStoreService } from './plugin-store.service';
 
 /** The shell line form every plugin command and button runs as. */
@@ -54,6 +57,8 @@ interface CachedRun {
   hash: string;
   startedAt: number;
 }
+
+type PressOutcome = Pick<PluginPress, 'exitCode' | 'outputTail' | 'error'>;
 
 function keyOf(...parts: string[]): string {
   return parts.join('\u0000');
@@ -89,7 +94,7 @@ export function pluginMatchesFolder(
 export class PluginRunnerService {
   private readonly cache = new Map<string, CachedRun>();
   private readonly inFlight = new Map<string, Promise<PluginRunResult>>();
-  private readonly pressing = new Set<string>();
+  private readonly presses = new Map<string, PluginPress>();
   private runCommand: PluginCommandRunner = runManagedCommand;
 
   constructor(
@@ -97,6 +102,7 @@ export class PluginRunnerService {
     private readonly processes: ProcessRegistry,
     private readonly runs: RunDao,
     private readonly roots: ProjectRootsService,
+    private readonly events: PluginEventBus,
   ) {}
 
   /** Test seam: the process runner. */
@@ -138,17 +144,18 @@ export class PluginRunnerService {
         slug: stored.slug,
         name: plugin.name,
         state: stored.state,
+        hash: stored.hash,
         folder: place.folder,
         folderName: basename(place.candidates.at(-1) ?? place.folder),
         view: plugin.view,
         refreshMinutes: plugin.refresh_minutes,
-        buttons: plugin.buttons.map(({ id, command, confirm }) => ({
-          id,
-          command,
-          confirm,
-        })),
+        buttons: plugin.buttons.map(pluginButtonWire),
         result:
           this.cache.get(keyOf(stored.slug, place.folder))?.result ?? null,
+        presses: plugin.buttons.flatMap(
+          ({ id }) =>
+            this.presses.get(keyOf(stored.slug, id, place.folder)) ?? [],
+        ),
       });
     }
     return blocks;
@@ -221,13 +228,15 @@ export class PluginRunnerService {
    * result the user saw: a cache that moved on since is refused
    * `PLUGIN_DATA_CHANGED`, so values reach the command only from data the
    * user was shown — read here from the daemon's own copy, never the client's.
+   * The press and how it ended are kept, and announced as they change, so a
+   * client that lost the answer or came back later still learns both.
    */
   async press(
     slug: string,
     buttonId: string,
     runId: string,
     dataAt: string,
-  ): Promise<PluginPressResult> {
+  ): Promise<PluginPress> {
     const place = await this.requirePlace(runId);
     const stored = await this.store.getOrThrow(slug);
     const plugin = this.runnable(stored, place);
@@ -240,6 +249,14 @@ export class PluginRunnerService {
         `Plugin ${slug} has no button ${buttonId}`,
       );
     }
+    if (
+      pluginRowButtons(plugin.view).some((row) => row.buttonId === buttonId)
+    ) {
+      throw new BadRequestException(
+        'PLUGIN_ROW_BUTTON',
+        'Not run: a button in a list cannot tell which row you pressed. Ask an agent to move it out of the list.',
+      );
+    }
     const cached = this.cache.get(keyOf(slug, place.folder));
     if (
       cached === undefined ||
@@ -248,7 +265,7 @@ export class PluginRunnerService {
     ) {
       throw new ConflictException(
         'PLUGIN_DATA_CHANGED',
-        'The plugin refreshed since you saw it; look again and press once more',
+        'Not run: the data changed. Look again and press once more.',
       );
     }
     const env: Record<string, string> = {};
@@ -270,58 +287,88 @@ export class PluginRunnerService {
       env[name] = text;
     }
     const busyKey = keyOf(slug, buttonId, place.folder);
-    if (this.pressing.has(busyKey)) {
+    if (this.presses.get(busyKey)?.finishedAt === null) {
       throw new ConflictException(
         'PLUGIN_BUSY',
         'This button is already running here',
       );
     }
-    this.pressing.add(busyKey);
+    const press: PluginPress = {
+      buttonId,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      exitCode: null,
+      outputTail: '',
+      error: null,
+    };
+    const keep = (kept: PluginPress): void => {
+      this.presses.set(busyKey, kept);
+      this.events.publish({ slug });
+    };
+    keep(press);
+    let ended: PluginPress = {
+      ...press,
+      error: 'Geniro could not run the command',
+    };
     try {
-      const result = await this.runCommand({
-        label: `plugin-button:${slug}:${buttonId}`,
-        command: SHELL,
-        args: ['-c', button.command],
-        cwd: place.folder,
-        timeoutMs: button.timeout_minutes * 60_000,
-        processes: this.processes,
-        env,
-        maxOutputChars: PLUGIN_BUTTON_OUTPUT_TAIL_MAX + SECRET_MARGIN,
-        keepOutput: 'tail',
-        endGroupOnExit: true,
-      });
-      const outputTail = maskedTail(
-        result.output ?? '',
-        PLUGIN_BUTTON_OUTPUT_TAIL_MAX,
-      );
-      void this.run(slug, runId, { skipCache: true }).catch(() => undefined);
-      if (result.spawnError !== undefined) {
-        return {
-          exitCode: null,
-          outputTail,
-          error: `could not start: ${result.spawnError}`,
-        };
-      }
-      if (result.timedOut) {
-        return {
-          exitCode: null,
-          outputTail,
-          error: `timed out after ${button.timeout_minutes} min`,
-        };
-      }
-      return {
-        exitCode: result.code,
-        outputTail,
-        error:
-          result.code === 0
-            ? null
-            : result.code === null
-              ? 'killed by a signal'
-              : `exit ${result.code}`,
+      ended = {
+        ...press,
+        ...(await this.runButton(slug, button, place.folder, env)),
       };
+      void this.run(slug, runId, { skipCache: true }).catch(() => undefined);
     } finally {
-      this.pressing.delete(busyKey);
+      ended.finishedAt = new Date().toISOString();
+      keep(ended);
     }
+    return ended;
+  }
+
+  private async runButton(
+    slug: string,
+    button: PluginButtonFile,
+    folder: string,
+    env: Record<string, string>,
+  ): Promise<PressOutcome> {
+    const result = await this.runCommand({
+      label: `plugin-button:${slug}:${button.id}`,
+      command: SHELL,
+      args: ['-c', button.command],
+      cwd: folder,
+      timeoutMs: button.timeout_minutes * 60_000,
+      processes: this.processes,
+      env,
+      maxOutputChars: PLUGIN_BUTTON_OUTPUT_TAIL_MAX + SECRET_MARGIN,
+      keepOutput: 'tail',
+      endGroupOnExit: true,
+    });
+    const outputTail = maskedTail(
+      result.output ?? '',
+      PLUGIN_BUTTON_OUTPUT_TAIL_MAX,
+    );
+    if (result.spawnError !== undefined) {
+      return {
+        exitCode: null,
+        outputTail,
+        error: `could not start: ${result.spawnError}`,
+      };
+    }
+    if (result.timedOut) {
+      return {
+        exitCode: null,
+        outputTail,
+        error: `timed out after ${button.timeout_minutes} min`,
+      };
+    }
+    return {
+      exitCode: result.code,
+      outputTail,
+      error:
+        result.code === 0
+          ? null
+          : result.code === null
+            ? 'killed by a signal'
+            : `exit ${result.code}`,
+    };
   }
 
   /** Forget every result of `slug`, as after a delete. */

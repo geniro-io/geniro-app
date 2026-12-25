@@ -87,6 +87,27 @@ describe('useMessageQueue pause', () => {
       expect(sent.at(-1)).toBe('two');
     },
   );
+
+  it('ends with the queue it was set on, handed to another surface', () => {
+    const queue = mount();
+    act(() =>
+      queue.current.adopt('run-1', {
+        messages: [{ id: 'm1', text: 'one', images: [], origin: 'card' }],
+        paused: true,
+        stopping: false,
+        owedAfterStop: false,
+      }),
+    );
+    expect(queue.current.pausedQueues.has('run-1')).toBe(true);
+
+    let handed = false;
+    act(() => {
+      handed = queue.current.release('run-1', 'card')?.paused ?? false;
+    });
+
+    expect(handed).toBe(true);
+    expect(queue.current.pausedQueues.has('run-1')).toBe(false);
+  });
 });
 
 function busy(reason: string): Error {

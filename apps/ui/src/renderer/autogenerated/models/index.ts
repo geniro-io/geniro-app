@@ -16186,6 +16186,12 @@ export interface MemoryReviewSummaryDto {
      * @type {number}
      * @memberof MemoryReviewSummaryDto
      */
+    indexed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof MemoryReviewSummaryDto
+     */
     pending: number;
     /**
      * 
@@ -17118,6 +17124,12 @@ export interface PluginBlock {
      */
     state: PluginBlockStateEnum;
     /**
+     * The file's hash: it moves with every edit
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    hash: string;
+    /**
      * The folder the command runs in for this run
      * @type {string}
      * @memberof PluginBlock
@@ -17153,6 +17165,12 @@ export interface PluginBlock {
      * @memberof PluginBlock
      */
     result: PluginRunResult | null;
+    /**
+     * The latest press of each button in this folder, running or ended, since the daemon started
+     * @type {Array<PluginPress>}
+     * @memberof PluginBlock
+     */
+    presses: Array<PluginPress>;
 }
 
 
@@ -17204,6 +17222,12 @@ export interface PluginButton {
      * @memberof PluginButton
      */
     confirm: boolean;
+    /**
+     * Each variable the command reads, and the JSON pointer into the data its value comes from
+     * @type {{ [key: string]: string; }}
+     * @memberof PluginButton
+     */
+    env: { [key: string]: string; };
 }
 /**
  * 
@@ -17217,6 +17241,12 @@ export interface PluginDetailDto {
      * @memberof PluginDetailDto
      */
     slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginDetailDto
+     */
+    name: string | null;
     /**
      * 
      * @type {string}
@@ -17327,6 +17357,49 @@ export interface PluginPatchRequestDto {
 /**
  * 
  * @export
+ * @interface PluginPress
+ */
+export interface PluginPress {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    buttonId: string;
+    /**
+     * When the command started (ISO 8601)
+     * @type {string}
+     * @memberof PluginPress
+     */
+    startedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    finishedAt: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginPress
+     */
+    exitCode: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    outputTail: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    error: string | null;
+}
+/**
+ * 
+ * @export
  * @interface PluginPressRequestDto
  */
 export interface PluginPressRequestDto {
@@ -17342,31 +17415,6 @@ export interface PluginPressRequestDto {
      * @memberof PluginPressRequestDto
      */
     dataAt: string;
-}
-/**
- * 
- * @export
- * @interface PluginPressResultDto
- */
-export interface PluginPressResultDto {
-    /**
-     * 
-     * @type {number}
-     * @memberof PluginPressResultDto
-     */
-    exitCode: number | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof PluginPressResultDto
-     */
-    outputTail: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof PluginPressResultDto
-     */
-    error: string | null;
 }
 /**
  * 

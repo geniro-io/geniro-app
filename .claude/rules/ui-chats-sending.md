@@ -33,6 +33,7 @@ paths:
 
 ## Draining
 
+- A thread's queue is sent even with its surface closed (`HostedThread.queueRunId`, a Command center card): the always-mounted chat screen takes it over and gives it back on return (`queue-handover.ts`). A message is in one instance at a time and keeps its id. What was left in storage is taken over at launch without sending. A turn end lost with the connection is found on reconnect: that screen re-reads, by id, every queued thread a card handed over and every listed one that was working when it was lost, the open one excepted (its replay sends).
 - A pause ends with the queue it was set on: a run whose queue emptied, however it did, is never paused.
 - A stored queue too large for the device keeps its words and counts the pictures it lost (`lostImages`): its queue comes back paused, its row says so, and no drain, Resume or turn end ever sends it (`goesByItself`): only its own Send now does, and never empty. The messages behind it pass it.
 - A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that turn refused, before the Stop or after it, which goes first and exactly once. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.

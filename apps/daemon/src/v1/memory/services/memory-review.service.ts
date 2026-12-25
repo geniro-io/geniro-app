@@ -166,6 +166,7 @@ export class MemoryReviewService {
           );
     return {
       active: totals.active,
+      indexed: totals.indexed,
       pending: totals.pending,
       read: totals.read,
       neverRead: totals.active - totals.read,

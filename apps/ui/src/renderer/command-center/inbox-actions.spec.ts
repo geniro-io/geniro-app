@@ -101,6 +101,16 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       },
     },
     {
+      name: 'a reply that did not go out: reply first, the two ways in, dismiss apart',
+      state: card('unsent'),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: 'dismiss',
+        more: [],
+      },
+    },
+    {
       name: 'a failed solo chat: retry first, archive apart',
       state: card('failed'),
       expected: {
@@ -181,6 +191,16 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
         row: [...OPENERS],
         apart: null,
         more: ['dismiss', 'archive'],
+      },
+    },
+    {
+      name: 'a reply that did not go out: Reply leads, Dismiss moves into ⋯',
+      state: card('unsent'),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: null,
+        more: ['dismiss'],
       },
     },
     {

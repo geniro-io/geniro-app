@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import type {
   CliDetection,
@@ -997,6 +1005,26 @@ describe('Settings updates section', () => {
     expect(container.textContent).toContain('Downloading Geniro 0.2.0');
     expect(container.querySelector('[role="progressbar"]')).toBeTruthy();
   });
+
+  it.each(['available', 'downloading', 'installing', 'ready'] as const)(
+    'sends a paired phone to the Mac for the app’s update while it is %s, with no button that can only refuse',
+    async (phase) => {
+      runtime.remote = true;
+      onTestFinished(() => {
+        runtime.remote = false;
+      });
+      geniro.getUpdateState.mockResolvedValue(
+        updateState({ phase, version: '0.2.0' }),
+      );
+      await mount('general');
+
+      const row = container.querySelector(
+        '[data-setting-id="general.updateStatus"]',
+      );
+      expect(row?.textContent).toContain('Update it on your Mac.');
+      expect(row?.textContent).not.toMatch(/Update now|Restart now|Check now/);
+    },
+  );
 
   it('only checks again on Retry of a scheduled check that failed, never installing', async () => {
     const offer = updateState({ phase: 'available', version: '0.2.0' });

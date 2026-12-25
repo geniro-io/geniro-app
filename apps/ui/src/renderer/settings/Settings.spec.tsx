@@ -1861,6 +1861,62 @@ describe('Settings — CLI sign-in', () => {
     expect(geniro.detectClis.mock.calls.length).toBeGreaterThan(before);
   });
 
+  it('offers a paired phone Sign in again but no Sign out, for the default account and a configuration', async () => {
+    runtime.remote = true;
+    try {
+      capabilitiesApi.getCapabilities.mockResolvedValue({
+        hostPreamble: '',
+        approvals: [],
+        configDirs: [{ agent: 'claude', unavailableReason: null }],
+      } as unknown as Awaited<
+        ReturnType<typeof capabilitiesApi.getCapabilities>
+      >);
+      geniro.getSettings.mockResolvedValue({
+        ...settings,
+        configProfiles: [
+          {
+            id: 'work',
+            agent: 'claude',
+            name: 'Work',
+            dir: '/b',
+            color: 'blue',
+          },
+        ],
+      });
+      geniro.detectClis.mockResolvedValue([
+        det('claude', { loggedIn: true, profileLogins: { '/b': true } }),
+      ]);
+      await mount('agents');
+      await act(async () => {
+        [...container.querySelectorAll('button')]
+          .find((button) => button.textContent?.includes('claude'))!
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      const triggers = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '#agent-detail-claude button[aria-label^="Actions for"]',
+        ),
+      ];
+      expect(triggers).toHaveLength(2);
+
+      for (const trigger of triggers) {
+        await act(async () => {
+          trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        const options = [
+          ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+        ].map((item) => item.textContent);
+        expect(options).toContain('Sign in again');
+        expect(options).not.toContain('Sign out');
+        await act(async () => {
+          trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+      }
+    } finally {
+      runtime.remote = false;
+    }
+  });
+
   it('surfaces a refused sign-out rather than silently doing nothing', async () => {
     geniro.detectClis.mockResolvedValue([
       det('claude'),

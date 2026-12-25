@@ -555,6 +555,43 @@ describe('TeamStoreService', () => {
     expect(listed.map((s) => s.slug)).toEqual(['good']);
   });
 
+  it('names the files list skips, each with its path and why it does not load', async () => {
+    await store.save('good', WF);
+    expect(await store.listUnreadable()).toEqual([]);
+
+    const broken = join(dir, 'broken.team.yaml');
+    await writeFile(broken, 'nodes: [\nname: :', 'utf8');
+    const newer = join(dir, 'newer.team.yaml');
+    await writeFile(
+      newer,
+      SOLO_YAML('Night shift').replace(
+        'agent: claude',
+        'agent: claude\n    approval: telepathy',
+      ),
+      'utf8',
+    );
+
+    const written = new Date('2026-09-01T10:00:00.000Z');
+    await utimes(broken, written, written);
+
+    expect(await store.listUnreadable()).toEqual([
+      {
+        slug: 'broken',
+        name: 'broken',
+        path: broken,
+        reason: expect.stringContaining('YAML parse error'),
+        updatedAt: written.toISOString(),
+      },
+      {
+        slug: 'newer',
+        name: 'Night shift',
+        path: newer,
+        reason: expect.stringContaining('members.0.approval'),
+        updatedAt: expect.any(String),
+      },
+    ]);
+  });
+
   it('refuses to import a node graph whose converted team would not load', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'geniro-import-'));
     const external = join(outside, 'long.team.yaml');

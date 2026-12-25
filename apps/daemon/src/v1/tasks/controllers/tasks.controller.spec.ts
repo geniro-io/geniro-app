@@ -11,6 +11,8 @@ import {
 import type { LocalFileService } from '../../agents/services/local-file.service';
 import { startTaskRunSchema } from '../dto/task-run.dto';
 import type { TaskImageService } from '../services/task-image.service';
+import type { TaskQueueService } from '../services/task-queue.service';
+import type { TasksService } from '../services/tasks.service';
 import { TasksController } from './tasks.controller';
 
 function guardsOf(method: keyof TasksController): unknown[] {
@@ -70,6 +72,40 @@ describe('TasksController', () => {
     });
   });
 
+  describe('reporting why the autopilot started no run', () => {
+    it.each([
+      ['start', 'holds'],
+      ['worktree', 'records'],
+      ['checkout', 'records'],
+    ] as const)('a %s failure is what the daemon %s', async (cause, does) => {
+      const card = { id: 'task-1', projectId: 'p1' };
+      const get = vi.fn(() => Promise.resolve(card));
+      const recordPrepareFailure = vi.fn(() => Promise.resolve(card));
+      const holdRefusedStart = vi.fn(() => Promise.resolve());
+      const controller = new TasksController(
+        { get, recordPrepareFailure } as unknown as TasksService,
+        null as never,
+        null as never,
+        null as never,
+        null as never,
+        null as never,
+        null as never,
+        null as never,
+        null as never,
+        { holdRefusedStart } as unknown as TaskQueueService,
+      );
+
+      await controller.reportPrepareFailure('task-1', { reason: 'no', cause });
+
+      expect(holdRefusedStart.mock.calls).toEqual(
+        does === 'holds' ? [[card, 'no']] : [],
+      );
+      expect(recordPrepareFailure.mock.calls).toEqual(
+        does === 'holds' ? [] : [['task-1', 'no', cause]],
+      );
+    });
+  });
+
   describe("reading a card's picture", () => {
     it('goes through the confined card reader', async () => {
       const answer = {
@@ -83,6 +119,7 @@ describe('TasksController', () => {
         null as never,
         null as never,
         { read } as unknown as TaskImageService,
+        null as never,
         null as never,
         null as never,
         null as never,
@@ -110,6 +147,7 @@ describe('TasksController', () => {
         null as never,
         null as never,
         { read } as unknown as LocalFileService,
+        null as never,
         null as never,
       );
 

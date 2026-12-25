@@ -5,7 +5,6 @@ import { aKnowledgeRevision } from '../__fixtures__/knowledge';
 import {
   byLine,
   diffFigures,
-  highlightRuns,
   revisionLabel,
   timeAgo,
   titleInPlace,
@@ -94,25 +93,6 @@ describe('diffFigures', () => {
       ),
     ).toEqual({ added: 2, removed: 1 });
     expect(diffFigures('')).toEqual({ added: 0, removed: 0 });
-  });
-});
-
-describe('highlightRuns', () => {
-  it('flags each matched word, case-insensitively, and nothing without a query', () => {
-    expect(highlightRuns('Gateway client rules', 'gateway RULES')).toEqual([
-      { text: 'Gateway', hit: true },
-      { text: ' client ', hit: false },
-      { text: 'rules', hit: true },
-    ]);
-    expect(highlightRuns('abc', '  ')).toEqual([{ text: 'abc', hit: false }]);
-  });
-
-  it('takes regex characters in a query literally', () => {
-    expect(highlightRuns('a (b) c', '(b)')).toEqual([
-      { text: 'a ', hit: false },
-      { text: '(b)', hit: true },
-      { text: ' c', hit: false },
-    ]);
   });
 });
 

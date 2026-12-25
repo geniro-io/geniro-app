@@ -15,6 +15,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { readableDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { callDraftOf, createCallDraft } from './call-draft';
+import { lostPicturesNotice } from './composer-draft-store';
 import { isComposerSendKey } from './composer-keys';
 import { useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
@@ -114,6 +115,13 @@ export function CallMessagePanel({
   const empty = useComposerTextFact(text, (now) => now === '');
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const attachments = useAttachments(undefined, undefined, draft.images);
+  const restoreImages = attachments.restore;
+  useEffect(() => {
+    if (draft.lostImages > 0) {
+      restoreImages(draft.images.get(), lostPicturesNotice(draft.lostImages));
+      draft.lostImages = 0;
+    }
+  }, [draft, restoreImages]);
   const fileAttach = useFileAttach({
     remote: isRemoteRuntime(),
     stageImages: attachments.addFiles,
@@ -171,8 +179,8 @@ export function CallMessagePanel({
     if (returned === null || draft.text.get() !== '') {
       return;
     }
-    if (draft.took !== returned) {
-      draft.took = returned;
+    if (draft.took !== returned.id) {
+      draft.took = returned.id;
       draft.text.set(returned.text);
     } else if (channel !== null && target !== null) {
       channel.queues.clearReturned(target);

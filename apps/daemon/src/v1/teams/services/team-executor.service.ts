@@ -81,6 +81,7 @@ import {
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
+  type TeamRunFacts,
   type UnanswerableWire,
 } from '../../agents/chat.types';
 import {
@@ -5751,6 +5752,18 @@ export class TeamExecutorService
     return this.wiresOf(runs, em);
   }
 
+  /** What a team run's row reads off this engine, for every route that states one. */
+  liveFactsOf(runId: string): TeamRunFacts {
+    return {
+      shellsOpen: this.backgroundWork.shellsOpen(runId),
+      subagentsOut: this.backgroundWork.subagentsOut(runId),
+      awaitingCalls: this.callBroker.awaitingCalls(runId),
+      rootsWorking: this.workingRoots.get(runId)?.size ?? 0,
+      newestShellOpenedAt: this.backgroundWork.newestShellOpenedAt(runId),
+      callsWaiting: this.callBroker.callsWaiting(runId),
+    };
+  }
+
   /** Each run as every client reads it: its row and all it is doing right now. */
   private async wiresOf(runs: Run[], em: EntityManager): Promise<RunWire[]> {
     const [previews, projectNames] = await Promise.all([
@@ -5763,34 +5776,35 @@ export class TeamExecutorService
     // Same registry the chat list reads: a team member parked on an `ask`
     // card blocks its run exactly as a chat's question blocks that chat, and
     // both lists feed the same sidebar.
-    return mapInSlices(runs, (run) =>
-      runToWire(
+    return mapInSlices(runs, (run) => {
+      const live = this.liveFactsOf(run.id);
+      return runToWire(
         run,
         previews.get(run.id) ?? null,
         this.approvals.awaitingFor(run.id),
         0,
         null,
-        this.backgroundWork.shellsOpen(run.id),
-        this.backgroundWork.subagentsOut(run.id),
+        live.shellsOpen,
+        live.subagentsOut,
         // The one reading here that a CHAT row can never carry: a team
         // agent parked inside `await_agent` is in a turn and producing
         // nothing, and the composer has to know before it queues a message.
         // On the snapshot rather than the announce alone because the wait
         // lasts as long as the callees do — see `RunWire.awaitingCalls`.
-        this.callBroker.awaitingCalls(run.id),
-        this.workingRoots.get(run.id)?.size ?? 0,
+        live.awaitingCalls,
+        live.rootsWorking,
         null,
         this.monitors?.stillRunning(run.id).length ?? 0,
         projectNames.get(run.projectId ?? '') ?? null,
         false,
         null,
         null,
-        this.backgroundWork.newestShellOpenedAt(run.id),
-        this.callBroker.callsWaiting(run.id),
+        live.newestShellOpenedAt,
+        live.callsWaiting,
         this.monitorStops?.count(run.id) ?? 0,
         this.scriptWaits?.toolsOf(run.id) ?? [],
-      ),
-    );
+      );
+    });
   }
 
   /** Send every client this run's row as the list answers it. */

@@ -120,6 +120,8 @@ export interface KnowledgeHead {
   status: KnowledgeStatus;
   rev: number;
   approvedAt: Date | null;
+  /** New chats start with its title while it is active (`listedInNewChats`). */
+  listed: boolean;
   sourceActor: KnowledgeActorKind;
   sourceRunId: string | null;
   sourceAgentKind: AgentKind | null;
@@ -168,7 +170,10 @@ export const KnowledgeHeadSchema = z
     createdAt: z.string(),
     updatedAt: z.string(),
     lastReadAt: z.string().nullable(),
+    /** When the user took its text as theirs; null while nobody reviewed it. */
     approvedAt: z.string().nullable(),
+    /** New chats start with its title while it is active. */
+    listed: z.boolean(),
   })
   .meta({ id: 'KnowledgeHead' });
 export type KnowledgeHeadDto = z.infer<typeof KnowledgeHeadSchema>;
@@ -802,6 +807,7 @@ export interface KnowledgeTextDatabase {
     status: KnowledgeStatus;
     rev: number;
     approved_at: number | null;
+    search_only: number;
     source_actor: KnowledgeActorKind;
     source_run_id: string | null;
     source_agent_kind: AgentKind | null;

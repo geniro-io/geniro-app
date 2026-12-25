@@ -1764,6 +1764,7 @@ export class DaemonClient {
   private readonly liveTextListeners = new Set<
     (event: LiveTextEvent) => void
   >();
+  private readonly firstConnectListeners = new Set<() => void>();
   private readonly reconnectListeners = new Set<(error?: Error) => void>();
   private readonly disconnectListeners = new Set<() => void>();
   /** The `browser_request`s main is running for this connection. */
@@ -1922,6 +1923,10 @@ export class DaemonClient {
               listener(error);
             }
           });
+      } else {
+        for (const listener of this.firstConnectListeners) {
+          listener();
+        }
       }
     });
     socket.on('disconnect', (reason: string) => {
@@ -2541,6 +2546,14 @@ export class DaemonClient {
     };
   }
 
+  /** The socket's first open: what was read over HTTP before it may have changed unheard. */
+  onFirstConnect(listener: () => void): () => void {
+    this.firstConnectListeners.add(listener);
+    return () => {
+      this.firstConnectListeners.delete(listener);
+    };
+  }
+
   /**
    * Subscribe to reconnects (not the first connect); returns an unsubscribe
    * function. The renderer uses this to fetch items missed while offline.
@@ -2597,6 +2610,9 @@ export class DaemonClient {
    * session") — one of the ids the card's own row offered; omitted for a
    * one-time Approve or Deny.
    *
+   * False with nothing sent while the socket is down: it would keep the verdict
+   * and send it on a reconnect, after whatever the user pressed since.
+   *
    * TWIN PARSER: the daemon parses this `verdict` envelope in
    * `extractVerdict`
    * (apps/daemon/src/v1/notifications/gateways/notifications.gateway.ts) —
@@ -2611,14 +2627,18 @@ export class DaemonClient {
     allow: boolean,
     answer?: string,
     optionId?: string,
-  ): void {
-    this.socket?.emit('verdict', {
+  ): boolean {
+    if (this.socket?.connected !== true) {
+      return false;
+    }
+    this.socket.emit('verdict', {
       runId,
       requestId,
       allow,
       ...(answer !== undefined ? { answer } : {}),
       ...(optionId !== undefined ? { optionId } : {}),
     });
+    return true;
   }
 
   /**

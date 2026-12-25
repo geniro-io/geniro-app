@@ -55,9 +55,12 @@ import {
   type AnalysedRun,
   type AnalysedTeam,
   type AnalysisTurn,
+  ARCHIVED_CARD_NOT_CLOSED,
   type AttachmentDataWire,
   type BrowserHostCardInput,
   BUILDER_CHAT_ANALYSED_RUNS,
+  type CardClose,
+  type CardCloser,
   type ChangeChatSummary,
   CHAT_DEFAULT_APPROVAL,
   type ChatApprovalMode,
@@ -117,6 +120,7 @@ import {
   SINGLE_AGENT_NODE,
   type SystemRecommendationApply,
   type TeamProposalOutcome,
+  type TeamRunFacts,
   type UnanswerableWire,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
@@ -449,6 +453,19 @@ function changeChatSummaryOf(run: Run): ChangeChatSummary {
     agentKind: run.agentKind,
     model: run.model,
   };
+}
+
+/**
+ * Of the chats about one team or project, the one its page follows: the one at
+ * work, else the last used, since an earlier chat can be continued.
+ */
+function followedOf(runs: readonly Run[]): Run | undefined {
+  const working = runs.filter((run) => run.status === 'running');
+  return (working.length > 0 ? working : runs).reduce<Run | undefined>(
+    (last, run) =>
+      last === undefined || run.updatedAt > last.updatedAt ? run : last,
+    undefined,
+  );
 }
 
 /** A deferred card another module raised — one that stands across turns. */
@@ -1064,6 +1081,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     | ((slug: string, cwd: string, projectId: string | null) => Promise<string>)
     | null = null;
 
+  private teamRunFacts: ((runId: string) => TeamRunFacts) | null = null;
+  private cardCloser: CardCloser | null = null;
   private projectChatSource: ProjectChatSource | null = null;
   private commandCenterSource: CommandCenterSource | null = null;
 
@@ -4067,14 +4086,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * One chat opened to edit a library team — `runId`, or the newest, which
-   * is the one the team's page follows — or null if there is none.
+   * One chat opened to edit a library team — `runId`, or the one the team's
+   * page follows ({@link followedOf}) — or null if there is none.
    */
   async findTeamChat(slug: string, runId?: string): Promise<RunWire | null> {
     const em = this.em.fork();
     const runs = await this.runDao.listEditingTeam(slug, em);
     const run =
-      runId === undefined ? runs[0] : runs.find((each) => each.id === runId);
+      runId === undefined
+        ? followedOf(runs)
+        : runs.find((each) => each.id === runId);
     if (!run) {
       return null;
     }
@@ -4283,6 +4304,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
+   * Install what a team run's row reads off its engine — installed rather than
+   * injected for {@link useTeamBrief}'s reason. Every route here that answers or
+   * announces a team run's row would otherwise report it idle.
+   */
+  useTeamRunFacts(source: (runId: string) => TeamRunFacts): void {
+    this.teamRunFacts = source;
+  }
+
+  /** Install what closes a thread's board card with its archive. */
+  useCardCloser(source: CardCloser): void {
+    this.cardCloser = source;
+  }
+
+  /**
    * Install what a project's own chat is briefed from — installed rather than
    * injected because `TeamsModule`, which knows overlays, depends on this
    * module.
@@ -4299,7 +4334,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.commandCenterSource = source;
   }
 
-  /** The command center's manager chat, or null — newest wins, as in {@link findTeamChat}. */
+  /** The command center's manager chat, or null — newest wins. */
   async findCommandCenterChat(): Promise<RunWire | null> {
     const em = this.em.fork();
     const [run] = await this.runDao.listCommandCenterChats(em);
@@ -4365,7 +4400,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
-  /** One of a project's own chats — `runId`, or the newest — or null, as in {@link findTeamChat}. */
+  /** One of a project's own chats — `runId`, or the one its page follows — or null, as in {@link findTeamChat}. */
   async findProjectChat(
     projectId: string,
     runId?: string,
@@ -4373,7 +4408,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const em = this.em.fork();
     const runs = await this.runDao.listEditingProject(projectId, em);
     const run =
-      runId === undefined ? runs[0] : runs.find((each) => each.id === runId);
+      runId === undefined
+        ? followedOf(runs)
+        : runs.find((each) => each.id === runId);
     if (!run) {
       return null;
     }
@@ -4860,18 +4897,28 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * and a shelved conversation has no next turn until it comes back — at which
    * point it re-opens like any other cold chat.
    */
-  async archive(runId: string): Promise<RunWire> {
+  async archive(runId: string, closeTaskId?: string): Promise<RunWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
       throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
     }
+    const card =
+      closeTaskId === undefined
+        ? null
+        : await this.claimCard(runId, closeTaskId);
+    let unclosed: unknown = null;
     // Claimed BEFORE the cancel, exactly as `delete` claims — see {@link archiving}.
     this.archiving.add(runId);
     this.commandEndWakes?.forgetRun(runId);
     try {
-      if (run.status === 'running') {
-        await this.stopForArchive(run);
+      // Claiming the card awaits, so a turn may have started since `run` was read.
+      const current =
+        card === null
+          ? run
+          : ((await this.runDao.getById(runId, this.em.fork())) ?? run);
+      if (current.status === 'running') {
+        await this.stopForArchive(current);
       }
       // EVERY process of the run — its CLIs and what their agents left running
       // detached — so a shelved thread does not go on serving the dev servers
@@ -4890,6 +4937,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.runWrites.run(runId, () =>
         this.runDao.updateWithoutActivity(runId, { archivedAt }, em),
       );
+      // Right behind the write, so no later failure parts the card from its
+      // thread; its own failure waits until the archive is finished.
+      await card?.close().catch((err: unknown) => {
+        unclosed = err;
+        this.logger.warn(
+          `run ${runId}: archived, but its card was not closed: ${String(err)}`,
+        );
+      });
       await this.threadInbox?.cancelFor(runId, 'archived');
       // Re-read rather than patch the entity in hand: the cancel above settles
       // this run through the turn's own finalizer, on a DIFFERENT fork, so the
@@ -4912,13 +4967,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // The band the pin left was renumbered, and every OTHER client's copy of
       // it has to hear so — see {@link announceBands}.
       await this.announceBands([fresh.groupId], [answer], em);
+      if (unclosed !== null) {
+        throw new BadRequestException(
+          ARCHIVED_CARD_NOT_CLOSED,
+          `The thread is archived, but its card was not closed: ${
+            unclosed instanceof Error ? unclosed.message : String(unclosed)
+          }`,
+        );
+      }
       return answer;
     } catch (err) {
       await this.teardown.resumeIfLive(runId, em);
       throw err;
     } finally {
       this.archiving.delete(runId);
+      await card?.release();
     }
+  }
+
+  private claimCard(runId: string, taskId: string): Promise<CardClose> {
+    if (this.cardCloser === null) {
+      throw new BadRequestException(
+        'CARD_CLOSE_UNAVAILABLE',
+        'this daemon cannot close a card with an archive',
+      );
+    }
+    return this.cardCloser(runId, taskId);
   }
 
   /**
@@ -11513,24 +11587,28 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * that missed the transition has only this to learn it from.
    */
   private toRunWire(run: Run, reads: RunWireRead): RunWire {
+    const team =
+      run.teamId === null ? null : (this.teamRunFacts?.(run.id) ?? null);
     return runToWire(
       run,
       reads.preview,
       this.awaitingOf(run.id),
       this.heldRuns.get(run.id)?.open ?? 0,
       this.configDirPins.forRun(run.agentKind, run.cwd),
-      this.backgroundWork.shellsOpen(run.id),
-      this.backgroundWork.subagentsOut(run.id),
-      0,
-      0,
+      team?.shellsOpen ?? this.backgroundWork.shellsOpen(run.id),
+      team?.subagentsOut ?? this.backgroundWork.subagentsOut(run.id),
+      team?.awaitingCalls ?? 0,
+      team?.rootsWorking ?? 0,
       reads.wallMs,
       this.monitors?.stillRunning(run.id).length ?? 0,
       reads.projectName,
       reads.sessionStarted,
       this.heldRuns.get(run.id)?.unit ?? null,
       this.bus.activityOf(run.id),
-      this.backgroundWork.newestShellOpenedAt(run.id),
-      null,
+      team === null
+        ? this.backgroundWork.newestShellOpenedAt(run.id)
+        : team.newestShellOpenedAt,
+      team?.callsWaiting ?? null,
       this.monitorStops?.count(run.id) ?? 0,
       this.scriptWaits?.toolsOf(run.id) ?? [],
     );

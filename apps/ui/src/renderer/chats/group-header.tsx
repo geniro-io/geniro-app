@@ -12,6 +12,7 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
+import { useFocusBack } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import {
@@ -147,6 +148,8 @@ export const GroupHeader = memo(function GroupHeader({
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const closedByKey = useFocusBack(editing, () => headerRef.current);
 
   useEffect(() => {
     if (editing) {
@@ -182,6 +185,7 @@ export const GroupHeader = memo(function GroupHeader({
       return;
     }
     if (name.length > GROUP_NAME_MAX) {
+      closedByKey(false);
       setError(
         `Up to ${GROUP_NAME_MAX} characters — this name has ${name.length}.`,
       );
@@ -193,6 +197,7 @@ export const GroupHeader = memo(function GroupHeader({
       await onRename(group.id, name);
       setEditing(false);
     } catch (err) {
+      closedByKey(false);
       setError(describeDaemonError(err));
     } finally {
       setBusy(false);
@@ -205,6 +210,7 @@ export const GroupHeader = memo(function GroupHeader({
     // second `li` here would nest one list item directly inside another.
     <div className="group/header">
       <div
+        ref={headerRef}
         role="button"
         tabIndex={0}
         aria-expanded={!group.collapsed}
@@ -331,10 +337,13 @@ export const GroupHeader = memo(function GroupHeader({
                 return;
               }
               if (event.key === 'Enter') {
+                event.preventDefault();
+                closedByKey();
                 void commit();
               } else if (event.key === 'Escape') {
                 // Unmounting a focused field fires no blur, so the abandoned
                 // draft cannot leak through the commit-on-blur path below.
+                closedByKey();
                 setError(null);
                 setEditing(false);
               }

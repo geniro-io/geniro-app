@@ -70,7 +70,7 @@ export function deleteProjectConsequences(counts: {
       detail: counts.folder + ' on disk — not touched',
       path: true,
     },
-    { kind: 'kept', label: 'Knowledge', detail: 'moves to Global' },
+    { kind: 'kept', label: 'Knowledge and memory', detail: 'move to Global' },
   );
   if (none.length > 0) {
     consequences.push({ kind: 'none', label: 'No ' + orList(none) });
@@ -87,7 +87,7 @@ function reasonOf(error: BaseException): string {
 /**
  * `delete_project` — the card that names what a project's removal takes with it
  * and what it keeps, and the write that is `ProjectsService.remove` (`global`:
- * its knowledge moves to Global). A project already gone is refused with no card.
+ * its knowledge and memory move to Global). A project already gone is refused with no card.
  */
 export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProjectArgs> {
   readonly toolName = HOST_DELETE_PROJECT_TOOL;
@@ -113,7 +113,7 @@ export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProje
   async write(plan: Record<string, unknown>): Promise<HostResourceOutcome> {
     const projectId = String(plan.projectId);
     try {
-      const removed = await this.projects.remove(projectId, 'global');
+      const removed = await this.projects.remove(projectId, 'global', 'global');
       return {
         status: 'saved',
         id: projectId,

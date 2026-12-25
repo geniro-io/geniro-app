@@ -464,6 +464,60 @@ describe('GroupHeader — renaming', () => {
   });
 });
 
+describe('GroupHeader — renaming and the keyboard', () => {
+  it('uses up the Enter that saves a name', async () => {
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        autoFocusName
+        onToggle={() => {}}
+        onRename={vi.fn(() => Promise.resolve())}
+        onCommand={() => {}}
+        teams={[]}
+      />,
+    );
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await act(async () => {
+      el.querySelector('input')!.dispatchEvent(enter);
+    });
+
+    expect(enter.defaultPrevented).toBe(true);
+  });
+
+  it('gives the keyboard back to the header when Escape ends the rename', async () => {
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        autoFocusName
+        onToggle={() => {}}
+        onRename={vi.fn(() => Promise.resolve())}
+        onCommand={() => {}}
+        teams={[]}
+      />,
+    );
+    const field = el.querySelector('input')!;
+    expect(document.activeElement).toBe(field);
+
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(el.querySelector('input')).toBeNull();
+    expect(document.activeElement).toBe(
+      el.querySelector('[data-slot="group-header"]'),
+    );
+  });
+});
+
 describe('GroupHeader options menu — focus', () => {
   let focusVisible: ReturnType<typeof stubFocusVisible>;
   let topLayer: ReturnType<typeof stubTopLayer>;

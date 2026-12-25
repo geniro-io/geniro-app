@@ -20,6 +20,7 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import { BaseException } from '@packages/common';
 import type { FastifyReply } from 'fastify';
 import { ZodResponse } from 'nestjs-zod';
 
@@ -58,6 +59,7 @@ import type {
   ThreadOverviewWire,
   ToldMonitorStop,
 } from '../chat.types';
+import { ARCHIVED_CARD_NOT_CLOSED } from '../chat.types';
 import {
   ActionPressDto,
   AnalyzeThreadDto,
@@ -983,9 +985,15 @@ export class ChatController {
       this.archiveLessons?.expect(runId, query.lessons);
     }
     try {
-      return await this.chatService.archive(runId);
+      return await this.chatService.archive(runId, query.closeTaskId);
     } catch (err) {
-      this.archiveLessons?.forget(runId);
+      // The thread IS archived then, and its reflection is still owed.
+      if (!(
+        err instanceof BaseException &&
+        err.errorCode === ARCHIVED_CARD_NOT_CLOSED
+      )) {
+        this.archiveLessons?.forget(runId);
+      }
       throw err;
     }
   }

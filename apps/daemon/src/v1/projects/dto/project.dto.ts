@@ -6,7 +6,10 @@ import {
   hasControlCharacters,
 } from '../../agents/chat.types';
 import { AgentKindSchema } from '../../runs/runs.types';
-import { TaskSourceSchema, TaskStatusSchema } from '../../tasks/tasks.types';
+import {
+  AutopilotIntakeStatusSchema,
+  TaskSourceSchema,
+} from '../../tasks/tasks.types';
 import {
   CommitAttributionModeSchema,
   KNOWLEDGE_FATES,
@@ -15,6 +18,7 @@ import {
   MAX_PROJECT_INSTRUCTION_BLOCKS,
   PROJECT_DESCRIPTION_MAX,
   PROJECT_MAX_CONCURRENT_CEILING,
+  PROJECT_MEMORY_FATES,
   PROJECT_NAME_MAX,
   ProjectForFolderSchema,
   ProjectInstructionBlockSchema,
@@ -64,7 +68,7 @@ const projectInstructionBlocksSchema = z
  */
 const autopilotPolicy = {
   autopilotEnabled: z.boolean(),
-  autopilotIntakeStatus: TaskStatusSchema,
+  autopilotIntakeStatus: AutopilotIntakeStatusSchema,
   /**
    * Bounded at the SCHEMA rather than clamped in the service: each concurrent
    * task takes its own git worktree, so a client asking for fifty is refused
@@ -195,7 +199,7 @@ export class ProjectDeletedDto extends createZodDto(
   }),
 ) {}
 
-/** What a project's delete does with the documents filed under it. */
+/** What a project's delete does with the documents and memory entries filed under it. */
 export class DeleteProjectQueryDto extends createZodDto(
   z.object({
     knowledge: z
@@ -203,6 +207,12 @@ export class DeleteProjectQueryDto extends createZodDto(
       .optional()
       .describe(
         'What happens to the documents filed under the project: move them to Global, or delete them; default global',
+      ),
+    memories: z
+      .enum(PROJECT_MEMORY_FATES)
+      .optional()
+      .describe(
+        'What happens to the memory entries filed under the project: file them as global, or forget them (restorable, as global); default global',
       ),
   }),
 ) {}

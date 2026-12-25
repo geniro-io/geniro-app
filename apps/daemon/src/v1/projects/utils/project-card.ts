@@ -4,6 +4,8 @@ import {
   type ResourceCardRow,
   type ResourceCardVocabulary,
 } from '../../agents/chat.types';
+import type { TaskStatus } from '../../tasks/tasks.types';
+import { takesCardsFrom } from '../../tasks/utils/armed-intake';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { isUnattendedApproval } from '../../teams/utils/unattended';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../projects.types';
@@ -204,7 +206,7 @@ export function changeRows(
 export function noticesOf(
   next: {
     autopilotEnabled: boolean;
-    autopilotIntakeStatus: string;
+    autopilotIntakeStatus: TaskStatus;
     autopilotMaxConcurrent: number;
     approval: string | null;
   },
@@ -217,11 +219,13 @@ export function noticesOf(
     changed.has('autopilotIntakeStatus');
   if (next.autopilotEnabled && autopilotMoved) {
     notices.push(
-      'Autopilot starts agents on the cards in ' +
-        next.autopilotIntakeStatus +
-        ' by itself, ' +
-        String(next.autopilotMaxConcurrent) +
-        ' at a time.',
+      takesCardsFrom(next.autopilotIntakeStatus)
+        ? 'Autopilot starts agents on the cards in ' +
+            next.autopilotIntakeStatus +
+            ' by itself, ' +
+            String(next.autopilotMaxConcurrent) +
+            ' at a time.'
+        : 'Autopilot starts nothing: it takes no cards from done. Pick another intake column.',
     );
   }
   if (isUnattendedApproval(next.approval) && changed.has('approval')) {

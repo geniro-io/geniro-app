@@ -115,7 +115,7 @@ function DeleteDialog({
         shown?.place,
         shown?.handle,
         shown?.status,
-        shown?.approvedAt,
+        shown?.listed,
       ])}
       busyLabel="Deleting…"
       alternative={

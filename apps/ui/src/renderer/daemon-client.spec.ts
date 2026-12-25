@@ -113,6 +113,19 @@ beforeEach(() => {
 });
 
 describe('DaemonClient', () => {
+  it('fires onFirstConnect for the first open of the socket only', () => {
+    const client = new DaemonClient(handle, {});
+    const opened: number[] = [];
+    client.onFirstConnect(() => opened.push(1));
+    client.connect();
+    expect(opened).toHaveLength(0);
+
+    fireConnect();
+    fireConnect();
+
+    expect(opened).toHaveLength(1);
+  });
+
   it('fires onReconnect only after the active room is re-joined', async () => {
     const client = new DaemonClient(handle, {});
     const reconnects: number[] = [];
@@ -393,6 +406,18 @@ describe('DaemonClient', () => {
       allow: true,
       answer: 'Blue',
     });
+  });
+
+  it('sends no verdict while the socket is down, and says so', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    fireConnect();
+    expect(client.sendVerdict('r1', 'req-1', true)).toBe(true);
+    mocks.emit.mockClear();
+    mocks.socket.connected = false;
+
+    expect(client.sendVerdict('r1', 'req-1', false)).toBe(false);
+    expect(mocks.emit).not.toHaveBeenCalled();
   });
 
   it('reports a failed connection ATTEMPT, with the reason', () => {

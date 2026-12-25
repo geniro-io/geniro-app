@@ -34,6 +34,8 @@ export interface ReviewMemory {
   editing: Record<string, boolean>;
   /** The words typed and not added yet, by field. */
   texts: Record<string, string>;
+  /** The note typed for the whole review; absent when a thread has none. */
+  note?: string;
 }
 
 interface Entries {

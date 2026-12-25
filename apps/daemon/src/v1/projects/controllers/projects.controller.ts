@@ -110,6 +110,10 @@ export class ProjectsController {
     @Param('projectId') projectId: string,
     @Query() query: DeleteProjectQueryDto,
   ): Promise<ProjectDeleted> {
-    return this.projects.remove(projectId, query.knowledge ?? 'global');
+    return this.projects.remove(
+      projectId,
+      query.knowledge ?? 'global',
+      query.memories ?? 'global',
+    );
   }
 }

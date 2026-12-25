@@ -34,7 +34,8 @@ import {
   AlertStrip,
   type AlertStripConnection,
   connectFailureReason,
-  shareCoveredConnection,
+  type CoveredStrip,
+  shareCoveredStrip,
   socketFailureReason,
 } from './components/alert-strip';
 import { AppUsageButton } from './components/app-usage-button';
@@ -977,15 +978,6 @@ export function App(): React.JSX.Element {
     connectDaemon,
   ]);
 
-  useEffect(() => {
-    shareCoveredConnection(
-      daemonConnection === null
-        ? null
-        : { connection: daemonConnection, wrap: remote },
-    );
-    return () => shareCoveredConnection(null);
-  }, [daemonConnection, remote]);
-
   const readStatus = useLatestCallback(
     async (isCancelled: () => boolean = () => false): Promise<void> => {
       let status: Awaited<ReturnType<typeof window.geniro.getStatus>>;
@@ -1312,6 +1304,40 @@ export function App(): React.JSX.Element {
     client: clientRef.current,
     agentName,
   });
+  const {
+    alerts: shownAlerts,
+    stoppingId: stoppingAlertId,
+    error: alertError,
+    stop: stopAlertCommand,
+    dismiss: dismissAlert,
+    dismissError: dismissAlertError,
+  } = resourceAlerts;
+  const strip = useMemo(
+    (): CoveredStrip => ({
+      connection: daemonConnection,
+      alerts: shownAlerts,
+      agentName,
+      stoppingId: stoppingAlertId,
+      error: alertError,
+      onStop: (alertId) => void stopAlertCommand(alertId),
+      onDismiss: dismissAlert,
+      onDismissError: dismissAlertError,
+      wrap: remote,
+    }),
+    [
+      daemonConnection,
+      shownAlerts,
+      agentName,
+      stoppingAlertId,
+      alertError,
+      stopAlertCommand,
+      dismissAlert,
+      dismissAlertError,
+      remote,
+    ],
+  );
+  useEffect(() => shareCoveredStrip(strip), [strip]);
+  useEffect(() => () => shareCoveredStrip(null), []);
   const settingsWaitingInput = {
     cliUpdatesAvailable: cliAttention.updatesAvailable,
     cliSignInsNeeded: cliAttention.signInsNeeded,
@@ -1586,19 +1612,12 @@ export function App(): React.JSX.Element {
                     )}
                     {showStartup ? null : (
                       <AlertStrip
-                        connection={daemonConnection}
-                        alerts={resourceAlerts.alerts}
-                        agentName={agentName}
-                        stoppingId={resourceAlerts.stoppingId}
-                        error={resourceAlerts.error}
+                        {...strip}
                         onOpenProcesses={(runId) => {
                           setThreadRequest(runId);
                           setProcessesRequest(runId);
                           setView('chats');
                         }}
-                        onStop={(alertId) => void resourceAlerts.stop(alertId)}
-                        onDismiss={resourceAlerts.dismiss}
-                        onDismissError={resourceAlerts.dismissError}
                         onOpenStorage={
                           remote
                             ? undefined
@@ -1608,7 +1627,6 @@ export function App(): React.JSX.Element {
                                 setView('settings');
                               }
                         }
-                        wrap={remote}
                       />
                     )}
                     {offerOpen &&

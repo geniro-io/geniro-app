@@ -34,6 +34,7 @@ import {
   MAX_ANALYSED_RUNS,
   MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_OPTION_ID_LENGTH,
   MAX_RUN_NOTES_LENGTH,
   PressTraceSchema,
   RecommendationApplySchema,
@@ -478,6 +479,24 @@ export const answerWithImagesSchema = z.object({
 });
 export class AnswerWithImagesDto extends createZodDto(answerWithImagesSchema) {}
 
+/** `POST /v1/chats/:runId/questions/:requestId/verdict` — a yes or a no to a card. */
+export const cardVerdictSchema = z.object({
+  allow: z.boolean(),
+  answer: z
+    .string()
+    .min(1)
+    .max(MAX_ANSWER_LENGTH)
+    .optional()
+    .describe('The note typed beside the buttons, or what a card asks to do'),
+  optionId: z
+    .string()
+    .min(1)
+    .max(MAX_OPTION_ID_LENGTH)
+    .optional()
+    .describe('The remembering option picked off a permission card'),
+});
+export class CardVerdictDto extends createZodDto(cardVerdictSchema) {}
+
 export const renameRunSchema = z.object({
   /** New sidebar label for the run — non-blank, sanely bounded. */
   title: z.string().trim().min(1).max(200),
@@ -670,6 +689,13 @@ export const archiveRunQuerySchema = z.object({
     .optional()
     .describe(
       'What becomes of the stretch this archive closes: `reflect` queues its reflection even with lessons off for the thread, `skip` moves past it unreflected. Without it, the lessons settings decide',
+    ),
+  closeTaskId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'The board card this thread works, moved to Done once the archive is written; refused before anything is stopped when the card is not the thread’s',
     ),
 });
 export class ArchiveRunQueryDto extends createZodDto(archiveRunQuerySchema) {}

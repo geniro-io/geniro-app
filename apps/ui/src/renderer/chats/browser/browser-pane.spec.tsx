@@ -736,6 +736,9 @@ describe('BrowserPane', () => {
 
     expect(renameField()).toBeNull();
     expect(label).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(
+      container.querySelector('[role="tab"]'),
+    );
   });
 
   describe('an address typed in the bar', () => {

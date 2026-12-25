@@ -7,6 +7,7 @@ import type { DaemonHandle, RunConfig } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
@@ -29,6 +30,7 @@ import type {
 import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
 import type { PracticeProjectPreset } from '../practice/use-practice';
 import { projectTextDrafts } from './project-instructions-form';
+import { projectSaves } from './project-saves';
 
 const SAMPLE_PRESET = {
   name: 'Shop website (sample)',
@@ -60,6 +62,9 @@ const cliAuthApi = vi.hoisted(() => ({
 const knowledgeApi = vi.hoisted(() => ({
   knowledgeCounts: vi.fn(),
 }));
+const memoriesApi = vi.hoisted(() => ({
+  listMemories: vi.fn(async () => ({ memories: [], next: null })),
+}));
 const chatsApi = vi.hoisted(() => ({
   unarchiveChat: vi.fn(),
 }));
@@ -83,6 +88,7 @@ vi.mock('../daemon-api', async (importOriginal) => {
     createDaemonApis: () => ({
       projects: projectsApi,
       knowledge: knowledgeApi,
+      memories: memoriesApi,
       chats: chatsApi,
       teams: teamsApi,
       capabilities: {
@@ -196,6 +202,7 @@ let guards: BeforeSendGuards = createBeforeSendGuards();
 
 beforeEach(() => {
   projectTextDrafts.clear();
+  projectSaves.clear();
   guards = createBeforeSendGuards();
   knowledgeApi.knowledgeCounts.mockResolvedValue({
     places: [],
@@ -685,6 +692,7 @@ describe('Projects page', () => {
         .find((button) => button.textContent?.trim() === 'Delete block')!
         .click();
     });
+    await act(async () => confirmInDialog('Delete block').click());
     await afterDebounce();
 
     expect(
@@ -996,10 +1004,11 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'delete',
+      memories: 'global',
     });
   });
 
-  it('holds the delete until the count of the project’s documents answers', async () => {
+  it('asks only once the count of the project’s documents answers, its menu saying it is checking', async () => {
     const answers: ((counts: unknown) => void)[] = [];
     knowledgeApi.knowledgeCounts.mockImplementation(
       () =>
@@ -1018,7 +1027,8 @@ describe('Projects page', () => {
     await mountOpen();
     await pressMore('Delete project');
 
-    expect(buttonReading('Delete project').disabled).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).toContain('Checking…');
 
     await act(async () => {
       answers.forEach((answer) =>
@@ -1068,6 +1078,7 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'global',
+      memories: 'global',
     });
   });
 
@@ -1117,6 +1128,7 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'global',
+      memories: 'global',
     });
   });
 
@@ -1155,6 +1167,7 @@ describe('Projects page', () => {
     expect(projectsApi.deleteProject).toHaveBeenCalledWith({
       projectId: 'p1',
       knowledge: 'global',
+      memories: 'global',
     });
     expect(
       (await storedRunConfigs()).map((config) => [
@@ -2011,6 +2024,9 @@ describe('Projects page', () => {
       });
       expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
 
+      projectsApi.getProjectChat.mockResolvedValue(
+        aProjectChat({ status: 'completed' }),
+      );
       await announce({ runId: 'chat-1', status: 'completed' });
       await act(async () => {
         await new Promise((resolve) => {

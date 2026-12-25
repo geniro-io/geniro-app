@@ -175,6 +175,9 @@ vi.mock('./daemon-client', () => ({
       this.reconnectListeners.push(listener);
       return () => {};
     }
+    onFirstConnect(): () => void {
+      return () => {};
+    }
     onMcpRegistryChanged(): () => void {
       return () => {};
     }
@@ -315,7 +318,7 @@ import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import {
   CONNECTION_STARTING,
-  CoveredConnectionStrip,
+  CoveredAlertStrip,
   MAC_NOT_ANSWERING,
   SERVICE_NOT_ANSWERING,
   SERVICE_NOT_ANSWERING_ON_MAC,
@@ -2378,7 +2381,7 @@ describe('App — the connection banner’s Retry', () => {
     await failSocket();
     const covering = openRoot();
     await act(async () => {
-      covering.root.render(<CoveredConnectionStrip />);
+      covering.root.render(<CoveredAlertStrip />);
     });
 
     expect(covering.container.textContent).toContain(
@@ -3954,6 +3957,25 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(alertStrip()?.textContent).toContain('free on the disk');
     expect(findButton('Open Storage')).toBeUndefined();
+  });
+
+  it('hands a disk warning to the surfaces drawn over the strip, and dismissing it there clears both', async () => {
+    await bootAt('#/chats', true, [lowDisk]);
+    await waitUntil(() => alertStrip() !== null);
+    const covering = openRoot();
+    await act(async () => {
+      covering.root.render(<CoveredAlertStrip />);
+    });
+    expect(covering.container.textContent).toContain('free on the disk');
+
+    await act(async () => {
+      covering.container
+        .querySelector<HTMLButtonElement>('[aria-label="Dismiss alert"]')!
+        .click();
+    });
+
+    expect(covering.container.textContent).toBe('');
+    expect(alertStrip()).toBeNull();
   });
 
   it('does nothing on ⌘K while no daemon answers, and Settings stays on show', async () => {

@@ -143,7 +143,11 @@ export function ScheduleRow({
               {schedule.name}
             </RowText>
             {state === null ? null : (
-              <StatusDot tone={state.tone} word={state.word} />
+              <StatusDot
+                tone={state.tone}
+                word={state.word}
+                className="shrink-0"
+              />
             )}
           </Row>
           <span className="truncate text-[12px] leading-[16px] text-muted-foreground">

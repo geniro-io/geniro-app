@@ -9,7 +9,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { ExpiredNote } from './expired-note';
+import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import {
   type CardFold,
   SettledCardHeader,
@@ -171,15 +171,14 @@ export function PlanCard({
             </ol>
           </TranscriptCardBody>
           {expired && verdict === null ? (
-            <TranscriptCardFooter>
-              <ExpiredNote />
-            </TranscriptCardFooter>
+            <ExpiredFoot />
           ) : sending ? (
             <TranscriptCardFooter>
               <p className="m-0 text-[12px] text-hint">Sending…</p>
             </TranscriptCardFooter>
           ) : verdict === null ? (
             <TranscriptCardFooter className="flex-col items-stretch">
+              <AnswerRefusalNote />
               <VerdictNoteField
                 text={text}
                 tooLong={tooLong}

@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,6 +31,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
+import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -43,6 +45,8 @@ import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
+import { RefusedStartsService } from './refused-starts.service';
+import { TaskEventBus } from './task-events.bus';
 import {
   attachedThreadAsksReason,
   CHECKOUT_RETRY_MS,
@@ -86,6 +90,8 @@ describe('TaskQueueService (in-memory sqlite)', () => {
   let projectId: string;
   let live: ReturnType<typeof fakeLiveWork>;
   let worktreesRoot: string;
+  let taskEvents: TaskEventBus;
+  let projectEvents: ProjectEventBus;
 
   beforeAll(async () => {
     folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-task-queue-')));
@@ -131,6 +137,10 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
     live = fakeLiveWork();
     worktreesRoot = join(teamsDir, 'worktrees');
+    taskEvents = new TaskEventBus();
+    projectEvents = new ProjectEventBus();
+    const refusedStarts = new RefusedStartsService(taskEvents, projectEvents);
+    refusedStarts.onModuleInit();
     service = new TaskQueueService(
       projectQueue,
       teams,
@@ -149,6 +159,8 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         live.liveWork,
         worktreesRoot,
       ),
+      refusedStarts,
+      taskEvents,
     );
 
     const project = await projectDao.create({
@@ -255,6 +267,140 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     const queue = await service.read(projectId);
 
     expect(queue.blocked).toEqual([]);
+  });
+
+  it('starts nothing from a project saved with Done as its intake column, and keeps the setting', async () => {
+    await arm({ autopilotIntakeStatus: 'done' });
+    await addTask('closed by hand', 'done', 0);
+
+    const queue = await service.read(projectId);
+
+    expect(queue.eligible).toEqual([]);
+    expect(queue.waiting).toBe(0);
+    expect(queue.intakeStatus).toBe('done');
+  });
+
+  describe('a card whose start was refused for good', () => {
+    let head: Task;
+    beforeEach(async () => {
+      await arm({ autopilotMaxConcurrent: 1 });
+      head = await addTask('head', 'todo', 0);
+      await addTask('behind', 'todo', 1);
+      await service.holdRefusedStart(head, 'claude is not installed.');
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const handedOut = async (): Promise<string[]> =>
+      (await service.read(projectId)).eligible.map((task) => task.title);
+
+    it('stays held with its reason however long nothing changes, and the card behind it is handed out', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: Date.now() + 30 * 24 * 60 * 60_000,
+      });
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.map((task) => task.title)).toEqual(['behind']);
+      expect(queue.blocked).toEqual([
+        {
+          id: head.id,
+          title: 'head',
+          identifier: null,
+          kind: 'start',
+          retryInMs: null,
+          reason:
+            'its agent could not be started: claude is not installed — once that is fixed, open the task and press Run task, or switch the autopilot off and on; until then it leaves this task alone',
+        },
+      ]);
+    });
+
+    it('keeps its reason while no slot is free', async () => {
+      const run = await runDao.create({
+        status: 'running',
+        agentKind: 'claude',
+        teamId: null,
+      });
+      await em.flush();
+      await addTask('at work', 'in_progress', 0, run.id);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toEqual([]);
+      expect(queue.blocked.map((task) => task.id)).toEqual([head.id]);
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+      [
+        'the card is edited',
+        () =>
+          em.nativeUpdate(Task, { id: head.id }, { description: 'Try again' }),
+      ],
+      [
+        'the project’s run settings change',
+        () =>
+          em.nativeUpdate(Project, { id: projectId }, { agentKind: 'codex' }),
+      ],
+      [
+        'the card leaves its column, as a Run press makes it do',
+        async () => {
+          taskEvents.publishTaskChanged({
+            taskId: head.id,
+            projectId,
+            status: 'in_progress',
+          });
+        },
+      ],
+      [
+        'the project’s autopilot is switched',
+        async () => projectEvents.publishAutopilotSwitch(projectId),
+      ],
+    ])('is handed out again once %s', async (_, act) => {
+      expect(await handedOut()).toEqual(['behind']);
+
+      await act();
+      em.clear();
+
+      expect(await handedOut()).toEqual(['head']);
+    });
+
+    it('stays held when only its place in the column, or another project’s autopilot, changes', async () => {
+      await em.nativeUpdate(
+        Task,
+        { id: head.id },
+        { position: 7, updatedAt: new Date(Date.now() + 1_000) },
+      );
+      projectEvents.publishAutopilotSwitch('another-project');
+      em.clear();
+
+      expect(await handedOut()).toEqual(['behind']);
+    });
+
+    it('is handed out again once its team is saved', async () => {
+      await em.nativeUpdate(Task, { id: head.id }, { teamSlug: 'dev-team' });
+      em.clear();
+      await service.holdRefusedStart(head, 'coder names no CLI');
+      expect(await handedOut()).toEqual(['behind']);
+
+      const file = join(teamsDir, 'dev-team.team.yaml');
+      utimesSync(file, new Date(), new Date(Date.now() + 5_000));
+
+      expect(await handedOut()).toEqual(['head']);
+    });
+
+    it('is not held when it left the column before the refusal was reported', async () => {
+      const gone = await addTask('gone', 'in_progress', 0);
+
+      await service.holdRefusedStart(gone, 'x');
+      await em.nativeUpdate(Task, { id: gone.id }, { status: 'todo' });
+      em.clear();
+
+      expect(
+        (await service.read(projectId)).blocked.map((task) => task.id),
+      ).toEqual([head.id]);
+    });
   });
 
   describe('a card whose worktree main could not prepare', () => {

@@ -102,6 +102,38 @@ const status = (container: HTMLElement): string | null => {
 };
 
 describe('ActionCard', () => {
+  const ended = (state: 'succeeded' | 'removed') => ({
+    actionSeq: 5,
+    state,
+    exitCode: null,
+    error: null,
+    outputTail: null,
+    alreadyStopped: false,
+    at: '2026-10-18T14:32:00Z',
+  });
+  const refused = (note?: boolean) =>
+    new Map([[5, { kind: 'error' as const, message: 'no longer live', note }]]);
+  const unsent = (container: HTMLElement): string | null =>
+    container.querySelector('[data-slot="action-unsent"]')?.textContent ?? null;
+
+  it('says a press did not go once the button it was on is gone', () => {
+    expect(
+      unsent(render(entry(5, ended('removed')), { phases: refused() })),
+    ).toBe('Not sent · no longer live');
+    expect(
+      unsent(render(entry(5, ended('succeeded')), { phases: refused() })),
+    ).toBeNull();
+  });
+
+  it('says on the card what the page found out about a press after a reload, live button or not', () => {
+    expect(
+      unsent(render(entry(5), { actions: [live(5)], phases: refused(true) })),
+    ).toBe('Not sent · no longer live');
+    expect(
+      unsent(render(entry(5), { actions: [live(5)], phases: refused() })),
+    ).toBeNull();
+  });
+
   it('draws the live button while the daemon lists the publish, and presses it', () => {
     const press = vi.fn();
     const container = render(entry(5), { actions: [live(5)], press });

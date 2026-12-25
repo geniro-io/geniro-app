@@ -180,16 +180,24 @@ function moreLine(count: number): string {
   return `(+${count} more — ${HOST_KNOWLEDGE_SEARCH_TOOL})`;
 }
 
+/** Whether new chats list a document: text the user took as theirs, and never took off the list. */
+export function listedInNewChats(
+  approvedAt: Date | number | null,
+  searchOnly: boolean,
+): boolean {
+  return approvedAt !== null && !searchOnly;
+}
+
 /**
  * A run's knowledge index, cut on whole lines at `KNOWLEDGE_INDEX_MAX_BYTES`
  * with a footer counting what was left out. Only what the user wrote or
- * approved: an agent's unreviewed document never speaks in a run's
- * instructions. Null when there is nothing to list.
+ * approved and keeps listed: an agent's unreviewed document never speaks in a
+ * run's instructions. Null when there is nothing to list.
  */
 export function knowledgeIndexText(
   heads: readonly KnowledgeHead[],
 ): string | null {
-  const listed = heads.filter((head) => head.approvedAt !== null);
+  const listed = heads.filter((head) => head.listed);
   if (listed.length === 0) {
     return null;
   }

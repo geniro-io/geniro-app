@@ -521,7 +521,7 @@ function FileBody({
 const PANEL_ACTION_CLASS = 'text-muted-foreground max-sm:h-touch';
 
 /** Show in Finder and Open in text editor on the Mac; Copy path on a phone. */
-function FileActions({
+export function FileActions({
   path,
   editable,
 }: {

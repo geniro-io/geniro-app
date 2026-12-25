@@ -406,11 +406,11 @@ describe('KnowledgeService — moving a document in place', () => {
         documents: [{ id: made.id }],
       }),
     );
-    expect((await knowledge.get(made.id))?.approvedAt).toBeNull();
+    expect((await knowledge.get(made.id))?.listed).toBe(false);
     done(
       await knowledge.manage({ action: 'index', documents: [{ id: made.id }] }),
     );
-    expect((await knowledge.get(made.id))?.approvedAt).not.toBeNull();
+    expect((await knowledge.get(made.id))?.listed).toBe(true);
 
     const deleted = done(
       await knowledge.manage({
@@ -430,7 +430,7 @@ describe('KnowledgeService — moving a document in place', () => {
       rev: document.rev,
       place: document.place,
       handle: document.handle,
-      indexed: document.approvedAt !== null,
+      indexed: document.listed,
     });
     const statusOf = async (id: string) =>
       (await knowledge.get(id))?.status ?? null;

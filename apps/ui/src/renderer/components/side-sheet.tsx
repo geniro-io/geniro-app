@@ -1,7 +1,7 @@
 import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
-import { CoveredConnectionStrip } from './alert-strip';
+import { CoveredAlertStrip } from './alert-strip';
 import {
   aboveTabBarClass,
   heldTabBarStyle,
@@ -158,6 +158,22 @@ export function SideSheet({
   }, [open]);
 
   const narrow = useNarrowViewport();
+  const page = phoneBar !== undefined || phonePage;
+  const asPage = page && narrow;
+  const asPageRef = React.useRef(asPage);
+  asPageRef.current = asPage;
+  const backButton = React.useRef<HTMLButtonElement>(null);
+  // Opened as a page it covers the screen, so the keyboard starts on its Back;
+  // declared after the effect above, which has noted what to give focus back to.
+  React.useEffect(() => {
+    if (
+      open &&
+      asPageRef.current &&
+      asideRef.current?.contains(document.activeElement) === false
+    ) {
+      backButton.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
   const tabBarShown = useBottomTabBarShown();
   const heldTabBar = useHeldTabBar();
 
@@ -166,8 +182,6 @@ export function SideSheet({
   }
 
   const rich = lead !== undefined || sub !== undefined;
-  const page = phoneBar !== undefined || phonePage;
-  const asPage = page && narrow;
 
   return (
     <>
@@ -215,6 +229,7 @@ export function SideSheet({
             )}>
             <TitleLine>
               <Button
+                ref={backButton}
                 type="button"
                 variant="ghost"
                 size="icon"
@@ -245,7 +260,7 @@ export function SideSheet({
             ) : null}
           </div>
         ) : null}
-        {asPage ? <CoveredConnectionStrip /> : null}
+        {asPage ? <CoveredAlertStrip /> : null}
         {topBar === undefined ? null : (
           <div
             data-slot="side-sheet-top-bar"
@@ -283,6 +298,7 @@ export function SideSheet({
           )}>
           {back !== undefined || phonePage ? (
             <Button
+              ref={phoneBar === undefined ? backButton : undefined}
               type="button"
               variant="ghost"
               size="icon"

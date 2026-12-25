@@ -850,7 +850,7 @@ function KnowledgePeekPanel({
         const head = read === undefined || read === 'gone' ? null : read;
         const whenToRead = head?.whenToRead ?? doc.whenToRead;
         const level = head ? levelOfPlace(head.place) : doc.level;
-        const listed = head?.status === 'active' && head.approvedAt !== null;
+        const listed = head?.status === 'active' && head.listed;
         return (
           <div
             key={doc.handle}

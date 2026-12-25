@@ -49,6 +49,7 @@ import { TaskAttachmentService } from '../services/task-attachment.service';
 import { TaskFilesService } from '../services/task-files.service';
 import { TaskImageService } from '../services/task-image.service';
 import { TaskMergeService } from '../services/task-merge.service';
+import { TaskQueueService } from '../services/task-queue.service';
 import { TaskRunsService } from '../services/task-runs.service';
 import { TaskSettleService } from '../services/task-settle.service';
 import { TaskWorkplaceService } from '../services/task-workplace.service';
@@ -78,6 +79,7 @@ export class TasksController {
     private readonly merges: TaskMergeService,
     private readonly localFiles: LocalFileService,
     private readonly workplaces: TaskWorkplaceService,
+    private readonly queue: TaskQueueService,
   ) {}
 
   /**
@@ -204,16 +206,22 @@ export class TasksController {
 
   /**
    * Report that the autopilot could not prepare this card's worktree — a fact
-   * only Electron main sees, since the daemon runs no git. See
-   * `Task.prepareFailedAt`.
+   * only Electron main sees, since the daemon runs no git; see
+   * `Task.prepareFailedAt` — or had its start refused for good, which holds the
+   * card until a person acts (`RefusedStartsService`).
    */
   @Post(':taskId/prepare-failed')
   @ApiOperation({ operationId: 'reportTaskPrepareFailure' })
   @ZodResponse({ status: 200, type: TaskDto })
-  reportPrepareFailure(
+  async reportPrepareFailure(
     @Param('taskId') taskId: string,
     @Body() dto: ReportPrepareFailureDto,
   ): Promise<TaskWire> {
+    if (dto.cause === 'start') {
+      const card = await this.tasks.get(taskId);
+      await this.queue.holdRefusedStart(card, dto.reason);
+      return card;
+    }
     return this.tasks.recordPrepareFailure(taskId, dto.reason, dto.cause);
   }
 

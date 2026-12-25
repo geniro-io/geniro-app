@@ -1182,6 +1182,7 @@ describe('StatsService — tools and MCP servers in a period', () => {
       ['r-in-1', 1, 'achieved'],
       ['r-in-1', 2, 'achieved'],
       ['r-in-1', 3, 'not_achieved'],
+      ['r-in-old', 1, 'achieved'],
       ['r-out', 1, 'achieved'],
     ] as const) {
       em.persist(
@@ -1225,18 +1226,19 @@ describe('StatsService — tools and MCP servers in a period', () => {
     );
 
     expect(metrics.goals).toMatchObject({
-      recorded: 3,
-      achieved: 2,
-      achievedShare: 2 / 3,
+      recorded: 4,
+      achieved: 3,
+      achievedShare: 3 / 4,
       runsWithGoals: 1,
       measuredRuns: 2,
       coverage: 0.5,
     });
     expect(metrics.outcomes).toMatchObject({
+      success: 1,
       partial: 1,
       abandoned: 1,
       recorded: 1,
-      derived: 1,
+      derived: 2,
     });
   });
 });

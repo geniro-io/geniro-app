@@ -276,7 +276,7 @@ import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
-import { type ParkedDraft } from './composer-draft-store';
+import { lostPicturesNotice, type ParkedDraft } from './composer-draft-store';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import { composerMemoryOf, type SentListener } from './composer-memory';
 import {
@@ -440,11 +440,6 @@ import type {
 } from './recommendations-apply-context';
 import { RecommendationsBlock } from './recommendations-block';
 import { formatClockTime } from './relative-time';
-import {
-  applySettingsWhenAcked,
-  SETTINGS_APPLY_ANSWER,
-  settingsApplyOfRow,
-} from './resource-change-card';
 import { triedRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
@@ -875,6 +870,8 @@ const OPENING_IMAGES_WAIT_MS = 1500;
 interface ComposerProject {
   projectId: string | null;
   source: 'config' | 'manual' | 'folder';
+  /** Read back after a reload, and kept through the first New chat: a phone returns to the unsent chat by that press. */
+  restored?: true;
 }
 const FOLDER_PROJECT: ComposerProject = { projectId: null, source: 'folder' };
 
@@ -1272,11 +1269,6 @@ const UNANSWERED: UnsentReason = {
 
 const DRAFT_UNSAVED =
   'This draft could not be saved on this device — a reload would lose it.';
-
-const lostPicturesNotice = (count: number): string =>
-  count === 1
-    ? 'A picture was too large to keep through the reload. Attach it again.'
-    : `${count} pictures were too large to keep through the reload. Attach them again.`;
 
 /** The strip's source for a refused change of a one-agent chat's settings. */
 const CHAT_SETTINGS_SOURCE = 'chat-settings';
@@ -1896,8 +1888,14 @@ export function Chats({
   // (persisted in settings); each chat records its own cwd, so this is only the
   // default the picker starts from.
   const [folder, setFolder] = useState<string | null>(null);
-  const [composerProject, setComposerProject] =
-    useState<ComposerProject>(FOLDER_PROJECT);
+  const [composerProject, setComposerProject] = useState<ComposerProject>(
+    () => {
+      const kept = composerMemory.project();
+      return kept === null
+        ? FOLDER_PROJECT
+        : { projectId: kept.projectId, source: kept.source, restored: true };
+    },
+  );
   // Recently used folders (persisted), surfaced as composer suggestion chips.
   const [recentFolders, setRecentFolders] = useState<string[]>([]);
   // OPTIONAL config directory (profile / account) for the NEXT new chat — the
@@ -1941,6 +1939,21 @@ export function Chats({
   const [runConfigs, setRunConfigs] = useState<RunConfig[]>([]);
   const [runConfigsLoaded, setRunConfigsLoaded] = useState(false);
   const [settingsRead, setSettingsRead] = useState(false);
+  // Written only once the folder is known: before that it would name none.
+  useEffect(() => {
+    if (!settingsRead) {
+      return;
+    }
+    composerMemory.keepProject(
+      composerProject.source === 'folder'
+        ? null
+        : {
+            projectId: composerProject.projectId,
+            source: composerProject.source,
+            folder,
+          },
+    );
+  }, [composerMemory, settingsRead, composerProject, folder]);
   const [runConfigPickerOpen, setRunConfigPickerOpen] = useState(false);
   /** Whether the dialog opens on the LIST or straight into a new entry. */
   const [runConfigPickerMode, setRunConfigPickerMode] = useState<
@@ -2273,6 +2286,37 @@ export function Chats({
       }
     };
   }, [composerMemory, composerText, clearSent]);
+
+  /** A Resend pressed here holds the words from now on: the unchanged copy a drop put back goes. */
+  const takeRestoredCopy = useLatestCallback(
+    (runId: string, deliveryId: string): void => {
+      const onScreen = composerOwnerRef.current === runId;
+      const draft = draftsRef.current.get(runId);
+      const text = onScreen ? composerText.get() : (draft?.text ?? '');
+      const images = onScreen ? attachmentsRef.current : (draft?.images ?? []);
+      const sentKeys = images
+        .filter((image) => image.resends === deliveryId)
+        .map((image) => image.key);
+      const restored = restoredUnsentRef.current.get(runId);
+      let typed = '';
+      if (restored?.deliveryIds.includes(deliveryId)) {
+        const left = restored.deliveryIds.filter((id) => id !== deliveryId);
+        if (left.length > 0) {
+          restoredUnsentRef.current.set(runId, {
+            ...restored,
+            deliveryIds: left,
+          });
+        } else {
+          restoredUnsentRef.current.delete(runId);
+          typed = text.trim() === restored.text ? text : '';
+        }
+      }
+      if (typed !== '' || sentKeys.length > 0) {
+        clearSent(runId, { typed, sentKeys });
+      }
+    },
+    [clearSent, composerText],
+  );
 
   /** Move one box's contents, on screen or parked, to another. */
   const moveDraft = useLatestCallback(
@@ -4430,6 +4474,10 @@ export function Chats({
     void read.then(reveal, reveal);
     void read.then((s) => {
       setFolder(s.projectFolder);
+      const kept = composerMemory.project();
+      if (kept !== null && kept.folder !== s.projectFolder) {
+        setComposerProject(FOLDER_PROJECT);
+      }
       setRecentFolders(s.recentFolders ?? []);
       setConfigDirs(s.configDirs ?? {});
       setRecentConfigDirsByAgent(s.recentConfigDirs ?? {});
@@ -4468,6 +4516,7 @@ export function Chats({
     refreshRuns,
     refreshGroups,
     isHosted,
+    composerMemory,
   ]);
 
   useLayoutEffect(() => {
@@ -6237,9 +6286,12 @@ export function Chats({
       settleGoneRecipient();
       return;
     }
-    setComposerProject((current) =>
-      current.source === 'folder' ? current : FOLDER_PROJECT,
-    );
+    setComposerProject((current) => {
+      if (current.restored === true) {
+        return { projectId: current.projectId, source: current.source };
+      }
+      return current.source === 'folder' ? current : FOLDER_PROJECT;
+    });
   }, [deactivateRun, settleGoneRecipient]);
 
   /** The sidebar's + : back to the new-run composer. Nothing is created —
@@ -6272,9 +6324,13 @@ export function Chats({
    * back to the composer when the thread being filed away is the open one.
    */
   const archiveRun = useLatestCallback(
-    async (runId: string, lessons?: ArchiveChatLessonsEnum): Promise<void> => {
+    async (
+      runId: string,
+      lessons?: ArchiveChatLessonsEnum,
+      closeTaskId?: string,
+    ): Promise<void> => {
       const archived = await currentAnswer(() =>
-        chatApi.archiveChat({ runId, lessons }),
+        chatApi.archiveChat({ runId, lessons, closeTaskId }),
       );
       // Re-filed rather than dropped: under `Show all` the row stays and only
       // its actions change. It is only under `Active chats` that it has left
@@ -6309,7 +6365,8 @@ export function Chats({
     teamsApi: teamApi,
     chatsApi: apis.chats,
     tasksApi: apis.tasks,
-    archive: (target, lessons) => archiveRun(target.id, lessons),
+    archive: (target, lessons, closeTaskId) =>
+      archiveRun(target.id, lessons, closeTaskId),
   });
   const handleArchiveRun = useLatestCallback(
     (runId: string): void => {
@@ -7062,7 +7119,7 @@ export function Chats({
     queue: messageQueue,
     keeps: hosted === null,
     lends:
-      hosted?.queueRunId === undefined
+      hosted?.queueRunId === undefined || !active
         ? null
         : { runId: hosted.queueRunId, origin: hosted.queueScope },
     isRunning: (runId) => runRowOf(runId)?.status === 'running',
@@ -7448,7 +7505,7 @@ export function Chats({
     [enqueueMessage],
   );
 
-  const questionAnswers = useQuestionAnswers<ChatItem>(apis);
+  const questionAnswers = useQuestionAnswers<ChatItem>(apis, client);
   /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
   const closedAnswerSenderOf = useLatestCallback(
     (item: ChatItem): SendClosedAnswer | undefined => {
@@ -7555,20 +7612,17 @@ export function Chats({
             },
           );
       }
-      questionAnswers.forget(item.runId, requestId);
-      const settingsApply =
-        allow && sentAnswer === SETTINGS_APPLY_ANSWER
-          ? settingsApplyOfRow(item.payload)
-          : null;
-      if (settingsApply !== null) {
-        applySettingsWhenAcked(client, item.runId, requestId, settingsApply);
-      }
-      // Arity-preserving: a one-time verdict keeps the call it always made.
-      if (optionId === undefined) {
-        client.sendVerdict(item.runId, requestId, allow, sentAnswer);
-      } else {
-        client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
-      }
+      return questionAnswers
+        .sendVerdict({
+          runId: item.runId,
+          requestId,
+          allow,
+          answer: sentAnswer,
+          optionId,
+          payload: item.payload,
+          card: item,
+        })
+        .then(() => client.noteVerdictApplied(item.runId, requestId));
     },
     [client, clearSent, questionAnswers],
   );
@@ -7692,7 +7746,7 @@ export function Chats({
       closedOnDaemon,
     ],
   );
-  /** A worded answer the thread has since recorded a verdict for holds nothing to keep. */
+  /** An answer the thread has since recorded a verdict for holds nothing to keep, nor does a yes or a no its turn did not wait for. */
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
       const id =
@@ -7703,9 +7757,12 @@ export function Chats({
         return undefined;
       }
       const unsent = questionAnswers.unsent.get(requestKeyOf(item.runId, id));
-      return unsent?.pictures === 0 && verdicts.has(id) ? undefined : unsent;
+      const ended =
+        (unsent?.pictures === 0 && verdicts.has(id)) ||
+        (unsent?.worded === false && unanswerableIds.has(id));
+      return ended ? undefined : unsent;
     },
-    [questionAnswers.unsent, verdicts],
+    [questionAnswers.unsent, verdicts, unanswerableIds],
   );
   const refusedAsClosed = useLatestCallback(
     (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,
@@ -8464,6 +8521,9 @@ export function Chats({
               ? {}
               : { resends: [deliveryId], resentText: text }),
           });
+          if (deliveryId !== undefined) {
+            takeRestoredCopy(runId, deliveryId);
+          }
         })
         .catch((err: unknown) => {
           if (activeRunIdRef.current === runId) {
@@ -8471,7 +8531,13 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, sendThroughQueue, refuseHiddenResend],
+    [
+      unsentContent,
+      callQueues,
+      sendThroughQueue,
+      takeRestoredCopy,
+      refuseHiddenResend,
+    ],
   );
   const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
   const notSent = useMemo(
@@ -16445,6 +16511,7 @@ export function Chats({
                                             narrowViewport,
                                             awaitingKindOf(awaitingRequests) ===
                                               'approval',
+                                            composerButton?.label === 'Queue',
                                           )
                                         : hosted !== null &&
                                             (!streaming || compactComposer)

@@ -25,6 +25,7 @@ export function aKnowledgeHead(
     updatedAt: '2026-11-02T10:00:00.000Z',
     lastReadAt: null,
     approvedAt: '2026-11-02T10:00:00.000Z',
+    listed: over.approvedAt !== null,
     ...over,
   };
 }

@@ -10221,6 +10221,164 @@ describe('ChatService', () => {
       expect(reapedRuns).toEqual([chat.id]);
     });
 
+    describe('closing the thread’s card', () => {
+      const closer =
+        (
+          calls: string[],
+          runDao: {
+            getById: (
+              id: string,
+            ) => Promise<{ archivedAt?: Date | null } | null>;
+          },
+          close: () => Promise<void> = async () => undefined,
+        ) =>
+        async (runId: string, taskId: string) => {
+          calls.push(`claim ${taskId}`);
+          return {
+            close: async () => {
+              const filed = (await runDao.getById(runId))?.archivedAt !== null;
+              calls.push(filed ? 'close filed' : 'close unfiled');
+              await close();
+            },
+            release: async () => {
+              calls.push('release');
+            },
+          };
+        };
+
+      it('claims the card before the run is stopped, and closes it once the thread is filed', async () => {
+        const { service, runDao, registry } = setup();
+        const run = await runDao.create({ teamId: 'wf-1', status: 'running' });
+        const calls: string[] = [];
+        vi.spyOn(registry, 'cancel').mockImplementation(() => {
+          calls.push('stop');
+          return true;
+        });
+        service.useCardCloser(closer(calls, runDao));
+
+        await service.archive(run.id, 'task-1');
+
+        expect(calls).toEqual([
+          'claim task-1',
+          'stop',
+          'close filed',
+          'release',
+        ]);
+      });
+
+      it('stops a turn that started while the card was being claimed', async () => {
+        const { service, runDao, registry } = setup();
+        const run = await runDao.create({
+          teamId: 'wf-1',
+          status: 'completed',
+        });
+        const cancel = vi.spyOn(registry, 'cancel');
+        service.useCardCloser(async () => {
+          // A new object, as a row read before this write is in the database.
+          runDao.runs.set(run.id, { ...run, status: 'running' });
+          return {
+            close: async () => undefined,
+            release: async () => undefined,
+          };
+        });
+
+        await service.archive(run.id, 'task-1');
+
+        expect(cancel).toHaveBeenCalledWith(run.id);
+      });
+
+      it('leaves the card alone when the thread was never filed', async () => {
+        const { service, runDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        const calls: string[] = [];
+        service.useCardCloser(closer(calls, runDao));
+        vi.spyOn(runDao, 'updateWithoutActivity').mockRejectedValueOnce(
+          new Error('disk full'),
+        );
+
+        await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
+          'disk full',
+        );
+
+        expect(calls).toEqual(['claim task-1', 'release']);
+      });
+
+      it('has closed the card already when a step after the filing fails', async () => {
+        const { service, runDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        const calls: string[] = [];
+        service.useCardCloser(closer(calls, runDao));
+        vi.spyOn(runDao, 'repin').mockRejectedValueOnce(new Error('locked'));
+
+        await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
+          'locked',
+        );
+
+        expect(calls).toEqual(['claim task-1', 'close filed', 'release']);
+      });
+
+      it('finishes the archive, then says so, when the card itself cannot be closed', async () => {
+        const { service, runDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        const calls: string[] = [];
+        service.useCardCloser(
+          closer(calls, runDao, () => Promise.reject(new Error('disk full'))),
+        );
+        const repin = vi.spyOn(runDao, 'repin');
+
+        await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
+          'The thread is archived, but its card was not closed: disk full',
+        );
+
+        expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
+        expect(repin).toHaveBeenCalled();
+        expect(calls).toEqual(['claim task-1', 'close filed', 'release']);
+      });
+
+      it('closes the card on a second archive after the first could not', async () => {
+        const { service, runDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        const close = vi
+          .fn<() => Promise<void>>()
+          .mockRejectedValueOnce(new Error('disk full'))
+          .mockResolvedValue(undefined);
+        service.useCardCloser(closer([], runDao, close));
+        await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
+          'was not closed',
+        );
+
+        await expect(service.archive(run.id, 'task-1')).resolves.toBeDefined();
+
+        expect(close).toHaveBeenCalledTimes(2);
+      });
+
+      it('archives nothing when the card cannot be claimed', async () => {
+        const { service, runDao, reapedRuns } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        service.useCardCloser(() =>
+          Promise.reject(new Error('the card is no longer this thread’s')),
+        );
+
+        await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
+          'no longer this thread’s',
+        );
+
+        expect((await runDao.getById(run.id))?.archivedAt).toBeNull();
+        expect(reapedRuns).toEqual([]);
+      });
+
+      it('refuses to archive with a card to close when nothing can close it', async () => {
+        const { service, runDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+
+        await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
+          'cannot close a card',
+        );
+
+        expect((await runDao.getById(run.id))?.archivedAt).toBeNull();
+      });
+    });
+
     it('stops a RUNNING team run through the registry both engines share', async () => {
       // Its cancel cannot go through `ChatService.cancel`, which is kind-guarded
       // — and must still happen, or a shelved run goes on spending out of
@@ -12352,6 +12510,50 @@ describe('ChatService', () => {
       project.id,
     );
     expect(await service.findProjectChat('p1', newer.id)).toBeNull();
+  });
+
+  it('follows the chat about a team or a project that works, else the last used, not the newest', async () => {
+    const { service, runDao } = setup();
+    const about = [{ editsTeamSlug: 'team' }, { editsProjectId: 'p1' }];
+    for (const subject of about) {
+      const earlier = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        ...subject,
+      });
+      const newest = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        ...subject,
+      });
+      const row = (id: string): Run => runDao.runs.get(id)!;
+      Object.assign(row(earlier.id), {
+        createdAt: new Date('2026-12-01T10:00:00Z'),
+        updatedAt: new Date('2026-12-01T10:00:00Z'),
+        status: 'completed',
+      });
+      Object.assign(row(newest.id), {
+        createdAt: new Date('2026-12-10T10:00:00Z'),
+        updatedAt: new Date('2026-12-10T10:00:00Z'),
+        status: 'completed',
+      });
+      const followed = async (): Promise<string | undefined> =>
+        ('editsTeamSlug' in subject
+          ? await service.findTeamChat('team')
+          : await service.findProjectChat('p1')
+        )?.id;
+
+      expect(await followed()).toBe(newest.id);
+
+      row(earlier.id).status = 'running';
+      expect(await followed()).toBe(earlier.id);
+
+      Object.assign(row(earlier.id), {
+        status: 'completed',
+        updatedAt: new Date('2026-12-11T10:00:00Z'),
+      });
+      expect(await followed()).toBe(earlier.id);
+    }
   });
 
   it('offers a builder chat no analysis tools while its team has no run', async () => {
@@ -15106,6 +15308,31 @@ describe('ChatService', () => {
     const wire = await service.rename(run.id, 'Nightly review');
     expect(wire.title).toBe('Nightly review');
     expect((await runDao.getById(run.id))?.title).toBe('Nightly review');
+  });
+
+  it('announces a renamed or pinned team run with what its engine is doing', async () => {
+    const { service, runDao, changedRuns } = setup();
+    const run = await runDao.create({
+      teamId: 'review-team',
+      status: 'running',
+    });
+    const live = {
+      awaitingCalls: 1,
+      rootsWorking: 1,
+      shellsOpen: 2,
+      subagentsOut: 3,
+      callsWaiting: 'sub-agents' as const,
+    };
+    service.useTeamRunFacts(() => ({ ...live, newestShellOpenedAt: null }));
+
+    const renamed = await service.rename(run.id, 'Nightly review');
+
+    expect(renamed).toMatchObject(live);
+    expect(changedRuns.at(-1)).toEqual([renamed]);
+
+    const [pinned] = await service.setPinned(run.id, true);
+
+    expect(pinned).toMatchObject(live);
   });
 
   it('rename 404s on an unknown run', async () => {

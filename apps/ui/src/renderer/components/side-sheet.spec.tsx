@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { aCoveredStrip, aLowDiskAlert } from '../__fixtures__/covered-strip';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { shareCoveredConnection } from './alert-strip';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
+import { shareCoveredStrip } from './alert-strip';
 import { SideSheet } from './side-sheet';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { VISIBLE_VIEWPORT_BOX } from './use-visible-viewport';
@@ -185,6 +187,59 @@ describe('SideSheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the keyboard on Back when it opens as a phone page, and gives focus back when it closes', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    function Harness({ open }: { open: boolean }): React.JSX.Element {
+      return (
+        <>
+          <button type="button">Ada</button>
+          <SideSheet
+            open={open}
+            onClose={() => {}}
+            title="Ada"
+            phoneBar={{ title: 'Board' }}>
+            <p>body</p>
+          </SideSheet>
+        </>
+      );
+    }
+    const host = render(<Harness open={false} />);
+    const opener = host.querySelector('button')!;
+    opener.focus();
+
+    act(() => {
+      root!.render(<Harness open />);
+    });
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Back');
+
+    act(() => {
+      root!.render(<Harness open={false} />);
+    });
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('leaves focus on what opened it beside a desktop page', () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    onTestFinished(() => opener.remove());
+    opener.focus();
+
+    render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Ada"
+        phoneBar={{ title: 'Board' }}>
+        <p>body</p>
+      </SideSheet>,
+    );
+
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('stops a phone page above the tab bar while the keyboard is down', () => {
     const el = render(
       <SideSheet
@@ -259,14 +314,16 @@ describe('SideSheet — a lost daemon', () => {
         <p>body</p>
       </SideSheet>
     );
-    shareCoveredConnection({
-      connection: {
-        reason: 'connect ECONNREFUSED 127.0.0.1:47625',
-        retrying: false,
-        onRetry: vi.fn(),
-      },
-      wrap: false,
-    });
+    shareCoveredStrip(
+      aCoveredStrip({
+        connection: {
+          reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+          retrying: false,
+          onRetry: vi.fn(),
+        },
+        alerts: [aLowDiskAlert()],
+      }),
+    );
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -282,6 +339,15 @@ describe('SideSheet — a lost daemon', () => {
           '[data-slot="side-sheet"] [data-slot="alert-strip"]',
         )?.textContent,
       ).toContain('Not connected to the local engine.');
+
+      act(() => {
+        shareCoveredStrip(aCoveredStrip({ alerts: [aLowDiskAlert()] }));
+      });
+      expect(
+        phone.querySelector(
+          '[data-slot="side-sheet"] [data-slot="alert-strip"]',
+        )?.textContent,
+      ).toContain('Only 1.5 GB free on the disk');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -290,7 +356,7 @@ describe('SideSheet — a lost daemon', () => {
       const desktop = render(sheet);
       expect(desktop.querySelector('[data-slot="alert-strip"]')).toBeNull();
     } finally {
-      shareCoveredConnection(null);
+      shareCoveredStrip(null);
     }
   });
 });

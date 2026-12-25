@@ -117,6 +117,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
       NO_STOPS,
       NO_COMMANDS,
       new ActionCommandRegistry(),
+      items,
     );
     await runs.create({ id: 'run-a', status: 'completed', teamId: null });
   });
@@ -148,6 +149,49 @@ describe('ActionPressService (in-memory sqlite)', () => {
       presses.pressChat('run-a', seq, 'client-2', 'desktop'),
     ).rejects.toMatchObject({ errorCode: 'ACTION_GONE' });
     expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  /** The row a send leaves once it is acknowledged under the press's id. */
+  const sent = (clientMessageId: string) =>
+    items.create({
+      runId: 'run-a',
+      seq: 90,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({ text: 'ping', clientMessageId }),
+    });
+
+  it('refuses a press whose message the chat already holds, sending and recording nothing', async () => {
+    await publisher.publish(ctx, {
+      label: 'Ping',
+      message: 'ping',
+      once: false,
+    });
+    await publisher.publish(ctx, { label: 'Go', message: 'go' });
+    const reusable = await publishedSeq('ping');
+    const oneShot = await publishedSeq('go');
+    await sent('c1');
+
+    await expect(
+      presses.pressChat('run-a', reusable, 'c1', 'desktop'),
+    ).rejects.toMatchObject({ errorCode: 'PRESS_ALREADY_TAKEN' });
+    // A one-shot taken before says so, rather than that its button is gone.
+    await presses.pressChat('run-a', oneShot, 'c2', 'desktop');
+    await items.create({
+      runId: 'run-a',
+      seq: 91,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({ text: 'go', clientMessageId: 'c2' }),
+    });
+    await expect(
+      presses.pressChat('run-a', oneShot, 'c2', 'desktop'),
+    ).rejects.toMatchObject({ errorCode: 'PRESS_ALREADY_TAKEN' });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(await items.rowsOfKinds('run-a', ['action_outcome'])).toHaveLength(
+      1,
+    );
   });
 
   it('keeps a reusable action live after a press', async () => {
@@ -368,6 +412,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         stops,
         NO_COMMANDS,
         new ActionCommandRegistry(),
+        items,
       );
       await publisher.publish(ctx, {
         label: 'Stop preview',
@@ -574,6 +619,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         NO_STOPS,
         commands,
         slots,
+        items,
       );
       commander.notifyRetryMs = 10;
       await runs.create({

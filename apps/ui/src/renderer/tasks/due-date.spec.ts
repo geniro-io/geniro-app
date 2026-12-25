@@ -44,6 +44,16 @@ describe('dueDateView', () => {
   });
 });
 
+it('keeps a finished card’s past day without calling it overdue', () => {
+  const now = new Date('2026-09-30T12:00:00');
+  expect(dueDateView('2026-01-05', now, true)).toEqual({
+    label: 'Jan 5',
+    overdue: false,
+    dueToday: false,
+  });
+  expect(dueDateView('2026-01-05', now)?.overdue).toBe(true);
+});
+
 describe('ageWords', () => {
   const now = new Date('2026-09-30T12:00:00').getTime();
 

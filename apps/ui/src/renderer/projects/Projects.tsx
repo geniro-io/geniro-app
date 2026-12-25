@@ -21,7 +21,7 @@ import { PracticeProjectPresetContext } from '../practice/practice-project-prese
 import type { PracticeProjectPreset } from '../practice/use-practice';
 import { NewProjectDialog } from '../tasks/new-project-dialog';
 import { MEMBER_VIEW_BACK_OWNERS } from '../teams/member-sheet';
-import { ProjectDeleteDialog } from './project-delete-dialog';
+import { ProjectDeleteDialog, useProjectDelete } from './project-delete-dialog';
 import {
   ProjectDetail,
   type ProjectSection,
@@ -102,7 +102,7 @@ export function Projects({
   const [gone, setGone] = useState<ReadonlySet<string>>(NO_IDS);
   const [creating, setCreating] = useState(false);
   const practicePreset = useContext(PracticeProjectPresetContext);
-  const [deleteTarget, setDeleteTarget] = useState<ProjectDto | null>(null);
+  const projectDelete = useProjectDelete({ apis, scope: openId ?? '' });
   const [detailsOnOpen, setDetailsOnOpen] = useState(false);
   const [sectionAsk, setSectionAsk] = useState<SectionAsk | null>(() =>
     request === null ? null : { section: request.section ?? null },
@@ -286,7 +286,9 @@ export function Projects({
                 setSectionAsk(null);
                 setOpenId(project.id);
               }}
-              onDelete={() => setDeleteTarget(project)}
+              onDelete={() => void projectDelete.ask(project)}
+              deleteAsking={projectDelete.asking === project.id}
+              onDeleteDropped={projectDelete.drop}
               onError={setActionError}
             />
           )}
@@ -372,7 +374,9 @@ export function Projects({
                   onBack={back}
                   startWithDetails={detailsOnOpen}
                   sectionAsk={sectionAsk}
-                  onRequestDelete={setDeleteTarget}
+                  onRequestDelete={(project) => void projectDelete.ask(project)}
+                  deleteAsking={projectDelete.asking === shown.id}
+                  onDeleteDropped={projectDelete.drop}
                 />
               )}
             </div>
@@ -386,12 +390,13 @@ export function Projects({
       )}
 
       <ProjectDeleteDialog
-        project={deleteTarget}
+        question={projectDelete.question}
         apis={apis}
         sources={sources}
-        onClose={() => setDeleteTarget(null)}
+        onPick={projectDelete.pick}
+        onClose={projectDelete.close}
         onDeleted={(projectId) => {
-          setDeleteTarget(null);
+          projectDelete.close();
           deleted(projectId);
         }}
         onError={setActionError}

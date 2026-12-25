@@ -13,6 +13,7 @@ import {
 
 import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { afterPopstate } from '../__tests__/after-popstate';
 import { pastDoubleTap } from '../__tests__/changed-question';
 import { withHistoryPages } from '../__tests__/history-page';
 import {
@@ -22,6 +23,7 @@ import {
   valueRow,
 } from '../__tests__/model-chip';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import type {
   ProjectDto,
   ProjectQueueDto,
@@ -1754,6 +1756,23 @@ describe('the column surface', () => {
     expect(el.textContent).toContain('broken team settings');
   });
 
+  it('opens All projects without the card left open on another board', async () => {
+    twoProjects();
+    const el = await board();
+    await openDetail(el);
+    const sheet = (): Element | null =>
+      el.querySelector('[data-slot="side-sheet"]');
+    expect(sheet()).not.toBeNull();
+
+    mocks.reconcileTasks.mockResolvedValue([]);
+    await pickProject(el, 'Atlas');
+    mocks.reconcileTasks.mockResolvedValue([card()]);
+    await pickProject(el, 'All projects');
+
+    expect(cardNode(el)).not.toBeNull();
+    expect(sheet()).toBeNull();
+  });
+
   it('does not draw a refusal that arrives after the user moved to another project’s board', async () => {
     twoProjects();
     let answer: (value: { ok: false; error: string }) => void = () => {};
@@ -2099,6 +2118,50 @@ describe('the autopilot popover on the every-project board', () => {
     });
 
     expect(onOpenProjectPage).toHaveBeenCalledWith('p-paused');
+  });
+});
+
+describe('a card open on a phone', () => {
+  beforeEach(() => {
+    stubPhoneViewport();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const sheet = (el: HTMLElement): Element | null =>
+    el.querySelector('[data-slot="side-sheet"]');
+
+  async function openCard(): Promise<HTMLElement> {
+    const el = await board();
+    await act(async () => {
+      cardNode(el).focus();
+      cardNode(el).click();
+    });
+    return el;
+  }
+
+  it('closes onto the board on the platform’s Back', async () => {
+    const el = await openCard();
+    expect(sheet(el)).not.toBeNull();
+
+    await afterPopstate(() => history.back());
+
+    expect(sheet(el)).toBeNull();
+    expect(cardNode(el)).not.toBeNull();
+  });
+
+  it('keeps the keyboard off the board it covers, and gives the card its focus back', async () => {
+    const el = await openCard();
+    const behind = cardNode(el).closest('[inert]');
+    expect(behind).not.toBeNull();
+    expect(behind!.contains(sheet(el))).toBe(false);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Back');
+
+    await afterPopstate(() => (document.activeElement as HTMLElement).click());
+
+    expect(cardNode(el).closest('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(cardNode(el));
   });
 });
 

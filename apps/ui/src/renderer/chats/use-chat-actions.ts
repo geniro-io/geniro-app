@@ -10,6 +10,7 @@ import { createLiveValue, useLiveValue } from '../components/live-value';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import { randomId } from '../random-id';
+import { type KeptRequest, lostPressId } from './kept-presses';
 import type { ReplyTo } from './use-answered-requests';
 import {
   dropPress,
@@ -183,7 +184,13 @@ export function useChatActions(
         return;
       }
       const { replyTo, beforePress, onPressSettled } = hooksRef.current;
-      const clientMessageId = randomId();
+      const at = { runId, group: ACTIONS, id: String(action.seq) };
+      // A command or a stop never goes again by itself: the user presses it.
+      const request: KeptRequest | null =
+        action.spec.kind === 'message'
+          ? { kind: 'action', seq: action.seq }
+          : null;
+      const clientMessageId = lostPressId(at, request) ?? randomId();
       const reply = pressStartsTurn(action)
         ? replyTo?.(runId, clientMessageId)
         : undefined;
@@ -194,10 +201,9 @@ export function useChatActions(
       };
       reply?.hide();
       void sendPress({
-        runId,
-        group: ACTIONS,
-        id: String(action.seq),
+        ...at,
         isTeam: 'pressTeamAction' in api,
+        keep: request === null ? undefined : { clientMessageId, request },
         // A one-shot leaves with the re-read; a reusable one stays and says it went.
         doneForMs: action.once ? 0 : ACTION_DONE_MS,
         post: async (now) => {
@@ -205,9 +211,14 @@ export function useChatActions(
             await beforePress?.(action);
             await pressVia(api, now, runId, action.seq, clientMessageId);
           } catch (err) {
+            const code = daemonErrorCode(err);
+            if (code === 'PRESS_ALREADY_TAKEN') {
+              onPressSettled?.(true, action);
+              reread();
+              throw err;
+            }
             reply?.restore();
             onPressSettled?.(false, action);
-            const code = daemonErrorCode(err);
             if (code === 'ACTION_CHANGED' || code === 'ACTION_GONE') {
               reread();
             }
@@ -278,14 +289,15 @@ export function useChatActions(
     }
   }, [runId, turnOpen]);
 
-  // A phase outlives nothing: a button the daemon no longer lists has none.
+  // A button the daemon no longer lists keeps no "sent" mark; a press still
+  // waiting or refused stays, so its card can say it never went.
   useEffect(() => {
     if (runId === null) {
       return;
     }
     const live = new Set(state.actions.map((action) => action.seq));
-    for (const seq of phases.keys()) {
-      if (seq <= state.throughSeq && !live.has(seq)) {
+    for (const [seq, phase] of phases) {
+      if (phase.kind === 'done' && seq <= state.throughSeq && !live.has(seq)) {
         dropPress(runId, ACTIONS, String(seq));
       }
     }

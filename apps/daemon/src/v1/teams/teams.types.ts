@@ -1006,6 +1006,18 @@ export const TeamSummarySchema = z.object({
 });
 export type TeamSummary = z.infer<typeof TeamSummarySchema>;
 
+/** A library file that does not load as a team; the list of teams leaves it out. */
+export const UnreadableTeamSchema = z.object({
+  slug: z.string().describe('Library file name without the .team.yaml suffix'),
+  name: z
+    .string()
+    .describe('The name the file states, or its slug when it states none'),
+  path: z.string().describe('Absolute path of the file'),
+  reason: z.string().describe('Why it does not load'),
+  updatedAt: z.string().describe('Last write of the file, ISO-8601'),
+});
+export type UnreadableTeam = z.infer<typeof UnreadableTeamSchema>;
+
 export const TeamAvatarUploadSchema = z.object({
   data: z
     .string()

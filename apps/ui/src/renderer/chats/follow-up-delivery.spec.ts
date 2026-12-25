@@ -137,6 +137,13 @@ describe('followUpButton — what the button says about the press', () => {
     );
   });
 
+  it('promises no sending over a paused queue, the agent working or not', () => {
+    const held =
+      'Queue — the queue is paused, so this waits behind the messages held there';
+    expect(button({ ...WORKING, queued: true }, true).title).toBe(held);
+    expect(button({ ...IDLE, queued: true }, true).title).toBe(held);
+  });
+
   it('says Queue mid-reply with a background command out, and Send — with the reason — once the reply is over', () => {
     expect(button({ ...WORKING, shellsOut: true })).toEqual({
       label: 'Queue',

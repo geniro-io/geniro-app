@@ -2877,11 +2877,11 @@ export interface GeniroApi {
   /** Where a Run press would start the card now, and whether its checkout is free. */
   getTaskStartPlace(taskId: string): Promise<TaskStartPlaceResult>;
   /**
-   * Take down the worktree a task was given, keeping its BRANCH.
+   * Take down the worktree of a DELETED task, keeping its BRANCH.
    *
    * Answers false when this app never made one for that task — the caller
    * cannot name a path, only a task, so nothing outside the registry is
-   * reachable from here.
+   * reachable from here — and while an agent still works in it.
    */
   pruneTaskWorktree(taskId: string): Promise<boolean>;
   /**
@@ -2893,7 +2893,7 @@ export interface GeniroApi {
    * the worktree instead — the branch is the only place the work would
    * survive, so nothing is removed until it is on there.
    *
-   * Separate from `pruneTaskWorktree`, the failed-start and card-delete path,
+   * Separate from `pruneTaskWorktree`, the card-delete path,
    * which must never commit: it removes only a clean tree, and the only
    * changes in that directory would be the user's own.
    */

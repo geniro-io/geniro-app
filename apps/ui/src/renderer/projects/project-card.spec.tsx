@@ -37,6 +37,7 @@ const queue = (running: number): ProjectQueueDto => ({
   queued: [],
   blocked: [],
   active: [],
+  working: [],
   statusCounts: {},
 });
 

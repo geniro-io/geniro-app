@@ -543,7 +543,8 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'go. The chats that worked it stay (no longer tied to a card), its branch and commits stay, and its ' +
       'worktree is removed only when it holds no unsaved work. A conversation not running in `auto` approval ' +
       'is asked by the user to approve each call. The card this conversation is working cannot be deleted ' +
-      'here — its run works for that card. Do NOT use it to finish or park a card — move it with ' +
+      'here — its run works for that card — and one another agent is working is refused (TASK_AGENT_WORKING) until ' +
+      'that agent is stopped. Do NOT use it to finish or park a card — move it with ' +
       'update_task (`done`, `failed` or `backlog`) — nor to undo a card you just created unless the user ' +
       'wants it gone. ' +
       NOT_A_CHECKLIST +

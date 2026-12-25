@@ -1347,7 +1347,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   useEffect(() => {
     rootsIdleRef.current = rootsIdle;
   }, [rootsIdle]);
-  /** Team runs whose newest `rootsWorking` count is 0, whatever their status: a woken run states no new one. */
+  /** Team runs whose newest `rootsWorking` count was 0, kept past their settle: a woken run states no new one. A listing is taken at its word only while the run runs. */
   const rootsAtZeroRef = useRef<ReadonlySet<string>>(new Set());
   const restateRootsIdle = useLatestCallback((runId: string): boolean => {
     const idle = rootsAtZeroRef.current.has(runId) && runsOnDaemon(runId);
@@ -1937,7 +1937,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       rootsAtZeroRef.current = into(
         rootsAtZeroRef.current,
-        ids((r) => r.teamId !== null && r.rootsWorking === 0),
+        ids(teamRootsIdle),
       );
       const idle = new Set([...rootsAtZeroRef.current].filter(runsOnDaemon));
       rootsIdleRef.current = idle;

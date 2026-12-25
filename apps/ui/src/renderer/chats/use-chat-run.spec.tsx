@@ -6695,23 +6695,6 @@ describe('useChatRun — a thread the list on show does not hold', () => {
     expect([...harness.state().rootsIdle]).toEqual([]);
   });
 
-  it('reads a finished team thread it listed idle-rooted as idle only once it runs again', async () => {
-    const team: ChatRun = {
-      ...run2,
-      teamId: 'dev',
-      status: 'completed',
-      rootsWorking: 0,
-    };
-    const { harness, emitRunStatus } = await mountDesk([team]);
-    expect([...harness.state().rootsIdle]).toEqual([]);
-
-    await act(async () => {
-      emitRunStatus({ runId: 'r2', status: 'running' });
-    });
-
-    expect([...harness.state().rootsIdle]).toEqual(['r2']);
-  });
-
   it('puts a thread that starts working today on the list of today', async () => {
     const { harness, emitRunStatus } = await mountDesk();
     await act(async () => {

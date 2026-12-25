@@ -134,7 +134,7 @@ function levelOfPlace(place: string): KnowledgePlaceLevel {
 }
 
 /** What a row's opening found of one document; `gone` is no such document now. */
-type KnowledgeFresh = KnowledgeHead | 'gone';
+type KnowledgeFresh = KnowledgeHead | 'gone' | 'failed';
 
 /** One document a call named, read off its line of the result or off its arguments. */
 export interface KnowledgeDocLine {
@@ -847,7 +847,7 @@ function KnowledgePeekPanel({
       <OwnSearchLine state={ownSearch} empty={documents.length === 0} />
       {documents.map((doc) => {
         const read = fresh.get(doc.handle);
-        const head = read === undefined || read === 'gone' ? null : read;
+        const head = typeof read === 'object' ? read : null;
         const whenToRead = head?.whenToRead ?? doc.whenToRead;
         const level = head ? levelOfPlace(head.place) : doc.level;
         const listed = head?.status === 'active' && head.listed;
@@ -876,6 +876,10 @@ function KnowledgePeekPanel({
             {read === 'gone' ? (
               <p className="m-0 px-2 text-xs text-muted-foreground">
                 This run does not see this document now.
+              </p>
+            ) : read === 'failed' && doc.mark !== undefined ? (
+              <p className="m-0 px-2 text-xs text-destructive">
+                Could not read this document. Open this again to retry.
               </p>
             ) : openKnowledge === null || doc.wordsOnly ? null : (
               <Button
@@ -974,7 +978,8 @@ export function KnowledgeToolRow({
             setFresh((current) =>
               new Map(current).set(doc.handle, namedBy(doc, heads) ?? 'gone'),
             ),
-          () => undefined,
+          () =>
+            setFresh((current) => new Map(current).set(doc.handle, 'failed')),
         );
       }
     },

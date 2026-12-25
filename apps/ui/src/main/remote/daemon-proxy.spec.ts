@@ -365,7 +365,7 @@ describe('responseTimeoutFor', () => {
 
   it('waits for a plugin’s command and its button past the longest time their file may allow, and answers before the renderer gives up', () => {
     const run = responseTimeoutFor('POST', '/v1/plugins/deploys/run');
-    expect(run).toBeGreaterThan(120_000);
+    expect(run).toBeGreaterThan(2 * 120_000);
     expect(run).toBeLessThan(PLUGIN_RUN_TIMEOUT_MS);
     const press = responseTimeoutFor(
       'POST',

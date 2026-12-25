@@ -13,6 +13,7 @@ import {
   NO_PLACE,
   projectPlace,
   teamPlace,
+  UNAVAILABLE_PLACE,
 } from './knowledge-text';
 
 /** Every place a document can be filed in: projects, then teams, then Global. */
@@ -86,7 +87,7 @@ export function usePlaceNames(
           }
         : {
             key: held,
-            label: 'Unavailable place',
+            label: UNAVAILABLE_PLACE,
             kind: held.startsWith('team:') ? 'team' : 'project',
           };
     return [...places, gone];

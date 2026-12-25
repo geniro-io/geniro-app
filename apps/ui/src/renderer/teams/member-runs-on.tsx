@@ -37,6 +37,7 @@ import {
   type OverlaySettingsField,
 } from './team-overlay-doc';
 import { TeamValueLine } from './team-value-line';
+import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
@@ -187,6 +188,11 @@ export function MemberRunsOn({
             onChange={(approval) =>
               onPatch({ approval: approval as TeamApproval })
             }
+          />
+          <UnofferedApprovalNote
+            slot="member-approval-note"
+            capability={approvalCapability}
+            mode={member.approval}
           />
           {scope !== null && changed('approvals') ? (
             <TeamValueLine

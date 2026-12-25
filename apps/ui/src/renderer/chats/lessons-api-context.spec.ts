@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
 import { NearDuplicateError } from '../components/use-memory-editor';
-import { described } from './lessons-api-context';
+import type { DaemonApis } from '../daemon-api';
+import { described, documentsReaderOf } from './lessons-api-context';
+
+describe('documentsReaderOf', () => {
+  it('offers the documents past the daemon’s first page too', async () => {
+    const api = {
+      listKnowledge: ({ cursor }: { cursor?: string }) =>
+        Promise.resolve(
+          cursor === undefined
+            ? { documents: [{ handle: 'a', title: 'A' }], next: 'more' }
+            : { documents: [{ handle: 'b', title: 'B' }], next: null },
+        ),
+    } as unknown as DaemonApis['knowledge'];
+
+    expect(await documentsReaderOf(api)!('proj-1')).toEqual([
+      { handle: 'a', title: 'A' },
+      { handle: 'b', title: 'B' },
+    ]);
+  });
+});
 
 describe('described', () => {
   it('keeps the handles a near-duplicate refusal names', async () => {

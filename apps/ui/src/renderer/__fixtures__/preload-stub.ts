@@ -169,6 +169,7 @@ export function createPreloadStub(
     onOpenGuide: () => noSubscription('onOpenGuide'),
     onOpenPractice: () => noSubscription('onOpenPractice'),
     onMenuCommand: () => noSubscription('onMenuCommand'),
+    onMenuChord: () => noSubscription('onMenuChord'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
     onSaveEdits: () => noSubscription('onSaveEdits'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
@@ -466,7 +467,7 @@ export function createPreloadStub(
     },
     settleTaskWorktree: (): Promise<TaskWorktreeSettleResult> => {
       note('settleTaskWorktree');
-      return Promise.resolve({ removed: true, committed: true });
+      return Promise.resolve({ removed: true, committed: true, kept: null });
     },
     nudgeSchedules: (): Promise<void> => {
       note('nudgeSchedules');

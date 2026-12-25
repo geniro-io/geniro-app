@@ -18,7 +18,7 @@ import {
 } from '../runs/runs.types';
 import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
-import { hasHiddenText } from './utils/hidden-text';
+import { hasHiddenText, withoutHiddenText } from './utils/hidden-text';
 import type {
   ManagedCommandOptions,
   ManagedCommandResult,
@@ -3698,7 +3698,7 @@ export type HostResourceOutcome =
     };
 
 export type HostPluginOutcome =
-  | { status: 'saved'; slug: string; path: string }
+  | { status: 'saved'; slug: string; path: string; disabled?: boolean }
   | { status: 'declined' }
   | { status: 'stale'; reason: string; failure?: HostToolFailure }
   | { status: 'posted'; buttons?: string }
@@ -4442,7 +4442,7 @@ export type ActiveSpan = z.infer<typeof ActiveSpanSchema>;
 
 /**
  * One stretch in which a run waited on the user with nothing running
- * (`utils/active-spans.ts` → `pausedSpansFrom`); `endMs` null while it lasts.
+ * (`utils/active-spans.ts` → `teamClockFrom`); `endMs` null while it lasts.
  */
 export const PausedSpanSchema = z
   .object({
@@ -4480,6 +4480,12 @@ export const ChatTotalsResponseSchema = z.object({
     .array(PausedSpanSchema)
     .describe(
       'on a TEAM run, where it waited on the user — an approval or question card open with no background shell or sub-agent running. The header clock stands still through them, the open one included. Always empty for a chat',
+    ),
+  workingSince: z
+    .number()
+    .nullable()
+    .describe(
+      'on a TEAM run, since when (epoch ms) some turn or call of it has been open without a break, the wait of an open call on a monitor or a command included — what the header clock counts on from past `activeSpans`. Null while none is open, and always for a chat',
     ),
 });
 export type ChatTotalsResponse = z.infer<typeof ChatTotalsResponseSchema>;
@@ -7274,10 +7280,7 @@ export type ReviewCommentsWire = z.infer<typeof ReviewCommentsWireSchema>;
 
 const ReviewCommentTextSchema = z
   .string()
-  .refine(
-    (text) => !hasHiddenText(text, true),
-    'holds a control or format character',
-  );
+  .overwrite((text) => withoutHiddenText(text, true));
 
 const ReviewCommentPlaceSchema = z
   .string()
@@ -7313,13 +7316,7 @@ export type ReviewCommentEdit = z.infer<typeof ReviewCommentEditSchema>;
 
 export const ReviewSendSchema = z.object({
   clientMessageId: z.string().min(1).max(200),
-  note: z
-    .string()
-    .max(REVIEW_NOTE_MAX_CHARS)
-    .refine(
-      (text) => !hasHiddenText(text, true),
-      'holds a control or format character',
-    )
+  note: ReviewCommentTextSchema.max(REVIEW_NOTE_MAX_CHARS)
     .nullable()
     .optional(),
   outdated: z
@@ -10598,6 +10595,8 @@ export interface RestartContinuationFailedCall {
   calleeMemberId: string;
   /** It had already been continued once, and an update or a restart cut it off again. */
   again: boolean;
+  /** Its session was saved, so a call on its thread goes on from there. */
+  resumable: boolean;
 }
 
 export interface RestartContinuationMonitor {

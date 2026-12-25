@@ -26,6 +26,7 @@ import {
   MEMORY_TITLE_MAX_CHARS,
   type MemoryActor,
   type MemoryChangedEvent,
+  type MemoryEntry,
   type MemoryMarkVerdict,
   type MemoryMergeRequest,
   type MemorySaveOutcome,
@@ -33,6 +34,7 @@ import {
   type MemoryTextDatabase,
 } from '../memory.types';
 import { memoryBodyOf } from '../utils/lesson-body';
+import { memoryTextHash } from '../utils/memory-pairs';
 import { importedTextHash, indexHandlesOf } from '../utils/memory-text';
 import { usageDay } from '../utils/memory-usage-day';
 import type { MemoryService } from './memory.service';
@@ -2786,6 +2788,31 @@ describe('MemoryService', () => {
       ]);
     });
 
+    it('refuses a restore pressed on a stale row, so a note back in review is not approved by it', async () => {
+      await seedRows([
+        {
+          status: 'forgotten',
+          statusBeforeForget: 'pending',
+          sourceActor: 'agent',
+        },
+      ]);
+      const { id } = await db.em.fork().findOneOrFail(Memory, {});
+      const restore = { status: 'active', from: 'forgotten' } as const;
+
+      expect(await db.service.change(id, restore)).toMatchObject({
+        kind: 'changed',
+        entry: { status: 'pending' },
+      });
+      expect(await db.service.change(id, restore)).toMatchObject({
+        kind: 'stale',
+      });
+
+      expect(await db.em.fork().findOneOrFail(Memory, {})).toMatchObject({
+        status: 'pending',
+        approvedAt: null,
+      });
+    });
+
     it('forgets only active and pending entries, in one bulk change, each still restorable', async () => {
       await seedRows([
         { status: 'active' },
@@ -3847,11 +3874,11 @@ describe('MemoryService', () => {
       const gone = await save('Purged entry');
       const left = await save('Left entry');
       const right = await save('Right entry');
-      const finding = (aId: string, bId: string) => ({
-        memoryAId: aId,
-        memoryBId: bId,
-        hashA: 'hash-a',
-        hashB: 'hash-b',
+      const finding = (a: MemoryEntry, b: MemoryEntry) => ({
+        memoryAId: a.id,
+        memoryBId: b.id,
+        hashA: memoryTextHash(a.title, a.body),
+        hashB: memoryTextHash(b.title, b.body),
         outcome: 'contradicts' as const,
         quoteA: 'Purged entry',
         quoteB: 'Left entry',
@@ -3860,9 +3887,9 @@ describe('MemoryService', () => {
         model: null,
       });
       await db.findings.record([
-        finding(gone.id, left.id),
-        finding(right.id, gone.id),
-        finding(left.id, right.id),
+        finding(gone, left),
+        finding(right, gone),
+        finding(left, right),
       ]);
       await db.service.setStatus(USER, gone.id, 'forgotten');
 

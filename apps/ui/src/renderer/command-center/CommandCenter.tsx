@@ -1084,18 +1084,8 @@ export function CommandCenter({
     ),
     sameJson,
   );
-  const showMonitorStopFailed = useLatestCallback(
-    (message: string): void => {
-      inAppNotice.show({
-        id: 'roster-monitor-stop',
-        icon: <Info className="size-[14px]" />,
-        title: message,
-      });
-    },
-    [inAppNotice],
-  );
   const { groups: rosterMonitors, refresh: refreshRosterMonitors } =
-    useRosterMonitors(apis.chats, rosterMonitorThreads, showMonitorStopFailed);
+    useRosterMonitors(apis.chats, rosterMonitorThreads, client);
   const rosterPullRequests = useKeptWhileSame(
     useMemo(
       () =>

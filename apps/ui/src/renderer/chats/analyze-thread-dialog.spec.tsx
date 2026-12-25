@@ -829,6 +829,61 @@ describe('AnalyzeThreadDialog', () => {
       expect(onStarted).toHaveBeenCalledWith({ id: 'analysis' });
     });
 
+    it('starts over another period without a folder once the newest run of the one before lost its own', async () => {
+      const analyzeTeam = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error(
+            'daemon POST /v1/teams/dev-team/analyses failed (409): {"code":"ANALYSIS_FOLDER_GONE","message":"the folder no longer exists"}',
+          ),
+        )
+        .mockResolvedValue({ id: 'analysis' });
+      const onStarted = vi.fn();
+      await renderTeam(analyzeTeam, onStarted);
+      await press('Start analysis');
+      expect(button('Choose a folder…')).toBeDefined();
+
+      await pickPeriod('Last 14 days');
+      expect(() => button('Choose a folder…')).toThrow();
+      await press('Start analysis');
+
+      expect(onStarted).toHaveBeenCalledWith({ id: 'analysis' });
+    });
+
+    it('keeps the agent picked before the stored choice was read', async () => {
+      let read: (value: Settings) => void = () => undefined;
+      window.geniro = createPreloadStub({
+        getSettings: () =>
+          new Promise((resolve) => {
+            read = resolve;
+          }),
+      });
+      const analyzeTeam = vi.fn().mockResolvedValue({ id: 'analysis' });
+      await renderTeam(
+        analyzeTeam,
+        vi.fn(),
+        vi.fn().mockResolvedValue({
+          judgeVendor: 'anthropic',
+          members: 1,
+          sameVendor: ['engineer'],
+          alternatives: ['codex'],
+        }),
+      );
+      await press('Use Codex');
+
+      await act(async () =>
+        read({
+          ...DEFAULT_SETTINGS,
+          lastAnalysisConfig: { ...COMPOSER, agent: 'claude' },
+        }),
+      );
+      await press('Start analysis');
+
+      expect(analyzeTeam.mock.calls[0]![0].analyzeTeamDto.agentKind).toBe(
+        'codex',
+      );
+    });
+
     it('keeps the dialog open on a team never run', async () => {
       const analyzeTeam = vi
         .fn()

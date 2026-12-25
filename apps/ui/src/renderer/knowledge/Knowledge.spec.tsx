@@ -34,6 +34,7 @@ const knowledgeApi = vi.hoisted(() => ({
   moveKnowledge: vi.fn(),
   listKnowledgeRevisions: vi.fn(),
   readKnowledgeRevision: vi.fn(),
+  readKnowledgeRevisionFigures: vi.fn(),
   approveKnowledgeRevision: vi.fn(),
   rejectKnowledgeRevision: vi.fn(),
   restoreKnowledgeRevision: vi.fn(),
@@ -334,6 +335,7 @@ beforeEach(() => {
   knowledgeApi.readKnowledge.mockResolvedValue(aKnowledgeDocument());
   knowledgeApi.listKnowledgeRevisions.mockResolvedValue({ revisions: [] });
   knowledgeApi.readKnowledgeRevision.mockResolvedValue(applied(7));
+  knowledgeApi.readKnowledgeRevisionFigures.mockResolvedValue({ figures: [] });
   knowledgeApi.deleteKnowledge.mockResolvedValue({ deleted: true });
   knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({ deleted: true });
   projectsApi.listProjects.mockResolvedValue([
@@ -1816,6 +1818,63 @@ describe('Knowledge — the History tab', () => {
   });
 });
 
+describe('Knowledge — the list read again', () => {
+  it('shows none of the documents of the filter that was left while the picked one is read, nor when it cannot be', async () => {
+    const el = await mount();
+    expect(rows(el)).toHaveLength(1);
+    let refuse: (reason: Error) => void = () => undefined;
+    knowledgeApi.listKnowledge.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+
+    await press(el, 'Archived');
+    expect(rows(el)).toHaveLength(0);
+    expect(el.querySelector('[data-slot="knowledge-skeleton"]')).not.toBeNull();
+    await act(async () => refuse(new Error('no answer')));
+
+    expect(rows(el)).toHaveLength(0);
+    expect(el.textContent).toContain('no answer');
+  });
+
+  it('does not call the picked filter empty while it is read, though the one left was', async () => {
+    knowledgeApi.listKnowledge.mockResolvedValue(page([]));
+    const el = await mount();
+    await press(el, 'Archived');
+    expect(el.textContent).toContain('Nothing archived');
+    knowledgeApi.listKnowledge.mockReturnValue(new Promise(() => {}));
+
+    await press(el, 'All');
+
+    expect(el.textContent).not.toContain('No documents yet');
+    expect(el.querySelector('[data-slot="knowledge-skeleton"]')).not.toBeNull();
+  });
+
+  it('keeps every page loaded when a document is written somewhere', async () => {
+    knowledgeApi.listKnowledge.mockImplementation(
+      async ({ status, cursor }: { status: string; cursor?: string }) =>
+        status === 'waiting'
+          ? page([])
+          : cursor === undefined
+            ? page([aKnowledgeHead()], 'more')
+            : page([aKnowledgeHead({ id: 'd2', handle: 'second' })]),
+    );
+    const el = await mount();
+    await press(el, 'Load more');
+    expect(rows(el)).toHaveLength(2);
+
+    await act(async () =>
+      changed.forEach((listener) =>
+        listener({ documentId: 'd7', change: 'created', place: 'global' }),
+      ),
+    );
+    await settle();
+
+    expect(rows(el)).toHaveLength(2);
+  });
+});
+
 describe('Knowledge — editing in the pane', () => {
   it('saves quoting the revision read, and shows the saved document', async () => {
     knowledgeApi.updateKnowledge.mockResolvedValue(
@@ -1845,7 +1904,7 @@ describe('Knowledge — editing in the pane', () => {
     ).toBeNull();
   });
 
-  it('keeps the typed text, says "Changed elsewhere · your text is kept" in the head and offers Reload on a 409', async () => {
+  it('keeps the typed text, says "Changed elsewhere · your text is kept" in the head and offers Reload on a 409, which asks before the text goes', async () => {
     knowledgeApi.updateKnowledge.mockRejectedValue(STALE);
     const el = await mount();
     await openRow(el);
@@ -1867,6 +1926,12 @@ describe('Knowledge — editing in the pane', () => {
       aKnowledgeDocument({ title: 'Fresh from disk', rev: 8 }),
     );
     await press(head, 'Reload');
+    await press(dialog(), 'Cancel');
+    expect(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')?.value,
+    ).toBe('My edit');
+    await press(head, 'Reload');
+    await press(dialog(), 'Reload');
 
     expect(
       pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')?.value,
@@ -1874,6 +1939,107 @@ describe('Knowledge — editing in the pane', () => {
     expect(
       pane(el).querySelector('[data-slot="knowledge-edit-head"]')?.textContent,
     ).not.toContain('Changed elsewhere');
+  });
+
+  it('leaves the form opened meanwhile alone when a slow save of the one before it answers', async () => {
+    let answer: (saved: unknown) => void = () => undefined;
+    knowledgeApi.updateKnowledge.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(formBody(el)!, 'Text of A');
+    await press(pane(el), 'Save');
+    await press(el, 'New document');
+    await press(dialog(), 'Discard');
+    await type(formBody(el)!, 'Text of B');
+
+    await act(async () => answer(aKnowledgeDocument({ rev: 8 })));
+    await settle();
+
+    expect(formBody(el)?.value).toBe('Text of B');
+    expect(noticed(el)).toBe('Saved as version 8');
+  });
+
+  it('keeps the form typed meanwhile when the page was left before the slow save of the one before it answered', async () => {
+    let answer: (saved: unknown) => void = () => undefined;
+    knowledgeApi.updateKnowledge.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const draft = { current: null };
+    const el = await mount({ draft });
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(formBody(el)!, 'Text of A');
+    await press(pane(el), 'Save');
+    await press(el, 'New document');
+    await press(dialog(), 'Discard');
+    await type(formBody(el)!, 'Text of B');
+
+    await act(async () => root!.unmount());
+    await act(async () => answer(aKnowledgeDocument({ rev: 8 })));
+    await settle();
+
+    expect(formBody(await mount({ draft }))?.value).toBe('Text of B');
+  });
+
+  it('asks for a handle instead of a check that never comes when it was emptied', async () => {
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')!,
+      '',
+    );
+    await press(pane(el), 'Save');
+
+    expect(pane(el).textContent).toContain('Give the document a handle');
+    expect(pane(el).textContent).not.toContain('Wait for the check');
+  });
+
+  it('gives a new document begun over an open edit a handle that follows its title', async () => {
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await press(el, 'New document');
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+      'Release steps',
+    );
+
+    expect(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
+    ).toBe('release-steps');
+  });
+
+  it('leaves the form once a document was created, though it could not be opened, so Save cannot create it twice', async () => {
+    knowledgeApi.createKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ id: 'd9', title: 'Release steps' }),
+    );
+    const el = await mount({ place: 'global' });
+    await press(el, 'New document');
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+      'Release steps',
+    );
+    await type(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
+      'Before a release',
+    );
+    await type(formBody(el)!, 'Tag it.');
+    knowledgeApi.readKnowledge.mockRejectedValue(new Error('no answer'));
+
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.createKnowledge).toHaveBeenCalledTimes(1);
+    expect(formBody(el)).toBeNull();
+    expect(noticed(el)).toBe('Created Release steps');
+    expect(el.textContent).toContain('no answer');
   });
 
   it('saves against the version the form was opened on, whatever a read that was under way brings', async () => {

@@ -28,6 +28,7 @@ import type {
   KnowledgeMovePreviewDto,
   KnowledgeRemovedDto,
   KnowledgeRevisionDetailDto,
+  KnowledgeRevisionFiguresDto,
   KnowledgeRevisionListDto,
   KnowledgeRunSearchDto,
   MoveKnowledgeDto,
@@ -97,6 +98,10 @@ export interface KnowledgeApiReadKnowledgeRequest {
 
 export interface KnowledgeApiReadKnowledgeRevisionRequest {
     revisionId: string;
+}
+
+export interface KnowledgeApiReadKnowledgeRevisionFiguresRequest {
+    id: string;
 }
 
 export interface KnowledgeApiRejectKnowledgeRevisionRequest {
@@ -815,6 +820,51 @@ export class KnowledgeApi extends runtime.BaseAPI {
      */
     async readKnowledgeRevision(requestParameters: KnowledgeApiReadKnowledgeRevisionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeRevisionDetailDto> {
         const response = await this.readKnowledgeRevisionRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readKnowledgeRevisionFiguresRaw(requestParameters: KnowledgeApiReadKnowledgeRevisionFiguresRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeRevisionFiguresDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling readKnowledgeRevisionFigures().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/knowledge/{id}/revisions/figures`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readKnowledgeRevisionFigures(requestParameters: KnowledgeApiReadKnowledgeRevisionFiguresRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeRevisionFiguresDto> {
+        const response = await this.readKnowledgeRevisionFiguresRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

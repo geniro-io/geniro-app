@@ -145,10 +145,15 @@ export function useCommandCenterBoard(
       return next;
     });
   }, []);
+  const markTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const markAnswered = useLatestCallback(
     (runId: string) => {
       setAnswered((held) => new Map(held).set(runId, { appliedAt: null }));
-      setTimeout(() => unmark(runId), ANSWERED_MARK_MS);
+      clearTimeout(markTimers.current.get(runId));
+      markTimers.current.set(
+        runId,
+        setTimeout(() => unmark(runId), ANSWERED_MARK_MS),
+      );
     },
     [unmark],
   );

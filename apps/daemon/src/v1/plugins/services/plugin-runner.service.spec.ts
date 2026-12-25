@@ -626,7 +626,8 @@ describe('PluginRunnerService', () => {
         buttons: [{ id: 'retry', command: 'echo retry' }],
       });
       const seen = await runner.run('deploys', 'run-1');
-      const timer = runner.run('deploys', 'run-1', { skipCache: true });
+      const timer = runner.run('deploys', 'run-1', { force: true });
+      await vi.waitFor(() => expect(dataRuns).toBe(2));
 
       await runner.press('deploys', 'retry', 'run-1', seen.at);
       inFlight.resolve(result({ stdout: '{"run":2}' }));
@@ -637,6 +638,172 @@ describe('PluginRunnerService', () => {
           run: 3,
         }),
       );
+    });
+  });
+
+  it('never answers a refresh asked after a press with data read before the press ended', async () => {
+    const before = deferred<ManagedCommandResult>();
+    let dataRuns = 0;
+    respond = (options) => {
+      if (options.label.startsWith('plugin-button:')) {
+        return Promise.resolve(result({ stdout: '', output: 'ok\n' }));
+      }
+      dataRuns += 1;
+      return dataRuns === 2
+        ? before.promise
+        : Promise.resolve(result({ stdout: `{"run":${dataRuns}}` }));
+    };
+    await approvedPlugin('deploys', {
+      buttons: [{ id: 'retry', command: 'echo retry' }],
+    });
+    const seen = await runner.run('deploys', 'run-1');
+    const tick = runner.run('deploys', 'run-1', { force: true });
+    await vi.waitFor(() => expect(dataRuns).toBe(2));
+
+    const reads = vi.spyOn(store, 'getOrThrow');
+    await runner.press('deploys', 'retry', 'run-1', seen.at);
+    const asked = runner.run('deploys', 'run-1');
+    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(3));
+    await Promise.all(
+      reads.mock.results.map(({ value }) => value as Promise<unknown>),
+    );
+    before.resolve(result({ stdout: '{"run":2}' }));
+    await tick;
+
+    expect((await asked).data).toEqual({ run: 3 });
+  });
+
+  it('waits out one outdated run at most, however often a button is pressed meanwhile', async () => {
+    const gates = new Map([
+      [2, deferred<ManagedCommandResult>()],
+      [3, deferred<ManagedCommandResult>()],
+    ]);
+    let dataRuns = 0;
+    respond = (options) => {
+      if (options.label.startsWith('plugin-button:')) {
+        return Promise.resolve(result({ stdout: '', output: 'ok\n' }));
+      }
+      dataRuns += 1;
+      return (
+        gates.get(dataRuns)?.promise ??
+        Promise.resolve(result({ stdout: `{"run":${dataRuns}}` }))
+      );
+    };
+    await approvedPlugin('deploys', {
+      buttons: [{ id: 'retry', command: 'echo retry' }],
+    });
+    const seen = await runner.run('deploys', 'run-1');
+    const outdated = runner.run('deploys', 'run-1', { force: true });
+    await vi.waitFor(() => expect(dataRuns).toBe(2));
+    const read = store.getOrThrow.bind(store);
+    const reads = vi.spyOn(store, 'getOrThrow');
+    await runner.press('deploys', 'retry', 'run-1', seen.at);
+    const asked = [
+      runner.run('deploys', 'run-1'),
+      runner.run('deploys', 'run-1'),
+    ];
+    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(4));
+    await Promise.all(
+      reads.mock.results.map(({ value }) => value as Promise<unknown>),
+    );
+
+    const late = deferred<undefined>();
+    let looks = 0;
+    reads.mockImplementation(async (slug) => {
+      looks += 1;
+      if (looks === 2 || looks === 3) {
+        await late.promise;
+      }
+      return read(slug);
+    });
+    gates.get(2)!.resolve(result({ stdout: '{"run":2}' }));
+    const { at } = await outdated;
+    await vi.waitFor(() => expect(dataRuns).toBe(3));
+    await runner.press('deploys', 'retry', 'run-1', at);
+    late.resolve(undefined);
+    await vi.waitFor(() => expect(looks).toBe(5));
+    await Promise.all(
+      reads.mock.results.map(({ value }) => value as Promise<unknown>),
+    );
+    gates.get(3)!.resolve(result({ stdout: '{"run":3}' }));
+
+    expect((await Promise.all(asked)).map(({ data }) => data)).toEqual([
+      { run: 3 },
+      { run: 3 },
+    ]);
+  });
+
+  describe('a run that fails after one that worked', () => {
+    const BUTTON = { buttons: [{ id: 'retry', command: 'echo retry' }] };
+
+    const failOnce = async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-25T10:00:00Z'));
+      await runner.run('deploys', 'run-1');
+      vi.setSystemTime(new Date('2026-11-25T10:02:00Z'));
+      respond = async () => result({ code: 3, stdout: '' });
+      return runner.run('deploys', 'run-1', { force: true });
+    };
+
+    it('keeps the data of the run that worked, and keeps it through a second failure', async () => {
+      await approvedPlugin('deploys', BUTTON);
+
+      const failed = await failOnce();
+      const again = await runner.run('deploys', 'run-1', { force: true });
+
+      for (const run of [failed, again]) {
+        expect(run).toMatchObject({ data: { ok: true }, error: 'exit 3' });
+      }
+    });
+
+    it('refuses a button over that kept data', async () => {
+      await approvedPlugin('deploys', BUTTON);
+      const failed = await failOnce();
+
+      await expect(
+        runner.press('deploys', 'retry', 'run-1', failed.at),
+      ).rejects.toMatchObject({ errorCode: 'PLUGIN_DATA_CHANGED' });
+      expect(
+        calls.filter((call) => call.label.startsWith('plugin-button')),
+      ).toEqual([]);
+    });
+
+    it('keeps no data another text of the file printed', async () => {
+      await approvedPlugin('deploys');
+      await runner.run('deploys', 'run-1');
+      await approvedPlugin('deploys', { command: 'echo {"other":true}' });
+      respond = async () => result({ code: 3, stdout: '' });
+
+      await expect(runner.run('deploys', 'run-1')).resolves.toMatchObject({
+        data: null,
+        error: 'exit 3',
+      });
+    });
+  });
+
+  describe('a file that no longer reads', () => {
+    const breakFile = (slug: string) =>
+      writeFile(join(root, 'plugins', `${slug}.plugin.yaml`), 'name: [');
+
+    it('keeps its block, marked invalid, where the approved version showed', async () => {
+      await approvedPlugin('deploys');
+      await breakFile('deploys');
+
+      expect(await runner.blocksForRun('run-1')).toMatchObject([
+        { slug: 'deploys', name: 'Deploys', state: 'invalid', view: VIEW },
+      ]);
+      await expect(runner.run('deploys', 'run-1')).rejects.toMatchObject({
+        errorCode: 'PLUGIN_INVALID',
+      });
+    });
+
+    it('lists none for a file that was never approved, or in another folder', async () => {
+      await store.write('draft', plugin(), { approve: false });
+      await breakFile('draft');
+      await approvedPlugin('elsewhere', { folders: [other] });
+      await breakFile('elsewhere');
+
+      expect(await runner.blocksForRun('run-1')).toEqual([]);
     });
   });
 

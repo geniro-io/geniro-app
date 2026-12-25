@@ -121,6 +121,36 @@ function stagedUpload(file: File, index: number): TaskFile {
 const UPLOAD_ID_PREFIX = 'upload:';
 
 /**
+ * The name of the project deleted under the open dialog, until the user picks
+ * the one the card goes to instead (`settle`).
+ */
+export function useProjectGoneUnderDialog(
+  open: boolean,
+  current: Pick<ProjectDto, 'id' | 'name'> | null,
+  projects: readonly Pick<ProjectDto, 'id'>[],
+): { gone: string | null; settle: () => void } {
+  const [shown, setShown] = useState<Pick<ProjectDto, 'id' | 'name'> | null>(
+    null,
+  );
+  const [gone, setGone] = useState<string | null>(null);
+  if (!open) {
+    if (shown !== null) {
+      setShown(null);
+      setGone(null);
+    }
+  } else if (current !== null && shown?.id !== current.id) {
+    if (
+      shown !== null &&
+      !projects.some((project) => project.id === shown.id)
+    ) {
+      setGone(gone ?? shown.name);
+    }
+    setShown({ id: current.id, name: current.name });
+  }
+  return { gone, settle: () => setGone(null) };
+}
+
+/**
  * Writing a new card: a composer, not a form. The title leads, then the card's
  * properties as one row of chips and the run configuration from the "Runs as"
  * line; the description comes last. A draft has no id yet, so no branch, run or
@@ -136,6 +166,7 @@ export function NewTaskDialog({
   knownLabels = [],
   context,
   projectChoice,
+  goneProject = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -163,6 +194,11 @@ export function NewTaskDialog({
     projectId: string;
     onChange: (projectId: string) => void;
   };
+  /**
+   * The project deleted under this draft: the card is held until another one is
+   * picked, since `projectChoice` then names a project the user never chose.
+   */
+  goneProject?: string | null;
 }): React.JSX.Element {
   const title = useOwnLiveValue('');
   const description = useOwnLiveValue('');
@@ -175,7 +211,7 @@ export function NewTaskDialog({
   const { reset: resetPaste } = paste;
   const titled = useLiveValueFact(title, (text) => text.trim().length > 0);
   const overLimit = useLiveValueFact(description, descriptionOverLimit);
-  const ready = titled && overLimit === 0;
+  const ready = titled && overLimit === 0 && goneProject === null;
   // Only the pictures the text still references: one whose reference was
   // deleted before Add is not the user's any more, and is never uploaded.
   const referenced = useLiveValueFact(description, (text) =>
@@ -212,6 +248,12 @@ export function NewTaskDialog({
   const patch = (next: Partial<TaskFieldsValue>): void => {
     setDraft((current) => ({ ...current, ...next }));
   };
+
+  useEffect(() => {
+    if (goneProject !== null) {
+      patch(INHERIT_RUN_CONFIG);
+    }
+  }, [goneProject]);
 
   const submit = async (): Promise<void> => {
     const {
@@ -266,6 +308,12 @@ export function NewTaskDialog({
   );
   const where = draft.folder ?? context.project.folder;
   const attachedCount = files.length + uploads.length;
+  const problem =
+    overLimit === 0
+      ? failure
+      : `The description is ${overLimit.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit.`;
+
+  const landsIn = goneProject === null ? projectName : null;
   const submitButton = (
     <Button disabled={!ready} busy={creating} onClick={() => void submit()}>
       {phone ? 'Add' : 'Add task'}
@@ -283,9 +331,9 @@ export function NewTaskDialog({
           <span className="flex min-w-0 flex-1 items-center gap-[8px]">
             <span className="flex min-w-0 flex-col">
               <span>New task</span>
-              {projectName === null ? null : (
+              {landsIn === null ? null : (
                 <span className="truncate text-[12px] font-normal text-hint">
-                  {projectName}
+                  {landsIn}
                 </span>
               )}
             </span>
@@ -314,12 +362,12 @@ export function NewTaskDialog({
               <Select
                 aria-label="Project"
                 variant="ghost"
-                value={projectChoice.projectId}
+                value={goneProject === null ? projectChoice.projectId : null}
                 triggerLabel={
                   <span className="flex min-w-0 items-center gap-[6px]">
                     <Folder className="size-[14px] shrink-0" aria-hidden />
                     <span className="max-w-[160px] truncate">
-                      {projectName ?? 'Project'}
+                      {landsIn ?? 'Choose project'}
                     </span>
                   </span>
                 }
@@ -333,7 +381,10 @@ export function NewTaskDialog({
                   },
                 ]}
                 onValueChange={(next) => {
-                  if (next === projectChoice.projectId) {
+                  if (
+                    goneProject === null &&
+                    next === projectChoice.projectId
+                  ) {
                     return;
                   }
                   // What this card runs as and where was picked against the
@@ -374,18 +425,27 @@ export function NewTaskDialog({
           }
         />
 
-        <RunsAsLine
-          who={who}
-          where={where}
-          hint={
-            RUN_CONFIG_SOURCE_HINT[
-              runConfigSource(draft, context.project.target)
-            ]
-          }
-          value={draft}
-          onChange={patch}
-          context={context}
-        />
+        {goneProject === null ? (
+          <RunsAsLine
+            who={who}
+            where={where}
+            hint={
+              RUN_CONFIG_SOURCE_HINT[
+                runConfigSource(draft, context.project.target)
+              ]
+            }
+            value={draft}
+            onChange={patch}
+            context={context}
+          />
+        ) : (
+          <p
+            role="status"
+            data-slot="new-task-project-gone"
+            className="m-0 px-[4px] py-[4px] text-[12px] leading-[16px] break-words text-attention">
+            {goneProject} was deleted. Choose a project for this task.
+          </p>
+        )}
 
         <div className="flex flex-col gap-[8px]">
           <Label htmlFor="new-task-description" className="sr-only">
@@ -415,15 +475,11 @@ export function NewTaskDialog({
             <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
           )}
         </div>
-        <FormErrorSlot>
-          {overLimit === 0
-            ? failure
-            : `The description is ${overLimit.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit.`}
-        </FormErrorSlot>
+        <FormErrorSlot>{problem}</FormErrorSlot>
 
         {phone ? null : (
           <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
-            {projectName === null || projectChoice !== undefined ? null : (
+            {landsIn === null || projectChoice !== undefined ? null : (
               <span
                 data-slot="new-task-project"
                 className="inline-flex min-w-0 items-center gap-[8px] text-[11.5px] text-muted-foreground">
@@ -431,7 +487,7 @@ export function NewTaskDialog({
                   aria-hidden
                   className="size-[8px] shrink-0 rounded-full bg-muted-foreground"
                 />
-                <span className="truncate">{projectName}</span>
+                <span className="truncate">{landsIn}</span>
               </span>
             )}
             <span className="flex-1" />

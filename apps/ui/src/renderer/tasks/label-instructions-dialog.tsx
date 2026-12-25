@@ -106,20 +106,28 @@ export function LabelInstructionsDialog({
     setDraft({ id: row.id, projectId: row.projectId });
   }, []);
 
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (open) {
-      labelText.set('');
-      instructionsText.set('');
-      setDraft(null);
-      setError(null);
-      setQuestion(null);
-      void load().then((loaded) => {
-        const first = loaded.at(0);
-        if (first !== undefined) {
-          editRow(first);
-        }
-      });
+    if (!open) {
+      wasOpen.current = false;
+      return;
     }
+    if (wasOpen.current) {
+      void load();
+      return;
+    }
+    wasOpen.current = true;
+    labelText.set('');
+    instructionsText.set('');
+    setDraft(null);
+    setError(null);
+    setQuestion(null);
+    void load().then((loaded) => {
+      const first = loaded.at(0);
+      if (first !== undefined) {
+        editRow(first);
+      }
+    });
   }, [open, load, editRow]);
 
   const scopeName = (projectId: string | null): string =>

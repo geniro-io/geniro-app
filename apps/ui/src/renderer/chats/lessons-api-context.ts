@@ -7,6 +7,8 @@ import {
 } from '../components/use-memory-editor';
 import type { DaemonApis } from '../daemon-api';
 import { describeDaemonError } from '../daemon-api';
+import { LIST_LIMIT } from '../knowledge/use-knowledge';
+import { readPagesTo } from '../read-pages';
 
 /** The statuses of a lesson still waiting on the user's decision. */
 export const WAITING_LESSON_STATUSES = 'proposed,check_failed';
@@ -40,7 +42,7 @@ export function described(call: Promise<unknown>): Promise<void> {
   );
 }
 
-/** Active documents in the requested project or team. */
+/** Every active document in the requested project or team. */
 export function documentsReaderOf(
   api: DaemonApis['knowledge'] | null,
 ): LessonDocumentsReader | null {
@@ -48,9 +50,19 @@ export function documentsReaderOf(
     return null;
   }
   return (id: string, scope = 'project') =>
-    api.listKnowledge({ place: `${scope}:${id}`, status: 'active' }).then(
-      ({ documents }) =>
-        documents.map((document) => ({
+    readPagesTo(
+      Infinity,
+      (cursor: string | null) =>
+        api.listKnowledge({
+          place: `${scope}:${id}`,
+          status: 'active',
+          limit: LIST_LIMIT,
+          cursor: cursor ?? undefined,
+        }),
+      (page) => ({ rows: page.documents, next: page.next }),
+    ).then(
+      ({ rows }) =>
+        rows.map((document) => ({
           handle: document.handle,
           title: document.title,
         })),

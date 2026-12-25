@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   answerButtonsOf,
@@ -603,6 +604,35 @@ describe('ApprovalCard', () => {
       [...el.querySelectorAll('button')]
         .find((b) => b.textContent === 'Decline')!
         .click();
+    });
+    expect(onRespond).toHaveBeenLastCalledWith(false);
+  });
+
+  it('question card: Decline over a typed answer asks before dropping it', async () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(QUESTION_INPUT)}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    typeInto(answerFieldOf(el), 'keep the old redirect');
+    const decline = (): HTMLButtonElement =>
+      [...el.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Decline',
+      )!;
+
+    act(() => decline().click());
+    expect(onRespond).not.toHaveBeenCalled();
+    act(() => confirmInDialog('Cancel').click());
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(answerFieldOf(el).value).toBe('keep the old redirect');
+
+    act(() => decline().click());
+    await act(async () => {
+      confirmInDialog('Decline').click();
     });
     expect(onRespond).toHaveBeenLastCalledWith(false);
   });

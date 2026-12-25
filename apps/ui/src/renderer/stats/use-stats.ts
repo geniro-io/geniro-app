@@ -52,7 +52,12 @@ export function periodRange(
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
-export type StatsState = LiveDaemonRead<UsageStatsDto>;
+export interface StatsReading {
+  period: StatsPeriodId;
+  stats: UsageStatsDto;
+}
+
+export type StatsState = LiveDaemonRead<StatsReading>;
 
 /**
  * One period's usage statistics, kept CURRENT while the page is open.
@@ -87,7 +92,10 @@ export function useStats(
     period,
     // The range is computed at REQUEST time, not at render time: a window left
     // open overnight would otherwise keep asking for yesterday's period.
-    (source) => source.stats.readUsageStats(periodRange(period, new Date())),
+    async (source) => ({
+      period,
+      stats: await source.stats.readUsageStats(periodRange(period, new Date())),
+    }),
     { client, keepOnKeyChange: true },
   );
 }

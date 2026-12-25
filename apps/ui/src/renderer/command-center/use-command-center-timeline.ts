@@ -62,6 +62,9 @@ export function useCommandCenterTimeline(
   const generation = useRef(0);
   const olderLoaded = useRef(false);
   const loadingOlderRef = useRef(false);
+  const restarts = useRef(0);
+  const heldRef = useRef(events);
+  heldRef.current = events;
 
   const readNewest = useLatestCallback(() => {
     const mine = ++generation.current;
@@ -71,9 +74,18 @@ export function useCommandCenterTimeline(
         if (mine !== generation.current) {
           return;
         }
+        const heldIds = new Set(heldRef.current.map((event) => event.id));
+        const gap =
+          page.nextBefore !== null &&
+          heldIds.size > 0 &&
+          !page.events.some((event) => heldIds.has(event.id));
+        if (gap) {
+          restarts.current += 1;
+          olderLoaded.current = false;
+        }
         // An older page on its way joins the rows already read, so the newest
         // page merges into them and the cursor it was sent under stays.
-        const whole = !olderLoaded.current && !loadingOlderRef.current;
+        const whole = gap || (!olderLoaded.current && !loadingOlderRef.current);
         setEvents((held) => mergeNewestPage(held, page.events, whole));
         if (whole) {
           setNextBefore(page.nextBefore);
@@ -94,9 +106,13 @@ export function useCommandCenterTimeline(
     }
     loadingOlderRef.current = true;
     setLoadingOlder(true);
+    const sentFor = restarts.current;
     void apis.commandCenter
       .listCommandCenterTimeline({ before: nextBefore, limit: PAGE_SIZE })
       .then((page) => {
+        if (sentFor !== restarts.current) {
+          return;
+        }
         olderLoaded.current = true;
         setEvents((held) => {
           const ids = new Set(held.map((event) => event.id));
@@ -109,7 +125,9 @@ export function useCommandCenterTimeline(
         setError(null);
       })
       .catch((err: unknown) => {
-        setError(describeDaemonError(err));
+        if (sentFor === restarts.current) {
+          setError(describeDaemonError(err));
+        }
       })
       .finally(() => {
         loadingOlderRef.current = false;

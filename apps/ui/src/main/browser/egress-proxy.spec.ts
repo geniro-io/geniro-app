@@ -450,6 +450,40 @@ describe('egress proxy, over real sockets', () => {
     }
   });
 
+  it('passes on a site whose reason phrase holds a control character', async () => {
+    const site = createTcpServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () =>
+        socket.end(
+          'HTTP/1.1 200 O\u0001K\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi',
+        ),
+      );
+    });
+    const sitePort = await listen(site);
+    try {
+      const reason = await new Promise<string | undefined>(
+        (resolve, reject) => {
+          get(
+            {
+              host: '127.0.0.1',
+              port: proxy.port,
+              path: `http://127.0.0.1:${sitePort}/`,
+              headers: { Host: `127.0.0.1:${sitePort}` },
+            },
+            (res) => {
+              res.resume();
+              res.on('end', () => resolve(res.statusMessage));
+            },
+          ).on('error', reject);
+        },
+      );
+
+      expect(reason).toBe('O K');
+    } finally {
+      await closeServer(site);
+    }
+  });
+
   it("reads no proxy failure from a site's own response", () => {
     expect(proxyConnectFailure(502, 'Bad Gateway')).toBeNull();
     expect(

@@ -19,6 +19,7 @@ import {
 } from './plugin-blocks';
 import { type OpenPluginFile, PluginDialogs } from './plugin-dialogs';
 import type { PluginFileApi } from './plugin-file-dialog';
+import { PLUGIN_ROWS_SHOWN } from './plugin-surface';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
 (
@@ -870,6 +871,154 @@ describe('PluginBlockSection', () => {
     expect([...alerts].map((alert) => alert.textContent)).toEqual([
       'still no answer',
     ]);
+  });
+
+  it('says there is nothing to show for a command that printed null', async () => {
+    renderBlock(
+      blockOf({ result: resultOf(null) }),
+      fakeApi(async () => resultOf(null)),
+    );
+    await flush();
+
+    expect(
+      container.querySelector('[data-slot="plugin-empty"]')?.textContent,
+    ).toBe('Nothing to show');
+  });
+
+  it('keeps the data of the last run that worked, held still, under a failed one', async () => {
+    const kept = resultOf(
+      { title: 'Rain at noon' },
+      { error: 'exit 2', exitCode: 2 },
+    );
+    const api = fakeApi(async () => kept);
+    renderBlock(blockOf({ view: BUTTON_VIEW, buttons: [RESTART] }), api);
+    await flush();
+
+    expect(
+      container.querySelector('[data-slot="plugin-last-good"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toContain('Rain at noon');
+
+    click(buttonNamed('Restart'));
+    await flush();
+
+    expect(api.pressPluginButton).not.toHaveBeenCalled();
+  });
+
+  it('draws the first rows of a long list and says the rest are not shown', async () => {
+    const data = {
+      items: Array.from({ length: PLUGIN_ROWS_SHOWN + 5 }, (_, i) => ({
+        name: `row-${i}`,
+      })),
+    };
+    renderBlock(
+      blockOf({
+        view: [
+          {
+            id: 'root',
+            component: 'List',
+            children: { componentId: 'cell', path: '/data/items' },
+          },
+          { id: 'cell', component: 'Text', text: { '@path': 'name' } },
+        ],
+      }),
+      fakeApi(async () => resultOf(data)),
+    );
+    await flush();
+
+    expect(container.textContent).toContain(`row-${PLUGIN_ROWS_SHOWN - 1}`);
+    expect(container.textContent).not.toContain(`row-${PLUGIN_ROWS_SHOWN}`);
+    expect(
+      container.querySelector('[data-slot="a2ui-rows-cut"]')?.textContent,
+    ).toBe(
+      `Only the first ${PLUGIN_ROWS_SHOWN} of ${PLUGIN_ROWS_SHOWN + 5} rows are shown`,
+    );
+  });
+
+  it('cuts a list repeated over an object like one over an array', async () => {
+    const byName = Object.fromEntries(
+      Array.from({ length: PLUGIN_ROWS_SHOWN + 5 }, (_, i) => [
+        `k${i}`,
+        { name: `row-${i}` },
+      ]),
+    );
+    renderBlock(
+      blockOf({
+        view: [
+          {
+            id: 'root',
+            component: 'List',
+            children: { componentId: 'cell', path: '/data/byName' },
+          },
+          { id: 'cell', component: 'Text', text: { '@path': 'name' } },
+        ],
+      }),
+      fakeApi(async () => resultOf({ byName })),
+    );
+    await flush();
+
+    expect(container.textContent).toContain(`row-${PLUGIN_ROWS_SHOWN - 1}`);
+    expect(container.textContent).not.toContain(`row-${PLUGIN_ROWS_SHOWN}`);
+  });
+
+  it('still shows a value bound past the rows a list draws', async () => {
+    const items = Array.from({ length: PLUGIN_ROWS_SHOWN + 5 }, (_, i) => ({
+      name: `row-${i}`,
+    }));
+    renderBlock(
+      blockOf({
+        view: [
+          {
+            id: 'root',
+            component: 'Text',
+            text: { '@path': `/data/items/${PLUGIN_ROWS_SHOWN + 2}/name` },
+          },
+        ],
+      }),
+      fakeApi(async () => resultOf({ items })),
+    );
+    await flush();
+
+    expect(container.textContent).toContain(`row-${PLUGIN_ROWS_SHOWN + 2}`);
+    expect(container.querySelector('[data-slot="a2ui-rows-cut"]')).toBeNull();
+  });
+
+  it('runs nothing while another screen of the app is on show', async () => {
+    const api = fakeApi();
+    act(() => {
+      root.render(
+        <ThreadUiMemoryContext.Provider value="run-1">
+          <PluginBlockSection
+            block={blockOf()}
+            api={api}
+            runId="run-1"
+            onOpenFile={() => undefined}
+            onStale={() => undefined}
+            active={false}
+          />
+        </ThreadUiMemoryContext.Provider>,
+      );
+    });
+    await flush();
+
+    expect(api.runPlugin).not.toHaveBeenCalled();
+  });
+
+  it('says a picture is not shown in place of an empty box', async () => {
+    renderBlock(
+      blockOf({
+        view: [
+          { id: 'root', component: 'Column', children: ['shot'] },
+          { id: 'shot', component: 'Image', url: 'https://a.test/shot.png' },
+        ],
+      }),
+      fakeApi(),
+    );
+    await flush();
+
+    expect(container.textContent).toContain(
+      'A plugin block shows no pictures, video or sound',
+    );
   });
 
   it('folds the body and remembers the fold for this thread only', async () => {

@@ -297,8 +297,9 @@ export function KnowledgeList({
   onNew: () => void;
 }): React.JSX.Element {
   const searching = query.trim().length > 0;
-  const documents = placesSettled ? list.documents : null;
-  const figures = documents === null || list.error !== null ? null : totals;
+  const held = placesSettled ? list.documents : null;
+  const figures = held === null || list.error !== null ? null : totals;
+  const documents = list.stale ? null : held;
   const countOf = (filter: KnowledgeStatusFilter): number | null =>
     figures === null || figures.shown[filter] === 0
       ? null
@@ -413,7 +414,11 @@ export function KnowledgeList({
         </div>
         {documents === null ? (
           list.error === null ? (
-            <div data-slot="knowledge-skeleton" className="flex flex-col">
+            <div
+              data-slot="knowledge-skeleton"
+              role="status"
+              aria-label="Loading documents"
+              className="flex animate-fade-in-late flex-col">
               {[0, 1, 2, 3].map((index) => (
                 <div
                   key={index}

@@ -53,6 +53,8 @@ export function systemSourceRef(
  */
 @Injectable()
 export class SystemAnalysisApplyService {
+  private readonly applying = new Set<string>();
+
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
@@ -66,9 +68,17 @@ export class SystemAnalysisApplyService {
   ) {}
 
   async apply(runId: string, input: SystemApply): Promise<SystemApplyResult> {
+    if (this.applying.has(runId)) {
+      throw new ConflictException(
+        'RUN_BUSY',
+        'this report is already being applied',
+      );
+    }
+    this.applying.add(runId);
     try {
       return await this.applyOnce(runId, input);
     } finally {
+      this.applying.delete(runId);
       this.events.publishChanged(runId);
     }
   }

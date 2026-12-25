@@ -172,6 +172,18 @@ describe('TeamMetaDialog', () => {
     expect(submitButton().disabled).toBe(false);
   });
 
+  it('keeps a typed field when the team changes under the open dialog, and refreshes the rest', () => {
+    render({ initial: { name: 'Demo team', description: 'Fans out work.' } });
+    type(nameInput(), 'My name');
+
+    render({
+      initial: { name: 'Renamed elsewhere', description: 'Reviews too.' },
+    });
+
+    expect(nameInput().value).toBe('My name');
+    expect(descriptionInput().value).toBe('Reviews too.');
+  });
+
   it('clears the previous draft when reopened without initial', () => {
     render();
     type(nameInput(), 'Old draft');

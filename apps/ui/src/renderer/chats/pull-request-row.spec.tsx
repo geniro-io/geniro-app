@@ -7,6 +7,7 @@ import type { PullRequestInfo, PullRequestState } from '../../shared/contracts';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
   PullRequestBadge,
+  PullRequestListRow,
   ThreadPullRequestChip,
   ThreadPullRequestRow,
 } from './pull-request-row';
@@ -115,6 +116,79 @@ describe('a pull request whose state could not be read', () => {
       'Not refreshed — the host did not answer',
     );
     expect(chip.querySelector('.lucide-circle-dashed')).toBeNull();
+  });
+
+  const noAccess = {
+    reason: 'no-access',
+    cli: 'gh',
+    host: 'github.com',
+    path: 'o/r',
+    command: null,
+  } as const;
+
+  it.each([
+    [
+      { unread: 'too-many' },
+      'Status unavailable: only 24 repositories are read at once',
+    ],
+    [
+      { unread: 'rate-limit' },
+      'Status unavailable: the request limit is spent for now',
+    ],
+    [{ unread: 'failed' }, 'Status unavailable: the host did not answer'],
+    [{ unread: 'not-found' }, 'Not found'],
+    [{ access: noAccess }, 'No access to o/r on github.com.'],
+  ] as const)(
+    'says why in the row itself, where a touch reaches it: %o',
+    async (why, text) => {
+      const result = { ref, pullRequest: null, ...why };
+      await mount(
+        <>
+          <PullRequestListRow result={result} showRepo={false} />
+          <ThreadPullRequestRow result={result} showRepo={false} />
+        </>,
+      );
+      expect(
+        [
+          ...container.querySelectorAll('[data-slot="pull-request-unread"]'),
+        ].map((line) => line.textContent),
+      ).toEqual([text, text]);
+    },
+  );
+
+  it('leaves missing access to the note under the row', async () => {
+    await mount(
+      <PullRequestListRow
+        result={{ ref, pullRequest: null, access: noAccess }}
+        showRepo={false}
+        accessNoted
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Status unavailable');
+  });
+
+  it('carries the words for a touch screen when a known state was not refreshed', async () => {
+    const result = { ref, pullRequest: pr('open'), unread: 'failed' } as const;
+    await mount(
+      <>
+        <PullRequestListRow result={result} showRepo={false} />
+        <ThreadPullRequestRow result={result} showRepo={false} />
+        <PullRequestListRow
+          result={{ ref, pullRequest: pr('open') }}
+          showRepo={false}
+        />
+      </>,
+    );
+    expect(
+      [...container.querySelectorAll('[data-slot="pull-request-stale"]')].map(
+        (line) => line.textContent,
+      ),
+    ).toEqual([
+      'Not refreshed — the host did not answer',
+      'Not refreshed — the host did not answer',
+    ]);
   });
 });
 

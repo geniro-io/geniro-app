@@ -15,6 +15,7 @@ import type {
 import { createLiveValue } from '../components/live-value';
 import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
+import { CallAnswerPairsContext, pairCallAnswers } from './call-answers';
 import {
   CallActivityBlock,
   CallBlock,
@@ -41,6 +42,7 @@ import {
   type ChatMetricsLoader,
   ChatMetricsLoaderContext,
 } from './chat-metrics';
+import { foldDurableTranscript } from './durable-transcript';
 import type { LiveState } from './live-text';
 import { LiveTextStoreContext } from './live-text-store';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
@@ -2834,5 +2836,142 @@ describe('a call’s whole conversation with several sub-agents', () => {
         (anchor) => anchor.dataset.jumpKey,
       ),
     ).toEqual(['subagent:a', 'subagent:b']);
+  });
+});
+
+describe('a call updates cut off twice, and once more before its caller read of it', () => {
+  const CUT_OFF_AGAIN =
+    "CALLEE_FAILED[daemon_restart]: the daemon stopped again (the app was updated) while this call was being continued after an earlier restart — its conversation survives: thread: 'call-1' continues it instead of starting over";
+  const continuing = (whom: string): ChatItem =>
+    item(
+      'system',
+      {
+        severity: 'info',
+        message: `The app was updated — continuing ${whom}.`,
+      },
+      'orch',
+    );
+  const lead = (status: string, extra: Record<string, unknown> = {}) =>
+    item('status', { nodeId: 'orch', status, ...extra }, 'orch');
+  const transcript = (wake: Record<string, unknown>[]): ChatItem[] => [
+    item(
+      'call_started',
+      { callId: 'call-1', calleeNodeId: 'poet', mode: 'async' },
+      'orch',
+    ),
+    item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+    continuing('call-1'),
+    item(
+      'system',
+      {
+        callId: 'call-1',
+        severity: 'info',
+        message: 'geniro continued this call after the app was updated.',
+        restartContinued: 'call-1',
+      },
+      'poet',
+    ),
+    item(
+      'call_result',
+      {
+        callId: 'call-1',
+        callerNodeId: 'orch',
+        calleeNodeId: 'poet',
+        mode: 'async',
+        status: 'error',
+        error: CUT_OFF_AGAIN,
+      },
+      'orch',
+    ),
+    item('status', { status: 'failed', callId: 'call-1' }, 'poet'),
+    continuing('Orchestrator'),
+    lead('running'),
+    lead('cancelled', { continues: true }),
+    continuing('Orchestrator'),
+    item(
+      'system',
+      { severity: 'info', message: 'Picked back up — Poet finished.', wake },
+      'orch',
+    ),
+    lead('running'),
+    item('message', { text: 'Taking it over.' }, 'orch'),
+  ];
+  const draw = (rows: ChatItem[]): void => {
+    const entries = foldDurableTranscript({
+      items: rows,
+      foldItems: rows,
+      anchorIds: new Set(),
+      runId: 'run-1',
+      taskList: undefined,
+      collapseToolSteps: true,
+    });
+    act(() =>
+      root.render(
+        <CallAnswerPairsContext.Provider value={pairCallAnswers(rows)}>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView key={index} entry={entry} nodes={NODES} />
+          ))}
+        </CallAnswerPairsContext.Provider>,
+      ),
+    );
+  };
+  const eventCards = (): (string | undefined)[] =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="agent-event-card"]',
+      ),
+    ].map((card) => card.dataset.call);
+  const failure = {
+    callId: 'call-1',
+    callee: 'Poet',
+    calleeNodeId: 'poet',
+    reason: 'finished',
+    status: 'failed',
+    error: CUT_OFF_AGAIN,
+  };
+
+  it('is said once, on its own row', () => {
+    draw(transcript([failure]));
+
+    expect(eventCards()).toEqual([]);
+    expect(
+      container.querySelector('[data-slot="agent-event-stack"]'),
+    ).toBeNull();
+    expect(
+      [...container.querySelectorAll('[data-role="turn-block"]')].filter(
+        (block) =>
+          block.querySelector('[data-transcript-row]:not(:empty)') === null,
+      ),
+    ).toEqual([]);
+    expect(container.textContent.split('Cut off again')).toHaveLength(2);
+    expect(container.textContent).toContain('Taking it over.');
+  });
+
+  it('leaves the cards of the other calls its caller was woken for', () => {
+    draw(
+      transcript([
+        failure,
+        {
+          callId: 'call-2',
+          callee: 'Poet',
+          calleeNodeId: 'poet',
+          reason: 'finished',
+          status: 'completed',
+          result: 'All green.',
+        },
+        {
+          callId: 'call-3',
+          callee: 'Poet',
+          calleeNodeId: 'poet',
+          reason: 'finished',
+          status: 'failed',
+          error: 'CALLEE_FAILED[crashed]: claude exited with code 1',
+        },
+      ]),
+    );
+
+    expect(eventCards()).toEqual(['call-2', 'call-3']);
+    expect(container.textContent).toContain('All green.');
+    expect(container.textContent).toContain('CLI exited with code 1');
   });
 });

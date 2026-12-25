@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../../shared/contracts';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   ActivityTotals,
   ChatTotals,
@@ -265,6 +266,53 @@ describe('Stats', () => {
       sub: 'cursor reported no cost',
     });
     expect(tile(el, 'Agent time').value).toBe('—');
+  });
+
+  it('names an agent that reported no cost as the app calls it, not by its key', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        totals: totals({ costUsd: null }),
+        byAgent: [{ key: 'cursor', totals: totals({ costUsd: null }) }],
+      }),
+    );
+    const el = await render(
+      <AgentIdentityContext.Provider
+        value={[{ agent: 'cursor', shortName: 'Cursor' } as never]}>
+        <Stats handle={HANDLE} />
+      </AgentIdentityContext.Provider>,
+    );
+
+    expect(tile(el, 'Spent').sub).toBe('Cursor reported no cost');
+  });
+
+  it('dims the figures of the period before, under their own dates, until the new ones land', async () => {
+    const el = await render(<Stats handle={HANDLE} />);
+    const dates = (): string =>
+      el.querySelector('[data-slot="stats-dates"]')!.textContent;
+    const figures = (): HTMLElement =>
+      el.querySelector<HTMLElement>('[data-slot="stats-figures"]')!;
+    const before = dates();
+    let settle: (value: UsageStatsDto) => void = () => undefined;
+    mocks.readUsageStats.mockReturnValueOnce(
+      new Promise<UsageStatsDto>((resolve) => {
+        settle = resolve;
+      }),
+    );
+
+    await act(async () => {
+      buttonNamed(el, 'All time').click();
+    });
+
+    expect(figures().getAttribute('aria-busy')).toBe('true');
+    expect(dates()).toBe(before);
+
+    await act(async () => {
+      settle(stats({ totals: totals({ costUsd: 9 }) }));
+    });
+
+    expect(figures().hasAttribute('aria-busy')).toBe(false);
+    expect(dates()).not.toBe(before);
+    expect(tile(el, 'Spent').value).toBe('$9.00');
   });
 
   it('marks the spend as an estimate, and says which part, when geniro priced some of it', async () => {

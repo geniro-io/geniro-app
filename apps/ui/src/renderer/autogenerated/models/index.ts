@@ -3088,6 +3088,12 @@ export interface BackgroundJobLessons {
      * @memberof BackgroundJobLessons
      */
     dropped: number;
+    /**
+     * Lessons the user rejected or took back, or that failed to save
+     * @type {number}
+     * @memberof BackgroundJobLessons
+     */
+    notSaved: number;
 }
 /**
  * 
@@ -3114,7 +3120,7 @@ export interface BackgroundJobListDto {
      */
     nextBefore: string | null;
     /**
-     * How many jobs are queued or running
+     * How many jobs are queued or running, those waiting to be tried again left out
      * @type {number}
      * @memberof BackgroundJobListDto
      */
@@ -4737,6 +4743,12 @@ export interface ChatTotalsDto {
      * @memberof ChatTotalsDto
      */
     pausedSpans: Array<PausedSpan>;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatTotalsDto
+     */
+    workingSince: number | null;
 }
 /**
  * 
@@ -10559,6 +10571,44 @@ export type KnowledgeRevisionDetailDtoSourceActorEnum = typeof KnowledgeRevision
 /**
  * 
  * @export
+ * @interface KnowledgeRevisionFiguresDto
+ */
+export interface KnowledgeRevisionFiguresDto {
+    /**
+     * 
+     * @type {Array<KnowledgeRevisionFiguresDtoFiguresInner>}
+     * @memberof KnowledgeRevisionFiguresDto
+     */
+    figures: Array<KnowledgeRevisionFiguresDtoFiguresInner>;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeRevisionFiguresDtoFiguresInner
+ */
+export interface KnowledgeRevisionFiguresDtoFiguresInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    revisionId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    added: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    removed: number;
+}
+/**
+ * 
+ * @export
  * @interface KnowledgeRevisionHead
  */
 export interface KnowledgeRevisionHead {
@@ -10850,7 +10900,7 @@ export interface LessonHistoryCounts {
      */
     saved: number;
     /**
-     * Waiting for the user's review: proposed, or left by a check that failed
+     * Waiting for the user's review: proposed, left by a check that failed, or saved to memory pending review
      * @type {number}
      * @memberof LessonHistoryCounts
      */
@@ -20529,6 +20579,19 @@ export interface RunGroupDto {
 /**
  * 
  * @export
+ * @interface RunGroupReleaseDto
+ */
+export interface RunGroupReleaseDto {
+    /**
+     * Chats and team runs filed under the group
+     * @type {number}
+     * @memberof RunGroupReleaseDto
+     */
+    runs: number;
+}
+/**
+ * 
+ * @export
  * @interface RunMonitor
  */
 export interface RunMonitor {
@@ -22437,6 +22500,12 @@ export interface ScheduleLastRun {
      * @type {string}
      * @memberof ScheduleLastRun
      */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleLastRun
+     */
     at: string;
 }
 
@@ -22459,6 +22528,12 @@ export interface ScheduleMissed {
      * @memberof ScheduleMissed
      */
     count: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleMissed
+     */
+    reason: string | null;
     /**
      * 
      * @type {string}
@@ -29000,6 +29075,12 @@ export interface ThreadOverviewDtoTotals {
      * @memberof ThreadOverviewDtoTotals
      */
     pausedSpans: Array<PausedSpan>;
+    /**
+     * 
+     * @type {number}
+     * @memberof ThreadOverviewDtoTotals
+     */
+    workingSince: number | null;
 }
 /**
  * 
@@ -29909,6 +29990,12 @@ export interface UpdateMemoryDto {
      */
     status?: UpdateMemoryDtoStatusEnum;
     /**
+     * With `status`: the status the entry was shown in. Refused MEMORY_STALE once it stands in another, so a restore never approves an entry that waits for review
+     * @type {string}
+     * @memberof UpdateMemoryDto
+     */
+    from?: UpdateMemoryDtoFromEnum;
+    /**
      * 
      * @type {number}
      * @memberof UpdateMemoryDto
@@ -29961,6 +30048,16 @@ export const UpdateMemoryDtoStatusEnum = {
     Forgotten: 'forgotten'
 } as const;
 export type UpdateMemoryDtoStatusEnum = typeof UpdateMemoryDtoStatusEnum[keyof typeof UpdateMemoryDtoStatusEnum];
+
+/**
+ * @export
+ */
+export const UpdateMemoryDtoFromEnum = {
+    Active: 'active',
+    Pending: 'pending',
+    Forgotten: 'forgotten'
+} as const;
+export type UpdateMemoryDtoFromEnum = typeof UpdateMemoryDtoFromEnum[keyof typeof UpdateMemoryDtoFromEnum];
 
 /**
  * @export

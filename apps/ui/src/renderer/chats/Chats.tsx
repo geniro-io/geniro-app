@@ -374,6 +374,7 @@ import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
 import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
+import { stopMonitor } from './monitor-stop';
 import {
   NewChatButton,
   pickSavedConfiguration,
@@ -453,6 +454,7 @@ import {
   withSubsetOrder,
 } from './run-config';
 import { RunConfigPicker, SavedConfigurations } from './run-config-picker';
+import { achievedGoalsKey } from './run-goals';
 import {
   previewSectionRuns,
   runGroupSections,
@@ -748,6 +750,7 @@ import {
   useQuestionAnswers,
 } from './use-question-answers';
 import { useQueueHandover } from './use-queue-handover';
+import { useRememberedPicks, withEntry } from './use-remembered-picks';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { failedRead } from './use-run-daemon-read';
@@ -758,6 +761,7 @@ import { useRunState } from './use-run-state';
 import { useRunTeamNotes } from './use-run-team-notes';
 import { useRunWaterfall } from './use-run-waterfall';
 import { useRunWorkFolders } from './use-run-work-folders';
+import { useSettleSeenAt } from './use-settle-seen-at';
 import { useSettlingCost, useSettlingLiveText } from './use-settling-cost';
 import type { SurfaceHost } from './use-surface';
 import { useThreadAnalysis } from './use-thread-analysis';
@@ -849,6 +853,7 @@ const noRosterRefresh = (): void => {};
  * the search is what narrows it.
  */
 const SESSION_LIST_LIMIT = 400;
+const EXPORT_TIMEOUT_MS = 10 * 60_000;
 
 /** How many runs' own team copies are kept, so a revisit draws at once. */
 const RUN_SNAPSHOTS_KEPT = 20;
@@ -1869,24 +1874,23 @@ export function Chats({
   const [cliDetections, setCliDetections] = useState<CliDetection[] | null>(
     null,
   );
-  // Per-CLI so switching agents restores that agent's model rather than
-  // carrying an alias the other CLI has never heard of.
-  const [models, setModels] = useState<Partial<Record<CliKind, string>>>({});
-  // Per-CLI for the same reason as models: the levels are one CLI's own
-  // vocabulary, and the other CLI has none at all.
-  const [efforts, setEfforts] = useState<Partial<Record<CliKind, string>>>({});
-  const [contextWindows, setContextWindows] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
+  // Per CLI, so switching agents restores that agent's own picks: models,
+  // levels, windows and profile folders are each one CLI's own vocabulary.
+  const {
+    picks: {
+      lastModels: models,
+      lastEfforts: efforts,
+      lastContextWindows: contextWindows,
+      lastModelParameters: modelParameters,
+      configDirs,
+      recentConfigDirs: recentConfigDirsByAgent,
+    },
+    edit: editPicks,
+    startRead: startPicksRead,
+  } = useRememberedPicks();
   const [autoCompactPercent, setAutoCompactPercent] = useState<number | null>(
     null,
   );
-  // The OTHER model settings, per CLI, as `{parameterId: value}`. Per CLI on
-  // the same terms as the two above, and opaque: which ids exist is the MODEL's
-  // answer, re-asked whenever it changes.
-  const [modelParameters, setModelParameters] = useState<
-    Partial<Record<CliKind, Record<string, string>>>
-  >({});
   // Machine capabilities — gates the plan option; reading pre-warms the probe.
   // Working directory for the NEXT new chat. Seeded from the last-used folder
   // (persisted in settings); each chat records its own cwd, so this is only the
@@ -1906,16 +1910,8 @@ export function Chats({
   // CLI's own is the normal state,
   // and like the folder above it is remembered only as the picker's default;
   // the run records its own at creation and can never change it afterwards.
-  // PER CLI, like `models`/`efforts` beside it: each keeps a different layout
-  // in its directory, so a claude profile is not a fact about codex's own.
-  const [configDirs, setConfigDirs] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
   /** This composer's own default — the derived form every read site below uses. */
   const configDir = configDirs[agentKind] ?? null;
-  const [recentConfigDirsByAgent, setRecentConfigDirsByAgent] = useState<
-    Partial<Record<CliKind, string[]>>
-  >({});
   /** This composer's own recents — the derived form every read site below uses. */
   const recentConfigDirs = recentConfigDirsByAgent[agentKind] ?? [];
   /**
@@ -2569,6 +2565,7 @@ export function Chats({
     markRunRead,
     flushRunReads,
     runsLoaded,
+    listFailure,
     runsRef,
     runRowOf,
     runsOnDaemon,
@@ -3056,8 +3053,11 @@ export function Chats({
     }
   }, [projects, teams]);
 
+  const pickedHere = useRef(new Set<'target' | 'approval' | 'autoCompact'>());
+
   /** Composer target change — remembered as the default for next time. */
   const changeTarget = useLatestCallback((value: string): void => {
+    pickedHere.current.add('target');
     setTarget(value);
     void window.geniro.updateSettings({ lastChatTarget: value });
   }, []);
@@ -3071,6 +3071,7 @@ export function Chats({
    */
   const changeApprovalMode = useLatestCallback(
     (value: ChatApprovalMode): void => {
+      pickedHere.current.add('approval');
       setApprovalMode(value);
       void window.geniro.updateSettings({ lastApprovalMode: value });
     },
@@ -3080,18 +3081,11 @@ export function Chats({
   /** New-run model for one CLI — remembered per CLI, like the mode above. */
   const changeModel = useLatestCallback(
     (kind: CliKind, model: string | null): void => {
-      setModels((current) => {
-        const next = { ...current };
-        if (model === null) {
-          // Absent, not empty: "no entry" IS the CLI default, and an empty
-          // string would reach `--model` as a blank argument.
-          delete next[kind];
-        } else {
-          next[kind] = model;
-        }
-        void window.geniro.updateSettings({ lastModels: next });
-        return next;
-      });
+      // A setting picked for the agent on show is a pick of that agent too.
+      pickedHere.current.add('target');
+      // Absent, not empty: "no entry" IS the CLI default, and an empty string
+      // would reach `--model` as a blank argument.
+      editPicks('lastModels', (kept) => withEntry(kept, kind, model));
       // A window size belongs to the MODEL that offered it: only some models
       // carry the axis at all, and those that do differ in what they list, so a
       // size remembered from the previous model is one the new one may simply
@@ -3100,28 +3094,12 @@ export function Chats({
       // created carrying a size the model declines — and the chip, reading the
       // new model's list, draws the default while the stored word is still what
       // gets sent.
-      setContextWindows((current) => {
-        if (current[kind] === undefined) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[kind];
-        void window.geniro.updateSettings({ lastContextWindows: next });
-        return next;
-      });
+      editPicks('lastContextWindows', (kept) => withEntry(kept, kind, null));
       // The other model settings go the same way, and the case is sharper:
       // WHICH parameter ids exist at all is the model's own answer, so a value
       // kept across a model change names an axis the new model never
       // enumerated — sent on every turn, and for months on a team node.
-      setModelParameters((current) => {
-        if (current[kind] === undefined) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[kind];
-        void window.geniro.updateSettings({ lastModelParameters: next });
-        return next;
-      });
+      editPicks('lastModelParameters', (kept) => withEntry(kept, kind, null));
     },
     [],
   );
@@ -3129,17 +3107,8 @@ export function Chats({
   /** New-run reasoning effort for one CLI — remembered per CLI, like the model. */
   const changeEffort = useLatestCallback(
     (kind: CliKind, effort: string | null): void => {
-      setEfforts((current) => {
-        const next = { ...current };
-        if (effort === null) {
-          // Absent, not empty — "no entry" IS the CLI default (no --effort).
-          delete next[kind];
-        } else {
-          next[kind] = effort;
-        }
-        void window.geniro.updateSettings({ lastEfforts: next });
-        return next;
-      });
+      pickedHere.current.add('target');
+      editPicks('lastEfforts', (kept) => withEntry(kept, kind, effort));
     },
     [],
   );
@@ -3147,6 +3116,7 @@ export function Chats({
   /** New-run auto-compact threshold — one for every CLI, remembered. */
   const changeAutoCompact = useLatestCallback(
     (percent: number | null): void => {
+      pickedHere.current.add('autoCompact');
       setAutoCompactPercent(percent);
       void window.geniro.updateSettings({ lastAutoCompactPercent: percent });
     },
@@ -3163,17 +3133,10 @@ export function Chats({
    */
   const changeContextWindow = useLatestCallback(
     (kind: CliKind, contextWindow: string | null): void => {
-      setContextWindows((current) => {
-        const next = { ...current };
-        if (contextWindow === null) {
-          // Absent, not empty — "no entry" IS the model's own window.
-          delete next[kind];
-        } else {
-          next[kind] = contextWindow;
-        }
-        void window.geniro.updateSettings({ lastContextWindows: next });
-        return next;
-      });
+      pickedHere.current.add('target');
+      editPicks('lastContextWindows', (kept) =>
+        withEntry(kept, kind, contextWindow),
+      );
     },
     [],
   );
@@ -3187,22 +3150,14 @@ export function Chats({
    */
   const changeModelParameter = useLatestCallback(
     (kind: CliKind, parameterId: string, value: string | null): void => {
-      setModelParameters((current) => {
-        const forKind = { ...(current[kind] ?? {}) };
-        if (value === null) {
-          // Absent, not empty — "no entry" IS whatever the model is already on.
-          delete forKind[parameterId];
-        } else {
-          forKind[parameterId] = value;
-        }
-        const next = { ...current };
-        if (Object.keys(forKind).length === 0) {
-          delete next[kind];
-        } else {
-          next[kind] = forKind;
-        }
-        void window.geniro.updateSettings({ lastModelParameters: next });
-        return next;
+      pickedHere.current.add('target');
+      editPicks('lastModelParameters', (kept) => {
+        const forKind = withEntry(kept[kind] ?? {}, parameterId, value);
+        return withEntry(
+          kept,
+          kind,
+          Object.keys(forKind).length === 0 ? null : forKind,
+        );
       });
     },
     [],
@@ -3334,14 +3289,41 @@ export function Chats({
   const dragRef = useRef<{ kind: 'group' | 'run'; id: string } | null>(null);
   dragRef.current = drag;
 
+  const releaseRunsOf = useLatestCallback(
+    (gone: ReadonlySet<string>): void => {
+      patchRuns((run) =>
+        run.groupId !== null &&
+        run.groupId !== undefined &&
+        gone.has(run.groupId)
+          ? { ...run, groupId: null, pinnedPosition: null }
+          : run,
+      );
+    },
+    [patchRuns],
+  );
+
+  const groupsReadRef = useRef(0);
   const refreshGroups = useLatestCallback((): void => {
+    const read = ++groupsReadRef.current;
     void groupApi
       .listRunGroups()
-      .then(setGroups)
+      .then((listed) => {
+        if (read !== groupsReadRef.current) {
+          return;
+        }
+        const gone = new Set(groupsRef.current.map((group) => group.id));
+        for (const group of listed) {
+          gone.delete(group.id);
+        }
+        if (gone.size > 0) {
+          releaseRunsOf(gone);
+        }
+        setGroups(listed);
+      })
       .catch((err: unknown) =>
         setError(stripFailureOf(err, { action: 'load your chat groups' })),
       );
-  }, [groupApi]);
+  }, [groupApi, releaseRunsOf]);
 
   /**
    * Reordering happens LIVE, in `groups`, as the cursor passes over each
@@ -3351,14 +3333,35 @@ export function Chats({
    * daemon is told once, at the end (`handleDragEnd`), because the intermediate
    * arrangements are not decisions.
    */
-  const handleGroupDragStart = useLatestCallback(
-    (groupId: string): void => setDrag({ kind: 'group', id: groupId }),
+  const beforeDragRef = useRef<{
+    groups: readonly string[];
+    pins: ReadonlyMap<string, number>;
+  }>({ groups: [], pins: new Map() });
+  const startDrag = useLatestCallback(
+    (kind: 'group' | 'run', id: string): void => {
+      beforeDragRef.current = {
+        groups: groupsRef.current.map((group) => group.id),
+        pins: new Map(
+          runsRef.current.flatMap((run) =>
+            run.pinnedPosition === null
+              ? []
+              : [[run.id, run.pinnedPosition] as const],
+          ),
+        ),
+      };
+      setDrag({ kind, id });
+    },
     [],
   );
 
+  const handleGroupDragStart = useLatestCallback(
+    (groupId: string): void => startDrag('group', groupId),
+    [startDrag],
+  );
+
   const handleRunDragStart = useLatestCallback(
-    (runId: string): void => setDrag({ kind: 'run', id: runId }),
-    [],
+    (runId: string): void => startDrag('run', runId),
+    [startDrag],
   );
 
   /**
@@ -3505,60 +3508,95 @@ export function Chats({
     [],
   );
 
-  const handleDragEnd = useLatestCallback((): void => {
-    const dragging = dragRef.current;
-    setDrag(null);
-    setDropSectionId(undefined);
-    const reordered = pinnedReorderRef.current;
-    pinnedReorderRef.current = undefined;
-    if (reordered !== undefined) {
-      // Only when the band actually MOVED — a pinned row picked up and put
-      // back writes nothing. The whole arrangement goes out, not a
-      // displacement, so replaying it lands on the same rows.
-      void chatApi
-        .reorderPinnedRuns({
-          reorderPinnedDto: {
-            groupId: reordered,
-            ids: runsRef.current
-              .filter(
-                (row) =>
-                  row.groupId === reordered && row.pinnedPosition !== null,
-              )
-              .sort((a, b) => (a.pinnedPosition ?? 0) - (b.pinnedPosition ?? 0))
-              .map((row) => row.id),
-          },
+  const handleDragEnd = useLatestCallback(
+    (cancelled: boolean): void => {
+      const dragging = dragRef.current;
+      const before = beforeDragRef.current;
+      const restorePins = (): void => {
+        patchRuns((row) => {
+          const position = before.pins.get(row.id);
+          return position === undefined || row.pinnedPosition === null
+            ? row
+            : { ...row, pinnedPosition: position };
+        });
+      };
+      const restoreGroups = (): void => {
+        setGroups((prev) => {
+          const place = (id: string): number => {
+            const at = before.groups.indexOf(id);
+            return at === -1 ? before.groups.length : at;
+          };
+          return [...prev]
+            .sort((a, b) => place(a.id) - place(b.id))
+            .map((group, position) => ({ ...group, position }));
+        });
+      };
+      setDrag(null);
+      setDropSectionId(undefined);
+      const reordered = pinnedReorderRef.current;
+      pinnedReorderRef.current = undefined;
+      if (reordered !== undefined && cancelled) {
+        restorePins();
+        return;
+      }
+      if (reordered !== undefined) {
+        // Only when the band actually MOVED — a pinned row picked up and put
+        // back writes nothing. The whole arrangement goes out, not a
+        // displacement, so replaying it lands on the same rows.
+        void chatApi
+          .reorderPinnedRuns({
+            reorderPinnedDto: {
+              groupId: reordered,
+              ids: runsRef.current
+                .filter(
+                  (row) =>
+                    row.groupId === reordered && row.pinnedPosition !== null,
+                )
+                .sort(
+                  (a, b) => (a.pinnedPosition ?? 0) - (b.pinnedPosition ?? 0),
+                )
+                .map((row) => row.id),
+            },
+          })
+          .then((band) => {
+            const seated = new Map(
+              band.map((row) => [row.id, row.pinnedPosition]),
+            );
+            patchRuns((row) =>
+              seated.has(row.id)
+                ? { ...row, pinnedPosition: seated.get(row.id) ?? null }
+                : row,
+            );
+          })
+          .catch((err: unknown) => {
+            restorePins();
+            setError(
+              stripFailureOf(err, { action: 'reorder your pinned chats' }),
+            );
+          });
+        return;
+      }
+      if (dragging?.kind !== 'group') {
+        return;
+      }
+      if (cancelled) {
+        restoreGroups();
+        return;
+      }
+      void groupApi
+        // The whole arrangement, not a displacement: the daemon renumbers from
+        // this list, so replaying it lands on the same rows.
+        .reorderRunGroups({
+          reorderRunGroupsDto: { ids: groupsRef.current.map((g) => g.id) },
         })
-        .then((band) => {
-          const seated = new Map(
-            band.map((row) => [row.id, row.pinnedPosition]),
-          );
-          patchRuns((row) =>
-            seated.has(row.id)
-              ? { ...row, pinnedPosition: seated.get(row.id) ?? null }
-              : row,
-          );
-        })
-        .catch((err: unknown) =>
-          setError(
-            stripFailureOf(err, { action: 'reorder your pinned chats' }),
-          ),
-        );
-      return;
-    }
-    if (dragging?.kind !== 'group') {
-      return;
-    }
-    void groupApi
-      // The whole arrangement, not a displacement: the daemon renumbers from
-      // this list, so replaying it lands on the same rows.
-      .reorderRunGroups({
-        reorderRunGroupsDto: { ids: groupsRef.current.map((g) => g.id) },
-      })
-      .then(setGroups)
-      .catch((err: unknown) =>
-        setError(stripFailureOf(err, { action: 'reorder your chat groups' })),
-      );
-  }, [groupApi, chatApi]);
+        .then(setGroups)
+        .catch((err: unknown) => {
+          restoreGroups();
+          setError(stripFailureOf(err, { action: 'reorder your chat groups' }));
+        });
+    },
+    [groupApi, chatApi],
+  );
 
   const handleToggleGroup = useLatestCallback(
     (groupId: string, collapsed: boolean): void => {
@@ -3678,6 +3716,25 @@ export function Chats({
   const [deletingGroup, setDeletingGroup] = useState<RunGroupDto | null>(null);
   const [deleteGroupBusy, setDeleteGroupBusy] = useState(false);
   const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
+  const [releasedChats, setReleasedChats] = useState<number | null>(null);
+  useEffect(() => {
+    if (deletingGroup === null) {
+      return;
+    }
+    let live = true;
+    void groupApi.getRunGroupRelease({ groupId: deletingGroup.id }).then(
+      ({ runs: count }) => {
+        if (live) {
+          setReleasedChats(count);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+      setReleasedChats(null);
+    };
+  }, [deletingGroup, groupApi]);
 
   const confirmDeleteGroup = useLatestCallback(async (): Promise<void> => {
     const group = deletingGroup;
@@ -3689,9 +3746,7 @@ export function Chats({
     try {
       await groupApi.deleteRunGroup({ groupId: group.id });
       setGroups((prev) => prev.filter((row) => row.id !== group.id));
-      patchRuns((run) =>
-        run.groupId === group.id ? { ...run, groupId: null } : run,
-      );
+      releaseRunsOf(new Set([group.id]));
       setDeletingGroup(null);
     } catch (err) {
       // Kept open carrying the reason, like every other confirm here: closing
@@ -3823,19 +3878,38 @@ export function Chats({
    * NOT gated behind a confirm, and SILENT on success: it creates a file and
    * changes nothing, the save dialog is itself the decision point, and the user
    * chose where the file went — a strip afterwards saying so would report back
-   * the one fact they just supplied. Only a failure has anything to say.
+   * the one fact they just supplied. A long thread takes a while to read, which
+   * a notice says, and only a failure has anything more to say.
    */
+  const notice = useNotice();
+  const exportingRunIds = useRef(new Set<string>());
   const handleExportRun = useLatestCallback(
     (runId: string): void => {
       const run = runRowOf(runId);
       if (!run) {
         return;
       }
-      setError(null);
       const label = runLabel(run, teamNames, identities);
+      const noticeId = `export:${runId}`;
+      notice.show({
+        id: noticeId,
+        icon: <Spinner />,
+        title: 'Exporting the thread…',
+        detail: label,
+        durationMs: EXPORT_TIMEOUT_MS,
+      });
+      if (exportingRunIds.current.has(runId)) {
+        return;
+      }
+      exportingRunIds.current.add(runId);
+      setError(null);
       void (async () => {
         try {
-          const doc = await chatApi.exportChat({ runId });
+          const doc = await chatApi.exportChat(
+            { runId },
+            { signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS) },
+          );
+          notice.dismiss(noticeId);
           await window.geniro.saveChatExport({
             suggestedName: chatExportBaseName(label),
             // Indented rather than compact: this file exists to be read and
@@ -3850,10 +3924,13 @@ export function Chats({
           });
         } catch (err) {
           setError(stripFailureOf(err, { action: `export “${label}”` }));
+        } finally {
+          notice.dismiss(noticeId);
+          exportingRunIds.current.delete(runId);
         }
       })();
     },
-    [chatApi, teamNames, runRowOf],
+    [chatApi, teamNames, runRowOf, notice],
   );
 
   /** A recommendations card's Apply, for `RecommendationsApplyContext`. */
@@ -4412,15 +4489,16 @@ export function Chats({
     if (!active) {
       return;
     }
+    const takePicks = startPicksRead();
     void window.geniro.getSettings().then((s) => {
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
       setRunConfigsLoaded(true);
       setRecentFolders(s.recentFolders ?? []);
-      setRecentConfigDirsByAgent(s.recentConfigDirs ?? {});
+      takePicks(s, ['recentConfigDirs']);
       setConfigProfiles(s.configProfiles ?? []);
     });
-  }, [active]);
+  }, [active, startPicksRead]);
 
   /**
    * Delete the chats that have outstayed the archive retention the user set.
@@ -4481,36 +4559,40 @@ export function Chats({
   }, [chatApi, refreshRuns, isHosted]);
 
   useEffect(() => {
+    const takePicks = startPicksRead();
+    const folderPicksAtStart = folderPicks.current.started;
     const read = window.geniro.getSettings();
     const reveal = (): void => setSettingsRead(true);
     void read.then(reveal, reveal);
     void read.then((s) => {
-      setFolder(s.projectFolder);
-      const kept = composerMemory.project();
-      if (kept !== null && kept.folder !== s.projectFolder) {
-        setComposerProject(FOLDER_PROJECT);
+      if (folderPicks.current.started === folderPicksAtStart) {
+        setFolder(s.projectFolder);
+        const kept = composerMemory.project();
+        if (kept !== null && kept.folder !== s.projectFolder) {
+          setComposerProject(FOLDER_PROJECT);
+        }
+        setRecentFolders(s.recentFolders ?? []);
       }
-      setRecentFolders(s.recentFolders ?? []);
-      setConfigDirs(s.configDirs ?? {});
-      setRecentConfigDirsByAgent(s.recentConfigDirs ?? {});
+      takePicks(s);
       setConfigProfiles(s.configProfiles ?? []);
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
       setRunConfigsLoaded(true);
-      if (s.lastChatTarget) {
+      if (s.lastChatTarget && !pickedHere.current.has('target')) {
         setTarget(s.lastChatTarget);
       }
       // settings.json is a file the user can edit, and the mode vocabulary
       // lives in the daemon — so the stored string is checked against the
       // generated enum rather than trusted into a run's approval setting.
-      if (isChatApprovalMode(s.lastApprovalMode)) {
+      if (
+        isChatApprovalMode(s.lastApprovalMode) &&
+        !pickedHere.current.has('approval')
+      ) {
         setApprovalMode(s.lastApprovalMode);
       }
-      setModels(s.lastModels ?? {});
-      setEfforts(s.lastEfforts ?? {});
-      setContextWindows(s.lastContextWindows ?? {});
-      setAutoCompactPercent(s.lastAutoCompactPercent ?? null);
-      setModelParameters(s.lastModelParameters ?? {});
+      if (!pickedHere.current.has('autoCompact')) {
+        setAutoCompactPercent(s.lastAutoCompactPercent ?? null);
+      }
     });
     // Which CLIs are actually on this machine. The picker used to offer every
     // known kind unconditionally, so an agent that is not installed — or whose
@@ -4529,6 +4611,7 @@ export function Chats({
     refreshGroups,
     isHosted,
     composerMemory,
+    startPicksRead,
   ]);
 
   useLayoutEffect(() => {
@@ -5517,23 +5600,21 @@ export function Chats({
    * calls this in the same tick as `changeTarget`, before that state update
    * has taken effect, so `agentKind` would still name the PREVIOUS target.
    *
-   * Functional `setState` throughout, for the same reason — this must not
-   * close over a `recentConfigDirsByAgent` snapshot that a sibling call in the
-   * same tick has already moved past.
+   * An edit of what is held, for the same reason — this must not close over a
+   * `recentConfigDirsByAgent` snapshot that a sibling call in the same tick
+   * has already moved past.
    */
   const rememberConfigDir = useLatestCallback(
     (agent: CliKind, chosen: string): void => {
-      setRecentConfigDirsByAgent((prev) => {
-        const current = prev[agent] ?? [];
-        if (current[0] === chosen) {
-          return prev;
-        }
-        const next = {
-          ...prev,
-          [agent]: [chosen, ...current.filter((p) => p !== chosen)].slice(0, 5),
-        };
-        void window.geniro.updateSettings({ recentConfigDirs: next });
-        return next;
+      editPicks('recentConfigDirs', (kept) => {
+        const recent = kept[agent] ?? [];
+        return recent[0] === chosen
+          ? kept
+          : withEntry(
+              kept,
+              agent,
+              [chosen, ...recent.filter((p) => p !== chosen)].slice(0, 5),
+            );
       });
     },
     [],
@@ -5554,16 +5635,8 @@ export function Chats({
    */
   const chooseConfigDir = useLatestCallback(
     (agent: CliKind, chosen: string | null): void => {
-      setConfigDirs((prev) => {
-        const next = { ...prev };
-        if (chosen === null) {
-          delete next[agent];
-        } else {
-          next[agent] = chosen;
-        }
-        void window.geniro.updateSettings({ configDirs: next });
-        return next;
-      });
+      pickedHere.current.add('target');
+      editPicks('configDirs', (kept) => withEntry(kept, agent, chosen));
       if (chosen !== null) {
         rememberConfigDir(agent, chosen);
       }
@@ -9231,16 +9304,13 @@ export function Chats({
 
   const rememberModelParameters = useLatestCallback(
     (kind: CliKind, parameters: Record<string, string>): void => {
-      setModelParameters((current) => {
-        const next = { ...current };
-        if (Object.keys(parameters).length === 0) {
-          delete next[kind];
-        } else {
-          next[kind] = parameters;
-        }
-        void window.geniro.updateSettings({ lastModelParameters: next });
-        return next;
-      });
+      editPicks('lastModelParameters', (kept) =>
+        withEntry(
+          kept,
+          kind,
+          Object.keys(parameters).length === 0 ? null : parameters,
+        ),
+      );
     },
     [],
   );
@@ -10866,7 +10936,7 @@ export function Chats({
    * Re-asked when a turn's end arrives — that is what moves the spend, once
    * per turn rather than on every delta. A team also re-asks on its clock key:
    * the run-row flags announce before the row they are folded from is written,
-   * and only that row's arrival (`movesPausedSpans`, call rows included) proves
+   * and only that row's arrival (`movesTeamClock`, call rows included) proves
    * the daemon has it.
    */
   const threadTotals = useChatTotals(
@@ -10879,7 +10949,7 @@ export function Chats({
           activeRun.awaiting ?? '',
           shellsOut.has(activeRun.id),
           delegatesOut.has(activeRun.id),
-          arrived.pausedSpanRows,
+          arrived.clockRows,
         ].join('|')
       : '',
   );
@@ -11001,7 +11071,6 @@ export function Chats({
     },
     [openInspector],
   );
-  const notice = useNotice();
   /** The thread the unsaved-notes notice names, until its text is stored or given up. */
   const notesUnsavedRunId = useRef<string | null>(null);
   const sayNotesUnsaved = useLatestCallback(
@@ -11083,6 +11152,7 @@ export function Chats({
     arrived.userSeq,
     arrived.agentSeq,
     arrived.eventSeq,
+    achievedGoalsKey(activeRun?.goals ?? []),
   );
   /**
    * The pages this run published, read from the DAEMON — a fold over `items`
@@ -11228,32 +11298,19 @@ export function Chats({
     [activeRunId, setError, stopShell],
   );
 
-  /** Stop one monitor from the shelf, as the processes popup's Stop does. */
+  /** Stop one monitor from the shelf, as the processes popup's Stop does; its row says a refusal. */
   const handleStopMonitor = useLatestCallback(
     async (monitor: OpenMonitor): Promise<void> => {
       if (activeRunId === null) {
         return;
       }
-      setError(null);
       try {
-        const answer = await chatApi.stopDetachedProcesses({
-          runId: activeRunId,
-          stopDetachedProcessesDto: { monitorIds: [monitor.id] },
-        });
-        if (!answer.stoppedMonitorIds.includes(monitor.id)) {
-          setError(`${monitor.description}: the monitor could not be stopped`);
-        }
-      } catch (err) {
-        setError(
-          stripFailureOf(err, {
-            action: `stop the monitor "${monitor.description}"`,
-          }),
-        );
+        await stopMonitor(chatApi, activeRunId, monitor);
       } finally {
         refreshRunState();
       }
     },
-    [activeRunId, chatApi, refreshRunState, setError],
+    [activeRunId, chatApi, refreshRunState],
   );
 
   const tellStoppedMonitor = useLatestCallback(
@@ -11414,8 +11471,8 @@ export function Chats({
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
    * the hold counted as a parked stretch, exactly like an approval card's wait.
-   * A team header reads only the turn starts and the daemon's paused
-   * stretches (`clockMs`).
+   * A team header reads only the turn starts, the daemon's paused stretches
+   * and its `workingSince` (`clockMs`).
    *
    * The header's figure is "how much work is in here", not how long the window
    * has been open, and while a turn is held nobody is working — the agent has
@@ -11473,9 +11530,9 @@ export function Chats({
    * exactly that, and a clock reading off the rows alone ticks for days on a
    * thread nothing is working on.
    */
-  const openTurnsShown = isSettledRunStatus(activeRunStatus)
-    ? undefined
-    : openTurnForHeader;
+  const runSettledShown = isSettledRunStatus(activeRunStatus);
+  const openTurnsShown = runSettledShown ? undefined : openTurnForHeader;
+  const settleSeenAt = useSettleSeenAt(activeRun?.id ?? null, runSettledShown);
   // A 1:1 chat has exactly one agent, so the transcript needs no per-turn
   // identity: avatars and `claude · 18:43` lines only earn their space when
   // several agents share a flow. Keyed on the RUN (a team run always keeps
@@ -12492,7 +12549,11 @@ export function Chats({
     // count only moves when a turn settles.
     const openSince = new Map(
       (openTurnsShown ?? []).map(
-        (turn) => [turn.agentKey, turn.startedAt] as const,
+        (turn) =>
+          [
+            `${turn.agentKey}\u0000${turn.callId ?? ''}`,
+            turn.startedAt,
+          ] as const,
       ),
     );
     const inFlightTools = new Map<string, number>();
@@ -12509,7 +12570,7 @@ export function Chats({
       if (item.kind === 'tool_call') {
         const entry = entryFor(key);
         entry.toolCalls = (entry.toolCalls ?? 0) + 1;
-        const since = openSince.get(key);
+        const since = openSince.get(`${key}\u0000${item.inCall ?? ''}`);
         if (since !== undefined && Date.parse(item.createdAt) >= since) {
           inFlightTools.set(key, (inFlightTools.get(key) ?? 0) + 1);
         }
@@ -12751,7 +12812,7 @@ export function Chats({
     shell: openShell,
     open: setOpenShell,
     stop: stopOpenShell,
-  } = useOpenShell(liveShellIds, transcriptShells);
+  } = useOpenShell(activeRunId, liveShellIds, transcriptShells);
   const detailSubagent = useMemo(
     (): SubagentBlockEntry | null =>
       detailSubagentId === null
@@ -14169,14 +14230,6 @@ export function Chats({
   }, []);
 
   /** How many chats the group awaiting confirmation holds. */
-  const deletingGroupCount = useMemo(
-    () =>
-      deletingGroup === null
-        ? 0
-        : runs.filter((run) => run.groupId === deletingGroup.id).length,
-    [deletingGroup, runs],
-  );
-
   const whereProjects = useMemo<WhereProject[]>(
     () =>
       projects.map((project) => ({
@@ -14840,6 +14893,7 @@ export function Chats({
                   <CallDetailHostContext.Provider value={callDetailHost}>
                     <BrowserGrid
                       runId={browserEnabled ? activeRunId : null}
+                      offered={!isHosted && !isRemoteRuntime()}
                       className="relative grid h-full"
                       // The list's width is shared with the shell: the title bar's
                       // divider is placed from it, so the band above ends exactly on
@@ -14990,7 +15044,19 @@ export function Chats({
                               onDismiss={dismissError}
                             />
                           ) : null}
-                          <ul className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]">
+                          <ul
+                            className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]"
+                            onDragOver={(event) => {
+                              if (dragRef.current !== null) {
+                                event.preventDefault();
+                                event.dataTransfer.dropEffect = 'move';
+                              }
+                            }}
+                            onDrop={(event) => {
+                              if (dragRef.current !== null) {
+                                event.preventDefault();
+                              }
+                            }}>
                             {!runsLoaded && runs.length === 0 ? (
                               <li>
                                 <LoadingState className="h-auto justify-start p-[8px]">
@@ -15212,6 +15278,7 @@ export function Chats({
                                           // A system chat belongs to no group, so its
                                           // section takes no drop.
                                           if (system) {
+                                            event.stopPropagation();
                                             return;
                                           }
                                           // Without preventDefault this is not a drop
@@ -15328,13 +15395,12 @@ export function Chats({
                                   },
                                 )}
                                 {runs.length === 0 ? (
-                                  error !== null &&
-                                  stripMessageOf(error).source === 'runs' ? (
+                                  listFailure !== null ? (
                                     <li>
                                       <LoadFailed
                                         className="h-auto"
                                         what="your chats"
-                                        message={stripMessageOf(error).reason}
+                                        message={listFailure.reason}
                                         onRetry={refreshRuns}
                                       />
                                     </li>
@@ -15914,6 +15980,12 @@ export function Chats({
                               pausedSpans={
                                 threadTotals.pausedSpans ?? undefined
                               }
+                              workingSince={
+                                runSettledShown && settleSeenAt === null
+                                  ? null
+                                  : threadTotals.workingSince
+                              }
+                              workingUntil={settleSeenAt}
                               members={agents.map((agent, index) => ({
                                 id: agent.id,
                                 name: agent.name,
@@ -16885,6 +16957,7 @@ export function Chats({
                             runId: activeRun.id,
                             onOpenFile: setPluginFile,
                             onStale: refreshPluginBlocks,
+                            active,
                             onOpenSettings: onOpenSettings
                               ? () => onOpenSettings('plugins')
                               : undefined,
@@ -17163,9 +17236,11 @@ export function Chats({
                       first: "delete" reads as final, and the chats are the
                       thing a user would be afraid of losing. */}
                           <span className="mt-2 block">
-                            {deletingGroupCount === 0
+                            {releasedChats === 0
                               ? 'It holds no chats.'
-                              : `Its ${deletingGroupCount} ${deletingGroupCount === 1 ? 'chat is' : 'chats are'} kept — they move to Ungrouped with all their history.`}{' '}
+                              : releasedChats === 1
+                                ? 'Its 1 chat is kept — it moves to Ungrouped with all its history. A pinned chat loses its pin.'
+                                : `Its ${releasedChats ?? ''}${releasedChats === null ? '' : ' '}chats are kept — they move to Ungrouped with all their history, and pinned ones lose their pin.`}{' '}
                             Only the group itself is removed.
                           </span>
                         </>

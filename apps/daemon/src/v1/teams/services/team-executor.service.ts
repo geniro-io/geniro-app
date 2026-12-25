@@ -2253,6 +2253,7 @@ export class TeamExecutorService
           callId: call.callId,
           callee: nameOf(call.calleeMemberId),
           again: call.again,
+          resumable: call.resumable,
         }));
     const cutOff = new Set(record.turns.map((turn) => turn.memberId));
     const sessionOf = new Map(
@@ -2392,7 +2393,20 @@ export class TeamExecutorService
       ...calls.map(({ call }) => call.conversationId),
       ...wakeIds,
     ]);
+    const alreadyLive = this.liveRuns.has(runId);
+    const nameFailures = (
+      memberId: string,
+      conversationId: string | null,
+    ): void =>
+      this.callBroker.nameFailedCalls(
+        runId,
+        callerKey(memberId, conversationId),
+        failedOf(memberId, conversationId).map(({ callId }) => callId),
+      );
     const afterRegister = (): void => {
+      if (leadTurn && lead !== null && !alreadyLive) {
+        nameFailures(lead, null);
+      }
       for (const owner of [
         ...record.monitors,
         ...commandOwners,
@@ -2428,6 +2442,8 @@ export class TeamExecutorService
           );
           void this.closeUncontinuedCall(runId, call, clause);
           owedNews(call.calleeMemberId, call.conversationId);
+        } else {
+          nameFailures(call.calleeMemberId, call.conversationId);
         }
       }
       for (const { memberId, prompt } of wakes) {
@@ -2436,13 +2452,15 @@ export class TeamExecutorService
             `run ${runId}: could not wake ${memberId} after the restart`,
           );
           owedNews(memberId, null);
+        } else {
+          nameFailures(memberId, null);
         }
       }
       for (const memberId of owedReports) {
         this.callBroker.drainCaller(runId, callerKey(memberId, null));
       }
     };
-    if (this.liveRuns.has(runId)) {
+    if (alreadyLive) {
       if (leadTurn && lead !== null) {
         if (untaken !== null) {
           this.sessions.oweKeyNote(
@@ -6571,7 +6589,7 @@ export class TeamExecutorService
       held,
       turns: [...turns].map((memberId) => ({ memberId })),
       calls,
-      failedCalls: closing.flatMap(({ call, again }) =>
+      failedCalls: closing.flatMap(({ call, sessionId, again }) =>
         call.callerMemberId !== null && call.calleeMemberId !== null
           ? [
               {
@@ -6580,6 +6598,7 @@ export class TeamExecutorService
                 callerConversationId: call.callerConversationId,
                 calleeMemberId: call.calleeMemberId,
                 again,
+                resumable: sessionId !== null,
               },
             ]
           : [],
@@ -6614,6 +6633,8 @@ export class TeamExecutorService
             : {}),
           calleeNodeId: call.calleeMemberId,
           mode: call.mode,
+          sessionId,
+          ...(call.member !== null ? { member: call.member } : {}),
           status: 'error',
           error: again
             ? calleeFailedEnvelopeError(
@@ -7401,6 +7422,7 @@ export class TeamExecutorService
       // A message the turn never took reaches the conversation as its next
       // turn's prompt, not inside a wait of this one.
       this.callBroker.forgetUserMessage(runId, caller);
+      this.callBroker.returnNamedFailures(runId, caller);
       this.callBroker.drainCaller(runId, caller);
       // What the turn was handed and did not drop, it took. What it dropped is
       // delivered again now — after the drain, so it joins any turn the drain
@@ -8337,7 +8359,7 @@ export class TeamExecutorService
         nodeId: memberId,
         status: 'running',
         ...(callId ? { callId } : {}),
-        // Not a turn starting: `pausedSpansFrom` ends a lost card only on that.
+        // Not a turn starting: `teamClockFrom` ends a lost card only on that.
         offTurn: true,
       });
     };

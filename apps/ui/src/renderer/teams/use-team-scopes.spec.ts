@@ -29,17 +29,23 @@ afterEach(() => {
 function Probe({
   api,
   slug,
+  readKey,
 }: {
   api: TeamsApi | null;
   slug: string | null;
+  readKey?: number;
 }): null {
-  latest = useTeamScopes(api, slug);
+  latest = useTeamScopes(api, slug, readKey);
   return null;
 }
 
-function show(api: TeamsApi | null, slug: string | null): void {
+function show(
+  api: TeamsApi | null,
+  slug: string | null,
+  readKey?: number,
+): void {
   act(() => {
-    root.render(createElement(Probe, { api, slug }));
+    root.render(createElement(Probe, { api, slug, readKey }));
   });
 }
 
@@ -105,6 +111,55 @@ describe('useTeamScopes', () => {
       scopes: [overlayScope('atlas')],
       failed: false,
     });
+  });
+
+  it('keeps the list already read while it reads it again, and never another team’s', async () => {
+    const again = deferred<{ scopes: TeamOverlayScope[] }>();
+    const other = deferred<{ scopes: TeamOverlayScope[] }>();
+    const listTeamOverlays = vi
+      .fn()
+      .mockResolvedValueOnce({ scopes: [overlayScope('atlas')] })
+      .mockReturnValueOnce(again.promise)
+      .mockReturnValueOnce(other.promise);
+    const api = apiWith(listTeamOverlays);
+    show(api, 'dev', 1);
+    await settle();
+
+    show(api, 'dev', 2);
+    await settle();
+    expect(latest).toMatchObject({
+      scopes: [overlayScope('atlas')],
+      loaded: true,
+    });
+
+    show(api, 'ops', 2);
+    await settle();
+    expect(latest).toMatchObject({ scopes: [], loaded: false });
+  });
+
+  it('says a re-read failed, keeping the projects read before it but never an answer of none', async () => {
+    const listTeamOverlays = vi
+      .fn()
+      .mockResolvedValueOnce({ scopes: [overlayScope('atlas')] })
+      .mockRejectedValueOnce(new Error('daemon unreachable'))
+      .mockResolvedValueOnce({ scopes: [] })
+      .mockRejectedValueOnce(new Error('daemon unreachable'));
+    const api = apiWith(listTeamOverlays);
+    show(api, 'dev', 1);
+    await settle();
+    show(api, 'dev', 2);
+    await settle();
+    expect(latest).toMatchObject({
+      scopes: [overlayScope('atlas')],
+      failed: true,
+    });
+
+    show(api, 'dev', 3);
+    await settle();
+    expect(latest).toMatchObject({ failed: false, loaded: true });
+    show(api, 'dev', 4);
+    await settle();
+    expect(latest).toMatchObject({ scopes: [], failed: true, loaded: false });
   });
 
   it('ignores the answer to a read started for the team before the switch', async () => {

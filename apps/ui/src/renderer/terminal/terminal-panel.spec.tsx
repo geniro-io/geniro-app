@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useEffect } from 'react';
+import { act, useEffect, useState } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,7 +56,13 @@ async function mount(
       seed(tabs);
       // Seeded once, like a user's first presses.
     }, []);
-    return <TerminalPanel terminals={tabs} onNewTab={onNewTab} />;
+    const [below, setBelow] = useState<HTMLElement | null>(null);
+    return (
+      <main>
+        <TerminalPanel terminals={tabs} onNewTab={onNewTab} below={below} />
+        <div id="debug-place" ref={setBelow} />
+      </main>
+    );
   }
   const { root: opened, container } = openRoot();
   root = opened;
@@ -231,6 +237,37 @@ describe('TerminalPanel', () => {
       'dev server',
     ]);
   });
+});
+
+describe('TerminalPanel in a small window', () => {
+  it.each([
+    ['nothing under it', 0, '340px'],
+    ['the debug log under it', 160, '180px'],
+    ['a debug log that leaves it no room', 400, '96px'],
+  ])(
+    'leaves room for the screen above it, with %s',
+    async (_what, debugHeight, height) => {
+      localStorage.setItem('terminal.panelHeight', '700');
+      const heights = vi
+        .spyOn(Element.prototype, 'clientHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return this.tagName === 'MAIN'
+            ? 600
+            : this.id === 'debug-place'
+              ? debugHeight
+              : 0;
+        });
+      try {
+        const { container } = await mount((tabs) => tabs.openTab('/work/app'));
+
+        expect(container.querySelector('aside')!.style.height).toBe(height);
+        expect(localStorage.getItem('terminal.panelHeight')).toBe('700');
+      } finally {
+        heights.mockRestore();
+        localStorage.removeItem('terminal.panelHeight');
+      }
+    },
+  );
 });
 
 describe('TerminalPanel tab rename and the keyboard', () => {

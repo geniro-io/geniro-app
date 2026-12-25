@@ -57,4 +57,33 @@ describe('MonitorRows', () => {
     await act(async () => pending.settle(undefined));
     expect(isBusyButton(first)).toBe(false);
   });
+
+  it('says a refused Stop under the row it was pressed in, until the next press', async () => {
+    const onStop = vi
+      .fn<(monitor: OpenMonitor) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('This monitor could not be stopped'))
+      .mockResolvedValueOnce(undefined);
+    ({ root } = openRoot());
+    await act(async () => {
+      root!.render(
+        <MonitorRows
+          monitors={[monitor('m1'), monitor('m2')]}
+          onStop={onStop}
+        />,
+      );
+    });
+    const rows = [...document.querySelectorAll('[data-slot="monitor-row"]')];
+    const stop = rows[0]!.querySelector<HTMLButtonElement>(
+      '[data-slot="monitor-stop"]',
+    )!;
+
+    await act(async () => stop.click());
+
+    expect(rows[0]!.querySelector('[role="alert"]')?.textContent).toBe(
+      'This monitor could not be stopped',
+    );
+    expect(rows[1]!.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => stop.click());
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
 });

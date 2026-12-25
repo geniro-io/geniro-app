@@ -33,6 +33,7 @@ import {
 } from './plugin-press-status';
 import {
   opensPluginLink,
+  PLUGIN_ROWS_SHOWN,
   pluginButtonLabel,
   pluginButtonOf,
   pluginSurfaceOf,
@@ -175,6 +176,7 @@ export function PluginBlockSection({
   onStale,
   onOpenSettings,
   onNeedChange,
+  active = true,
 }: {
   block: PluginBlock;
   api: PluginBlocksApi;
@@ -184,6 +186,7 @@ export function PluginBlockSection({
   onStale: () => void;
   onOpenSettings?: () => void;
   onNeedChange?: (slug: string, need: PluginNeed) => void;
+  active?: boolean;
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(`plugin:${block.slug}:open`, true);
   const approved = block.state === 'approved';
@@ -269,7 +272,7 @@ export function PluginBlockSection({
   );
 
   useEffect(() => {
-    if (!open || !approved || !visible) {
+    if (!open || !approved || !visible || !active) {
       return;
     }
     void run(false);
@@ -282,6 +285,7 @@ export function PluginBlockSection({
     open,
     approved,
     visible,
+    active,
     block.refreshMinutes,
     block.hash,
     lastEnded,
@@ -375,6 +379,12 @@ export function PluginBlockSection({
     [block.slug, block.view, data],
   );
   const count = rowCount(data);
+  const failed = result !== null && result.error !== null;
+  const nothingToShow =
+    result !== null &&
+    !failed &&
+    (data === null || (Array.isArray(data) && data.length === 0));
+  const held = !approved || failed;
   const confirmButton = block.buttons.find(
     (button) => button.id === confirming?.buttonId,
   );
@@ -572,28 +582,34 @@ export function PluginBlockSection({
               )}
             </div>
           ) : null}
-          {data !== null ? (
-            Array.isArray(data) && data.length === 0 ? (
-              <p
-                data-slot="plugin-empty"
-                className="text-xs text-muted-foreground">
-                Nothing to show
-              </p>
-            ) : (
-              <div className={cn('min-w-0', !approved && 'opacity-50')}>
-                <SurfaceBody
-                  surface={surface}
-                  state={pluginSurfaceState(
-                    surface,
-                    data,
-                    runningComponents,
-                    onViewPress,
-                  )}
-                  inert={!approved || loading}
-                  opensLink={opensPluginLink}
-                />
-              </div>
-            )
+          {failed && data !== null ? (
+            <p
+              data-slot="plugin-last-good"
+              className="text-[11px] text-muted-foreground">
+              Showing the data of the last run that worked
+            </p>
+          ) : null}
+          {nothingToShow ? (
+            <p
+              data-slot="plugin-empty"
+              className="text-xs text-muted-foreground">
+              Nothing to show
+            </p>
+          ) : data !== null ? (
+            <div className={cn('min-w-0', held && 'opacity-50')}>
+              <SurfaceBody
+                surface={surface}
+                state={pluginSurfaceState(
+                  surface,
+                  data,
+                  runningComponents,
+                  onViewPress,
+                )}
+                inert={held || loading}
+                opensLink={opensPluginLink}
+                rowLimit={PLUGIN_ROWS_SHOWN}
+              />
+            </div>
           ) : null}
           {block.buttons.length === 0 ? null : (
             <PluginPressStatus statuses={statuses} />
@@ -646,6 +662,7 @@ export function PluginBlocks({
   onStale,
   onOpenSettings,
   onNeedChange,
+  active,
 }: {
   blocks: readonly PluginBlock[];
   api: PluginBlocksApi;
@@ -654,6 +671,7 @@ export function PluginBlocks({
   onStale: () => void;
   onOpenSettings?: () => void;
   onNeedChange?: (slug: string, need: PluginNeed) => void;
+  active?: boolean;
 }): React.JSX.Element | null {
   if (blocks.length === 0) {
     return null;
@@ -670,6 +688,7 @@ export function PluginBlocks({
           onStale={onStale}
           onOpenSettings={onOpenSettings}
           onNeedChange={onNeedChange}
+          active={active}
         />
       ))}
     </>

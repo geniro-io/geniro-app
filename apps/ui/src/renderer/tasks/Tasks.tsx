@@ -48,7 +48,7 @@ import {
 import { BoardColumn, BoardColumnSkeleton } from './board-column';
 import { LabelInstructionsDialog } from './label-instructions-dialog';
 import { NewProjectDialog } from './new-project-dialog';
-import { NewTaskDialog } from './new-task-dialog';
+import { NewTaskDialog, useProjectGoneUnderDialog } from './new-task-dialog';
 import { ProjectPicker } from './project-picker';
 import { ProjectRunConfig } from './project-run-config';
 import { RunTaskDialog } from './run-task-dialog';
@@ -501,6 +501,11 @@ export function Tasks({
     board.projects.find((row) => row.id === newTaskProjectId) ??
     board.projects[0] ??
     null;
+  const newTaskProjectGone = useProjectGoneUnderDialog(
+    newTaskOpen,
+    newTaskProject,
+    board.projects,
+  );
   const newTaskLabels = useMemo(
     () => labelsFor(newTaskProject?.id ?? null),
     [labelsFor, newTaskProject?.id],
@@ -1047,7 +1052,7 @@ export function Tasks({
           onMove={(to) => {
             void board.moveTask(openTask.id, to);
           }}
-          starting={board.startingTaskId === openTask.id}
+          starting={board.startingTaskIds.has(openTask.id)}
           banner={
             errorOnCard && board.error !== null && !board.errorIsConflict ? (
               <ErrorBanner
@@ -1091,7 +1096,7 @@ export function Tasks({
         projectCreatesWorktree={runTaskProject?.createWorktree ?? true}
         projectFolder={runTaskProject?.folder ?? null}
         teams={teams}
-        starting={board.startingTaskId === runTaskId}
+        starting={runTaskId !== null && board.startingTaskIds.has(runTaskId)}
         onClose={() => {
           setRunTaskId(null);
         }}
@@ -1152,13 +1157,17 @@ export function Tasks({
           // — a Status row on screen has to state the answer it is creating.
           {...(newTaskStatus === null ? {} : { status: newTaskStatus })}
           projectName={newTaskProject.name}
+          goneProject={newTaskProjectGone.gone}
           knownLabels={newTaskLabels}
           {...(openProject === null
             ? {
                 projectChoice: {
                   projects: board.projects,
                   projectId: newTaskProject.id,
-                  onChange: setNewTaskProjectId,
+                  onChange: (next: string) => {
+                    newTaskProjectGone.settle();
+                    setNewTaskProjectId(next);
+                  },
                 },
               }
             : {})}

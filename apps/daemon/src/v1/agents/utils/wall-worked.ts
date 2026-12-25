@@ -18,6 +18,10 @@ import { carriesUsage, usageFiguresFrom } from './usage-figures';
  * - a turn opens on a team member's `running` status row, or on a chat's
  *   USER message, and a row of that kind arriving inside an open turn does not
  *   restart it (`startedAt ??=`);
+ * - a member's conversation is keyed by member AND the row's `callId`, as
+ *   `teamClockFrom` keys it — parallel calls run one member in several
+ *   conversations at once. A card's close is paired by its `id` within the
+ *   member, because a verdict row carries no `callId`;
  * - an approval card parks the clock from its `approval_request` to the
  *   `approval_verdict` / `unanswerable` with the same `id`, and a card still
  *   open at the settle is parked up to the settle;
@@ -29,22 +33,16 @@ import { carriesUsage, usageFiguresFrom } from './usage-figures';
  * A key renamed on either side must be renamed on both. Where this deliberately
  * differs from the renderer:
  *
- * - Nodes: a conversation is keyed by member AND the row's `callId`, as
- *   `activeSpansFrom` keys it — parallel calls run one member in several
- *   conversations at once, and the renderer's node-only key measures the
- *   second call's turn from the first call's start. A card's close is paired by
- *   its `id` within the member rather than by conversation, because a verdict
- *   row carries no `callId`.
  * - Nodes: a terminal `status` row (`completed` / `failed` / `cancelled` /
- *   `skipped`) closes an open turn UNMEASURED, as `activeSpansFrom` does. On
+ *   `skipped`) closes an open turn UNMEASURED, as `teamClockFrom` does for a
+ *   member's own conversation. On
  *   ACP an off-turn stretch (`running` with `offTurn`) never gets a terminal
  *   row of its own — the executor answers it with a `completed` status when
  *   the next turn starts — so without this the next turn was measured from the
  *   stretch's start, idle gap included. A normal turn writes its
  *   `turn_complete` before its ending status, so nothing it measures moves. A
  *   chat writes no status rows, so this has nothing to act on there. The
- *   renderer now closes a member's open turn the same way, but only on an
- *   ending of the call that opened it, since its scan keys by member alone.
+ *   renderer closes a member's open turn the same way.
  * - Only a `turn_complete` is measured. A turn ending in `error` or
  *   `turn_cancelled` closes unmeasured, which is the CLI-timed path's rule for
  *   claude (only a `turn_complete` carries a duration to add).

@@ -57,7 +57,7 @@ export function ArtifactDialog({
   const [saved, setSaved] = useState<number | null>(null);
   useEffect(() => {
     setSaved(null);
-    if (answers === null || artifactId === null) {
+    if (!open || answers === null || artifactId === null) {
       return;
     }
     let live = true;
@@ -75,7 +75,7 @@ export function ArtifactDialog({
       live = false;
       unsubscribe();
     };
-  }, [answers, artifactId, owner]);
+  }, [open, answers, artifactId, owner]);
 
   if (artifact === null) {
     return null;

@@ -85,6 +85,7 @@ import { Textarea } from '../components/ui/textarea';
 import { TimeField } from '../components/ui/time-field';
 import { cn } from '../components/ui/utils';
 import { UnreadPicture } from '../components/unread-picture';
+import { useLatestCallback } from '../components/use-latest-callback';
 import {
   type RetriedRead,
   useRetriedRead,
@@ -95,6 +96,7 @@ import {
   checkMessages,
   isOneShot,
   pointerGet,
+  pointerSet,
   resolveText,
   resolveValue,
   type Scope,
@@ -230,8 +232,10 @@ interface SurfaceRender {
   byId: ReadonlyMap<string, A2uiComponent>;
   touched: ReadonlySet<string>;
   touch: (pointers: readonly string[]) => void;
+  shows: (pointer: string, value: number) => void;
   inert: boolean;
   opensLink: (url: string) => boolean;
+  rowLimit: number;
 }
 
 const RenderContext = createContext<SurfaceRender | null>(null);
@@ -241,14 +245,32 @@ export function SurfaceBody({
   state,
   inert,
   opensLink = () => true,
+  rowLimit = Infinity,
 }: {
   surface: SurfaceDto;
   state: SurfaceState;
   inert: boolean;
   /** Which resolved link a Button may open; a refused one draws disabled. */
   opensLink?: (url: string) => boolean;
+  /** How many rows a template draws of the data it repeats over. */
+  rowLimit?: number;
 }): React.JSX.Element {
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [shown, setShown] = useState<Record<string, number>>({});
+  const shows = useLatestCallback(
+    (pointer: string, value: number): void =>
+      setShown((current) =>
+        current[pointer] === value ? current : { ...current, [pointer]: value },
+      ),
+    [],
+  );
+  const model = Object.entries(shown).reduce<unknown>(
+    (next, [pointer, value]) =>
+      typeof pointerGet(next, pointer) === 'number'
+        ? next
+        : pointerSet(next, pointer, value),
+    state.model,
+  );
   const byId = new Map(
     (surface.components as A2uiComponent[]).map((component) => [
       component.id,
@@ -262,12 +284,14 @@ export function SurfaceBody({
     touched,
     inert,
     opensLink,
+    rowLimit,
     touch: (pointers) =>
       setTouched((current) => new Set([...current, ...pointers])),
+    shows,
   };
   return (
     <RenderContext.Provider value={render}>
-      <Node id="root" scope={{ model: state.model, base: '' }} />
+      <Node id="root" scope={{ model, base: '' }} />
     </RenderContext.Provider>
   );
 }
@@ -315,15 +339,25 @@ function Children({
   children: unknown;
   scope: Scope;
 }): React.JSX.Element {
+  const rowLimit = useContext(RenderContext)?.rowLimit ?? Infinity;
+  const all = templateChildren(children, scope);
+  const shown = Array.isArray(children) ? all : all.slice(0, rowLimit);
   return (
     <>
-      {templateChildren(children, scope).map((child, index) => (
+      {shown.map((child, index) => (
         <Node
           key={`${child.componentId}:${child.scope.base}:${index}`}
           id={child.componentId}
           scope={child.scope}
         />
       ))}
+      {shown.length < all.length ? (
+        <p
+          data-slot="a2ui-rows-cut"
+          className="m-0 text-[11px] text-muted-foreground">
+          {`Only the first ${rowLimit} of ${all.length} rows are shown`}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -986,6 +1020,13 @@ function SliderView({
       : null;
   const label =
     component.label === undefined ? '' : resolveText(component.label, scope);
+  const { shows } = render;
+  const unset = typeof value === 'number' ? null : pointer;
+  useEffect(() => {
+    if (unset !== null) {
+      shows(unset, min);
+    }
+  }, [unset, min, shows]);
   return (
     <FieldFrame
       label={label}

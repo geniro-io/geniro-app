@@ -266,6 +266,39 @@ describe('ChatExportService', () => {
     });
   });
 
+  it("leaves a published page's serving key out of the file", async () => {
+    const { service } = build({
+      pages: [
+        [
+          {
+            id: 'i-4',
+            runId: 'run-1',
+            memberId: null,
+            seq: 3,
+            kind: 'show_artifact',
+            role: null,
+            payload: {
+              artifactId: 'a-1',
+              version: 2,
+              title: 'Report',
+              key: 'f'.repeat(64),
+            },
+            createdAt: '2026-08-28T10:00:03.000Z',
+          },
+        ],
+      ],
+    });
+
+    const doc = await exported(service);
+
+    expect(doc.items[0]?.payload).toEqual({
+      artifactId: 'a-1',
+      version: 2,
+      title: 'Report',
+    });
+    expect(JSON.stringify(doc)).not.toContain('f'.repeat(64));
+  });
+
   it('carries the run fields the chat wire has never exposed', async () => {
     const { service } = build();
 

@@ -241,15 +241,19 @@ export function clearErrors(
 type TextMode = 'write' | 'preview';
 
 /** The fields a save may find empty, in the order a refusal takes the focus to the first of them. */
-const FIELD_ORDER = ['title', 'whenToRead', 'place', 'body'] as const;
+const FIELD_ORDER = ['title', 'whenToRead', 'place', 'handle', 'body'] as const;
 const FIELD_IDS = {
   title: 'title',
   whenToRead: 'when',
   place: 'place',
+  handle: 'handle',
   body: 'body',
 } as const;
 
-function refuseEmpty(value: KnowledgeFormValue): KnowledgeFieldErrors {
+function refuseEmpty(
+  value: KnowledgeFormValue,
+  isNew: boolean,
+): KnowledgeFieldErrors {
   return {
     ...(value.title.trim().length === 0
       ? { title: 'Give the document a title.' }
@@ -259,6 +263,9 @@ function refuseEmpty(value: KnowledgeFormValue): KnowledgeFieldErrors {
       : {}),
     ...(value.place === NO_PLACE
       ? { place: 'Pick who can read this document.' }
+      : {}),
+    ...(!isNew && value.handle.trim().length === 0
+      ? { handle: 'Give the document a handle: instructions name it by this.' }
       : {}),
     ...(value.body.trim().length === 0
       ? { body: 'Write the text of the document.' }
@@ -408,7 +415,10 @@ export function KnowledgeForm({
 }): React.JSX.Element {
   const id = useId();
   const [local, setLocal] = useState<KnowledgeFieldErrors>({});
-  const [handleEdited, setHandleEdited] = useState(!isNew);
+  const [handleEdited, setHandleEdited] = useState(() => {
+    const { handle, title } = draft.get();
+    return !isNew || (handle !== '' && handle !== handleFromTitle(title));
+  });
   const [mode, setMode] = useState<TextMode>('write');
   const fields = useMemo(
     () => ({
@@ -437,7 +447,7 @@ export function KnowledgeForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        const empty = refuseEmpty(draft.get());
+        const empty = refuseEmpty(draft.get(), isNew);
         setLocal(empty);
         const first = FIELD_ORDER.find((name) => empty[name] !== undefined);
         if (first === undefined) {

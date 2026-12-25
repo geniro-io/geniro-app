@@ -1991,6 +1991,27 @@ describe('CommandCenterNotifyService', () => {
     ]);
   });
 
+  it('writes the Done row on the next review when a read before the write threw', async () => {
+    const read = vi
+      .spyOn(ThreadAnswerService.prototype, 'answersOf')
+      .mockRejectedValueOnce(new Error('database is locked'));
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({
+      id: THREAD,
+      status: 'completed',
+      outcome: { summary: 'Cache cleared' },
+    });
+
+    await service.review(THREAD);
+    expect(await managerRows()).toEqual([]);
+    await service.review(THREAD);
+    read.mockRestore();
+
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({ message: 't1 is done' }),
+    ]);
+  });
+
   it('masks a registered secret in the stored Done summary', async () => {
     registerSecret('sk-live-4242-secret', 'test-key');
     try {

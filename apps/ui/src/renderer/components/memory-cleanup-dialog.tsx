@@ -411,6 +411,7 @@ export function MemoryCleanupDialog({
   undoing = NOTHING_UNDONE,
   selected,
   tickSkipped,
+  tickCut,
   ticking,
   forgetting,
   onToggle,
@@ -459,6 +460,7 @@ export function MemoryCleanupDialog({
   selected: ReadonlySet<string>;
   /** How many entries that look like a rule the last Select all left out. */
   tickSkipped: number | null;
+  tickCut: boolean;
   ticking: boolean;
   forgetting: boolean;
   onToggle: (row: MemoryReviewRow) => void;
@@ -714,6 +716,9 @@ export function MemoryCleanupDialog({
                           : `${total.toLocaleString('en-US')} entries nobody has read lately`}
                         {tickSkipped !== null && tickSkipped > 0
                           ? ` · Select all left out ${tickSkipped.toLocaleString('en-US')} that ${tickSkipped === 1 ? 'looks' : 'look'} like a rule`
+                          : ''}
+                        {tickCut
+                          ? ' · Select all takes 1,000 entries at a time'
                           : ''}
                       </span>
                       <Button

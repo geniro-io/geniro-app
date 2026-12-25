@@ -265,7 +265,7 @@ export function TaskDetail({
    */
   runClient?: Pick<
     DaemonClient,
-    'onRunStatus' | 'onRunsChanged' | 'onRunDeleted'
+    'onRunStatus' | 'onRunsChanged' | 'onRunDeleted' | 'onReconnect'
   > | null;
   /** An unsaved description was given up: an error shown about it is stale. */
   onLetGo?: () => void;

@@ -49,20 +49,15 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
   async latestOf(
     scheduleIds: readonly string[],
   ): Promise<Map<string, ScheduleFire>> {
-    const rows =
-      scheduleIds.length === 0
-        ? []
-        : await this.getRepo(this.em.fork()).find(
-            {
-              scheduleId: { $in: [...scheduleIds] },
-              state: { $ne: 'claimed' },
-            },
-            { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
-          );
+    const em = this.em.fork();
     const latest = new Map<string, ScheduleFire>();
-    for (const row of rows) {
-      if (!latest.has(row.scheduleId)) {
-        latest.set(row.scheduleId, row);
+    for (const scheduleId of scheduleIds) {
+      const row = await this.getRepo(em).findOne(
+        { scheduleId, state: { $ne: 'claimed' } },
+        { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+      );
+      if (row !== null) {
+        latest.set(scheduleId, row);
       }
     }
     return latest;
@@ -106,6 +101,26 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     em: EntityManager,
   ): Promise<ScheduleFire | null> {
     return this.getRepo(em).findOne({ scheduleId, state: 'claimed' });
+  }
+
+  /** Why each named schedule's missed run at `dueAt` was missed, by schedule. */
+  async missedReasonsOf(
+    markers: readonly { scheduleId: string; dueAt: Date }[],
+  ): Promise<Map<string, string | null>> {
+    const rows =
+      markers.length === 0
+        ? []
+        : await this.getRepo(this.em.fork()).find(
+            {
+              state: 'missed',
+              $or: markers.map(({ scheduleId, dueAt }) => ({
+                scheduleId,
+                dueAt,
+              })),
+            },
+            { orderBy: { createdAt: 'asc' }, disableIdentityMap: true },
+          );
+    return new Map(rows.map((row) => [row.scheduleId, row.reason]));
   }
 
   /** The missed row of the streak that began at `since`. */

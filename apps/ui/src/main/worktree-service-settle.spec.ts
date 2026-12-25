@@ -272,15 +272,27 @@ describe('settleFinishedWorktree', () => {
 
       await expect(
         settleFinishedWorktree('t1', async () => new Set<string>()),
-      ).resolves.toEqual({ removed: false, committed: false });
+      ).resolves.toEqual({
+        removed: false,
+        committed: false,
+        kept: null,
+      });
       await expect(
         settleFinishedWorktree('t1', async () => null),
-      ).resolves.toEqual({ removed: false, committed: false });
+      ).resolves.toEqual({
+        removed: false,
+        committed: false,
+        kept: null,
+      });
       await expect(
         settleFinishedWorktree('t1', async () => {
           throw new Error('daemon gone');
         }),
-      ).resolves.toEqual({ removed: false, committed: false });
+      ).resolves.toEqual({
+        removed: false,
+        committed: false,
+        kept: null,
+      });
 
       expect(existsSync(made.path)).toBe(true);
     },
@@ -298,7 +310,7 @@ describe('settleFinishedWorktree', () => {
           asked.push(ids);
           return new Set(ids);
         }),
-      ).resolves.toEqual({ removed: true, committed: false });
+      ).resolves.toEqual({ removed: true, committed: false, kept: null });
 
       expect(asked).toEqual([['t1']]);
       expect(existsSync(made.path)).toBe(false);
@@ -317,6 +329,7 @@ describe('settleWorktreeForTask', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: true,
         committed: true,
+        kept: null,
       });
 
       // The whole justification for removing a dirty worktree: the work is on
@@ -339,6 +352,7 @@ describe('settleWorktreeForTask', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: true,
         committed: false,
+        kept: null,
       });
 
       // A rescue commit on every finished task would say nothing happened, on
@@ -364,6 +378,7 @@ describe('settleWorktreeForTask', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: false,
         committed: false,
+        kept: 'its unsaved changes could not be committed to its branch',
       });
 
       expect(existsSync(join(made.path, 'work.txt'))).toBe(true);
@@ -385,6 +400,7 @@ describe('settleWorktreeForTask', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: false,
         committed: false,
+        kept: null,
       });
 
       expect(existsSync(join(outside, 'precious.txt'))).toBe(true);
@@ -398,6 +414,7 @@ describe('settleWorktreeForTask', () => {
     await expect(settleWorktreeForTask('never')).resolves.toEqual({
       removed: false,
       committed: false,
+      kept: null,
     });
   });
 
@@ -416,6 +433,7 @@ describe('settleWorktreeForTask', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: false,
         committed: false,
+        kept: 'its HEAD is not on a branch, so its commits could be lost',
       });
 
       expect(existsSync(made.path)).toBe(true);
@@ -445,6 +463,7 @@ describe('settleWorktreeForTask', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: false,
         committed: false,
+        kept: 'a merge or rebase is stopped half way in it',
       });
 
       expect(git(repo, 'rev-parse', 'geniro/task-t1').trim()).toBe(before);
@@ -465,6 +484,7 @@ describe('settleWorktreeForTask', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: false,
         committed: false,
+        kept: 'its agent moved it to another branch',
       });
 
       // The rescue commit is promised onto the TASK's branch; this one would
@@ -479,7 +499,11 @@ describe('settleWorktreeForTask', () => {
 });
 
 describe('a repository the agent made inside its worktree', () => {
-  const kept = { removed: false, committed: false };
+  const kept = {
+    removed: false,
+    committed: false,
+    kept: 'it holds another git repository, whose commits could be lost',
+  };
 
   /** The card's worktree, cut from a repository that tracks `package/` and ignores `cache/`. */
   const worktreeOf = async (): Promise<string> => {
@@ -581,6 +605,7 @@ describe('a repository the agent made inside its worktree', () => {
       await expect(settleWorktreeForTask('t1')).resolves.toEqual({
         removed: true,
         committed: false,
+        kept: null,
       });
 
       expect(existsSync(path)).toBe(false);
@@ -637,7 +662,11 @@ describe('two callers at one worktree', () => {
       await halfWay();
       const phone = settleWorktreeForTask('t1');
 
-      await expect(mac).resolves.toEqual({ removed: true, committed: false });
+      await expect(mac).resolves.toEqual({
+        removed: true,
+        committed: false,
+        kept: null,
+      });
       await phone;
       expect(git(repo, 'rev-parse', 'geniro/task-t1').trim()).toBe(before);
     },
@@ -698,6 +727,7 @@ describe('the dirty check runs none of the repository’s own programs', () => {
         await expect(settleWorktreeForTask('t1')).resolves.toEqual({
           removed: true,
           committed: false,
+          kept: null,
         });
 
         expect(existsSync(marker)).toBe(false);

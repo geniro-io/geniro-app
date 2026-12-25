@@ -173,15 +173,19 @@ export class MemoryDao extends BaseDao<Memory> {
     return rows.map((row) => ({ id: row.id, title: row.title }));
   }
 
-  /** Which of these lesson proposals own an entry that still waits for the user's review. */
+  /** Which of these lesson proposals, or of all with null, own an entry that still waits for the user's review. */
   async pendingLessonProposalIds(
-    proposalIds: readonly string[],
+    proposalIds: readonly string[] | null,
     em: EntityManager = this.em,
   ): Promise<Set<string>> {
     const out = new Set<string>();
-    for (const batch of idBatches(proposalIds)) {
+    const wanted =
+      proposalIds === null
+        ? [{ $ne: null }]
+        : idBatches(proposalIds).map((batch) => ({ $in: batch }));
+    for (const lessonProposalId of wanted) {
       const rows = await this.getRepo(em).find(
-        { lessonProposalId: { $in: batch }, status: 'pending' },
+        { lessonProposalId, status: 'pending' },
         { fields: ['lessonProposalId'], disableIdentityMap: true },
       );
       for (const row of rows) {

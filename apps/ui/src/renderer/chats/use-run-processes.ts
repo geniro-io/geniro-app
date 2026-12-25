@@ -58,7 +58,7 @@ export function useRunProcesses(
   const state = usePolledRead(
     apis && runId !== null && enabled ? read : null,
     runId,
-    'could not read this thread’s processes',
+    'Could not read this thread’s processes',
   );
   return { ...state, runId, stopDetached };
 }

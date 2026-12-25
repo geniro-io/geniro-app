@@ -148,6 +148,33 @@ describe('LabelInstructionsDialog', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps what is typed when the daemon is bound again under the open dialog', async () => {
+    const first = stubApi([row()]);
+    await render(first.api);
+    await menuAction('bug', 'Edit instructions');
+    const text = (): HTMLTextAreaElement =>
+      document.body.querySelector('#label-instructions-text')!;
+    await act(async () => {
+      setValue(text(), 'Half written');
+    });
+
+    const second = stubApi([row()]);
+    await act(async () => {
+      root!.render(
+        <LabelInstructionsDialog
+          open
+          onClose={vi.fn()}
+          api={second.api}
+          projects={[aProject({ id: 'p1', name: 'Geniro' })]}
+          selectedProjectId={null}
+        />,
+      );
+    });
+
+    expect(second.list).toHaveBeenCalled();
+    expect(text().value).toBe('Half written');
+  });
+
   it('edits an existing row through update, never create', async () => {
     const { api, create, update } = stubApi([row()]);
     await render(api);

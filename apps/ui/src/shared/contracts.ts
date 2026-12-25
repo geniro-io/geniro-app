@@ -19,7 +19,7 @@ import type { CommitPerson } from './commit-trailers';
 import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
-import type { MenuCommand } from './shortcuts';
+import type { Chord, MenuCommand } from './shortcuts';
 import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from './themes';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1194,6 +1194,17 @@ export function applySettingsDeepPatch(
   return { ...current, ...patch, ...merged } as Settings;
 }
 
+/** What the new chat remembers per CLI, edited one CLI's entry at a time. */
+export const REMEMBERED_PICK_KEYS = [
+  'configDirs',
+  'recentConfigDirs',
+  'lastModels',
+  'lastEfforts',
+  'lastContextWindows',
+  'lastModelParameters',
+] as const satisfies readonly (keyof Settings)[];
+export type RememberedPickKey = (typeof REMEMBERED_PICK_KEYS)[number];
+
 /** Default settings written on first launch when no settings file exists. */
 export const DEFAULT_SETTINGS: Settings = {
   settingsVersion: 0,
@@ -1904,6 +1915,7 @@ export interface GitChange {
    */
   added: number | null;
   removed: number | null;
+  stamp?: string;
 }
 
 /**
@@ -2106,6 +2118,7 @@ export interface TaskWorktreeSettleResult {
   removed: boolean;
   /** Whether a rescue commit was made first. False on an already-clean tree. */
   committed: boolean;
+  kept: string | null;
 }
 
 /** Outcome of a guarded branch switch. `branch` is the branch now checked out. */
@@ -2312,7 +2325,8 @@ export interface PullRequestRefResult {
   /**
    * Set when the host was asked and gave no answer: its request limit was spent
    * (`rate-limit`), the query failed (`failed`) or the host answered that no such
-   * pull request exists (`not-found`, never beside a `pullRequest`); `pending` is
+   * pull request exists (`not-found`, never beside a `pullRequest`). `too-many` is
+   * one past the repositories one read asks about; `pending` is
    * the renderer's own mark for one not asked about yet. Beside a `pullRequest`
    * it is the last state read, which the latest read could not refresh.
    */
@@ -2320,9 +2334,18 @@ export interface PullRequestRefResult {
 }
 
 export type PullRequestUnread =
-  'pending' | 'rate-limit' | 'failed' | 'not-found';
+  'pending' | 'rate-limit' | 'failed' | 'not-found' | 'too-many';
 
 export const MAX_PULL_REQUEST_CHANGES = 20;
+
+/**
+ * How many distinct REPOSITORIES one read of pull request states asks about.
+ *
+ * Each is a round trip to its host, so the bound is on repositories rather than
+ * on pull requests: thirty-one pull requests across six repositories cost six
+ * queries.
+ */
+export const MAX_PULL_REQUEST_REPOSITORIES = 24;
 
 /**
  * How many pull requests one resolve may be asked about. The renderer asks
@@ -2470,10 +2493,10 @@ export type TextEditorOutcome =
  * never touches Node or Electron directly — every privileged action is one of
  * these channels.
  */
-/** An agent's settings card's change, as its Apply hands it to main. */
+/** A change of settings that holds only while they are what its author read: an agent's settings card's Apply, or the app's own edit of a list or of a remembered pick. */
 export interface SettingsChange {
   patch: Partial<Settings>;
-  /** The value each patched key held on the card's "was" column. */
+  /** The value each patched key held when the change was drawn up. */
   expected: Partial<Settings>;
 }
 
@@ -2548,6 +2571,7 @@ export interface GeniroApi {
   onOpenPractice(listener: () => void): () => void;
   /** Subscribe to the menu bar's commands that act inside this window, each pressed or reached by its accelerator. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  onMenuChord(listener: (chord: Chord) => void): () => void;
   /**
    * The quit is about to stop the daemon: post the line measurements this window is still holding, then
    * answer {@link lineMeasurementsFlushed} with the id it was asked under (`main/line-measurement-flush.ts`).
@@ -2595,8 +2619,9 @@ export interface GeniroApi {
    */
   patchSettings(patch: SettingsDeepPatch): Promise<Settings>;
   /**
-   * An agent's settings card's Apply: write `patch` only while every key it
-   * touches still holds what the card showed (`expected`), in one write.
+   * Write `patch` only while every key it touches still holds what the change
+   * was made from (`expected`), in one write: an agent's settings card's Apply,
+   * and the app's own edits of the lists and picks several devices write.
    * Answers the settings revision after the write, or why nothing was written.
    */
   applySettingsChange(change: SettingsChange): Promise<SettingsChangeResult>;
@@ -3251,6 +3276,7 @@ export const IPC = {
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',
   onMenuCommand: 'geniro:onMenuCommand',
+  onMenuChord: 'geniro:onMenuChord',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
   onSaveEdits: 'geniro:onSaveEdits',
   onSettingsChanged: 'geniro:onSettingsChanged',

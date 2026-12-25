@@ -94,6 +94,7 @@ export function useThreadLessons({
     }
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let reflecting = false;
     const read = (): void => {
       void lessonsApi
         .getThreadLessonsState({ runId: sourceRunId })
@@ -103,12 +104,18 @@ export function useThreadLessons({
           }
           const mark = lessonsMarkOf(state);
           setReading({ source: sourceRunId, mark });
-          if (mark === 'reflecting') {
+          reflecting = mark === 'reflecting';
+          if (reflecting) {
             timer = setTimeout(read, LESSONS_POLL_MS);
           }
         })
         .catch(() => {
-          if (live) {
+          if (!live) {
+            return;
+          }
+          if (reflecting) {
+            timer = setTimeout(read, LESSONS_POLL_MS);
+          } else {
             setReading({ source: sourceRunId, mark: 'unknown' });
           }
         });

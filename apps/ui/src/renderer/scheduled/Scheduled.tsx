@@ -334,7 +334,9 @@ export function Scheduled({
   }, [visible, projects]);
 
   const listError =
-    list.error !== null && list.error !== dismissedListError
+    schedules !== null &&
+    list.error !== null &&
+    list.error !== dismissedListError
       ? list.error
       : null;
   const banner =

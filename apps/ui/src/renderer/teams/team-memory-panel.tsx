@@ -7,7 +7,7 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { LessonsGroup, ownLessonsValue } from '../components/lessons-group';
 import type { LiveValue } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { MemoryForm } from '../components/memory-form';
 import { MemoryLeaveQuestion } from '../components/memory-leave-question';
 import { MemoryRow } from '../components/memory-row';
@@ -161,7 +161,7 @@ export function TeamMemoryPanel({
               placeholder="Search team memories"
             />
           ) : null}
-          {readError === null ? null : (
+          {readError === null || memories.entries === null ? null : (
             <ErrorBanner
               message={readError}
               action={
@@ -184,8 +184,15 @@ export function TeamMemoryPanel({
           )}
           {memories.loading ? (
             <LoadingState>Loading team memories…</LoadingState>
+          ) : memories.entries === null && memories.error !== null ? (
+            <LoadFailed
+              layout="inline"
+              what="team memories"
+              message={memories.error}
+              onRetry={memories.reload}
+            />
           ) : entries.length === 0 ? (
-            readError === null ? (
+            memories.error === null ? (
               <EmptyState icon={<Brain aria-hidden="true" />}>
                 {searching
                   ? 'No team memories match this search.'

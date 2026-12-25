@@ -77,11 +77,23 @@ describe('TeamUsedBy', () => {
     expect(onOpenProject).toHaveBeenCalledWith('p1');
   });
 
+  it('does not say no project runs the team before the list has answered', () => {
+    draw({ reading: { scopes: [], failed: false, loaded: false } });
+
+    expect(container.textContent).not.toContain('No project runs this team');
+    expect(
+      container.querySelector('[data-slot="loading-state"]'),
+    ).not.toBeNull();
+  });
+
   it('says when the list could not be read, and when no project defaults to it', () => {
     draw({ reading: { scopes: [], failed: true } });
     expect(container.textContent).toContain(
       'Couldn’t load which projects use this team.',
     );
+    draw({ reading: { scopes: SCOPES, failed: true, loaded: true } });
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.textContent).toContain('Atlas');
     draw({ reading: { scopes: [SCOPES[1]!], failed: false } });
     expect(
       container.querySelector('[data-slot="team-used-by-row"]'),

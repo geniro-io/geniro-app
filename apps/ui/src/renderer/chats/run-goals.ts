@@ -102,3 +102,10 @@ export function readThreadOutcome(
     mainPage: typeof bag.mainPage === 'string' ? bag.mainPage : null,
   };
 }
+
+export function achievedGoalsKey(goals: readonly RunGoal[]): string {
+  return goals
+    .filter((goal) => goal.status === GoalStatus.Achieved)
+    .map((goal) => `${goal.id}:${goal.closedAt ?? ''}`)
+    .join('\n');
+}

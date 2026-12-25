@@ -648,7 +648,11 @@ describe('readPullRequestsByRef', () => {
     expect(ghCalls()).toHaveLength(24);
     expect(ghCalls().some((call) => call.includes('name=repo-24'))).toBe(false);
     expect(results).toHaveLength(25);
-    expect(results[24]).toEqual({ ref: refs[24], pullRequest: null });
+    expect(results[24]).toEqual({
+      ref: refs[24],
+      pullRequest: null,
+      unread: 'too-many',
+    });
   });
 
   it('still returns the ref when gh cannot answer at all', async () => {
@@ -716,16 +720,26 @@ exit 1`,
     });
   });
 
-  it('does not call a missing repository a missing pull request', async () => {
+  it('says the account has no access to a repository GitHub will not show it', async () => {
     installGhShim(
-      `echo '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository with the name 'acme/ghost'."}]}'
+      `echo '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository with the name acme/ghost."}]}'
 exit 1`,
     );
 
     const results = await readPullRequestsByRef([ref('acme', 'ghost', 4)]);
 
     expect(results).toEqual([
-      { ref: ref('acme', 'ghost', 4), pullRequest: null, unread: 'failed' },
+      {
+        ref: ref('acme', 'ghost', 4),
+        pullRequest: null,
+        access: {
+          reason: 'no-access',
+          cli: 'gh',
+          host: 'github.com',
+          path: 'acme/ghost',
+          command: null,
+        },
+      },
     ]);
   });
 

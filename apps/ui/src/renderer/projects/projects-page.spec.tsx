@@ -242,8 +242,19 @@ beforeEach(() => {
   window.geniro.updateSettings = vi.fn(window.geniro.updateSettings);
 });
 
-afterEach(() => {
+const heldEntry = (): boolean => {
+  const state = history.state as Record<string, unknown> | null;
+  return (
+    state?.geniroPhoneHeld !== undefined ||
+    state?.geniroPhoneHeldUnder !== undefined
+  );
+};
+
+afterEach(async () => {
   vi.useRealTimers();
+  // A dialog closed on its request's answer steps back over its spare history
+  // entries tasks later, which the last test's window would not live to see.
+  await vi.waitFor(() => expect(heldEntry()).toBe(false));
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -2228,7 +2239,7 @@ describe('Projects page', () => {
     );
   });
 
-  it('says the list could not be read instead of loading, on the gallery and on a page, after the banner is dismissed too', async () => {
+  it('says the list could not be read instead of loading, once, on the gallery and on a page', async () => {
     projectsApi.listProjects.mockRejectedValue(
       new Error(
         'daemon GET /v1/projects failed (500): {"code":"BOOM","message":"the disk is gone"}',
@@ -2242,10 +2253,7 @@ describe('Projects page', () => {
     expect(gallery.textContent).toContain('the disk is gone');
     expect(gallery.textContent).not.toContain('Loading projects…');
     expect(failedIn(gallery)).toContain('Couldn’t load projects.');
-    await act(async () => {
-      buttonNamed('Dismiss error').click();
-    });
-    expect(failedIn(gallery)).toContain('Couldn’t load projects.');
+    expect(gallery.textContent.split('the disk is gone')).toHaveLength(2);
     expect(failedIn(gallery)).toContain('the disk is gone');
     expect(failedIn(gallery)).not.toContain('daemon GET');
 
@@ -2255,12 +2263,8 @@ describe('Projects page', () => {
     container!.remove();
     const page = await mountOpen();
 
-    expect(page.textContent).toContain('the disk is gone');
+    expect(page.textContent.split('the disk is gone')).toHaveLength(2);
     expect(page.textContent).not.toContain('Loading projects…');
-    expect(failedIn(page)).toContain('Couldn’t load projects.');
-    await act(async () => {
-      buttonNamed('Dismiss error').click();
-    });
     expect(failedIn(page)).toContain('Couldn’t load projects.');
     expect(failedIn(page)).toContain('the disk is gone');
   });

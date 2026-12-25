@@ -136,7 +136,7 @@ export function BoardColumn({
             onClick={() => {
               onAddTask(status);
             }}
-            className="ml-auto flex size-[22px] shrink-0 items-center justify-center rounded-md text-hint is-hover:bg-accent is-hover:text-foreground focus-outline">
+            className="ml-auto flex size-[24px] shrink-0 items-center justify-center rounded-md text-hint is-hover:bg-accent is-hover:text-foreground focus-outline">
             <Plus className="size-[14px]" aria-hidden />
           </button>
         )}

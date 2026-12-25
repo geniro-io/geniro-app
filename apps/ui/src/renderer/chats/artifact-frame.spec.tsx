@@ -995,6 +995,28 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     await settle();
     expect(reloadFrame).not.toHaveBeenCalled();
   });
+
+  it('says a page that never loaded failed, and loads it again on Retry', async () => {
+    const failed = (): Element | null =>
+      container.querySelector('[data-slot="artifact-unloaded"]');
+    await render();
+    await load();
+    await settle();
+    expect(failed()).not.toBeNull();
+
+    await act(async () => {
+      [...failed()!.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    expect(reloadFrame.mock.calls).toEqual([[frame(), URL]]);
+    await post({ type: 'ready' });
+    await load();
+    await settle();
+
+    expect(failed()).toBeNull();
+    expect(reloadFrame).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('ArtifactFrame — a folder button on the page', () => {

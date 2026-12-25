@@ -34,7 +34,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 ## Pull request states
 
-- `pull-requests.ts` (`gh`, `glab`) fails closed: every ref comes back, with `pullRequest: null` and its reason (`access` with the fixing command, or `unread`: `rate-limit`, `failed`, `not-found`). Nothing unreadable is ever reported as open.
+- `pull-requests.ts` (`gh`, `glab`) fails closed: every ref comes back, with `pullRequest: null` and its reason (`access` with the fixing command, or `unread`: `rate-limit`, `failed`, `not-found`, `too-many`). Nothing unreadable is ever reported as open.
 - **Merge watcher**: a card is reported merged only once none of its pull requests is open or unreadable, and only for a merge after its `lastDoneAt` (`endsCard`, twin of the daemon's `mergedSince`). The daemon moves the card.
 - **States for team notes** (`pull-request-state-watcher.ts`): only those the daemon calls due.
 
@@ -47,7 +47,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - Before removing one, confirm it against `git worktree list`; leave a row you cannot confirm alone.
 - A deleted card's worktree goes only through `pruneDeletedCardWorktree`, which asks the daemon first: the board that asks may not know an agent works in it.
 - `reapFinishedWorktrees` removes only worktrees whose work the daemon calls finished, asked again right before the removal. Never remove every clean worktree at launch, never act off a card's column or off a run settling.
-- `settleWorktreeForTask` is the only path allowed to clear a dirty tree: `git add -A` and a commit onto the task's own branch first, hooks run, never skipped; if the commit fails, keep the worktree. The branch is never removed. Only while HEAD is the task's branch with no operation half done; a detached HEAD is kept.
+- `settleWorktreeForTask` is the only path allowed to clear a dirty tree: `git add -A` and a commit onto the task's own branch first, hooks run, never skipped; if the commit fails, keep the worktree. A kept worktree's reason goes out in `kept` and the board shows it. The branch is never removed. Only while HEAD is the task's branch with no operation half done; a detached HEAD is kept.
 - A worktree holding a repository of its own inside (a checked-out submodule, or one an agent cloned or started there, bare or in a gitignored folder too) is never removed: a commit records only a link to it (`holdsAnotherRepository`). Look for it on disk: git does not show one started in a folder it already tracks. Every one counts, a package manager's clone included, with no exception for one that looks reproducible: a tag may be local, `origin/x` may name a branch the remote deleted, a mirror may have been pushed to. The person removes such a folder.
 - Whatever makes, commits or removes a card's worktree runs in its turn (`inWorktreeTurn`), the daemon asked inside it: every open client asks for the same collection. Never call one such export from inside another's turn: it would wait for itself.
 - `removeWorktreeOnRequest` (the user's Remove press) also removes a clean worktree on any branch, never one on a detached HEAD, half way through an operation, with an open card, or whose repository moved. A directory the registry does not name goes only through `git worktree remove` without `--force`.
@@ -126,6 +126,8 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 
 ### Browser tabs
 
+- A focused page keeps every key it is given, so the chords the window hears through `keydown` are also hidden rows of the menu (`PAGE_CHORD_SHORTCUTS`): the page gets them first, and what it leaves reaches the main window as `onMenuChord`, brought forward when a browser's own window had the keyboard.
+- Tab ids carry a random part of their own per chat and launch, so an id in an older message never names a newer tab.
 - Tabs are `WebContentsView`s over the renderer's placeholder (`browserSetBounds`), moved into the pop-out without reloading. A view paints over the renderer, so the renderer swaps it for a still while an overlay is open; for a tooltip it is only held aside, since a view taken off its window loses the page's keyboard.
 - How agents may drive tabs (`browser-agent.ts`), and what they may open: `network-constraints.md`, item 8. A page's popup becomes a tab guarded by the operation on its opener, or on the tab that one came from (`operationOf`): always when an agent caused it, for a blank one the user's page opened until its first web page, and never once the user types an address in it. A page that sends another tab on through its window handle or name is guarded too, by the navigation's `initiator`.
 - Reload and Force Reload are the app's own (`window-reload.ts`), never Electron's roles, which reload the window and end its terminals. Main knows which pane the user is in (`panesInUse`: the renderer's `use-pane-in-use.ts`, and a page's own `focus`): Reload is then for its page, and a tab an agent opens stays behind theirs.

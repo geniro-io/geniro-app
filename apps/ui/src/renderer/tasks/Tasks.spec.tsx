@@ -111,6 +111,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
         },
         activeSpans: [],
         pausedSpans: [],
+        workingSince: null,
       }),
     },
     // The board reads the team library for its two target pickers. The
@@ -1929,6 +1930,52 @@ describe('New task on the every-project board', () => {
     expect(mocks.createTask).toHaveBeenCalledWith({
       createTaskDto: expect.objectContaining({
         title: 'In beta',
+        projectId: 'p2',
+      }),
+    });
+  });
+
+  it('files no card into another project by itself once the one it was written for is deleted', async () => {
+    const client = new DaemonClient(handle, {});
+    const announced: Parameters<DaemonClient['onProjectsChanged']>[0][] = [];
+    vi.spyOn(client, 'onProjectsChanged').mockImplementation((listener) => {
+      announced.push(listener);
+      return () => undefined;
+    });
+    const el = await board(client);
+    await act(async () => {
+      headerNewTask(el)!.click();
+    });
+    await typeTitle('For alpha');
+    mocks.createTask.mockRejectedValueOnce(new Error('no answer'));
+    await addTask();
+    mocks.createTask.mockClear();
+
+    mocks.listProjects.mockResolvedValue([beta]);
+    await act(async () => {
+      for (const listener of announced) {
+        listener({ projectId: 'p1', textsOnly: false });
+      }
+    });
+    await addTask();
+
+    expect(mocks.createTask).not.toHaveBeenCalled();
+    expect(
+      document.body.querySelector('[data-slot="new-task-project-gone"]')
+        ?.textContent,
+    ).toContain('Alpha');
+
+    await act(async () => {
+      projectChip()!.click();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('[role="option"]')!.click();
+    });
+    await addTask();
+
+    expect(mocks.createTask).toHaveBeenCalledWith({
+      createTaskDto: expect.objectContaining({
+        title: 'For alpha',
         projectId: 'p2',
       }),
     });

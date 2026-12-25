@@ -29,7 +29,11 @@ import {
   shareAccountReadings,
 } from './account-readings-push';
 import { AgentOptionsPush } from './agent-options-push';
-import { installApplicationMenu, showInMainWindow } from './app-menu';
+import {
+  installApplicationMenu,
+  sendPageChord,
+  showInMainWindow,
+} from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
@@ -89,6 +93,7 @@ import {
   blackHoleProxy,
   installWebContentsLockdown,
 } from './network-lockdown';
+import { NotificationService } from './notifications/notifications.service';
 import { adoptLoginShellPath } from './process-path';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
@@ -1252,15 +1257,13 @@ function focusMainWindow(): void {
   }
 }
 
+function createMainWindow(): BrowserWindow | null {
+  createWindow();
+  return mainWindow;
+}
+
 function showInMain(channel: string): void {
-  showInMainWindow(
-    mainWindow,
-    () => {
-      createWindow();
-      return mainWindow;
-    },
-    channel,
-  );
+  showInMainWindow(mainWindow, createMainWindow, channel);
 }
 
 function main(): void {
@@ -1309,6 +1312,7 @@ function main(): void {
       isDev,
       openGuide: () => showInMain(IPC.onOpenGuide),
       openPractice: () => showInMain(IPC.onOpenPractice),
+      pageChord: (chord) => sendPageChord(mainWindow, createMainWindow, chord),
       reload: (ignoreCache) => {
         reloadFocused({ browser: () => browser, terminals }, ignoreCache).catch(
           (err: unknown) => {
@@ -1427,7 +1431,18 @@ function main(): void {
     });
     try {
       egressProxy = await startEgressProxy();
+      const downloadNotices = new NotificationService(readSettings);
       browser = new BrowserService({
+        onDownload: (download) => {
+          downloadNotices.announceDownload(download, () =>
+            shell.showItemInFolder(download.path),
+          );
+          void download.done.then((state) => {
+            if (state === 'completed') {
+              app.dock?.downloadFinished(download.path);
+            }
+          });
+        },
         proxyPort: egressProxy.port,
         tunnelFailure: (url) => egressProxy?.tunnelFailure(url) ?? null,
         ready: browserReady,

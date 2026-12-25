@@ -22,9 +22,9 @@ const getTeamOverlay = vi.fn();
 const saveTeamOverlay = vi.fn();
 const api = { getTeamOverlay, saveTeamOverlay } as unknown as TeamsApi;
 
-function Probe(): null {
+function Probe({ over = api }: { over?: TeamsApi }): null {
   probeRenders += 1;
-  state = useTeamOverlay(api, 'crew', 'p1', true);
+  state = useTeamOverlay(over, 'crew', 'p1', true);
   return null;
 }
 
@@ -190,6 +190,28 @@ describe('useTeamOverlay — a block still waiting for its text', () => {
 
     expect(saveTeamOverlay).toHaveBeenCalledTimes(1);
     expect(written()).toEqual({});
+  });
+});
+
+describe('useTeamOverlay — a daemon restarted under the page', () => {
+  it('keeps edits the old daemon did not take instead of reading the file over them', async () => {
+    const typed = { members: { reviewer: { extraInstructions: 'Run e2e.' } } };
+    saveTeamOverlay.mockRejectedValue(new Error('daemon gone'));
+    act(() => state.edit(() => typed));
+    await act(async () => {
+      await state.flush();
+    });
+
+    await act(async () => {
+      root?.render(
+        <Probe
+          over={{ getTeamOverlay, saveTeamOverlay } as unknown as TeamsApi}
+        />,
+      );
+    });
+
+    expect(state.overlay).toEqual(typed);
+    expect(state.unsaved()).toBe(true);
   });
 });
 

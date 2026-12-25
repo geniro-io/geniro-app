@@ -18,7 +18,7 @@ export function backgroundJob(
     costUsd: 0.28,
     durationMs: 34_000,
     error: null,
-    lessons: { saved: 2, waiting: 1, dropped: 0 },
+    lessons: { saved: 2, waiting: 1, dropped: 0, notSaved: 0 },
     ...patch,
   };
 }
@@ -56,7 +56,7 @@ export const BACKGROUND_JOBS: BackgroundJobListDto = {
       startedAt: '2026-11-22T09:00:00.000Z',
       endedAt: '2026-11-22T09:01:00.000Z',
       costUsd: 0.24,
-      lessons: { saved: 0, waiting: 0, dropped: 0 },
+      lessons: { saved: 0, waiting: 0, dropped: 0, notSaved: 0 },
     }),
     backgroundJob({
       id: 'lessons:seg-failed',

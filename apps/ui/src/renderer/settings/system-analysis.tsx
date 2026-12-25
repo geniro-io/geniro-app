@@ -238,7 +238,18 @@ export function SystemAnalysisPage({
       open.current = false;
     };
   }, []);
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<{
+    text: string;
+    /** No answer came, rather than a refusal: over once the daemon is back. */
+    unanswered: boolean;
+  } | null>(null);
+  useEffect(
+    () =>
+      client?.onReconnect(() =>
+        setStartError((was) => (was?.unanswered ? null : was)),
+      ),
+    [client],
+  );
   const [openError, setOpenError] = useState<string | null>(null);
   const { config, setConfig, profiles } = useAnalysisSetup();
   const [maxThreads, setMaxThreads] = useState<number | null>(null);
@@ -277,11 +288,14 @@ export function SystemAnalysisPage({
         openReport(run);
       }
     } catch (err) {
-      setStartError(
-        daemonErrorCode(err) === 'SYSTEM_ANALYSIS_NOTHING'
-          ? NOTHING_TO_ANALYSE
-          : describeDaemonError(err),
-      );
+      const code = daemonErrorCode(err);
+      setStartError({
+        text:
+          code === 'SYSTEM_ANALYSIS_NOTHING'
+            ? NOTHING_TO_ANALYSE
+            : describeDaemonError(err),
+        unanswered: code === null,
+      });
     }
   };
 
@@ -416,7 +430,7 @@ export function SystemAnalysisPage({
             </Button>
           </Row>
         </SettingsPanel>
-        {startError === null ? null : <ErrorText>{startError}</ErrorText>}
+        {startError === null ? null : <ErrorText>{startError.text}</ErrorText>}
       </SettingsGroup>
 
       <ToolUsageGroup api={statsApi} client={client} remote={remote} />

@@ -134,7 +134,7 @@ export const ARTIFACT_COMPONENT_STYLE = `
 :where(g-table[data-g-empty][data-g-mode="cards"]) :where(thead tr) { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 4px; padding: 0; background: none; border: 0; }
 :where(g-table[data-g-empty][data-g-mode="cards"]) :where(th) { display: block; padding: 0 8px; line-height: 22px; border: 1px solid ${border}; border-radius: 999px; white-space: normal; overflow-wrap: anywhere; }
 :where(g-table[data-g-mode="scroll"] [data-g="scroll"]) { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
-:where(g-table[data-g-mode="scroll"][data-g-end] [data-g="scroll"]) { -webkit-mask-image: none; mask-image: none; }
+:where(g-table[data-g-mode="scroll"][data-g-end] [data-g="scroll"], g-table[data-g-mode="scroll"] [data-g="scroll"]:focus-visible) { -webkit-mask-image: none; mask-image: none; }
 :where(g-table[data-g-mode="scroll"]) :where(th, td) { white-space: nowrap; }
 :where(g-table[data-g-mode="scroll"]) :where(tr > :first-child) { position: sticky; left: 0; z-index: 1; background: ${bg}; }
 :where(g-card g-table[data-g-mode="scroll"]) :where(tr > :first-child) { background: ${surface}; }

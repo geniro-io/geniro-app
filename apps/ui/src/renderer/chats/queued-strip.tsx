@@ -434,7 +434,7 @@ export function QueuedStrip({
                 <div
                   data-slot="queued-controls"
                   className={cn(
-                    'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5',
+                    'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5 max-sm:min-h-[44px] max-sm:pl-0',
                     index > 0 && 'border-t border-border',
                     // A phone's row cannot hold a failed message beside its
                     // words, and Retry is pressed on the whole of it.
@@ -479,81 +479,94 @@ export function QueuedStrip({
                     }}>
                     <GripVertical className="size-3 shrink-0" />
                   </Button>
+                  {/* A phone's row has no room for the note beside the words, so
+                      there it stands under them. */}
                   <span
+                    data-slot="queued-words"
                     className={cn(
-                      'min-w-[2.5rem] flex-auto truncate',
-                      failed &&
-                        'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
-                    )}
-                    title={message.text}>
-                    {label}
-                  </span>
-                  {message.text && imageCount > 0 ? (
-                    <span className="shrink-0 whitespace-nowrap">
-                      +{imageCount}
-                      {/* The word goes on a phone while the row says what is
-                        happening to it, so its buttons stay inside. */}
-                      <span className={cn(stated && 'max-sm:hidden')}>
-                        {imageCount === 1 ? ' image' : ' images'}
-                      </span>
+                      'contents',
+                      !failed &&
+                        'max-sm:-ml-[6px] max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-2',
+                    )}>
+                    <span
+                      className={cn(
+                        'min-w-[2.5rem] flex-auto truncate',
+                        !failed && 'max-sm:flex-1',
+                        failed &&
+                          'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
+                      )}
+                      title={message.text}>
+                      {label}
                     </span>
-                  ) : null}
-                  {/* The standing "sends when…" note gives way first and whole:
+                    {message.text && imageCount > 0 ? (
+                      <span className="shrink-0 whitespace-nowrap">
+                        +{imageCount}
+                        {/* The word goes on a phone while the row says what is
+                        happening to it, so its buttons stay inside. */}
+                        <span className={cn(stated && 'max-sm:hidden')}>
+                          {imageCount === 1 ? ' image' : ' images'}
+                        </span>
+                      </span>
+                    ) : null}
+                    {/* The standing "sends when…" note gives way first and whole:
                     once it no longer fits it wraps onto a second line this
                     one-line box clips, rather than shrinking to an ellipsis
                     that reads as a stray mark (the empty first item is what
                     lets it wrap at all). A stated note stays whole. */}
-                  {stated || !rowWaits ? (
-                    <span
-                      data-slot="queued-note"
-                      className={cn(
-                        'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
-                        stated ? 'shrink-0' : 'shrink-[1000]',
-                        failed && 'max-sm:mr-auto max-sm:pl-10',
-                        // Never fits a phone's row; the shelf's count says it.
-                        !stated && awaitsAnswer && isHead && 'max-sm:hidden',
-                      )}>
-                      <span aria-hidden="true" className="h-full w-0" />
-                      {/* The outcome of a Send-now outranks the standing "sends
+                    {stated || !rowWaits ? (
+                      <span
+                        data-slot="queued-note"
+                        className={cn(
+                          'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
+                          stated ? 'shrink-0' : 'shrink-[1000]',
+                          failed
+                            ? 'max-sm:mr-auto max-sm:pl-10'
+                            : 'max-sm:basis-full',
+                          // Never fits a phone's row; the shelf's count says it.
+                          !stated && awaitsAnswer && isHead && 'max-sm:hidden',
+                        )}>
+                        <span aria-hidden="true" className="h-full w-0" />
+                        {/* The outcome of a Send-now outranks the standing "sends
                     next": the user just acted on THIS row and is owed the
                     answer, where the position note is only ever ambient.
                     Only the HEAD goes out next — the old strip told every row
                     it was next, which on a three-deep queue was true of one. */}
-                      {steer !== null ? (
-                        <span
-                          className="whitespace-nowrap"
-                          title={
-                            steer === 'held'
-                              ? (heldReason ??
-                                'The run would not take it mid-turn — it goes out when this turn ends')
-                              : undefined
-                          }>
-                          {steer === 'sending' ? 'sending…' : 'still queued'}
-                        </span>
-                      ) : failed ? (
-                        <span className="whitespace-nowrap">
-                          sending failed
-                        </span>
-                      ) : !rowWaits ? (
-                        // The when-note is a PROMISE, and a queue that waits for the
-                        // user — paused, or with no turn running whose ending would
-                        // send it — does not make it. There this note is gone rather
-                        // than reworded: the row carries a labelled Send instead,
-                        // which says which row is next by being the one that offers
-                        // the press — and a note beside a button that names the same
-                        // fact is the queue strip saying it twice on one line.
-                        <span
-                          data-slot="queued-when"
-                          title={isHead ? headNote : 'after the first'}
-                          className={cn(
-                            'whitespace-nowrap',
-                            awaitsAnswer && isHead && 'text-attention',
-                          )}>
-                          {isHead ? headNote : 'after the first'}
-                        </span>
-                      ) : null}
-                    </span>
-                  ) : null}
+                        {steer !== null ? (
+                          <span
+                            className="whitespace-nowrap"
+                            title={
+                              steer === 'held'
+                                ? (heldReason ??
+                                  'The run would not take it mid-turn — it goes out when this turn ends')
+                                : undefined
+                            }>
+                            {steer === 'sending' ? 'sending…' : 'still queued'}
+                          </span>
+                        ) : failed ? (
+                          <span className="whitespace-nowrap">
+                            sending failed
+                          </span>
+                        ) : !rowWaits ? (
+                          // The when-note is a PROMISE, and a queue that waits for the
+                          // user — paused, or with no turn running whose ending would
+                          // send it — does not make it. There this note is gone rather
+                          // than reworded: the row carries a labelled Send instead,
+                          // which says which row is next by being the one that offers
+                          // the press — and a note beside a button that names the same
+                          // fact is the queue strip saying it twice on one line.
+                          <span
+                            data-slot="queued-when"
+                            title={isHead ? headNote : 'after the first'}
+                            className={cn(
+                              'whitespace-nowrap',
+                              awaitsAnswer && isHead && 'text-attention',
+                            )}>
+                            {isHead ? headNote : 'after the first'}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </span>
                   <button
                     type="button"
                     data-slot="queued-send-now"

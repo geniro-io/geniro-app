@@ -4,7 +4,10 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { ErrorBanner } from '../components/error-banner';
 import { Button } from '../components/ui/button';
 import { Dialog, VIEWER_HEADER_BUTTON_CLASS } from '../components/ui/dialog';
-import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
+import {
+  FOCUSABLE_SELECTOR,
+  TAB_PASSES_THROUGH,
+} from '../components/ui/focus-trap';
 import { ArtifactFrame } from './artifact-frame';
 import { ArtifactSaveButton, type ArtifactSaver } from './artifact-save';
 import { ArtifactShareButton } from './artifact-share';
@@ -180,20 +183,23 @@ export function ArtifactDialog({
 /**
  * The dialog's last tab stop. Its trap turns back at the last one, which was
  * before the page, and hears no key pressed inside the page: Tab out of the
- * page lands here and goes to the header, Shift+Tab from the header the other way.
+ * page lands here and goes to the header; Shift+Tab from the header passes
+ * through here to the page's own last stop.
  */
 function PageEnd() {
   return (
     <span
       data-slot="artifact-page-end"
+      {...{ [TAB_PASSES_THROUGH]: '' }}
       tabIndex={0}
       aria-hidden
       className="sr-only"
       onFocus={(event) => {
         const card = event.currentTarget.closest('[role="dialog"]');
         const first = card?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-        const page = card?.querySelector('iframe');
-        (event.relatedTarget === first ? (page ?? first) : first)?.focus();
+        if (event.relatedTarget !== first && event.relatedTarget !== card) {
+          first?.focus();
+        }
       }}
     />
   );

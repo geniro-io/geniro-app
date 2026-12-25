@@ -715,7 +715,7 @@ export function TaskDetail({
       )}
       <div
         data-keyboard-actions=""
-        className="flex flex-wrap items-center justify-end gap-[8px]">
+        className="flex flex-wrap items-center justify-end gap-[8px] max-sm:pb-[6px]">
         {bodyTrouble === null && bodyOverLimit === 0 ? null : (
           <span className="mr-auto flex min-w-0">
             <SaveState

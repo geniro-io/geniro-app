@@ -985,7 +985,7 @@ function unsetVariablesOf(server: McpServerFile): string[] {
 }
 
 function variablesNotSet(names: readonly string[]): string {
-  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not set in Geniro’s environment — edit the server and write ${names.length === 1 ? 'its value' : 'their values'}`;
+  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not set in Geniro’s environment — edit the server on your Mac`;
 }
 
 /** Changes with the file's text and its secret values; never holds a value itself. */

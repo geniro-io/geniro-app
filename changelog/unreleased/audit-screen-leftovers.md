@@ -1,6 +1,7 @@
 ### Improved
 
 - On a phone, the hint at the foot of a question card is short enough to read whole
+- On a phone, a queued message says under its words when it will be sent, and the header of Review changes takes two lines instead of three
 
 ### Fixed
 
@@ -12,6 +13,8 @@
 - Picks on an agent's page that were not saved yet survive a reload
 - A card title that could not be saved stays in its field and says so, instead of going back to the old name
 - What you typed in a card's title and description or in a project's instructions, and changes to a project's team that were refused before you left the page, survive a reload and a quit
-- Tab reaches the links and buttons of a page opened full screen
+- Tab and Shift+Tab reach the links and buttons of a page opened full screen, and a table that scrolls sideways shows when it has the focus
 - Turning an agent's switch on one device no longer undoes a change made on another at the same moment
 - A plugin whose file changed no longer pushes the blocks below it down
+- "daemon unreachable" under **Start analysis** goes away once the connection is back
+- An MCP server whose variable is not set says to edit it on your Mac, since a phone cannot

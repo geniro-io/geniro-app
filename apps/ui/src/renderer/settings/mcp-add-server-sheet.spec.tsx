@@ -178,6 +178,19 @@ describe('McpAddServerSheet — a variable’s Secret switch', () => {
     await typeIn('input[aria-label="Variable name"]', 'GITHUB_TOKEN_OLD');
     expect(switchNamed('Secret').getAttribute('aria-checked')).toBe('false');
   });
+
+  it('keeps the same field under the caret when the value turns out to be a reference', async () => {
+    await renderSheet();
+    await press(buttonNamed('Command'));
+    await press(buttonNamed('Add variable'));
+    await typeIn('input[aria-label="Variable name"]', 'GITHUB_TOKEN');
+    const field = fieldOf('input[aria-label="Secret value"]');
+
+    await typeIn('input[aria-label="Secret value"]', '${MY_TOKEN}');
+
+    expect(switchNamed('Secret').getAttribute('aria-checked')).toBe('false');
+    expect(fieldOf('input[aria-label="Value"]')).toBe(field);
+  });
 });
 
 describe('McpAddServerSheet — editing a server', () => {

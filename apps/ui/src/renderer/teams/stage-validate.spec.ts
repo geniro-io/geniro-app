@@ -43,7 +43,7 @@ describe('validateStages (twin of the daemon validator)', () => {
       members: MEMBERS,
     });
     expect(codes(errors)).toEqual(['STAGE_CYCLE']);
-    expect(errors[0]!.message).toContain('b → c → b');
+    expect(errors[0]!.message).toContain('“B” → “C” → “B”');
   });
 
   it('refuses a graph in which every stage is named as a next stage', () => {
@@ -63,7 +63,7 @@ describe('validateStages (twin of the daemon validator)', () => {
       members: MEMBERS,
     });
     expect(codes(errors)).toEqual(['STAGE_MULTIPLE_STARTS']);
-    expect(errors[0]!.message).toContain("'a', 'b'");
+    expect(errors[0]!.message).toContain('“A”, “B”');
   });
 
   it('refuses a duplicate id, an unknown next and a next listed twice', () => {

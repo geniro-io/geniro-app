@@ -200,6 +200,31 @@ describe('TeamChatService', () => {
     expect(input.title).toBe('Team: Dev Team');
   });
 
+  it('starts, lists and reopens a chat about a team whose file does not load, by the name it states', async () => {
+    const path = join(dir, 'broken.team.yaml');
+    await writeFile(path, 'name: Broken Team\nmembers: nobody\n');
+
+    await service.start('broken', CHIPS);
+    await expect(service.list('broken')).resolves.toEqual([]);
+    chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
+    await expect(service.reopen('broken', 'existing-run')).resolves.toEqual(
+      runWire('existing-run'),
+    );
+
+    const [input] = chats.createChat.mock.calls[0] as [
+      Parameters<ChatService['createChat']>[0],
+    ];
+    expect(input.title).toBe('Team: Broken Team');
+    expect(input.teamInstructions).toContain(path);
+  });
+
+  it('refuses a chat about a team the library does not hold', async () => {
+    await expect(service.start('missing', CHIPS)).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(chats.createChat).not.toHaveBeenCalled();
+  });
+
   it('looks the builder chat up without opening one', async () => {
     expect(await service.find('reviewer')).toBeNull();
     chats.findTeamChat.mockResolvedValue(runWire('existing-run'));

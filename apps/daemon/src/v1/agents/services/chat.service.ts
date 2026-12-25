@@ -455,6 +455,19 @@ function changeChatSummaryOf(run: Run): ChangeChatSummary {
   };
 }
 
+/**
+ * Of the chats about one team or project, the one its page follows: the one at
+ * work, else the last used, since an earlier chat can be continued.
+ */
+function followedOf(runs: readonly Run[]): Run | undefined {
+  const working = runs.filter((run) => run.status === 'running');
+  return (working.length > 0 ? working : runs).reduce<Run | undefined>(
+    (last, run) =>
+      last === undefined || run.updatedAt > last.updatedAt ? run : last,
+    undefined,
+  );
+}
+
 /** A deferred card another module raised — one that stands across turns. */
 /** The sentence under the badge while a turn is held for `count` units. */
 /** Notes as the row holds them: null for blank ones. */
@@ -4073,14 +4086,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * One chat opened to edit a library team — `runId`, or the newest, which
-   * is the one the team's page follows — or null if there is none.
+   * One chat opened to edit a library team — `runId`, or the one the team's
+   * page follows ({@link followedOf}) — or null if there is none.
    */
   async findTeamChat(slug: string, runId?: string): Promise<RunWire | null> {
     const em = this.em.fork();
     const runs = await this.runDao.listEditingTeam(slug, em);
     const run =
-      runId === undefined ? runs[0] : runs.find((each) => each.id === runId);
+      runId === undefined
+        ? followedOf(runs)
+        : runs.find((each) => each.id === runId);
     if (!run) {
       return null;
     }
@@ -4319,7 +4334,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.commandCenterSource = source;
   }
 
-  /** The command center's manager chat, or null — newest wins, as in {@link findTeamChat}. */
+  /** The command center's manager chat, or null — newest wins. */
   async findCommandCenterChat(): Promise<RunWire | null> {
     const em = this.em.fork();
     const [run] = await this.runDao.listCommandCenterChats(em);
@@ -4385,7 +4400,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
-  /** One of a project's own chats — `runId`, or the newest — or null, as in {@link findTeamChat}. */
+  /** One of a project's own chats — `runId`, or the one its page follows — or null, as in {@link findTeamChat}. */
   async findProjectChat(
     projectId: string,
     runId?: string,
@@ -4393,7 +4408,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const em = this.em.fork();
     const runs = await this.runDao.listEditingProject(projectId, em);
     const run =
-      runId === undefined ? runs[0] : runs.find((each) => each.id === runId);
+      runId === undefined
+        ? followedOf(runs)
+        : runs.find((each) => each.id === runId);
     if (!run) {
       return null;
     }

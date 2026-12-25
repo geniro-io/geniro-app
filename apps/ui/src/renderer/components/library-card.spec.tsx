@@ -23,6 +23,20 @@ function mount(element: ReactElement): HTMLDivElement {
   return container;
 }
 
+const described = (
+  description: string | null | undefined,
+): HTMLElement | null =>
+  mount(
+    <LibraryCard
+      label="Open Dev Team"
+      onOpen={() => undefined}
+      top={null}
+      title="Dev Team"
+      description={description}
+      line="3 members"
+    />,
+  ).querySelector<HTMLElement>('[data-slot="library-card-description"]');
+
 describe('LibraryCard', () => {
   it('opens the item from its press, named by its label', () => {
     const onOpen = vi.fn();
@@ -40,5 +54,28 @@ describe('LibraryCard', () => {
     )!;
     act(() => press.click());
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what the item is for in at most two lines, the whole of it in the tooltip', () => {
+    const about = 'Plans a change, builds it and reviews it. '.repeat(6).trim();
+    const shown = described(about)!;
+    expect(shown.textContent).toBe(about);
+    expect(shown.title).toBe(about);
+    expect(shown.className).toContain('line-clamp-2');
+  });
+
+  it('keeps the same two lines of room with no description, so a text that comes or goes moves nothing', () => {
+    const classes = described('Plans a change.')!.className;
+    expect(classes).toContain('min-h-[2lh]');
+    for (const blank of ['  ', '', null]) {
+      const empty = described(blank)!;
+      expect(empty.className).toBe(classes);
+      expect(empty.textContent).toBe('');
+      expect(empty.hasAttribute('title')).toBe(false);
+    }
+  });
+
+  it('keeps no such room on a card that has no description at all', () => {
+    expect(described(undefined)).toBeNull();
   });
 });

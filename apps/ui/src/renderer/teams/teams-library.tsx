@@ -19,15 +19,17 @@ import { cn } from '../components/ui/utils';
 import type { ProjectTargetRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
 import { targetOf } from '../tasks/task-target';
-import { TeamCard } from './team-card';
+import { isUnreadable, type LibraryEntry } from './library-order';
+import { TeamCard, UnreadableTeamCard } from './team-card';
 
 /**
  * The library of teams: a grid of cards, one per `*.team.yaml`, under a header
- * that creates one, with Import in its ⋯. `summaries` is null until the first
- * read lands. `projects` are those a card counts as running on its team.
+ * that creates one, with Import in its ⋯. `entries` is null until the first
+ * read lands, and is drawn in its own order. `projects` are those a card
+ * counts as running on its team.
  */
 export function TeamsLibrary({
-  summaries,
+  entries,
   error,
   onRetry,
   projects,
@@ -39,7 +41,7 @@ export function TeamsLibrary({
   onImport,
   warningsOf,
 }: {
-  summaries: readonly TeamSummary[] | null;
+  entries: readonly LibraryEntry[] | null;
   error: string | null;
   onRetry?: () => void;
   projects?: readonly ProjectTargetRef[];
@@ -58,7 +60,7 @@ export function TeamsLibrary({
     | undefined;
 }): React.JSX.Element {
   const projectsOf = useMemo(() => projectsByTeam(projects ?? []), [projects]);
-  const hasTeams = summaries === null || summaries.length > 0;
+  const hasTeams = entries === null || entries.length > 0;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader
@@ -83,11 +85,12 @@ export function TeamsLibrary({
             PEOPLE_PAGE_COLUMN,
             'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:pt-[16px]',
           )}>
-          {error && summaries !== null ? <ErrorText>{error}</ErrorText> : null}
+          {error && entries !== null ? <ErrorText>{error}</ErrorText> : null}
 
           <DataState
             what="teams"
-            data={summaries}
+            data={entries}
+            isEmpty={() => !hasTeams}
             error={error}
             loading="Loading teams…"
             {...(onRetry === undefined ? {} : { onRetry })}
@@ -100,19 +103,28 @@ export function TeamsLibrary({
             }>
             {(list) => (
               <ul data-slot="team-library" className={LIBRARY_GRID_CLASS}>
-                {list.map((summary) => {
-                  const warnings = warningsOf?.(summary.slug);
+                {list.map((entry) => {
+                  if (isUnreadable(entry)) {
+                    return (
+                      <UnreadableTeamCard
+                        key={entry.slug}
+                        team={entry}
+                        onOpen={onOpen}
+                      />
+                    );
+                  }
+                  const warnings = warningsOf?.(entry.slug);
                   return (
                     <TeamCard
-                      key={summary.slug}
-                      summary={summary}
+                      key={entry.slug}
+                      summary={entry}
                       warningCount={warnings?.count ?? null}
                       warningsCheckedAt={warnings?.mcpCheckedAt ?? null}
                       blocking={warnings?.blocking ?? false}
-                      projects={projectsOf.get(summary.slug)}
+                      projects={projectsOf.get(entry.slug)}
                       onOpen={onOpen}
                       onDelete={onDelete}
-                      deleteAsking={deleteAsking === summary.slug}
+                      deleteAsking={deleteAsking === entry.slug}
                       onDeleteDropped={onDeleteDropped}
                     />
                   );

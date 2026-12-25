@@ -398,6 +398,7 @@ export function ProjectDetail({
         ? null
         : ((await apis.projects.getProjectChat({ projectId: project.id }))
             .chat ?? null),
+    oneOfSeveral: true,
     onTurnEnded: () => afterChatTurn(),
   });
   const chatWorking = projectChat.working;

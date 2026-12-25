@@ -76,6 +76,7 @@ import type {
   TeamSummaryDto,
   ThreadAnalysisDto,
   TrustFolderDto,
+  UnreadableTeamDto,
   UploadTeamAvatarDto,
 } from '../models/index';
 
@@ -1755,6 +1756,43 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async listTeams(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<TeamSummaryDto>> {
         const response = await this.listTeamsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listUnreadableTeamsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<UnreadableTeamDto>>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/unreadable`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listUnreadableTeams(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<UnreadableTeamDto>> {
+        const response = await this.listUnreadableTeamsRaw(initOverrides);
         return await response.value();
     }
 

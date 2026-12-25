@@ -29690,6 +29690,43 @@ export interface UiLogDto {
 /**
  * 
  * @export
+ * @interface UnreadableTeamDto
+ */
+export interface UnreadableTeamDto {
+    /**
+     * Library file name without the .team.yaml suffix
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    slug: string;
+    /**
+     * The name the file states, or its slug when it states none
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    name: string;
+    /**
+     * Absolute path of the file
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    path: string;
+    /**
+     * Why it does not load
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    reason: string;
+    /**
+     * Last write of the file, ISO-8601
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    updatedAt: string;
+}
+/**
+ * 
+ * @export
  * @interface UpdateChatSettingsDto
  */
 export interface UpdateChatSettingsDto {

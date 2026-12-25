@@ -28,6 +28,12 @@ import {
 import { boardCard } from '../__fixtures__/board-cards';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import {
+  CLEAR_LANDING,
+  followRecord,
+  PULL_REQUEST_URL,
+  pullRequestResult,
+} from '../__fixtures__/pull-request-follows';
 import { createSettingsStore } from '../__fixtures__/settings-store';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
 import { afterPopstate } from '../__tests__/after-popstate';
@@ -289,6 +295,11 @@ const sharesApi = vi.hoisted(() => ({
   listShares: vi.fn(() => Promise.resolve({ shares: [] })),
 }));
 const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
+/** Unset but for a case that reads what geniro does about a thread's pull requests. */
+const pullRequestsApi = vi.hoisted(() => ({
+  current: undefined as
+    Pick<DaemonApis['pullRequests'], 'listPullRequestFollows'> | undefined,
+}));
 const commandCenterApi = vi.hoisted(() => ({
   listCommandCenterNotices: vi.fn(() => Promise.resolve({ notices: [] })),
   reportCommandCenterNoticeReadings: vi.fn(() => Promise.resolve()),
@@ -315,6 +326,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     commandCenter: commandCenterApi,
     mcpRegistry: mcpRegistryApi,
     tasks: tasksApi,
+    pullRequests: pullRequestsApi.current,
   })),
 }));
 // The module reads `window.geniro` once at import, before this spec installs its
@@ -6658,6 +6670,64 @@ describe('Chats — the shelf’s pull requests', () => {
         '[data-slot="thread-inspector"] [data-slot="thread-inspector-tab"][data-tab="pulls"]',
       ),
     ).not.toBeNull();
+  });
+});
+
+describe('Chats — what geniro does about a thread’s pull requests', () => {
+  it('shows it on the chip above the composer and in the agents panel, and reads it again when the list opens', async () => {
+    const listPullRequestFollows = vi.fn(async () => ({
+      follows: [followRecord({ needsUser: 'tries' })],
+    }));
+    pullRequestsApi.current = {
+      listPullRequestFollows:
+        listPullRequestFollows as unknown as DaemonApis['pullRequests']['listPullRequestFollows'],
+    };
+    onTestFinished(() => {
+      pullRequestsApi.current = undefined;
+    });
+    window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({
+        ...pullRequestResult({
+          landing: { ...CLEAR_LANDING, checks: 'failed' },
+        }),
+        ref,
+      })),
+    );
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        pullRequests: [
+          {
+            owner: 'o',
+            repo: 'r',
+            number: 482,
+            url: PULL_REQUEST_URL,
+            seq: 1,
+            opened: true,
+          },
+        ],
+      },
+    ]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    const chip = container.querySelector('[data-slot="pull-request-chip"]')!;
+    expect(chip.textContent).toContain('needs you');
+
+    const reads = listPullRequestFollows.mock.calls.length;
+    await clickEl(chip.querySelector('button')!);
+    expect(listPullRequestFollows.mock.calls.length).toBeGreaterThan(reads);
+
+    await act(async () => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Show in the panel')!
+        .click();
+    });
+    const panel = container.querySelector('[data-slot="thread-inspector"]')!;
+    expect(panel.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(
+      panel.querySelector('[data-slot="pull-request-line"]')?.textContent,
+    ).toContain('CI still fails after 3 tries');
   });
 });
 

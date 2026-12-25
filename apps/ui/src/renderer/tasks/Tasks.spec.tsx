@@ -13,6 +13,12 @@ import {
 
 import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import {
+  CLEAR_LANDING,
+  followRecord,
+  PULL_REQUEST_URL,
+  pullRequestResult,
+} from '../__fixtures__/pull-request-follows';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { pastDoubleTap } from '../__tests__/changed-question';
 import { withHistoryPages } from '../__tests__/history-page';
@@ -66,6 +72,8 @@ const mocks = vi.hoisted(() => ({
   ),
   capabilities: undefined as
     { getCapabilities: () => Promise<unknown> } | undefined,
+  pullRequests: undefined as
+    { listPullRequestFollows: () => Promise<unknown> } | undefined,
 }));
 
 vi.mock('../daemon-api', async (importOriginal) => ({
@@ -124,6 +132,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     labelInstructions: { listLabelInstructions: mocks.listLabelInstructions },
     agents: {},
     capabilities: mocks.capabilities,
+    pullRequests: mocks.pullRequests,
   }),
 }));
 
@@ -183,6 +192,7 @@ beforeEach(() => {
 
 afterEach(() => {
   mocks.capabilities = undefined;
+  mocks.pullRequests = undefined;
   vi.clearAllMocks();
 });
 
@@ -2165,6 +2175,52 @@ describe('the autopilot popover on the every-project board', () => {
     });
 
     expect(onOpenProjectPage).toHaveBeenCalledWith('p-paused');
+  });
+});
+
+describe('a card’s pull request on the board', () => {
+  it('says under it on the Result tab what geniro does about it', async () => {
+    mocks.pullRequests = {
+      listPullRequestFollows: async () => ({
+        follows: [followRecord({ needsUser: 'tries' })],
+      }),
+    };
+    window.geniro.getPullRequestsByRef = async (refs) =>
+      refs.map((ref) => ({
+        ...pullRequestResult({
+          landing: { ...CLEAR_LANDING, checks: 'failed' },
+        }),
+        ref,
+      }));
+    mocks.reconcileTasks.mockResolvedValue([
+      card({
+        status: TaskStatus.InReview,
+        runId: 'run-1',
+        pullRequests: [
+          {
+            owner: 'o',
+            repo: 'r',
+            number: 482,
+            url: PULL_REQUEST_URL,
+            seq: 1,
+          },
+        ],
+      }),
+    ]);
+    const el = await board();
+    await act(async () => {
+      cardNode(el).click();
+    });
+    await act(async () => {
+      [...document.body.querySelectorAll('button')]
+        .find((button) => button.textContent?.includes('Result'))!
+        .click();
+    });
+
+    expect(
+      document.body.querySelector('[data-slot="pull-request-line"]')
+        ?.textContent,
+    ).toContain('CI still fails after 3 tries');
   });
 });
 

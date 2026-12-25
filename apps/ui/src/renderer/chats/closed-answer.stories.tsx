@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { ApprovalCard } from './approval-card';
 import { ClosedAnswer } from './closed-answer';
-import { AnswerRefusalContext } from './use-picture-answers';
+import { AnswerRefusalContext } from './use-question-answers';
 
 const QUESTIONS = [
   {

@@ -19,11 +19,16 @@ export function readRunRecords<T>(
   }
 }
 
-export function writeRunRecords<T>(key: string, records: RunRecords<T>): void {
+/** False when the browser would not keep it. */
+export function writeRunRecords<T>(
+  key: string,
+  records: RunRecords<T>,
+): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(records));
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 

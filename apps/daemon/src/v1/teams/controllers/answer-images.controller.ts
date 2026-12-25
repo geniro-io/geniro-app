@@ -13,8 +13,8 @@ import { AnswerWithImagesDto } from '../../agents/dto/chat.dto';
 import { AnswerImagesService } from '../services/answer-images.service';
 
 /**
- * A question answered with pictures, in a chat, a team run or the manager's
- * relay of either; an answer without any goes over the socket's `verdict`.
+ * A question answered in words, with or without pictures, in a chat, a team run
+ * or the manager's relay of either; every other verdict goes over the socket's `verdict`.
  */
 @Controller('v1/chats/:runId/questions')
 @ApiTags('chats')

@@ -261,7 +261,7 @@ export function CallMessagePanel({
             waitingNote={
               !stopped
                 ? `${callee}’s call has ended, so nothing more goes out`
-                : takesMessages
+                : takesMessages && failed?.held !== true
                   ? 'sending failed; press Retry or send another message to try again'
                   : 'sending failed, so nothing goes out until you press Retry'
             }

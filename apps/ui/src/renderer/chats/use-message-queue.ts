@@ -149,7 +149,11 @@ const NO_HANDLERS: MessageQueueHandlers = {
   onFailed: () => {},
 };
 
-const EMPTY_RESTORE: RestoredQueueState = { queues: {}, paused: new Set() };
+const EMPTY_RESTORE: RestoredQueueState = {
+  queues: {},
+  paused: new Set(),
+  returned: new Map(),
+};
 
 export interface SteerOutcome {
   state: 'sending' | 'held';

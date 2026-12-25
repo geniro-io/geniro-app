@@ -82,7 +82,11 @@ import {
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
-import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
+import {
+  createLiveValue,
+  useOwnLiveValue,
+  useSettledLiveValue,
+} from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { keepIfSame } from '../components/same-read';
@@ -206,6 +210,7 @@ import {
   ComposerPicturesContext,
   imagesAttachedNote,
   imagesInsideNote,
+  isQuestionRow,
   questionsOfRelay,
 } from './approval-card';
 import { ArchivedBar } from './archived-bar';
@@ -271,6 +276,7 @@ import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
+import { type ParkedDraft } from './composer-draft-store';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import { composerMemoryOf, type SentListener } from './composer-memory';
 import {
@@ -740,13 +746,13 @@ import {
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
+import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import {
   AnswerRefusalContext,
   requestKeyOf,
   type UnsentAnswer,
-  usePictureAnswers,
-} from './use-picture-answers';
-import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
+  useQuestionAnswers,
+} from './use-question-answers';
 import { useQueueHandover } from './use-queue-handover';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
@@ -1257,6 +1263,20 @@ async function chatGitStamp(cwd: string): Promise<{
 
 /** Draft key for the landing composer, which has no run id of its own. */
 const NEW_CHAT_DRAFT = '__new__';
+/** What a new chat still on its way reads as, should the page reload under it. */
+const UNANSWERED: UnsentReason = {
+  said: 'Geniro didn’t answer',
+  detail: null,
+  lost: true,
+};
+
+const DRAFT_UNSAVED =
+  'This draft could not be saved on this device — a reload would lose it.';
+
+const lostPicturesNotice = (count: number): string =>
+  count === 1
+    ? 'A picture was too large to keep through the reload. Attach it again.'
+    : `${count} pictures were too large to keep through the reload. Attach them again.`;
 
 /** The strip's source for a refused change of a one-agent chat's settings. */
 const CHAT_SETTINGS_SOURCE = 'chat-settings';
@@ -1626,7 +1646,13 @@ export function Chats({
    * on every thread switch because it was left open in another one is the
    * opposite of what a drawer is for.
    */
-  const [composerText] = useState(createComposerText);
+  const [composerMemory] = useState(() =>
+    composerMemoryOf(client, hosted?.queueScope ?? null),
+  );
+  const [initialDraft] = useState(() =>
+    composerMemory.drafts.get(NEW_CHAT_DRAFT),
+  );
+  const [composerText] = useState(() => createComposerText(initialDraft?.text));
   const setInput = composerText.set;
   /**
    * The unsent message each thread is holding, with its staged images.
@@ -1646,9 +1672,6 @@ export function Chats({
    * Keyed by run id, with {@link NEW_CHAT_DRAFT} standing in for the landing
    * card, which is a composer the user can equally leave half-filled.
    */
-  const [composerMemory] = useState(() =>
-    composerMemoryOf(client, hosted?.queueScope ?? null),
-  );
   const draftsRef = useRef(composerMemory.drafts);
   /**
    * Whose draft the composer on screen is — a run id, or
@@ -1660,25 +1683,58 @@ export function Chats({
   // the follow-up card are never mounted at once, so one stage serves both.
   // Routed, because that one stage serves every thread's draft in turn and a
   // read can outlive the switch between two of them.
-  const attachments = useAttachments(browserImageCodec, {
-    current: () => composerOwnerRef.current,
-    elsewhere: (owner, attachment) => {
-      const draft = draftsRef.current.get(owner);
-      const images = draft?.images ?? [];
-      // The cap the live stage enforces, applied where nothing can say so: the
-      // draft is off screen, so the surplus image is dropped rather than
-      // parked where the daemon would refuse the whole message over it.
-      if (images.length >= MAX_ATTACHMENTS) {
-        return;
-      }
-      draftsRef.current.set(owner, {
-        text: draft?.text ?? '',
-        images: [...images, attachment],
-      });
+  const [stagedImages] = useState(() =>
+    createLiveValue<StagedAttachment[]>(initialDraft?.images ?? []),
+  );
+  const attachments = useAttachments(
+    browserImageCodec,
+    {
+      current: () => composerOwnerRef.current,
+      elsewhere: (owner, attachment) => {
+        const draft = draftsRef.current.get(owner);
+        const images = draft?.images ?? [];
+        // The cap the live stage enforces, applied where nothing can say so: the
+        // draft is off screen, so the surplus image is dropped rather than
+        // parked where the daemon would refuse the whole message over it.
+        if (images.length >= MAX_ATTACHMENTS) {
+          return;
+        }
+        draftsRef.current.set(owner, {
+          text: draft?.text ?? '',
+          images: [...images, attachment],
+        });
+      },
     },
-  });
+    stagedImages,
+  );
   const attachmentsRef = useRef<StagedAttachment[]>([]);
   attachmentsRef.current = attachments.attachments;
+  /** The box on screen is stored as it is written, so a reload brings it back. */
+  const storeDraft = useLatestCallback((): void => {
+    const owner = composerOwnerRef.current;
+    draftsRef.current.set(owner, {
+      text: composerText.get(),
+      images: attachmentsRef.current,
+    });
+    if (composerMemory.unsaved(owner)) {
+      setError(DRAFT_UNSAVED);
+    }
+  }, [composerText, composerMemory]);
+  useEffect(
+    () => composerText.subscribe(storeDraft),
+    [composerText, storeDraft],
+  );
+  useEffect(() => {
+    storeDraft();
+  }, [attachments.attachments, storeDraft]);
+  useEffect(() => {
+    if (initialDraft?.lostImages) {
+      attachments.restore(
+        initialDraft.images,
+        lostPicturesNotice(initialDraft.lostImages),
+      );
+    }
+  }, []);
   // The paperclip. Images join the stage above; anything else becomes a path
   // in the text — its own on the Mac, an uploaded copy's on a phone — written
   // into whichever draft it was picked for. See `useFileAttach`.
@@ -2031,6 +2087,20 @@ export function Chats({
     void hostedRef.current?.onTurnSettled?.();
   });
 
+  /** Draws a stored draft. Its pictures first: writing the text stores the box. */
+  const showDraft = useLatestCallback(
+    (draft: ParkedDraft | undefined): void => {
+      const staged = draft?.images ?? [];
+      attachmentsRef.current = staged;
+      setInput(draft?.text ?? '');
+      attachments.restore(
+        staged,
+        draft?.lostImages ? lostPicturesNotice(draft.lostImages) : undefined,
+      );
+    },
+    [attachments],
+  );
+
   /**
    * Park the composer's contents under `from`, and put `to`'s back.
    *
@@ -2052,14 +2122,14 @@ export function Chats({
         draftsRef.current.delete(fromKey);
       }
       const incoming = draftsRef.current.get(to ?? NEW_CHAT_DRAFT);
-      setInput(incoming?.text ?? '');
-      attachments.restore(incoming?.images ?? []);
+      // The owner first: writing the text stores the box.
       composerOwnerRef.current = to ?? NEW_CHAT_DRAFT;
+      showDraft(incoming);
       if (from === null) {
         leaveNewChat();
       }
     },
-    [attachments],
+    [showDraft],
   );
 
   /**
@@ -2071,9 +2141,7 @@ export function Chats({
    * images only onto an empty stage.
    */
   /** Per run: the words a drop put back into its composer, and the messages they were. */
-  const restoredUnsentRef = useRef(
-    new Map<string, { text: string; deliveryIds: string[] }>(),
-  );
+  const restoredUnsentRef = useRef(composerMemory.restored);
   const restoreUnsent = useLatestCallback(
     (
       runId: string,
@@ -2181,22 +2249,18 @@ export function Chats({
           : draftsRef.current.get(from);
       draftsRef.current.delete(from);
       if (onScreen === from) {
-        setInput('');
-        attachments.restore([]);
-        attachmentsRef.current = [];
+        showDraft(undefined);
       }
       if (draft === undefined) {
         return;
       }
       if (onScreen === to) {
-        setInput(draft.text);
-        attachments.restore(draft.images);
-        attachmentsRef.current = draft.images;
+        showDraft(draft);
       } else {
         draftsRef.current.set(to, draft);
       }
     },
-    [attachments],
+    [showDraft],
   );
 
   /**
@@ -2214,13 +2278,28 @@ export function Chats({
    */
   const [unsentMessages, setUnsentMessages] = useState<
     readonly UnsentMessage[]
-  >([]);
+  >(() =>
+    composerMemory.keptApart().map(([box, kept]) => ({
+      ...kept,
+      box,
+      text: composerMemory.drafts.get(box)?.text ?? '',
+    })),
+  );
   /**
    * Counts the new chats begun on the new-chat page. Leaving that page, or
    * pressing New chat on it, ends the one there: its message, on its way or
    * refused, takes its box along, and what is written next is another chat's.
    */
-  const newChatVisit = useRef(0);
+  // After a reload the kept messages still hold their boxes: count past them.
+  const [lastVisit] = useState(() =>
+    Math.max(
+      0,
+      ...[...composerMemory.drafts.keys()]
+        .filter((box) => box.startsWith(`${NEW_CHAT_DRAFT}:`))
+        .map((box) => Number(box.slice(NEW_CHAT_DRAFT.length + 1))),
+    ),
+  );
+  const newChatVisit = useRef(lastVisit);
   /** Move the new-chat box's contents to a box of their own. */
   const partFromNewChat = useLatestCallback((): string => {
     newChatVisit.current += 1;
@@ -2232,6 +2311,10 @@ export function Chats({
   const keepUnsent = useLatestCallback(
     (message: Omit<UnsentMessage, 'text'>): void => {
       const { text } = draftsRef.current.get(message.box) ?? { text: '' };
+      composerMemory.keepApart(message.box, {
+        place: message.place,
+        reason: message.reason,
+      });
       setUnsentMessages((held) => [...held, { ...message, text }]);
     },
     [],
@@ -2244,6 +2327,11 @@ export function Chats({
       send.place = newChatPlace();
       send.box = partFromNewChat();
       pendingSends.handOver(NEW_CHAT_DRAFT, send.box);
+      // A reload may come before the answer does.
+      composerMemory.keepApart(send.box, {
+        place: send.place,
+        reason: UNANSWERED,
+      });
       return;
     }
     if (refused === null) {
@@ -2493,6 +2581,34 @@ export function Chats({
     onRunMissedRef,
     pinned: hosted === null ? null : { open: hosted.open },
   });
+
+  const sendCallMessage = useLatestCallback(
+    async (
+      target: CallTarget,
+      text: string,
+      images: SendMessageDtoImagesInner[],
+      clientMessageId: string,
+      resends?: string[],
+    ): Promise<void> => {
+      const userItem = await teamApi.sendTeamCallMessage({
+        runId: target.runId,
+        memberId: target.memberId,
+        callId: target.callId,
+        sendMessageDto: {
+          text,
+          clientMessageId,
+          ...(images.length > 0 ? { images } : {}),
+          ...(resends === undefined ? {} : { resends }),
+        },
+      });
+      addItem(userItem, true);
+    },
+    [teamApi, addItem],
+  );
+  const callQueues = useCallMessageQueues(
+    sendCallMessage,
+    hosted?.queueScope ?? null,
+  );
 
   // A message still on its way has started nothing: until the daemon confirms
   // it, or says itself that the run works, the thread reads as it stood.
@@ -6304,7 +6420,9 @@ export function Chats({
       // Nothing can ever show it again, so it must not be kept — the same rule
       // the daemon's own per-run maps follow, announced there on the bus.
       forgetContextReading(deleting.id);
+      composerMemory.forget(deleting.id);
       forgetThread(deleting.id);
+      callQueues.forgetRun(deleting.id);
       forgetReadMark(deleting.id);
       forgetThreadReply(deleting.id);
       setDeleting(null);
@@ -6324,6 +6442,7 @@ export function Chats({
     dropRun,
     closeOpenThread,
     forgetContextReading,
+    callQueues,
   ]);
 
   /**
@@ -6346,7 +6465,9 @@ export function Chats({
   const forgetDeletedRun = useLatestCallback(
     (runId: string): void => {
       forgetContextReading(runId);
+      composerMemory.forget(runId);
       forgetThread(runId);
+      callQueues.forgetRun(runId);
       forgetReadMark(runId);
       forgetThreadReply(runId);
       dropRun(runId, closeOpenThread);
@@ -6358,7 +6479,7 @@ export function Chats({
           : open,
       );
     },
-    [dropRun, closeOpenThread, forgetContextReading],
+    [dropRun, closeOpenThread, forgetContextReading, callQueues],
   );
   useEffect(
     () => client.onRunDeleted(forgetDeletedRun),
@@ -7290,7 +7411,7 @@ export function Chats({
     [enqueueMessage],
   );
 
-  const pictureAnswers = usePictureAnswers<ChatItem>(apis);
+  const questionAnswers = useQuestionAnswers<ChatItem>(apis);
   /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
   const closedAnswerSenderOf = useLatestCallback(
     (item: ChatItem): SendClosedAnswer | undefined => {
@@ -7348,7 +7469,12 @@ export function Chats({
         ...(images ?? []),
         ...borrowed.map(({ mediaType, data }) => ({ mediaType, data })),
       ];
-      if (allow && sentAnswer !== undefined && pictures.length > 0) {
+      if (
+        allow &&
+        sentAnswer !== undefined &&
+        (pictures.length > 0 ||
+          (optionId === undefined && isQuestionRow(item.payload)))
+      ) {
         const takeFromComposer = (): void => {
           if (borrowed.length > 0) {
             clearSent(item.runId, {
@@ -7357,7 +7483,7 @@ export function Chats({
             });
           }
         };
-        return pictureAnswers
+        return questionAnswers
           .send({
             runId: item.runId,
             requestId,
@@ -7369,24 +7495,30 @@ export function Chats({
             images: pictures,
             card: item,
           })
-          .then(takeFromComposer, (err: unknown) => {
-            if (
-              relay !== null &&
-              borrowed.length > 0 &&
-              daemonErrorCode(err) === 'QUESTION_CLOSED' &&
-              addToHeldAnswer({
-                runId: relay.threadRunId,
-                requestId: relay.threadRequestId ?? requestId,
-                questions: questionsOfRelay(relay),
-                images: borrowed,
-              })
-            ) {
+          .then(
+            () => {
               takeFromComposer();
-            }
-            throw err;
-          });
+              client.noteVerdictApplied(item.runId, requestId);
+            },
+            (err: unknown) => {
+              if (
+                relay !== null &&
+                borrowed.length > 0 &&
+                daemonErrorCode(err) === 'QUESTION_CLOSED' &&
+                addToHeldAnswer({
+                  runId: relay.threadRunId,
+                  requestId: relay.threadRequestId ?? requestId,
+                  questions: questionsOfRelay(relay),
+                  images: borrowed,
+                })
+              ) {
+                takeFromComposer();
+              }
+              throw err;
+            },
+          );
       }
-      pictureAnswers.forget(item.runId, requestId);
+      questionAnswers.forget(item.runId, requestId);
       const settingsApply =
         allow && sentAnswer === SETTINGS_APPLY_ANSWER
           ? settingsApplyOfRow(item.payload)
@@ -7401,7 +7533,7 @@ export function Chats({
         client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
       }
     },
-    [client, clearSent, pictureAnswers],
+    [client, clearSent, questionAnswers],
   );
 
   /**
@@ -7508,7 +7640,7 @@ export function Chats({
         verdicts.has(id) ||
         unanswerableIds.has(id) ||
         deadRequestKeys.has(`${item.runId}:${id}`) ||
-        pictureAnswers.closed.has(requestKeyOf(item.runId, id)) ||
+        questionAnswers.closed.has(requestKeyOf(item.runId, id)) ||
         closedOnDaemon.has(item.id)
       ) {
         return null;
@@ -7519,21 +7651,24 @@ export function Chats({
       verdicts,
       unanswerableIds,
       deadRequestKeys,
-      pictureAnswers.closed,
+      questionAnswers.closed,
       closedOnDaemon,
     ],
   );
+  /** A worded answer the thread has since recorded a verdict for holds nothing to keep. */
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
       const id =
         item.kind === 'approval_request'
           ? payloadString(item.payload, 'id')
           : null;
-      return id === null
-        ? undefined
-        : pictureAnswers.unsent.get(requestKeyOf(item.runId, id));
+      if (id === null) {
+        return undefined;
+      }
+      const unsent = questionAnswers.unsent.get(requestKeyOf(item.runId, id));
+      return unsent?.pictures === 0 && verdicts.has(id) ? undefined : unsent;
     },
-    [pictureAnswers.unsent],
+    [questionAnswers.unsent, verdicts],
   );
   const refusedAsClosed = useLatestCallback(
     (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,
@@ -7651,7 +7786,7 @@ export function Chats({
     if (!runStateFresh) {
       return NO_OPEN_REQUESTS;
     }
-    const unsent = [...pictureAnswers.unsent.values()].flatMap(({ card }) =>
+    const unsent = [...questionAnswers.unsent.values()].flatMap(({ card }) =>
       card.runId === activeRunId ? [card] : [],
     );
     const open = withAnchors(runState.openRequests, unsent);
@@ -7665,7 +7800,7 @@ export function Chats({
     runStateFresh,
     openedRunId,
     activeRunId,
-    pictureAnswers.unsent,
+    questionAnswers.unsent,
   ]);
   const awaitingAnswer = useMemo(() => {
     const keys = new Set<string>();
@@ -7740,7 +7875,8 @@ export function Chats({
       const unsent = unsentAnswerOf(item);
       const toldClosed =
         requestId !== null &&
-        pictureAnswers.closed.has(requestKeyOf(item.runId, requestId));
+        questionAnswers.closed.has(requestKeyOf(item.runId, requestId)) &&
+        (unsent !== undefined || !verdicts.has(requestId));
       const settled =
         requestId !== null && unsent === undefined
           ? (verdicts.get(requestId) ?? null)
@@ -7815,7 +7951,7 @@ export function Chats({
       unanswerableIds,
       deadRequestKeys,
       unsentAnswerOf,
-      pictureAnswers.closed,
+      questionAnswers.closed,
       closedAnswerSenderOf,
       respondApproval,
       onOpenTeam,
@@ -8174,30 +8310,6 @@ export function Chats({
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
       ? activeRun.id
       : null;
-  const sendCallMessage = useLatestCallback(
-    async (
-      target: CallTarget,
-      text: string,
-      images: SendMessageDtoImagesInner[],
-      clientMessageId: string,
-      resends?: string,
-    ): Promise<void> => {
-      const userItem = await teamApi.sendTeamCallMessage({
-        runId: target.runId,
-        memberId: target.memberId,
-        callId: target.callId,
-        sendMessageDto: {
-          text,
-          clientMessageId,
-          ...(images.length > 0 ? { images } : {}),
-          ...(resends === undefined ? {} : { resends: [resends] }),
-        },
-      });
-      addItem(userItem, true);
-    },
-    [teamApi, addItem],
-  );
-  const callQueues = useCallMessageQueues(sendCallMessage);
   const settleStalledCall = useLatestCallback(
     async (call: StalledCallTarget, choice: 'resume' | 'stop') => {
       await (choice === 'resume'
@@ -8298,7 +8410,12 @@ export function Chats({
           }
           const deliveryId = userDeliveryId(item) ?? undefined;
           if (call !== 'run') {
-            callQueues.enqueue(call, text, images, deliveryId);
+            callQueues.enqueue(
+              call,
+              text,
+              images,
+              deliveryId === undefined ? undefined : [deliveryId],
+            );
             void callQueues.drain(call);
             return;
           }

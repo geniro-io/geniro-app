@@ -1622,6 +1622,24 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  async setUndeliveredAnswers(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { undeliveredAnswers: value },
+    );
+  }
+
+  async listRunsWithUndeliveredAnswers(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { undeliveredAnswers: { $ne: null } },
+      { disableIdentityMap: true },
+    );
+  }
+
   /**
    * Write a team run's card block (`Run.taskInstructions`), which the
    * executor reads at each pass; a chat's goes through

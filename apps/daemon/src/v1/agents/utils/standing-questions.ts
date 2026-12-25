@@ -32,6 +32,9 @@ export type HostQuestionResolver = (outcome: HostQuestionOutcome) => void;
 export class StandingQuestions {
   private readonly cards = new Map<string, StandingHostQuestion>();
 
+  /** `onCollected` hears of each held answer a later ask took. */
+  constructor(private readonly onCollected?: (requestId: string) => void) {}
+
   /**
    * What IDENTIFIES an ask. A retry after the client's deadline re-sends
    * exactly this, so the same words are the same question and get the same
@@ -56,7 +59,20 @@ export class StandingQuestions {
       return null;
     }
     this.cards.delete(key);
+    this.onCollected?.(card.requestId);
     return card.held;
+  }
+
+  /** Take the answers no ask came back for, once none can: the turn is over. */
+  takeHeld(): { requestId: string; outcome: HostQuestionOutcome }[] {
+    const left: { requestId: string; outcome: HostQuestionOutcome }[] = [];
+    for (const [key, card] of this.cards) {
+      if (card.held !== null) {
+        this.cards.delete(key);
+        left.push({ requestId: card.requestId, outcome: card.held });
+      }
+    }
+    return left;
   }
 
   /** OPEN a card nothing was asking for yet. */
@@ -120,22 +136,17 @@ export class StandingQuestions {
   }
 
   /**
-   * An answer arriving FROM the card. Nothing is lost when no call is on the
-   * line: the outcome is held for the retry, which is the whole point of the
-   * card outliving the call.
-   *
-   * Deliberately `void`. Whether it reached an agent is not a decision any
-   * caller can act on — the verdict is recorded either way, since a held answer
-   * reaches the agent a moment later — so returning it would offer a branch
-   * that must never be taken.
+   * An answer arriving FROM the card. False when no call is on the line: the
+   * outcome is then held for a retry, and what no retry collects by the end of
+   * the turn ({@link takeHeld}) is the caller's to send as a message.
    */
   deliver(
     key: string,
     card: StandingHostQuestion,
     outcome: HostQuestionOutcome,
-  ): void {
+  ): boolean {
     if (card.closed) {
-      return;
+      return false;
     }
     card.closed = true;
     const waiting = card.waiting;
@@ -143,9 +154,10 @@ export class StandingQuestions {
     if (waiting !== null) {
       this.cards.delete(key);
       waiting(outcome);
-      return;
+      return true;
     }
     card.held = outcome;
+    return false;
   }
 
   /**

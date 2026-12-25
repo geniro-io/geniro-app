@@ -127,7 +127,7 @@ export class SaveProjectInstructionsTool extends BaseMcpTool {
       return this.text(`Nothing saved: ${turn.reason}.`, true);
     }
     try {
-      const answer = await context.whileCancellable((signal) =>
+      const answer = await this.waiting(context, (signal) =>
         this.changes.save({ turn, ...change, ids }, (card) =>
           this.cards.propose(
             runId,
@@ -156,7 +156,7 @@ export class SaveProjectInstructionsTool extends BaseMcpTool {
   ): Promise<McpToolResult> {
     const { runId, memberId } = context;
     try {
-      const answer = await context.whileCancellable((signal) =>
+      const answer = await this.waiting(context, (signal) =>
         this.changes.saveForChat({ chatRunId: runId, ...change }, (card) =>
           this.cards.propose(
             runId,

@@ -292,18 +292,19 @@ export function NoticeHost(): React.JSX.Element | null {
 /**
  * The notice inside a surface that covers the page (a phone's full window, a
  * dialog), in place of the hosts under it while this is mounted. At the top by
- * default, since at the bottom it would lie on a window's message box.
+ * default, since at the bottom it would lie on a window's message box;
+ * `className` places it elsewhere in its positioned parent.
  */
 export function CoveringNoticeHost({
-  edge = 'top',
+  className = 'top-2',
 }: {
-  edge?: 'top' | 'bottom';
+  className?: string;
 }): React.JSX.Element | null {
   const controls = useContext(NoticeControlsContext);
   const id = useId();
   useLayoutEffect(() => controls?.cover(id), [controls, id]);
   return useContext(TopCoverContext) === id ? (
-    <HostedNotice className={edge === 'top' ? 'top-2' : 'bottom-2'} />
+    <HostedNotice className={className} />
   ) : null;
 }
 

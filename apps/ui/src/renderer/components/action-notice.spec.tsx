@@ -160,7 +160,7 @@ describe('CoveringNoticeHost', () => {
           <NoticeHost />
           {covers.map((name) => (
             <div key={name} data-cover={name} tabIndex={-1}>
-              <CoveringNoticeHost edge="bottom" />
+              <CoveringNoticeHost />
             </div>
           ))}
         </NoticeHostProvider>,

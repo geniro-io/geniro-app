@@ -319,6 +319,29 @@ describe('the Scheduled list', () => {
     const heading = sheet.querySelector('[data-slot="schedule-name"]')!;
     expect(heading.textContent).toBe(name);
     expect(heading.classList).toContain('whitespace-normal');
+    expect(heading.classList).toContain('overflow-y-auto');
+  });
+
+  it('gives the detail’s head one height for a short and a long name, so a rename moves no tab', async () => {
+    const headOf = (): HTMLElement =>
+      document.body.querySelector<HTMLElement>('[data-slot="schedule-head"]')!;
+    const el = await mount();
+    press(rowNamed(el, 'Dependency check').querySelector('button'));
+    await settle();
+    const short = headOf().className;
+    expect(short).toMatch(/(^| )h-\[\d+px\]( |$)/);
+
+    const long = 'A'.repeat(116);
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule({ name: long })],
+    });
+    act(() => {
+      changed.forEach((tell) => tell({ scheduleId: 's1', reason: 'updated' }));
+    });
+    await settle();
+
+    expect(headOf().textContent).toContain(long);
+    expect(headOf().className).toBe(short);
   });
 
   it('narrows to one project through the filter', async () => {

@@ -1727,6 +1727,15 @@ describe('CommandCenter — archiving a finished thread', () => {
     const gallery = document.body.querySelector(
       '[data-slot="attention-gallery"]',
     )!;
+    const place = gallery.querySelector(
+      '[data-slot="attention-gallery-notice"]',
+    )!;
+    const pager = gallery.querySelector(
+      '[data-slot="attention-gallery-pager"]',
+    )!;
+    expect(place.textContent).toBe('');
+    expect(place.classList).toContain('h-[82px]');
+    expect(place.previousElementSibling).toBe(pager);
     clickOn(
       [...gallery.querySelectorAll('button')].find(
         (button) => button.textContent === 'Archive',
@@ -1746,7 +1755,7 @@ describe('CommandCenter — archiving a finished thread', () => {
 
     const notices = document.querySelectorAll('[data-slot="action-notice"]');
     expect(notices).toHaveLength(1);
-    expect(gallery.contains(notices[0]!)).toBe(true);
+    expect(place.contains(notices[0]!)).toBe(true);
     clickOn(
       [...notices[0]!.querySelectorAll('button')].find(
         (button) => button.textContent === 'Undo',

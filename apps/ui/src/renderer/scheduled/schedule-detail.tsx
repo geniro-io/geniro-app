@@ -86,14 +86,21 @@ export function ScheduleDetail({
         open
         onClose={onClose}
         label={schedule.name}
+        // One height for every name, so a rename never moves the tabs under it.
         title={
           <span
-            data-slot="schedule-name"
-            className="block wrap-anywhere whitespace-normal">
-            {schedule.name}
+            data-slot="schedule-head"
+            className="flex h-[74px] flex-col gap-[2px]">
+            <span
+              data-slot="schedule-name"
+              className="max-h-[54px] overflow-y-auto text-[14px]/[18px] font-semibold wrap-anywhere whitespace-normal">
+              {schedule.name}
+            </span>
+            <span className="truncate text-[12.5px]/[18px] font-normal text-muted-foreground">
+              {state === null ? summary : `${state.word} · ${summary}`}
+            </span>
           </span>
         }
-        sub={state === null ? summary : `${state.word} · ${summary}`}
         width={420}
         placement={tablet ? 'over' : 'beside'}
         scrim={tablet}

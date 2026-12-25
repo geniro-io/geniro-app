@@ -446,7 +446,7 @@ export function AttentionGallery({
       className={cn(
         phone
           ? 'flex h-full flex-col'
-          : 'grid max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none grid-rows-[auto_minmax(0,1fr)]',
+          : 'grid max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]',
       )}
       title={
         <span
@@ -494,7 +494,7 @@ export function AttentionGallery({
         aria-roledescription="carousel"
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
-        className="relative flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
+        className="relative flex h-full min-h-0 flex-col gap-[10px] pb-[max(8px,env(safe-area-inset-bottom))] outline-none max-sm:gap-[4px] max-sm:pb-[max(4px,env(safe-area-inset-bottom))]">
         {error === null || cards.length === 0 ? null : (
           <ErrorBanner
             message={error}
@@ -601,7 +601,7 @@ export function AttentionGallery({
             </div>
             <div
               data-slot="attention-gallery-pager"
-              className="flex shrink-0 items-center justify-center gap-[4px]">
+              className="flex shrink-0 items-center justify-center gap-[4px] sm:h-[50px]">
               <Button
                 type="button"
                 variant="ghost"
@@ -632,7 +632,12 @@ export function AttentionGallery({
             </div>
           </>
         )}
-        <CoveringNoticeHost edge="bottom" />
+        {/* A place of the notice's own, there with or without one: under the pager on a phone, right of the count on a wider screen. */}
+        <div
+          data-slot="attention-gallery-notice"
+          className="pointer-events-none relative h-[82px] shrink-0 sm:absolute sm:right-[8px] sm:bottom-[max(8px,env(safe-area-inset-bottom))] sm:h-[50px] sm:w-[calc(50%-52px)]">
+          <CoveringNoticeHost className="inset-y-0 items-center sm:justify-end" />
+        </div>
       </div>
     </Dialog>
   );

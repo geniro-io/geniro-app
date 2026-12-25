@@ -170,6 +170,7 @@ export function createPreloadStub(
     onOpenPractice: () => noSubscription('onOpenPractice'),
     onMenuCommand: () => noSubscription('onMenuCommand'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
+    onSaveEdits: () => noSubscription('onSaveEdits'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
 
     pickProjectFolder: () => {
@@ -207,8 +208,9 @@ export function createPreloadStub(
       settings = applySettingsDeepPatch(settings, patch);
       return Promise.resolve(settings);
     },
-    applySettingsChange: () => {
+    applySettingsChange: ({ patch }) => {
       note('applySettingsChange');
+      settings = { ...settings, ...patch };
       return Promise.resolve({ ok: true as const, revision: 'stub' });
     },
     completeOnboarding: () => {
@@ -433,6 +435,10 @@ export function createPreloadStub(
     },
     lineMeasurementsFlushed: () => {
       note('lineMeasurementsFlushed');
+      return Promise.resolve();
+    },
+    editsSaved: () => {
+      note('editsSaved');
       return Promise.resolve();
     },
     startTaskRun: (): Promise<TaskRunStartResult> => {
@@ -740,6 +746,10 @@ export function createPreloadStub(
     },
     browserFocus: () => {
       note('browserFocus');
+      return Promise.resolve();
+    },
+    browserPaneInUse: () => {
+      note('browserPaneInUse');
       return Promise.resolve();
     },
     browserForgetRun: () => {

@@ -42,6 +42,7 @@ const QUEUE: ProjectQueueDto = {
     ),
   ],
   active: [],
+  working: [],
   statusCounts: {
     backlog: 3,
     todo: 3,

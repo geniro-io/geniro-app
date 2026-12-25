@@ -57,7 +57,7 @@ export function SaveState({
       data-slot="save-state"
       data-state={state}
       aria-live="polite"
-      className="inline-grid min-w-0 shrink-0 max-sm:shrink grid-cols-[minmax(0,auto)] items-center">
+      className="inline-grid min-w-0 grid-cols-[minmax(0,auto)] items-center">
       <Cell active={state === 'saved'} tone="hint">
         <Check aria-hidden="true" className="size-[12px] shrink-0" />
         Saved

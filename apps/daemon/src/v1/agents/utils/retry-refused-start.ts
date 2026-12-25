@@ -93,6 +93,7 @@ export function retryRefusedStart(
     respondApproval: (...args) => current.respondApproval(...args),
     sendUserMessage: (message) => current.sendUserMessage(message),
     subagentsAFollowUpCancels: () => current.subagentsAFollowUpCancels?.() ?? 0,
+    pauseSilence: () => current.pauseSilence?.() ?? (() => {}),
     attributableDelegate: () => current.attributableDelegate(),
     setApprovalMode: (mode) => current.setApprovalMode(mode),
   };

@@ -33,9 +33,11 @@ export const DOCKED_ACTIONS_ROOT = 'data-keyboard-actions-docked';
  * field typed in there, under the keyboard: the browser then moves the whole
  * page to show the caret instead of the surface scrolling its own body.
  * Applied only while the keyboard is up, over {@link useVisibleViewport}.
+ * A surface that ends above the tab bar sets `--keyboard-taken` and stays clear
+ * of what is left of the bar, so it does not drop at the focus.
  */
 export const VISIBLE_VIEWPORT_BOX =
-  'max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[var(--visible-viewport-height,100%)]';
+  'max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(var(--visible-viewport-height,100%),calc(100%-var(--visible-viewport-top,0px)-max(0px,var(--tab-bar-height)-var(--keyboard-taken,var(--tab-bar-height)))))]';
 
 function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
   for (

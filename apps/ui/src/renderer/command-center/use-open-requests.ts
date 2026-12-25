@@ -51,6 +51,7 @@ export interface OpenRequestsState {
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
+    unsentAnswer?: string,
   ) => void | Promise<void>;
 }
 
@@ -114,38 +115,57 @@ export function useOpenRequests(
 
   const read = useLatestCallback(() => {
     const mine = ++generation.current;
+    const failures = new Map<string, string>();
     void Promise.all(
-      threads.map(async (thread) => {
-        const state = await apis.chats.readRunState({ runId: thread.runId });
-        return state.openRequests.flatMap((item): OpenRequest[] => {
-          const requestId = payloadString(item.payload, 'id');
-          return requestId === null
-            ? []
-            : [
-                {
-                  runId: thread.runId,
-                  title: thread.title,
-                  requestId,
-                  item,
-                },
-              ];
-        });
+      threads.map(async (thread): Promise<OpenRequest[] | null> => {
+        try {
+          const state = await apis.chats.readRunState({ runId: thread.runId });
+          return state.openRequests.flatMap((item): OpenRequest[] => {
+            const requestId = payloadString(item.payload, 'id');
+            return requestId === null
+              ? []
+              : [
+                  {
+                    runId: thread.runId,
+                    title: thread.title,
+                    requestId,
+                    item,
+                  },
+                ];
+          });
+        } catch (err) {
+          failures.set(thread.runId, describeDaemonError(err));
+          return null;
+        }
       }),
-    )
-      .then((perThread) => {
-        if (mine !== generation.current) {
-          return;
-        }
-        setRequests(perThread.flat());
+    ).then((perThread) => {
+      if (mine !== generation.current) {
+        return;
+      }
+      // A thread that could not be read keeps the cards it last had, and the
+      // ones answered from here stay closed.
+      setRequests((previous) =>
+        perThread.flatMap(
+          (read, at) =>
+            read ??
+            previous.filter((each) => each.runId === threads[at]!.runId),
+        ),
+      );
+      setSettled(
+        (held) =>
+          new Set(
+            [...held].filter((settledKey) =>
+              [...failures.keys()].some((runId) =>
+                settledKey.startsWith(requestKeyOf(runId, '')),
+              ),
+            ),
+          ),
+      );
+      if (failures.size === 0 || failures.size < threads.length) {
         setLoaded(true);
-        setSettled(new Set());
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (mine === generation.current) {
-          setError(describeDaemonError(err));
-        }
-      });
+      }
+      setError([...failures.values()][0] ?? null);
+    });
   }, [apis, threads]);
 
   useEffect(() => {
@@ -175,6 +195,7 @@ export function useOpenRequests(
       text?: string,
       images?: SendMessageDtoImagesInner[],
       optionId?: string,
+      unsentAnswer?: string,
     ): void | Promise<void> => {
       const close = (): void => {
         setSettled(
@@ -189,6 +210,7 @@ export function useOpenRequests(
             runId: request.runId,
             requestId: request.requestId,
             answer: text,
+            unsentAnswer,
             images,
             card: request,
           })

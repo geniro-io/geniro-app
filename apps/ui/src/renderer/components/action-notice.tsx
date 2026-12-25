@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,8 +24,8 @@ export interface ActionNoticeAction {
 }
 
 /**
- * A compact notice: an icon, a title and a detail line, each on one line, at
- * most one quiet action and a close control. It withdraws itself after
+ * A compact notice: an icon, a title and a detail line, each on one line (the
+ * detail wraps on a phone), at most one quiet action and a close control. It withdraws itself after
  * `durationMs`, and the countdown pauses while the pointer is over it.
  */
 export interface ActionNoticeProps {
@@ -95,7 +96,7 @@ export function ActionNotice({
           <p
             data-slot="action-notice-detail"
             title={detailHint ?? detail}
-            className="m-0 truncate text-[12px]/[16px] text-muted-foreground">
+            className="m-0 truncate text-[12px]/[16px] text-muted-foreground max-sm:line-clamp-3 max-sm:wrap-break-word max-sm:whitespace-normal">
             {detail}
           </p>
         )}
@@ -141,6 +142,8 @@ export interface NoticeApi {
 
 interface NoticeControls extends NoticeApi {
   close: (seq: number) => void;
+  /** Hands the notice to a host drawn over the page's own until the returned call. */
+  cover: () => () => void;
 }
 
 interface ShownNotice {
@@ -154,6 +157,7 @@ interface ShownNotice {
 
 const NoticeControlsContext = createContext<NoticeControls | null>(null);
 const ShownNoticeContext = createContext<ShownNotice | null>(null);
+const NoticeCoveredContext = createContext(false);
 const NO_NOTICES: NoticeApi = {
   show: () => undefined,
   dismiss: () => undefined,
@@ -169,10 +173,15 @@ export function NoticeHostProvider({
   children: React.ReactNode;
 }): React.JSX.Element {
   const [shown, setShown] = useState<ShownNotice | null>(null);
+  const [covers, setCovers] = useState(0);
   const shownRef = useRef<ShownNotice | null>(null);
   shownRef.current = shown;
   const lastSeq = useRef(0);
   const [controls] = useState<NoticeControls>(() => ({
+    cover: () => {
+      setCovers((count) => count + 1);
+      return () => setCovers((count) => count - 1);
+    },
     show: (notice) => {
       lastSeq.current += 1;
       const seq = lastSeq.current;
@@ -226,7 +235,9 @@ export function NoticeHostProvider({
   return (
     <NoticeControlsContext.Provider value={controls}>
       <ShownNoticeContext.Provider value={shown}>
-        {children}
+        <NoticeCoveredContext.Provider value={covers > 0}>
+          {children}
+        </NoticeCoveredContext.Provider>
       </ShownNoticeContext.Provider>
     </NoticeControlsContext.Provider>
   );
@@ -246,6 +257,27 @@ export function useNotice(): NoticeApi {
 
 /** The notice on screen, drawn bottom-centre over its positioned parent without moving anything, and above a phone's row of actions that carries `data-notice-above`. */
 export function NoticeHost(): React.JSX.Element | null {
+  return useContext(NoticeCoveredContext) ? null : (
+    <HostedNotice className="bottom-4 [main:has([data-notice-above])_&]:bottom-[81px]" />
+  );
+}
+
+/**
+ * The notice at the top of a surface that covers the page, a phone's full
+ * window, in place of the page's own host while this is mounted: at the bottom
+ * it would lie on the surface's message box.
+ */
+export function CoveringNoticeHost(): React.JSX.Element | null {
+  const controls = useContext(NoticeControlsContext);
+  useLayoutEffect(() => controls?.cover(), [controls]);
+  return <HostedNotice className="top-2" />;
+}
+
+function HostedNotice({
+  className,
+}: {
+  className: string;
+}): React.JSX.Element | null {
   const shown = useContext(ShownNoticeContext);
   const controls = useContext(NoticeControlsContext);
   if (shown === null || controls === null) {
@@ -274,7 +306,10 @@ export function NoticeHost(): React.JSX.Element | null {
   return (
     <div
       data-slot="notice-host"
-      className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center [main:has([data-notice-above])_&]:bottom-[81px]">
+      className={cn(
+        'pointer-events-none absolute inset-x-0 z-40 flex justify-center',
+        className,
+      )}>
       <div
         key={seq}
         className={cn(

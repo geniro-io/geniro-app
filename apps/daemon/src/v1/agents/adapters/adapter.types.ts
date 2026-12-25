@@ -207,6 +207,12 @@ export interface AgentUsage {
    * false alike mean the CLI stated it.
    */
   contextEstimated?: boolean;
+  /**
+   * Whether this turn's own request wrote no reading (an unchanged session
+   * store, a count replayed from an earlier turn), so the window here measures
+   * no request of the current model.
+   */
+  contextCarried?: boolean;
   costUsd: number | null;
   /**
    * Of {@link costUsd}, the part geniro PRICED itself — token counts at the
@@ -4445,6 +4451,11 @@ export interface AgentTurnHandle {
   sendUserMessage(message: FollowUpMessage): boolean;
   /** {@link TurnDriver.subagentsAFollowUpCancels}, for this turn. */
   subagentsAFollowUpCancels?(): number;
+  /**
+   * Suspend this turn's silence deadline while the CLI waits on geniro itself,
+   * until the returned function is called; a full window starts then.
+   */
+  pauseSilence?(): () => void;
   /**
    * The delegate a render card drawn RIGHT NOW can be credited to, or null.
    *

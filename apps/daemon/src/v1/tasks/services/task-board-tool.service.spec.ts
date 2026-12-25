@@ -33,8 +33,12 @@ import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
+import type { ChatService } from '../../agents/services/chat.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
+import type { RunGroupsService } from '../../agents/services/run-groups.service';
+import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -42,11 +46,14 @@ import {
   PROJECT_FAILURE_BREAKER_THRESHOLD,
   PROJECT_INSTRUCTIONS_MAX,
 } from '../../projects/projects.types';
+import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import type { CliProfile } from '../../teams/services/cli-profiles.service';
+import type { RunTeamService } from '../../teams/services/run-team.service';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
+import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
@@ -62,11 +69,14 @@ import {
   type TaskStatus,
 } from '../tasks.types';
 import { MAX_REPORT_IMAGES } from '../utils/report-images';
+import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskBoardToolService } from './task-board-tool.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskEventBus } from './task-events.bus';
 import { TaskFilesService } from './task-files.service';
+import { TaskRunsService } from './task-runs.service';
+import type { TaskWorkplaceService } from './task-workplace.service';
 import { TasksService } from './tasks.service';
 
 /**
@@ -205,6 +215,23 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       taskDao,
       projectDao,
       tasks,
+      new TaskRunsService(
+        em,
+        taskDao,
+        projectDao,
+        runDao,
+        tasks,
+        {} as ChatService,
+        new ProjectQueueService(em, projectDao, taskDao, runDao, {} as ItemDao),
+        {} as TeamExecutorService,
+        {} as RunGroupsService,
+        {} as LabelInstructionsService,
+        {} as RunTeamService,
+        {} as TurnFolderService,
+        {} as ItemDao,
+        {} as AgentEventBus,
+        {} as TaskWorkplaceService,
+      ),
       new TaskFilesService(em, taskDao, tasks, attachments),
       teams,
       vocabulary,
@@ -1771,6 +1798,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   it('deletes a card by key through the board’s own delete — chats released, card gone, change announced', async () => {
     const task = await working('run-1');
     await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
+    await runDao.updateById('run-1', { status: 'completed' });
     changes.length = 0;
 
     const answer = await call('delete_task', { task: 'gen-1' });
@@ -1796,6 +1824,19 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         reason: 'deleted',
       },
     ]);
+  });
+
+  it('refuses a card another agent works, in whatever column, and leaves it as it was', async () => {
+    const task = await working('run-1');
+    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
+    changes.length = 0;
+
+    const answer = await call('delete_task', { task: 'GEN-1' });
+
+    expect(answer).toMatchObject({ isError: true });
+    expect(answer.text).toMatch(/^TASK_AGENT_WORKING: /);
+    expect(await fresh(task.id)).not.toBeNull();
+    expect(changes).toEqual([]);
   });
 
   it('refuses the card this conversation is working — its run works in that worktree', async () => {

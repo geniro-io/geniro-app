@@ -101,6 +101,7 @@ import type { RunDao } from '../../agents/dao/run.dao';
 import type { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from '../../agents/services/__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { ActionBroker } from '../../agents/services/action.broker';
@@ -111,6 +112,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import type { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import type { ArtifactStoreService } from '../../agents/services/artifact-store.service';
@@ -129,6 +131,7 @@ import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { HeldWorkService } from '../../agents/services/held-work.service';
+import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
@@ -215,6 +218,7 @@ import {
   ApprovalModeSchema,
   type HealthProblem,
   type InstructionBlock,
+  type MemberQuestionCards,
   type Team,
   type TeamMember,
 } from '../teams.types';
@@ -457,6 +461,22 @@ class FakeItemDao {
           JSON.parse(item.payload).clientMessageId === clientMessageId,
       ) ?? null
     );
+  }
+
+  async isLiteralAnswer(
+    runId: string,
+    deliveryIds: readonly string[],
+    text: string,
+  ): Promise<boolean> {
+    return this.items.some((item) => {
+      const payload = JSON.parse(item.payload) as Record<string, unknown>;
+      return (
+        item.runId === runId &&
+        payload.literal === true &&
+        payload.text === text &&
+        deliveryIds.includes(String(payload.deliveryId))
+      );
+    });
   }
 
   async userMessageResending(
@@ -821,6 +841,10 @@ interface FakeNodeRow {
 }
 
 class FakeNodeStateDao {
+  recordedTurnKinds(): Promise<Map<number, string>> {
+    return Promise.resolve(new Map<number, string>());
+  }
+
   readonly rows = new Map<string, FakeNodeRow>();
   async runIdsWithRunningMembers(): Promise<string[]> {
     return [
@@ -852,6 +876,12 @@ class FakeNodeStateDao {
     if (row) {
       row.agentSessionId = null;
       row.contextTokens = null;
+      row.contextWindowTokens = null;
+    }
+  }
+  async forgetWindow(runId: string, memberId: string): Promise<void> {
+    const row = this.row(runId, memberId);
+    if (row) {
       row.contextWindowTokens = null;
     }
   }
@@ -1580,6 +1610,8 @@ function setup(
   opts: {
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
+    hostCallWaits?: HostCallWaits;
+    answerOutbox?: AnswerOutbox;
     /** The monitors a run reads as still running, when a test needs one. */
     monitors?: Pick<
       MonitorRegistry,
@@ -1896,6 +1928,7 @@ function setup(
     new FakeContextWindowStore(opts.contextWindows).asStore(),
     spendStore.asStore(),
     new FakeDelegateSpendStore().asStore(),
+    new FakeUnmeasuredContextStore().asStore(),
   );
   const deltas: RunDeltaEvent[] = [];
   bus.allDeltas().subscribe((delta) => deltas.push(delta));
@@ -2248,6 +2281,8 @@ function setup(
     undefined,
     undefined,
     opts.commitAttribution,
+    opts.hostCallWaits,
+    opts.answerOutbox,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -9489,6 +9524,51 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  it('sends a "/compact" answer marked not sent again as the user’s words', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await itemDao.create({
+      runId: run.id,
+      seq: 90,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({
+        text: '/compact',
+        literal: true,
+        deliveryId: 'dropped-answer',
+      }),
+    });
+
+    const sent = await service.sendMessage(
+      run.id,
+      '/compact',
+      [],
+      'mac-1',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      ['dropped-answer'],
+    );
+    await drain();
+
+    expect(claude.starts[1]!.input.prompt).toContain(
+      'The user responded: /compact',
+    );
+    expect(sent.payload).toMatchObject({ text: '/compact', literal: true });
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it('hands an answer’s pictures to no agent once they are taken back, live or settled', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
@@ -15433,6 +15513,38 @@ describe('TeamExecutorService — agent calls', () => {
       completeTurn(claude.starts[0]!, 'done');
       await drain();
     });
+  });
+
+  it('names each conversation’s turn to the calls geniro’s own tools hold open', async () => {
+    const hostCallWaits = new HostCallWaits();
+    const started = vi.spyOn(hostCallWaits, 'turnStarted');
+    const { service, claude, callBroker } = setup(4870, { hostCallWaits });
+    const run = await service.startRun({
+      slug: 'pair',
+      team: teamOf([member('lead'), member('res')], { name: 'pair' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'lead', {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    await drain();
+
+    const callers = started.mock.calls.map(([runId, caller]) => [
+      runId,
+      caller,
+    ]);
+    expect(callers).toEqual([
+      [run.id, 'lead'],
+      [run.id, callerKey('res', 'call-1')],
+    ]);
+    completeTurn(claude.starts[1]!, 'done');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
   });
 
   it('wakes a member’s OWN conversation for its result though a call to that member is still running', async () => {
@@ -23603,7 +23715,10 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       rows
         .filter((i) => i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
-    ).toEqual([{ nodeId: 'a' }, { nodeId: 'callee', callId: 'call-1' }]);
+    ).toEqual([
+      { nodeId: 'a', turnAgentKind: 'claude' },
+      { nodeId: 'callee', callId: 'call-1', turnAgentKind: 'claude' },
+    ]);
     expect(
       rows
         .filter((i) => i.kind === 'status')
@@ -23657,6 +23772,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             continues: true,
             nodeId: 'callee',
             callId: 'call-1',
+            turnAgentKind: 'claude',
           },
         },
         {
@@ -23665,6 +23781,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             usage: { ...NO_USAGE, costUsd: 0.24 },
             continues: true,
             nodeId: 'a',
+            turnAgentKind: 'claude',
           },
         },
       ]);
@@ -23698,7 +23815,13 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       itemDao.items
         .filter((i) => i.runId === run.id && i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
-    ).toEqual([{ usage: { ...NO_USAGE, costUsd: 0.24 }, nodeId: 'a' }]);
+    ).toEqual([
+      {
+        usage: { ...NO_USAGE, costUsd: 0.24 },
+        nodeId: 'a',
+        turnAgentKind: 'claude',
+      },
+    ]);
   });
 
   it("records the session id a callee is assigned at spawn for its call, and not for a member's own turn", async () => {
@@ -28846,6 +28969,158 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(turnsOf(harness.claude, 'role-a')).toHaveLength(0);
   });
 
+  const OPUS_1M = {
+    ...HAIKU_MEASURED,
+    [FakeContextWindowStore.key('claude', 'claude-opus-5-5')]: 1_000_000,
+  };
+  const MOVES = { ...RESOLVES, opus: 'claude-opus-5-5' };
+  /** `HAIKU_CHAIN` with `a` moved to opus, applied to the run's own team copy. */
+  const moveAToOpus = async (
+    harness: ReturnType<typeof setup>,
+  ): Promise<void> => {
+    const run = [...harness.runDao.runs.values()][0]!;
+    const changed = await harness.service.changeRunTeam(
+      run.id,
+      {
+        ...HAIKU_CHAIN,
+        members: HAIKU_CHAIN.members.map((node) =>
+          node.id === 'a' ? { ...node, model: 'opus' } : node,
+        ),
+      },
+      runTeamHashOf(run.teamSnapshot),
+      [],
+    );
+    expect(changed).toMatchObject({ status: 'changed' });
+  };
+
+  it('sizes a member’s threshold on the new model’s window after a model change', async () => {
+    const harness = setup(undefined, {
+      contextWindows: OPUS_1M,
+      resolutions: MOVES,
+    });
+    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
+    await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
+    const run = [...harness.runDao.runs.values()][0]!;
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBe(200_000);
+
+    await moveAToOpus(harness);
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
+    await harness.service.sendMessage(run.id, 'next');
+    await drain();
+
+    const second = turnsOf(harness.claude, 'role-a')[1]!;
+    expect(second.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: 1_000_000,
+    });
+    completeTurn(second, 'ok');
+    await drain();
+  });
+
+  it('keeps the old model’s window off a member whose model changes mid-turn', async () => {
+    const harness = setup(undefined, {
+      contextWindows: OPUS_1M,
+      resolutions: MOVES,
+    });
+    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
+    first.emit({ type: 'turn_model', model: 'claude-haiku-5-5' });
+    first.emit({ type: 'context_progress', contextTokens: 140_000 });
+    await drain();
+    const windowsOfA = (from: number) =>
+      harness.deltas
+        .slice(from)
+        .filter((delta) => delta.memberId === 'a')
+        .map((delta) => delta.contextWindowTokens);
+    expect(windowsOfA(0).at(-1)).toBe(200_000);
+    const changedAt = harness.deltas.length;
+    await moveAToOpus(harness);
+    first.emit({
+      type: 'context_progress',
+      contextTokens: 150_000,
+      contextWindowTokens: 200_000,
+    });
+    first.emit({
+      type: 'turn_complete',
+      usage: {
+        ...NO_USAGE,
+        contextTokens: 150_000,
+        contextWindowTokens: 200_000,
+        contextModel: 'claude-haiku-5-5',
+      },
+      stopReason: 'end_turn',
+      finalText: 'A done',
+    });
+    first.finish();
+    await drain();
+    const run = [...harness.runDao.runs.values()][0]!;
+
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
+    expect(windowsOfA(changedAt).length).toBeGreaterThan(0);
+    expect(new Set(windowsOfA(changedAt))).toEqual(new Set([null]));
+    expect(turnsOf(harness.claude, 'role-a')).toHaveLength(1);
+    await harness.service.sendMessage(run.id, 'next');
+    await drain();
+
+    const second = turnsOf(harness.claude, 'role-a')[1]!;
+    expect(second.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: 1_000_000,
+    });
+    completeTurn(second, 'ok');
+    await drain();
+  });
+
+  it('keeps the old model’s window off a member whose first request on the new model fails', async () => {
+    const harness = setup(undefined, {
+      contextWindows: OPUS_1M,
+      resolutions: MOVES,
+    });
+    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
+    await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
+    const run = [...harness.runDao.runs.values()][0]!;
+    await moveAToOpus(harness);
+    await harness.service.sendMessage(run.id, 'next');
+    await drain();
+
+    const second = turnsOf(harness.claude, 'role-a')[1]!;
+    second.emit({
+      type: 'context_progress',
+      contextTokens: 150_000,
+      contextWindowTokens: 200_000,
+    });
+    second.emit({ type: 'error', message: 'boom' });
+    second.finish();
+    await drain();
+
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBeNull();
+    expect(harness.partials.awaitsMeasurement(run.id, 'a')).toBe(true);
+
+    await harness.service.sendMessage(run.id, 'once more');
+    await drain();
+    const third = turnsOf(harness.claude, 'role-a')[2]!;
+    third.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    third.emit({
+      type: 'turn_complete',
+      usage: {
+        ...NO_USAGE,
+        contextTokens: 160_000,
+        contextWindowTokens: 600_000,
+        contextModel: 'claude-opus-5-5',
+      },
+      stopReason: 'end_turn',
+      finalText: 'A done',
+    });
+    third.finish();
+    await drain();
+
+    expect(harness.nodeDao.row(run.id, 'a')?.contextWindowTokens).toBe(600_000);
+    expect(harness.partials.awaitsMeasurement(run.id, 'a')).toBe(false);
+    expect(
+      harness.deltas.filter((delta) => delta.memberId === 'a').at(-1)
+        ?.contextWindowTokens,
+    ).toBe(600_000);
+  });
+
   it('keeps the member’s own window when a delegate’s reading arrives in a turn that then fails', async () => {
     // No settle overwrites the mid-turn reading here, so it is the guard on
     // that reading alone that keeps the delegate's window off the member.
@@ -30368,9 +30643,9 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     { question: 'Which database?', options: [{ label: 'Postgres' }] },
   ];
 
-  function questionSetup() {
+  function questionSetup(answerOutbox?: AnswerOutbox) {
     const userQuestions = new UserQuestionBroker();
-    const harness = setup(4870, { userQuestions });
+    const harness = setup(4870, { userQuestions, answerOutbox });
     const deferred: {
       memberId: string;
       title: string | null;
@@ -30381,6 +30656,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
     const deferredStops: ((() => boolean) | undefined)[] = [];
+    const tell = vi.fn<MemberQuestionCards['tell']>();
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -30406,9 +30682,11 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         retired.push(runId);
       },
       raisingQuestion: () => raising.card,
+      tell,
     });
     return {
       ...harness,
+      tell,
       userQuestions,
       deferred,
       retired,
@@ -31886,6 +32164,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       ask,
       retireForUserMessage: async () => {},
       raisingQuestion: () => false,
+      tell: () => {},
     });
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -32009,6 +32288,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         ask,
         retireForUserMessage: async () => {},
         raisingQuestion: () => false,
+        tell: () => {},
       });
       cursor.holdsQuestionCallsOpen = true;
       const run = await service.startRun({
@@ -32240,6 +32520,61 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     completeTurn(cursor.starts[0]!, 'done');
     await drain();
   });
+
+  it.each([
+    ['the turn completes', 'completed'],
+    ['the user stops the run', 'stopped'],
+  ])(
+    'hands an answer no ask took to the member, or shows it as not sent, when %s',
+    async (_, how) => {
+      const outbox = {
+        accept: vi.fn(async () => {}),
+        handedOver: vi.fn(async () => {}),
+        notSent: vi.fn(async () => {}),
+      };
+      const { service, cursor, userQuestions, approvals, itemDao, tell } =
+        questionSetup(outbox as unknown as AnswerOutbox);
+      cursor.holdsQuestionCallsOpen = true;
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const gaveUp = new AbortController();
+      const asked = userQuestions.ask(
+        run.id,
+        'a',
+        QUESTIONS,
+        null,
+        gaveUp.signal,
+      );
+      await drain();
+      gaveUp.abort();
+      await asked;
+      const { id } = JSON.parse(
+        itemDao.items.find((i) => i.kind === 'approval_request')!.payload,
+      ) as { id: string };
+      approvals.resolve(run.id, id, true, 'Postgres');
+      await drain();
+      expect(outbox.accept).toHaveBeenCalledWith(run.id, id, 'Postgres');
+
+      if (how === 'completed') {
+        completeTurn(cursor.starts[0]!, 'I never got an answer.');
+        await drain();
+        expect(tell.mock.calls.map((call) => call.slice(0, 4))).toEqual([
+          [run.id, 'a', id, { status: 'answered', answer: 'Postgres' }],
+        ]);
+        expect(outbox.notSent).not.toHaveBeenCalled();
+      } else {
+        await service.cancel(run.id);
+        await drain();
+        expect(tell).not.toHaveBeenCalled();
+        expect(outbox.notSent).toHaveBeenCalledWith(run.id, [id]);
+      }
+    },
+  );
 
   it('on a CLI that holds the call open, answers a callee’s question with its caller’s answer_agent', async () => {
     const { service, cursor, userQuestions, callBroker } = questionSetup();
@@ -32742,6 +33077,58 @@ describe('TeamExecutorService — chat teams', () => {
       expect(resumed.input.resumeSessionId).toBe('sess-1');
       expect(resumed.input.configDir).toBe(realpathSync(work));
       expect(resumed.input.prompt).not.toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+    });
+
+    it('keeps on each usage row the CLI that ran it, and the member’s cost with it, after a move to cursor', async () => {
+      const { service, claude, itemDao, nodeDao, run, moveLead } =
+        await settledLead();
+      await service.sendMessage(run.id, 'and price it');
+      await drain();
+      const priced = claude.starts.at(-1)!;
+      priced.emit({
+        type: 'turn_complete',
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadTokens: null,
+          cacheCreationTokens: null,
+          thinkingTokens: null,
+          contextTokens: null,
+          contextWindowTokens: null,
+          contextModel: null,
+          costUsd: 178,
+          durationMs: null,
+          apiMs: null,
+          ttftMs: null,
+          timeToRequestMs: null,
+          numTurns: null,
+        },
+        stopReason: 'end_turn',
+        finalText: 'priced',
+      });
+      priced.finish();
+      await drain();
+      const costOf = async () =>
+        (await service.getNodeStates(run.id)).find(
+          (state) => state.memberId === 'lead',
+        )?.totals.costUsd;
+      expect(await costOf()).toBe(178);
+
+      await moveLead({ agent: 'cursor-agent' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const first = itemDao.items.find(
+        (item) => item.kind === 'turn_complete' && item.memberId === 'lead',
+      )!;
+      expect(JSON.parse(first.payload)).toMatchObject({
+        turnAgentKind: 'claude',
+      });
+      expect(
+        [...nodeDao.rows.values()].find((row) => row.memberId === 'lead')
+          ?.agentKind,
+      ).toBe('cursor-agent');
+      expect(await costOf()).toBe(178);
     });
 
     it('starts a new session from the transcript when the CLI cannot move the conversation', async () => {

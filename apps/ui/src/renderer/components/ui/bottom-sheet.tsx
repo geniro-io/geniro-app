@@ -2,13 +2,20 @@ import { Check } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
-import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
+import {
+  aboveTabBarClass,
+  heldTabBarStyle,
+  TabBarScrim,
+  useBottomTabBarShown,
+  useHeldTabBar,
+} from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { registerOverlayCloser } from '../overlay-closers';
 import {
   BOTTOM_SHEET_BACK_OWNER,
   usePhoneBackEntry,
 } from '../use-phone-back-entry';
+import { KEYBOARD_MIN_PX } from '../use-soft-keyboard-open';
 import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { DialogTakesBackContext } from './dialog';
 import { pushEscapeLayer } from './escape-layers';
@@ -16,6 +23,7 @@ import { trapTab } from './focus-trap';
 import { useReturnFocus } from './return-focus';
 import { Row, RowText } from './row';
 import { showInTopLayer } from './top-layer';
+import { useBackdropPress } from './use-backdrop-press';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
 import { useSheetDrag } from './use-sheet-drag';
 import { cn } from './utils';
@@ -56,6 +64,7 @@ export function BottomSheet({
 }): React.JSX.Element | null {
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
   const tabBarShown = useBottomTabBarShown();
+  const heldTabBar = useHeldTabBar();
   const close = usePhoneBackEntry(BOTTOM_SHEET_BACK_OWNER, open, onClose, {
     passWhenClosed: true,
   });
@@ -68,6 +77,7 @@ export function BottomSheet({
   useReturnFocus(mounted, undefined, () => rootRef.current);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const scrimRef = React.useRef<HTMLDivElement | null>(null);
+  const scrimPress = useBackdropPress(panelRef, close);
   const titleId = React.useId();
   useSheetDrag({
     panel: panelRef,
@@ -118,12 +128,13 @@ export function BottomSheet({
       data-covers-browser=""
       data-visible-viewport={tabBarShown ? undefined : ''}
       data-state={leaving ? 'closed' : 'open'}
+      style={heldTabBarStyle(heldTabBar)}
       className={cn(
         'app-no-drag fixed inset-0 z-50 m-0 flex h-dvh w-full items-end overflow-visible border-0 bg-transparent p-0 text-foreground',
-        tabBarShown && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        tabBarShown && ['max-sm:h-auto', aboveTabBarClass(heldTabBar)],
         !tabBarShown && VISIBLE_VIEWPORT_BOX,
       )}
-      onClick={close}
+      {...scrimPress}
       onKeyDown={(event) => {
         if (panelRef.current !== null) {
           trapTab(panelRef.current, event);
@@ -137,19 +148,18 @@ export function BottomSheet({
           leaving ? 'animate-fade-out' : 'animate-fade-in',
         )}
       />
-      {tabBarShown ? (
-        <TabBarScrim
-          className={leaving ? 'animate-fade-out' : 'animate-fade-in'}
-        />
-      ) : null}
+      <TabBarScrim
+        className={leaving ? 'animate-fade-out' : 'animate-fade-in'}
+      />
       <div
         ref={panelRef}
         tabIndex={-1}
         className={cn(
           'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card outline-none px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
+          // Grows only by what the window gave the keyboard, so a tap resizes nothing.
+          'max-sm:max-h-[min(100%,calc(85dvh+var(--keyboard-taken,0px)))]',
           leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
-          tabBarShown && 'max-sm:pb-[22px]',
-          !tabBarShown && 'max-sm:max-h-full',
+          (heldTabBar ?? 0) < KEYBOARD_MIN_PX && 'max-sm:pb-[22px]',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>

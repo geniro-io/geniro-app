@@ -389,6 +389,28 @@ describe('Storage', () => {
     );
   });
 
+  it('says why a worktree was kept in the question that asked to remove it', async () => {
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+    await act(async () => buttonNamed('checkout').click());
+
+    await act(async () =>
+      actionIn(rowNamed('Task worktrees'), 'Remove').click(),
+    );
+    await act(async () => dialogButton('Remove').click());
+    await flush();
+
+    expect(removeStorageWorktree).toHaveBeenCalledTimes(1);
+    expect(dialogText()).toContain(
+      'Kept: it holds unsaved changes — commit or discard them first',
+    );
+  });
+
   it('schedules a compaction, restarts the daemon, then says what it freed', async () => {
     const restartDaemon = vi.fn(() => Promise.resolve());
     window.geniro = createPreloadStub({

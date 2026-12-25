@@ -393,6 +393,7 @@ export function installRemoteBridge(): void {
     onOpenPractice: () => noSubscription(),
     onMenuCommand: () => noSubscription(),
     onFlushLineMeasurements: () => noSubscription(),
+    onSaveEdits: () => noSubscription(),
     onSettingsChanged: onRemoteSettingsChanged,
     pickProjectFolder: (defaultPath?: string) =>
       invoke(IPC.pickProjectFolder, [defaultPath]) as ReturnType<
@@ -563,6 +564,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.lineMeasurementsFlushed, [requestId]) as ReturnType<
         GeniroApi['lineMeasurementsFlushed']
       >,
+    editsSaved: (requestId, unsaved) =>
+      invoke(IPC.editsSaved, [requestId, unsaved]) as ReturnType<
+        GeniroApi['editsSaved']
+      >,
     getPullRequestsByRef: (refs) =>
       invoke(IPC.getPullRequestsByRef, [refs]) as ReturnType<
         GeniroApi['getPullRequestsByRef']
@@ -721,6 +726,7 @@ export function installRemoteBridge(): void {
     browserAnswerAuth: () => browserOnTheMac(),
     browserCapture: () => browserOnTheMac(),
     browserFocus: () => browserOnTheMac(),
+    browserPaneInUse: () => browserOnTheMac(),
     browserForgetRun: () => browserOnTheMac(),
     browserStopAgent: () => browserOnTheMac(),
     browserLabelTab: () => browserOnTheMac(),

@@ -118,6 +118,7 @@ export function slotsQueue(
     queued: [],
     blocked: [],
     active,
+    working: active,
     statusCounts: {},
     ...over,
   };
@@ -280,6 +281,7 @@ export function slotsScenario(scenario: SlotsScenario): SlotsFixture {
   }
   for (const queue of Object.values(queues)) {
     queue.running = queue.active.length;
+    queue.working = queue.active;
     queue.waiting = queue.queued.length;
   }
   return {

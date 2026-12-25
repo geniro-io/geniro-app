@@ -17,6 +17,7 @@ import {
   createBeforeSendGuards,
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
+import type { ThreadMessage } from './chats/hosted-thread';
 import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
@@ -71,7 +72,7 @@ import { recordUiFreezes } from './debug/ui-freeze-recorder';
 import { DictationHost } from './dictation/dictation-host';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
-import type { KnowledgeRequest } from './knowledge/Knowledge';
+import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
 import { useScheduleNotifications } from './notifications/use-schedule-notifications';
@@ -95,6 +96,7 @@ import {
   newTerminalFolder,
   useTerminalTabs,
 } from './terminal/use-terminal-tabs';
+import { answerSaveEdits } from './unsaved-edits';
 import { footerUpdate } from './updates/update-status';
 import { useUpdateState } from './updates/use-update-state';
 import { useAgentSlots } from './use-agent-slots';
@@ -280,6 +282,10 @@ export function App(): React.JSX.Element {
   );
   /** What `threadRequest`'s thread opens with in its composer, when it has nothing there. */
   const [threadDraft, setThreadDraft] = useState<string | null>(null);
+  /** Inbound and one-shot, like `threadRequest`: show this message of the command center's manager chat. */
+  const [managerMessage, setManagerMessage] = useState<ThreadMessage | null>(
+    null,
+  );
   const [beforeSendGuards] = useState(createBeforeSendGuards);
   /** Inbound and one-shot, like `threadRequest`: open this thread's processes. */
   const [processesRequest, setProcessesRequest] = useState<string | null>(null);
@@ -320,6 +326,7 @@ export function App(): React.JSX.Element {
     initialRoute?.view === 'knowledge' ? initialRoute.documentId : null,
   );
   const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
+  const knowledgeDraft = useRef<KnowledgeDraft | null>(null);
   /** Every thread's wait, ranked, as `Chats` reports it. */
   const [waiting, setWaiting] = useState<readonly WaitReading[]>([]);
   // Teams mounts lazily on first visit, then stays mounted (hidden) like
@@ -516,6 +523,10 @@ export function App(): React.JSX.Element {
     }
   }, [coachStep, practice.practice]);
 
+  const managerMessageTaken = useLatestCallback(
+    (): void => setManagerMessage(null),
+    [],
+  );
   const showPracticeStep = useLatestCallback((step: PracticeStepId): void => {
     setView(practiceStepView(step));
     setCoachStep(step);
@@ -763,6 +774,7 @@ export function App(): React.JSX.Element {
   // (`main/line-measurement-flush.ts`). Answered here, in the always-mounted shell, so a window with
   // nothing to post answers at once rather than waiting out main's bound.
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
+  useEffect(() => window.geniro.onSaveEdits(answerSaveEdits), []);
 
   const [startingAfterRetry, setStartingAfterRetry] = useState(false);
   const [startingElsewhere, setStartingElsewhere] = useState(false);
@@ -1509,6 +1521,7 @@ export function App(): React.JSX.Element {
                         }}
                         onStop={(alertId) => void resourceAlerts.stop(alertId)}
                         onDismiss={resourceAlerts.dismiss}
+                        onDismissError={resourceAlerts.dismissError}
                         onOpenStorage={
                           remote
                             ? undefined
@@ -1654,6 +1667,10 @@ export function App(): React.JSX.Element {
                                     setSettingsSection(section);
                                     setSettingsSectionOpen(true);
                                     setView('settings');
+                                  }}
+                                  onOpenManagerMessage={(message) => {
+                                    setManagerMessage(message);
+                                    setView('command-center');
                                   }}
                                   onOpenKnowledge={openKnowledge}
                                   onOpenMemory={openMemory}
@@ -1839,6 +1856,8 @@ export function App(): React.JSX.Element {
                                     onOpenMemoryConflicts={openMemoryConflicts}
                                     onOpenMemory={openMemory}
                                     onOpenKnowledge={openKnowledge}
+                                    managerMessage={managerMessage}
+                                    onManagerMessageTaken={managerMessageTaken}
                                     shared={commandCenterStore}
                                   />
                                 </div>
@@ -1855,6 +1874,7 @@ export function App(): React.JSX.Element {
                                       setKnowledgeRequest(null)
                                     }
                                     onDocumentShown={setShownDocumentId}
+                                    draft={knowledgeDraft}
                                     onBack={() => setView('more')}
                                   />
                                 </div>

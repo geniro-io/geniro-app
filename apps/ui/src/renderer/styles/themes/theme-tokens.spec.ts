@@ -115,15 +115,15 @@ describe('theme token files', () => {
     }
   });
 
-  it('thins the classic macOS scrollbar with a token, and keeps .scroll-x-visible on its own styled track', () => {
-    // Chromium drops ::-webkit-scrollbar styling on any element whose scrollbar-width or -color is not auto, so the one class that styles its track must reset both or lose it.
+  it('thins the classic macOS scrollbar with a token, and keeps the .scroll-x-visible and .scroll-y-visible regions on their own styled track', () => {
+    // Chromium drops ::-webkit-scrollbar styling on any element whose scrollbar-width or -color is not auto, so the classes that style their track must reset both or lose it.
     const css = stripComments(readFileSync(GLOBAL_CSS, 'utf8'));
     expect(css).toMatch(
       /html\s*\{\s*scrollbar-color:\s*var\(--border-strong\)\s+transparent;\s*\}/,
     );
     expect(css).toMatch(/\*\s*\{[^}]*scrollbar-width:\s*thin;[^}]*\}/);
     expect(css).toMatch(
-      /\.scroll-x-visible\s*\{\s*scrollbar-width:\s*auto;\s*scrollbar-color:\s*auto;\s*\}/,
+      /\.scroll-x-visible,\s*\.scroll-y-visible\s*\{\s*scrollbar-width:\s*auto;\s*scrollbar-color:\s*auto;\s*\}/,
     );
   });
 

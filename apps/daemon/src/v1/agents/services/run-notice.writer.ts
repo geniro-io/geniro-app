@@ -9,6 +9,7 @@ import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { mapEventToItem } from '../utils/event-to-item';
+import { literalAnswer, literalMark } from '../utils/literal-answer';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
@@ -73,13 +74,14 @@ export class RunNoticeWriter {
   }
 
   /**
-   * Pictures of the user's that reached no agent, kept as a message of theirs
-   * marked "not sent", which offers to send it again.
+   * Pictures or an answer of the user's that reached no agent, kept as a
+   * message of theirs marked "not sent", which offers to send it again.
    */
   async notSent(
     runId: string,
     images: AttachmentWire[],
     reason: string | undefined,
+    text = '',
   ): Promise<void> {
     const deliveryId = randomUUID();
     const mark = mapEventToItem({
@@ -89,8 +91,9 @@ export class RunNoticeWriter {
     })!;
     if (
       await this.write(runId, 'message', 'user', {
-        text: '',
-        images,
+        text,
+        ...literalMark(literalAnswer(text)),
+        ...(images.length > 0 ? { images } : {}),
         deliveryId,
       })
     ) {

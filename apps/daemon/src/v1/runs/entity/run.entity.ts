@@ -448,6 +448,14 @@ export class Run extends TimestampsEntity {
   pendingQuestion: string | null = null;
 
   /**
+   * The user's card answers no agent has been handed yet, as JSON
+   * (`AnswerOutbox`), or null. What a launch finds here is shown in the thread
+   * as not sent.
+   */
+  @Property({ type: 'text', nullable: true })
+  undeliveredAnswers: string | null = null;
+
+  /**
    * The standing `propose_team` card, as JSON (`PendingTeamProposal`:
    * the card's id and the team it would write), or null.
    *
@@ -1153,4 +1161,14 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'text', nullable: true })
   delegateSpend: string | null = null;
+
+  /**
+   * JSON: each member whose model or window choice changed → the conversations
+   * that have reported a window since, null while none ever changed
+   * (`PartialStreamService.awaitsMeasurement`). Kept so a restart does not serve
+   * the previous model's breakdown off a CLI's own session file. TEXT for the
+   * same additive schema sync as {@link unrecordedSpend}.
+   */
+  @Property({ type: 'text', nullable: true })
+  unmeasuredContext: string | null = null;
 }

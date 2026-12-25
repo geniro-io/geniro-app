@@ -4,9 +4,11 @@ import { BaseDao } from '@packages/mikroorm';
 
 import { NodeState } from '../../runs/entity/node-state.entity';
 import type { AgentKind, NodeStatus } from '../../runs/runs.types';
+import { UsageEvent } from '../../stats/entity/usage-event.entity';
 import type { ContextLevel } from '../chat.types';
 import { readNodeSessions, withNodeSession } from '../utils/node-sessions';
 import { positive } from '../utils/positive-figure';
+import { withoutBreakdown } from '../utils/stored-reading';
 import {
   WORK_ADJUSTMENT_FIELDS,
   type WorkAdjustments,
@@ -518,7 +520,8 @@ export class NodeStateDao extends BaseDao<NodeState> {
   }
 
   /**
-   * The runs holding at least one member that ran on `agentKind`.
+   * The runs holding at least one member that runs on `agentKind`, or a polled
+   * bill (`NodeState.polledSpend`) of a member that has since moved off it.
    *
    * A TEAM run has no agent of its own — `Run.agentKind` is null, because
    * its agents are per member — so a reader that selects runs by that column sees
@@ -528,6 +531,17 @@ export class NodeStateDao extends BaseDao<NodeState> {
    * real profile: a `dev-team` run whose QA member worked an hour on cursor was
    * priced at nothing.
    */
+  async runIdsForAgent(
+    agentKind: AgentKind,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const rows = await this.getRepo(txEm).find(
+      { $or: [{ agentKind }, { polledSpend: { $ne: null } }] },
+      { fields: ['runId'], disableIdentityMap: true },
+    );
+    return [...new Set(rows.map((row) => row.runId))];
+  }
+
   /** The runs with a member still `running`, each once. */
   async runIdsWithRunningMembers(txEm?: EntityManager): Promise<string[]> {
     const rows = await this.getRepo(txEm).find(
@@ -537,15 +551,24 @@ export class NodeStateDao extends BaseDao<NodeState> {
     return [...new Set(rows.map((row) => row.runId))];
   }
 
-  async runIdsForAgent(
-    agentKind: AgentKind,
+  /**
+   * The CLI each of the run's turns ran on, by the seq of its usage row, as
+   * the usage ledger recorded it when the turn ended.
+   */
+  async recordedTurnKinds(
+    runId: string,
     txEm?: EntityManager,
-  ): Promise<string[]> {
-    const rows = await this.getRepo(txEm).find(
-      { agentKind },
-      { fields: ['runId'], disableIdentityMap: true },
+  ): Promise<Map<number, AgentKind>> {
+    const rows = await (txEm ?? this.em.fork()).find(
+      UsageEvent,
+      { runId, agentKind: { $ne: null } },
+      { fields: ['seq', 'agentKind'], disableIdentityMap: true },
     );
-    return [...new Set(rows.map((row) => row.runId))];
+    return new Map(
+      rows.flatMap(({ seq, agentKind }) =>
+        agentKind === null ? [] : [[seq, agentKind] as const],
+      ),
+    );
   }
 
   /**
@@ -560,6 +583,25 @@ export class NodeStateDao extends BaseDao<NodeState> {
     await this.getRepo(txEm).nativeUpdate(
       { runId, memberId },
       { contextTokens: null, contextEstimated: null },
+    );
+  }
+
+  /** Drop this member's context window and breakdown: they belong to the model that reported them. */
+  async forgetWindow(
+    runId: string,
+    memberId: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    const row = await this.getRepo(txEm).findOne(
+      { runId, memberId },
+      { disableIdentityMap: true },
+    );
+    await this.getRepo(txEm).nativeUpdate(
+      { runId, memberId },
+      {
+        contextWindowTokens: null,
+        lastMetricsReading: withoutBreakdown(row?.lastMetricsReading ?? null),
+      },
     );
   }
 

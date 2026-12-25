@@ -35,6 +35,7 @@ import { startTimeToRecord } from './utils/process-identity';
 import { MAX_REQUEST_BODY_BYTES } from './v1/agents/chat.types';
 import { RunDao } from './v1/agents/dao/run.dao';
 import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registry';
+import { AnswerOutbox } from './v1/agents/services/answer-outbox.service';
 import { ChatService } from './v1/agents/services/chat.service';
 import { ChatTextIndexService } from './v1/agents/services/chat-text-index.service';
 import { HostWakeChatDelivery } from './v1/agents/services/host-wake-chat-delivery.service';
@@ -72,6 +73,7 @@ import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-ba
 import { MIGRATION_FAILED_EXIT_CODE } from './v1/migrations/migrations.types';
 import { MigrationRunnerService } from './v1/migrations/services/migration-runner.service';
 import { MigrationFailedError } from './v1/migrations/utils/migration-failed-error';
+import { ScheduleSettleService } from './v1/schedules/services/schedule-settle.service';
 import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
@@ -379,6 +381,7 @@ bootstrapper.addExtension(
         chats: app.get(ChatService),
         teams: app.get(TeamExecutorService),
         tasks: app.get(TaskSettleService),
+        schedules: app.get(ScheduleSettleService),
         dropChatRestartContinuations: () =>
           app.get(RunDao).clearChatRestartContinuations(profileId),
         holdTeamRestartContinuations: () =>
@@ -408,6 +411,9 @@ bootstrapper.addExtension(
       // answer that later" comes back. AFTER the schema sync for the same
       // reason as its neighbours; it reads the `runs` table.
       await app.get(ChatService).rehydrateDeferredQuestions();
+      // And say of every answer the last daemon accepted and never handed over
+      // that it was not sent.
+      await app.get(AnswerOutbox).reportLeftOver();
       // And every standing team proposal card, for the same reason.
       await app.get(TeamProposalService).rehydrate();
       // And a team lead's standing project-instructions card.
@@ -424,6 +430,7 @@ bootstrapper.addExtension(
       // Put back what a run copied from another profile had outstanding, so its
       // header reads what it read there: nothing is written into a copied run.
       await app.get(PartialStreamService).rehydrateUnrecordedSpend();
+      await app.get(PartialStreamService).rehydrateUnmeasuredContext();
 
       // Stamp every team run the version ledger does not describe yet,
       // BEFORE listen: the renderer's archive-retention sweep reaches the

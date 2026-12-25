@@ -31,6 +31,7 @@ export function useOneShotVerdict(
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
+    unsentAnswer?: string,
   ) => void | Promise<void>,
 ): {
   responded: boolean;
@@ -40,6 +41,7 @@ export function useOneShotVerdict(
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
+    unsentAnswer?: string,
   ) => void;
 } {
   const [responded, setResponded] = useState(false);
@@ -56,12 +58,13 @@ export function useOneShotVerdict(
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
+    unsentAnswer?: string,
   ): void => {
     if (responded) {
       return;
     }
     setResponded(true);
-    const sent = pass(allow, answer, images, optionId);
+    const sent = pass(allow, answer, images, optionId, unsentAnswer);
     if (sent instanceof Promise) {
       setDelivering(true);
       sent.then(
@@ -78,6 +81,7 @@ export function useOneShotVerdict(
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
+    unsentAnswer?: string,
   ): void | Promise<void> => {
     // Preserve the caller-visible arity: a plain approve/deny stays a
     // one-argument call, and an answer with no attachment a two-argument one.
@@ -91,7 +95,7 @@ export function useOneShotVerdict(
     }
     return images === undefined || images.length === 0
       ? onRespond(allow, answer)
-      : onRespond(allow, answer, images);
+      : onRespond(allow, answer, images, undefined, unsentAnswer);
   };
   return {
     responded,

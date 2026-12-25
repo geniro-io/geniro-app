@@ -2300,6 +2300,14 @@ export interface MemberQuestionCards {
     /** Whether Stop reached the turn asking: read again after every wait. */
     stopped?: () => boolean,
   ): Promise<HostQuestionOutcome>;
+  /** Wake the member with the answer to a card its turn left without an ask to take it. */
+  tell(
+    runId: string,
+    memberId: string,
+    requestId: string,
+    said: Extract<HostQuestionOutcome, { status: 'answered' | 'declined' }>,
+    handedOver?: () => void,
+  ): void;
   /** The user wrote to the run instead of answering: close every standing one. */
   retireForUserMessage(runId: string): Promise<void>;
   /** Whether a card {@link ask} was given is not in the approval registry yet. */

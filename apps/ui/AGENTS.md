@@ -27,14 +27,14 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 
 ## Projects and the board
 
-- Lists are the daemon's, re-read on their announce and after a reconnect. Pickers read `useProjectRefs`, so an autosave of a project's texts never re-renders Chats.
+- Lists are the daemon's, re-read on their announce and after a reconnect. The board reads one at a time (`useBoard`): an announce during a read is served by one more after it, never by dropping the running one, which would stop the board under a steady stream of changes; only an answer sent before the window's own write is dropped. Cards and queue are drawn only for the project they were read for. Pickers read `useProjectRefs`, so an autosave of a project's texts never re-renders Chats.
 - Instruction edits quote `instructionsRevision`; a `409 PROJECT_INSTRUCTIONS_DRIFT` keeps the typed text and offers a reload.
 - The new-chat composer holds its project as `{projectId, source}`: a chosen one outlives a folder change, `folder` sends nothing (the daemon resolves it the same way), a cleared chip sends an explicit null.
 - Queue figures are the daemon's queue read, one per project, never per card; an unread queue draws no figure and a failed re-read keeps the last one. Nothing announces a hold or a usage limit lapsing, so the board re-reads at the soonest one.
 - Card edits are optimistic (`useBoard.updateTask`): in-flight edits are re-applied over reloads, an answer older than a newer edit is ignored, a refused edit is undone only in fields that still hold it. Never build the panel's fields from the saved card alone.
 - A board error belongs to the project its write named, never to the board on view when the answer lands.
 - The New task dialog is hidden, not unmounted, so its reset on open also clears staged uploads. `createTask` creates the card first, then writes the pictures and repoints the references.
-- A card's state is one mark, its "needs you" an `AttentionBar`. No caption line sits in a column (user decision). Deleting a card whose agent works stops the run first, since the delete prunes its worktree.
+- A card's state is one mark, its "needs you" an `AttentionBar`. No caption line sits in a column (user decision). Whether an agent works a card is the queue's `working`, whatever the column; `active` counts the autopilot's slots only. Deleting a card whose agent works stops the run first (`stopAgent` on the delete), since the delete prunes its worktree; the board may not know an agent works, so a `409 TASK_AGENT_WORKING` turns the open confirmation into that offer.
 
 ## Stats
 
@@ -58,6 +58,7 @@ Rules: `renderer-design-system.md`, `renderer-components.md`. Not covered there:
 - A malformed value falls back to its default; a nested object is salvaged field by field and a list entry by entry, so one broken entry never costs the rest.
 - **Migrations**: a key rename or reshape is a step in `main/settings-migrations.ts`, applied to the raw JSON before the first `readSettings`, with the file backed up first. A step leaves a key already in the new shape alone and never overwrites a target key. A step that throws leaves the file as it was, and until it succeeds a write replaces only the keys it changes. `settingsVersion` is main's alone.
 - Nested objects are patched through `patchSettings`; `updateSettings` replaces one whole.
+- A screen's copy of `fastActions`, `runConfigs` or `configProfiles` is never written back: every change is an edit handed to `rewriteSetting` (`renderer/rewrite-setting.ts`), made on the stored list and refused by main when that list moved meanwhile.
 - **Pushed to the daemon** on every write that changes them and every daemon start (`main/*-push.ts` through `onSettingsWritten`), held there in memory: `agentOptions`, `geniroTools`, `codeModeBridges`, `commandCenterInstructions`, `keptSessionIdleMinutes`, `keptSessionLimit`, `sharing`, `memory` (with `memoryAutoForgetAfterDays`, `memoryRemoveNotUseful`), `knowledge`, `lessons`, `resourceAlerts`, `semanticSearch`, `voiceInput` (its mode, with the model's folder), `toolCallLogRetentionDays`, `commitAttribution`.
 - **Refused from a paired device** (`REMOTE_REFUSED_SETTINGS_KEYS` and `updateSettingsRemotePolicy` are the list): `cliPaths`, `daemonInspect`, `sharing`, `updateChannel`, `semanticSearch`, `voiceInput`, `lessons`, `resourceAlerts`, the memory sweeps, `toolCallLogRetentionDays`, the MCP migration keys, `practice`.
 - `fastActions`, `runConfigs` and `configProfiles` are three hand-managed features: never fold two together, nor into `recentConfigDirs`. Nothing adds or evicts an entry, and order is preserved.
@@ -85,7 +86,8 @@ The renderer decides when (`renderer/notifications/run-notifications.ts`); `main
 - What waits on the user is `chats/waiting.ts` over `boardWaitsOf`, one reading for every count, badge and ⇧⌘J. It never moves a row by itself (user decision). A `decision` wait carries its words, and the strip above the composer draws those, never the run row's, so the label cannot stand without them.
 - A flag never replaces or changes the thread's live state (user decision 2026-12-11): state and flag stand side by side.
 - An unknown run is adopted by fetching that one row, never by re-listing, and only on an announce of it doing something. `placeRun` re-files a row; `dropRun` is for permanent delete only; neither re-lists.
-- A scope switch never closes the open thread. Row actions read `run.archivedAt`, never the scope. The archive and Show all are paged; the desk never is.
+- A scope switch never closes the open thread, and neither do the dates on show when the thread is changed: only the archive takes it away. A change to a row goes through `patchRuns` or `placeRun`, which reach the rows kept off the list too. Row actions read `run.archivedAt`, never the scope.
+- The archive and Show all are paged by last activity (`order: 'activity'`), the order the list draws; the desk never is paged.
 - Archive is the row action; permanent delete exists only inside the archive. Archiving a running chat asks first, because it cancels the turn. Deleting a group releases its chats.
 - Auto-file matches the longest `autoCwd` segment-wise, and a team claim outranks a folder's; adding a rule does not sweep existing chats.
 - The row is one activatable element, so nothing inside it may be a control. A group header's state comes from its rows' badges, never the daemon's `status`.

@@ -989,7 +989,7 @@ function rpc(method: string, params: unknown, id = 1): Record<string, unknown> {
  * express it.
  */
 async function serving(target: McpServerService): Promise<{
-  send: (payload: unknown) => Promise<Response>;
+  send: (payload: unknown, signal?: AbortSignal) => Promise<Response>;
   close: () => void;
 }> {
   const server = createServer((req, res) => {
@@ -1012,8 +1012,9 @@ async function serving(target: McpServerService): Promise<{
   });
   const port = (server.address() as AddressInfo).port;
   return {
-    send: (payload: unknown) =>
+    send: (payload: unknown, signal?: AbortSignal) =>
       fetch(`http://127.0.0.1:${port}/v1/mcp/run-1/agent`, {
+        signal,
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -2552,6 +2553,59 @@ describe('McpServerService', () => {
       http.close();
     }
   });
+
+  it.each([
+    [
+      HOST_QUESTION_TOOL,
+      {
+        questions: [
+          { question: 'How deep?', options: [{ label: 'Standard' }] },
+        ],
+      },
+    ],
+    [HOST_PLAN_TOOL, { title: 'Ship it', steps: [{ title: 'Build' }] }],
+  ])(
+    'lets a parked %s know when its client drops the connection',
+    async (name, args) => {
+      const questions = new UserQuestionBroker();
+      const plans = new PlanBroker();
+      let release!: () => void;
+      const over = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const parked = new Promise<AbortSignal>((ready) => {
+        const wait = async (signal: AbortSignal | undefined) => {
+          ready(signal!);
+          await over;
+          return { status: 'unavailable', reason: 'test over' } as const;
+        };
+        questions.register('run-1', 'agent', (_qs, _title, signal) =>
+          wait(signal),
+        );
+        plans.register('run-1', 'agent', (_plan, signal) => wait(signal));
+      });
+      const http = await serving(
+        service(new CallBroker(), questions, undefined, plans),
+      );
+      const client = new AbortController();
+      try {
+        const call = http.send(
+          rpc('tools/call', { name, arguments: args }),
+          client.signal,
+        );
+        const signal = await parked;
+        expect(signal.aborted).toBe(false);
+
+        client.abort();
+
+        await expect(call).rejects.toThrow();
+        await vi.waitFor(() => expect(signal.aborted).toBe(true));
+      } finally {
+        release();
+        http.close();
+      }
+    },
+  );
 
   it('leaves a parked call alone when the cancellation names another request', async () => {
     // The id is what makes a cancellation actionable: one endpoint routinely

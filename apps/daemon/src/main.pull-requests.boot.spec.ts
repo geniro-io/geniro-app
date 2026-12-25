@@ -475,6 +475,37 @@ describe('a followed pull request', () => {
   );
 
   it(
+    'sends news once when the daemon dies between owing it and handing it over',
+    async () => {
+      // With a second host to hear from, geniro holds what it owes for a moment.
+      const url = github();
+      const runId = await chatWith('cut-off', [url, gitlab()]);
+      await settle(runId, [[url, reading(url, 'a1')]]);
+      expect(await followOf(runId, url)).toMatchObject({
+        phase: 'owed',
+        tries: 0,
+      });
+      child.kill('SIGKILL');
+      await stopDaemon(child);
+      expect(newsIn(agent.prompts('cut-off'))).toEqual([]);
+      await boot();
+      expect((await followOf(runId, url)).phase).toBe('owed');
+
+      await report(runId, [[url, reading(url, 'a1')]]);
+      await settled(runId, 2, 'cut-off');
+      await report(runId, [[url, reading(url, 'a1')]]);
+      await settled(runId, 2, 'cut-off');
+      expect(newsIn(agent.prompts('cut-off'))).toHaveLength(1);
+      expect(await deliveredRows(runId)).toHaveLength(1);
+      expect(await followOf(runId, url)).toMatchObject({
+        phase: 'told',
+        tries: 1,
+      });
+    },
+    SCENARIO_LIMIT_MS,
+  );
+
+  it(
     'wakes a finished team’s lead, a stopped team only on the user’s press, and both after a restart',
     async () => {
       const url = github();

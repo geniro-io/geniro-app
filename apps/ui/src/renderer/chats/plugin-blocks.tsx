@@ -518,7 +518,7 @@ export function PluginBlockSection({
                   <Button
                     type="button"
                     variant="link"
-                    className="ml-auto h-[20px] px-0 text-[11px] underline"
+                    className="ml-auto h-[20px] px-0 text-[11px] underline max-sm:after:top-[-6px] max-sm:after:translate-y-0"
                     onClick={() => openFile('review')}>
                     Review
                   </Button>

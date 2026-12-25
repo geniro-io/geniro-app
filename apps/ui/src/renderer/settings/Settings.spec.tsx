@@ -891,11 +891,9 @@ describe('Settings updates section', () => {
       toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    expect(geniro.updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentOptions: { 'cursor-agent': { maxMode: false } },
-      }),
-    );
+    expect(geniro.patchSettings).toHaveBeenCalledWith({
+      agentOptions: { 'cursor-agent': { maxMode: false } },
+    });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
@@ -3318,12 +3316,14 @@ describe('Settings — what another device saves', () => {
     await openAgentCard('claude');
     await openMoreSettings('claude');
     const phone = { 'cursor-agent': { maxMode: true } };
-    const read = store.channels.getSettings;
-    window.geniro.getSettings = vi.fn(read).mockImplementationOnce(async () => {
-      const before = await read();
-      store.elsewhere({ agentOptions: phone }, { announced: false });
-      return before;
-    });
+    const afterThePhone =
+      <Patch,>(write: (patch: Patch) => Promise<SettingsShape>) =>
+      (patch: Patch): Promise<SettingsShape> => {
+        store.elsewhere({ agentOptions: phone }, { announced: false });
+        return write(patch);
+      };
+    window.geniro.updateSettings = afterThePhone(store.channels.updateSettings);
+    window.geniro.patchSettings = afterThePhone(store.channels.patchSettings);
 
     await act(async () =>
       container

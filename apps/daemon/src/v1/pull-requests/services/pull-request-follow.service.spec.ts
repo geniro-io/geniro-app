@@ -360,7 +360,7 @@ describe('PullRequestFollowService', () => {
     expect(await followOf(1)).toMatchObject({ runId: 'old' });
   });
 
-  it('refuses a press on an archived thread, on another profile’s and for a pull request it did not open', async () => {
+  it('takes a press at once, but not on an archived thread, on another profile’s or for a pull request it did not open', async () => {
     await thread('archived', [1], { archivedAt: new Date() });
     await thread('chat', [2]);
     await runDao.updateById('chat', { profileId: 'other' });
@@ -371,6 +371,8 @@ describe('PullRequestFollowService', () => {
       errorCode: 'RUN_FROM_ANOTHER_PROFILE',
     });
     await runDao.updateById('chat', { profileId: 'own' });
+    const [sent] = await service.send('chat', urlOf(2));
+    expect(sent).toMatchObject({ phase: 'owed', waitsFor: null });
     await expect(service.send('chat', urlOf(9))).rejects.toMatchObject({
       errorCode: 'PULL_REQUEST_NOT_FOUND',
     });

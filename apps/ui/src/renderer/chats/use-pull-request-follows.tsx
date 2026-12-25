@@ -18,8 +18,6 @@ export interface PullRequestFollows {
   runFix: RunPullRequestFix | null;
   /** URLs whose Send to agent or Try again is on its way to the daemon. */
   sending: ReadonlySet<string>;
-  /** URLs sent whose record has not moved yet. */
-  pressed: ReadonlySet<string>;
   setFix: (url: string, on: boolean) => void;
   setRunFix: (on: boolean) => void;
   send: (url: string) => void;
@@ -80,9 +78,6 @@ export function usePullRequestFollows({
   const [loaded, setLoaded] = useState<Loaded>(NOTHING_LOADED);
   const [choices, setChoices] = useState<Choices>(NO_CHOICES);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
-  const [pressed, setPressed] = useState<ReadonlyMap<string, string>>(
-    new Map(),
-  );
   const [again, setAgain] = useState(0);
   const announcements = useRef(0);
   const turns = useRef(0);
@@ -93,7 +88,6 @@ export function usePullRequestFollows({
   useEffect(() => {
     setChoices(NO_CHOICES);
     setSending(new Set());
-    setPressed(new Map());
   }, [runId]);
 
   const take = useLatestCallback(
@@ -255,13 +249,7 @@ export function usePullRequestFollows({
       api
         .sendPullRequestNews({ sendPullRequestNewsDto: { runId, url } })
         .then(
-          ({ follows }) => {
-            take(runId, { follows });
-            const record = follows.find((follow) => follow.url === url);
-            setPressed((was) =>
-              new Map(was).set(url, JSON.stringify(record ?? null)),
-            );
-          },
+          ({ follows }) => take(runId, { follows }),
           (err: unknown) => refused('Couldn’t send it to the agent', err),
         )
         .finally(() =>
@@ -288,11 +276,6 @@ export function usePullRequestFollows({
       ];
     }),
   );
-  const stillPressed = new Set(
-    (here.follows ?? [])
-      .filter((follow) => pressed.get(follow.url) === JSON.stringify(follow))
-      .map((follow) => follow.url),
-  );
 
   return {
     byUrl,
@@ -301,7 +284,6 @@ export function usePullRequestFollows({
         ? (here.runFix ?? rowFix ?? null)
         : { on: choices.run.on, from: 'chat' },
     sending,
-    pressed: stillPressed,
     setFix,
     setRunFix,
     send,

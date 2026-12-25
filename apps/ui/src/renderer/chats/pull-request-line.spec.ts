@@ -97,7 +97,7 @@ function lineOf(
   pullRequest: PullRequestInfo | null,
   record: PullRequestFollowView | null = null,
   ref = GITHUB,
-  local: { unread?: 'pending' | 'failed'; pressed?: boolean } = {},
+  local: { unread?: 'pending' | 'failed' } = {},
 ): PullRequestLineView | null {
   return pullRequestLineOf(pullRequest, record, { ref, now: NOW, ...local });
 }
@@ -316,7 +316,7 @@ describe('pullRequestLineOf', () => {
       FAILED,
       follow({ phase: 'owed', problem: 'checks' }),
       'CI failed',
-      null,
+      'sending it to the agent',
       null,
     ],
     ['23: a conflict', CONFLICT, null, 'Conflict with main', null, null],
@@ -498,10 +498,16 @@ describe('pullRequestLineOf', () => {
     ).toEqual(['CI failed', null, null]);
   });
 
-  it('does not offer Send to agent again while the press is on its way', () => {
-    expect(said(lineOf(FAILED, off(), GITHUB, { pressed: true }))).toEqual([
+  it('does not offer Send to agent again while the press is on its way, though fixing is off and nothing was read', () => {
+    expect(
+      said(lineOf(FAILED, { ...off(), phase: 'owed', headSha: null })),
+    ).toEqual(['CI failed', 'sending it to the agent', null]);
+  });
+
+  it('counts no try once the user’s own message started the count again', () => {
+    expect(said(lineOf(FAILED, told({ tries: 0 })))).toEqual([
       'CI failed',
-      'sending it to the agent',
+      'the agent is fixing it',
       null,
     ]);
   });

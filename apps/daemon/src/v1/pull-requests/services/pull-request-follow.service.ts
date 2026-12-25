@@ -977,6 +977,7 @@ export class PullRequestFollowService implements OnModuleInit {
         personAt: now,
         sendNow: true,
         nextReadAt: now,
+        waitsFor: null,
         needsUser: null,
         flagSeq: null,
         flagKey: null,

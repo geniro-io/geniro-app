@@ -171,24 +171,4 @@ describe('usePullRequestFollows', () => {
     expect(follows().byUrl.get(other.url)!.fix.on).toBe(false);
     expect(follows().runFix).toEqual({ on: false, from: 'chat' });
   });
-
-  it('keeps a sent pull request from looking idle until its record moves', async () => {
-    const stopped = record({ phase: 'waiting', waitsFor: 'stopped' });
-    const send = vi.fn(() => Promise.resolve({ follows: [stopped] }));
-    const { follows, announce } = await mount({
-      listPullRequestFollows: () => Promise.resolve({ follows: [stopped] }),
-      sendPullRequestNews: send,
-    });
-
-    await act(async () => follows().send(URL));
-
-    expect(send).toHaveBeenCalledWith({
-      sendPullRequestNewsDto: { runId: 'r1', url: URL },
-    });
-    expect(follows().pressed.has(URL)).toBe(true);
-
-    await announce({ pullRequestFollows: [record({ phase: 'told' })] });
-
-    expect(follows().pressed.has(URL)).toBe(false);
-  });
 });

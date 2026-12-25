@@ -90,7 +90,6 @@ function fixing(
       ]),
       runFix: { on: true, from: 'app' },
       sending: new Set(),
-      pressed: new Set(),
       setFix: over.setFix ?? (() => undefined),
       setRunFix: () => undefined,
       send: () => undefined,

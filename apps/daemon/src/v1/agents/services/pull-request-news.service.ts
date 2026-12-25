@@ -329,12 +329,14 @@ export class PullRequestNewsService {
     );
     return opened.map((pullRequest) => {
       const follow = records.get(pullRequestOutcomeKey(pullRequest)) ?? null;
+      // A press reads as on its way until a reading says what it waits for.
+      const pressed = follow?.sendNow === true && follow.waitsFor === null;
       return {
         id: follow?.id ?? null,
         url: pullRequest.url,
         headSha: follow?.headSha ?? null,
         toldSha: follow?.toldSha ?? null,
-        phase: follow?.phase ?? 'watching',
+        phase: pressed ? 'owed' : (follow?.phase ?? 'watching'),
         waitsFor: follow?.waitsFor ?? null,
         needsUser: follow?.needsUser ?? null,
         problem: follow?.problem ?? null,

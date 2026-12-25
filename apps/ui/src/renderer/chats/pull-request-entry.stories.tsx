@@ -237,7 +237,6 @@ function useSampleFixing(
       ),
       runFix: { on: chat, from: 'chat' },
       sending: new Set(),
-      pressed: new Set(),
       setFix: (url, on) => setChoices((was) => new Map(was).set(url, on)),
       setRunFix: (on) => {
         setChat(on);
@@ -455,7 +454,6 @@ const meta = {
         byUrl: new Map(),
         runFix: null,
         sending: new Set(),
-        pressed: new Set(),
         setFix: () => undefined,
         setRunFix: () => undefined,
         send: () => undefined,

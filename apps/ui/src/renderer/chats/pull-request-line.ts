@@ -59,8 +59,6 @@ export interface PullRequestLineLocal {
   ref: PullRequestRef;
   unread?: PullRequestRefResult['unread'];
   now: number;
-  /** The user just pressed Send to agent and the record has not moved since. */
-  pressed?: boolean;
 }
 
 type Problem = 'checks' | 'conflict';
@@ -277,7 +275,11 @@ export function pullRequestLineOf(
     !healthy
   ) {
     const problem = own.problem ?? broken ?? 'checks';
-    const tries = own.fix.on ? `, try ${own.tries} of ${own.maxTries}` : '';
+    // The user's own message starts the count again while the agent still works.
+    const tries =
+      own.fix.on && own.tries > 0
+        ? `, try ${own.tries} of ${own.maxTries}`
+        : '';
     return line(
       'running',
       'info',
@@ -315,8 +317,19 @@ export function pullRequestLineOf(
     }
   }
 
-  if (own !== null && broken !== null && own.phase !== 'owed') {
+  if (own !== null && broken !== null) {
     const problem = current?.problem ?? broken;
+    if (own.phase === 'owed') {
+      return line(
+        'running',
+        'info',
+        {
+          strong: problemWords(problem, base),
+          text: 'sending it to the agent',
+        },
+        { chip: problemChip(problem) },
+      );
+    }
     const ended =
       own.waitsFor === 'stopped'
         ? 'you stopped this thread'
@@ -326,22 +339,12 @@ export function pullRequestLineOf(
             ? null
             : 'automatic fixes are off';
     if (ended !== null) {
-      return local.pressed
-        ? line(
-            'running',
-            'info',
-            {
-              strong: problemWords(problem, base),
-              text: 'sending it to the agent',
-            },
-            { chip: problemChip(problem) },
-          )
-        : line(
-            'failed',
-            'destructive',
-            { strong: problemWords(problem, base), text: ended },
-            { action: 'send', chip: problemChip(problem) },
-          );
+      return line(
+        'failed',
+        'destructive',
+        { strong: problemWords(problem, base), text: ended },
+        { action: 'send', chip: problemChip(problem) },
+      );
     }
   }
 

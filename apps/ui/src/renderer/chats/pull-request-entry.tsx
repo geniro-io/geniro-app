@@ -219,7 +219,6 @@ export function lineOfResult(
     ref,
     unread,
     now: Date.now(),
-    pressed: follows.pressed.has(ref.url),
   });
 }
 

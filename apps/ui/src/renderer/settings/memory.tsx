@@ -849,18 +849,20 @@ export function Memory({
 
   const row = (entry: MemoryEntry, waiting = false) =>
     editing?.kind === 'edit' && editing.entry.id === entry.id ? (
-      <MemoryForm
-        value={editing.value}
-        projects={projects}
-        teams={libraryTeamOptions}
-        saving={saving}
-        error={formError}
-        submitLabel="Save"
-        changed={editing.changed}
-        onTakeChanged={editor.takeChanged}
-        onSubmit={() => void editor.submit()}
-        onCancel={editor.close}
-      />
+      <div className="px-[14px] py-[10px]">
+        <MemoryForm
+          value={editing.value}
+          projects={projects}
+          teams={libraryTeamOptions}
+          saving={saving}
+          error={formError}
+          submitLabel="Save"
+          changed={editing.changed}
+          onTakeChanged={editor.takeChanged}
+          onSubmit={() => void editor.submit()}
+          onCancel={editor.close}
+        />
+      </div>
     ) : (
       <MemoryRow
         entry={entry}

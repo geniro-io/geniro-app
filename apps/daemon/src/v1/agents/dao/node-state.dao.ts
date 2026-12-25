@@ -7,6 +7,7 @@ import type { AgentKind, NodeStatus } from '../../runs/runs.types';
 import type { ContextLevel } from '../chat.types';
 import { readNodeSessions, withNodeSession } from '../utils/node-sessions';
 import { positive } from '../utils/positive-figure';
+import { withoutBreakdown } from '../utils/stored-reading';
 import {
   WORK_ADJUSTMENT_FIELDS,
   type WorkAdjustments,
@@ -560,6 +561,25 @@ export class NodeStateDao extends BaseDao<NodeState> {
     await this.getRepo(txEm).nativeUpdate(
       { runId, memberId },
       { contextTokens: null, contextEstimated: null },
+    );
+  }
+
+  /** Drop this member's context window and breakdown: they belong to the model that reported them. */
+  async forgetWindow(
+    runId: string,
+    memberId: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    const row = await this.getRepo(txEm).findOne(
+      { runId, memberId },
+      { disableIdentityMap: true },
+    );
+    await this.getRepo(txEm).nativeUpdate(
+      { runId, memberId },
+      {
+        contextWindowTokens: null,
+        lastMetricsReading: withoutBreakdown(row?.lastMetricsReading ?? null),
+      },
     );
   }
 

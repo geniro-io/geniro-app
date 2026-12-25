@@ -207,14 +207,23 @@ export function BoardColumn({
 export function BoardColumnSkeleton({
   status,
   cards,
+  phoneOpen,
 }: {
   status: string;
   cards: number;
+  /** On a phone one column shows at a time, with no head: the tabs name it. */
+  phoneOpen: boolean;
 }): React.JSX.Element {
   const meta = taskStatusMeta(status);
   return (
-    <section aria-hidden className="flex w-[236px] shrink-0 flex-col gap-[8px]">
-      <div className="flex h-[30px] shrink-0 items-center gap-[7px] px-[4px]">
+    <section
+      aria-hidden
+      data-slot="board-column-skeleton"
+      className={cn(
+        'flex w-[236px] shrink-0 flex-col gap-[8px]',
+        phoneOpen ? 'max-sm:w-full max-sm:flex-1' : 'max-sm:hidden',
+      )}>
+      <div className="flex h-[30px] shrink-0 items-center gap-[7px] px-[4px] max-sm:hidden">
         <meta.icon
           className={cn('size-[14px] shrink-0', meta.className)}
           aria-hidden

@@ -16,6 +16,7 @@ export function ConfirmActionButton({
   confirmLabel,
   busyLabel,
   confirmVariant,
+  errorInPlace,
   subject,
   onConfirm,
   variant = 'outline',
@@ -34,6 +35,8 @@ export function ConfirmActionButton({
     confirmLabel: string;
     busyLabel: string;
     confirmVariant?: 'destructive' | 'default';
+    /** See {@link ConfirmDialog}. */
+    errorInPlace?: boolean;
     /** The id of what the question is about; another one closes an open question. */
     subject?: string;
     onConfirm: () => void | Promise<void>;
@@ -80,6 +83,7 @@ export function ConfirmActionButton({
         open={open}
         busy={busy}
         error={error}
+        errorInPlace={errorInPlace}
         title={question}
         confirmLabel={confirmLabel}
         busyLabel={busyLabel}

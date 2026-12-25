@@ -218,22 +218,6 @@ export function validateStageFields(
   return issues;
 }
 
-export function stageIdFor(title: string, taken: ReadonlySet<string>): string {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, MAX_STAGE_ID_LENGTH)
-    .replace(/-+$/, '');
-  const base = slug === '' || /^[0-9]+$/.test(slug) ? `stage-${slug}` : slug;
-  let candidate = base.replace(/-+$/, '');
-  for (let n = 2; taken.has(candidate); n += 1) {
-    const suffix = `-${n}`;
-    candidate = `${base.slice(0, MAX_STAGE_ID_LENGTH - suffix.length)}${suffix}`;
-  }
-  return candidate;
-}
-
 export function stageTitle(stage: Pick<TeamStage, 'title'>): string {
   return stage.title.trim() === '' ? 'Untitled stage' : stage.title.trim();
 }

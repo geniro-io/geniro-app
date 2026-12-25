@@ -175,7 +175,7 @@ import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
 import { reportMainLog } from './window-diagnostics';
 import {
-  pruneWorktreeForTask,
+  pruneDeletedCardWorktree,
   removeWorktreeOnRequest,
   settleFinishedWorktree,
   worktreesRoot,
@@ -1164,7 +1164,7 @@ export function registerIpc(
     },
   );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
-    pruneWorktreeForTask(taskIdSchema.parse(taskId)),
+    pruneDeletedCardWorktree(taskIdSchema.parse(taskId), finishedCards),
   );
 
   handle(IPC.settleTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
@@ -1548,6 +1548,15 @@ export function registerIpc(
     denyRemotely(browserDenial),
     (_event, runId: unknown) =>
       getBrowser().focusActiveTab(browserRunIdSchema.parse(runId)),
+  );
+  handle(
+    IPC.browserPaneInUse,
+    denyRemotely(browserDenial),
+    (event, runId: unknown) =>
+      getBrowser().setPaneInUse(
+        browserRunIdSchema.nullable().parse(runId),
+        event.sender,
+      ),
   );
   handle(
     IPC.browserForgetRun,

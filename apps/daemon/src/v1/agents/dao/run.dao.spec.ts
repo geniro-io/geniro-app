@@ -613,6 +613,37 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(listed.map((run) => run.id)).toEqual([old.id]);
     });
 
+    it('pages the archive last active first, so a thread made long ago and active today leads', async () => {
+      const archivedAt = new Date('2026-11-18T00:00:00.000Z');
+      const at = (day: number): Date => new Date(Date.UTC(2026, 10, day));
+      const longLived = await dao.create({ createdAt: at(1), archivedAt });
+      const newer = await dao.create({ createdAt: at(10), archivedAt });
+      const twin = await dao.create({ createdAt: at(9), archivedAt });
+      const silent = await dao.create({
+        createdAt: at(2),
+        updatedAt: at(3),
+        archivedAt,
+      });
+      const desk = await dao.create({ createdAt: at(11) });
+      await touched(longLived, at(1), at(16));
+      await touched(newer, at(12));
+      await touched(twin, at(12));
+      await touched(desk, at(17));
+      const twins = [newer.id, twin.id].sort().reverse();
+
+      const first = await dao.listChats('archived', undefined, {
+        limit: 2,
+        byActivity: {},
+      });
+      const second = await dao.listChats('archived', undefined, {
+        limit: 2,
+        byActivity: { before: { at: at(12), id: first.at(-1)!.id } },
+      });
+
+      expect(first.map((run) => run.id)).toEqual([longLived.id, twins[0]]);
+      expect(second.map((run) => run.id)).toEqual([twins[1], silent.id]);
+    });
+
     it('pages the chat listing below a cursor inside the window, archived chats on the archived shelf only', async () => {
       const today = new Date('2026-11-16T09:00:00.000Z');
       const newest = await dao.create({

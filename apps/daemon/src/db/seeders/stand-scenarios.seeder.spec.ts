@@ -433,6 +433,7 @@ describe('StandScenariosSeeder', () => {
       new WallTurnDao(em),
       kindRowsOf(),
       new CallContextDao(em),
+      { awaitsMeasurement: () => false } as never,
       heldWorkOf(em),
     );
   }

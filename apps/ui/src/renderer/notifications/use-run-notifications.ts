@@ -8,9 +8,11 @@ import type { DaemonClient } from '../daemon-client';
 import {
   type AgentNotice,
   agentNoticeBody,
+  clipNoticeText,
   diffRunNotifications,
   endingIsProvisional,
   lessonsFiledNotice,
+  MAX_NOTICE_TITLE_CHARS,
   notificationBody,
   type RunNotificationTrigger,
   shareSignInNotice,
@@ -18,9 +20,14 @@ import {
 
 /** Post one banner. A banner is never worth a broken chat list. */
 function post(payload: Parameters<GeniroApi['notify']>[0]): void {
-  void window.geniro.notify(payload).catch((err: unknown) => {
-    console.error('failed to post a notification', err);
-  });
+  void window.geniro
+    .notify({
+      ...payload,
+      title: clipNoticeText(payload.title, MAX_NOTICE_TITLE_CHARS),
+    })
+    .catch((err: unknown) => {
+      console.error('failed to post a notification', err);
+    });
 }
 
 /** Withdraw a run's provisional banner — the same failure policy as a post. */

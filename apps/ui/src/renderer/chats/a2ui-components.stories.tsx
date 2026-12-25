@@ -69,7 +69,7 @@ const FORM_STATE: SurfaceState = {
   error: null,
   model: FORM_SURFACE.dataModel,
   highlighted: new Set(),
-  phase: { kind: 'idle' },
+  phases: new Map(),
   setValue: () => undefined,
   press: () => undefined,
   readMedia: () => Promise.reject(new Error('no media in the catalog')),

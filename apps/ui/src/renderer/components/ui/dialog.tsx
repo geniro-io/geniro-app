@@ -3,7 +3,13 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 
 import { CoveredConnectionStrip } from '../alert-strip';
-import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
+import {
+  aboveTabBarClass,
+  heldTabBarStyle,
+  TabBarScrim,
+  useBottomTabBarShown,
+  useHeldTabBar,
+} from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
@@ -76,13 +82,14 @@ function isTypedInput(target: EventTarget): boolean {
  * swallowed: the second tap of a double tap would otherwise land on what the
  * view covered (the thread header's ⋯ under its ×) once a Navigation API
  * closes it between the two taps. A tap anywhere else (a tab) goes through.
+ * `ConfirmDialog` uses it where its button comes to mean another action.
  */
 export const DOUBLE_TAP_MS = 400;
 
 /** How far from the × a tap still counts as the second tap of a double tap. */
 export const DOUBLE_TAP_SLOP_PX = 24;
 
-function swallowFollowingTap(near: DOMRect): void {
+export function swallowFollowingTap(near: DOMRect): () => void {
   const types = ['pointerdown', 'pointerup', 'click'] as const;
   const swallow = (event: Event): void => {
     const { clientX, clientY } = event as MouseEvent;
@@ -100,11 +107,14 @@ function swallowFollowingTap(near: DOMRect): void {
   for (const type of types) {
     window.addEventListener(type, swallow, true);
   }
-  setTimeout(() => {
+  const stop = (): void => {
+    clearTimeout(timer);
     for (const type of types) {
       window.removeEventListener(type, swallow, true);
     }
-  }, DOUBLE_TAP_MS);
+  };
+  const timer = setTimeout(stop, DOUBLE_TAP_MS);
+  return stop;
 }
 
 /**
@@ -220,6 +230,7 @@ export function Dialog({
     }
   }, [open]);
   const tabBarShown = useBottomTabBarShown();
+  const heldTabBar = useHeldTabBar();
   const limitedByTabBar = dismissible && tabBarShown;
   // The Escape layer must not re-register on a render: that would move an OUTER
   // dialog back to the top of the stack, over the dialog the user opened last.
@@ -336,6 +347,7 @@ export function Dialog({
       data-covers-browser={coversBrowser ? '' : undefined}
       data-visible-viewport={tabBarShown ? undefined : ''}
       data-leaving={leaving ? '' : undefined}
+      style={dismissible ? heldTabBarStyle(heldTabBar) : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
         // beneath an overlay, regardless of its z-index. Exclude the whole
@@ -347,7 +359,7 @@ export function Dialog({
           'h-dvh pt-[max(1rem,env(safe-area-inset-top),var(--window-controls-top,0px))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom),var(--window-controls-top,0px))] pl-[max(1rem,env(safe-area-inset-left))]',
         !isViewer &&
           'h-full px-[16px] py-[max(16px,var(--window-controls-top,0px))]',
-        limitedByTabBar && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        limitedByTabBar && ['max-sm:h-auto', aboveTabBarClass(heldTabBar)],
         !tabBarShown && VISIBLE_VIEWPORT_BOX,
         viewer &&
           !fullScreen &&
@@ -368,7 +380,7 @@ export function Dialog({
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"
       />
-      {limitedByTabBar ? <TabBarScrim /> : null}
+      {dismissible ? <TabBarScrim /> : null}
       {leaving ? (
         <div
           role="status"

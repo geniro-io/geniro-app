@@ -17,6 +17,14 @@ import { awaitingPhrase, isSettledRunStatus } from '../chats/run-status';
  * thin React binding over it.
  */
 
+export const MAX_NOTICE_TITLE_CHARS = 120;
+
+/** Text on one line, cut to what main accepts for a banner. */
+export function clipNoticeText(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
 /**
  * The banner for an agent's share that began waiting on the user's sign-in —
  * once, on the write that put it there (`signInRequested`), never for the

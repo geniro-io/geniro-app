@@ -92,8 +92,11 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
-  act(() => root.unmount());
+afterEach(async () => {
+  await act(async () => root.unmount());
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
   container.remove();
   vi.restoreAllMocks();
 });

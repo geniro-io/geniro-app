@@ -12,7 +12,7 @@ export const BrowserPressArgsSchema = z.object({
     .min(1)
     .max(64)
     .describe(
-      'The key or chord: Enter, Escape, Tab, ArrowDown, Control+A, Shift+Tab.',
+      'The key, or a chord of Control, Shift, Alt or Meta with one: Enter, Escape, Tab, ArrowDown, Control+A (selects all), Shift+Tab.',
     ),
 });
 

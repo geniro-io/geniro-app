@@ -4,6 +4,8 @@ Press a thread's changes chip to read everything it changed as a GitHub-style di
 
 Each thread remembers how you left the screen: the files you folded, the line you were reading and a comment you had not added yet. The comment follows its lines when they move and the code next to them shows which they are. When that is not certain — the lines changed, or a copy of them appeared — it stands apart, marked **Outdated**, with what you had picked. Esc closes a comment field and keeps the words for the next time you open those lines; **Cancel** throws them away. The note written under **Send review** stays until a review carrying it is taken, or until Geniro is reloaded.
 
+Reading a folder's changes, branch and commits is only a look: Geniro runs no program the repository's own git settings name, and fetches nothing. In a partial clone (`git clone --filter=…`) a file whose earlier text was never downloaded can therefore be listed without its lines; when that file also has uncommitted edits, the screen says it could not read the folder's changes. A folder of a repository that is itself a git repository stored as plain files opens as an ordinary folder.
+
 ## Grouped by pull request
 
 The files are grouped the way GitHub's Files changed groups them: each of the thread's pull requests is a root of the tree on the left, with its files under their folders. Fold a pull request or a folder with a press, the arrow keys or Enter, or use Collapse all and Expand all; the thread remembers what you folded. A pull request whose files you have all marked Viewed folds by itself.

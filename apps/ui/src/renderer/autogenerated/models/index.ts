@@ -4424,6 +4424,12 @@ export interface ChatSearchThread {
      * @memberof ChatSearchThread
      */
     pullRequests: Array<DisplayedPullRequest>;
+    /**
+     * The command center's manager chat, which is read there and in no chat list
+     * @type {boolean}
+     * @memberof ChatSearchThread
+     */
+    commandCenter: boolean;
 }
 
 
@@ -8191,7 +8197,7 @@ export interface FinishedScheduleWorktreesQueryDto {
  */
 export interface FinishedTasksDto {
     /**
-     * The subset whose work is finished — Done with no run working in it, or no longer a card at all
+     * The subset whose work is finished — Done with no run working in it, or no longer a card with no thread working in the worktree it left
      * @type {Array<string>}
      * @memberof FinishedTasksDto
      */
@@ -18178,11 +18184,17 @@ export interface ProjectQueueDto {
      */
     blocked: Array<BlockedTask>;
     /**
-     * The cards whose agent is working right now, in no particular order — `running` is this list’s length
+     * The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length
      * @type {Array<ActiveTask>}
      * @memberof ProjectQueueDto
      */
     active: Array<ActiveTask>;
+    /**
+     * Every card an agent is working, whatever its column: `active`, and the cards in review, done or failed whose agent still works though they take no slot
+     * @type {Array<ActiveTask>}
+     * @memberof ProjectQueueDto
+     */
+    working: Array<ActiveTask>;
     /**
      * How many of the project’s live cards stand in each column, every column named
      * @type {{ [key: string]: number; }}

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Item } from '../../runs/entity/item.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import type { SessionHoldsMessageInput } from '../adapters/adapter.types';
+import { UI_OBSCURED_MASK } from '../chat.types';
 import { untakenMessage } from './untaken-message';
 
 interface Row {
@@ -268,6 +269,17 @@ describe('untakenMessage', () => {
   it('gives a card’s answer that opens with / as the agent was given it', async () => {
     const { answer } = read([said('/compact', { literal: true }), cutOff]);
     expect((await answer)?.text).toBe('The user responded: /compact');
+  });
+
+  it('never gives the text of a card with a hidden field, and says so instead', async () => {
+    const pressed = `Token: ${UI_OBSCURED_MASK}`;
+    const { answer } = read([said(pressed, { withheld: true }), cutOff]);
+    const { text } = (await answer)!;
+    expect(text).not.toContain(UI_OBSCURED_MASK);
+    expect(text).toContain('show the card again');
+
+    const typed = read([said(pressed, { withheld: false }), cutOff]);
+    expect((await typed.answer)?.text).toBe(pressed);
   });
 
   it('is nothing once its CLI’s own store holds it by its id', async () => {

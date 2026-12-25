@@ -5,11 +5,16 @@ import type { AgentAdapter } from '../adapters/agent-adapter';
 import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
+import { hidesCardValue } from './failed-turn';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
 import { resendContent } from './message-to-resend';
 
 /** How far back the message a cut-off turn opened with is looked for. */
 const USER_MESSAGES_READ = 50;
+
+/** Stands for a message whose stored text masks a value: the agent would take the mask for it. */
+const HIDDEN_FIELD =
+  '(a press on a card with a hidden field, whose value Geniro does not keep, so it is not repeated here: show the card again if you do not have it)';
 
 export interface UntakenMessage {
   /** The user's row, for `AgentTurnInput.messageId` when it is given again. */
@@ -104,7 +109,7 @@ export async function untakenMessage(
   }
   return {
     id,
-    text: content.text,
+    text: hidesCardValue(opening) ? HIDDEN_FIELD : content.text,
     images: content.images,
   };
 }

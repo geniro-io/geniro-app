@@ -2,9 +2,11 @@ import { vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../../auth/runtime';
 import type {
+  LoadedHooks,
   ScriptHook,
   ScriptHookedAction,
   ScriptPermissionRules,
+  ScriptPolicyPlace,
 } from '../../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../../agents/adapters/agent-adapter';
 import type { ChatApprovalMode } from '../../../agents/chat.types';
@@ -261,6 +263,8 @@ export interface SinkOptions {
   rules?: ScriptPermissionRules | (() => ScriptPermissionRules);
   /** The hooks the CLI runs before a command; none when not given. */
   hooks?: ScriptHook[];
+  /** What a process of this CLI started now would load, where it runs hooks. */
+  startingHooks?: LoadedHooks;
   /** Why the CLI refuses a script's command in this mode (codex outside auto). */
   shellRefusal?: string;
 }
@@ -283,12 +287,18 @@ export function policyAdapter(options: SinkOptions): AgentAdapter {
         rules === undefined ? { unavailableReason: 'none kept' } : { rules },
       );
     },
-    readScriptHooks: (_place: unknown, action: ScriptHookedAction) =>
-      Promise.resolve(
-        (options.hooks ?? []).filter(
-          (hook) => hook.toolName === HOOKED_TOOL_NAMES[action],
-        ),
-      ),
+    readScriptHooks: async (
+      place: ScriptPolicyPlace,
+      action: ScriptHookedAction,
+    ) => {
+      if (options.startingHooks !== undefined && !place.loadedHooks) {
+        throw new Error('nobody knows what this process loaded');
+      }
+      return (options.hooks ?? []).filter(
+        (hook) => hook.toolName === HOOKED_TOOL_NAMES[action],
+      );
+    },
+    startingHooks: () => options.startingHooks ?? null,
     scriptShellRefusal: () => options.shellRefusal ?? null,
   } as unknown as AgentAdapter;
 }

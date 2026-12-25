@@ -20935,6 +20935,25 @@ export interface RunGoalCheckOutputDto {
 /**
  * 
  * @export
+ * @interface RunGoalCheckRunDto
+ */
+export interface RunGoalCheckRunDto {
+    /**
+     * As the screen showed it; another one now is refused
+     * @type {string}
+     * @memberof RunGoalCheckRunDto
+     */
+    command: string;
+    /**
+     * As the screen showed it
+     * @type {string}
+     * @memberof RunGoalCheckRunDto
+     */
+    folder: string;
+}
+/**
+ * 
+ * @export
  * @interface RunGoalsDto
  */
 export interface RunGoalsDto {

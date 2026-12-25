@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   lendSink,
   MEMBER_ID,
+  policyAdapter,
   RUN_ID as RUN,
   type SinkOptions,
 } from '../../mcp/code-mode/__tests__/execute-harness';
 import { GoalCommandPolicy } from '../../mcp/code-mode/goal-command-policy';
 import type { McpCallContext } from '../../mcp/mcp.types';
 import { GoalsTool } from '../../mcp/tools/goals/goals.tool';
+import { Run } from '../../runs/entity/run.entity';
 import { CHECK_USER, goalChecksDb, okGoals } from '../__tests__/goal-checks-db';
 import type { ScriptPermissionRule } from '../adapters/adapter.types';
 import { CODEX_SCRIPT_SHELL_REFUSAL } from '../adapters/codex/codex.const';
@@ -24,6 +26,7 @@ import {
   type GoalCheckCardInput,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
+import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { CodeModeBroker } from './code-mode.broker';
 import { GoalCardsService } from './goal-cards.service';
 import { GoalWritersBroker } from './goal-writers.broker';
@@ -40,11 +43,17 @@ describe('permission for an agent’s check command', () => {
   let tool: GoalsTool;
   let codeMode: CodeModeBroker;
   let spawned: string[];
+  /** The agent's CLI as it is with no turn of the run to ask. */
+  let standing: SinkOptions;
   const cards = new Map<
     string,
     { card: DeferredCard; respond: DeferredCardResponder }
   >();
   const verdicts: { id: string; allow: boolean }[] = [];
+  /** What each card's transcript row shows, which a restart keeps. */
+  const drawn = new Map<string, unknown>();
+  /** Between the user's press and what comes of it. */
+  let asAnswered: () => Promise<unknown>;
 
   const marker = (name = 'ran') => join(dir, name);
   const touching = (name = 'ran') => `touch '${marker(name)}'`;
@@ -97,7 +106,10 @@ describe('permission for an agent’s check command', () => {
     await db.seedRun(RUN);
     cards.clear();
     verdicts.length = 0;
+    drawn.clear();
+    asAnswered = async () => undefined;
     spawned = [];
+    standing = {};
     const track = db.processes.register.bind(db.processes);
     vi.spyOn(db.processes, 'register').mockImplementation((...args) => {
       spawned.push(String(args[0]));
@@ -108,14 +120,37 @@ describe('permission for an agent’s check command', () => {
       db.goals,
       new GoalWritersBroker(),
       db.checks,
-      new GoalCommandPolicy(codeMode, db.processes),
+      new GoalCommandPolicy(
+        codeMode,
+        db.processes,
+        db.checks,
+        db.runDao,
+        db.em,
+        {
+          all: () => new Map([['claude', policyAdapter(standing)]]),
+        } as unknown as AgentAdapterRegistry,
+      ),
     );
+    cardsService().onModuleInit();
+  });
+
+  const cardsService = (): GoalCardsService => {
     const goalCards = new GoalCardsService(
       db.em,
       db.goals,
       db.checks,
       db.runDao,
-      { rowsOfKinds: async () => [] } as unknown as ItemDao,
+      {
+        rowsOfKinds: async () => [],
+        rowsByPayloadId: async (
+          _runId: string,
+          _kinds: unknown,
+          ids: readonly string[],
+        ) =>
+          [...drawn]
+            .filter(([id]) => ids.includes(id))
+            .map(([id, input]) => ({ payload: JSON.stringify({ id, input }) })),
+      } as unknown as ItemDao,
       db.wakeBus,
       {
         ownedIdsOf: async (ids: readonly string[]) => [...ids],
@@ -123,6 +158,7 @@ describe('permission for an agent’s check command', () => {
     );
     goalCards.useHost('chat', {
       raiseOwnedCard: async (_runId, id, card, respond) => {
+        drawn.set(id, card.input);
         cards.set(id, { card, respond });
       },
       trackOwnedCard: (_runId, id, card, respond) => {
@@ -134,10 +170,11 @@ describe('permission for an agent’s check command', () => {
       recordOwnedCardVerdict: async (_runId, id, allow) => {
         cards.delete(id);
         verdicts.push({ id, allow });
+        await asAnswered();
       },
     });
-    goalCards.onModuleInit();
-  });
+    return goalCards;
+  };
 
   afterEach(async () => {
     db.checks.stopRun(RUN);
@@ -247,6 +284,140 @@ describe('permission for an agent’s check command', () => {
     await addGoal(touching(), { folder: 'packages' }, 'Another folder');
     expect((await complete('g4')).text).toContain('"waiting_for_user":true');
     expect(existsSync(marker('other'))).toBe(false);
+  });
+
+  it('asks for a command set in auto once the chat has left auto, and starts it only on the user’s word', async () => {
+    turn({ mode: 'auto' });
+    await addGoal(touching());
+    turn({ mode: 'ask' });
+
+    expect((await complete('g1')).text).toContain('"waiting_for_user":true');
+    const { respond } = await oneCard();
+    expect(spawned).toEqual([]);
+
+    respond(true);
+    await vi.waitFor(() => expect(db.wakes).toHaveLength(1));
+    expect(db.wakes[0]!.prompt).toContain('g1: the check passed');
+    db.deliver();
+    turn({ mode: 'plan' });
+    db.code.tree = 'tree-2';
+    expect((await complete('g1')).text).toContain('"result":"passed"');
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('starts no command the user allowed once the CLI’s own rule denies it, for the agent and for Run check', async () => {
+    turn({ mode: 'ask' });
+    await addGoal(touching());
+    await complete('g1');
+    (await oneCard()).respond(true);
+    await vi.waitFor(() => expect(db.wakes).toHaveLength(1));
+    db.deliver();
+    turn({ mode: 'ask', rules: rulesOf('deny', 'touch') });
+    db.code.tree = 'tree-2';
+
+    const again = await complete('g1');
+    expect(again.text).toContain('"result":"could_not_start"');
+    expect(again.text).toContain('refused');
+    okGoals(await db.runForUser(RUN, 'g1'));
+    await vi.waitFor(() => expect(db.checks.isBusy(RUN)).toBe(false));
+    expect((await addGoal(touching(), {}, 'Another goal')).isError).toBe(true);
+
+    expect(spawned).toHaveLength(1);
+  });
+
+  it.each([
+    ['rule', () => ({ rules: rulesOf('deny', 'touch') })],
+    [
+      'hook',
+      () => ({
+        hooks: [
+          {
+            command: 'echo "not here" >&2; exit 2',
+            timeoutMs: 5000,
+            env: {},
+            source: 'settings.json',
+            toolName: 'Bash',
+          },
+        ],
+        startingHooks: { settings: [], plugins: [] },
+      }),
+    ],
+  ] as const)(
+    'holds Run check to a denying %s of the CLI with no turn of the chat to ask',
+    async (_name, denying) => {
+      await db.em
+        .fork()
+        .nativeUpdate(Run, { id: RUN }, { agentKind: 'claude' });
+      okGoals(
+        await db.goals.add(RUN, CHECK_USER, [
+          { text: 'Typed', source: 'user', check: db.check(touching()) },
+        ]),
+      );
+      Object.assign(standing, denying());
+
+      okGoals(await db.runForUser(RUN, 'g1'));
+      await vi.waitFor(async () =>
+        expect((await db.goal(RUN, 'g1')).check?.lastAttempt).toBe(
+          'could_not_start',
+        ),
+      );
+      expect(existsSync(marker())).toBe(false);
+
+      delete standing.rules;
+      delete standing.hooks;
+      okGoals(await db.runForUser(RUN, 'g1'));
+      await vi.waitFor(() => expect(existsSync(marker())).toBe(true));
+    },
+  );
+
+  it('allows only the commands the answered card showed: one that joined it meanwhile is asked for on its own', async () => {
+    turn({ mode: 'ask' });
+    await addGoal(touching('shown'));
+    const { respond } = await oneCard();
+    asAnswered = () => addGoal(touching('joined'), {}, 'Joined the card');
+
+    respond(true);
+
+    await vi.waitFor(() => {
+      expect(verdicts).toHaveLength(1);
+      expect(cards.size).toBe(1);
+    });
+    const [next] = [...cards.values()];
+    expect(
+      (next!.card.input as GoalCheckCardInput).commands.map(
+        ({ command }) => command,
+      ),
+    ).toEqual([touching('joined')]);
+    expect(
+      (await db.goals.list(RUN))!.map(({ check }) => check?.approved),
+    ).toEqual([true, false]);
+  });
+
+  it('puts a card up again after a restart when its row shows fewer commands than wait on it', async () => {
+    turn({ mode: 'ask' });
+    await addGoal(touching('a'));
+    await oneCard();
+    await addGoal(touching('b'), {}, 'Another');
+    await vi.waitFor(() =>
+      expect(
+        [...cards.values()].map(
+          ({ card }) => (card.input as GoalCheckCardInput).commands.length,
+        ),
+      ).toEqual([2]),
+    );
+    const [id, { card }] = [...cards][0]!;
+    const { commands } = card.input as GoalCheckCardInput;
+    drawn.set(id, { commands: commands.slice(0, 1) });
+    cards.clear();
+
+    await cardsService().rehydrate();
+
+    expect([...cards.keys()]).not.toContain(id);
+    expect(
+      [...cards.values()].map(
+        ({ card: up }) => (up.input as GoalCheckCardInput).commands.length,
+      ),
+    ).toEqual([2]);
   });
 
   it('puts every command of one call on one card, and one No takes the checks off and tells the agent', async () => {

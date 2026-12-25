@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
@@ -28,13 +30,14 @@ export type GoalCardHost = Pick<
 >;
 
 const CardIdSchema = z.object({ id: z.string() });
+const DrawnCardSchema = CardIdSchema.extend({ input: z.unknown() });
 
 /**
  * The cards goals raise: one per run for the commands an agent set as checks,
  * and one per protected goal an agent asks to change. What stands is read from
  * the goals themselves, so a card always shows what its press will do: one
  * whose goal or command moved on is retired, and one that gained or lost a
- * command is put up again.
+ * command is put up again. An answer is for what its card was drawn with.
  */
 @Injectable()
 export class GoalCardsService implements OnModuleInit {
@@ -94,9 +97,29 @@ export class GoalCardsService implements OnModuleInit {
       )) {
         const host = await this.hostOf(runId);
         const closed = await this.closedCards(runId);
-        for (const card of await this.goals.cards(runId)) {
+        const standing = await this.goals.cards(runId);
+        const drawn = await this.drawnInputs(
+          runId,
+          standing.map((card) => card.requestId),
+        );
+        for (const card of standing) {
           if (closed.has(card.requestId)) {
             await this.goals.dropCard(runId, card.requestId);
+            continue;
+          }
+          const input = drawn.get(card.requestId);
+          if (input === undefined) {
+            continue;
+          }
+          // A change card's goal is as it was drawn, or the change is gone (`basisHolds`).
+          if (
+            card.toolName === HOST_GOAL_CHECK_CARD &&
+            !isDeepStrictEqual(input, card.input)
+          ) {
+            this.remember(runId, {
+              ...card,
+              input: input as typeof card.input,
+            });
             continue;
           }
           this.remember(runId, card);
@@ -107,6 +130,8 @@ export class GoalCardsService implements OnModuleInit {
             this.responder(runId, card),
           );
         }
+        // One never drawn, or drawn before its goals changed, goes up as they stand now.
+        await this.sync(runId);
       }
     } catch (err) {
       this.logger.error(`goal cards rehydration failed: ${errorText(err)}`);
@@ -209,27 +234,21 @@ export class GoalCardsService implements OnModuleInit {
     allow: boolean,
     note: string | undefined,
   ): Promise<void> {
-    const { tickets } = await this.goals.answerCheckCard(
+    const goals = await this.checks.answerCard(
       runId,
       card.requestId,
+      (card.input as GoalCheckCardInput).commands,
       allow,
     );
-    if (allow) {
-      this.checks.runAllowed(runId, tickets);
+    if (allow || goals.length === 0) {
       return;
     }
-    const ids = (card.input as GoalCheckCardInput).commands
-      .map(({ goalId }) => goalId)
-      .join(', ');
+    const ids = goals.map(({ id }) => id).join(', ');
     await this.tell(
       runId,
       card,
       `[geniro] The user did not allow the check command of ${ids}, so the check came off and nothing was run.${said(note)} The goal is open: set another command, or close it on your own evidence.`,
-      `You did not allow the check of ${(
-        card.input as GoalCheckCardInput
-      ).commands
-        .map(({ goalText }) => `“${goalText}”`)
-        .join(', ')}`,
+      `You did not allow the check of ${goals.map(({ text: goal }) => `“${goal}”`).join(', ')}`,
     );
   }
 
@@ -297,6 +316,26 @@ export class GoalCardsService implements OnModuleInit {
       throw new Error(`no ${kind} service draws goal cards`);
     }
     return host;
+  }
+
+  /** What the row of each of these cards shows the user. */
+  private async drawnInputs(
+    runId: string,
+    requestIds: readonly string[],
+  ): Promise<Map<string, unknown>> {
+    const rows = await this.itemDao.rowsByPayloadId(
+      runId,
+      ['approval_request'],
+      requestIds,
+      undefined,
+      this.em.fork(),
+    );
+    return new Map(
+      rows.flatMap((row): [string, unknown][] => {
+        const parsed = DrawnCardSchema.safeParse(parseJsonColumn(row.payload));
+        return parsed.success ? [[parsed.data.id, parsed.data.input]] : [];
+      }),
+    );
   }
 
   /** The cards of the run whose rows already say how they were answered. */

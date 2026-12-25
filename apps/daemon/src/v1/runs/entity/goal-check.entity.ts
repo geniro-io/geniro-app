@@ -10,6 +10,7 @@ import { TimestampsEntity } from '@packages/mikroorm';
 import type {
   CodeStampNote,
   GoalCheckActivity,
+  GoalCheckApprover,
   GoalCheckAttempt,
   GoalCheckProof,
   GoalCheckResult,
@@ -49,8 +50,16 @@ export class GoalCheck extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   approvedKey: string | null = null;
 
+  /** Whose word that is: the `user`'s holds in every mode, the turn's own `rules` are asked again at every start. */
+  @Property({ type: 'string', nullable: true })
+  approvedBy: GoalCheckApprover | null = null;
+
   @Property({ type: 'string' })
   activity!: GoalCheckActivity;
+
+  /** The one run that is out: a result of any other is not this check's. */
+  @Property({ type: 'string', nullable: true })
+  attempt: string | null = null;
 
   /** The permission card the command stands on. */
   @Property({ type: 'string', nullable: true })

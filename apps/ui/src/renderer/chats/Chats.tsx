@@ -64,6 +64,7 @@ import type {
   RunAwaiting,
   RunCallState,
   RunDto as ChatRun,
+  RunGoalCheckRunDto,
   RunGroupColor,
   RunGroupDto,
   RunNotesDto,
@@ -12325,7 +12326,12 @@ export function Chats({
     [chatApi, goalRunId],
   );
   const runGoalCheck = useLatestCallback(
-    (goalId: string) => chatApi.runGoalCheck({ runId: goalRun(), goalId }),
+    (goalId: string, shown: RunGoalCheckRunDto) =>
+      chatApi.runGoalCheck({
+        runId: goalRun(),
+        goalId,
+        runGoalCheckRunDto: shown,
+      }),
     [chatApi, goalRunId],
   );
   const stopGoalCheck = useLatestCallback(

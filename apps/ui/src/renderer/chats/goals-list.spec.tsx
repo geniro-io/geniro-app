@@ -141,7 +141,12 @@ describe('GoalsList', () => {
           draft={createLiveValue('')}
           goals={[
             goal({}),
-            goal({ id: 'g2', status: 'not_achieved', evidence: 'red' }),
+            goal({
+              id: 'g2',
+              text: 'the second goal',
+              status: 'not_achieved',
+              evidence: 'red',
+            }),
           ]}
           actions={hand}
         />,
@@ -149,7 +154,9 @@ describe('GoalsList', () => {
     );
     act(() =>
       container
-        .querySelector<HTMLButtonElement>('button[aria-label="Close g1…"]')!
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Close “the export saves a csv”…"]',
+        )!
         .click(),
     );
     const submit = [
@@ -174,7 +181,9 @@ describe('GoalsList', () => {
 
     await act(async () =>
       container
-        .querySelector<HTMLButtonElement>('button[aria-label="Reopen g2"]')!
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Reopen “the second goal”"]',
+        )!
         .click(),
     );
     expect(hand.reopen).toHaveBeenCalledWith('g2');
@@ -227,25 +236,25 @@ describe('GoalsList — closing one goal after another', () => {
       root.render(
         <GoalsList
           draft={createLiveValue('')}
-          goals={[goal({}), goal({ id: 'g2' })]}
+          goals={[goal({}), goal({ id: 'g2', text: 'the second goal' })]}
           actions={hand}
         />,
       ),
     );
-    act(() => button('Close g1…').click());
+    act(() => button('Close “the export saves a csv”…').click());
     act(() => button('Not achieved').click());
     act(() => typeInto(evidence(), 'g1 is red'));
     act(() => button('Cancel').click());
 
-    act(() => button('Close g2…').click());
+    act(() => button('Close “the second goal”…').click());
     expect([evidence().value, chosen()]).toEqual(['', 'Achieved']);
     act(() => button('Cancel').click());
 
-    act(() => button('Close g1…').click());
+    act(() => button('Close “the export saves a csv”…').click());
     act(() => button('Not achieved').click());
     act(() => typeInto(evidence(), 'g1 is red'));
     await act(async () => button('Close goal').click());
-    act(() => button('Close g2…').click());
+    act(() => button('Close “the second goal”…').click());
     expect([evidence().value, chosen()]).toEqual(['', 'Achieved']);
   });
 
@@ -261,7 +270,7 @@ describe('GoalsList — closing one goal after another', () => {
         />,
       ),
     );
-    act(() => button('Close g1…').click());
+    act(() => button('Close “the export saves a csv”…').click());
     act(() => typeInto(evidence(), 'the spec passes'));
     await act(async () => button('Close goal').click());
 
@@ -288,14 +297,16 @@ describe('GoalsList while a request is on its way', () => {
       root.render(
         <GoalsList
           draft={createLiveValue('')}
-          goals={[goal({}), goal({ id: 'g2' })]}
+          goals={[goal({}), goal({ id: 'g2', text: 'the second goal' })]}
           actions={hand}
         />,
       ),
     );
     act(() =>
       container
-        .querySelector<HTMLButtonElement>('button[aria-label="Edit g1"]')!
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Edit “the export saves a csv”"]',
+        )!
         .click(),
     );
     const save = [...container.querySelectorAll('button')].find(
@@ -308,11 +319,15 @@ describe('GoalsList while a request is on its way', () => {
     expect(isBusyButton(save)).toBe(true);
     expect(document.activeElement).toBe(save);
     expect(
-      isHeldButton(container.querySelector('button[aria-label="Edit g2"]')),
+      isHeldButton(
+        container.querySelector('button[aria-label="Edit “the second goal”"]'),
+      ),
     ).toBe(true);
     await act(async () => pending.settle(undefined));
     expect(
-      container.querySelector('button[aria-label="Edit g1"]'),
+      container.querySelector(
+        'button[aria-label="Edit “the export saves a csv”"]',
+      ),
     ).not.toBeNull();
   });
 });
@@ -340,7 +355,9 @@ describe('GoalsList — what stays active beside a request in flight', () => {
     );
     act(() =>
       container
-        .querySelector<HTMLButtonElement>('button[aria-label="Close g1…"]')!
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Close “the export saves a csv”…"]',
+        )!
         .click(),
     );
     const evidence = document.querySelector<HTMLTextAreaElement>(
@@ -528,15 +545,46 @@ describe('GoalsList — goals with a check', () => {
     draw(
       [
         goal({ check: check() }),
-        goal({ id: 'g2', check: check({ activity: 'running' }) }),
+        goal({
+          id: 'g2',
+          text: 'the second goal',
+          check: check({ activity: 'running' }),
+        }),
       ],
       { actions: hand },
     );
-    await act(async () => byLabel('Run the check of g1')!.click());
-    expect(hand.runCheck).toHaveBeenCalledWith('g1');
-    await act(async () => byLabel('Stop the check of g2')!.click());
+    await act(async () =>
+      byLabel('Run the check of “the export saves a csv”')!.click(),
+    );
+    expect(hand.runCheck).toHaveBeenCalledWith('g1', {
+      command: 'pnpm e2e retry',
+      folder: '/repo',
+    });
+    await act(async () =>
+      byLabel('Stop the check of “the second goal”')!.click(),
+    );
     expect(hand.stopCheck).toHaveBeenCalledWith('g2');
-    expect(byLabel('Run the check of g2')).toBeNull();
+    expect(byLabel('Run the check of “the second goal”')).toBeNull();
+  });
+
+  it('says why a check could not start, before it ever ran', async () => {
+    draw([goal({ check: check({ lastAttempt: 'could_not_start' }) })], {
+      context: {
+        ...checksContext(),
+        readOutput: async () => ({
+          output: 'The command was refused: git push is denied',
+          truncated: false,
+        }),
+      },
+    });
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="goal-check-line"]')!
+        .click(),
+    );
+    expect(
+      container.querySelector('[data-slot="goal-output"]')?.textContent,
+    ).toContain('git push is denied');
   });
 
   it('sends the user’s mark with the command, folder and limit it belongs to', async () => {
@@ -578,7 +626,7 @@ describe('GoalsList — goals with a check', () => {
       command: 'node check.mjs',
     });
 
-    act(() => byLabel('Edit g1')!.click());
+    act(() => byLabel('Edit “the export saves a csv”')!.click());
     act(() => typeInto(field('Check command'), ''));
     await act(async () => byText('Save')!.click());
     expect(hand.edit).toHaveBeenCalledWith('g1', { check: null });
@@ -587,11 +635,11 @@ describe('GoalsList — goals with a check', () => {
   it('keeps a text edit to the text, leaving the check alone', async () => {
     const hand = actions();
     draw([goal({ check: check() })], { actions: hand });
-    act(() => byLabel('Edit g1')!.click());
+    act(() => byLabel('Edit “the export saves a csv”')!.click());
     act(() =>
       typeInto(
         container.querySelector<HTMLInputElement>(
-          'input[aria-label="Edit g1"]',
+          'input[aria-label="Edit “the export saves a csv”"]',
         )!,
         'the export saves a tsv',
       ),

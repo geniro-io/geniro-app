@@ -21,6 +21,7 @@ import {
   CreateRunGoalDto,
   EditRunGoalDto,
   RunGoalCheckOutputDto,
+  RunGoalCheckRunDto,
   RunGoalsDto,
 } from '../dto/chat.dto';
 import { GoalCheckService } from '../services/goal-check.service';
@@ -133,8 +134,9 @@ export class GoalsController {
   async runCheck(
     @Param('runId') runId: string,
     @Param('goalId') goalId: string,
+    @Body() body: RunGoalCheckRunDto,
   ): Promise<RunGoalsWire> {
-    const outcome = await this.checks.runForUser(runId, goalId);
+    const outcome = await this.checks.runForUser(runId, goalId, body);
     return outcome.status === 'unchanged'
       ? { goals: outcome.goals }
       : goalsOrThrow(outcome);
@@ -229,6 +231,7 @@ function goalsOrThrow(outcome: GoalsWriteOutcome): RunGoalsWire {
       throw new NotFoundException(outcome.code, outcome.reason);
     case 'GOAL_CLOSED':
     case 'GOAL_OPEN':
+    case 'GOAL_CHECK_CHANGED':
       throw new ConflictException(outcome.code, outcome.reason);
     default:
       throw new BadRequestException(outcome.code, outcome.reason);

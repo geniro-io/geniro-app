@@ -34,4 +34,23 @@ describe('GoalsController', () => {
       message: reason,
     });
   });
+
+  it('answers Run check of a command that is no longer the one shown with a 409', async () => {
+    const controller = new GoalsController(
+      {} as GoalsService,
+      {
+        runForUser: () =>
+          Promise.resolve({
+            status: 'refused',
+            code: 'GOAL_CHECK_CHANGED',
+            reason: 'another command now',
+          } satisfies GoalsWriteOutcome),
+      } as unknown as GoalCheckService,
+      {} as GoalProofService,
+    );
+
+    await expect(
+      controller.runCheck('run-1', 'g1', { command: 'true', folder: '/repo' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
 });

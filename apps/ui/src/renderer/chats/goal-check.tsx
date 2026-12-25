@@ -252,11 +252,12 @@ type Output =
 /** The end of what the last run printed, read when the check is opened. */
 function GoalCheckOutput({
   goalId,
-  finishedAt,
+  of,
   read,
 }: {
   goalId: string;
-  finishedAt: string;
+  /** The run it is the output of: another one is read anew. */
+  of: string;
   read: GoalChecksContext['readOutput'];
 }): React.JSX.Element {
   const [output, setOutput] = useState<Output>({ status: 'loading' });
@@ -281,7 +282,7 @@ function GoalCheckOutput({
     return () => {
       cancelled = true;
     };
-  }, [goalId, finishedAt, attempt, load]);
+  }, [goalId, of, attempt, load]);
   useLayoutEffect(() => {
     if (box.current !== null) {
       box.current.scrollTop = box.current.scrollHeight;
@@ -421,10 +422,12 @@ export function GoalCheckDetails({
         disabled={onMark === undefined || markBusy}
         description="For a one-off check, like a finished migration. Only you can switch this."
       />
-      {check.finishedAt === null || running ? null : (
+      {(check.finishedAt === null &&
+        check.lastAttempt !== GoalCheckAttempt.CouldNotStart) ||
+      running ? null : (
         <GoalCheckOutput
           goalId={goal.id}
-          finishedAt={check.finishedAt}
+          of={`${check.finishedAt}:${check.lastAttempt}`}
           read={context.readOutput}
         />
       )}

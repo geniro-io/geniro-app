@@ -197,7 +197,7 @@ export const EditWithCheck: Story = {
   args: { goals: [THREAD_GOALS[0]!] },
   play: async ({ canvasElement }) => {
     canvasElement
-      .querySelector<HTMLButtonElement>('button[aria-label="Edit g1"]')
+      .querySelector<HTMLButtonElement>('button[aria-label^="Edit "]')
       ?.click();
   },
 };

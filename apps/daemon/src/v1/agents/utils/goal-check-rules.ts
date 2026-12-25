@@ -31,6 +31,13 @@ export function isApproved(
   return check.approvedKey === checkApprovalKey(check);
 }
 
+/** Whether the user allowed this command in this folder, which no change of the mode takes back. */
+export function isAllowedByUser(
+  check: Pick<GoalCheck, 'command' | 'folder' | 'approvedKey' | 'approvedBy'>,
+): boolean {
+  return check.approvedBy === 'user' && isApproved(check);
+}
+
 /** Whether a check is out: queued or running, so its goal may not be changed by an agent. */
 export function isChecking(check: Pick<GoalCheck, 'activity'> | undefined) {
   return check?.activity === 'queued' || check?.activity === 'running';
@@ -117,6 +124,7 @@ const StoredGoalChangeSchema = z.object({
     status: GoalStatusSchema,
     command: z.string().nullable(),
     folder: z.string().nullable(),
+    timeoutMinutes: z.number().nullable(),
   }),
   askedBy: GoalAskerSchema.nullable(),
   cardRequestId: z.string(),

@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,12 +14,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GoalCheck } from '../../runs/entity/goal-check.entity';
+import { Run } from '../../runs/entity/run.entity';
 import {
   CHECK_AGENT,
   CHECK_USER,
   goalChecksDb,
   okGoals,
 } from '../__tests__/goal-checks-db';
+import type { GoalCheckCardInput } from '../chat.types';
 import { unprovenGoals } from '../utils/goal-check-rules';
 import type { CompleteOutcome } from './goal-check.service';
 
@@ -202,7 +212,7 @@ describe('GoalCheckService', () => {
     checked(await complete('g1'));
     await release('broken');
 
-    okGoals(await db.checks.runForUser(RUN, 'g1'));
+    okGoals(await db.runForUser(RUN, 'g1'));
 
     await vi.waitFor(async () =>
       expect(await db.goal(RUN, 'g1')).toMatchObject({
@@ -297,6 +307,51 @@ describe('GoalCheckService', () => {
       expect(db.waits.toolsOf(RUN)).toEqual([]);
     });
 
+    it('starts nothing for a request the Stop found still reading the code or asking for the check', async () => {
+      await agentGoal('Green', marked());
+      const stopping = {
+        refresh: vi
+          .spyOn(db.proofs, 'refresh')
+          .mockImplementationOnce(async () => db.checks.stopRun(RUN)),
+        ask: db.goals.askForCheck.bind(db.goals),
+      };
+
+      expect(checked(await complete('g1')).result).toBe('stopped');
+      expect(stopping.refresh).toHaveBeenCalled();
+      vi.spyOn(db.goals, 'askForCheck').mockImplementationOnce(
+        async (...args) => {
+          const ask = await stopping.ask(...args);
+          db.checks.stopRun(RUN);
+          return ask;
+        },
+      );
+      expect(checked(await complete('g1')).result).toBe('stopped');
+
+      expect(runs()).toBe(0);
+      expect(await db.goal(RUN, 'g1')).toMatchObject({
+        status: 'open',
+        check: { activity: 'none', lastAttempt: 'stopped' },
+      });
+      expect(checked(await complete('g1')).result).toBe('passed');
+    });
+
+    it('starts no queued check of a chat archived meanwhile', async () => {
+      await agentGoal('Runs', HELD());
+      await agentGoal('Waits', marked());
+      await complete('g1', 0);
+      const queued = complete('g2');
+      await vi.waitFor(async () =>
+        expect((await db.goal(RUN, 'g1')).check?.activity).toBe('running'),
+      );
+      await db.em
+        .fork()
+        .nativeUpdate(Run, { id: RUN }, { archivedAt: new Date() });
+      await release();
+
+      expect(checked(await queued).result).toBe('stopped');
+      expect(runs()).toBe(0);
+    });
+
     it('settles a result the agent was not told yet, and takes its wake back', async () => {
       await agentGoal('Slow suite', HELD());
       await complete('g1', 0);
@@ -317,7 +372,7 @@ describe('GoalCheckService', () => {
       await agentGoal('Green', marked(`[ ! -e '${slow}' ] || sleep 30`));
       checked(await complete('g1'));
       await release('slow');
-      okGoals(await db.checks.runForUser(RUN, 'g1'));
+      okGoals(await db.runForUser(RUN, 'g1'));
       await vi.waitFor(() => expect(runs()).toBe(2));
 
       expect(await db.checks.stopCheck(RUN, 'g1')).toBe(true);
@@ -354,32 +409,113 @@ describe('GoalCheckService', () => {
     });
   });
 
+  it('takes no result of a run it let go of for the same command run again', async () => {
+    await agentGoal('Green', marked(HELD()));
+    await complete('g1', 0);
+    await vi.waitFor(() => expect(runs()).toBe(1));
+    for (const command of ['exit 1', marked(HELD())]) {
+      okGoals(
+        await db.goals.update(RUN, CHECK_USER, 'g1', {
+          check: db.check(command),
+        }),
+      );
+    }
+
+    okGoals(await db.runForUser(RUN, 'g1'));
+    await vi.waitFor(() => expect(runs()).toBe(2));
+    await release();
+
+    await vi.waitFor(async () =>
+      expect((await db.goal(RUN, 'g1')).check).toMatchObject({
+        activity: 'none',
+        result: 'passed',
+        lastAttempt: null,
+      }),
+    );
+  });
+
+  it('names no code for a command that began before anybody could read it', async () => {
+    await agentGoal('Green', marked(HELD()));
+    db.code.unread = 'no_window';
+    const asked = complete('g1');
+    await vi.waitFor(() => expect(runs()).toBe(1));
+    db.code.unread = null;
+    await release();
+
+    expect(checked(await asked).result).toBe('passed');
+    expect((await db.goal(RUN, 'g1')).check).toMatchObject({
+      result: 'passed',
+      proof: 'unidentified',
+      stamp: null,
+      stampNote: 'no_window',
+    });
+  });
+
   describe('permission', () => {
+    it('refuses Run check of a command that is no longer the one on the screen', async () => {
+      await agentGoal('Green', marked(), { approved: false });
+      const shown = (await db.goal(RUN, 'g1')).check!;
+      okGoals(
+        await db.goals.update(RUN, CHECK_AGENT, 'g1', {
+          check: db.check(marked('exit 1'), { approved: false }),
+        }),
+      );
+
+      expect(await db.checks.runForUser(RUN, 'g1', shown)).toMatchObject({
+        status: 'refused',
+        code: 'GOAL_CHECK_CHANGED',
+      });
+
+      expect((await db.goal(RUN, 'g1')).check).toMatchObject({
+        approved: false,
+        activity: 'waiting_approval',
+      });
+      expect(runs()).toBe(0);
+    });
+
+    it('starts nothing in a folder that is no worktree of the chat any more', async () => {
+      const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'goal-wt-')));
+      const worktree = join(elsewhere, 'wt');
+      const git = (...args: string[]) =>
+        execFileSync(
+          'git',
+          ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args],
+          { cwd: dir, stdio: 'ignore' },
+        );
+      git('init', '-q');
+      git('commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'first');
+      git('worktree', 'add', '-q', '-b', 'side', worktree);
+      db.named.push(worktree);
+      expect(await db.checks.resolveFolder(RUN, worktree)).toEqual({
+        folder: worktree,
+      });
+      await agentGoal('Green', marked(), { folder: worktree });
+      git('worktree', 'remove', '--force', worktree);
+      mkdirSync(worktree);
+
+      const report = checked(await complete('g1'));
+
+      expect(report).toMatchObject({
+        result: 'could_not_start',
+        output: expect.stringContaining('outside this chat'),
+      });
+      expect(runs()).toBe(0);
+      rmSync(elsewhere, { recursive: true, force: true });
+    });
+
     it('starts no process for a command nobody allowed, and starts the same one once it is', async () => {
       await agentGoal('Green', marked(), { approved: false });
 
       expect((await complete('g1')).status).toBe('waiting_for_user');
-      const row = await db.em.fork().findOneOrFail(GoalCheck, { runId: RUN });
-      db.checks.runAllowed(RUN, [
-        {
-          goalId: row.goalId,
-          id: 'g1',
-          command: row.command,
-          folder: row.folder,
-          timeoutMinutes: 1,
-          asker: null,
-        },
-      ]);
-      await vi.waitFor(() => expect(db.checks.isBusy(RUN)).toBe(false));
       expect(runs()).toBe(0);
 
       const [card] = await db.goals.cards(RUN);
-      const { tickets } = await db.goals.answerCheckCard(
+      await db.checks.answerCard(
         RUN,
         card!.requestId,
+        (card!.input as GoalCheckCardInput).commands,
         true,
       );
-      db.checks.runAllowed(RUN, tickets);
       await vi.waitFor(() => expect(db.wakes).toHaveLength(1));
       expect(runs()).toBe(1);
       expect(db.wakes[0]!.reopens).toBe(true);
@@ -466,7 +602,7 @@ describe('GoalCheckService', () => {
       await markedGoal(`[ ! -e '${join(dir, 'broken')}' ]`);
       checked(await complete('g1'));
       await release('broken');
-      okGoals(await db.checks.runForUser(RUN, 'g1'));
+      okGoals(await db.runForUser(RUN, 'g1'));
 
       await vi.waitFor(async () =>
         expect((await db.goal(RUN, 'g1')).status).toBe('open'),

@@ -1389,7 +1389,7 @@ describe('RunOutcomeBroker — a success while a check is not proven', () => {
     await turnEnds();
     expect(served()).toBeNull();
 
-    await db.checks.runForUser(RUN, 'g1');
+    await db.runForUser(RUN, 'g1');
     await vi.waitFor(() =>
       expect(served()).toMatchObject({ kind: 'success', source: 'goals' }),
     );

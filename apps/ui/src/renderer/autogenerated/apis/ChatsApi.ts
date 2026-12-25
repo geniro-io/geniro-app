@@ -63,6 +63,7 @@ import type {
   RunArtifactsDto,
   RunDto,
   RunGoalCheckOutputDto,
+  RunGoalCheckRunDto,
   RunGoalsDto,
   RunNotesDto,
   RunOutcomesDto,
@@ -381,6 +382,7 @@ export interface ChatsApiRetryChatRequest {
 export interface ChatsApiRunGoalCheckRequest {
     runId: string;
     goalId: string;
+    runGoalCheckRunDto: RunGoalCheckRunDto;
 }
 
 export interface ChatsApiSaveArtifactAnswersRequest {
@@ -3511,9 +3513,18 @@ export class ChatsApi extends runtime.BaseAPI {
             );
         }
 
+        if (requestParameters['runGoalCheckRunDto'] == null) {
+            throw new runtime.RequiredError(
+                'runGoalCheckRunDto',
+                'Required parameter "runGoalCheckRunDto" was null or undefined when calling runGoalCheck().'
+            );
+        }
+
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
@@ -3533,6 +3544,7 @@ export class ChatsApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: requestParameters['runGoalCheckRunDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);

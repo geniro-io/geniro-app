@@ -7,7 +7,6 @@ import {
   type GoalDraft,
   type GoalsWriteOutcome,
   HOST_GOALS_TOOL,
-  type RunGoal,
 } from '../../../agents/chat.types';
 import type { GoalCheckService } from '../../../agents/services/goal-check.service';
 import type { GoalWritersBroker } from '../../../agents/services/goal-writers.broker';
@@ -47,8 +46,7 @@ class CheckRefused extends Error {}
  * `goals` — record a task's goals and close each with evidence, or let the
  * command on it prove it. Offered in every run; in a team run only the lead
  * writes them (`GoalWritersBroker`). A command is judged here by the caller's
- * own turn (`GoalCommandPolicy`); whether it may run is stored with it and read
- * again before every start.
+ * own turn (`GoalCommandPolicy`), and again before every start.
  */
 export class GoalsTool extends BaseMcpTool {
   readonly name = HOST_GOALS_TOOL;
@@ -189,11 +187,7 @@ export class GoalsTool extends BaseMcpTool {
                 check:
                   call.check === null
                     ? null
-                    : await this.checkOf(
-                        context,
-                        call.check,
-                        await this.goals.list(runId),
-                      ),
+                    : await this.checkOf(context, call.check),
               }),
           ...(call.reason === undefined ? {} : { reason: call.reason }),
         });
@@ -217,17 +211,15 @@ export class GoalsTool extends BaseMcpTool {
     args: readonly GoalArg[],
   ): Promise<GoalDraft[]> {
     const drafts: GoalDraft[] = [];
-    let standing: RunGoal[] | null | undefined;
     for (const { text, source, check } of args) {
       if (check === undefined || check === null) {
         drafts.push({ text, source });
         continue;
       }
-      standing ??= await this.goals.list(context.runId);
       drafts.push({
         text,
         source,
-        check: await this.checkOf(context, check, standing),
+        check: await this.checkOf(context, check),
       });
     }
     return drafts;
@@ -235,13 +227,12 @@ export class GoalsTool extends BaseMcpTool {
 
   /**
    * The agent's command as the goals keep it: in a real folder of the chat, and
-   * allowed only when the turn's own rules let it run. One this chat already
-   * allowed in the same folder is not judged again.
+   * allowed only when the turn's own rules let it run. What the user allowed
+   * before is known to `GoalsService`, not here.
    */
   private async checkOf(
     context: McpCallContext,
     asked: GoalCheckArg,
-    standing: readonly RunGoal[] | null,
   ): Promise<GoalCheckDraft> {
     if (this.checks === undefined || this.commands === undefined) {
       throw new CheckRefused('goals take no check here');
@@ -260,17 +251,11 @@ export class GoalsTool extends BaseMcpTool {
       timeoutMinutes:
         asked.timeout_minutes ?? GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES,
     };
-    if (
-      standing?.some(
-        ({ check }) =>
-          check?.approved === true &&
-          check.command === draft.command &&
-          check.folder === folder,
-      )
-    ) {
-      return { ...draft, approved: true };
-    }
-    const verdict = await this.commands.judge(context, asked.command, folder);
+    const verdict = await this.commands.judgeSet(
+      context,
+      asked.command,
+      folder,
+    );
     if (verdict.kind === 'deny') {
       throw new CheckRefused(
         `the check command was refused: ${verdict.reason}`,

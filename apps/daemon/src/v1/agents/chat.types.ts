@@ -7369,6 +7369,14 @@ export const RunGoalEditSchema = z.object({
 });
 export type RunGoalEdit = z.infer<typeof RunGoalEditSchema>;
 
+export const RunGoalCheckRunSchema = z.object({
+  command: z
+    .string()
+    .describe('As the screen showed it; another one now is refused'),
+  folder: z.string().describe('As the screen showed it'),
+});
+export type RunGoalCheckRun = z.infer<typeof RunGoalCheckRunSchema>;
+
 export const RunGoalCheckOutputSchema = z.object({
   output: z.string().describe('The end of what the last run printed'),
   truncated: z.boolean(),
@@ -7398,10 +7406,16 @@ export interface GoalDraft {
 
 /** A check to put on a goal: `folder` is canonical, `approved` lets the command run at once. */
 export interface GoalCheckDraft extends GoalCheckSpec {
+  /** The turn's own rules let it run now, without the user. */
   approved: boolean;
+  /** The user allowed exactly this command on a card. */
+  allowedByUser?: true;
   /** Set by the user's own routes only; absent keeps the mark of the same command. */
   neverStale?: boolean;
 }
+
+/** Whose word lets a check's command run (`GoalCheck.approvedBy`). */
+export type GoalCheckApprover = 'user' | 'rules';
 
 /** What an agent's `goals update` or the user's edit asks to change; an absent field stays. */
 export interface GoalPatch {
@@ -7448,6 +7462,7 @@ export type GoalRefusalCode =
   | 'EMPTY_TEXT'
   | 'GOAL_CHECKING'
   | 'GOAL_CHANGE_PENDING'
+  | 'GOAL_CHECK_CHANGED'
   | 'GOAL_NO_CHECK';
 
 /** The permission card for commands an agent set as checks. Never an MCP tool. */

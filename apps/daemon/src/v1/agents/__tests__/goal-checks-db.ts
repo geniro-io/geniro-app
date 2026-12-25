@@ -32,7 +32,10 @@ import { ActionCommandService } from '../services/action-command.service';
 import { AgentEventBus } from '../services/agent-events.bus';
 import type { AgentSessionRegistry } from '../services/agent-session.registry';
 import type { CodeStampService } from '../services/code-stamp.service';
-import { GoalCheckService } from '../services/goal-check.service';
+import {
+  type CheckStartRules,
+  GoalCheckService,
+} from '../services/goal-check.service';
 import { GoalProofService } from '../services/goal-proof.service';
 import { GoalsService } from '../services/goals.service';
 import { HostWakeBus } from '../services/host-wake.bus';
@@ -142,6 +145,12 @@ export async function goalChecksDb(cwd: string) {
   const wakes: HostWake[] = [];
   wakeBus.subscribe((wake) => wakes.push(wake));
   const owed: string[] = [];
+  /** What the agent's CLI and mode say as a check is about to start. */
+  const rules: { verdict: Awaited<ReturnType<CheckStartRules['judge']>> } = {
+    verdict: { kind: 'allow' },
+  };
+  /** The folders the run's own calls name, so a worktree of its repository counts as its own. */
+  const named: string[] = [];
   const makeChecks = (): GoalCheckService => {
     const service = new GoalCheckService(
       goals,
@@ -164,8 +173,13 @@ export async function goalChecksDb(cwd: string) {
         ownedIdsOf: async (ids: readonly string[]) => [...ids],
       } as unknown as ProfileIdentityService,
       em,
-      { named: async () => ({ named: [] }) } as unknown as RunNamedPathsService,
+      {
+        named: async (_runId: string, paths: readonly string[]) => ({
+          named: paths.filter((path) => named.includes(path)),
+        }),
+      } as unknown as RunNamedPathsService,
     );
+    service.useRules({ judge: async () => rules.verdict });
     service.onModuleInit();
     return service;
   };
@@ -202,6 +216,17 @@ export async function goalChecksDb(cwd: string) {
     approved: true,
     ...extra,
   });
+  /** The user's Run check, on the command their screen shows now. */
+  const runForUser = async (
+    runId: string,
+    id: string,
+  ): Promise<GoalsWriteOutcome> => {
+    const shown = (await goal(runId, id)).check;
+    if (shown === undefined) {
+      throw new Error(`${id} has no check`);
+    }
+    return checks.runForUser(runId, id, shown);
+  };
   /** The turn the newest standing wake opens. */
   const deliver = (): void => {
     const wake = wakes.at(-1);
@@ -228,11 +253,14 @@ export async function goalChecksDb(cwd: string) {
     wakeBus,
     wakes,
     owed,
+    rules,
+    named,
     checks,
     makeChecks,
     seedRun,
     goal,
     check,
+    runForUser,
     deliver,
   };
 }

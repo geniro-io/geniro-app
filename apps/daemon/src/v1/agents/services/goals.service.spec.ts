@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Run } from '../../runs/entity/run.entity';
 import {
@@ -523,6 +523,39 @@ describe('an agent changing a goal', () => {
     );
   });
 
+  it('a set repeated once its check passed keeps the one goal, its permission and its result, out of date too', async () => {
+    const draft = {
+      text: 'goal',
+      source: 'agent',
+      check: db.check('true'),
+    } as const;
+    ok(await db.goals.set(RUN, CHECK_AGENT, [draft]));
+    await db.checks.complete(RUN, CHECK_AGENT, 'g1', 'done', 60_000);
+    const proven = await db.goal(RUN, 'g1');
+    expect(proven.status).toBe('achieved');
+
+    expect(ok(await db.goals.set(RUN, CHECK_AGENT, [draft])).goals).toEqual([
+      proven,
+    ]);
+    db.code.tree = 'tree-2';
+    await db.proofs.refresh(RUN);
+    expect(
+      ok(await db.goals.set(RUN, CHECK_AGENT, [draft])).goals,
+    ).toMatchObject([
+      { id: 'g1', status: 'achieved', check: { proof: 'stale' } },
+    ]);
+
+    const other = { ...draft, check: db.check('exit 0') };
+    expect(
+      ok(await db.goals.set(RUN, CHECK_AGENT, [other])).goals.map(
+        ({ id, status }) => [id, status],
+      ),
+    ).toEqual([
+      ['g1', 'achieved'],
+      ['g2', 'open'],
+    ]);
+  });
+
   it('a set naming a protected goal with another command asks, and one with the same command keeps its result', async () => {
     await GOALS['its own after a failure']();
     const again = ok(
@@ -594,6 +627,35 @@ describe('an agent changing a goal', () => {
     expect(
       ok(await db.goals.remove(RUN, CHECK_AGENT, 'g1')).asked,
     ).toHaveLength(1);
+  });
+
+  it('proves nothing of a goal reworded on the user’s word by a check that was running before', async () => {
+    const go = join(dir, 'go');
+    ok(
+      await db.goals.add(RUN, CHECK_USER, [
+        {
+          text: 'goal',
+          source: 'user',
+          check: db.check(`while [ ! -e '${go}' ]; do sleep 0.05; done`),
+        },
+      ]),
+    );
+    ok(await db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }));
+    const [card] = await db.goals.cards(RUN);
+    ok(await db.runForUser(RUN, 'g1'));
+    await vi.waitFor(async () =>
+      expect((await db.goal(RUN, 'g1')).check?.activity).toBe('running'),
+    );
+
+    await db.goals.answerChangeCard(RUN, card!.requestId, true);
+    writeFileSync(go, '');
+    await vi.waitFor(() => expect(db.checks.isBusy(RUN)).toBe(false));
+
+    expect(await db.goal(RUN, 'g1')).toMatchObject({
+      text: 'less',
+      status: 'open',
+      check: { activity: 'none', result: 'none', proven: false },
+    });
   });
 
   it('retires a card about a goal that moved on, and applies nothing of a late press', async () => {

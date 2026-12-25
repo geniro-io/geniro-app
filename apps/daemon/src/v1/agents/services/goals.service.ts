@@ -18,9 +18,11 @@ import {
   type GoalActor,
   type GoalAsker,
   type GoalChangeCardInput,
+  type GoalCheckApprover,
   type GoalCheckCardInput,
   type GoalCheckDraft,
   type GoalCheckProof,
+  type GoalCheckSpec,
   type GoalClosedBy,
   type GoalClosingStatus,
   type GoalDraft,
@@ -42,6 +44,7 @@ import {
   asksBeforeChange,
   checkApprovalKey,
   checkHolds,
+  isAllowedByUser,
   isApproved,
   isChecking,
   isProven,
@@ -91,9 +94,17 @@ export interface CheckTicket {
   command: string;
   folder: string;
   timeoutMinutes: number;
+  /** The member whose CLI the command answers to; null for a chat's own agent, or where the user set it. */
+  memberId: string | null;
+  /** `GoalCheck.attempt`: this run and no other. */
+  attempt: string;
   /** The conversation that asked for it, or null for the user's own run. */
   asker: GoalAsker | null;
 }
+
+/** Whether a queued check may start: `held` waits on the user's card instead, `gone` is no longer asked for. */
+export type CheckStart =
+  { kind: 'started' | 'gone' } | { kind: 'held'; goal: RunGoal };
 
 /** How one run of a check ended, as the runner measured it. */
 export type CheckOutcome =
@@ -129,8 +140,8 @@ interface GoalsWrite {
   em: EntityManager;
   run: { id: string; teamId: string | null };
   checkOf: (goal: Goal) => GoalCheck | undefined;
-  /** Every approval this run's checks hold, so one command in one folder asks once. */
-  approvedKeys: ReadonlySet<string>;
+  /** Every command and folder the user allowed in this run, so one asks once. */
+  allowedKeys: ReadonlySet<string>;
   effects: GoalsEffects;
   notes: GoalEventRow[];
   putCheck: (goal: Goal, draft: GoalCheckDraft, actor: GoalActor) => void;
@@ -284,7 +295,8 @@ export class GoalsService implements OnModuleInit {
    * every goal the user wrote or may have (`keptForUser`), every protected one
    * and every one being checked: a draft in the same words is that goal, and
    * its new check is asked for as `update` asks. A draft in the words of an
-   * agent's own goal with the same check is that goal too.
+   * agent's own goal with the same check is that goal too, also once it is
+   * achieved: it keeps its result, and no second one opens beside it.
    */
   set(
     runId: string,
@@ -294,6 +306,7 @@ export class GoalsService implements OnModuleInit {
     return this.write(runId, async (write) => {
       const { goals, em, run, checkOf } = write;
       const open = goals.filter((goal) => goal.status === 'open');
+      const achieved = goals.filter((goal) => goal.status === 'achieved');
       const stays = (goal: Goal): boolean =>
         keptForUser(goal) ||
         asksBeforeChange(goal) ||
@@ -303,6 +316,9 @@ export class GoalsService implements OnModuleInit {
           (goal) =>
             goal.text === draft.text &&
             (stays(goal) || sameCheck(checkOf(goal), draft)),
+        ) ??
+        achieved.find(
+          (goal) => goal.text === draft.text && sameCheck(checkOf(goal), draft),
         );
       const adopted = new Set(drafts.map(sameGoal));
       const replaced = open.filter(
@@ -327,6 +343,7 @@ export class GoalsService implements OnModuleInit {
         }
         const check = checkOf(goal);
         if (
+          goal.status === 'open' &&
           draft.check !== undefined &&
           (check === undefined || !sameSpec(check, draft.check))
         ) {
@@ -562,10 +579,11 @@ export class GoalsService implements OnModuleInit {
     return ask ?? { status: 'closed', outcome };
   }
 
-  /** Queue a goal's check for the user, whose press allows exactly the command shown. */
+  /** Queue a goal's check for the user, whose press allows exactly the command they were `shown`. */
   async queueForUser(
     runId: string,
     id: string,
+    shown: Pick<GoalCheckSpec, 'command' | 'folder'>,
   ): Promise<{ outcome: GoalsWriteOutcome; ticket: CheckTicket | null }> {
     let ticket: CheckTicket | null = null;
     const outcome = await this.write(runId, async (write) => {
@@ -577,11 +595,18 @@ export class GoalsService implements OnModuleInit {
       if (check === undefined) {
         return noCheck(id);
       }
+      if (!sameCommand(check, shown)) {
+        return {
+          code: 'GOAL_CHECK_CHANGED',
+          reason:
+            'This goal has another check now. Look at its command, then run it.',
+        };
+      }
       if (isChecking(check)) {
         return { unchanged: `${id} is being checked already` };
       }
       leaveCard(check, write.effects);
-      approve(check);
+      approve(check, 'user');
       ticket = queueCheck(goal, check);
       return [goal];
     });
@@ -589,27 +614,44 @@ export class GoalsService implements OnModuleInit {
   }
 
   /**
-   * The user's answer on a permission card. Allowed, its commands may run, and
-   * those an agent already waits on are queued; denied, the checks come off.
+   * The user's answer on a permission card, for the commands it `shown` them.
+   * Allowed, those may run, and the ones an agent already waits on are queued;
+   * denied, the checks come off. A command that joined the card or changed
+   * since is asked for on a new one.
    */
   async answerCheckCard(
     runId: string,
     requestId: string,
+    shown: GoalCheckCardInput['commands'],
     allow: boolean,
   ): Promise<{ tickets: CheckTicket[]; goals: RunGoal[] }> {
     const tickets: CheckTicket[] = [];
     const answered: RunGoal[] = [];
     await this.write(runId, async (write) => {
       const changed: Goal[] = [];
+      const unseen = randomUUID();
       for (const goal of write.goals) {
         const check = write.checkOf(goal);
         if (check === undefined || check.cardRequestId !== requestId) {
           continue;
         }
+        const id = goalIdOf(goal.number);
+        if (
+          !shown.some(
+            (asked) =>
+              asked.goalId === id &&
+              asked.goalText === goal.text &&
+              sameSpec(check, asked),
+          )
+        ) {
+          check.cardRequestId = unseen;
+          write.effects.cardsChanged = true;
+          continue;
+        }
         check.cardRequestId = null;
         check.activity = 'none';
         if (allow) {
-          approve(check);
+          approve(check, 'user');
           if (check.pendingEvidence !== null) {
             tickets.push(queueCheck(goal, check));
           }
@@ -690,30 +732,48 @@ export class GoalsService implements OnModuleInit {
     });
   }
 
-  /** The check is about to run: false when the goal, its command or its approval changed since it was queued. */
-  async startCheck(runId: string, ticket: CheckTicket): Promise<boolean> {
-    let starts = false;
+  /**
+   * The check is about to run, if it is still the one that was queued. Without
+   * the user's own word the turn's rules must let it run `now`; where they no
+   * longer do, it waits on the user's card.
+   */
+  async startCheck(
+    runId: string,
+    ticket: CheckTicket,
+    now: boolean,
+  ): Promise<CheckStart> {
+    let start: CheckStart = { kind: 'gone' };
     await this.write(runId, async (write) => {
       const goal = write.goals.find((entry) => entry.id === ticket.goalId);
       const check = goal === undefined ? undefined : write.checkOf(goal);
       if (
+        goal === undefined ||
         check?.activity !== 'queued' ||
-        !sameCommand(check, ticket) ||
+        check.attempt !== ticket.attempt ||
         !isApproved(check)
       ) {
         return [];
       }
+      if (!now && !isAllowedByUser(check)) {
+        check.approvedKey = null;
+        check.approvedBy = null;
+        check.attempt = null;
+        check.activity = 'waiting_approval';
+        check.cardRequestId = write.permissionCard();
+        start = { kind: 'held', goal: goalToWire(goal, check) };
+        return [goal];
+      }
       check.activity = 'running';
       check.startedAt = new Date();
-      starts = true;
+      start = { kind: 'started' };
       return [];
     });
-    return starts;
+    return start;
   }
 
   /**
-   * Record how one run of a check ended, unless the goal, its command or its
-   * folder changed meanwhile. One an agent asked for and no longer waits on
+   * Record how one run of a check ended, unless the goal let go of that run
+   * meanwhile. One an agent asked for and no longer waits on
    * (`inline` false) keeps its goal open until the agent is told, and answers
    * who that is as `owed`.
    */
@@ -731,11 +791,12 @@ export class GoalsService implements OnModuleInit {
         goal === undefined ||
         check === undefined ||
         !isChecking(check) ||
-        !sameCommand(check, ticket)
+        check.attempt !== ticket.attempt
       ) {
         return [];
       }
       check.activity = 'none';
+      check.attempt = null;
       if (outcome.kind === 'stopped' || outcome.kind === 'interrupted') {
         check.lastAttempt = outcome.kind;
         forgetAsk(check);
@@ -1087,7 +1148,9 @@ export class GoalsService implements OnModuleInit {
       goal.deletedAt = new Date();
       return;
     }
+    const check = write.checkOf(goal);
     if (change.kind === 'drop') {
+      letRunGo(goal, check, write.effects);
       closeGoal(
         goal,
         'dropped',
@@ -1097,9 +1160,9 @@ export class GoalsService implements OnModuleInit {
       goal.memberId = memberOf(actor);
       return;
     }
-    const check = write.checkOf(goal);
     if (change.text !== undefined && change.text !== goal.text) {
       goal.text = change.text;
+      letRunGo(goal, check, write.effects);
       if (check !== undefined) {
         forgetResult(check);
         check.neverStale = false;
@@ -1111,7 +1174,7 @@ export class GoalsService implements OnModuleInit {
       goal,
       change.check === undefined || change.check === null
         ? change.check
-        : { ...change.check, approved: true },
+        : { ...change.check, approved: true, allowedByUser: true },
     );
     goal.memberId = memberOf(actor);
   }
@@ -1139,8 +1202,14 @@ export class GoalsService implements OnModuleInit {
         check.neverStale = draft.neverStale;
       }
       // The user's mark or limit on a command they did not write is no permission to run it.
-      if (draft.approved && actor.kind === 'agent') {
-        approve(check);
+      if (draft.allowedByUser === true) {
+        approve(check, 'user');
+      } else if (
+        draft.approved &&
+        actor.kind === 'agent' &&
+        !isAllowedByUser(check)
+      ) {
+        approve(check, 'rules');
       }
       return;
     }
@@ -1226,9 +1295,9 @@ export class GoalsService implements OnModuleInit {
           em,
           run,
           checkOf: (goal) => checks.get(goal.id),
-          approvedKeys: new Set(
+          allowedKeys: new Set(
             [...checks.values()].flatMap((check) =>
-              check.approvedKey === null ? [] : [check.approvedKey],
+              isAllowedByUser(check) ? [checkApprovalKey(check)] : [],
             ),
           ),
           effects,
@@ -1407,10 +1476,8 @@ function settle(
         leaveCard(check, effects);
         forgetAsk(check);
       }
-      if (isChecking(check) && (gone || (over && goal.closedBy === 'user'))) {
-        effects.droppedChecks.push(goal.id);
-        check.activity = 'none';
-        forgetAsk(check);
+      if (gone || (over && goal.closedBy === 'user')) {
+        letRunGo(goal, check, effects);
       }
     }
     if (
@@ -1419,6 +1486,20 @@ function settle(
     ) {
       goal.unprovenAtTurnEnd = null;
     }
+  }
+}
+
+/** End a check that is out: whatever its command answers is no result of this goal. */
+function letRunGo(
+  goal: Goal,
+  check: GoalCheck | undefined,
+  effects: GoalsEffects,
+): void {
+  if (check !== undefined && isChecking(check)) {
+    effects.droppedChecks.push(goal.id);
+    check.activity = 'none';
+    check.attempt = null;
+    forgetAsk(check);
   }
 }
 
@@ -1440,8 +1521,15 @@ function freshCheck(
   write: GoalsWrite,
 ): Partial<GoalCheck> {
   const key = checkApprovalKey(draft);
-  const approved =
-    draft.approved || actor.kind === 'user' || write.approvedKeys.has(key);
+  const approvedBy: GoalCheckApprover | null =
+    actor.kind === 'user' ||
+    draft.allowedByUser === true ||
+    write.allowedKeys.has(key)
+      ? 'user'
+      : draft.approved
+        ? 'rules'
+        : null;
+  const approved = approvedBy !== null;
   return {
     goalId: goal.id,
     runId: goal.runId,
@@ -1451,7 +1539,9 @@ function freshCheck(
     setBy: actor.kind,
     setByMember: memberOf(actor),
     approvedKey: approved ? key : null,
+    approvedBy,
     activity: approved ? 'none' : 'waiting_approval',
+    attempt: null,
     cardRequestId: approved ? null : write.permissionCard(),
     pendingEvidence: null,
     askedBy:
@@ -1472,19 +1562,25 @@ function freshCheck(
   };
 }
 
-function approve(check: GoalCheck): void {
+function approve(check: GoalCheck, by: GoalCheckApprover): void {
   check.approvedKey = checkApprovalKey(check);
+  check.approvedBy = by;
 }
 
 function queueCheck(goal: Goal, check: GoalCheck): CheckTicket {
   check.activity = 'queued';
+  check.attempt = randomUUID();
+  const asker =
+    check.pendingEvidence === null ? null : readAsker(check.askedBy);
   return {
     goalId: goal.id,
     id: goalIdOf(goal.number),
     command: check.command,
     folder: check.folder,
     timeoutMinutes: check.timeoutMinutes,
-    asker: check.pendingEvidence === null ? null : readAsker(check.askedBy),
+    attempt: check.attempt,
+    memberId: asker?.memberId ?? check.setByMember,
+    asker,
   };
 }
 
@@ -1540,6 +1636,7 @@ function basisOf(
     status: goal.status,
     command: check?.command ?? null,
     folder: check?.folder ?? null,
+    timeoutMinutes: check?.timeoutMinutes ?? null,
   };
 }
 
@@ -1553,11 +1650,12 @@ function basisHolds(
     now.text === change.basis.text &&
     now.status === change.basis.status &&
     now.command === change.basis.command &&
-    now.folder === change.basis.folder
+    now.folder === change.basis.folder &&
+    now.timeoutMinutes === change.basis.timeoutMinutes
   );
 }
 
-function sameSpec(check: GoalCheck, draft: GoalCheckDraft): boolean {
+function sameSpec(check: GoalCheckSpec, draft: GoalCheckSpec): boolean {
   return (
     sameCommand(check, draft) && check.timeoutMinutes === draft.timeoutMinutes
   );

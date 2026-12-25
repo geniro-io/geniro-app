@@ -13,6 +13,8 @@ import { BadRequestException, ConflictException } from '@packages/common';
 import {
   type GoalActor,
   type GoalAsker,
+  type GoalCheckCardInput,
+  type GoalCheckSpec,
   type GoalsWriteOutcome,
   HOST_GOALS_TOOL,
   type HostWakeOwner,
@@ -55,6 +57,20 @@ const SHELL_CANNOT_RUN = new Set([126, 127]);
 /** How much of a check's output its agent is sent. */
 export const GOAL_CHECK_AGENT_TAIL = 4000;
 
+/**
+ * What the CLI and the approval mode of the agent behind a check say of its
+ * command now. Asked right before every start; the MCP module answers.
+ */
+export interface CheckStartRules {
+  judge(
+    runId: string,
+    ticket: CheckTicket,
+    signal: AbortSignal,
+  ): Promise<
+    { kind: 'allow' } | { kind: 'card' } | { kind: 'deny'; reason: string }
+  >;
+}
+
 /** Why a check was ended before its command was, beside the reasons of `ActionCommandRegistry`. */
 type CheckStop = 'stop' | 'dropped';
 
@@ -68,7 +84,9 @@ export interface CheckReport {
     | 'moved'
     | 'could_not_start'
     | 'stopped'
-    | 'dropped';
+    | 'dropped'
+    /** Not started: its command waits on the user's card. */
+    | 'held';
   goal: RunGoal | null;
   exitCode: number | null;
   output: string;
@@ -107,8 +125,8 @@ interface RunChecks {
 
 /**
  * Runs the commands that prove goals: one at a time per run, never inside a
- * goals write, only a command whose approval `GoalsService.startCheck` has just
- * read again. The code is read before and after, so a result speaks of the code
+ * goals write, and only once {@link mayStart} has read everything that allows
+ * the command again. The code is read before and after, so a result speaks of the code
  * it ran on. An agent waiting on a check hears of it in its call, or once by a
  * wake after the queue is empty.
  */
@@ -118,6 +136,9 @@ export class GoalCheckService
 {
   private readonly logger = new Logger(GoalCheckService.name);
   private readonly runs = new Map<string, RunChecks>();
+  /** How often each run was stopped: a request made before a Stop starts nothing after it. */
+  private readonly stops = new Map<string, number>();
+  private rules: CheckStartRules | null = null;
   private stopping = false;
 
   constructor(
@@ -143,7 +164,15 @@ export class GoalCheckService
         this.drop(runId, goalId);
       }
     });
-    this.bus.allDeleted().subscribe((runId) => this.runs.delete(runId));
+    this.bus.allDeleted().subscribe((runId) => {
+      this.runs.delete(runId);
+      this.stops.delete(runId);
+    });
+  }
+
+  /** Registered by the MCP module, which this one may not import. */
+  useRules(rules: CheckStartRules): void {
+    this.rules = rules;
   }
 
   /** The running child is ended by `ActionCommandRegistry`; nothing queued starts any more. */
@@ -203,6 +232,7 @@ export class GoalCheckService
     waitMs: number,
     gone?: AbortSignal,
   ): Promise<CompleteOutcome> {
+    const stops = this.stopsOf(runId);
     await this.proofs.refresh(runId);
     const ask = await this.goals.askForCheck(runId, actor, id, evidence);
     switch (ask.status) {
@@ -216,21 +246,29 @@ export class GoalCheckService
         const job =
           ask.ticket === null
             ? this.jobOf(runId, ask.goal.id)
-            : this.enqueue(runId, ask.ticket);
+            : this.enqueue(runId, ask.ticket, stops);
         if (job === null) {
           return { status: 'checking', goal: ask.goal };
         }
         job.asker = actor.asker ?? job.asker;
         const report = await this.waitInline(job, waitMs, gone);
-        return report === null
-          ? { status: 'checking', goal: ask.goal }
+        if (report === null) {
+          return { status: 'checking', goal: ask.goal };
+        }
+        return report.result === 'held'
+          ? { status: 'waiting_for_user', goal: report.goal ?? ask.goal }
           : { status: 'checked', report };
       }
     }
   }
 
   /** The user's own press: exactly the command shown runs, and no agent is woken. */
-  async runForUser(runId: string, id: string): Promise<GoalsWriteOutcome> {
+  async runForUser(
+    runId: string,
+    id: string,
+    shown: Pick<GoalCheckSpec, 'command' | 'folder'>,
+  ): Promise<GoalsWriteOutcome> {
+    const stops = this.stopsOf(runId);
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run !== null) {
       this.profiles.assertOwns(run);
@@ -238,22 +276,34 @@ export class GoalCheckService
         throw new ConflictException('RUN_ARCHIVED', 'this chat is archived');
       }
     }
-    const { outcome, ticket } = await this.goals.queueForUser(runId, id);
+    const { outcome, ticket } = await this.goals.queueForUser(runId, id, shown);
     if (ticket !== null) {
-      this.enqueue(runId, ticket);
+      this.enqueue(runId, ticket, stops);
     }
     return outcome;
   }
 
-  /** Checks an agent waits on, allowed on the user's card. */
-  runAllowed(runId: string, tickets: readonly CheckTicket[]): void {
-    if (tickets.length === 0) {
-      return;
+  /** The user's answer on a permission card: the checks an agent waits on start once it allows them. */
+  async answerCard(
+    runId: string,
+    requestId: string,
+    shown: GoalCheckCardInput['commands'],
+    allow: boolean,
+  ): Promise<RunGoal[]> {
+    const stops = this.stopsOf(runId);
+    const { tickets, goals } = await this.goals.answerCheckCard(
+      runId,
+      requestId,
+      shown,
+      allow,
+    );
+    if (tickets.length > 0) {
+      this.stateOf(runId).reopens = true;
     }
-    this.stateOf(runId).reopens = true;
     for (const ticket of tickets) {
-      this.enqueue(runId, ticket);
+      this.enqueue(runId, ticket, stops);
     }
+    return goals;
   }
 
   /** The user's stop of one check: the proof it had stands. */
@@ -272,6 +322,7 @@ export class GoalCheckService
    * can turn it into a note.
    */
   stopRun(runId: string): void {
+    this.stops.set(runId, this.stopsOf(runId) + 1);
     const state = this.runs.get(runId);
     if (state === undefined) {
       return;
@@ -348,6 +399,10 @@ export class GoalCheckService
     }
   }
 
+  private stopsOf(runId: string): number {
+    return this.stops.get(runId) ?? 0;
+  }
+
   private stateOf(runId: string): RunChecks {
     const standing = this.runs.get(runId);
     if (standing !== undefined) {
@@ -374,7 +429,8 @@ export class GoalCheckService
     );
   }
 
-  private enqueue(runId: string, ticket: CheckTicket): Job {
+  /** `stops` is the run's count as this check was asked for: a Stop since then ends it here. */
+  private enqueue(runId: string, ticket: CheckTicket, stops: number): Job {
     const state = this.stateOf(runId);
     let resolve: (report: CheckReport) => void = () => undefined;
     const job: Job = {
@@ -388,6 +444,11 @@ export class GoalCheckService
       }),
       resolve: (report) => resolve(report),
     };
+    if (this.stopsOf(runId) !== stops) {
+      job.asker = null;
+      queueMicrotask(() => void this.finish(runId, job, { kind: 'stopped' }));
+      return job;
+    }
     if (state.untold.delete(ticket.goalId)) {
       withdrawWake(state);
     }
@@ -433,8 +494,30 @@ export class GoalCheckService
         await this.finish(runId, job, { kind: 'stopped' });
         return;
       }
-      if (!(await this.goals.startCheck(runId, job.ticket))) {
-        this.answer(runId, job, dropped(job));
+      const may = await this.mayStart(runId, job.ticket, signal);
+      if (shutDown()) {
+        return;
+      }
+      if (signal.aborted) {
+        await this.finish(runId, job, { kind: 'stopped' });
+        return;
+      }
+      if ('outcome' in may) {
+        await this.finish(runId, job, may.outcome);
+        return;
+      }
+      const start = await this.goals.startCheck(runId, job.ticket, may.now);
+      if (start.kind !== 'started') {
+        if (start.kind === 'held') {
+          job.asker = null;
+        }
+        this.answer(
+          runId,
+          job,
+          start.kind === 'held'
+            ? { ...unstarted(job.ticket.id, 'held'), goal: start.goal }
+            : dropped(job),
+        );
         return;
       }
       const outcome = await this.runCommand(runId, job.ticket, signal);
@@ -456,18 +539,51 @@ export class GoalCheckService
     }
   }
 
+  /**
+   * What may have changed since the command was allowed, read again: the chat
+   * is not archived, the folder is still one of its own, and the agent's CLI
+   * does not refuse the command. `now` is whether the turn's rules alone would
+   * let it run; without that only the user's own word does
+   * (`GoalsService.startCheck`).
+   */
+  private async mayStart(
+    runId: string,
+    ticket: CheckTicket,
+    signal: AbortSignal,
+  ): Promise<{ now: boolean } | { outcome: CheckOutcome }> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    if (run === null || (run.archivedAt ?? null) !== null) {
+      return { outcome: { kind: 'stopped' } };
+    }
+    const refused = (output: string) => ({
+      outcome: { kind: 'could_not_start' as const, output },
+    });
+    if (!existsSync(ticket.folder)) {
+      return refused(`The folder ${ticket.folder} is gone.`);
+    }
+    const resolved = await this.resolveFolder(runId, ticket.folder);
+    if ('reason' in resolved) {
+      return refused(`Not started: ${resolved.reason}.`);
+    }
+    if (resolved.folder !== ticket.folder) {
+      return refused(
+        `Not started: ${ticket.folder} now leads to ${resolved.folder}.`,
+      );
+    }
+    const verdict = (await this.rules?.judge(runId, ticket, signal)) ?? {
+      kind: 'card' as const,
+    };
+    return verdict.kind === 'deny'
+      ? refused(`The command was refused: ${verdict.reason}`)
+      : { now: verdict.kind === 'allow' };
+  }
+
   /** One run of the command, with the code read before and after it. */
   private async runCommand(
     runId: string,
     ticket: CheckTicket,
     signal: AbortSignal,
   ): Promise<CheckOutcome> {
-    if (!existsSync(ticket.folder)) {
-      return {
-        kind: 'could_not_start',
-        output: `The folder ${ticket.folder} is gone.`,
-      };
-    }
     const before = await this.stamps.read(runId, ticket.folder);
     if (signal.aborted) {
       return { kind: 'stopped' };
@@ -497,9 +613,11 @@ export class GoalCheckService
       };
     }
     const after = await this.stamps.read(runId, ticket.folder, startedAt);
+    // Code first read once the command had ended is not known to be the code it ran on.
+    const identified = before.stamp === null ? before : after;
     const code = {
-      stamp: after.stamp,
-      stampNote: after.note,
+      stamp: identified.stamp,
+      stampNote: identified.note,
       touched: after.touched,
       output,
     };
@@ -721,9 +839,13 @@ function ownerOf(
 }
 
 function dropped(job: Job): CheckReport {
+  return unstarted(job.ticket.id, 'dropped');
+}
+
+function unstarted(id: string, result: 'dropped' | 'held'): CheckReport {
   return {
-    id: job.ticket.id,
-    result: 'dropped',
+    id,
+    result,
     goal: null,
     exitCode: null,
     output: '',
@@ -769,6 +891,8 @@ export function checkReportLine(report: CheckReport): string {
       return `${id}: the check could not start, which does not count as a failure. Check the command and its folder.`;
     case 'stopped':
       return `${id}: the user stopped the check. Do not start it again unless they ask.`;
+    case 'held':
+      return `${id}: the check waits for the user to allow its command.`;
     case 'dropped':
       return `${id}: the user changed or closed this goal, so its check was given up. Read goals list.`;
   }

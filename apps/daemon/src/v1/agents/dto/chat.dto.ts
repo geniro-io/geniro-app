@@ -47,6 +47,7 @@ import {
   ReviewSendWireSchema,
   RunArtifactsWireSchema,
   RunGoalCheckOutputSchema,
+  RunGoalCheckRunSchema,
   RunGoalCloseSchema,
   RunGoalCreateSchema,
   RunGoalEditSchema,
@@ -1185,6 +1186,8 @@ export class DeliveredWaitingMessageDto extends createZodDto(
 export class CreateRunGoalDto extends createZodDto(RunGoalCreateSchema) {}
 
 export class EditRunGoalDto extends createZodDto(RunGoalEditSchema) {}
+
+export class RunGoalCheckRunDto extends createZodDto(RunGoalCheckRunSchema) {}
 
 export class CloseRunGoalDto extends createZodDto(RunGoalCloseSchema) {}
 

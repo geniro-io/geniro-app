@@ -44,7 +44,7 @@ alwaysApply: false
 
 ## Storage
 
-- A clean-up is the daemon's job: the page polls `GET /v1/storage/job` one request at a time, never the measuring `GET /v1/storage`. Compact is scheduled and the page restarts the daemon, which compacts before it serves anything. Main asks again right before that restart and refuses it while any agent works; the marker then waits for the next start. Desktop only.
+- A clean-up is the daemon's job: the page polls `GET /v1/storage/job` one request at a time, never the measuring `GET /v1/storage`. Compact is scheduled and the page restarts the daemon, which compacts before it serves anything. Main asks again right before that restart and refuses it while any agent works; the marker then waits for the next start, and the page says so for as long as it holds the other clean-ups. Desktop only.
 - Archived chats are deleted with the daemon's own cutoff posted back verbatim (`archivedBefore`): the page never computes a date and deletes what it showed.
 - A size bar's colour comes from `STORAGE_LARGE_BYTES` / `STORAGE_VERY_LARGE_BYTES` (user decision); only what destroys something is red.
 

@@ -411,6 +411,46 @@ describe('Storage', () => {
     );
   });
 
+  it('says the compaction waits for the next start once the restart is refused, on a page opened later too', async () => {
+    window.geniro = createPreloadStub({
+      getAppStorage,
+      removeStorageWorktree,
+      restartDaemon: () =>
+        Promise.reject(new Error('an agent started working')),
+    });
+    const scheduled: StorageJob = {
+      target: 'compactDatabase',
+      state: 'scheduled',
+      startedAt: '2026-10-31T12:00:00.000Z',
+      finishedAt: null,
+      removed: 0,
+      freedBytes: null,
+      error: null,
+    };
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: scheduled })),
+      cleanStorage: vi.fn(() => Promise.resolve(scheduled)),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    await act(async () => buttonNamed('Compact').click());
+    await act(async () => dialogButton('Restart & compact').click());
+    await flush();
+
+    expect(container.textContent).toContain('an agent started working');
+    expect(container.textContent).not.toContain('Restarting Geniro');
+    api.getStorageUsage.mockResolvedValue(usage(scheduled));
+    const waits = 'will be compacted the next time Geniro starts';
+    expect(container.textContent).toContain(waits);
+    await act(async () => root.render(null));
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+    expect(container.textContent).toContain(waits);
+    expect(archivedDelete().disabled).toBe(true);
+  });
+
   it('schedules a compaction, restarts the daemon, then says what it freed', async () => {
     const restartDaemon = vi.fn(() => Promise.resolve());
     window.geniro = createPreloadStub({

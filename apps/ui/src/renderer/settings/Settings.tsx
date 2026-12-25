@@ -2229,8 +2229,17 @@ export function Settings({
                             </span>
                           ) : undefined
                         }>
-                        {updatePhase === 'downloading' ||
-                        updatePhase === 'installing' ? (
+                        {remote &&
+                        (updatePhase === 'downloading' ||
+                          updatePhase === 'installing' ||
+                          updatePhase === 'ready' ||
+                          (updatePhase === 'available' &&
+                            update.state?.canInstall)) ? (
+                          <span className="shrink-0 text-[12.5px] text-muted-foreground">
+                            Update it on your Mac.
+                          </span>
+                        ) : updatePhase === 'downloading' ||
+                          updatePhase === 'installing' ? (
                           <Button
                             type="button"
                             variant="default"

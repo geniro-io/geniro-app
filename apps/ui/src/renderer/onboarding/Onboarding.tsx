@@ -38,6 +38,7 @@ import { AgentConfigList } from '../components/agent-config-list';
 import { AgentGlyph } from '../components/agent-glyph';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorBanner } from '../components/error-banner';
+import { ErrorText } from '../components/error-text';
 import { ipcErrorText } from '../components/ipc-error-text';
 import { LiveTextarea } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
@@ -424,6 +425,18 @@ export function Onboarding({
       await login.start(result.kind, null);
     }
   });
+  const signInKind =
+    login.starting?.kind ?? ownLogin?.kind ?? login.errorTarget?.kind ?? null;
+  const signInId = ownLogin?.session.id ?? null;
+  useEffect(() => {
+    if (signInKind !== null) {
+      setOpen((prev) => ({ ...prev, [signInKind]: true }));
+    }
+  }, [signInKind, signInId]);
+  const signInError =
+    login.errorTarget === null || login.error === null
+      ? null
+      : { kind: login.errorTarget.kind, message: login.error };
   const settingUp =
     cliInstall.installing.size > 0 ||
     login.starting !== null ||
@@ -642,7 +655,7 @@ export function Onboarding({
                   />
                 ))}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint">
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint max-md:invisible">
                 {current.name}
               </span>
               {onClose ? (
@@ -717,6 +730,7 @@ export function Onboarding({
                           : undefined
                       }
                       signingIn={login.starting?.kind ?? null}
+                      signInError={signInError}
                       profileScopedKinds={profileScopedKinds}
                       login={
                         ownLogin
@@ -857,6 +871,10 @@ export function Onboarding({
                                 onDismiss={login.dismiss}
                               />
                             </div>
+                          ) : signInError?.kind === kind ? (
+                            <ErrorText className="mt-[10px] pl-[40px] text-[12.5px]">
+                              {signInError.message}
+                            </ErrorText>
                           ) : null}
                         </div>
                       );

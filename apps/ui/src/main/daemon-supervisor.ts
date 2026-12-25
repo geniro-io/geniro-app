@@ -262,9 +262,7 @@ const TEAM_RUNS_PATH = '/v1/teams/runs';
 /** Where a daemon built before the Workflow → Team rename lists its team runs. */
 const LEGACY_TEAM_RUNS_PATH = '/v1/workflows/runs';
 
-/** Statuses a run is still doing something in. */
-const LIVE_RUN_STATUSES = new Set(['pending', 'running']);
-
+/** A `pending` run is a chat nobody has sent anything in yet: it holds no agent. */
 function hasLiveRun(body: unknown): boolean {
   return (
     Array.isArray(body) &&
@@ -272,7 +270,7 @@ function hasLiveRun(body: unknown): boolean {
       (run) =>
         typeof run === 'object' &&
         run !== null &&
-        LIVE_RUN_STATUSES.has(String((run as { status?: unknown }).status)),
+        (run as { status?: unknown }).status === 'running',
     )
   );
 }

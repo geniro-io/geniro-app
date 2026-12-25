@@ -50,6 +50,17 @@ import {
 } from '../shared/dictation';
 import { parsePullRequestUrl } from '../shared/pull-request-ref';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
+import {
+  hasShellCharacters,
+  MAX_SHARE_DESTINATIONS,
+  SHARE_BUCKET,
+  SHARE_NAME_MAX,
+  SHARE_PREFIX,
+  SHARE_PREFIX_MAX,
+  SHARE_PROFILE,
+  SHARE_REGION,
+  startsShell,
+} from '../shared/share-destination';
 import { THEME_PREFERENCES } from '../shared/themes';
 import { APP_SETTINGS_MASK } from './app-settings';
 
@@ -224,45 +235,24 @@ const configProfileSchema = z.strictObject({
   color: z.enum(PROFILE_COLORS),
 });
 
-/** Characters only a shell gives meaning to — refused in a share command's argv. */
-const SHELL_METACHARACTERS = /[|;&$`<>\\\n\r*?(){}[\]!~#'"]/;
-const SHELL_PROGRAMS = new Set([
-  'sh',
-  'bash',
-  'zsh',
-  'dash',
-  'ksh',
-  'fish',
-  'csh',
-  'tcsh',
-  'env',
-]);
-
 const shareArgvSchema = z
   .array(z.string().min(1).max(500))
   .min(1)
   .max(40)
-  .refine(
-    (tokens) =>
-      tokens.every(
-        (token) =>
-          !SHELL_METACHARACTERS.test(
-            token.split('{file}').join('').split('{object}').join(''),
-          ),
-      ),
-    { message: 'a command token may not contain shell characters' },
-  )
-  .refine((tokens) => !SHELL_PROGRAMS.has(tokens[0]?.split('/').pop() ?? ''), {
+  .refine((tokens) => !tokens.some(hasShellCharacters), {
+    message: 'a command token may not contain shell characters',
+  })
+  .refine((tokens) => !startsShell(tokens), {
     message: 'a destination command may not be a shell',
   });
 
 const objectPrefixSchema = z
   .string()
-  .max(200)
-  .regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/)
+  .max(SHARE_PREFIX_MAX)
+  .regex(SHARE_PREFIX)
   .refine((value) => !value.split('/').includes('..'));
 
-const bucketSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/);
+const bucketSchema = z.string().regex(SHARE_BUCKET);
 
 /** A custom destination's sign-in: login argv and the output that means "signed out". */
 export const shareSignInSchema = z.strictObject({
@@ -272,7 +262,7 @@ export const shareSignInSchema = z.strictObject({
 
 const destinationBase = {
   id: z.string().min(1).max(64),
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(SHARE_NAME_MAX),
   linkBase: z
     .string()
     .url()
@@ -301,14 +291,8 @@ export const shareDestinationSchema = z.discriminatedUnion('kind', [
     ...destinationBase,
     bucket: bucketSchema,
     prefix: objectPrefixSchema.optional(),
-    profile: z
-      .string()
-      .regex(/^[A-Za-z0-9._-]{1,64}$/)
-      .optional(),
-    region: z
-      .string()
-      .regex(/^[a-z0-9-]{1,32}$/)
-      .optional(),
+    profile: z.string().regex(SHARE_PROFILE).optional(),
+    region: z.string().regex(SHARE_REGION).optional(),
   }),
   z.strictObject({
     kind: z.literal('command'),
@@ -318,8 +302,6 @@ export const shareDestinationSchema = z.discriminatedUnion('kind', [
     signIn: shareSignInSchema.optional(),
   }),
 ]);
-
-export const MAX_SHARE_DESTINATIONS = 20;
 
 /** Twin of `MAX_AUTO_REVOKE_DAYS` in `apps/daemon/src/v1/shares/shares.types.ts`. */
 export const MAX_AUTO_REVOKE_DAYS = 3650;

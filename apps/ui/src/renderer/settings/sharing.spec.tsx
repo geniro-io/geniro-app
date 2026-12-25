@@ -163,6 +163,15 @@ function labelled(text: string): HTMLInputElement | null {
   return control instanceof HTMLInputElement ? control : null;
 }
 
+/** The Add a place dialog's own text, never the page's behind it. */
+function formText(): string {
+  return (
+    document
+      .querySelector('[data-slot="sharing-form"]')
+      ?.closest('[role="dialog"]')?.textContent ?? ''
+  );
+}
+
 function optionNamed(label: string): HTMLElement {
   const option = [
     ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -259,8 +268,36 @@ describe('Settings → Sharing', () => {
     await press(button('Add place'));
 
     expect(writes).toEqual([]);
-    expect(container.textContent).toContain('must start with https://');
+    expect(formText()).toContain('must start with https://');
+    expect(container.textContent).not.toContain('must start with https://');
   });
+
+  it.each([
+    ['Bucket', 'gs://company-share', 'without gs://'],
+    ['Folder in the bucket', '/reports/', 'no slash at either end'],
+  ])(
+    'explains a %s of %s in the form, before main could answer with its own check',
+    async (label, value, said) => {
+      install({
+        destinations: [],
+        defaultDestinationId: null,
+        agentsMayShare: false,
+        autoRevokeAfterDays: null,
+      });
+      await render(fakeApi());
+
+      await press(button('Add a place'));
+      await type('Name', 'Company');
+      await type('Link address', 'https://artifacts.example.com');
+      await type('Bucket', 'company-share');
+      await type(label, value);
+      await press(button('Add place'));
+
+      expect(writes).toEqual([]);
+      expect(formText()).toContain(said);
+      expect(labelled(label)?.value).toBe(value);
+    },
+  );
 
   it('keeps what was typed when main refuses the place, so it can be corrected', async () => {
     install({
@@ -281,7 +318,7 @@ describe('Settings → Sharing', () => {
     await type('Bucket', 'company-share');
     await press(button('Add place'));
 
-    expect(container.textContent).toContain('Invalid prefix');
+    expect(formText()).toContain('Invalid prefix');
     expect(labelled('Name')?.value).toBe('Company');
     expect(button('Add place').disabled).toBe(false);
   });

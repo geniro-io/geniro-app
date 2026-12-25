@@ -42,6 +42,7 @@ import { AvatarPicturesProvider } from './components/avatar-images';
 import { BackgroundJobsButton } from './components/background-jobs-button';
 import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
 import { BottomTabBar, useHeldTabBar } from './components/bottom-tab-bar';
+import { useReportOverlayOpen } from './components/browser-occlusion';
 import { watchHardwareKeyboard } from './components/hardware-keyboard';
 import { LoadingState } from './components/load-state';
 import {
@@ -241,6 +242,9 @@ export function App(): React.JSX.Element {
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [phase, setPhase] = useState<Phase>('loading');
   const [onboardingRerun, setOnboardingRerun] = useState(false);
+  useReportOverlayOpen(onboardingRerun);
+  /** Why the page's first question to main went unanswered; null once it is. */
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [chatLaunch, setChatLaunch] = useState<CliKind | null>(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
@@ -955,15 +959,21 @@ export function App(): React.JSX.Element {
     return () => shareCoveredConnection(null);
   }, [daemonConnection, remote]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const unsubscribeRestart = window.geniro.onDaemonRestarted(attachDaemon);
-    const unsubscribeMigrating = window.geniro.onDaemonMigrating(setMigrating);
-    const unsubscribeStarting = window.geniro.onDaemonStarting(followStart);
-    void window.geniro.getStatus().then((status) => {
-      if (cancelled) {
+  const readStatus = useLatestCallback(
+    async (isCancelled: () => boolean = () => false): Promise<void> => {
+      let status: Awaited<ReturnType<typeof window.geniro.getStatus>>;
+      try {
+        status = await window.geniro.getStatus();
+      } catch (err) {
+        if (!isCancelled()) {
+          setStatusError(connectFailureReason(err, isRemoteRuntime()));
+        }
         return;
       }
+      if (isCancelled() || phaseRef.current !== 'loading') {
+        return;
+      }
+      setStatusError(null);
       setMigrating(status.daemon.migrating);
       if (status.onboardingComplete) {
         setPhase('ready');
@@ -972,7 +982,35 @@ export function App(): React.JSX.Element {
         setPhase('onboarding');
       }
       void connectDaemon();
-    });
+    },
+    [connectDaemon],
+  );
+
+  useEffect(() => {
+    if (statusError === null) {
+      return;
+    }
+    const again = (): void => {
+      if (document.visibilityState === 'visible') {
+        void readStatus();
+      }
+    };
+    window.addEventListener('online', again);
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('online', again);
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [statusError, readStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const unsubscribeRestart = window.geniro.onDaemonRestarted(attachDaemon);
+    const unsubscribeMigrating = window.geniro.onDaemonMigrating(setMigrating);
+    const unsubscribeStarting = window.geniro.onDaemonStarting(followStart);
+    void readStatus(() => cancelled);
     return () => {
       cancelled = true;
       unsubscribeRestart();
@@ -980,7 +1018,7 @@ export function App(): React.JSX.Element {
       unsubscribeStarting();
       clientRef.current?.close();
     };
-  }, [attachDaemon, connectDaemon, followStart]);
+  }, [attachDaemon, readStatus, followStart]);
 
   const handleOnboardingDone = useLatestCallback(
     (destination?: FirstLaunch): void => {
@@ -1385,7 +1423,17 @@ export function App(): React.JSX.Element {
     return (
       <>
         <WindowDragStrip />
-        <StartupScreen since={waitingSince} migrating={migrating} />
+        <StartupScreen
+          since={waitingSince}
+          reason={statusError}
+          unreachable={remote}
+          migrating={migrating}
+          onRetry={() => {
+            setStatusError(null);
+            setWaitingSince(Date.now());
+            void readStatus();
+          }}
+        />
       </>
     );
   }
@@ -1395,8 +1443,8 @@ export function App(): React.JSX.Element {
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
 
-  if (phase === 'onboarding') {
-    return (
+  const onboarding =
+    phase === 'onboarding' ? (
       <>
         <WindowDragStrip />
         <CapabilitiesContext.Provider value={capabilities}>
@@ -1409,7 +1457,9 @@ export function App(): React.JSX.Element {
           />
         </CapabilitiesContext.Provider>
       </>
-    );
+    ) : null;
+  if (onboarding !== null && !onboardingRerun) {
+    return onboarding;
   }
 
   const shell = (
@@ -1422,7 +1472,9 @@ export function App(): React.JSX.Element {
               uploadCrop={uploadAvatarCrop}>
               <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
                 <NoticeHostProvider>
-                  <div className="flex h-full flex-col bg-window">
+                  <div
+                    className="flex h-full flex-col bg-window"
+                    inert={onboarding !== null}>
                     {remote ? null : (
                       <TitleBar
                         onOpenSearch={showStartup ? undefined : openChatSearch}
@@ -1897,7 +1949,7 @@ export function App(): React.JSX.Element {
                                   />
                                 </div>
                               ) : null}
-                              {view === 'settings' ? (
+                              {view === 'settings' && onboarding === null ? (
                                 <div className="min-h-0 flex-1">
                                   <Settings
                                     handle={handle}
@@ -2069,6 +2121,16 @@ export function App(): React.JSX.Element {
   return (
     <AgentsApiContext.Provider value={apis?.agents ?? null}>
       {shell}
+      {onboarding === null ? null : (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Set up Geniro"
+          tabIndex={-1}
+          className="fixed inset-0 z-40 bg-background outline-none">
+          {onboarding}
+        </div>
+      )}
     </AgentsApiContext.Provider>
   );
 }

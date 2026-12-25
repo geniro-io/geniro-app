@@ -66,6 +66,7 @@ const IDS: MemoryReviewIds = { ids: ['e1'], warnedSkipped: 2 };
 
 const SUMMARY: MemoryReviewSummary = {
   active: 3,
+  indexed: 1,
   pending: 1,
   read: 1,
   neverRead: 2,

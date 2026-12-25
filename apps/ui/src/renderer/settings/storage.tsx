@@ -559,7 +559,8 @@ export function Storage({
 
   const job = reading?.daemon.job ?? null;
   const running = job?.state === 'running';
-  const busy = running || job?.state === 'scheduled';
+  const scheduled = job?.state === 'scheduled';
+  const busy = running || scheduled;
 
   useEffect(() => {
     if (!running || api === null) {
@@ -645,6 +646,7 @@ export function Storage({
       }
     } catch (err) {
       compactionAwaited = false;
+      setNotice(null);
       setError(describeDaemonError(err));
     }
   };
@@ -1026,6 +1028,15 @@ export function Storage({
           {notice}
         </p>
       )}
+      {scheduled && notice === null ? (
+        <p
+          data-slot="compaction-scheduled"
+          className="text-sm text-muted-foreground"
+          role="status">
+          The database will be compacted the next time Geniro starts. Other
+          clean-ups wait until then.
+        </p>
+      ) : null}
 
       <InUse
         total={total}

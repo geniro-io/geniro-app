@@ -202,6 +202,11 @@ describe('untakenMessage', () => {
     });
   });
 
+  it('gives a card’s answer that opens with / as the agent was given it', async () => {
+    const { answer } = read([said('/compact', { literal: true }), cutOff]);
+    expect((await answer)?.text).toBe('The user responded: /compact');
+  });
+
   it('is nothing once its CLI’s own store holds it by its id', async () => {
     const { answer, sessionHoldsMessage } = read(
       [said('hello'), answered, said('rename it'), answered, cutOff],

@@ -151,7 +151,7 @@ import { ActionBroker } from './action.broker';
 import { ActionCommandRegistry } from './action-command.registry';
 import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
-import type { AgentEventBus } from './agent-events.bus';
+import { AgentEventBus } from './agent-events.bus';
 import type { AgentMcpService } from './agent-mcp.service';
 import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
@@ -378,6 +378,11 @@ class FakeRunDao {
     if (run) {
       run.pendingMemberQuestions = value;
     }
+  }
+  async listRunsWithUndeliveredAnswers(): Promise<Run[]> {
+    return [...this.runs.values()].filter(
+      (run) => (run.undeliveredAnswers ?? null) !== null,
+    );
   }
   async setUndeliveredAnswers(id: string, value: string | null): Promise<void> {
     const run = this.runs.get(id);
@@ -5144,6 +5149,73 @@ describe('ChatService', () => {
         expect(userTexts(itemDao)).toEqual(['hello', 'Amber']);
       });
 
+      it.each([
+        ['alone', ['Amber']],
+        ['in one message with another', ['Amber', 'Indigo']],
+      ])(
+        'is left to its Resend when the daemon stopped while handing it over, %s',
+        async (_how, answers) => {
+          const {
+            service,
+            claude,
+            itemDao,
+            runDao,
+            userQuestions,
+            approvals,
+            run,
+          } = await answeredTooLate();
+          for (const answer of answers.slice(1)) {
+            const call = new AbortController();
+            const abandoned = userQuestions.ask(
+              run.id,
+              SINGLE_AGENT_NODE,
+              [{ question: 'And the accent?', options: [{ label: answer }] }],
+              null,
+              call.signal,
+            );
+            await drain();
+            const { requestId } = approvals.listByRun(run.id).at(-1)!;
+            call.abort();
+            await abandoned;
+            approvals.resolve(run.id, requestId, true, answer);
+            await drain();
+          }
+          // The stop comes after the answer's row and before its hand-over is recorded.
+          const save = vi
+            .spyOn(runDao, 'setUndeliveredAnswers')
+            .mockResolvedValue(undefined);
+          await settle(claude);
+          await drain();
+          save.mockRestore();
+          const handedOver = answers.join('\n\n');
+          expect(userTexts(itemDao)).toEqual(['hello', handedOver]);
+          expect((await service.untakenMessage(run.id))?.text).toBe(handedOver);
+
+          const em = fakeEntityManager();
+          await new AnswerOutbox(
+            em,
+            runDao as unknown as RunDao,
+            new RunNoticeWriter(
+              em,
+              runDao as unknown as RunDao,
+              itemDao as unknown as ItemDao,
+              new AgentEventBus(),
+              NO_CALL_INDEX,
+              new ItemSeqAllocator(em, itemDao as unknown as ItemDao),
+            ),
+            {} as AttachmentStoreService,
+          ).reportLeftOver();
+
+          expect(userTexts(itemDao)).toEqual(['hello', handedOver, ...answers]);
+          expect(
+            itemDao.items.filter(({ payload }) =>
+              payload.includes('unsentMessages'),
+            ),
+          ).toHaveLength(answers.length);
+          expect(await service.untakenMessage(run.id)).toBeNull();
+        },
+      );
+
       it('is sent no second time when the agent asked again and took it', async () => {
         const { claude, userQuestions, itemDao, runDao, run, card } =
           await answeredTooLate();
@@ -5533,7 +5605,11 @@ describe('ChatService', () => {
           await drain();
           expect(cursor.start).toHaveBeenCalledTimes(2);
           expect(sentMessages(itemDao)).toEqual([
-            { text: 'Postgres', answersCard: card.requestId },
+            {
+              text: 'Postgres',
+              answersCard: card.requestId,
+              cardIds: [card.requestId],
+            },
           ]);
           expect(marks(itemDao)).toEqual([]);
           expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
@@ -5684,7 +5760,7 @@ describe('ChatService', () => {
         });
 
         it('never retires the next question, and goes out with its answer', async () => {
-          const { cursor, userQuestions, approvals, itemDao, run } =
+          const { cursor, userQuestions, approvals, itemDao, run, card } =
             await answeredWhileBusy();
           await userQuestions.ask(
             run.id,
@@ -5704,7 +5780,10 @@ describe('ChatService', () => {
 
           expect(cursor.start).toHaveBeenCalledTimes(2);
           expect(sentMessages(itemDao)).toEqual([
-            { text: 'Postgres\n\nRedis' },
+            {
+              text: 'Postgres\n\nRedis',
+              cardIds: [card.requestId, second!.requestId],
+            },
           ]);
           expect(itemDao.items.some((i) => i.kind === 'unanswerable')).toBe(
             false,

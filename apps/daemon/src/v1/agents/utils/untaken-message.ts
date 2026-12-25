@@ -6,6 +6,7 @@ import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
+import { literalAnswer } from './literal-answer';
 import { storedImages } from './message-to-resend';
 
 /** How far back the message a cut-off turn opened with is looked for. */
@@ -24,7 +25,9 @@ export interface UntakenMessage {
  * proof, neither the same words nor work the agent did since: it is then given
  * again, and the agent told so. Null when a turn since has ended, whose outcome
  * the user saw. A message sent into a running turn (`deliveryId`) is left to
- * its own "not sent" mark, and Geniro's own command to the user.
+ * its own "not sent" mark, as is a card's answer a stop during its hand-over
+ * left shown so beside it (the same `cardIds`), and Geniro's own command to
+ * the user.
  */
 export async function untakenMessage(
   {
@@ -42,22 +45,29 @@ export async function untakenMessage(
   },
   em: EntityManager,
 ): Promise<UntakenMessage | null> {
-  const opening = (
+  const sent = (
     await itemDao.newestUserMessages(runId, USER_MESSAGES_READ, em)
-  )
-    .map(({ id, seq, payload }) => {
-      const fields = asRecord(parseJsonColumn(payload));
-      return {
-        id,
-        seq,
-        text: asString(fields?.text) ?? '',
-        images: asArray(fields?.images),
-        deliveryId: asString(fields?.deliveryId),
-      };
-    })
-    .find(({ deliveryId }) => deliveryId === null);
+  ).map(({ id, seq, payload }) => {
+    const fields = asRecord(parseJsonColumn(payload));
+    const text = asString(fields?.text) ?? '';
+    return {
+      id,
+      seq,
+      text: fields?.literal === true ? literalAnswer(text).text : text,
+      images: asArray(fields?.images),
+      deliveryId: asString(fields?.deliveryId),
+      cardIds: asArray(fields?.cardIds),
+    };
+  });
+  const at = sent.findIndex(({ deliveryId }) => deliveryId === null);
+  const opening = sent[at];
   if (
     opening === undefined ||
+    sent
+      .slice(0, at)
+      .some(({ cardIds }) =>
+        cardIds.some((cardId) => opening.cardIds.includes(cardId)),
+      ) ||
     (opening.text.trim() === '' && opening.images.length === 0) ||
     adapter.geniroCommandFor(opening.text) !== null
   ) {

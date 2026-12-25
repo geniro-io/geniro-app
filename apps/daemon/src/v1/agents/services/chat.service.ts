@@ -2492,6 +2492,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...(answersCard === undefined || reply.joined === true
           ? {}
           : { answersCard }),
+        ...(reply.answers.length === 0 ? {} : { cardIds: reply.answers }),
       });
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
@@ -7296,6 +7297,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       /** The deferred card this message answers, kept on the user's row: the card shows the answer. */
       answersCard?: string;
+      /** Every card this message answers, kept on the user's row: what a "not sent" answer left by a stop is known by ({@link untakenMessage}). */
+      cardIds?: readonly string[];
       /** {@link AgentTurnInput.messageId} of a message a host turn gives again; else the row this writes. */
       messageId?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
@@ -7391,6 +7394,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       storedText?: string;
       review?: ReviewPayload;
       answersCard?: string;
+      cardIds?: readonly string[];
       messageId?: string;
       trustedFolder?: string;
     } & SendExtras,
@@ -7871,6 +7875,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.answersCard === undefined
                     ? {}
                     : { answersCard: options.answersCard }),
+                  ...(options.cardIds === undefined
+                    ? {}
+                    : { cardIds: options.cardIds }),
                   ...(options.resends === undefined
                     ? {}
                     : { resends: options.resends }),

@@ -25,7 +25,6 @@ import type {
 import { agentFlagRunKindOf } from '../utils/agent-flags';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
-import { likeContainsPattern } from '../utils/like-pattern';
 import { positive } from '../utils/positive-figure';
 import { readRunPullRequests } from '../utils/pull-request-capture';
 import {
@@ -261,8 +260,9 @@ export class RunDao extends BaseDao<Run> {
       ranked = ranked.where('r.archived_at', 'is', null);
     }
     if (filter.query !== null) {
+      const titled = await this.idsTitled(filter.query, em);
       ranked = ranked.where(
-        sql<boolean>`r.title like ${likeContainsPattern(filter.query)} escape '\\'`,
+        sql<boolean>`r.id in (select value from json_each(${JSON.stringify(titled)}))`,
       );
     }
     if (filter.projectId !== null) {
@@ -331,6 +331,18 @@ export class RunDao extends BaseDao<Run> {
             }
           : null,
     };
+  }
+
+  /** Matched here, not by `LIKE`: SQLite folds letter case for ASCII only. */
+  private async idsTitled(query: string, em: EntityManager): Promise<string[]> {
+    const term = query.toLowerCase();
+    const runs = await this.getRepo(em).find(
+      { title: { $ne: null } },
+      { fields: ['id', 'title'], disableIdentityMap: true },
+    );
+    return runs
+      .filter((run) => run.title?.toLowerCase().includes(term))
+      .map((run) => run.id);
   }
 
   /**

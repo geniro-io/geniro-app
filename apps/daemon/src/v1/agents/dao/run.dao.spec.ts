@@ -856,6 +856,17 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(await threads({ query: 'a\\b' })).toEqual([slash.id]);
     });
 
+    it('finds a title in any letter case, in scripts SQLite does not fold', async () => {
+      const review = await dao.create({
+        title: 'Проверка ревью',
+        createdAt: new Date(2_000),
+      });
+      await dao.create({ title: 'Поиск по чатам', createdAt: new Date(1_000) });
+
+      expect(await threads({ query: 'проверка' })).toEqual([review.id]);
+      expect(await threads({ query: 'РЕВЬЮ' })).toEqual([review.id]);
+    });
+
     it('takes the window on the newest row: the start inclusive, the end exclusive, archived threads only when asked', async () => {
       const since = new Date('2026-11-16T00:00:00.000Z');
       const until = new Date('2026-11-17T00:00:00.000Z');

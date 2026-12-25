@@ -734,6 +734,31 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
   });
 
+  it.each([
+    ['a hidden field', 'login', LOGIN_COMPONENTS, '/password', 'pass', true],
+    ['an open field', 'who', WHO_COMPONENTS, '/who', 'who', false],
+  ])(
+    'judges the mask itself typed into %s by the field',
+    async (_field, surfaceId, components, pointer, key, withheld) => {
+      await draw([createSurface(surfaceId, components)], countingSink());
+      const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+
+      await service.press(
+        runId,
+        surfaceId,
+        pressBody({
+          sourceComponentId: 'go',
+          changes: { [pointer]: UI_OBSCURED_MASK },
+          context: { [key]: UI_OBSCURED_MASK },
+          clientMessageId: 'a3',
+        }),
+        deliver,
+      );
+
+      expect(deliver.mock.calls[0]?.[0].withheld).toBe(withheld);
+    },
+  );
+
   it('keeps a value a button sends as context from a field that is not obscured in the stored copy', async () => {
     await draw([createSurface('who', WHO_COMPONENTS)], countingSink());
     const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);

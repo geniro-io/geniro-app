@@ -100,7 +100,6 @@ import {
   daemonErrorStatus,
   describeDaemonError,
   isRunBusyError,
-  readableDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
@@ -12466,11 +12465,13 @@ export function Chats({
     async (target: FolderTrustTarget): Promise<void> => {
       const runId = activeRun?.id;
       if (runId === undefined || !chatApi || !teamApi) {
-        throw new Error('Geniro is not connected to its daemon yet.');
+        setError('Geniro is not connected to its daemon yet.');
+        return;
       }
-      const raised =
-        target.kind === 'turn' ? await startHostedTurn(runId) : false;
+      setError(null);
+      let raised = false;
       try {
+        raised = target.kind === 'turn' && (await startHostedTurn(runId));
         if (target.kind === 'call') {
           await teamApi.trustTeamCallFolder({
             runId,
@@ -12492,10 +12493,9 @@ export function Chats({
         if (raised) {
           refuseHostedTurn();
         }
-        throw new Error(
-          readableDaemonError(err instanceof Error ? err.message : String(err)),
-          { cause: err },
-        );
+        if (activeRunIdRef.current === runId) {
+          setError(stripFailureOf(err, { action: 'trust the folder' }));
+        }
       }
     },
     [

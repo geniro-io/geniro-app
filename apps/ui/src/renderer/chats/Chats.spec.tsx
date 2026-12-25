@@ -9328,7 +9328,7 @@ describe('Chats team runs', () => {
       ]);
       api.trustChatFolder.mockRejectedValue(
         new Error(
-          'daemon POST /v1/chats/r1/trust-folder failed (409): RUN_BUSY: this chat is still working',
+          'daemon POST /v1/chats/r1/trust-folder failed (409): {"code":"RUN_BUSY","message":"this chat is still working"}',
         ),
       );
       const { client } = makeClient();
@@ -9340,11 +9340,14 @@ describe('Chats team runs', () => {
       expect(api.trustChatFolder.mock.calls).toEqual([
         [{ runId: run1.id, trustFolderDto: { seq: 1 } }],
       ]);
-      const said = container.querySelector(
-        '[data-slot="folder-trust"]',
-      )?.textContent;
-      expect(said).toContain('this chat is still working');
-      expect(said).not.toContain('/v1/chats');
+      // Above the message box, where nothing floats over it.
+      const said = container.querySelector('[role="alert"]')!;
+      expect(said.textContent).toContain('this chat is still working');
+      expect(said.closest('[data-slot="folder-trust"]')).toBeNull();
+
+      api.trustChatFolder.mockReset().mockResolvedValue({ retried: true });
+      await press(container);
+      expect(container.querySelector('[role="alert"]')).toBeNull();
     });
 
     it('starts a team lead’s refused turn again', async () => {

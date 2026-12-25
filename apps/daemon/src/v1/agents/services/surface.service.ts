@@ -52,7 +52,7 @@ export type SurfaceRowSink = (payload: SurfaceRowPayload) => Promise<number>;
 export interface SurfacePressMessage {
   text: string;
   storedText: string;
-  /** Whether `storedText` hides what was typed into the card. */
+  /** Whether `text` holds what was typed into a hidden field, the mask itself included. */
   withheld: boolean;
   clientMessageId: string;
   title: string | null;
@@ -204,15 +204,18 @@ function newSurface(
   return surface;
 }
 
+/** A secret as a press writes it: in the button's words, and inside the JSON envelope. */
+function writtenAs(secret: string): string[] {
+  return [secret, JSON.stringify(secret).slice(1, -1)];
+}
+
 function maskSecrets(text: string, secrets: readonly string[]): string {
-  return secrets.reduce((masked, secret) => {
-    const escaped = JSON.stringify(secret).slice(1, -1);
-    return masked
-      .split(secret)
-      .join(UI_OBSCURED_MASK)
-      .split(escaped)
-      .join(UI_OBSCURED_MASK);
-  }, text);
+  return secrets
+    .flatMap(writtenAs)
+    .reduce(
+      (masked, written) => masked.split(written).join(UI_OBSCURED_MASK),
+      text,
+    );
 }
 
 @Injectable()
@@ -544,11 +547,12 @@ export class SurfaceService {
       }
       const drafts = this.mergedDrafts(surface, body.changes, true);
       const text = this.pressText(surface, button.id, action.event.name, body);
-      const storedText = maskSecrets(text, secrets);
       await deliver({
         text,
-        storedText,
-        withheld: storedText !== text,
+        storedText: maskSecrets(text, secrets),
+        withheld: secrets
+          .flatMap(writtenAs)
+          .some((written) => text.includes(written)),
         clientMessageId: body.clientMessageId,
         title: surface.title,
         publisher: {

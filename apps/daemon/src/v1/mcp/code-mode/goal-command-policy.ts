@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 
@@ -13,8 +11,9 @@ import {
 } from '../../agents/services/code-mode.broker';
 import {
   type CheckStartRules,
-  type CheckVerdict,
   GoalCheckService,
+  type GoalCommandVerdict,
+  type StartBasis,
 } from '../../agents/services/goal-check.service';
 import type { CheckTicket } from '../../agents/services/goals.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
@@ -23,10 +22,6 @@ import { triggerMemberId } from '../../teams/utils/team-roster';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import type { McpCallContext } from '../mcp.types';
 import { cliRulesOf, judgeAction } from './action-judge';
-
-/** Whether a check's command may run at once, needs the user's word, or is refused. */
-export type GoalCommandVerdict =
-  { kind: 'allow' } | { kind: 'card' } | { kind: 'deny'; reason: string };
 
 interface StandingPolicy {
   policy: CodeModeCallerPolicy;
@@ -48,7 +43,7 @@ export class GoalCommandPolicy implements CheckStartRules {
   constructor(
     private readonly codeMode: CodeModeBroker,
     private readonly processes: ProcessRegistry,
-    checks: GoalCheckService,
+    private readonly checks: GoalCheckService,
     private readonly runDao: RunDao,
     private readonly em: EntityManager,
     private readonly adapters: AgentAdapterRegistry,
@@ -65,80 +60,79 @@ export class GoalCommandPolicy implements CheckStartRules {
     command: string,
     folder: string,
   ): Promise<GoalCommandVerdict> {
-    const policy = this.codeMode
-      .sinkFor(context.runId, context.memberId)
-      ?.policy(context.caller);
-    return policy === undefined
-      ? { kind: 'card' }
-      : this.verdictOf(policy, command, folder, {
-          runId: context.runId,
-          callId: String(context.requestId),
-          signal: context.gone ?? new AbortController().signal,
-        });
+    const { runId } = context;
+    const basis = await this.basisOf(
+      () => {
+        const policy = this.codeMode
+          .sinkFor(runId, context.memberId)
+          ?.policy(context.caller);
+        return policy === undefined ? null : { policy, live: true };
+      },
+      { runId, command },
+      null,
+    );
+    return this.verdictOf(basis, command, folder, {
+      runId,
+      callId: String(context.requestId),
+      signal: context.gone ?? new AbortController().signal,
+    });
+  }
+
+  async read(runId: string, ticket: CheckTicket): Promise<StartBasis> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return this.basisOf(
+      () => (run === null ? null : this.standingOf(run, ticket)),
+      { runId, command: ticket.command },
+      this.checks.folderRefusal(runId, ticket),
+    );
+  }
+
+  judge(
+    basis: StartBasis,
+    runId: string,
+    ticket: CheckTicket,
+    signal: AbortSignal,
+  ): Promise<GoalCommandVerdict> {
+    return this.verdictOf(basis, ticket.command, ticket.folder, {
+      runId,
+      callId: ticket.attempt,
+      signal,
+    });
+  }
+
+  /** The files are read side by side and the mode after them, so no answer waits on another. */
+  private async basisOf(
+    standing: () => StandingPolicy | null,
+    { runId, command }: { runId: string; command: string },
+    folderRefusal: Promise<string | null> | null,
+  ): Promise<StartBasis> {
+    const policy = standing()?.policy ?? null;
+    const [folder, [rules, hooks]] = await Promise.all([
+      folderRefusal,
+      Promise.allSettled([
+        policy === null ? null : cliRulesOf(policy),
+        policy === null || policy.place === null
+          ? []
+          : policy.adapter.readScriptHooks(policy.place, 'command'),
+      ]),
+    ]);
+    const now = standing();
+    return {
+      folder,
+      rules,
+      hooks,
+      mode: now?.policy.mode ?? null,
+      refusedByMode: now !== null && refusedByMode(now.policy),
+      live: now?.live ?? false,
+      granted: this.grants?.allowsCommand(runId, command) ?? false,
+    };
   }
 
   /**
    * With no turn to ask, only a refusal can be told: the rules and hooks are
-   * then read as the agent's next process would load them. Hooks take their
-   * time, so `holds` reads all of it again for the moment of the start.
+   * then read as the agent's next process would load them.
    */
-  async judge(
-    runId: string,
-    ticket: CheckTicket,
-    signal: AbortSignal,
-  ): Promise<CheckVerdict> {
-    const { standing, basis } = await this.readingOf(runId, ticket);
-    const holds = async (): Promise<boolean> =>
-      isDeepStrictEqual((await this.readingOf(runId, ticket)).basis, basis);
-    if (standing === null) {
-      return { kind: 'card', holds };
-    }
-    const verdict = await this.verdictOf(
-      standing.policy,
-      ticket.command,
-      ticket.folder,
-      { runId, callId: ticket.attempt, signal },
-    );
-    return verdict.kind === 'allow' && !standing.live
-      ? { kind: 'card', holds }
-      : { ...verdict, holds };
-  }
-
-  /** What the CLI and the mode go by now; the mode last, with nothing awaited after it. */
-  private async readingOf(
-    runId: string,
-    ticket: CheckTicket,
-  ): Promise<{ standing: StandingPolicy | null; basis: unknown }> {
-    const run = await this.runDao.getById(runId, this.em.fork());
-    const policy = this.standingOf(run, ticket)?.policy ?? null;
-    const rules = policy === null ? null : await orError(cliRulesOf(policy));
-    const hooks =
-      policy === null || policy.place === null
-        ? null
-        : await orError(
-            policy.adapter.readScriptHooks(policy.place, 'command'),
-          );
-    const standing = this.standingOf(run, ticket);
-    return {
-      standing,
-      basis: {
-        rules,
-        hooks,
-        live: standing?.live,
-        mode: standing?.policy.mode,
-        readOnly: standing?.policy.readOnly,
-        granted: this.grants?.allowsCommand(runId, ticket.command),
-      },
-    };
-  }
-
-  private standingOf(
-    run: Run | null,
-    ticket: CheckTicket,
-  ): StandingPolicy | null {
-    if (run === null) {
-      return null;
-    }
+  private standingOf(run: Run, ticket: CheckTicket): StandingPolicy | null {
     const memberId = memberOf(run, ticket);
     const turn = this.codeMode
       .sinkFor(run.id, memberId)
@@ -189,27 +183,26 @@ export class GoalCommandPolicy implements CheckStartRules {
   }
 
   private async verdictOf(
-    policy: CodeModeCallerPolicy,
+    basis: StartBasis,
     command: string,
     folder: string,
     run: { runId: string; callId: string; signal: AbortSignal },
   ): Promise<GoalCommandVerdict> {
-    const byMode = refusedByMode(policy);
+    if (basis.mode === null) {
+      return { kind: 'card' };
+    }
     const verdict = await judgeAction({
       action: { class: 'command', command, cwd: folder },
       toolInput: { command },
       // Asked as if the mode only asked: the CLI's own rules and hooks are still heard.
       policy: {
-        mode: byMode ? 'ask' : policy.mode,
+        mode: basis.refusedByMode ? 'ask' : basis.mode,
         readOnly: false,
         shellRefusal: null,
       },
-      rules: () => cliRulesOf(policy),
-      hooks: (action) =>
-        policy.place === null
-          ? Promise.resolve([])
-          : policy.adapter.readScriptHooks(policy.place, action),
-      granted: this.grants?.allowsCommand(run.runId, command) ?? false,
+      rules: async () => valueOf(basis.rules),
+      hooks: async () => valueOf(basis.hooks),
+      granted: basis.granted,
       hostDecision: null,
       run: {
         ...run,
@@ -220,15 +213,17 @@ export class GoalCommandPolicy implements CheckStartRules {
     if (verdict.kind === 'deny') {
       return verdict;
     }
-    return verdict.kind === 'allow' && !byMode
+    return verdict.kind === 'allow' && !basis.refusedByMode && basis.live
       ? { kind: 'allow' }
       : { kind: 'card' };
   }
 }
 
-/** What a read came to; one that fails counts as its reason. */
-function orError<T>(read: Promise<T>): Promise<T | string> {
-  return read.catch((err: unknown) => String(err));
+function valueOf<T>(read: PromiseSettledResult<T>): T {
+  if (read.status === 'rejected') {
+    throw read.reason;
+  }
+  return read.value;
 }
 
 function memberOf(run: Run, ticket: CheckTicket): string {

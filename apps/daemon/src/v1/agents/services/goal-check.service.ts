@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
@@ -10,8 +11,12 @@ import {
 } from '@nestjs/common';
 import { BadRequestException, ConflictException } from '@packages/common';
 
+import type {
+  ScriptHook,
+  ScriptPermissionRules,
+} from '../adapters/adapter.types';
 import {
-  type CodeStampReading,
+  type ChatApprovalMode,
   type GoalActor,
   type GoalAsker,
   type GoalCheckCardInput,
@@ -58,21 +63,36 @@ const SHELL_CANNOT_RUN = new Set([126, 127]);
 /** How much of a check's output its agent is sent. */
 export const GOAL_CHECK_AGENT_TAIL = 4000;
 
-/** What the CLI and the mode say of a command; `holds` asks whether what it goes by is still the same. */
-export type CheckVerdict = (
-  { kind: 'allow' } | { kind: 'card' } | { kind: 'deny'; reason: string }
-) & { holds: () => Promise<boolean> };
+/** Whether a check's command may run at once, needs the user's word, or is refused. */
+export type GoalCommandVerdict =
+  { kind: 'allow' } | { kind: 'card' } | { kind: 'deny'; reason: string };
 
-/**
- * What the CLI and the approval mode of the agent behind a check say of its
- * command now. Asked before every start; the MCP module answers.
- */
+/** All a start goes by, as one read found it. */
+export interface StartBasis {
+  /** Why the folder is not the chat's any more; null while it is. */
+  folder: string | null;
+  /** The CLI's own rules, and its hooks for a command; a read that failed is part of what was found. */
+  rules: PromiseSettledResult<ScriptPermissionRules | null>;
+  hooks: PromiseSettledResult<ScriptHook[]>;
+  /** Null with no agent behind the check. */
+  mode: ChatApprovalMode | null;
+  /** The mode alone keeps the agent from commands: only the user's word runs one. */
+  refusedByMode: boolean;
+  /** A turn of the agent lends its rules, so they may let a command run, not only refuse it. */
+  live: boolean;
+  granted: boolean;
+}
+
+/** What the agent behind a check may do, answered by the MCP module. */
 export interface CheckStartRules {
+  read(runId: string, ticket: CheckTicket): Promise<StartBasis>;
+  /** Decided from `basis` alone; runs the hooks it holds. */
   judge(
+    basis: StartBasis,
     runId: string,
     ticket: CheckTicket,
     signal: AbortSignal,
-  ): Promise<CheckVerdict>;
+  ): Promise<GoalCommandVerdict>;
 }
 
 /** Why a check was ended before its command was, beside the reasons of `ActionCommandRegistry`. */
@@ -131,9 +151,8 @@ interface RunChecks {
 
 /**
  * Runs the commands that prove goals: one at a time per run, never inside a
- * goals write, and only once {@link mayStart} has read everything that allows
- * the command again. The code is read before and after, so a result speaks of the code
- * it ran on. An agent waiting on a check hears of it in its call, or once by a
+ * goals write ({@link launch}). The code is read before and after, so a result
+ * speaks of the code it ran on. An agent waiting on a check hears of it in its call, or once by a
  * wake after the queue is empty.
  */
 @Injectable()
@@ -494,55 +513,15 @@ export class GoalCheckService
   private async runJob(runId: string, job: Job): Promise<void> {
     const slot = this.registry.start(runId);
     const signal = AbortSignal.any([slot.signal, job.controller.signal]);
-    // Left as it is: the next boot marks it interrupted and tells the agent.
-    const shutDown = (): boolean =>
-      slot.signal.reason === ('shutdown' satisfies ActionCommandAbortReason);
     try {
-      if (shutDown()) {
-        return;
+      const outcome = await this.launch(runId, job, signal);
+      // Left as it is at a shutdown: the next boot marks it interrupted and tells the agent.
+      if (
+        outcome !== null &&
+        slot.signal.reason !== ('shutdown' satisfies ActionCommandAbortReason)
+      ) {
+        await this.finish(runId, job, outcome);
       }
-      if (signal.aborted) {
-        await this.finish(runId, job, { kind: 'stopped' });
-        return;
-      }
-      const before = await this.stamps.read(runId, job.ticket.folder);
-      for (let holds = false; !holds;) {
-        const may = await this.mayStart(runId, job.ticket, signal);
-        if (shutDown()) {
-          return;
-        }
-        if (signal.aborted) {
-          await this.finish(runId, job, { kind: 'stopped' });
-          return;
-        }
-        if ('outcome' in may) {
-          await this.finish(runId, job, may.outcome);
-          return;
-        }
-        const start = await this.goals.startCheck(runId, job.ticket, may.now);
-        if (start.kind !== 'started') {
-          if (start.kind === 'held') {
-            job.asker = null;
-          }
-          this.answer(
-            runId,
-            job,
-            start.kind === 'held'
-              ? { ...unstarted(job.ticket.id, 'held'), goal: start.goal }
-              : dropped(job),
-          );
-          return;
-        }
-        // Nothing slow stands between this and the process: what moved on is judged anew.
-        holds =
-          (await this.folderRefusal(runId, job.ticket)) === null &&
-          (await may.holds());
-      }
-      const outcome = await this.runCommand(runId, job.ticket, before, signal);
-      if (shutDown()) {
-        return;
-      }
-      await this.finish(runId, job, outcome);
     } catch (err) {
       this.logger.error(
         `run ${runId}: the check of ${job.ticket.id} failed inside Geniro: ${errorText(err)}`,
@@ -558,63 +537,68 @@ export class GoalCheckService
   }
 
   /**
-   * What may have changed since the command was allowed, read again: the chat
-   * is not archived, the folder is still one of its own, and the agent's CLI
-   * does not refuse the command. `now` is whether the turn's rules alone would
-   * let it run; without that only the user's own word does
-   * (`GoalsService.startCheck`).
+   * One run of a check: decide by everything that allows the command, its
+   * hooks included; read the code they left; read again what was decided by,
+   * and start only if it is the same; read the code once more. Nothing is
+   * awaited between that second read and the process. Null when it did not
+   * start and its caller was answered.
    */
-  private async mayStart(
+  private async launch(
     runId: string,
-    ticket: CheckTicket,
+    job: Job,
     signal: AbortSignal,
-  ): Promise<
-    { now: boolean; holds: CheckVerdict['holds'] } | { outcome: CheckOutcome }
-  > {
+  ): Promise<CheckOutcome | null> {
+    const { ticket } = job;
+    if (this.rules === null) {
+      throw new Error('nothing answers whether a command may run');
+    }
+    const refused = (output: string): CheckOutcome => ({
+      kind: 'could_not_start',
+      output,
+    });
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null || (run.archivedAt ?? null) !== null) {
-      return { outcome: { kind: 'stopped' } };
+      return { kind: 'stopped' };
     }
-    const refused = (output: string) => ({
-      outcome: { kind: 'could_not_start' as const, output },
-    });
-    const moved = await this.folderRefusal(runId, ticket);
-    if (moved !== null) {
-      return refused(moved);
+    const basis = await this.rules.read(runId, ticket);
+    if (basis.folder !== null) {
+      return refused(basis.folder);
     }
-    if (this.rules === null) {
-      return { now: false, holds: async () => true };
+    const verdict = await this.rules.judge(basis, runId, ticket, signal);
+    if (signal.aborted) {
+      return { kind: 'stopped' };
     }
-    const verdict = await this.rules.judge(runId, ticket, signal);
-    return verdict.kind === 'deny'
-      ? refused(`The command was refused: ${verdict.reason}`)
-      : { now: verdict.kind === 'allow', holds: verdict.holds };
-  }
-
-  /** Why the folder of a check is not the chat's as it was when it was set; null while it is. */
-  private async folderRefusal(
-    runId: string,
-    { folder }: CheckTicket,
-  ): Promise<string | null> {
-    if (!existsSync(folder)) {
-      return `The folder ${folder} is gone.`;
+    if (verdict.kind === 'deny') {
+      return refused(`The command was refused: ${verdict.reason}`);
     }
-    const resolved = await this.resolveFolder(runId, folder);
-    if ('reason' in resolved) {
-      return `Not started: ${resolved.reason}.`;
+    const start = await this.goals.startCheck(
+      runId,
+      ticket,
+      verdict.kind === 'allow',
+    );
+    if (start.kind === 'gone') {
+      this.answer(runId, job, dropped(job));
+      return null;
     }
-    return resolved.folder === folder
-      ? null
-      : `Not started: ${folder} now leads to ${resolved.folder}.`;
-  }
-
-  /** One run of the command; the code was read `before` it and is read after it. */
-  private async runCommand(
-    runId: string,
-    ticket: CheckTicket,
-    before: CodeStampReading,
-    signal: AbortSignal,
-  ): Promise<CheckOutcome> {
+    if (start.kind === 'held') {
+      job.asker = null;
+      this.answer(runId, job, {
+        ...unstarted(ticket.id, 'held'),
+        goal: start.goal,
+      });
+      return null;
+    }
+    const before = await this.stamps.read(runId, ticket.folder);
+    const now = await this.rules.read(runId, ticket);
+    if (signal.aborted) {
+      return { kind: 'stopped' };
+    }
+    if (!isDeepStrictEqual(now, basis)) {
+      return refused(
+        now.folder ??
+          'Not started: the approval mode, the rules or the hooks changed while it was being prepared. Run it again.',
+      );
+    }
     const startedAt = Date.now();
     const { result, noExit } = await this.commands.run(
       runId,
@@ -660,6 +644,23 @@ export class GoalCheckService
       (before.stamp.root !== after.stamp.root ||
         before.stamp.tree !== after.stamp.tree);
     return { kind: moved ? 'moved' : 'passed', ...code };
+  }
+
+  /** Why the folder of a check is not the chat's as it was when it was set; null while it is. */
+  async folderRefusal(
+    runId: string,
+    { folder }: Pick<CheckTicket, 'folder'>,
+  ): Promise<string | null> {
+    if (!existsSync(folder)) {
+      return `The folder ${folder} is gone.`;
+    }
+    const resolved = await this.resolveFolder(runId, folder);
+    if ('reason' in resolved) {
+      return `Not started: ${resolved.reason}.`;
+    }
+    return resolved.folder === folder
+      ? null
+      : `Not started: ${folder} now leads to ${resolved.folder}.`;
   }
 
   /** Write a run's result down, then tell whoever waits on it. */

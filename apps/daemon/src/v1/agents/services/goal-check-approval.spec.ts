@@ -359,47 +359,67 @@ describe('permission for an agent’s check command', () => {
         );
       };
 
-      it.each<[string, SinkOptions, string]>([
-        ['the chat asks again', { mode: 'ask' }, '"waiting_for_user":true'],
+      it.each<[string, SinkOptions]>([
+        ['the chat asks again', { mode: 'ask' }],
         [
           'a rule of the CLI denies it',
           { mode: 'auto', rules: rulesOf('deny', 'touch') },
-          '"result":"could_not_start"',
         ],
-        [
-          'a hook of the CLI denies it',
-          { mode: 'auto', hooks: DENYING_HOOK },
-          '"result":"could_not_start"',
-        ],
-      ])('starts no process once %s', async (_name, options, answer) => {
+        ['a hook of the CLI denies it', { mode: 'auto', hooks: DENYING_HOOK }],
+      ])('starts no process once %s', async (_name, options) => {
         turn({ mode: 'auto' });
         await addGoal(touching());
         changeThen(options);
 
-        expect((await complete('g1')).text).toContain(answer);
+        const reply = await complete('g1');
 
-        // The hook is a process of its own, so the command is told by its file.
+        expect(reply.text).toContain('"result":"could_not_start"');
+        expect(reply.text).toContain('changed while it was being prepared');
         expect(existsSync(marker())).toBe(false);
-        if (options.mode === 'ask') {
-          await oneCard();
-        }
-      });
-
-      it('runs a command the user allowed all the same in another mode', async () => {
-        turn({ mode: 'ask' });
-        await addGoal(touching());
-        const { respond } = await oneCard();
-        respond(true);
-        await vi.waitFor(async () =>
-          expect((await db.goal(RUN, 'g1')).check?.approved).toBe(true),
-        );
-        changeThen({ mode: 'plan' });
-
-        expect((await complete('g1')).text).toContain('"result":"passed"');
-        expect(spawned).toHaveLength(1);
       });
     },
   );
+
+  it('holds a command to the very rules that are compared again before its start', async () => {
+    turn({ mode: 'auto' });
+    await addGoal(touching());
+    let reads = 0;
+    turn({
+      mode: 'auto',
+      rules: () => rulesOf((reads += 1) === 2 ? 'allow' : 'deny', 'touch'),
+    });
+
+    expect((await complete('g1')).text).toContain('"result":"could_not_start"');
+    expect(existsSync(marker())).toBe(false);
+  });
+
+  it('proves nothing of the code from before a permission hook that wrote into it', async () => {
+    const prepared = marker('prepared');
+    vi.spyOn(db.code, 'read').mockImplementation(async (_run, folder) => ({
+      stamp: {
+        root: folder,
+        sha: db.code.sha,
+        tree: existsSync(prepared) ? 'with what the hook wrote' : 'as it was',
+        branch: 'main',
+        dirty: false,
+      },
+      note: null,
+      touched: [],
+    }));
+    turn({ mode: 'auto' });
+    const command = `rm '${prepared}'; ${touching()}`;
+    await addGoal(command);
+    turn({
+      mode: 'auto',
+      hooks: [{ ...DENYING_HOOK[0]!, command: `touch '${prepared}'` }],
+    });
+
+    const reply = await complete('g1');
+
+    expect(existsSync(marker())).toBe(true);
+    expect(reply.text).toContain('"result":"moved"');
+    expect((await db.goal(RUN, 'g1')).status).toBe('open');
+  });
 
   it.each([
     'at once',

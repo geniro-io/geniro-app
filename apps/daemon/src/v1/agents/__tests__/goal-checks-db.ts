@@ -177,7 +177,16 @@ export async function goalChecksDb(cwd: string) {
       } as unknown as RunNamedPathsService,
     );
     service.useRules({
-      judge: async () => ({ ...rules.verdict, holds: async () => true }),
+      read: async (runId, ticket) => ({
+        folder: await service.folderRefusal(runId, ticket),
+        rules: { status: 'fulfilled', value: null },
+        hooks: { status: 'fulfilled', value: [] },
+        mode: 'auto',
+        refusedByMode: false,
+        live: true,
+        granted: false,
+      }),
+      judge: async () => rules.verdict,
     });
     service.onModuleInit();
     return service;

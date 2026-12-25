@@ -208,8 +208,9 @@ export function createPreloadStub(
       settings = applySettingsDeepPatch(settings, patch);
       return Promise.resolve(settings);
     },
-    applySettingsChange: () => {
+    applySettingsChange: ({ patch }) => {
       note('applySettingsChange');
+      settings = { ...settings, ...patch };
       return Promise.resolve({ ok: true as const, revision: 'stub' });
     },
     completeOnboarding: () => {

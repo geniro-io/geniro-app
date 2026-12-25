@@ -31,12 +31,16 @@ export interface TrackedSave {
    */
   begin: (keys: readonly string[], again: () => void) => SaveAttempt;
   /**
-   * Runs a write of the whole page and reports it in `facts`. A refused write
-   * is retried by `again` when the caller passed one — the caller's own action
+   * Runs a write of `keys` and reports it in `facts`. A refused write is
+   * retried by `again` when the caller passed one — the caller's own action
    * with the same new value, so a screen rolled back on refusal re-applies its
    * change — and by `write` itself otherwise.
    */
-  track: (write: () => Promise<unknown>, again?: () => void) => Promise<void>;
+  track: (
+    keys: readonly string[],
+    write: () => Promise<unknown>,
+    again?: () => void,
+  ) => Promise<void>;
 }
 
 interface Write {
@@ -44,8 +48,6 @@ interface Write {
   again: () => void;
   refusal: string | null;
 }
-
-const WHOLE_PAGE = ['*'];
 
 const NO_FACTS: TrackedSaveFacts = {
   kind: null,
@@ -127,12 +129,13 @@ export function useTrackedSave({
   }, []);
   const track = useLatestCallback(
     async (
+      keys: readonly string[],
       write: () => Promise<unknown>,
       again?: () => void,
     ): Promise<void> => {
-      const attempt = begin(WHOLE_PAGE, () =>
+      const attempt = begin(keys, () =>
         again === undefined
-          ? void track(write).catch(() => undefined)
+          ? void track(keys, write).catch(() => undefined)
           : again(),
       );
       try {

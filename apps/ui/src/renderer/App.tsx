@@ -72,7 +72,7 @@ import { recordUiFreezes } from './debug/ui-freeze-recorder';
 import { DictationHost } from './dictation/dictation-host';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
-import type { KnowledgeRequest } from './knowledge/Knowledge';
+import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
 import { useScheduleNotifications } from './notifications/use-schedule-notifications';
@@ -326,6 +326,7 @@ export function App(): React.JSX.Element {
     initialRoute?.view === 'knowledge' ? initialRoute.documentId : null,
   );
   const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
+  const knowledgeDraft = useRef<KnowledgeDraft | null>(null);
   /** Every thread's wait, ranked, as `Chats` reports it. */
   const [waiting, setWaiting] = useState<readonly WaitReading[]>([]);
   // Teams mounts lazily on first visit, then stays mounted (hidden) like
@@ -1873,6 +1874,7 @@ export function App(): React.JSX.Element {
                                       setKnowledgeRequest(null)
                                     }
                                     onDocumentShown={setShownDocumentId}
+                                    draft={knowledgeDraft}
                                     onBack={() => setView('more')}
                                   />
                                 </div>

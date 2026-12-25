@@ -169,6 +169,7 @@ export function GitCommits({
       writing.current += 1;
       try {
         await save.track(
+          Object.keys(patch).map((field) => `commitAttribution:${field}`),
           () => window.geniro.patchSettings({ commitAttribution: patch }),
           () => void write(patch).catch(() => undefined),
         );

@@ -127,8 +127,8 @@ export function resentDeliveryIds(items: readonly ChatItem[]): string[] {
 }
 
 /**
- * Whether a user row is a card press that hid what was typed, so its words are
- * not what was sent. TWIN PARSER: `hidesCardValue` in the daemon's
+ * Whether a user row is a press on a card with a hidden field, so its words may
+ * not be what was sent. TWIN PARSER: `hidesCardValue` in the daemon's
  * `utils/failed-turn.ts`, which refuses to send such a row again.
  */
 export function hidesCardValue({ payload }: ChatItem): boolean {

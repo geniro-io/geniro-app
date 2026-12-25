@@ -1,12 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
-import {
-  type ItemWire,
-  type PressTrace,
-  type RunWire,
-  UI_OBSCURED_MASK,
-} from '../chat.types';
+import type { ItemWire, PressTrace, RunWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
@@ -92,13 +87,12 @@ export class MessageSendService {
     }
   }
 
-  /** Text without the mask is the user's own, whatever the messages it stands for hid. */
   private async assertResendable(
     runId: string,
     text: string,
     resends: readonly string[],
   ): Promise<void> {
-    if (resends.length === 0 || !text.includes(UI_OBSCURED_MASK)) {
+    if (resends.length === 0) {
       return;
     }
     const asked = await this.items.userMessagesDelivered(runId, resends);

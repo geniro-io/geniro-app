@@ -27,19 +27,19 @@ function retryStale(why: 'finished' | 'retried'): ConflictException {
 }
 
 /**
- * The `withheld` key of a user row, present when its text holds the mask: true
- * for a hidden card value the row does not keep, false for the user's own mask.
+ * The `withheld` key of a user row: true for a press on a card with a hidden
+ * field, false for a mask the user wrote anywhere else.
  */
 export function withheldMark(
   storedText: string,
-  hidValue = false,
+  withheld = false,
 ): { withheld?: boolean } {
-  return storedText.includes(UI_OBSCURED_MASK) ? { withheld: hidValue } : {};
+  return withheld || storedText.includes(UI_OBSCURED_MASK) ? { withheld } : {};
 }
 
 /**
- * Whether a user row is a card press that hid what was typed. One without the
- * mark counts too: nothing proves the user wrote the mask in its envelope.
+ * Whether a user row came from a card with a hidden field. A press without the
+ * key counts once it holds the mask: nothing proves the user wrote it.
  */
 function hidesCardValue(row: Pick<FailedTurnRow, 'payload'>): boolean {
   const payload = payloadOf(row);
@@ -49,14 +49,14 @@ function hidesCardValue(row: Pick<FailedTurnRow, 'payload'>): boolean {
     : text.includes(UI_OBSCURED_MASK) && text.includes('\n<card-action-');
 }
 
-/** Refuse to send messages again when one of them hid what was typed into a card. */
+/** Refuse to send messages again when one of them came from a card with a hidden field. */
 export function assertNothingWithheld(
   rows: readonly Pick<FailedTurnRow, 'payload'>[],
 ): void {
   if (rows.some(hidesCardValue)) {
     throw new BaseException('RETRY_NEEDS_SECRET', 409, {
       description:
-        'Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ask the agent to show the card again',
+        'that message came from a card with a hidden field, which Geniro does not keep, so it cannot be sent again — ask the agent to show the card again',
     });
   }
 }

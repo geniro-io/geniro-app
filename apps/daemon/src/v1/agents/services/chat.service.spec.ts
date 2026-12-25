@@ -9417,7 +9417,7 @@ describe('ChatService', () => {
       expect(prompts()).toEqual(['message A', 'message A']);
     });
 
-    describe('a message that hid what was typed into a card', () => {
+    describe('a press on a card with a hidden field', () => {
       const PRESS = [
         'secret-submit',
         '',
@@ -9432,7 +9432,7 @@ describe('ChatService', () => {
         statusCode: 409,
         code: 'RETRY_NEEDS_SECRET',
         message:
-          'Geniro does not keep what you typed into a hidden field, so it cannot send that message again — ask the agent to show the card again',
+          'that message came from a card with a hidden field, which Geniro does not keep, so it cannot be sent again — ask the agent to show the card again',
       };
       const refusalOf = async (sent: Promise<unknown>) =>
         BaseException.getExceptionData(
@@ -9514,6 +9514,21 @@ describe('ChatService', () => {
         },
       );
 
+      it('is never sent again when nothing in it is masked either', async () => {
+        const note = PRESS.replace('••••', 'Ann');
+        const { service, run, fail, resend, done, prompts } =
+          await droppedPress({ storedText: note, withheld: true });
+        await done();
+        expect(await refusalOf(resend('phone-1', note))).toMatchObject(REFUSED);
+
+        await service.sendMessage(run.id, note, [], { withheld: true });
+        expect(
+          await refusalOf(service.retry(run.id, await fail())),
+        ).toMatchObject(REFUSED);
+
+        expect(prompts()).toEqual(['message A', note]);
+      });
+
       it('refuses a Resend holding a mask no stored row vouches for', async () => {
         const { service, run, prompts } = await chat();
 
@@ -9527,9 +9542,8 @@ describe('ChatService', () => {
 
       it.each([
         ['typed words holding the mask', 'the log shows •••• twice'],
-        ['a press hiding nothing', PRESS.replace('••••', 'Ann')],
-        // Sent as the press route sends one that hid nothing.
-        ['a press whose public field holds the mask', PRESS],
+        ['a press on a card that hides nothing', PRESS.replace('••••', 'Ann')],
+        ['the mask typed into such a card', PRESS],
       ])('does not hold %s back from Retry', async (_what, text) => {
         const { service, run, fail, prompts } = await chat();
         await service.sendMessage(run.id, text);
@@ -9548,15 +9562,6 @@ describe('ChatService', () => {
         await service.retry(run.id, await fail());
 
         expect(prompts()).toEqual(['message A', PRESS, PRESS]);
-      });
-
-      it('lets other words go in its place', async () => {
-        const { resend, done, prompts } = await droppedPress();
-        await done();
-
-        await resend('phone-1', 'skip the login');
-
-        expect(prompts()).toEqual(['message A', 'skip the login']);
       });
     });
 

@@ -53,7 +53,7 @@ In `utils/spawn-cli.ts` unless noted.
 
 ## Retry
 
-- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`. A message that hid what was typed into a card is never sent again: Retry, Resend and a trusted folder all refuse `RETRY_NEEDS_SECRET` (`assertNothingWithheld`) and leave the card as it is; the user asks the agent to show it again. A row's `withheld` says so (`false`: a mask the user wrote); a row without the key whose card envelope holds the mask counts as hidden.
+- Retry answers ONE error row (`utils/failed-turn.ts`), never the newest user message: it sends what that row's turn was asked, or, for a turn geniro started, the prompt held in memory. The row it opens carries `retryOf`; a turn that finished or a row already tried is refused `RETRY_STALE`. A press on a card with a hidden field is never sent again, whatever it sent: Retry, Resend and a trusted folder all refuse `RETRY_NEEDS_SECRET` (`assertNothingWithheld`) and leave the card as it is; the user asks the agent to show it again. A row's `withheld` says so (`false`: a mask the user wrote). Never work out from names or values whether a press carried a hidden one. A press stored without the key (an older build, a team) is refused once its envelope holds the mask.
 
 ## Delegates (sub-agents)
 

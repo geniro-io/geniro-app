@@ -52,7 +52,7 @@ export type SurfaceRowSink = (payload: SurfaceRowPayload) => Promise<number>;
 export interface SurfacePressMessage {
   text: string;
   storedText: string;
-  /** Whether `text` holds what a hidden field was given, which `storedText` does not keep. */
+  /** Whether the card has a hidden field, whatever this press sent of it. */
   withheld: boolean;
   clientMessageId: string;
   title: string | null;
@@ -94,24 +94,20 @@ function messagesOf(raw: unknown): unknown {
   }
 }
 
+function isHiddenField({ component, variant }: A2uiComponent): boolean {
+  return component === 'TextField' && variant === 'obscured';
+}
+
 /** The obscured TextFields' bindings: absolute pointers, and relative paths a List template resolves per item. */
 function obscuredBindings(components: readonly A2uiComponent[]): string[] {
-  return components.flatMap((component) => {
-    if (
-      component.component !== 'TextField' ||
-      component.variant !== 'obscured'
-    ) {
-      return [];
-    }
-    const value = component.value;
+  return components.filter(isHiddenField).flatMap(({ value }) => {
     return isRecord(value) && typeof value['@path'] === 'string'
       ? [value['@path']]
       : [];
   });
 }
 
-/** Whether one of these bindings holds the value at `pointer`. */
-function isBoundTo(pointer: string, bindings: readonly string[]): boolean {
+function isObscured(pointer: string, bindings: readonly string[]): boolean {
   const segments = pointerSegments(pointer);
   return bindings.some((binding) => {
     if (binding.startsWith('/')) {
@@ -127,23 +123,6 @@ function isBoundTo(pointer: string, bindings: readonly string[]): boolean {
       )
     );
   });
-}
-
-/** The data paths a button's words and context are made of, those inside a `formatString` template included. */
-function pathsNamed(value: unknown): string[] {
-  if (typeof value === 'string') {
-    return value
-      .split('${')
-      .slice(1)
-      .flatMap((expression) => expression.split(/[(){},:]/))
-      .map((part) => part.trim());
-  }
-  if (typeof value !== 'object' || value === null) {
-    return [];
-  }
-  return isRecord(value) && typeof value['@path'] === 'string'
-    ? [value['@path']]
-    : Object.values(value).flatMap(pathsNamed);
 }
 
 /** The values a button's context binds to an obscured field, as the renderer resolved them. */
@@ -163,7 +142,7 @@ function obscuredContext(
       typeof binding['@path'] === 'string' &&
       typeof value === 'string' &&
       value.length > 0 &&
-      isBoundTo(binding['@path'], bindings)
+      isObscured(binding['@path'], bindings)
       ? [value]
       : [];
   });
@@ -546,33 +525,26 @@ export class SurfaceService {
         );
       }
       const bindings = obscuredBindings(snapshot.components);
-      const typed = Object.entries(body.changes).flatMap(([pointer, value]) =>
-        typeof value === 'string' &&
-        value.length > 0 &&
-        isBoundTo(pointer, bindings)
-          ? [{ pointer, value }]
-          : [],
-      );
-      const inContext = obscuredContext(button, body.context, bindings);
-      const secrets = [...typed.map(({ value }) => value), ...inContext];
+      const secrets = [
+        ...Object.entries(body.changes)
+          .filter(
+            ([pointer, value]) =>
+              typeof value === 'string' &&
+              value.length > 0 &&
+              isObscured(pointer, bindings),
+          )
+          .map(([, value]) => value as string),
+        ...obscuredContext(button, body.context, bindings),
+      ];
       for (const secret of secrets) {
         registerSecret(secret, 'card field');
       }
       const drafts = this.mergedDrafts(surface, body.changes, true);
       const text = this.pressText(surface, button.id, action.event.name, body);
-      const storedText = maskSecrets(text, secrets);
-      const paths = pathsNamed(action.event);
       await deliver({
         text,
-        storedText,
-        // The mask itself typed into a hidden field leaves the text as it was.
-        withheld:
-          storedText !== text ||
-          inContext.includes(UI_OBSCURED_MASK) ||
-          typed.some(
-            ({ pointer, value }) =>
-              value === UI_OBSCURED_MASK && isBoundTo(pointer, paths),
-          ),
+        storedText: maskSecrets(text, secrets),
+        withheld: snapshot.components.some(isHiddenField),
         clientMessageId: body.clientMessageId,
         title: surface.title,
         publisher: {
@@ -656,7 +628,7 @@ export class SurfaceService {
           `${pointer} is not a JSON pointer`,
         );
       }
-      if (isBoundTo(pointer, bindings)) {
+      if (isObscured(pointer, bindings)) {
         if (dropSecrets) {
           continue;
         }

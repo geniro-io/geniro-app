@@ -7309,7 +7309,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       deliveryId?: string;
       /** What the user's row keeps when it must not hold `text` itself (a card's hidden field). */
       storedText?: string;
-      /** Whether `storedText` hides a card value, so this message is never sent again. */
+      /** A press on a card with a hidden field, which is never sent again. */
       withheld?: boolean;
       /** The review this message sends, kept on the user's row for its transcript card. */
       review?: ReviewPayload;

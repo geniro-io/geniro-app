@@ -514,7 +514,6 @@ describe('SurfaceService.press', () => {
       },
     });
     expect(message?.storedText).toBe(message?.text);
-    expect(message?.withheld).toBe(false);
   });
 
   it('keeps an obscured value out of the stored copy of the press', async () => {
@@ -734,79 +733,43 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
   });
 
-  it.each([
-    ['a hidden field', 'login', LOGIN_COMPONENTS, '/password', 'pass', true],
-    ['an open field', 'who', WHO_COMPONENTS, '/who', 'who', false],
-  ])(
-    'judges the mask itself typed into %s by the field',
-    async (_field, surfaceId, components, pointer, key, withheld) => {
-      await draw([createSurface(surfaceId, components)], countingSink());
-      const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
-
-      await service.press(
-        runId,
-        surfaceId,
-        pressBody({
-          sourceComponentId: 'go',
-          changes: { [pointer]: UI_OBSCURED_MASK },
-          context: { [key]: UI_OBSCURED_MASK },
-          clientMessageId: 'a3',
-        }),
-        deliver,
-      );
-
-      expect(deliver.mock.calls[0]?.[0].withheld).toBe(withheld);
+  const HIDDEN_PIN = {
+    id: 'pin',
+    component: 'TextField',
+    label: 'PIN',
+    variant: 'obscured',
+    value: { '@path': '/pin:confirm' },
+  };
+  const PIN_IN_WORDS = {
+    userMessage: {
+      '@call': 'formatString',
+      args: { value: 'Use ${/pin:confirm}' },
     },
-  );
-
-  const formatted = (value: string) => ({
-    '@call': 'formatString',
-    args: { value },
-  });
+  };
+  const WHO_AS_DATA = { context: { who: { '@path': '/who' } } };
   it.each([
-    ['the open field alone', { context: { note: { '@path': '/who' } } }, false],
-    [
-      'the hidden field as data',
-      { context: { it: { '@path': '/password' } } },
-      true,
-    ],
-    ['all the card holds', { context: { it: { '@path': '/' } } }, true],
-    [
-      'the hidden field in its words',
-      { userMessage: formatted('Use ${/password}') },
-      true,
-    ],
-    [
-      'the hidden field through a function',
-      {
-        userMessage: formatted(
-          '${formatNumber(value: ${/password}, decimals: 0)}',
-        ),
-      },
-      true,
-    ],
-    [
-      'the open field in its words',
-      { userMessage: formatted('/password is ${/who}') },
-      false,
-    ],
+    ['its hidden field in the words', [HIDDEN_PIN], PIN_IN_WORDS, true],
+    ['its open field alone', [HIDDEN_PIN], WHO_AS_DATA, true],
+    ['the open field of a card that hides none', [], WHO_AS_DATA, false],
   ])(
-    'with the mask typed into both fields, judges a button that sends %s',
-    async (_sent, event, withheld) => {
-      const [password, who] = [LOGIN_COMPONENTS[1]!, WHO_COMPONENTS[1]!];
-      const go = {
-        id: 'go',
-        component: 'Button',
-        child: 'go_label',
-        action: { event: { name: 'go', ...event } },
-      };
+    'marks a press by the card it came from when it sends %s',
+    async (_sent, hidden, event, withheld) => {
       await draw(
         [
           createSurface('both', [
-            { id: 'root', component: 'Column', children: ['pw', 'who', 'go'] },
-            password,
-            who,
-            go,
+            {
+              id: 'root',
+              component: 'Column',
+              children: [...hidden.map(({ id }) => id), 'who', 'go'],
+            },
+            ...hidden,
+            WHO_COMPONENTS[1]!,
+            {
+              id: 'go',
+              component: 'Button',
+              child: 'go_label',
+              action: { event: { name: 'go', ...event } },
+            },
             TEXT('go_label', 'Go'),
           ]),
         ],
@@ -819,7 +782,10 @@ describe('SurfaceService.press — values from a button context', () => {
         'both',
         pressBody({
           sourceComponentId: 'go',
-          changes: { '/password': UI_OBSCURED_MASK, '/who': UI_OBSCURED_MASK },
+          changes: {
+            ...(hidden.length > 0 ? { '/pin:confirm': UI_OBSCURED_MASK } : {}),
+            '/who': UI_OBSCURED_MASK,
+          },
           userMessage: `Go ${UI_OBSCURED_MASK}`,
           clientMessageId: 'a4',
         }),

@@ -45,7 +45,9 @@ export const Queued: Story = {
 
 export const NoLessonsFound: Story = {
   args: {
-    job: backgroundJob({ lessons: { saved: 0, waiting: 0, dropped: 0 } }),
+    job: backgroundJob({
+      lessons: { saved: 0, waiting: 0, dropped: 0, notSaved: 0 },
+    }),
   },
 };
 

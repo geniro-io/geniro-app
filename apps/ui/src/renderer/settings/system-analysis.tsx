@@ -212,7 +212,7 @@ export interface SystemAnalysisPageProps {
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
   /** Opens a run's report — its chat on the Chats screen. */
-  onOpenReport: (run: CommandCenterCardRun) => void;
+  onOpenReport: (run: CommandCenterCardRun) => Promise<void>;
   /** A paired device: the tool log's desktop-only rows are left out. */
   remote?: boolean;
 }
@@ -239,6 +239,7 @@ export function SystemAnalysisPage({
     };
   }, []);
   const [startError, setStartError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
   const { config, setConfig, profiles } = useAnalysisSetup();
   const [maxThreads, setMaxThreads] = useState<number | null>(null);
   const state = useSystemAnalysis(api, client, days, maxThreads);
@@ -251,6 +252,13 @@ export function SystemAnalysisPage({
     scope.totals.threadsWithSignals > 0;
   const running =
     state.analyses?.find((row) => row.status === 'running') ?? null;
+
+  const openReport = (run: CommandCenterCardRun): void => {
+    setOpenError(null);
+    onOpenReport(run).catch((err: unknown) =>
+      setOpenError(`Couldn’t open the report: ${describeDaemonError(err)}`),
+    );
+  };
 
   const start = async (): Promise<void> => {
     if (config === null || starting) {
@@ -266,7 +274,7 @@ export function SystemAnalysisPage({
       });
       saveAnalysisSetup(config);
       if (open.current) {
-        onOpenReport(run);
+        openReport(run);
       }
     } catch (err) {
       setStartError(
@@ -304,7 +312,7 @@ export function SystemAnalysisPage({
     <SettingsGroups>
       {running === null ? null : (
         <SettingsPanel>
-          <RunningAnalysis row={running} onOpen={onOpenReport} />
+          <RunningAnalysis row={running} onOpen={openReport} />
         </SettingsPanel>
       )}
       <SettingsGroup
@@ -428,9 +436,9 @@ export function SystemAnalysisPage({
           rows={state.analyses}
           hasMore={state.hasMore}
           loadingMore={state.loadingMore}
-          error={state.listError}
+          error={openError ?? state.listError}
           onRetry={state.retryList}
-          onOpen={onOpenReport}
+          onOpen={openReport}
           onMore={state.loadMore}
         />
       </SettingsGroup>
@@ -640,7 +648,7 @@ function RunningAnalysis({
         <RowText wrapOnPhone className="text-[13px] font-medium">
           {row.period === null
             ? 'An analysis is working.'
-            : `An analysis of the last ${row.period.days} days is working.`}
+            : `An analysis of the ${periodLabel(row.period.days).toLowerCase()} is working.`}
         </RowText>
         <RowText wrapOnPhone className="text-[12.5px] text-muted-foreground">
           {[startedText(row.run.createdAt), agent]

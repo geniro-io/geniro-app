@@ -400,11 +400,12 @@ export function Settings({
   const clis = rechecking ? null : detections;
   /** A system analysis's report: its chat on the Chats screen, brought back from the archive first. */
   const openSystemReport = useLatestCallback(
-    (run: Pick<RunDto, 'id'> & { archivedAt?: string | null }): void => {
-      if (apis === null) {
-        return;
+    async (
+      run: Pick<RunDto, 'id'> & { archivedAt?: string | null },
+    ): Promise<void> => {
+      if (apis !== null) {
+        await openSystemChat(apis.chats, run, (runId) => onOpenThread?.(runId));
       }
-      void openSystemChat(apis.chats, run, (runId) => onOpenThread?.(runId));
     },
     [apis, onOpenThread],
   );

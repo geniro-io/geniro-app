@@ -92,8 +92,11 @@ function build(
     ),
   };
   const segments = {
-    listChangedSince: vi.fn(() => Promise.resolve(options.ended ?? [])),
-    listByStatus: vi.fn(() => Promise.resolve(options.failed ?? [])),
+    listChangedSince: vi.fn((statuses: string[], _since: Date, _em: unknown) =>
+      Promise.resolve(
+        (statuses.includes('failed') ? options.failed : options.ended) ?? [],
+      ),
+    ),
     listFinished: vi.fn(() => Promise.resolve(options.finished ?? [])),
   };
   const proposals = {
@@ -208,7 +211,7 @@ describe('LessonSpendService.spend', () => {
     );
   });
 
-  it('lists failed segments with their thread title and reason', async () => {
+  it('lists the last week’s failed segments with their thread title and reason', async () => {
     const { service, segments } = build({
       failed: [
         { id: 's1', runId: 'a', failReason: 'the CLI timed out' },
@@ -219,9 +222,9 @@ describe('LessonSpendService.spend', () => {
 
     const spend = await service.spend(NOW);
 
-    expect(segments.listByStatus).toHaveBeenCalledWith(
+    expect(segments.listChangedSince).toHaveBeenCalledWith(
       ['failed'],
-      null,
+      new Date(NOW.getTime() - 7 * 24 * 3_600_000),
       expect.anything(),
     );
     expect(spend.failed).toEqual([

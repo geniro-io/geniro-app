@@ -413,6 +413,20 @@ export const KnowledgeRevisionListSchema = z.object({
 });
 export type KnowledgeRevisionList = z.infer<typeof KnowledgeRevisionListSchema>;
 
+/** The size of each applied version's change; one that cannot be compared is left out. */
+export const KnowledgeRevisionFiguresSchema = z.object({
+  figures: z.array(
+    z.object({
+      revisionId: z.string(),
+      added: z.number().int(),
+      removed: z.number().int(),
+    }),
+  ),
+});
+export type KnowledgeRevisionFigures = z.infer<
+  typeof KnowledgeRevisionFiguresSchema
+>;
+
 /** One revision whole, with the unified diff against what it was made from. */
 export const KnowledgeRevisionDetailSchema = z.object({
   ...KnowledgeRevisionHeadSchema.shape,

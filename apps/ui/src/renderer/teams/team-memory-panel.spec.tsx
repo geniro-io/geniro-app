@@ -340,7 +340,7 @@ describe('TeamMemoryPanel', () => {
 
     expect(memories.updateMemory).toHaveBeenCalledWith({
       memoryId: 'e2',
-      updateMemoryDto: { status: 'active' },
+      updateMemoryDto: { status: 'active', from: 'pending' },
     });
   });
 

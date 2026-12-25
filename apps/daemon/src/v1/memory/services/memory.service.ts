@@ -95,6 +95,7 @@ import {
   type MemoryRunSnapshot,
   type MemorySaveInput,
   type MemorySaveOutcome,
+  type MemoryStatus,
   type MemoryStatusOutcome,
   type MemoryUserStatus,
   parseMemoryHandle,
@@ -1043,6 +1044,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     actor: MemoryActor,
     id: string,
     status: MemoryUserStatus,
+    from?: MemoryStatus,
   ): Promise<MemoryStatusOutcome> {
     return this.serialize(async () => {
       if (isAgent(actor)) {
@@ -1052,6 +1054,9 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const row = await this.memories.getById(id, em);
       if (!row) {
         return refused('NOT_FOUND', `no memory ${id}`);
+      }
+      if (from !== undefined && row.status !== from) {
+        return { kind: 'stale', current: toEntry(row) };
       }
       const change = applyStatus(row, status, new Date());
       if (change !== null) {
@@ -1205,8 +1210,10 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     };
   }
 
-  /** Which of these lesson proposals own an entry that still waits for the user's review. */
-  pendingLessonProposals(proposalIds: readonly string[]): Promise<Set<string>> {
+  /** Which of these lesson proposals, or of all with null, own an entry that still waits for the user's review. */
+  pendingLessonProposals(
+    proposalIds: readonly string[] | null,
+  ): Promise<Set<string>> {
     return this.memories.pendingLessonProposalIds(proposalIds, this.em.fork());
   }
 
@@ -1420,7 +1427,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     patch: MemoryPatch,
   ): Promise<MemorySaveOutcome | MemoryStatusOutcome> {
     if (patch.status !== undefined) {
-      return this.setStatus(USER, id, patch.status);
+      return this.setStatus(USER, id, patch.status, patch.from);
     }
     const { rev, title, body, type, projectId, teamSlug, notDuplicateOf } =
       patch;

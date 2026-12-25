@@ -22,9 +22,12 @@ import {
   SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { readPagesTo } from '../read-pages';
 import { currentRunSettings } from '../run-settings';
 
 export const SYSTEM_ANALYSIS_PAGE_SIZE = 3;
+/** TWIN: the `limit` of `SystemAnalysisListQuerySchema` in `apps/daemon/src/v1/system-analysis/system-analysis.types.ts`. */
+const PAGE_MAX = 50;
 
 /** How often the past analyses are re-read while one of them still works. */
 export const SYSTEM_ANALYSIS_POLL_MS = 10_000;
@@ -89,6 +92,8 @@ export function useSystemAnalysis(
   const generation = useRef(0);
   const shown = useRef(0);
   shown.current = page?.rows.length ?? 0;
+  const asked = useRef({ days, maxThreads });
+  asked.current = { days, maxThreads };
 
   /** Asks until the period is read, since a long read answers no scope yet; null once nobody waits for it. */
   const readScope = useLatestCallback(
@@ -157,11 +162,18 @@ export function useSystemAnalysis(
     const mine = ++generation.current;
     setLoadingMore(false);
     try {
-      const answer = await api.listSystemAnalyses({
-        limit: Math.max(SYSTEM_ANALYSIS_PAGE_SIZE, shown.current),
-      });
+      const wanted = Math.max(SYSTEM_ANALYSIS_PAGE_SIZE, shown.current);
+      const { rows, next } = await readPagesTo(
+        wanted,
+        (before: string | null) =>
+          api.listSystemAnalyses({
+            limit: Math.min(wanted, PAGE_MAX),
+            ...(before === null ? {} : { before }),
+          }),
+        (answer) => ({ rows: answer.analyses, next: answer.next }),
+      );
       if (mine === generation.current) {
-        setPage({ rows: answer.analyses, next: answer.next });
+        setPage({ rows, next });
         setListError(null);
       }
     } catch (err) {
@@ -227,7 +239,11 @@ export function useSystemAnalysis(
       startUnderWay.set(true);
       try {
         const value = await readScope(api, period, () => true);
-        if (value !== null) {
+        if (
+          value !== null &&
+          asked.current.days === period.days &&
+          asked.current.maxThreads === period.maxThreads
+        ) {
           setScope({ ...period, value });
         }
         const run = await api.startSystemAnalysis(

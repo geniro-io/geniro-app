@@ -35,6 +35,13 @@ export const BackgroundJobLessonsSchema = z
       .int()
       .min(0)
       .describe('Lessons the check dropped or that memory already held'),
+    notSaved: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        'Lessons the user rejected or took back, or that failed to save',
+      ),
   })
   .meta({ id: 'BackgroundJobLessons' });
 export type BackgroundJobLessons = z.infer<typeof BackgroundJobLessonsSchema>;
@@ -64,7 +71,12 @@ export const BackgroundJobSchema = z
       .number()
       .nullable()
       .describe('How long the job worked; null when nothing reported a time'),
-    error: z.string().nullable().describe('Why a failed job failed'),
+    error: z
+      .string()
+      .nullable()
+      .describe(
+        'Why a failed job failed, or why a queued one waits before it is tried again',
+      ),
     lessons: BackgroundJobLessonsSchema.nullable().describe(
       'What a finished lessons job filed; null for another kind or one not finished',
     ),
@@ -107,7 +119,9 @@ export const BackgroundJobListSchema = z
       .number()
       .int()
       .min(0)
-      .describe('How many jobs are queued or running'),
+      .describe(
+        'How many jobs are queued or running, those waiting to be tried again left out',
+      ),
   })
   .meta({ id: 'BackgroundJobList' });
 export type BackgroundJobList = z.infer<typeof BackgroundJobListSchema>;

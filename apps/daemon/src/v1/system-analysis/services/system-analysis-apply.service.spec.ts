@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  CardRecommendationItem,
-  ItemWire,
-  RecommendationsPayload,
+import {
+  type CardRecommendationItem,
+  type ItemWire,
+  MAX_RECOMMENDATIONS,
+  type RecommendationsPayload,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -15,6 +16,7 @@ import { TeamRecommendationDao } from '../../stats/dao/team-recommendation.dao';
 import type { FiledRecommendation } from '../../stats/stats.types';
 import { SYSTEM_LEDGER_SLUG } from '../../stats/stats.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
+import { Task } from '../../tasks/entity/task.entity';
 import type { TaskAttachmentService } from '../../tasks/services/task-attachment.service';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TasksService } from '../../tasks/services/tasks.service';
@@ -22,7 +24,7 @@ import {
   type SystemAnalysisDb,
   systemAnalysisDb,
 } from '../__tests__/system-analysis-db';
-import type { SystemApply } from '../system-analysis.types';
+import { type SystemApply, SystemApplySchema } from '../system-analysis.types';
 import {
   cardBrief,
   SystemAnalysisApplyService,
@@ -343,6 +345,20 @@ describe('SystemAnalysisApplyService.apply (in-memory sqlite)', () => {
     expect(recordApply).toHaveBeenCalledTimes(1);
   });
 
+  it('files two items once when the button is pressed on two devices at the same moment', async () => {
+    const presses = await Promise.allSettled([
+      service.apply(ANALYSIS, press()),
+      service.apply(ANALYSIS, press({ clientMessageId: 'press-2' })),
+    ]);
+
+    expect(presses.map(({ status }) => status)).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(recordApply).toHaveBeenCalledTimes(1);
+    expect(await db.em.fork().count(Task)).toBe(2);
+  });
+
   it('reuses the card already filed for an item when a press was cut short, and files only what is missing', async () => {
     await db.seedProject({
       id: 'proj-2',
@@ -526,6 +542,19 @@ describe('SystemAnalysisApplyService.apply (in-memory sqlite)', () => {
 
     expect(again.apply).not.toBeNull();
     expect(await tasksOf(PROJECT)).toHaveLength(2);
+  });
+});
+
+describe('SystemApplySchema', () => {
+  it('takes every item a report can hold', () => {
+    const apply = {
+      cardSeq: 1,
+      ids: Array.from({ length: MAX_RECOMMENDATIONS }, (_, n) => `G-${n}`),
+      action: 'cards',
+      clientMessageId: 'press-1',
+    };
+
+    expect(SystemApplySchema.safeParse(apply).success).toBe(true);
   });
 });
 

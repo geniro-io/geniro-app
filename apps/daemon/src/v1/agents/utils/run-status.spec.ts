@@ -1,8 +1,17 @@
-import type { EntityManager } from '@mikro-orm/sqlite';
-import { describe, expect, it } from 'vitest';
+import {
+  defineConfig,
+  type EntityManager,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import { Item } from '../../runs/entity/item.entity';
+import { NodeState } from '../../runs/entity/node-state.entity';
+import { Run } from '../../runs/entity/run.entity';
 import type { RunAwaiting } from '../chat.types';
-import type { RunDao } from '../dao/run.dao';
+import { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import type { AgentEventBus } from '../services/agent-events.bus';
 import { writeRunStatus } from './run-status';
@@ -13,6 +22,7 @@ describe('writeRunStatus', () => {
     const deps = {
       runDao: {
         updateById: async () => undefined,
+        getById: async () => null,
         readWork: async () => ({
           workedMs: 600_000,
           heldMs: 360_000,
@@ -62,6 +72,7 @@ describe('writeRunStatus', () => {
         {
           runDao: {
             updateById: async () => undefined,
+            getById: async () => null,
             readWork: async () => null,
           } as unknown as RunDao,
           bus: {
@@ -102,5 +113,75 @@ describe('writeRunStatus', () => {
         expect.objectContaining({ awaiting: null }),
       ]);
     });
+  });
+});
+
+describe('writeRunStatus time (in-memory sqlite)', () => {
+  let orm: MikroORM;
+
+  beforeAll(async () => {
+    orm = await MikroORM.init(
+      defineConfig({
+        ...GENIRO_ORM_RUNTIME,
+        dbName: ':memory:',
+        entities: [Run, Item, NodeState],
+        ignoreUndefinedInQuery: true,
+        allowGlobalContext: true,
+        namingStrategy: UnderscoreNamingStrategy,
+        discovery: { checkDuplicateFieldNames: false },
+      }),
+    );
+    await orm.schema.create();
+  });
+
+  afterAll(async () => {
+    await orm.close(true);
+  });
+
+  const announcedAt = async (
+    id: string,
+    from: 'completed' | 'running',
+    to: 'completed',
+  ): Promise<{ at: unknown; stored: string }> => {
+    const old = new Date('2026-01-01T00:00:00.000Z');
+    await new RunDao(orm.em.fork()).create({
+      id,
+      status: from,
+      createdAt: old,
+      updatedAt: old,
+    });
+    const announced: { at?: string }[] = [];
+    const em = orm.em.fork();
+    await writeRunStatus(
+      {
+        runDao: new RunDao(em),
+        bus: {
+          publishRunStatus: (event: { at?: string }) => {
+            announced.push(event);
+          },
+        } as unknown as AgentEventBus,
+        wallTurns: {
+          chatSums: async () => new Map(),
+        } as unknown as WallTurnDao,
+        awaitingOf: () => null,
+      },
+      em,
+      id,
+      to,
+    );
+    const row = await new RunDao(orm.em.fork()).getById(id);
+    return { at: announced[0]?.at, stored: row!.updatedAt.toISOString() };
+  };
+
+  it('announces exactly the time it wrote on the row', async () => {
+    const { at, stored } = await announcedAt('changed', 'running', 'completed');
+
+    expect(at).toBe(stored);
+  });
+
+  it('announces the time on the row when the write changed nothing', async () => {
+    const { at, stored } = await announcedAt('same', 'completed', 'completed');
+
+    expect(at).toBe(stored);
   });
 });

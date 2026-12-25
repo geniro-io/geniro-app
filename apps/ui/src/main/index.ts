@@ -139,6 +139,7 @@ import {
   reportMainLog,
   shouldReloadAfterRendererGone,
 } from './window-diagnostics';
+import { reloadFocused } from './window-reload';
 import {
   prepareFireWorktree,
   prepareWorktree,
@@ -1308,6 +1309,18 @@ function main(): void {
       isDev,
       openGuide: () => showInMain(IPC.onOpenGuide),
       openPractice: () => showInMain(IPC.onOpenPractice),
+      reload: (ignoreCache) => {
+        reloadFocused({ browser: () => browser, terminals }, ignoreCache).catch(
+          (err: unknown) => {
+            void reportMainLog(
+              supervisor.getHandle(),
+              'error',
+              `could not reload: ${err instanceof Error ? err.message : String(err)}`,
+              { source: 'menu' },
+            );
+          },
+        );
+      },
     });
     // The closure below is only ever CALLED once a request reaches one of the
     // three remote-access channels, by which time `remoteAccess` has been
@@ -1416,6 +1429,7 @@ function main(): void {
       egressProxy = await startEgressProxy();
       browser = new BrowserService({
         proxyPort: egressProxy.port,
+        tunnelFailure: (url) => egressProxy?.tunnelFailure(url) ?? null,
         ready: browserReady,
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,

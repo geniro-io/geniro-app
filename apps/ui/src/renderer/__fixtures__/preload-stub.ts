@@ -747,6 +747,10 @@ export function createPreloadStub(
       note('browserFocus');
       return Promise.resolve();
     },
+    browserPaneInUse: () => {
+      note('browserPaneInUse');
+      return Promise.resolve();
+    },
     browserForgetRun: () => {
       note('browserForgetRun');
       return Promise.resolve();

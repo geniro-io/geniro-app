@@ -500,6 +500,7 @@ export function Scheduled({
         <ScheduleEditor
           title={editing.title}
           initial={editing.draft}
+          saved={editing.scheduleId === null ? null : editing.draft}
           projects={projects ?? []}
           teams={sources.teams}
           cliDetections={sources.cliDetections}

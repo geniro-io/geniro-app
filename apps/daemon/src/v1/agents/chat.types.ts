@@ -25,6 +25,7 @@ import type {
 } from './utils/managed-command';
 import {
   isOrderedWindow,
+  type RunActivityCursor,
   UNORDERED_WINDOW_MESSAGE,
 } from './utils/run-activity';
 import { RUN_PROCESS_CAP } from './utils/run-process-scan';
@@ -1560,6 +1561,9 @@ export const MAX_CARD_CALL_EDGES = 5;
 export const MAX_CARD_AGENTS = 100;
 export const MAX_CARD_AGENT_MODELS = 50;
 
+/** The most runs, or threads, one analysis may be asked to read. */
+export const MAX_ANALYSED_RUNS = 200;
+
 const msSchema = z.number().min(0);
 const countSchema = z.number().int().min(0);
 const usdSchema = z.number().min(0).nullable();
@@ -1696,7 +1700,7 @@ export const RecommendationsTeamStatsSchema = z.object({
     calls: countSchema,
     costUsd: usdSchema,
   }),
-  runList: z.array(RecommendationsRunStatsSchema).max(50),
+  runList: z.array(RecommendationsRunStatsSchema).max(MAX_ANALYSED_RUNS),
   agents: z.array(RecommendationsAgentStatsSchema).max(MAX_CARD_AGENTS),
   callEdges: countSchema,
   calls: z.array(RecommendationsCallStatsSchema).max(MAX_CARD_CALL_EDGES),
@@ -7148,7 +7152,13 @@ export type GoalActor =
 
 /** A goals write as its service answers it. */
 export type GoalsWriteOutcome =
-  | { status: 'ok'; goals: RunGoal[]; changed: RunGoal[] }
+  | {
+      status: 'ok';
+      goals: RunGoal[];
+      changed: RunGoal[];
+      /** On `set`: the open goals the user wrote or may have, left standing beside `changed`. */
+      kept?: RunGoal[];
+    }
   | { status: 'unchanged'; goals: RunGoal[]; reason: string }
   | { status: 'refused'; code: GoalRefusalCode; reason: string };
 
@@ -11323,6 +11333,11 @@ export type ChatListScope = z.infer<typeof ChatListScopeSchema>;
 export interface RunListPage {
   limit?: number;
   before?: { createdAt: Date; id: string };
+  /**
+   * Last active first (`utils/run-activity.ts`) instead of newest made, from
+   * the run after `before`.
+   */
+  byActivity?: { before?: RunActivityCursor };
   runId?: string;
   /** Narrows the listing to these runs; an empty list answers none. */
   runIds?: readonly string[];
@@ -11742,7 +11757,15 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   chatTeamSize: true,
   taskIdentifier: true,
   pullRequests: true,
-}).meta({ id: 'ChatSearchThread' });
+})
+  .extend({
+    commandCenter: z
+      .boolean()
+      .describe(
+        "The command center's manager chat, which is read there and in no chat list",
+      ),
+  })
+  .meta({ id: 'ChatSearchThread' });
 export type ChatSearchThread = z.infer<typeof ChatSearchThreadSchema>;
 
 /**
@@ -11851,6 +11874,7 @@ export interface ChatTextDatabase {
     analysis_source_run_id: Run['analysisSourceRunId'];
     analysis_team_slug: Run['analysisTeamSlug'];
     analysis_purpose: Run['analysisPurpose'];
+    updated_at: StoredDate;
     deleted_at: StoredDate | null;
   };
   chat_text: {

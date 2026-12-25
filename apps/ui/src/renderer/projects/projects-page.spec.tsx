@@ -7,6 +7,7 @@ import type { DaemonHandle, RunConfig } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { InTheShell } from '../__tests__/in-the-shell';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type ProjectQueueDto,
@@ -305,32 +306,50 @@ async function settle(): Promise<void> {
   });
 }
 
+/** The page as `App` mounts it, with what a test hands it in place of the defaults. */
+const drawn = (
+  props: Partial<React.ComponentProps<typeof Projects>>,
+  practicePreset: PracticeProjectPreset | null,
+): React.JSX.Element => (
+  <InTheShell>
+    <BeforeSendGuardsContext.Provider value={guards}>
+      <PracticeProjectPresetContext.Provider value={practicePreset}>
+        <Projects
+          handle={handle}
+          client={null}
+          request={null}
+          onRequestHandled={() => undefined}
+          onProjectShown={() => undefined}
+          onOpenBoard={() => undefined}
+          onOpenTeam={() => undefined}
+          onOpenKnowledge={() => undefined}
+          {...props}
+        />
+      </PracticeProjectPresetContext.Provider>
+    </BeforeSendGuardsContext.Provider>
+  </InTheShell>
+);
+
 async function mount(
   props: Partial<React.ComponentProps<typeof Projects>> = {},
   practicePreset: PracticeProjectPreset | null = null,
 ): Promise<HTMLDivElement> {
   ({ root, container } = openRoot());
   await act(async () => {
-    root!.render(
-      <BeforeSendGuardsContext.Provider value={guards}>
-        <PracticeProjectPresetContext.Provider value={practicePreset}>
-          <Projects
-            handle={handle}
-            client={null}
-            request={null}
-            onRequestHandled={() => undefined}
-            onProjectShown={() => undefined}
-            onOpenBoard={() => undefined}
-            onOpenTeam={() => undefined}
-            onOpenKnowledge={() => undefined}
-            {...props}
-          />
-        </PracticeProjectPresetContext.Provider>
-      </BeforeSendGuardsContext.Provider>,
-    );
+    root!.render(drawn(props, practicePreset));
   });
   await settle();
   return container;
+}
+
+/** A link followed while the page is up: `App` hands it a new request. */
+async function ask(
+  request: React.ComponentProps<typeof Projects>['request'],
+): Promise<void> {
+  await act(async () => {
+    root!.render(drawn({ request }, null));
+  });
+  await settle();
 }
 
 /** Mount on one project's page, as a link to it does. */
@@ -372,6 +391,11 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
 
 const field = (id: string): HTMLTextAreaElement =>
   document.body.querySelector<HTMLTextAreaElement>(`#${id}`)!;
+
+const blockIds = (): string[] =>
+  [
+    ...document.body.querySelectorAll<HTMLElement>('[data-slot="block-card"]'),
+  ].map((card) => card.dataset.blockId!);
 
 const buttonNamed = (name: string): HTMLButtonElement =>
   document.body.querySelector<HTMLButtonElement>(
@@ -1083,6 +1107,23 @@ describe('Projects page', () => {
     expect(section()?.textContent).not.toContain('Review');
   });
 
+  it('switches the project already on show to the section a link asks for, and back to the page for a link with none', async () => {
+    const view = await mountOpen();
+    expect(pageTitle(view)).toBe('One');
+
+    await ask({ projectId: 'p1', section: 'tools' });
+    expect(pageTitle(view)).toBe('Tools');
+
+    await ask({ projectId: 'p1', section: 'autopilot' });
+    expect(pageTitle(view)).toBe('Autopilot');
+
+    await ask({ projectId: 'p1' });
+    expect(pageTitle(view)).toBe('One');
+
+    await ask({ projectId: 'p1', section: 'autopilot' });
+    expect(pageTitle(view)).toBe('Autopilot');
+  });
+
   it('binds a configuration with no project to its folder’s project', async () => {
     projectsApi.resolveProjectForFolder.mockImplementation(
       async ({ path }: { path: string }) => ({
@@ -1396,8 +1437,9 @@ describe('Projects page', () => {
       await mountSection('instructions');
 
       await addInstructionFor('Lead');
-      type(field('block-block-1-title'), 'Checklist');
-      type(field('block-block-1-text'), 'Run tests.');
+      const [id] = blockIds();
+      type(field(`block-${id}-title`), 'Checklist');
+      type(field(`block-${id}-text`), 'Run tests.');
       await act(async () => {
         await new Promise((resolve) => {
           setTimeout(resolve, 900);
@@ -1411,7 +1453,7 @@ describe('Projects page', () => {
           overlay: {
             instructionBlocks: [
               {
-                id: 'block-1',
+                id,
                 title: 'Checklist',
                 text: 'Run tests.',
                 audience: ['lead'],
@@ -1449,7 +1491,9 @@ describe('Projects page', () => {
 
       await addInstructionFor('Lead');
 
-      expect(field('block-block-2-title')).not.toBeNull();
+      const [, added] = blockIds();
+      expect(added).not.toBe('block-1');
+      expect(field(`block-${added}-title`)).not.toBeNull();
       await openBlock('block-1');
       expect(field('block-block-1-title').value).toBe('Project only');
     });
@@ -1504,16 +1548,17 @@ describe('Projects page', () => {
       await addInstructionFor('Lead');
       await afterAutosave();
 
-      expect(field('block-block-1-text')).not.toBeNull();
+      const [id] = blockIds();
+      expect(field(`block-${id}-text`)).not.toBeNull();
       expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
 
-      type(field('block-block-1-text'), 'Run tests.');
+      type(field(`block-${id}-text`), 'Run tests.');
       await afterAutosave();
 
       expect(teamsApi.saveTeamOverlay).toHaveBeenCalledTimes(1);
       expect(lastOverlay()).toEqual({
         instructionBlocks: [
-          { id: 'block-1', title: '', text: 'Run tests.', audience: ['lead'] },
+          { id, title: '', text: 'Run tests.', audience: ['lead'] },
         ],
       });
     });

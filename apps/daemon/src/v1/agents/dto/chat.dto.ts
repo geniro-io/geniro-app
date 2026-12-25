@@ -31,6 +31,7 @@ import {
   ItemWireSchema,
   LocalFileWireSchema,
   LocalImageWireSchema,
+  MAX_ANALYSED_RUNS,
   MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_RUN_NOTES_LENGTH,
@@ -274,9 +275,6 @@ export class AnalyzeThreadDto extends createZodDto(analyzeThreadSchema) {}
 /** How many of a team's runs, or of a user's threads, one analysis reads when its start names no limit. */
 export const DEFAULT_ANALYSED_RUNS = 100;
 
-/** The most runs, or threads, one analysis may be asked to read. */
-export const MAX_ANALYSED_RUNS = 200;
-
 /** How many runs or threads one analysis reads: 1 to MAX_ANALYSED_RUNS. */
 export const AnalysedRunsLimitSchema = z
   .number()
@@ -492,6 +490,16 @@ export const markRunReadSchema = z.object({
 });
 export class MarkRunReadDto extends createZodDto(markRunReadSchema) {}
 
+export const markRunSeenQuerySchema = z.object({
+  attentionAt: z.iso
+    .datetime()
+    .optional()
+    .describe(
+      "The run's `attentionAt` the reader saw, so a later finish stays unread; omitted, the look is dated now",
+    ),
+});
+export class MarkRunSeenQueryDto extends createZodDto(markRunSeenQuerySchema) {}
+
 export const historyQuerySchema = z
   .object({
     /** Replay cursor — return only items with seq greater than this. */
@@ -602,6 +610,14 @@ export const listChatsQuerySchema = z
      * alone would skip or repeat a run created in the same millisecond.
      */
     beforeCreatedAt: z.iso.datetime().optional(),
+    /**
+     * What the pages are ordered by: `created`, the default and the order a
+     * reader of every run walks, since no run moves in it — or `activity`, the
+     * run's last activity, which is how the chat list draws a page.
+     */
+    order: z.enum(['created', 'activity']).optional(),
+    /** {@link beforeCreatedAt} of an `activity` page: the last row's `lastActivityAt`, else its `updatedAt`. */
+    beforeActivityAt: z.iso.datetime().optional(),
     beforeId: z.string().min(1).max(200).optional(),
     /**
      * Only this run, projected exactly as the listing projects it — how a
@@ -618,8 +634,17 @@ export const listChatsQuerySchema = z
   })
   .refine(
     (query) =>
-      (query.beforeCreatedAt === undefined) === (query.beforeId === undefined),
-    { message: 'beforeCreatedAt and beforeId name one cursor together' },
+      query.order === 'activity'
+        ? query.beforeCreatedAt === undefined &&
+          (query.beforeActivityAt === undefined) ===
+            (query.beforeId === undefined)
+        : query.beforeActivityAt === undefined &&
+          (query.beforeCreatedAt === undefined) ===
+            (query.beforeId === undefined),
+    {
+      message:
+        'beforeId names one cursor together with beforeCreatedAt, or with beforeActivityAt under order=activity',
+    },
   )
   .refine(isOrderedWindow, { message: UNORDERED_WINDOW_MESSAGE });
 export class ListChatsQueryDto extends createZodDto(listChatsQuerySchema) {}

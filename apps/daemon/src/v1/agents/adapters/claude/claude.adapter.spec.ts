@@ -1530,6 +1530,7 @@ describe('ClaudeAdapter binary override', () => {
   });
 
   it('spawns the cliPaths override instead of the bare binary', () => {
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv(
       'GENIRO_CLI_PATHS',
       JSON.stringify({ claude: '/opt/tools/claude' }),
@@ -3179,6 +3180,7 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
   it('opens through the cliPaths override path', () => {
     // The mirror spawns the same binary a turn would — resolved per access, so
     // a Settings cliPaths override reaches the TUI too.
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv(
       'GENIRO_CLI_PATHS',
       JSON.stringify({ claude: '/opt/tools/claude' }),

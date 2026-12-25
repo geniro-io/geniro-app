@@ -79,21 +79,20 @@ type ScanState = Pick<
  * `execute` answers `{exitCode, stdout, stderr}`, and `git push` prints
  * GitLab's `View merge request for …` notice and its URL on stderr. Each
  * stream is read on its own, so a line of one never stands above a line of
- * the other.
+ * the other. A script's `sh.run` answers the same object as JSON text
+ * (`ShellRunResult`), where every line end is an escape inside one line.
  */
 function resultTexts(result: unknown): string[] {
   const text = asString(result);
-  if (text !== null) {
-    return [text];
-  }
-  const record = asRecord(result);
-  return [asString(record?.stdout), asString(record?.stderr)].filter(
+  const record = text === null ? asRecord(result) : parseRow(text);
+  const streams = [asString(record?.stdout), asString(record?.stderr)].filter(
     (stream): stream is string => stream !== null && stream.length > 0,
   );
+  return streams.length > 0 || text === null ? streams : [text];
 }
 
 /**
- * One `Item.payload` as an object, or null.
+ * One `Item.payload`, or other JSON text, as an object, or null.
  *
  * The column is JSON TEXT — only the wire projection parses it — so every
  * reader of a raw row does this for itself; {@link ItemDao.findToolCallPair}

@@ -14,6 +14,7 @@ import {
 } from '../dictation/window-dictation';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { CallBlock, CallConversationFooter } from './call-block';
+import { forgetCallDrafts } from './call-draft';
 import {
   type CallFollowUp,
   type CallMessageChannel,
@@ -116,7 +117,9 @@ function Harness({
   followUp = JOINS,
   footer = false,
   settleStall = () => Promise.resolve(),
+  upload = () => Promise.reject(new Error('no upload here')),
 }: {
+  upload?: CallMessageChannel['upload'];
   block: CallBlockEntry;
   send: CallMessageSend;
   followUp?: CallFollowUp | null;
@@ -131,8 +134,9 @@ function Harness({
       queues,
       settleStall,
       followUpOf: () => followUp,
+      upload,
     }),
-    [queues, followUp, settleStall],
+    [queues, followUp, settleStall, upload],
   );
   return (
     <CallMessageChannelContext.Provider value={channel}>
@@ -157,6 +161,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  forgetCallDrafts('run-1');
   vi.useRealTimers();
 });
 
@@ -319,6 +324,104 @@ describe('messaging a call’s callee directly', () => {
       expect.any(String),
       undefined,
     );
+  });
+
+  it('sends the picture with the message when Enter follows the paste at once', async () => {
+    const send = vi.fn(() => Promise.resolve());
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    const box = type('see this');
+    const paste = new Event('paste', { bubbles: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: {
+        files: [new File([new Uint8Array(4)], 'a.png', { type: 'image/png' })],
+      },
+    });
+    act(() => {
+      box.dispatchEvent(paste);
+    });
+    act(() => {
+      box.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+    expect(send).not.toHaveBeenCalled();
+    await flush();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      TARGET,
+      'see this',
+      [expect.objectContaining({ mediaType: 'image/png' })],
+      expect.any(String),
+      undefined,
+    );
+    expect(field()?.value).toBe('');
+  });
+
+  function pickFile(): void {
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-slot="composer-attach-input"]',
+    )!;
+    Object.defineProperty(input, 'files', {
+      value: [new File(['x'], 'trace.log', { type: 'text/plain' })],
+      configurable: true,
+    });
+    act(() => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+
+  it('puts the path of a picked file that is no picture into the message on the Mac', () => {
+    remote.value = false;
+    window.geniro = createPreloadStub({ filePath: () => '/logs/trace.log' });
+    try {
+      render(<Harness block={blockOf()} send={vi.fn()} />);
+      openBox();
+      type('read');
+      pickFile();
+      expect(field()?.value).toBe('read\n/logs/trace.log');
+    } finally {
+      remote.value = true;
+      delete (window as { geniro?: unknown }).geniro;
+    }
+  });
+
+  it('uploads a file picked on a phone and puts the path of the copy into the message', async () => {
+    const upload = vi.fn((_file: File) =>
+      Promise.resolve('/uploads/trace.log'),
+    );
+    render(<Harness block={blockOf()} send={vi.fn()} upload={upload} />);
+    openBox();
+    pickFile();
+    await flush();
+    expect(upload.mock.calls[0]![0].name).toBe('trace.log');
+    expect(field()?.value).toBe('/uploads/trace.log');
+  });
+
+  it('keeps an unsent message through Escape, a folded row and leaving the thread', () => {
+    const block = blockOf();
+    render(<Harness block={block} send={vi.fn()} />);
+    openBox();
+    const box = type('half-written');
+    act(() => {
+      box.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(field()?.value).toBe('half-written');
+
+    toggleCard();
+    expect(field()).toBeNull();
+    toggleCard();
+    expect(field()?.value).toBe('half-written');
+
+    render(<span />);
+    render(<Harness block={block} send={vi.fn()} />);
+    if (field() === null) {
+      openBox();
+    }
+    expect(field()?.value).toBe('half-written');
   });
 
   it('says which dropped message a Resend to the call sends again', async () => {
@@ -712,6 +815,13 @@ describe('messaging a call’s callee directly', () => {
     await flush();
     expect(send).toHaveBeenCalledTimes(1);
     expect(field()?.value).toBe('hello');
+
+    // Emptied by hand, it is dropped for good.
+    type('');
+    toggleCard();
+    toggleCard();
+    expect(field()?.value).toBe('');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('keeps a refused message with pictures in the queue, saying why', async () => {
@@ -731,6 +841,7 @@ describe('messaging a call’s callee directly', () => {
           queues: own,
           settleStall: () => Promise.resolve(),
           followUpOf: () => JOINS,
+          upload: () => Promise.reject(new Error('no upload here')),
         }),
         [own],
       );

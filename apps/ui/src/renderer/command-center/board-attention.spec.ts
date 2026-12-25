@@ -21,6 +21,7 @@ function noticesOf(finishes: [string, string][] = []): ManagerNotices {
     doneDismissedFinish: new Map(finishes),
     doneDismissedAt: new Map(),
     unresolved: 0,
+    reload: () => undefined,
     dismiss: () => undefined,
     dismissDone: () => undefined,
   };

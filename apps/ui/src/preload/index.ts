@@ -562,6 +562,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.browserFocus, runId) as ReturnType<
       GeniroApi['browserFocus']
     >,
+  browserPaneInUse: (runId) =>
+    ipcRenderer.invoke(IPC.browserPaneInUse, runId) as ReturnType<
+      GeniroApi['browserPaneInUse']
+    >,
   browserForgetRun: (runId) =>
     ipcRenderer.invoke(IPC.browserForgetRun, runId) as ReturnType<
       GeniroApi['browserForgetRun']

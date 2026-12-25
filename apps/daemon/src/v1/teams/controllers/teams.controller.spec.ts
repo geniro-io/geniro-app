@@ -2,12 +2,52 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { type ExecutionContext } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  REMOTE_VIA_HEADER,
+  REMOTE_VIA_VALUE,
+} from '../../../auth/remote-marker';
 import type { RunDao } from '../../agents/dao/run.dao';
 import { AvatarStoreService } from '../services/avatar-store.service';
 import { MAX_AVATAR_BYTES } from '../teams.types';
 import { TeamsController } from './teams.controller';
+
+describe('who may name a file of the Mac for a team', () => {
+  function passes(
+    route: 'import' | 'export' | 'create',
+    headers: Record<string, string>,
+  ): boolean {
+    const guards = (Reflect.getMetadata(
+      GUARDS_METADATA,
+      TeamsController.prototype[route],
+    ) ?? []) as (new () => {
+      canActivate: (context: ExecutionContext) => boolean;
+    })[];
+    const context = {
+      switchToHttp: () => ({ getRequest: () => ({ headers }) }),
+    } as unknown as ExecutionContext;
+    return guards.every((guard) => new guard().canActivate(context));
+  }
+
+  const PAIRED = { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };
+
+  it.each(['import', 'export'] as const)(
+    'refuses %s from a paired device and lets the Mac through',
+    (route) => {
+      expect(() => passes(route, PAIRED)).toThrow(
+        expect.objectContaining({ statusCode: 403, errorCode: 'DESKTOP_ONLY' }),
+      );
+      expect(passes(route, {})).toBe(true);
+    },
+  );
+
+  it('still lets a paired device create a team, which names no file', () => {
+    expect(passes('create', PAIRED)).toBe(true);
+  });
+});
 
 describe('POST /v1/teams/runs/:runId/actions/:seq/press|dismiss', () => {
   function actionController() {

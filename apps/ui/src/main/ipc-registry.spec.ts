@@ -190,6 +190,7 @@ const BROWSER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'browserAnswerAuth',
   'browserCapture',
   'browserFocus',
+  'browserPaneInUse',
   'browserForgetRun',
   'browserStopAgent',
   'browserLabelTab',

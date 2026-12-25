@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
@@ -161,16 +163,14 @@ export class SchedulesService implements OnModuleInit {
       this.applyTarget(row, target);
     }
     const repeatChanged = input.repeat !== undefined;
-    if (input.repeat !== undefined) {
-      this.applyRepeat(
-        row,
-        normalizedRepeat(input.repeat, repeatOf(row), new Date()),
-      );
-    }
-    const switchedOn = input.enabled === true && !row.enabled;
-    if (input.enabled !== undefined) {
-      row.enabled = input.enabled;
-    }
+    const repeat =
+      input.repeat === undefined
+        ? repeatOf(row)
+        : normalizedRepeat(input.repeat, repeatOf(row), new Date());
+    const enabled = await this.enabledAfter(row, input.enabled, repeat);
+    const switchedOn = enabled && !row.enabled;
+    this.applyRepeat(row, repeat);
+    row.enabled = enabled;
     if (switchedOn) {
       row.pausedReason = null;
       row.failureStreak = 0;
@@ -227,15 +227,16 @@ export class SchedulesService implements OnModuleInit {
       target: targetOf(row),
       enabled: row.enabled,
     };
+    const repeat =
+      input.repeat === undefined
+        ? before.repeat
+        : normalizedRepeat(input.repeat, before.repeat, new Date());
     const after: ScheduleDraft = {
       name: input.name?.trim() ?? before.name,
       prompt: input.prompt ?? before.prompt,
-      repeat:
-        input.repeat === undefined
-          ? before.repeat
-          : normalizedRepeat(input.repeat, before.repeat, new Date()),
+      repeat,
       target: { ...before.target, ...input.target },
-      enabled: input.enabled ?? before.enabled,
+      enabled: await this.enabledAfter(row, input.enabled, repeat),
     };
     if (input.target !== undefined) {
       await this.assertRunnable(row.projectId, after.target, em);
@@ -247,6 +248,30 @@ export class SchedulesService implements OnModuleInit {
       this.assertRepeat(after.repeat, nextFireAfter(after.repeat, new Date()));
     }
     return { projectId: row.projectId, before, after };
+  }
+
+  /**
+   * Whether a schedule is on once a change is saved. A one-off switched itself
+   * off when it fired, so giving it a new time still ahead switches it on; one
+   * the user paused before it ever ran stays paused.
+   */
+  private async enabledAfter(
+    row: Schedule,
+    asked: boolean | undefined,
+    repeat: ScheduleRepeat,
+  ): Promise<boolean> {
+    if (asked !== undefined || row.enabled) {
+      return asked ?? row.enabled;
+    }
+    if (
+      row.repeatKind !== 'once' ||
+      row.pausedReason !== null ||
+      isDeepStrictEqual(repeat, repeatOf(row)) ||
+      nextFireAfter(repeat, new Date()) === null
+    ) {
+      return false;
+    }
+    return (await this.fireDao.latestOf([row.id])).has(row.id);
   }
 
   /** Delete a schedule. Its chats, their branches and its history stay. */

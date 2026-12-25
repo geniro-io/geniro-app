@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { act, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { mountRoots } from '../__tests__/mount-into-document';
+import { ThreadFindBar } from './thread-find-bar';
+
+const openRoot = mountRoots();
+
+const HITS = [1, 2].map((seq) => ({
+  seq,
+  kind: 'message' as const,
+  role: 'assistant',
+  snippet: `bloom ${seq}`,
+  createdAt: '2026-09-05T10:00:00.000Z',
+}));
+
+function Harness({ onJump }: { onJump: (seq: number) => void }) {
+  const [query, setQuery] = useState('bloom');
+  return (
+    <ThreadFindBar
+      search={{
+        query,
+        setQuery,
+        hits: HITS,
+        partialReason: null,
+        loading: false,
+        error: null,
+        tooShort: false,
+        retry: () => undefined,
+        reset: () => undefined,
+      }}
+      onClose={() => undefined}
+      onJump={onJump}
+    />
+  );
+}
+
+const typeInto = (field: HTMLInputElement, text: string): void => {
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )!.set!.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+function mount(phone: boolean): HTMLElement {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((media: string) => ({
+      matches: phone,
+      media,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })),
+  );
+  const { root, container } = openRoot();
+  act(() => root.render(<Harness onJump={() => undefined} />));
+  return container;
+}
+
+const field = (container: HTMLElement): HTMLInputElement =>
+  container.querySelector('input')!;
+const rows = (container: HTMLElement): HTMLButtonElement[] => [
+  ...container.querySelectorAll<HTMLButtonElement>('li > button'),
+];
+const press = (element: Element, key: string): void => {
+  act(() => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  });
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('ThreadFindBar on a phone', () => {
+  it('folds the results and lets the keyboard go once one is picked', () => {
+    const container = mount(true);
+
+    press(field(container), 'Enter');
+
+    expect(rows(container)).toHaveLength(0);
+    expect(container.textContent).toContain('2 of 2');
+    expect(document.activeElement).not.toBe(field(container));
+  });
+
+  it('folds on a tapped result and on the arrows', () => {
+    const container = mount(true);
+
+    act(() => rows(container)[1]!.click());
+    expect(rows(container)).toHaveLength(0);
+
+    act(() => field(container).click());
+    expect(rows(container)).toHaveLength(2);
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!
+        .click();
+    });
+    expect(rows(container)).toHaveLength(0);
+  });
+
+  it('shows the results again when the field is taken up or typed in', () => {
+    const container = mount(true);
+    press(field(container), 'Enter');
+
+    act(() => field(container).focus());
+    expect(rows(container)).toHaveLength(2);
+
+    press(field(container), 'Enter');
+    act(() => typeInto(field(container), 'bloom filter'));
+    expect(rows(container)).toHaveLength(2);
+  });
+});
+
+describe('ThreadFindBar on a wide window', () => {
+  it('keeps the results and the field focused after a pick', () => {
+    const container = mount(false);
+
+    press(field(container), 'Enter');
+
+    expect(rows(container)).toHaveLength(2);
+    expect(document.activeElement).toBe(field(container));
+  });
+});

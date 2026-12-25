@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -81,6 +82,8 @@ import {
 
 const UNREAD_AGAIN_MS = 5 * 60_000;
 const PRESSED_AGAIN_MS = 60_000;
+/** How long news waits for what another host is about to say. */
+const GATHER_HOSTS_MS = 5_000;
 /** The longest a commit's checks keep the Mac awake. */
 export const AWAKE_FOR_CHECKS_MS = 60 * 60_000;
 /** Runs quiet for longer than this get no record at a start; the user's press still makes one. */
@@ -540,10 +543,25 @@ export class PullRequestFollowService implements OnModuleInit {
 
   private async wakeOrTakeBack(runId: string, pressed: boolean): Promise<void> {
     try {
+      if (!pressed) {
+        await this.gatherHosts(runId);
+      }
       await this.wake(runId, pressed);
     } catch (err) {
       await this.notStarted(runId, 1);
       throw err;
+    }
+  }
+
+  /** Hosts report one by one, so a thread with pull requests on several waits for the others: one turn takes it all. */
+  private async gatherHosts(runId: string): Promise<void> {
+    const hosts = new Set(
+      (await this.follows.receivedBy(runId)).map(
+        (follow) => new URL(follow.url).host,
+      ),
+    );
+    if (hosts.size > 1) {
+      await delay(GATHER_HOSTS_MS, undefined, { ref: false });
     }
   }
 

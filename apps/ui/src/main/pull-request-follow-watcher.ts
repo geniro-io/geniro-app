@@ -28,7 +28,6 @@ export interface FollowWatcherDeps {
   holdDaemon: (held: boolean) => void;
   log: (message: string) => void;
   reader?: Pick<PullRequestFollowReader, 'read' | 'isHeld'>;
-  intervalMs?: number;
   now?: () => number;
 }
 
@@ -77,10 +76,7 @@ export class PullRequestFollowWatcher {
 
   start(): void {
     this.stop();
-    this.timer = setInterval(
-      () => void this.tick(),
-      this.deps.intervalMs ?? TICK_INTERVAL_MS,
-    );
+    this.timer = setInterval(() => void this.tick(), TICK_INTERVAL_MS);
     this.timer.unref?.();
   }
 

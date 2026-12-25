@@ -72,6 +72,7 @@ const URL_MAX = 2_000;
 const BASE_MAX = 500;
 const LIST_MAX = 5_000;
 const SHA_MAX = 100;
+const WHY_MAX = 500;
 
 const dateTime = z.iso.datetime({ offset: true });
 
@@ -139,7 +140,10 @@ export class PullRequestFollowReader {
     const answer = await this.ask(ref).catch(
       (error: unknown): FollowedAnswer => ({
         reading: null,
-        why: error instanceof Error ? error.message : String(error),
+        why: (error instanceof Error ? error.message : String(error)).slice(
+          0,
+          WHY_MAX,
+        ),
         failure: 'host',
       }),
     );

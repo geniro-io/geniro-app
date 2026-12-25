@@ -63,11 +63,11 @@ async function mount(api: Partial<PullRequestsApi>, onChange = vi.fn()) {
     },
   };
   const seen: { now: PullRequestFollows | null } = { now: null };
-  function Probe(): null {
+  function Probe({ runId }: { runId: string }): null {
     seen.now = usePullRequestFollows({
       api: api as PullRequestsApi,
       client,
-      runId: 'r1',
+      runId,
       rowFix: { on: true, from: 'app' },
       pullRequests: URL,
       onChange,
@@ -75,15 +75,18 @@ async function mount(api: Partial<PullRequestsApi>, onChange = vi.fn()) {
     return null;
   }
   const { root, container } = openRoot();
-  await act(async () => {
-    root.render(
-      <NoticeHostProvider>
-        <Probe />
-        <NoticeHost />
-      </NoticeHostProvider>,
-    );
-  });
+  const show = (runId: string): Promise<void> =>
+    act(async () => {
+      root.render(
+        <NoticeHostProvider>
+          <Probe runId={runId} />
+          <NoticeHost />
+        </NoticeHostProvider>,
+      );
+    });
+  await show('r1');
   return {
+    show,
     follows: () => seen.now!,
     container,
     announce: async (event: Partial<RunStatusEvent>) => {
@@ -170,5 +173,27 @@ describe('usePullRequestFollows', () => {
 
     expect(follows().byUrl.get(other.url)!.fix.on).toBe(false);
     expect(follows().runFix).toEqual({ on: false, from: 'chat' });
+  });
+
+  it('drops the answer to a press once another thread is open, or an announce came first', async () => {
+    const write = deferred<{ follows: PullRequestFollowView[] }>();
+    const { follows, announce } = await mount({
+      listPullRequestFollows: () => Promise.resolve({ follows: [record()] }),
+      sendPullRequestNews: () => write.promise,
+    });
+    act(() => follows().send(URL));
+    await announce({ pullRequestFollows: [record({ phase: 'told' })] });
+    await act(async () => write.resolve({ follows: [record()] }));
+    expect(follows().byUrl.get(URL)!.phase).toBe('told');
+
+    const late = deferred<{ follows: PullRequestFollowView[] }>();
+    const second = await mount({
+      listPullRequestFollows: () => Promise.resolve({ follows: [record()] }),
+      sendPullRequestNews: () => late.promise,
+    });
+    act(() => second.follows().send(URL));
+    await second.show('r2');
+    await act(async () => late.resolve({ follows: [] }));
+    expect(second.follows().byUrl.has(URL)).toBe(true);
   });
 });

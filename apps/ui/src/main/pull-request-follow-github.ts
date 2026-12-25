@@ -88,6 +88,7 @@ export async function readGithubFollowed(
     row: Record<string, unknown>;
     viewer: string;
     oid: string;
+    whole: boolean;
   } | null = null;
   for (let page = 0; page < MAX_PAGES; page++) {
     const result = await run([
@@ -136,7 +137,9 @@ export async function readGithubFollowed(
         'pull-request',
       );
     }
-    head ??= { row, viewer, oid };
+    head ??= { row, viewer, oid, whole: true };
+    // A field GitHub refused comes back null, as if there were nothing in it.
+    head.whole &&= errorsOf(body) === '';
     take(contexts, objectOf(commit?.statusCheckRollup)?.contexts);
     take(suites, commit?.checkSuites);
     if (contexts.done && suites.done) {
@@ -153,7 +156,13 @@ function readingOf(
     row,
     viewer,
     oid,
-  }: { row: Record<string, unknown>; viewer: string; oid: string },
+    whole,
+  }: {
+    row: Record<string, unknown>;
+    viewer: string;
+    oid: string;
+    whole: boolean;
+  },
   contexts: Paged,
   suites: Paged,
 ): FollowedAnswer {
@@ -190,7 +199,7 @@ function readingOf(
       base: row.baseRefName,
       checks: {
         finished: !running && !suiteState.running && suites.done,
-        complete: contexts.done,
+        complete: contexts.done && whole,
         run: null,
         list,
         waitsForPress:

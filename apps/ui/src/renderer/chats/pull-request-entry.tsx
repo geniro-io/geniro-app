@@ -66,11 +66,14 @@ export function PullRequestLine({
   line,
   url,
   busy = false,
+  disabled = false,
   onSend,
 }: {
   line: PullRequestLineView;
   url: string;
   busy?: boolean;
+  /** An archived thread takes nothing. */
+  disabled?: boolean;
   onSend: () => void;
 }): React.JSX.Element {
   const Icon = line.glyph === 'running' ? null : GLYPHS[line.glyph];
@@ -109,6 +112,7 @@ export function PullRequestLine({
           variant="secondary"
           className={press}
           busy={busy}
+          disabled={disabled}
           onClick={onSend}>
           {line.action === 'send' ? 'Send to agent' : 'Try again'}
         </Button>
@@ -185,7 +189,7 @@ function hasFixSwitch(
   );
 }
 
-export function listHasFixSwitch(
+function listHasFixSwitch(
   results: readonly PullRequestRefResult[],
   fixing: PullRequestFixing,
 ): boolean {
@@ -280,6 +284,7 @@ export function PullRequestEntry({
           line={line}
           url={url}
           busy={follows.sending.has(ref.url)}
+          disabled={archived}
           onSend={() => follows.send(ref.url)}
         />
       )}

@@ -81,6 +81,8 @@ export function usePullRequestFollows({
   const [again, setAgain] = useState(0);
   const announcements = useRef(0);
   const turns = useRef(0);
+  const shown = useRef(runId);
+  shown.current = runId;
 
   const reload = useLatestCallback(() => setAgain((n) => n + 1), []);
   useEffect(() => client?.onReconnect(reload), [client, reload]);
@@ -95,6 +97,9 @@ export function usePullRequestFollows({
       forRun: string,
       next: Partial<Pick<Loaded, 'follows' | 'runFix'>>,
     ): void => {
+      if (shown.current !== forRun) {
+        return;
+      }
       setLoaded((was) => ({
         ...(was.runId === forRun ? was : NOTHING_LOADED),
         runId: forRun,
@@ -102,6 +107,16 @@ export function usePullRequestFollows({
       }));
     },
     [],
+  );
+
+  /** An announce heard since a request went out is the newer reading. */
+  const answered = useLatestCallback(
+    (forRun: string, heard: number, next: Parameters<typeof take>[1]): void => {
+      if (heard === announcements.current) {
+        take(forRun, next);
+      }
+    },
+    [take],
   );
 
   useEffect(
@@ -136,9 +151,9 @@ export function usePullRequestFollows({
     const heard = announcements.current;
     api.listPullRequestFollows({ runId }).then(
       ({ follows }) => {
-        // An announce heard while this was on its way is the newer reading.
-        if (live && heard === announcements.current) {
-          take(runId, { follows });
+        if (live) {
+          // The switch as it was announced may be older than the thread's row.
+          answered(runId, heard, { follows, runFix: null });
         }
       },
       (err: unknown) => console.warn('pull request follows read failed', err),
@@ -146,7 +161,7 @@ export function usePullRequestFollows({
     return () => {
       live = false;
     };
-  }, [api, runId, pullRequests, again, take]);
+  }, [api, runId, pullRequests, again, answered]);
 
   const here = loaded.runId === runId ? loaded : NOTHING_LOADED;
 
@@ -201,13 +216,14 @@ export function usePullRequestFollows({
         return;
       }
       const turn = (turns.current += 1);
+      const heard = announcements.current;
       setChoices((was) => ({
         ...was,
         pr: new Map(was.pr).set(url, { on, turn }),
       }));
       api.setPullRequestFix({ setPullRequestFixDto: { runId, url, on } }).then(
         ({ follows }) => {
-          take(runId, { follows });
+          answered(runId, heard, { follows });
           settle(turn, url);
         },
         (err: unknown) => {
@@ -216,7 +232,7 @@ export function usePullRequestFollows({
         },
       );
     },
-    [api, runId, take, refused],
+    [api, runId, answered, refused],
   );
 
   const setRunFix = useLatestCallback(
@@ -225,10 +241,11 @@ export function usePullRequestFollows({
         return;
       }
       const turn = (turns.current += 1);
+      const heard = announcements.current;
       setChoices((was) => ({ pr: was.pr, run: { on, turn } }));
       api.setRunPullRequestFix({ runId, setRunPullRequestFixDto: { on } }).then(
         ({ fix, follows }) => {
-          take(runId, { runFix: fix, follows });
+          answered(runId, heard, { runFix: fix, follows });
           settle(turn, null);
         },
         (err: unknown) => {
@@ -237,7 +254,7 @@ export function usePullRequestFollows({
         },
       );
     },
-    [api, runId, take, refused],
+    [api, runId, answered, refused],
   );
 
   const send = useLatestCallback(
@@ -245,11 +262,12 @@ export function usePullRequestFollows({
       if (api === null || runId === null || sending.has(url)) {
         return;
       }
+      const heard = announcements.current;
       setSending((was) => new Set(was).add(url));
       api
         .sendPullRequestNews({ sendPullRequestNewsDto: { runId, url } })
         .then(
-          ({ follows }) => take(runId, { follows }),
+          ({ follows }) => answered(runId, heard, { follows }),
           (err: unknown) => refused('Couldn’t send it to the agent', err),
         )
         .finally(() =>
@@ -260,7 +278,7 @@ export function usePullRequestFollows({
           }),
         );
     },
-    [api, runId, sending, take, refused],
+    [api, runId, sending, answered, refused],
   );
 
   const byUrl = new Map(

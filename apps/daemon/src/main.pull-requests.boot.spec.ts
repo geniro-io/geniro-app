@@ -274,32 +274,39 @@ afterAllDaemon(async () => {
 });
 
 describe('a followed pull request', () => {
-  it('sends a chat its red checks once, in one turn for a GitHub and a GitLab one, with a row holding the words', async () => {
-    const urls = [github(), gitlab()] as const;
-    const runId = await chatWith('two-at-once', urls);
-    const red = urls.map((url): [string, PullRequestReading] => [
-      url,
-      reading(url, 'a1'),
-    ]);
-    await settle(runId, red);
-    await settled(runId, 2, 'two-at-once');
-    await report(runId, red);
-    await report(runId, red);
-    await settled(runId, 2, 'two-at-once');
+  it(
+    'sends a chat its red checks once, in one turn for a GitHub and a GitLab one, with a row holding the words',
+    async () => {
+      const urls = [github(), gitlab()] as const;
+      const runId = await chatWith('two-at-once', urls);
+      const red = urls.map((url): [string, PullRequestReading] => [
+        url,
+        reading(url, 'a1'),
+      ]);
+      // Electron main reports each host by itself.
+      for (const one of red) {
+        await settle(runId, [one]);
+      }
+      await settled(runId, 2, 'two-at-once');
+      await report(runId, red);
+      await report(runId, red);
+      await settled(runId, 2, 'two-at-once');
 
-    const [told = ''] = newsIn(agent.prompts('two-at-once'));
-    expect(told).toContain('pull request #');
-    expect(told).toContain('merge request !');
-    const rows = await deliveredRows(runId);
-    expect(rows).toHaveLength(2);
-    for (const { text } of rows) {
-      expect(told).toContain(text);
-    }
-    expect(await followOf(runId, urls[0])).toMatchObject({
-      phase: 'told',
-      tries: 1,
-    });
-  });
+      const [told = ''] = newsIn(agent.prompts('two-at-once'));
+      expect(told).toContain('pull request #');
+      expect(told).toContain('merge request !');
+      const rows = await deliveredRows(runId);
+      expect(rows).toHaveLength(2);
+      for (const { text } of rows) {
+        expect(told).toContain(text);
+      }
+      expect(await followOf(runId, urls[0])).toMatchObject({
+        phase: 'told',
+        tries: 1,
+      });
+    },
+    SCENARIO_LIMIT_MS,
+  );
 
   it('says nothing for a green pull request, nor while a check still runs', async () => {
     const url = github();

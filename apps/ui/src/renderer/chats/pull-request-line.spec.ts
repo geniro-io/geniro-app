@@ -498,6 +498,17 @@ describe('pullRequestLineOf', () => {
     ).toEqual(['CI failed', null, null]);
   });
 
+  it('offers Send to agent from another thread that opened it, and never for somebody else’s pull request', () => {
+    expect(said(lineOf(FAILED, { ...off(), elsewhere: true }))).toEqual([
+      'CI failed',
+      'automatic fixes are off',
+      'send',
+    ]);
+    expect(
+      said(lineOf(info({ checks: 'failed', mine: false }), off())),
+    ).toEqual(['CI failed', null, null]);
+  });
+
   it('does not offer Send to agent again while the press is on its way, though fixing is off and nothing was read', () => {
     expect(
       said(lineOf(FAILED, { ...off(), phase: 'owed', headSha: null })),

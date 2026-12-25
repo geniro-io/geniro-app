@@ -317,9 +317,9 @@ export function pullRequestLineOf(
     }
   }
 
-  if (own !== null && broken !== null) {
+  if (follow !== null && broken !== null && landing.mine) {
     const problem = current?.problem ?? broken;
-    if (own.phase === 'owed') {
+    if (follow.phase === 'owed') {
       return line(
         'running',
         'info',
@@ -331,11 +331,11 @@ export function pullRequestLineOf(
       );
     }
     const ended =
-      own.waitsFor === 'stopped'
+      own?.waitsFor === 'stopped'
         ? 'you stopped this thread'
-        : own.waitsFor === 'failed'
+        : own?.waitsFor === 'failed'
           ? 'this thread ended with an error'
-          : own.fix.on
+          : follow.fix.on || follow.phase === 'told'
             ? null
             : 'automatic fixes are off';
     if (ended !== null) {

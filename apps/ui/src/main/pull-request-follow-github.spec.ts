@@ -229,6 +229,15 @@ describe('the followed reading of a pull request', () => {
     expect(read.checks.complete).toBe(false);
   });
 
+  it('never calls a commit without checks whole when GitHub refused to list them', async () => {
+    const read = await reading({
+      ...answer({}),
+      errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible' }],
+    });
+
+    expect(read.checks.complete).toBe(false);
+  });
+
   it('gives up on a commit that changed between two pages', async () => {
     const { context } = gh([
       answer({ contexts: [run('one', 'SUCCESS')], more: true }),

@@ -1553,81 +1553,80 @@ export function ChatHeader({
     setMenuOpen(false);
   };
 
-  const sheetRows = (
-    [
-      ...systemActions.map((action) => ({
-        icon: action.icon,
-        label: action.label,
-        value: null,
-        run: () => pickSystemAction(action),
-      })),
-      {
-        icon: Users,
-        label: 'Agents',
-        value: workingCount > 0 ? `${workingCount} working` : null,
-        run: onOpenAgents,
-      },
-      {
-        icon: History,
-        label: 'Timeline',
-        value: progressSummary,
-        run: onOpenProgress,
-      },
-      {
-        icon: GitPullRequest,
-        label: 'Pull requests',
-        value: String(pullRequestCount),
-        run: pullRequestCount > 0 ? onOpenPullRequests : undefined,
-      },
-      ...(fixPullRequests === null
-        ? []
-        : [
-            {
-              icon: Wrench,
-              label: 'Fix pull requests',
-              value: null,
-              run: fixPullRequests.toggle,
-              switched: fixPullRequests,
-            },
-          ]),
-      {
-        icon: FileDiff,
-        label: 'Changes',
-        value: changesValue(
-          changesCount,
-          changesTruncated,
-          unsentComments,
-          reviewWaiting,
-        ),
-        run: onOpenChanges,
-      },
-      {
-        icon: NotebookPen,
-        label: 'Notes',
-        value: notesCount,
-        run: onNotes,
-      },
-      {
-        icon: Search,
-        label: 'Search this conversation',
-        value: null,
-        run: onSearch,
-      },
-      {
-        icon: AlignLeft,
-        label: 'Where the run went',
-        value: null,
-        run: onWaterfall,
-      },
-      {
-        icon: ScanSearch,
-        label: 'Analyze thread…',
-        value: null,
-        run: onAnalyze,
-      },
-      { icon: Archive, label: 'Archive', value: null, run: onArchive },
-    ] satisfies SheetRowData[] as SheetRowData[]
-  ).filter((row) => row.run !== undefined);
+  const allSheetRows: SheetRowData[] = [
+    ...systemActions.map((action) => ({
+      icon: action.icon,
+      label: action.label,
+      value: null,
+      run: () => pickSystemAction(action),
+    })),
+    {
+      icon: Users,
+      label: 'Agents',
+      value: workingCount > 0 ? `${workingCount} working` : null,
+      run: onOpenAgents,
+    },
+    {
+      icon: History,
+      label: 'Timeline',
+      value: progressSummary,
+      run: onOpenProgress,
+    },
+    {
+      icon: GitPullRequest,
+      label: 'Pull requests',
+      value: String(pullRequestCount),
+      run: pullRequestCount > 0 ? onOpenPullRequests : undefined,
+    },
+    ...(fixPullRequests === null
+      ? []
+      : [
+          {
+            icon: Wrench,
+            label: 'Fix pull requests',
+            value: null,
+            run: fixPullRequests.toggle,
+            switched: fixPullRequests,
+          },
+        ]),
+    {
+      icon: FileDiff,
+      label: 'Changes',
+      value: changesValue(
+        changesCount,
+        changesTruncated,
+        unsentComments,
+        reviewWaiting,
+      ),
+      run: onOpenChanges,
+    },
+    {
+      icon: NotebookPen,
+      label: 'Notes',
+      value: notesCount,
+      run: onNotes,
+    },
+    {
+      icon: Search,
+      label: 'Search this conversation',
+      value: null,
+      run: onSearch,
+    },
+    {
+      icon: AlignLeft,
+      label: 'Where the run went',
+      value: null,
+      run: onWaterfall,
+    },
+    {
+      icon: ScanSearch,
+      label: 'Analyze thread…',
+      value: null,
+      run: onAnalyze,
+    },
+    { icon: Archive, label: 'Archive', value: null, run: onArchive },
+  ];
+  const sheetRows = allSheetRows.filter((row) => row.run !== undefined);
 
   const menuButton = (phone ? sheetRows.length > 0 : menuGroups.length > 0) ? (
     <span className="relative inline-flex shrink-0">

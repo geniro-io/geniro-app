@@ -272,6 +272,7 @@ import { ChatScopeFilter } from './chat-scope-filter';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
 import { compactionFacts } from './compaction-payload';
 import { isComposerSendKey, isComposerStopKey } from './composer-keys';
+import { composerMemoryOf, type SentListener } from './composer-memory';
 import {
   followUpPlaceholder,
   questionWaitingPlaceholder,
@@ -513,7 +514,6 @@ import {
 } from './scroll-follow';
 import { SectionToggle } from './section-toggle';
 import {
-  createSendAttempts,
   holdsCopyOfSent,
   isCopyOfSent,
   isSentAs,
@@ -602,6 +602,7 @@ import {
 import { subscribeHeldNotes, unsavedNotesOf } from './thread-notes-held';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
+import { forgetThreadReply, storedReplyRunIds } from './thread-reply';
 import { runLabel } from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
 import { threadStateOf } from './thread-state';
@@ -745,6 +746,7 @@ import {
   usePictureAnswers,
 } from './use-picture-answers';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
+import { useQueueHandover } from './use-queue-handover';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { failedRead } from './use-run-daemon-read';
@@ -1643,9 +1645,10 @@ export function Chats({
    * Keyed by run id, with {@link NEW_CHAT_DRAFT} standing in for the landing
    * card, which is a composer the user can equally leave half-filled.
    */
-  const draftsRef = useRef(
-    new Map<string, { text: string; images: StagedAttachment[] }>(),
+  const [composerMemory] = useState(() =>
+    composerMemoryOf(client, hosted?.queueScope ?? null),
   );
+  const draftsRef = useRef(composerMemory.drafts);
   /**
    * Whose draft the composer on screen is — a run id, or
    * {@link NEW_CHAT_DRAFT}. Written by `swapDraft`, the one place the composer
@@ -1791,7 +1794,7 @@ export function Chats({
   const [sendFailure, setSendFailure] = useState<
     (SendFailure & { box: string; retry: boolean }) | null
   >(null);
-  const [sendAttempts] = useState(createSendAttempts);
+  const { sendAttempts } = composerMemory;
   const pendingSends = usePendingSends();
   const { openWaits, replyTo } = useAnsweredRequests(boardWaits);
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
@@ -1989,6 +1992,7 @@ export function Chats({
   const messageQueue = useMessageQueue({
     persist: true,
     scope: hosted?.queueScope ?? null,
+    origin: hosted?.queueRunId === undefined ? undefined : hosted.queueScope,
   });
   const {
     queues,
@@ -2083,7 +2087,7 @@ export function Chats({
           deliveryIds,
         });
       }
-      if (composerOwnerRef.current === runId) {
+      if (mountedRef.current && composerOwnerRef.current === runId) {
         setInput(
           (current) =>
             restoreIntoEmpty({ text: current, staged: [] }, restored).text,
@@ -2119,10 +2123,15 @@ export function Chats({
         current.startsWith(typed)
           ? current.slice(typed.length).trimStart()
           : current;
-      if (composerOwnerRef.current === box) {
+      if (mountedRef.current && composerOwnerRef.current === box) {
         setInput(left);
         attachments.clear(sentKeys);
         return;
+      }
+      if (!mountedRef.current) {
+        for (const listener of [...composerMemory.sent]) {
+          listener(box, { typed, sentKeys });
+        }
       }
       const draft = draftsRef.current.get(box);
       if (draft === undefined) {
@@ -2140,6 +2149,26 @@ export function Chats({
     },
     [attachments],
   );
+
+  useEffect(() => {
+    const onSentEarlier: SentListener = (box, sent) => {
+      if (composerOwnerRef.current === box) {
+        clearSent(box, sent);
+      }
+    };
+    composerMemory.sent.add(onSentEarlier);
+    return () => {
+      composerMemory.sent.delete(onSentEarlier);
+      const owner = composerOwnerRef.current;
+      const text = composerText.get();
+      const images = attachmentsRef.current;
+      if (text.length > 0 || images.length > 0) {
+        draftsRef.current.set(owner, { text, images });
+      } else {
+        draftsRef.current.delete(owner);
+      }
+    };
+  }, [composerMemory, composerText, clearSent]);
 
   /** Move one box's contents, on screen or parked, to another. */
   const moveDraft = useLatestCallback(
@@ -6280,6 +6309,7 @@ export function Chats({
       forgetContextReading(deleting.id);
       forgetThread(deleting.id);
       forgetReadMark(deleting.id);
+      forgetThreadReply(deleting.id);
       setDeleting(null);
       // The open transcript belongs to a run that no longer exists: leave its
       // room and fall back to the composer, rather than leaving a dead
@@ -6321,6 +6351,7 @@ export function Chats({
       forgetContextReading(runId);
       forgetThread(runId);
       forgetReadMark(runId);
+      forgetThreadReply(runId);
       dropRun(runId, closeOpenThread);
       // A deleted thread's analysis went with it (the daemon's cascade), so
       // its setup dialog has no subject left.
@@ -6343,6 +6374,28 @@ export function Chats({
       closeOpenThread();
     }
   };
+  /** A thread deleted while this page was closed or cut off leaves its Reply here, with no announce to say so. */
+  const forgetRepliesOfDeletedRuns = useLatestCallback(async () => {
+    for (const runId of storedReplyRunIds()) {
+      try {
+        const run = await readRunById(chatApi, teamApi, runId, {
+          includeSystem: true,
+        });
+        if (run === undefined) {
+          forgetDeletedRun(runId);
+        }
+      } catch {
+        // Unread: kept until the next load or reconnect asks again.
+      }
+    }
+  }, []);
+  useEffect(() => {
+    if (isHosted) {
+      return undefined;
+    }
+    void forgetRepliesOfDeletedRuns();
+    return client.onReconnect(() => void forgetRepliesOfDeletedRuns());
+  }, [client, isHosted, forgetRepliesOfDeletedRuns]);
 
   /**
    * A run re-filed somewhere else — archived, unarchived, renamed, pinned or
@@ -6415,6 +6468,8 @@ export function Chats({
       queueTerms?: QueueSendTerms,
       pressTrace?: PressTrace,
       resends?: string[],
+      /** The run's row where the list does not hold it, for its message route. */
+      row?: ChatRun,
     ): Promise<SendAnswer> => {
       await runPageGuard(runId);
       const reply = replyTo(runId, clientMessageId);
@@ -6476,7 +6531,7 @@ export function Chats({
           ...(pressTrace === undefined ? {} : { pressTrace }),
           ...(resends?.length ? { resends } : {}),
         };
-        const run = runRowOf(runId);
+        const run = runRowOf(runId) ?? row;
         // A team run's message goes to the agents its trigger feeds,
         // which only the executor knows — the chat route refuses one.
         const userItem =
@@ -6515,6 +6570,21 @@ export function Chats({
       }
     },
     [chatApi, teamApi, addItem, sendTracer],
+  );
+
+  /** A queued message can belong to a thread the list has not paged in. */
+  const readUnlistedRun = useLatestCallback(
+    async (runId: string): Promise<ChatRun> => {
+      const run = await readRunById(chatApi, teamApi, runId, {
+        includeSystem: true,
+      });
+      if (run === undefined) {
+        messageQueue.forgetRun(runId);
+        throw new Error('This thread no longer exists.');
+      }
+      return run;
+    },
+    [chatApi, teamApi],
   );
 
   /**
@@ -6780,7 +6850,7 @@ export function Chats({
   useEffect(() => {
     messageQueue.handlersRef.current = {
       activeRunId: () => activeRunIdRef.current,
-      send: (
+      send: async (
         runId,
         text,
         images,
@@ -6798,6 +6868,7 @@ export function Chats({
           terms,
           pressTrace,
           resends,
+          runRowOf(runId) ?? (await readUnlistedRun(runId)),
         ),
       whenShown,
       releaseHeld: releaseHeldRows,
@@ -6820,6 +6891,20 @@ export function Chats({
       },
     };
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
+  });
+
+  useQueueHandover({
+    client,
+    chatApi,
+    teamApi,
+    queue: messageQueue,
+    keeps: hosted === null,
+    lends:
+      hosted?.queueRunId === undefined
+        ? null
+        : { runId: hosted.queueRunId, origin: hosted.queueScope },
+    isRunning: (runId) => runRowOf(runId)?.status === 'running',
+    isOpen: (runId) => runId === activeRunIdRef.current,
   });
 
   useEffect(() => {
@@ -13414,7 +13499,8 @@ export function Chats({
   //
   const windowWatched = useWindowWatched();
   const unseen = useUnseenRuns({
-    runs: notifiedRuns,
+    // A hosted conversation announces nothing, yet a look at it is a look.
+    runs: isHosted ? runs : notifiedRuns,
     activeRunId,
     watching: active && windowWatched && showsRequestedThread,
     markSeen: markRunSeen,

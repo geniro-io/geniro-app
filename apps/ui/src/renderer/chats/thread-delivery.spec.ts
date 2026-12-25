@@ -5,6 +5,7 @@ import type { RunStatusEvent } from '../daemon-client';
 import { deliverToThread, THREAD_DELIVERY_ATTEMPTS } from './thread-delivery';
 
 const MESSAGE = { text: 'Use Redis', clientMessageId: 'm-1' };
+const THREAD_STOPPED = 'The thread was stopped before your message went out';
 
 const busy = (): Error =>
   new Error(
@@ -19,30 +20,46 @@ function harness(): {
   apis: Pick<DaemonApis, 'chats' | 'teams'>;
   sendChatMessage: ReturnType<typeof vi.fn>;
   sendTeamRunMessage: ReturnType<typeof vi.fn>;
+  listChats: ReturnType<typeof vi.fn>;
   announce: (event: Partial<RunStatusEvent>) => void;
+  reconnect: () => void;
   watchers: () => number;
-  client: { onRunStatus: (l: (e: RunStatusEvent) => void) => () => void };
+  client: Parameters<typeof deliverToThread>[3];
 } {
   const listeners = new Set<(event: RunStatusEvent) => void>();
+  const reconnects = new Set<() => void>();
   const sendChatMessage = vi.fn();
   const sendTeamRunMessage = vi.fn();
+  const listChats = vi
+    .fn()
+    .mockResolvedValue([{ id: 'thread-1', status: 'running' }]);
   return {
     apis: {
-      chats: { sendChatMessage },
-      teams: { sendTeamRunMessage },
+      chats: { sendChatMessage, listChats },
+      teams: { sendTeamRunMessage, listTeamRuns: vi.fn(async () => []) },
     } as unknown as Pick<DaemonApis, 'chats' | 'teams'>,
     sendChatMessage,
     sendTeamRunMessage,
+    listChats,
+    reconnect: () => {
+      for (const listener of [...reconnects]) {
+        listener();
+      }
+    },
     announce: (event) => {
       for (const listener of [...listeners]) {
         listener({ runId: 'thread-1', status: null, ...event });
       }
     },
-    watchers: () => listeners.size,
+    watchers: () => listeners.size + reconnects.size,
     client: {
       onRunStatus: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
+      },
+      onReconnect: (listener) => {
+        reconnects.add(listener);
+        return () => reconnects.delete(listener);
       },
     },
   };
@@ -106,7 +123,7 @@ describe('deliverToThread', () => {
     });
     await flush();
     expect(h.sendChatMessage).toHaveBeenCalledTimes(1);
-    expect(h.watchers()).toBe(1);
+    expect(h.watchers()).toBe(2);
     expect(settled).toBe(false);
 
     h.announce({ status: 'completed' });
@@ -211,5 +228,123 @@ describe('deliverToThread', () => {
     expect(await outcome).toBe(refusal);
     expect(h.sendChatMessage).toHaveBeenCalledTimes(THREAD_DELIVERY_ATTEMPTS);
     expect(h.watchers()).toBe(0);
+  });
+  it('refuses, rather than hangs, when the thread is stopped while it waits', async () => {
+    const h = harness();
+    h.sendChatMessage.mockRejectedValueOnce(busy()).mockResolvedValue({});
+    const delivery = deliverToThread(
+      { runId: 'thread-1', isTeam: false },
+      MESSAGE,
+      h.apis,
+      h.client,
+    );
+    const outcome = expect(delivery).rejects.toThrow(THREAD_STOPPED);
+    await flush();
+
+    h.announce({ status: 'cancelled' });
+
+    await outcome;
+    expect(h.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(h.watchers()).toBe(0);
+  });
+
+  it.each([
+    { status: 'completed' as const, sends: 2 },
+    { status: 'cancelled' as const, sends: 1 },
+  ])(
+    'does not miss a $status settle that came while the refusal was on its way',
+    async ({ status, sends }) => {
+      const h = harness();
+      let refuse: (e: Error) => void = () => undefined;
+      const first = new Promise((_resolve, reject) => {
+        refuse = reject;
+      });
+      h.sendChatMessage.mockReturnValueOnce(first).mockResolvedValue({});
+      let outcome = 'pending';
+      void deliverToThread(
+        { runId: 'thread-1', isTeam: false },
+        MESSAGE,
+        h.apis,
+        h.client,
+      ).then(
+        () => {
+          outcome = 'sent';
+        },
+        () => {
+          outcome = 'refused';
+        },
+      );
+
+      h.announce({ status });
+      refuse(busy());
+      await flush();
+
+      expect({ outcome, sends: h.sendChatMessage.mock.calls.length }).toEqual({
+        outcome: sends === 2 ? 'sent' : 'refused',
+        sends,
+      });
+    },
+  );
+
+  it.each([
+    { read: 'completed', outcome: 'sent', sends: 2 },
+    { read: 'cancelled', outcome: 'refused', sends: 1 },
+    { read: 'running', outcome: 'pending', sends: 1 },
+    { read: null, outcome: 'refused', sends: 1 },
+  ])(
+    'reads the thread again after a reconnect and finds it $read',
+    async ({ read, outcome: expected, sends }) => {
+      const h = harness();
+      h.sendChatMessage.mockRejectedValueOnce(busy()).mockResolvedValue({});
+      h.listChats.mockResolvedValue(
+        read === null ? [] : [{ id: 'thread-1', status: read }],
+      );
+      let outcome = 'pending';
+      void deliverToThread(
+        { runId: 'thread-1', isTeam: false },
+        MESSAGE,
+        h.apis,
+        h.client,
+      ).then(
+        () => {
+          outcome = 'sent';
+        },
+        () => {
+          outcome = 'refused';
+        },
+      );
+      await flush();
+
+      h.reconnect();
+      await flush();
+      await flush();
+
+      expect({ outcome, sends: h.sendChatMessage.mock.calls.length }).toEqual({
+        outcome: expected,
+        sends,
+      });
+    },
+  );
+
+  it('reads a busy thread again on its own, should the settle never arrive', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      h.sendChatMessage.mockRejectedValueOnce(busy()).mockResolvedValue({});
+      h.listChats.mockResolvedValue([{ id: 'thread-1', status: 'completed' }]);
+      const delivery = deliverToThread(
+        { runId: 'thread-1', isTeam: false },
+        MESSAGE,
+        h.apis,
+        h.client,
+      );
+
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await delivery;
+      expect(h.sendChatMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

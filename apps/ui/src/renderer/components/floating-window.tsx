@@ -10,6 +10,7 @@ import { cn } from './ui/utils';
 import { useElementSize } from './use-element-size';
 import { type GesturePress, usePointerGesture } from './use-pointer-gesture';
 import { KEYBOARD_MIN_PX } from './use-soft-keyboard-open';
+import { VISIBLE_VIEWPORT_STILL } from './use-visible-viewport';
 
 export interface WindowRect {
   x: number;
@@ -316,6 +317,7 @@ export function FloatingWindow({
       ref={measure}
       hidden={!open}
       data-slot={`${slot}-bounds`}
+      data-visible-viewport={phone && heldTabBar !== null ? 'page' : undefined}
       style={{
         ...(phone ? heldTabBarStyle(heldTabBar) : undefined),
         zIndex,
@@ -324,10 +326,13 @@ export function FloatingWindow({
         'pointer-events-none overflow-hidden',
         phone
           ? cn(
-              'fixed inset-x-0 top-0 z-50',
+              'fixed inset-x-0 z-50',
               heldTabBar === null
-                ? 'bottom-tab-bar'
-                : 'bottom-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]',
+                ? 'top-0 bottom-tab-bar'
+                : [
+                    'top-[var(--visible-viewport-top,0px)] h-[min(var(--visible-viewport-height,100%),calc(100%-max(0px,var(--tab-bar-height)-var(--keyboard-taken))))]',
+                    VISIBLE_VIEWPORT_STILL,
+                  ],
             )
           : 'absolute inset-0 z-30',
       )}>

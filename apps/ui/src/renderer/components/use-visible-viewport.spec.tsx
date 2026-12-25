@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
@@ -156,9 +156,10 @@ describe('useVisibleViewport', () => {
   function formIn(body: {
     clientHeight: number;
     scrolls?: boolean;
+    kind?: '' | 'page';
   }): HTMLTextAreaElement {
     const surface = document.createElement('div');
-    surface.setAttribute('data-visible-viewport', '');
+    surface.setAttribute('data-visible-viewport', body.kind ?? '');
     const scroller = document.createElement('div');
     scroller.style.overflowY = 'auto';
     scroller.style.paddingBottom = '14px';
@@ -195,6 +196,90 @@ describe('useVisibleViewport', () => {
 
     expect(room()).toBe(`${40 + 8 + 14}px`);
     expect(rootValue('--keyboard-actions-lift')).toBe('8px');
+  });
+
+  it("leaves a form's actions row in its place on the app's own page", () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300, kind: 'page' });
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(room()).toBe('0px');
+    expect(marked()).toBe(false);
+  });
+
+  describe('when iOS scrolls the document for the rising keyboard', () => {
+    let frames: FrameRequestCallback[];
+    let scrollTo: ReturnType<typeof vi.fn>;
+
+    /** One painted frame, with the document scrolled by `scrollY`. */
+    const paint = (scrollY: number): void => {
+      vi.stubGlobal('scrollY', scrollY);
+      frames.splice(0).forEach((frame) => frame(0));
+    };
+
+    const keyboardOver = (field: HTMLElement): void => {
+      act(() => {
+        field.focus();
+      });
+      const viewport = window.visualViewport as unknown as FakeViewport;
+      act(() => {
+        viewport.height = 362;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+    };
+
+    beforeEach(() => {
+      frames = [];
+      vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) =>
+        frames.push(frame),
+      );
+      vi.stubGlobal('cancelAnimationFrame', () => {});
+      scrollTo = vi.fn();
+      vi.stubGlobal('scrollTo', scrollTo);
+      stubDevice({ touch: true, phone: true });
+      mountWith(new FakeViewport());
+    });
+
+    it('takes the scroll back in the frame it shows, before any event tells of it', () => {
+      keyboardOver(formIn({ clientHeight: 300, kind: 'page' }));
+      paint(0);
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      paint(337);
+
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    });
+
+    it('places the page by the undone scroll while the browser still tells of the old one', () => {
+      const viewport = window.visualViewport as unknown as FakeViewport;
+      scrollTo.mockImplementation(() => vi.stubGlobal('scrollY', 0));
+      keyboardOver(formIn({ clientHeight: 300, kind: 'page' }));
+
+      viewport.offsetTop = 207;
+      paint(207);
+      act(() => {
+        viewport.dispatchEvent(new Event('scroll'));
+      });
+      expect(published().top).toBe('0px');
+
+      vi.stubGlobal('scrollY', 207);
+      act(() => {
+        viewport.dispatchEvent(new Event('scroll'));
+      });
+      expect(published().top).toBe('207px');
+    });
+
+    it('leaves the scroll to a field no surface keeps in view', () => {
+      keyboardOver(container!.querySelector('textarea')!);
+
+      paint(337);
+
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
   });
 
   it('publishes nothing on a phone while no field takes typing', () => {

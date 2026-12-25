@@ -1,7 +1,11 @@
 import { useLayoutEffect } from 'react';
 
 import { useNarrowViewport } from './use-narrow-viewport';
-import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import {
+  KEYBOARD_RISE_MS,
+  takesTyping,
+  useSoftKeyboardOpen,
+} from './use-soft-keyboard-open';
 
 export const VISIBLE_VIEWPORT_TOP = '--visible-viewport-top';
 export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
@@ -15,7 +19,11 @@ const KEYBOARD_ACTIONS_LIFT_PX = 8;
 /** The colour of the surface a docked row lies on, which it paints itself and its bands in. */
 export const KEYBOARD_ACTIONS_GROUND = '--keyboard-actions-ground';
 
-/** Marks a surface placed by {@link VISIBLE_VIEWPORT_BOX}: its body keeps the typed field in sight. */
+/**
+ * Marks a surface placed by {@link VISIBLE_VIEWPORT_BOX}: its body keeps the
+ * typed field in sight. `page` marks the app's page and a window over it,
+ * where a form's actions row stays in its place.
+ */
 export const VISIBLE_VIEWPORT_SURFACE = 'data-visible-viewport';
 
 /**
@@ -38,6 +46,26 @@ export const DOCKED_ACTIONS_ROOT = 'data-keyboard-actions-docked';
  */
 export const VISIBLE_VIEWPORT_BOX =
   'max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(var(--visible-viewport-height,100%),calc(100%-var(--visible-viewport-top,0px)-max(0px,var(--tab-bar-height)-var(--keyboard-taken,var(--tab-bar-height)))))]';
+
+/**
+ * The app's own page on a phone, over the same visible part. What is left of
+ * the tab bar at its foot falls under the keyboard, so nothing above the bar
+ * moves at the focus.
+ */
+export const VISIBLE_VIEWPORT_PAGE =
+  'max-sm:relative max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(100%,calc(var(--visible-viewport-height,100%)+max(0px,var(--tab-bar-height)-var(--page-taken,0px))))]';
+
+/** A finger on a page under the keyboard scrolls what is in it, never the page: Safari moves that a frame ahead of its box. */
+export const VISIBLE_VIEWPORT_STILL = 'max-sm:touch-pinch-zoom';
+
+/** The px the window has given the keyboard, under a name no surface inside the page reads as its own. */
+export function visiblePageStyle(
+  held: number | null,
+): React.CSSProperties | undefined {
+  return held === null
+    ? undefined
+    : ({ '--page-taken': `${held}px` } as React.CSSProperties);
+}
 
 function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
   for (
@@ -134,6 +162,9 @@ function actionsDock(): ActionsDock {
     return UNDOCKED;
   }
   const surface = field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
+  if (surface?.getAttribute(VISIBLE_VIEWPORT_SURFACE) === 'page') {
+    return UNDOCKED;
+  }
   let row: Element | null = null;
   for (
     let node = field.parentElement;
@@ -191,6 +222,34 @@ export function keepTypedFieldInView(): void {
 }
 
 /**
+ * Takes back the scroll iOS gives the document for a field its keyboard would
+ * cover. Every surface is cut to the visible part and brings the field into
+ * view itself, and that scroll carries it off the screen until the keyboard
+ * stands, when `offsetTop` first tells of it. Returns the stop.
+ */
+function undoKeyboardScroll(onUndone: () => void): () => void {
+  const until = performance.now() + KEYBOARD_RISE_MS;
+  let frame = 0;
+  const look = (): void => {
+    if (window.scrollY > 0) {
+      const field = document.activeElement;
+      if (
+        field !== null &&
+        takesTyping(field) &&
+        field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`) !== null
+      ) {
+        window.scrollTo(0, 0);
+        onUndone();
+      }
+    } else if (performance.now() < until) {
+      frame = requestAnimationFrame(look);
+    }
+  };
+  look();
+  return () => cancelAnimationFrame(frame);
+}
+
+/**
  * Publishes the visible part of the window (`visualViewport`) on the root as
  * {@link VISIBLE_VIEWPORT_TOP} and {@link VISIBLE_VIEWPORT_HEIGHT} while the
  * on-screen keyboard is up on a phone, for {@link VISIBLE_VIEWPORT_BOX}.
@@ -213,8 +272,11 @@ export function useVisibleViewport(): void {
       `${KEYBOARD_ACTIONS_LIFT_PX}px`,
     );
     let frame = 0;
+    let undone = false;
     const write = (): void => {
-      root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
+      // `offsetTop` tells of an undone scroll for a frame or two more.
+      const top = undone && window.scrollY === 0 ? 0 : viewport.offsetTop;
+      root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${top}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
       const { room, ground } = actionsDock();
       root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${room}px`);
@@ -227,18 +289,28 @@ export function useVisibleViewport(): void {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
-    write();
+    let stopUndoing = (): void => {};
+    const show = (): void => {
+      stopUndoing();
+      stopUndoing = undoKeyboardScroll(() => {
+        undone = true;
+        write();
+      });
+      write();
+    };
+    show();
     const themes = new MutationObserver(write);
     themes.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-    viewport.addEventListener('resize', write);
+    viewport.addEventListener('resize', show);
     viewport.addEventListener('scroll', write);
-    document.addEventListener('focusin', write);
+    document.addEventListener('focusin', show);
     return () => {
       cancelAnimationFrame(frame);
+      stopUndoing();
       themes.disconnect();
-      viewport.removeEventListener('resize', write);
+      viewport.removeEventListener('resize', show);
       viewport.removeEventListener('scroll', write);
-      document.removeEventListener('focusin', write);
+      document.removeEventListener('focusin', show);
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
       root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);

@@ -3047,6 +3047,52 @@ describe('App — phone pages and the tab bar', () => {
     windowHeight.mockRestore();
   });
 
+  it('keeps the whole page over the part an iPhone keyboard leaves visible, and only while it is up', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 0,
+      height: 699,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    await launchAt('#/chats');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="mock field"]',
+    )!;
+    const page = (): HTMLElement | null =>
+      field.closest<HTMLElement>('[data-visible-viewport="page"]');
+    const visible = (): string =>
+      document.documentElement.style.getPropertyValue(
+        '--visible-viewport-height',
+      );
+    expect(page()).toBeNull();
+
+    await act(async () => {
+      field.focus();
+    });
+    await act(async () => {
+      viewport.height = 362;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    await flush();
+
+    expect(visible()).toBe('362px');
+    expect(page()?.classList).toContain(
+      'max-sm:h-[min(100%,calc(var(--visible-viewport-height,100%)+max(0px,var(--tab-bar-height)-var(--page-taken,0px))))]',
+    );
+    expect(page()?.classList).toContain(
+      'max-sm:top-[var(--visible-viewport-top,0px)]',
+    );
+    expect(page()?.contains(tabBar())).toBe(true);
+    expect(page()?.style.getPropertyValue('--page-taken')).toBe('0px');
+
+    await act(async () => {
+      field.blur();
+    });
+    await flush();
+    expect(page()).toBeNull();
+    expect(visible()).toBe('');
+  });
+
   it('gives the keyboard the tab bar’s room a step at a time, so the message box never drops as the window shrinks', async () => {
     const viewport = Object.assign(new EventTarget(), {
       offsetTop: 0,

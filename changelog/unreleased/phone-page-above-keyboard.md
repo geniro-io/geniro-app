@@ -1,0 +1,4 @@
+### Fixed
+
+- On an iPhone, a question card no longer slides away or jumps while you type your answer: the chat's header, the question, your text and Send answer stay in sight above the keyboard.
+- On an iPhone, the message box, a settings field and the manager's chat move up with the keyboard, and the page no longer slides off the top of the screen.

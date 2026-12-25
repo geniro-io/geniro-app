@@ -32,6 +32,7 @@ import { Dialog } from '../components/ui/dialog';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -283,12 +284,10 @@ function GoalMeta({
       className="mt-1 block overflow-hidden text-[11px] text-muted-foreground">
       <span className="-ml-[15px] flex flex-wrap items-center">
         {parts.map((part, index) => (
-          <span key={index} className="relative pl-[15px]">
-            {index === 0 ? null : (
-              <span aria-hidden="true" className="absolute left-[6px]">
-                ·
-              </span>
-            )}
+          <span key={index} className="flex min-w-0">
+            <span aria-hidden="true" className="w-[15px] shrink-0 text-center">
+              {index === 0 ? null : '·'}
+            </span>
             {part}
           </span>
         ))}
@@ -543,7 +542,7 @@ export function GoalsList({
                               <span
                                 data-slot="goal-actions"
                                 className={cn(
-                                  '-my-[5px] -mr-1 flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover:opacity-100 focus-within:opacity-100',
+                                  '-my-[5px] -mr-1 flex shrink-0 gap-0.5 opacity-50 max-sm:-mt-[3px] max-sm:-mb-[7px] transition-opacity group-hover:opacity-100 focus-within:opacity-100',
                                   PHONE_TOUCH_CLUSTER_CLASS,
                                 )}>
                                 <Button
@@ -801,7 +800,7 @@ export function GoalsList({
             type="button"
             variant="ghost"
             size="icon"
-            className={PHONE_TOUCH_REACH_TALL_CLASS}
+            className={PHONE_TOUCH_REACH_CLASS}
             aria-label="Check with a command"
             title="Check with a command"
             disabled={adding}

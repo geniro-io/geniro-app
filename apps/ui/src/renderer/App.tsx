@@ -96,6 +96,7 @@ import {
   newTerminalFolder,
   useTerminalTabs,
 } from './terminal/use-terminal-tabs';
+import { answerSaveEdits } from './unsaved-edits';
 import { footerUpdate } from './updates/update-status';
 import { useUpdateState } from './updates/use-update-state';
 import { useAgentSlots } from './use-agent-slots';
@@ -772,6 +773,7 @@ export function App(): React.JSX.Element {
   // (`main/line-measurement-flush.ts`). Answered here, in the always-mounted shell, so a window with
   // nothing to post answers at once rather than waiting out main's bound.
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
+  useEffect(() => window.geniro.onSaveEdits(answerSaveEdits), []);
 
   const [startingAfterRetry, setStartingAfterRetry] = useState(false);
   const [startingElsewhere, setStartingElsewhere] = useState(false);

@@ -82,6 +82,7 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 - An unexpected exit is respawned with a capped backoff; stop, restart, quit and idle are not. A migration failure (exit 78) changes the start: `apps/daemon/AGENTS.md` → _Migrations_. A start that compacts the database first waits `COMPACTING_START_TIMEOUT_MS`.
 - Before signalling a daemon, write the cause to `daemon-stop-cause`, only for one seen serving: overwriting an unread `crash` would let the autopilot restart crash-cut cards unattended. Every exit the app did not end itself, and every daemon it had to SIGKILL after the grace, is recorded in `daemon-exit.json` for the next boot.
 - Closing the window on darwin hides it, because notification decisions live in the renderer. `before-quit` runs each step isolated (`quit-teardown.ts`).
+- A quit and a reload first have the window write its edits (`unsaved-edits.ts`) and ask only over what could not be written. Nothing is torn down before the answer, a cancelled quit leaves the app whole, and `app.relaunch()` is called only once the quit goes through. A page's `beforeunload` alone would cancel either in silence.
 
 ## Terminal panel
 

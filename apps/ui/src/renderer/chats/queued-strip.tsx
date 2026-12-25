@@ -236,7 +236,7 @@ export function QueuedStrip({
       role="group"
       aria-label="Queued messages"
       data-slot="queued-rows"
-      className="flex min-w-0 flex-col">
+      className="@container/queue flex min-w-0 flex-col">
       {messages.map((message, index) => {
         const imageCount = message.images.length;
         const lostCount = message.lostImages ?? 0;
@@ -434,11 +434,13 @@ export function QueuedStrip({
                 <div
                   data-slot="queued-controls"
                   className={cn(
-                    'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5 max-sm:min-h-[44px] max-sm:pl-0',
+                    'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5',
                     index > 0 && 'border-t border-border',
                     // A phone's row cannot hold a failed message beside its
                     // words, and Retry is pressed on the whole of it.
-                    failed && 'max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-1',
+                    failed
+                      ? 'max-sm:min-h-[44px] max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-1 max-sm:pl-0'
+                      : '@max-[560px]/queue:min-h-[44px] @max-[560px]/queue:pl-0',
                   )}>
                   {/* The grip REPLACES the clock rather than joining it. The
                     clock said "this is waiting", which the strip's own heading,
@@ -479,19 +481,19 @@ export function QueuedStrip({
                     }}>
                     <GripVertical className="size-3 shrink-0" />
                   </Button>
-                  {/* A phone's row has no room for the note beside the words, so
+                  {/* A narrow row has no room for the note beside the words, so
                       there it stands under them. */}
                   <span
                     data-slot="queued-words"
                     className={cn(
                       'contents',
                       !failed &&
-                        'max-sm:-ml-[6px] max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-2',
+                        '@max-[560px]/queue:-ml-[6px] @max-[560px]/queue:flex @max-[560px]/queue:min-w-0 @max-[560px]/queue:flex-1 @max-[560px]/queue:flex-wrap @max-[560px]/queue:items-baseline @max-[560px]/queue:gap-x-2',
                     )}>
                     <span
                       className={cn(
                         'min-w-[2.5rem] flex-auto truncate',
-                        !failed && 'max-sm:flex-1',
+                        !failed && '@max-[560px]/queue:flex-1',
                         failed &&
                           'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
                       )}
@@ -508,24 +510,17 @@ export function QueuedStrip({
                         </span>
                       </span>
                     ) : null}
-                    {/* The standing "sends when…" note gives way first and whole:
-                    once it no longer fits it wraps onto a second line this
-                    one-line box clips, rather than shrinking to an ellipsis
-                    that reads as a stray mark (the empty first item is what
-                    lets it wrap at all). A stated note stays whole. */}
                     {stated || !rowWaits ? (
                       <span
                         data-slot="queued-note"
                         className={cn(
-                          'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
-                          stated ? 'shrink-0' : 'shrink-[1000]',
+                          'shrink-0 truncate text-[11.5px] leading-4 text-hint',
                           failed
                             ? 'max-sm:mr-auto max-sm:pl-10'
-                            : 'max-sm:basis-full',
+                            : '@max-[560px]/queue:basis-full',
                           // Never fits a phone's row; the shelf's count says it.
                           !stated && awaitsAnswer && isHead && 'max-sm:hidden',
                         )}>
-                        <span aria-hidden="true" className="h-full w-0" />
                         {/* The outcome of a Send-now outranks the standing "sends
                     next": the user just acted on THIS row and is owed the
                     answer, where the position note is only ever ambient.

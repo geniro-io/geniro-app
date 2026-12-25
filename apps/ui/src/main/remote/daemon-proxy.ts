@@ -54,7 +54,7 @@ export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
   mcpCheckMs: 45_000,
   pluginRunMs: 255_000,
   pluginPressMs: 60.5 * 60_000,
-  systemAnalysisMs: 170_000,
+  systemAnalysisMs: 180_000,
 };
 
 const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [

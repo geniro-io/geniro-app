@@ -375,9 +375,9 @@ describe('responseTimeoutFor', () => {
     expect(press).toBeLessThan(PLUGIN_PRESS_TIMEOUT_MS);
   });
 
-  it('waits for a system analysis to start as long as the renderer does, and answers first', () => {
+  it('gives a system analysis its whole three minutes to start on a phone, and answers before the renderer gives up', () => {
     const start = responseTimeoutFor('POST', '/v1/system-analyses');
-    expect(start).toBeGreaterThan(120_000);
+    expect(start).toBeGreaterThanOrEqual(3 * 60_000);
     expect(start).toBeLessThan(SYSTEM_ANALYSIS_TIMEOUT_MS);
     expect(responseTimeoutFor('GET', '/v1/system-analyses')).toBe(
       DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,

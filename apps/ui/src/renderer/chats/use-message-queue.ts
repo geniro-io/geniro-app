@@ -145,7 +145,6 @@ const NO_HANDLERS: MessageQueueHandlers = {
 const EMPTY_RESTORE: RestoredQueueState = {
   queues: {},
   paused: new Set(),
-  interrupted: new Map(),
   returned: new Map(),
 };
 
@@ -219,7 +218,7 @@ export function useMessageQueue({
    * `drain` reads it from callers that hold a stale closure.
    */
   const [pausedQueues, setPausedQueues] = useState<ReadonlySet<string>>(
-    () => new Set([...restored.paused, ...restored.interrupted.keys()]),
+    () => restored.paused,
   );
   const pausedRef = useRef<ReadonlySet<string>>(pausedQueues);
   useEffect(() => {

@@ -26,15 +26,14 @@ export interface ReturnedMessage {
 /** What a reload hands back: the queues, and which of them must not drain. */
 export interface RestoredQueueState {
   queues: Record<string, QueuedMessage[]>;
-  /** The queues the user paused. */
-  paused: ReadonlySet<string>;
   /**
-   * The message of each queue that was mid-send, or had failed, when the page
-   * went away, by queue key. It may or may not have reached the daemon (the
-   * reply is what was lost), so re-sending it unasked risks the agent being told
-   * twice; its queue is held until the user releases it.
+   * Runs whose queue comes back PAUSED — the ones the user paused, and any
+   * whose head was mid-send when the page went away. That message may or may
+   * not have reached the daemon (the reply is what was lost), so re-sending it
+   * unasked risks the agent being told twice; held, the user can see it in the
+   * strip beside the transcript that says whether it landed, and release it.
    */
-  interrupted: ReadonlyMap<string, string>;
+  paused: ReadonlySet<string>;
   returned: ReadonlyMap<string, ReturnedMessage>;
 }
 
@@ -83,7 +82,6 @@ export function readStoredQueueState(
   const empty: RestoredQueueState = {
     queues: {},
     paused: new Set(),
-    interrupted: new Map(),
     returned: new Map(),
   };
   let raw: string | null;
@@ -130,11 +128,10 @@ export function readStoredQueueState(
       }
     }
   }
-  const interrupted = new Map<string, string>();
   if (typeof stored.sending === 'object' && stored.sending !== null) {
     for (const [runId, id] of Object.entries(stored.sending)) {
       if (queues[runId]?.some((message) => message.id === id)) {
-        interrupted.set(runId, id as string);
+        paused.add(runId);
       }
     }
   }
@@ -146,7 +143,7 @@ export function readStoredQueueState(
       }
     }
   }
-  return { queues, paused, interrupted, returned };
+  return { queues, paused, returned };
 }
 
 /**

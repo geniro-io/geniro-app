@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, useMemo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from 'vitest';
 
 import { DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
@@ -1015,6 +1023,23 @@ describe('two windows writing to callees', () => {
     expect(storedTexts('one').sort()).toEqual(['from A', 'from B']);
   });
 
+  it('does not put back a message the other window delivered, when this one pauses', async () => {
+    const first = windows(() =>
+      Promise.reject(new FetchError(new TypeError('Failed to fetch'), 'lost')),
+    );
+    act(() => first.a().enqueue(call('one'), 'delivered by A', []));
+    await act(() => first.a().drain(call('one')));
+    act(() => root.unmount());
+    root = createRoot(container);
+    const { a, b } = windows(() => Promise.resolve());
+    const { id } = a().queueOf(call('one')).messages[0]!;
+
+    await act(() => a().sendNow(call('one'), id));
+    act(() => b().togglePause(call('one')));
+
+    expect(storedTexts('one')).toEqual([]);
+  });
+
   it('writes nothing for a deleted thread whose send fails afterwards', async () => {
     let fail!: () => void;
     const { a } = windows(
@@ -1181,6 +1206,63 @@ describe('a message to a callee over a reload', () => {
     });
     expect(second).toHaveBeenCalledTimes(1);
     expect(second.mock.calls[0]![3]).toBe(first.mock.calls[0]![3]);
+  });
+
+  const reloadedWithOneUnsent = async (): Promise<Mock<CallMessageSend>> => {
+    const block = blockOf();
+    render(
+      <Harness
+        block={block}
+        send={() =>
+          Promise.reject(
+            new FetchError(new TypeError('Failed to fetch'), 'lost'),
+          )
+        }
+      />,
+    );
+    openBox();
+    await pressEnter(type('held'));
+    await flush();
+    const send = vi.fn<CallMessageSend>(() => Promise.resolve());
+    reload(<Harness block={block} send={send} />);
+    await pressEnter(type('another'));
+    await flush();
+    return send;
+  };
+
+  it('does not send one held after a reload when another message is sent', async () => {
+    const send = await reloadedWithOneUnsent();
+
+    expect(send).not.toHaveBeenCalled();
+    expect(queuedRows()).toHaveLength(2);
+    expect(
+      container
+        .querySelector('[data-slot="queue-summary"]')!
+        .getAttribute('title'),
+    ).toBe(
+      '2 messages queued — sending failed, so nothing goes out until you press Retry',
+    );
+
+    await act(async () => retryButton().click());
+    await flush();
+    expect(send.mock.calls.map((call) => call[1])).toEqual(['held', 'another']);
+  });
+
+  it('keeps it held when Send now is pressed on the message behind it', async () => {
+    const send = await reloadedWithOneUnsent();
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Send queued message 2 now"]',
+        )!
+        .click(),
+    );
+    await flush();
+
+    expect(send.mock.calls.map((call) => call[1])).toEqual(['another']);
+    expect(queuedRows().join()).toContain('held');
+    expect(retryButton()).toBeDefined();
   });
 
   const refusedForGood = (): Promise<void> =>

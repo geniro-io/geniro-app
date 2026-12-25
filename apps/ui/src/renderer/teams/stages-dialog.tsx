@@ -35,6 +35,7 @@ import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { useUnsavedEdits } from '../unsaved-edits';
 import { AddChipMenu, ChipIconButton } from './chip-list';
 import { memberLabels, ResponsiblePick } from './member-pick';
 import { StageJourney, stageNumbersOf } from './stage-journey';
@@ -145,6 +146,7 @@ const ISSUE_FIELD: Record<StageIssue['code'], FormField | null> = {
  */
 export function StagesDialog({
   open,
+  teamName,
   stages,
   members,
   triggerMemberId = null,
@@ -154,6 +156,8 @@ export function StagesDialog({
   onSave,
 }: {
   open: boolean;
+  /** The team's name, for the question a quit asks over a changed draft. */
+  teamName: string;
   stages: readonly TeamStage[] | undefined;
   /** The team's members, whom a stage's Responsible list names. */
   members: readonly MemberRef[];
@@ -406,6 +410,13 @@ export function StagesDialog({
     pendingTexts.commitNow();
     return savedAs(draftStore.get()) !== opened.draft;
   };
+  // Only Done saves the draft, so a flush writes nothing and the user is asked.
+  useUnsavedEdits({
+    name: `the stages of the team “${teamName}”`,
+    commit: pendingTexts.commitNow,
+    unsaved: () => open && unsaved(),
+    flush: () => Promise.resolve(false),
+  });
   const close = (): void => {
     if (unsaved()) {
       setAsking('discard');

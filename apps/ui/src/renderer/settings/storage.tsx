@@ -94,7 +94,7 @@ const GROUP_TEXT: Record<
   [StorageGroupIdEnum.TeamBackups]: {
     title: 'Team backups',
     about:
-      'Copies saved before a team was replaced or restored. An analysis that changes a team saves one too. Safe to delete.',
+      'Copies of replaced, restored or deleted teams. An analysis that changes a team saves one too. Safe to delete once you want none of them back.',
   },
   [StorageGroupIdEnum.Plugins]: {
     title: 'Plugins',

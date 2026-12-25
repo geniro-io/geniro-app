@@ -29740,6 +29740,12 @@ export interface UnreadableTeamDto {
      */
     path: string;
     /**
+     * False for a file whose name cannot be a team slug: nothing is filed under it and only its delete takes it
+     * @type {boolean}
+     * @memberof UnreadableTeamDto
+     */
+    nameUsable: boolean;
+    /**
      * Why it does not load
      * @type {string}
      * @memberof UnreadableTeamDto

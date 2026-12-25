@@ -71,6 +71,9 @@ export const TEAM_AGENT_KINDS = AgentKindSchema.options;
 /** A library team's slug — a plain file-name segment, so no path traversal is possible. */
 export const SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/i;
 
+/** The longest slug a team's routes take: the server refuses a longer path parameter. */
+export const TEAM_SLUG_MAX_LENGTH = 100;
+
 /**
  * Per-member approval mode: `auto` lets the agent run its tools unattended;
  * `ask` routes tool-permission requests to the renderer as elicitation cards
@@ -1013,6 +1016,11 @@ export const UnreadableTeamSchema = z.object({
     .string()
     .describe('The name the file states, or its slug when it states none'),
   path: z.string().describe('Absolute path of the file'),
+  nameUsable: z
+    .boolean()
+    .describe(
+      'False for a file whose name cannot be a team slug: nothing is filed under it and only its delete takes it',
+    ),
   reason: z.string().describe('Why it does not load'),
   updatedAt: z.string().describe('Last write of the file, ISO-8601'),
 });

@@ -219,6 +219,9 @@ export type ProfileColor = (typeof PROFILE_COLORS)[number];
 /** The longest name a browser tab may carry. TWIN: `BROWSER_TAB_NAME_MAX` in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export const BROWSER_TAB_NAME_MAX = 60;
 
+/** The longest name of an unsaved document main takes. An answer it refuses is an answer that never comes, and the quit then goes ahead. */
+export const UNSAVED_EDIT_NAME_MAX = 300;
+
 /** A tab name holds no control or format character, so it stays one plain line wherever it is shown or listed. */
 export const BROWSER_TAB_NAME_PATTERN = /^[^\p{Cc}\p{Cf}]*$/u;
 
@@ -2768,7 +2771,7 @@ export interface GeniroApi {
   ): Promise<ChangesTotals | ChangesBaseUnreachable | null>;
   /** Answer a quit-time {@link onFlushLineMeasurements}: this window has posted what it was holding. */
   lineMeasurementsFlushed(requestId: string): Promise<void>;
-  /** Answer {@link onSaveEdits}: this window has written its edits, all but the documents `unsaved` names. */
+  /** Answer {@link onSaveEdits}: this window has written its edits, all but the documents `unsaved` names, each in at most {@link UNSAVED_EDIT_NAME_MAX} characters. */
   editsSaved(requestId: string, unsaved: string[]): Promise<void>;
   /**
    * Open the user's own terminal on a command — the handoff out of geniro.

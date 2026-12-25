@@ -4,7 +4,12 @@ import {
   ConfirmDialog,
   ConfirmLead,
 } from '../components/confirm-dialog';
-import { useDeleteQuestion } from '../components/use-delete-question';
+import { RowActionsMenu } from '../components/row-actions-menu';
+import type { MenuItem } from '../components/ui/menu';
+import {
+  checkingItem,
+  useDeleteQuestion,
+} from '../components/use-delete-question';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import {
@@ -49,19 +54,30 @@ export function useTeamDelete({
     scope,
   });
   const ask = useLatestCallback(
-    async ({ slug, name }: { slug: string; name: string }): Promise<void> => {
+    async ({
+      slug,
+      name,
+      nameUsable = true,
+    }: {
+      slug: string;
+      name: string;
+      /** False: nothing can be filed under its file name, so nothing is read. */
+      nameUsable?: boolean;
+    }): Promise<void> => {
       if (apis === null) {
         return;
       }
       await askFor(slug, async () => {
-        const [memories, documents, projects] = await Promise.all([
-          countMemories(apis.memories, { scope: 'team', teamSlug: slug }),
-          countKnowledge(apis.knowledge, teamPlace(slug)),
-          apis.teams.listTeamOverlays({ slug }).then(
-            ({ scopes }) => scopes,
-            () => null,
-          ),
-        ]);
+        const [memories, documents, projects] = !nameUsable
+          ? (['0', 0, []] as const)
+          : await Promise.all([
+              countMemories(apis.memories, { scope: 'team', teamSlug: slug }),
+              countKnowledge(apis.knowledge, teamPlace(slug)),
+              apis.teams.listTeamOverlays({ slug }).then(
+                ({ scopes }) => scopes,
+                () => null,
+              ),
+            ]);
         return {
           slug,
           name,
@@ -77,6 +93,39 @@ export function useTeamDelete({
     [apis, askFor],
   );
   return { ...question, ask };
+}
+
+/** The ⋯ whose one row asks to delete a team; it stays open while the question is read. */
+export function TeamDeleteMenu({
+  label,
+  disabledReason = null,
+  asking,
+  onDelete,
+  onDropped,
+}: {
+  label: string;
+  /** Why the team cannot be deleted right now, or null. */
+  disabledReason?: string | null;
+  asking: boolean;
+  onDelete: () => void;
+  onDropped?: () => void;
+}): React.JSX.Element {
+  const item: MenuItem = {
+    value: 'delete',
+    label: 'Delete team',
+    tone: 'destructive',
+    disabled: disabledReason !== null,
+    title: disabledReason ?? undefined,
+  };
+  return (
+    <RowActionsMenu
+      label={label}
+      items={[asking ? checkingItem(item) : item]}
+      held={asking}
+      onHeldClose={onDropped}
+      onSelect={onDelete}
+    />
+  );
 }
 
 /** The delete question, over the library and over the team's own page. */
@@ -109,9 +158,9 @@ export function TeamDeleteDialog({
         <div className="flex flex-col gap-2">
           <ConfirmLead error={error}>
             Delete{' '}
-            <span className="font-medium text-foreground">{question.name}</span>{' '}
-            permanently? Its file is removed from the library. Past runs of it
-            are kept.
+            <span className="font-medium text-foreground">{question.name}</span>
+            ? Its file is removed from the library, and a copy of it is kept in
+            the library’s .backups folder. Past runs of it are kept.
           </ConfirmLead>
           <TeamDeleteProjects scopes={question.projects} />
           <ConfirmChoices busy={busy}>

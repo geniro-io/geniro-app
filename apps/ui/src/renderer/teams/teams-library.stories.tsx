@@ -101,6 +101,7 @@ export const WithUnreadable: Story = {
         slug: 'night-shift',
         name: 'Night shift',
         path: '/Users/ada/Library/Application Support/Geniro/teams/night-shift.team.yaml',
+        nameUsable: true,
         reason:
           'members.0.approval: Invalid option: expected one of "auto"|"ask"|"acceptEdits"|"autoReview"',
         updatedAt: at(20),

@@ -16,6 +16,7 @@ const broken = (slug: string, updatedAt: string): LibraryEntry => ({
   slug,
   name: slug,
   path: `/data/teams/${slug}.team.yaml`,
+  nameUsable: true,
   reason: 'members: Required',
   updatedAt,
 });

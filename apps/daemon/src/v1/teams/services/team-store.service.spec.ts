@@ -1,8 +1,10 @@
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
+  readlink,
   rm,
   stat,
   symlink,
@@ -618,6 +620,57 @@ describe('TeamStoreService', () => {
 
     const [copy] = await readdir(join(dir, '.backups'));
     expect((await stat(join(dir, '.backups', copy!))).ino).toBe(ino);
+  });
+
+  it.each([
+    ['relative', (target: string) => join('sources', target)],
+    ['absolute', (target: string) => join(dir, 'sources', target)],
+  ])(
+    'keeps what a %s link points at, removes the link and leaves its target alone',
+    async (_kind, linkTo) => {
+      const source = Buffer.concat([
+        Buffer.from(SOLO_YAML('Linked')),
+        Buffer.from([0x23, 0x20, 0xff, 0x0d, 0x0a]),
+      ]);
+      const target = join(dir, 'sources', 'linked.yaml');
+      await mkdir(join(dir, 'sources'));
+      await writeFile(target, source);
+      const { ino } = await stat(target);
+      await symlink(linkTo('linked.yaml'), join(dir, 'linked.team.yaml'));
+      expect((await store.list()).map(({ name }) => name)).toEqual(['Linked']);
+
+      const answers = await Promise.allSettled([
+        store.delete('linked'),
+        store.delete('linked'),
+      ]);
+
+      expect(answers.map(({ status }) => status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      expect(answers.find(({ status }) => status === 'rejected')).toMatchObject(
+        { reason: { statusCode: 404, errorCode: 'TEAM_NOT_FOUND' } },
+      );
+      expect((await readdir(dir)).sort()).toEqual(['.backups', 'sources']);
+      const copies = await readdir(join(dir, '.backups'));
+      expect(copies).toHaveLength(1);
+      const copy = join(dir, '.backups', copies[0]!);
+      expect((await lstat(copy)).isFile()).toBe(true);
+      expect(await readFile(copy)).toEqual(source);
+      expect((await stat(target)).ino).toBe(ino);
+      expect(await readFile(target)).toEqual(source);
+    },
+  );
+
+  it('deletes a link whose target is gone, keeping the link', async () => {
+    await symlink('missing.yaml', join(dir, 'dangling.team.yaml'));
+
+    await store.delete('dangling');
+
+    expect(await readdir(dir)).toEqual(['.backups']);
+    const [copy, ...others] = await readdir(join(dir, '.backups'));
+    expect(others).toEqual([]);
+    expect(await readlink(join(dir, '.backups', copy!))).toBe('missing.yaml');
   });
 
   it.each([

@@ -1,4 +1,14 @@
-import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  unlink,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { atomicCreate } from '../../../utils/atomic-file';
@@ -67,19 +77,39 @@ export async function backUpTeam(
   return `${TEAM_BACKUP_DIR}/${name}`;
 }
 
+/** Copy what the link at `path` points at; false when its target is gone, so there is only the link to keep. */
+async function copiedTarget(path: string, to: string): Promise<boolean> {
+  try {
+    await copyFile(path, to);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return false;
+    }
+    throw error;
+  }
+}
+
 /**
  * Take the team file at `path` out of the library into its backups in one
  * rename, over a name reserved first: what is kept is exactly what left the
  * library, and of two callers only one takes it — the other gets the ENOENT.
+ * A symbolic link is copied by what it points at, then unlinked: moved, a
+ * relative one would point nowhere. Its target is never touched.
  */
 export async function moveTeamToBackups(
   directory: string,
   slug: string,
   path: string,
 ): Promise<void> {
+  const linked = (await lstat(path)).isSymbolicLink();
   const reserved = join(directory, await backUpTeam(directory, slug, ''));
   try {
-    await rename(path, reserved);
+    if (linked && (await copiedTarget(path, reserved))) {
+      await unlink(path);
+    } else {
+      await rename(path, reserved);
+    }
   } catch (error) {
     await rm(reserved, { force: true });
     throw error;

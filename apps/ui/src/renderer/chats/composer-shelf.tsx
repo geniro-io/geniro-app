@@ -81,7 +81,11 @@ import {
   SHELF_WIDE_ONLY_CLASS,
   shelfChip,
 } from './shelf-chip';
-import { ShelfCompactProvider, useShelfFit } from './shelf-fit';
+import {
+  SHELF_WAITED_ATTR,
+  ShelfCompactProvider,
+  useShelfFit,
+} from './shelf-fit';
 import { ShelfFoldable } from './shelf-foldable';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
 import { ShelfPanelHeader } from './shelf-panel-header';
@@ -748,16 +752,28 @@ export function ChangesAndPullRequests({
   children: React.ReactNode;
 }): React.JSX.Element {
   const [drawn, setDrawn] = useState(false);
+  const [waited, setWaited] = useState(false);
   if (pullRequests && changesRead && !drawn) {
     setDrawn(true);
   }
-  if (!pullRequests || changesRead || drawn) {
-    return <>{children}</>;
+  const waiting = pullRequests && !changesRead && !drawn;
+  if (waiting && !waited) {
+    setWaited(true);
+  }
+  if (!waiting) {
+    return (
+      <>
+        {children}
+        {waited ? <span hidden {...{ [SHELF_WAITED_ATTR]: '' }} /> : null}
+      </>
+    );
   }
   return (
-    <span data-slot="pull-requests-reading" className="min-w-0">
+    <span
+      data-slot="pull-requests-reading"
+      className="in-data-shelf-measuring:w-[360px]">
       <span className="sr-only">Reading pull requests…</span>
-      <Skeleton className="h-[24px] w-[200px] max-w-full rounded-md" />
+      <Skeleton className="h-[24px] w-[224px] rounded-md in-data-shelf-compact:w-[82px]" />
     </span>
   );
 }

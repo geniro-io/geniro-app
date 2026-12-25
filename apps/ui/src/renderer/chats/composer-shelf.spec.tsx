@@ -1204,6 +1204,52 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
             },
     }) as PullRequestRefResult;
 
+  it('folds while the pull requests are read and then moves no control the reader could press, until the shelf is resized', async () => {
+    shelfWidth = 380;
+    widths = { 'pull-requests-reading': [360, 82], goals: [83, 38] };
+    const places = { tasks: [290, 245, 38, 38], goals: [336, 291, 38, 83] };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const [folded, wide, foldedWidth, wideWidth] =
+          places[this.textContent as keyof typeof places] ?? [];
+        return this.closest('[data-shelf-compact]') === null
+          ? new DOMRect(wide, 0, wideWidth, 24)
+          : new DOMRect(folded, 0, foldedWidth, 24);
+      },
+    );
+    const shelf = (
+      changesRead: boolean,
+      controls: string[],
+    ): React.JSX.Element => (
+      <ComposerShelf
+        status={controls.map((name) => (
+          <button key={name} data-item={name} type="button">
+            {name}
+          </button>
+        ))}>
+        <ChangesAndPullRequests pullRequests changesRead={changesRead}>
+          <button type="button">#87</button>
+        </ChangesAndPullRequests>
+      </ComposerShelf>
+    );
+    const rerender = async (element: React.JSX.Element): Promise<void> => {
+      await act(async () => {
+        root.render(element);
+      });
+    };
+    const alone = mount(shelf(false, ['goals']));
+    expect(folded(alone)).toBe(true);
+    await rerender(shelf(true, ['goals']));
+    expect(folded(alone)).toBe(false);
+
+    const several = mount(shelf(false, ['tasks', 'goals']));
+    expect(folded(several)).toBe(true);
+    await rerender(shelf(true, ['tasks', 'goals']));
+    expect(folded(several)).toBe(true);
+    await resize(several, 390);
+    expect(folded(several)).toBe(false);
+  });
+
   it('keeps every chip’s words while the row has room for them', () => {
     const el = mount(
       <ComposerShelf status={item('notes', 60, 40)}>

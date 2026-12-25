@@ -11,6 +11,12 @@ import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { SHELF_NEEDS_USER_SELECTOR } from './shelf-chip';
 
+/** Set while a shelf measures itself: what stands for chips still being read then takes the room they may need. */
+export const SHELF_MEASURING_ATTR = 'data-shelf-measuring';
+
+/** Marks a shelf whose chips were drawn after a wait, when the reader may already be reaching for the others. */
+export const SHELF_WAITED_ATTR = 'data-shelf-waited';
+
 /** Set on a shelf too narrow for every chip's words; its chips then draw their glyphs. */
 export const SHELF_COMPACT_ATTR = 'data-shelf-compact';
 
@@ -20,6 +26,27 @@ export const ShelfCompactProvider = ShelfCompactContext.Provider;
 /** Whether the shelf around a chip is folded to glyphs, where a press opens the chip's data instead of acting unseen. */
 export function useShelfCompact(): boolean {
   return useContext(ShelfCompactContext);
+}
+
+/** Whether each control is still under the point that was its centre in `before`. */
+function stayUnderFinger(before: ReadonlyMap<Element, number>): boolean {
+  return [...before].every(([control, centre]) => {
+    const { left, right } = control.getBoundingClientRect();
+    return centre >= left && centre <= right;
+  });
+}
+
+const controlsOf = (shelf: HTMLElement): Element[] => [
+  ...shelf.querySelectorAll('button, a[href]'),
+];
+
+function centresOf(controls: readonly Element[]): Map<Element, number> {
+  return new Map(
+    controls.map((control) => {
+      const { left, width } = control.getBoundingClientRect();
+      return [control, left + width / 2];
+    }),
+  );
 }
 
 interface Sides {
@@ -113,7 +140,9 @@ function refocus(shelf: HTMLElement, chip: FocusedChip): void {
  * Whether the shelf has room for every chip's words, read by drawing them and
  * measuring, so the answer never depends on the mode it is in. A shelf already
  * folded stays folded while a chip's panel is open, which unfolding would
- * remount; focus follows a chip the change of mode does remount. Folded chips
+ * remount, and, at one width, once chips came after a wait, while unfolding
+ * would take a control from under a finger; focus follows a chip the change of
+ * mode does remount. Folded chips
  * that still do not fit scroll sideways; a wheel turns the row too, for a mouse
  * that has no sideways one.
  */
@@ -124,6 +153,8 @@ export function useShelfFit(
   const [fit, setFit] = useState<ShelfFit>(NO_FIT);
   const shown = useRef(NO_FIT.compact);
   const focused = useRef<FocusedChip | null>(null);
+  const width = useRef(0);
+  const known = useRef<ReadonlySet<Element>>(new Set());
   useLayoutEffect(() => {
     shown.current = fit.compact;
     const chip = focused.current;
@@ -180,11 +211,25 @@ export function useShelfFit(
         shelf.querySelector(POPOVER_PANEL_SELECTOR) !== null;
       if (!held) {
         const scrolled = box.scrollLeft;
+        const settling =
+          shelf.hasAttribute(SHELF_COMPACT_ATTR) &&
+          box.clientWidth === width.current &&
+          shelf.querySelector(`[${SHELF_WAITED_ATTR}]`) !== null;
+        const controls = controlsOf(shelf);
+        // Chips that came just now were under no finger yet.
+        const before = settling
+          ? centresOf(controls.filter((one) => known.current.has(one)))
+          : null;
         shelf.removeAttribute(SHELF_COMPACT_ATTR);
+        shelf.setAttribute(SHELF_MEASURING_ATTR, '');
+        const fits = box.scrollWidth <= box.clientWidth;
+        shelf.removeAttribute(SHELF_MEASURING_ATTR);
         shelf.toggleAttribute(
           SHELF_COMPACT_ATTR,
-          box.scrollWidth > box.clientWidth,
+          !fits || (before !== null && !stayUnderFinger(before)),
         );
+        width.current = box.clientWidth;
+        known.current = new Set(controls);
         box.scrollLeft = scrolled;
       }
       publish(chip);

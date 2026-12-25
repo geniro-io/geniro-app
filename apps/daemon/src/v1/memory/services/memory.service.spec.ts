@@ -3172,6 +3172,21 @@ describe('MemoryService', () => {
       expect(published).toEqual([]);
     });
 
+    it('merges past a third similar entry the user was shown and vouched for', async () => {
+      const first = await seed('Pnpm workspace install');
+      const second = await seed('Pnpm workspace layout');
+      const third = await seed('Pnpm workspace rule');
+
+      const outcome = await db.service.merge({
+        ...mergeOf([first.id, second.id]),
+        notDuplicateOf: [third.handle],
+      });
+
+      expect(outcome).toMatchObject({ kind: 'merged' });
+      expect((await rowOf(first.id)).status).toBe('forgotten');
+      expect((await rowOf(third.id)).status).toBe('active');
+    });
+
     it('publishes the new entry and the batch only after the commit, and restoring the batch publishes the merged entry forgotten', async () => {
       const first = await seed('Pnpm workspace install');
       const second = await seed('Pnpm workspace layout');

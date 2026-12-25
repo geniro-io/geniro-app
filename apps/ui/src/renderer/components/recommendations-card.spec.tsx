@@ -519,6 +519,19 @@ describe('RecommendationsCard with system actions', () => {
     expect(dialogOf(el)).toBeNull();
   });
 
+  it('asks for no project when nothing picked becomes a card', () => {
+    const onAction = vi.fn<OnAction>();
+    const el = systemCard(onAction, {
+      items: SYSTEM_ITEMS.map((item) => ({ ...item, target: 'memory' })),
+    });
+
+    click(button(el, 'G-1'));
+    click(splitMain(el));
+
+    expect(dialogOf(el)).toBeNull();
+    expect(onAction).toHaveBeenCalledWith('cards', ['G-1'], null);
+  });
+
   it('shows the ticket a filed item became, and whether its start was requested or made', () => {
     const el = systemCard(vi.fn<OnAction>(), {
       outcomes: {

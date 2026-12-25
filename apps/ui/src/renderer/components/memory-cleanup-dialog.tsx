@@ -65,6 +65,7 @@ const WARNING_LABEL: Record<MemoryReviewRowWarningEnum, string> = {
 };
 
 const SUGGESTIONS_SHOWN = 6;
+const NOTHING_UNDONE: readonly string[] = [];
 
 function count(n: number, one: string, many: string): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -406,6 +407,8 @@ export function MemoryCleanupDialog({
   answered,
   onRetry,
   error,
+  actionError = null,
+  undoing = NOTHING_UNDONE,
   selected,
   tickSkipped,
   ticking,
@@ -447,7 +450,12 @@ export function MemoryCleanupDialog({
   loading: boolean;
   answered: boolean;
   onRetry: () => void;
+  /** Why the list could not be read. */
   error: string | null;
+  /** Why the last press here did nothing. */
+  actionError?: string | null;
+  /** The batches an Undo is bringing back right now: no other Undo is taken meanwhile. */
+  undoing?: readonly string[];
   selected: ReadonlySet<string>;
   /** How many entries that look like a rule the last Select all left out. */
   tickSkipped: number | null;
@@ -481,6 +489,10 @@ export function MemoryCleanupDialog({
   verdicts?: ReadonlyMap<string, MemorySortVerdict>;
 }): React.JSX.Element {
   const picked = selected.size;
+  const undoState = (batchId: string) => ({
+    busy: undoing.includes(batchId),
+    disabled: undoing.length > 0 && !undoing.includes(batchId),
+  });
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
   );
@@ -586,7 +598,7 @@ export function MemoryCleanupDialog({
       open={open}
       onClose={() => onOpenChange(false)}
       title="Clean up memory"
-      className="max-w-3xl">
+      className="h-[min(640px,100%)] max-w-3xl">
       <div data-slot="memory-cleanup" className="flex min-w-0 flex-col gap-4">
         <div className="border-b border-border">
           <TabStrip
@@ -618,11 +630,19 @@ export function MemoryCleanupDialog({
                   type="button"
                   size="sm"
                   variant="outline"
+                  {...undoState(notice.batchId)}
                   onClick={() => onUndo(notice.batchId ?? '')}>
                   Undo
                 </Button>
               )}
             </div>
+          )}
+          {actionError === null ? null : (
+            <ErrorText
+              data-slot="memory-cleanup-refused"
+              className="sticky -top-[12px] z-10 -mx-[16px] bg-background px-[16px] py-[8px]">
+              {actionError}
+            </ErrorText>
           )}
           {tab === 'cold' ? sortPanel : null}
           {tab === 'cold' && recommendation !== null ? (
@@ -651,6 +671,7 @@ export function MemoryCleanupDialog({
                       type="button"
                       size="sm"
                       variant="outline"
+                      {...undoState(batch.batchId)}
                       onClick={() => onUndo(batch.batchId)}>
                       Undo
                     </Button>

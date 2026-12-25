@@ -477,6 +477,35 @@ describe('SystemAnalysisApplyService.apply (in-memory sqlite)', () => {
     expect(await tasksOf(PROJECT)).toHaveLength(1);
   });
 
+  it('needs no project for items the analysis agent applies, whichever button was pressed', async () => {
+    for (const action of ['cards', 'implement'] as const) {
+      sendMessage.mockResolvedValueOnce({ seq: 1 });
+
+      await service.apply(
+        ANALYSIS,
+        press({ ids: ['U-1'], action, projectId: undefined }),
+      );
+
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        ANALYSIS,
+        expect.any(String),
+        [],
+        expect.objectContaining({
+          apply: expect.objectContaining({ projectId: null, filed: [] }),
+        }),
+      );
+    }
+  });
+
+  it('still asks which project the cards go to when a geniro item is picked', async () => {
+    await expect(
+      service.apply(
+        ANALYSIS,
+        press({ ids: ['G-1', 'U-1'], projectId: undefined }),
+      ),
+    ).rejects.toMatchObject({ errorCode: 'PROJECT_REQUIRED' });
+  });
+
   it('writes no Apply row when every picked item failed to file, so the same card can be pressed again', async () => {
     const create = vi
       .spyOn(tasks, 'create')

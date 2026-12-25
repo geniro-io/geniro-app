@@ -379,6 +379,19 @@ describe('Knowledge — the list', () => {
     );
   });
 
+  it('reads the teams again on coming back into view, so one failed read leaves no team without its name', async () => {
+    teamsApi.listTeams.mockRejectedValueOnce(new Error('unreachable'));
+    const el = await mount({ place: 'team:delivery' });
+    expect(button(el, 'Place').textContent).not.toContain('Delivery');
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await settle();
+
+    expect(button(el, 'Place').textContent).toContain('Delivery');
+  });
+
   it('says there are no documents, with one New document button in the empty state', async () => {
     knowledgeApi.listKnowledge.mockResolvedValue(page([]));
     const el = await mount();

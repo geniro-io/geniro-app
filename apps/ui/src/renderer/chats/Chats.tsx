@@ -353,6 +353,7 @@ import {
   headsInNamedPlace,
   type KnowledgeLookup,
   type KnowledgeOpenTarget,
+  searchNamedPlace,
 } from './knowledge-tool-row';
 import { LessonsBlock } from './lessons-block';
 import { CHAT_LIVE_KEY, liveTextKey, partialOwnerKey } from './live-text';
@@ -5921,11 +5922,7 @@ export function Chats({
           : headsInNamedPlace(documents, elsewhere);
       }
       if (elsewhere !== undefined) {
-        const { documents } = await apis.knowledge.listKnowledge({
-          q: lookup.search ?? undefined,
-          ...(lookup.archived === true ? { status: 'archived' as const } : {}),
-        });
-        return headsInNamedPlace(documents, elsewhere);
+        return searchNamedPlace(apis.knowledge, elsewhere, lookup);
       }
       if (runId === undefined) {
         throw new Error('no run to search for');

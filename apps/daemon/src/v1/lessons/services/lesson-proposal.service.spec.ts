@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import type { MemoryChangedEvent } from '../../memory/memory.types';
 import type { MemoryService } from '../../memory/services/memory.service';
+import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { PROJECT_INSTRUCTIONS_MAX } from '../../projects/projects.types';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import type { UsageEventDao } from '../../stats/dao/usage-event.dao';
@@ -27,8 +29,12 @@ const BODY_RULE =
   'Rerun a failing check only after changing what it exercises.';
 const BODY_WHY = 'The same check was retried three times unchanged.';
 
+const TITLE = "WHEN a check fails → DON'T retry it unchanged";
+
 const FILED_ENTRY = {
   id: 'mem-7',
+  title: TITLE,
+  body: `${BODY_RULE}\n\nWhy: ${BODY_WHY}\n\nLesson from "Migrate the cache", message #7: “use pnpm not npm”`,
   handle: 'm7',
   rev: 3,
   status: 'active',
@@ -46,7 +52,7 @@ function proposal(overrides: Partial<LessonProposal> = {}): LessonProposal {
     segmentId: 'seg-1',
     projectId: 'p1',
     teamSlug: 'team-a',
-    title: "WHEN a check fails → DON'T retry it unchanged",
+    title: TITLE,
     rule: BODY_RULE,
     why: BODY_WHY,
     signalKind: 'error_then_success',
@@ -96,6 +102,7 @@ function build(
     list: vi.fn(() =>
       Promise.resolve({ memories: entry === null ? [] : [entry], next: null }),
     ),
+    entryById: vi.fn(() => Promise.resolve(entry)),
     setStatus: vi.fn(() => Promise.resolve({ kind: 'changed' })),
     edit: vi.fn(() =>
       Promise.resolve({ kind: 'updated', entry: { handle: 'm7' } }),
@@ -114,7 +121,11 @@ function build(
     getByRun: vi.fn((): Promise<{ kind: string; payload: string }[]> =>
       Promise.resolve([]),
     ),
+    rowsOfKinds: vi.fn((): Promise<{ payload: string }[]> =>
+      Promise.resolve([]),
+    ),
   };
+  const memoryEvents = new MemoryEventBus();
   const projects = {
     get: vi.fn(() => Promise.resolve(PROJECT)),
     update: vi.fn(() => Promise.resolve()),
@@ -140,9 +151,11 @@ function build(
     projects as unknown as ProjectsService,
     teamChange as unknown as TeamChangeService,
     knowledge as unknown as KnowledgeService,
+    memoryEvents,
   );
   return {
     service,
+    memoryEvents,
     em,
     proposals,
     runDao,
@@ -667,6 +680,20 @@ describe('LessonProposalService.edit', () => {
     expect(rows.write).not.toHaveBeenCalled();
   });
 
+  it('refuses to put the lesson’s old text over a note improved since, writing nothing', async () => {
+    const row = proposal({ status: 'saved', resultRef: 'm7' });
+    const { service, memory, rows } = build(row, undefined, {
+      ...FILED_ENTRY,
+      body: 'A better rule, written in Settings.',
+    });
+
+    await expect(
+      service.edit('lp-1', { title: 't', rule: 'r' }),
+    ).rejects.toMatchObject({ errorCode: 'LESSON_ENTRY_CHANGED' });
+    expect(memory.edit).not.toHaveBeenCalled();
+    expect(rows.write).not.toHaveBeenCalled();
+  });
+
   it('refuses when the entry is forgotten, writing nothing', async () => {
     const row = proposal({ status: 'saved', resultRef: 'm7' });
     const { service, memory, rows } = build(row, undefined, {
@@ -717,6 +744,92 @@ describe('LessonProposalService.approve', () => {
     });
     expect(memory.setStatus).not.toHaveBeenCalled();
     expect(rows.write).not.toHaveBeenCalled();
+  });
+});
+
+describe('LessonProposalService after a change made in the memory itself', () => {
+  const CHANGE: MemoryChangedEvent = {
+    memoryId: 'mem-7',
+    change: 'approved',
+    status: 'active',
+    projectId: 'p1',
+    teamSlug: null,
+  };
+
+  function waiting(entry: Record<string, unknown>, newest = 'pending') {
+    const fixture = build(
+      proposal({ status: 'saved', resultRef: 'm7' }),
+      undefined,
+      { ...FILED_ENTRY, ...entry },
+    );
+    fixture.proposals.list.mockResolvedValue([
+      proposal({ status: 'saved', resultRef: 'm7' }),
+      proposal({ id: 'lp-other', status: 'saved', resultRef: 'm9' }),
+    ]);
+    fixture.items.rowsOfKinds.mockResolvedValue(
+      ['pending', newest].map((status) => ({
+        payload: JSON.stringify({ proposalId: 'lp-1', status }),
+      })),
+    );
+    fixture.service.onModuleInit();
+    return fixture;
+  }
+
+  it.each([
+    ['approved', 'active', 'saved'],
+    ['forgotten', 'forgotten', 'undone'],
+  ] as const)(
+    'settles a lesson still waiting on its card once its note was %s there',
+    async (change, status, outcome) => {
+      const { service, memoryEvents, rows } = waiting({ status });
+
+      memoryEvents.publish({ ...CHANGE, change, status });
+      await service.followed();
+      service.onModuleDestroy();
+
+      expect(rows.write).toHaveBeenCalledTimes(1);
+      expect(rows.write).toHaveBeenCalledWith('src', {
+        kind: 'lesson_outcome',
+        payload: expect.objectContaining({
+          proposalId: 'lp-1',
+          status: outcome,
+        }),
+      });
+    },
+  );
+
+  it('settles it after a bulk forget too, and leaves one its card already settled', async () => {
+    const bulk = { ...CHANGE, memoryId: null, change: 'bulk' as const };
+    const open = waiting({ status: 'forgotten' });
+    open.proposals.list.mockResolvedValue([
+      proposal({ status: 'saved', resultRef: 'm7' }),
+    ]);
+    const settled = waiting({ status: 'forgotten' }, 'saved');
+
+    for (const { service, memoryEvents } of [open, settled]) {
+      memoryEvents.publish({ ...bulk, status: 'forgotten' });
+      await service.followed();
+      service.onModuleDestroy();
+    }
+
+    expect(open.rows.write).toHaveBeenCalledTimes(1);
+    expect(settled.rows.write).not.toHaveBeenCalled();
+  });
+
+  it('writes one outcome, not two, for Approve pressed on the card', async () => {
+    const { service, memory, memoryEvents, rows } = waiting({
+      status: 'active',
+    });
+    memory.setStatus.mockImplementation(() => {
+      memoryEvents.publish(CHANGE);
+      return Promise.resolve({ kind: 'changed' });
+    });
+
+    await service.approve('lp-1');
+    await service.followed();
+    service.onModuleDestroy();
+
+    expect(rows.write).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1432,6 +1545,18 @@ describe('LessonProposalService.list', () => {
       ['lp-project', false],
       ['lp-waiting', false],
     ]);
+  });
+
+  it('is not undoable once its note was forgotten or deleted, so it is not listed as saved to memory', async () => {
+    const own = proposal({ status: 'saved', resultRef: 'm7' });
+    for (const entry of [{ ...FILED_ENTRY, status: 'forgotten' }, null]) {
+      const { service, proposals } = build(null, undefined, entry);
+      proposals.list.mockResolvedValueOnce([own]);
+
+      const [wire] = await service.list({});
+
+      expect(wire!.undoable).toBe(false);
+    }
   });
 
   it('marks a saved lesson whose own entry still waits for review, and only that one', async () => {

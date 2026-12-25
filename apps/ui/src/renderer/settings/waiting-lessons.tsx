@@ -19,8 +19,11 @@ import {
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
+import {
+  type LessonsChangeClient,
+  useLessonsChanges,
+} from '../components/use-lessons-changes';
 import type { DaemonApis } from '../daemon-api';
-import type { DaemonClient } from '../daemon-client';
 
 export interface WaitingLessonsState {
   /** Null until the first read answers; the tab's count is its length. */
@@ -36,7 +39,7 @@ function useLessonProposals({
   status,
 }: {
   lessonsApi: DaemonApis['lessons'] | null;
-  client: Pick<DaemonClient, 'onLessonsChanged'> | null;
+  client: LessonsChangeClient | null;
   status: string;
 }): WaitingLessonsState {
   const [proposals, setProposals] = useState<readonly LessonProposal[] | null>(
@@ -66,7 +69,7 @@ function useLessonProposals({
     };
   }, [lessonsApi, status, generation]);
 
-  useEffect(() => client?.onLessonsChanged(reload), [client, reload]);
+  useLessonsChanges(client, reload);
 
   return { proposals, reload };
 }
@@ -77,14 +80,14 @@ function useLessonProposals({
  */
 export function useWaitingLessons(options: {
   lessonsApi: DaemonApis['lessons'] | null;
-  client: Pick<DaemonClient, 'onLessonsChanged'> | null;
+  client: LessonsChangeClient | null;
 }): WaitingLessonsState {
   return useLessonProposals({ ...options, status: WAITING_LESSON_STATUSES });
 }
 
 export function useSavedLessons(options: {
   lessonsApi: DaemonApis['lessons'] | null;
-  client: Pick<DaemonClient, 'onLessonsChanged'> | null;
+  client: LessonsChangeClient | null;
 }): WaitingLessonsState {
   const saved = useLessonProposals({ ...options, status: 'saved' });
   return {

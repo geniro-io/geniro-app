@@ -5,6 +5,7 @@ import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { LessonsModule } from '../lessons/lessons.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { UsageEventDao } from '../stats/dao/usage-event.dao';
 import { StatsModule } from '../stats/stats.module';
 import { TasksModule } from '../tasks/tasks.module';
 import { SystemAnalysesController } from './controllers/system-analyses.controller';
@@ -36,6 +37,7 @@ import { SystemDigestService } from './services/system-digest.service';
   ],
   controllers: [SystemAnalysesController],
   providers: [
+    UsageEventDao,
     SystemDigestService,
     SystemAnalysisService,
     SystemAnalysisApplyService,

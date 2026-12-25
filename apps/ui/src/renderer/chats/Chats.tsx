@@ -1260,6 +1260,12 @@ async function chatGitStamp(cwd: string): Promise<{
 
 /** Draft key for the landing composer, which has no run id of its own. */
 const NEW_CHAT_DRAFT = '__new__';
+/** What a new chat still on its way reads as, should the page reload under it. */
+const UNANSWERED: UnsentReason = {
+  said: 'Geniro didn’t answer',
+  detail: null,
+  lost: true,
+};
 
 const DRAFT_UNSAVED =
   'This draft could not be saved on this device — a reload would lose it.';
@@ -2243,13 +2249,28 @@ export function Chats({
    */
   const [unsentMessages, setUnsentMessages] = useState<
     readonly UnsentMessage[]
-  >([]);
+  >(() =>
+    composerStore.keptApart().map(([box, kept]) => ({
+      ...kept,
+      box,
+      text: composerStore.drafts.get(box)?.text ?? '',
+    })),
+  );
   /**
    * Counts the new chats begun on the new-chat page. Leaving that page, or
    * pressing New chat on it, ends the one there: its message, on its way or
    * refused, takes its box along, and what is written next is another chat's.
    */
-  const newChatVisit = useRef(0);
+  // After a reload the kept messages still hold their boxes: count past them.
+  const [lastVisit] = useState(() =>
+    Math.max(
+      0,
+      ...[...composerStore.drafts.keys()]
+        .filter((box) => box.startsWith(`${NEW_CHAT_DRAFT}:`))
+        .map((box) => Number(box.slice(NEW_CHAT_DRAFT.length + 1))),
+    ),
+  );
+  const newChatVisit = useRef(lastVisit);
   /** Move the new-chat box's contents to a box of their own. */
   const partFromNewChat = useLatestCallback((): string => {
     newChatVisit.current += 1;
@@ -2261,6 +2282,10 @@ export function Chats({
   const keepUnsent = useLatestCallback(
     (message: Omit<UnsentMessage, 'text'>): void => {
       const { text } = draftsRef.current.get(message.box) ?? { text: '' };
+      composerStore.keepApart(message.box, {
+        place: message.place,
+        reason: message.reason,
+      });
       setUnsentMessages((held) => [...held, { ...message, text }]);
     },
     [],
@@ -2273,6 +2298,11 @@ export function Chats({
       send.place = newChatPlace();
       send.box = partFromNewChat();
       pendingSends.handOver(NEW_CHAT_DRAFT, send.box);
+      // A reload may come before the answer does.
+      composerStore.keepApart(send.box, {
+        place: send.place,
+        reason: UNANSWERED,
+      });
       return;
     }
     if (refused === null) {

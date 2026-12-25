@@ -14449,6 +14449,78 @@ describe('Chats — where a new chat starts, and with what', () => {
       expect(boxText(container)).toBe('');
     });
 
+    const reload = async (): Promise<HTMLElement> => {
+      await act(async () => {
+        roots.at(-1)!.unmount();
+      });
+      const container = await mount(aClient());
+      await settle();
+      return container;
+    };
+
+    it('keeps a message refused after the user left over a reload', async () => {
+      const { container, refuse } = await sendAndHold();
+      await pressNewChat(container);
+      await refuse();
+
+      const again = await reload();
+
+      expect(kept(again)[0]?.textContent).toContain(REFUSED);
+      await press(kept(again)[0]!, 'Open');
+      expect(boxText(again)).toBe(SENT);
+      expect(kept(again)).toEqual([]);
+    });
+
+    it('keeps one still on its way over a reload, saying it may not have been sent', async () => {
+      const { container } = await sendAndHold();
+      const { runId } = startedWith();
+      await pressNewChat(container);
+
+      const again = await reload();
+
+      expect(kept(again)[0]?.textContent).toContain(
+        "may not have been sent: Geniro didn't answer. Sending it again won't send it twice.",
+      );
+      await press(kept(again)[0]!, 'Open');
+      expect(boxText(again)).toBe(SENT);
+      start().mockResolvedValue({
+        ...run1,
+        id: 'r-new',
+        status: 'pending',
+        archivedAt: null,
+      });
+      await pressEnter(again);
+      expect(start()).toHaveBeenCalledTimes(2);
+      expect(runId).toEqual(expect.any(String));
+      expect(startedWith().runId).toBe(runId);
+    });
+
+    it('never gives what is set aside after a reload the box of a kept message', async () => {
+      const { container, refuse } = await sendAndHold();
+      await pressNewChat(container);
+      await refuse();
+      const again = await reload();
+      start().mockReturnValueOnce(Promise.withResolvers<ChatRun>().promise);
+      await typeTask(again, 'written since');
+      await pressEnter(again);
+      await pressNewChat(again);
+
+      await press(kept(again)[0]!, 'Open');
+
+      expect(boxText(again)).toBe(SENT);
+    });
+
+    it('keeps nothing of a message whose chat was made after the user left', async () => {
+      const { container, answer } = await sendAndHold();
+      await pressNewChat(container);
+      await answer();
+
+      const again = await reload();
+
+      expect(kept(again)).toEqual([]);
+      expect(boxText(again)).toBe('');
+    });
+
     it('keeps a message refused in its box with its place once the user leaves it', async () => {
       const { container, refuse } = await sendAndHold();
       await refuse();

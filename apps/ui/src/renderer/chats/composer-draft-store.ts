@@ -9,6 +9,7 @@ import {
   type HeldAttempt,
   type SendAttempts,
 } from './send-attempts';
+import type { NewChatPlace, UnsentReason } from './unsent-messages';
 import type { StagedAttachment } from './use-attachments';
 
 /** The unsent message a box holds. */
@@ -25,6 +26,12 @@ export interface RestoredUnsent {
   deliveryIds: string[];
 }
 
+/** Where a new chat kept out of the new-chat box was to start, and why it did not. */
+export interface KeptApart {
+  place: NewChatPlace;
+  reason: UnsentReason | null;
+}
+
 export interface ComposerDraftStore {
   drafts: Map<string, ParkedDraft>;
   restored: Map<string, RestoredUnsent>;
@@ -33,11 +40,15 @@ export interface ComposerDraftStore {
   unsaved: (box: string) => boolean;
   /** A deleted thread's box takes nothing more. */
   forget: (runId: string) => void;
+  /** The boxes holding a new chat's message apart; each goes with its draft. */
+  keptApart: () => [string, KeptApart][];
+  keepApart: (box: string, kept: KeptApart) => void;
 }
 
 const DRAFTS_KEY = 'geniro.composerDrafts';
 const RESTORED_KEY = 'geniro.composerRestored';
 const ATTEMPTS_KEY = 'geniro.composerAttempts';
+const KEPT_KEY = 'geniro.composerKept';
 const IMAGES_PREFIX = 'composer:';
 
 interface StoredDraft {
@@ -70,6 +81,13 @@ const isAttempt = (value: unknown): value is HeldAttempt => {
     ].every((field) => typeof field === 'string') &&
     isTexts(attempt?.sentKeys) &&
     typeof attempt?.presses === 'number'
+  );
+};
+
+const isKeptApart = (value: unknown): value is KeptApart => {
+  const kept = value as Partial<KeptApart> | null;
+  return (
+    typeof kept?.place?.setup?.cwd === 'string' && kept.reason !== undefined
   );
 };
 
@@ -147,6 +165,7 @@ class StoredDrafts extends Map<string, ParkedDraft> {
   override delete(box: string): boolean {
     this.unsaved.delete(box);
     writeBox(scoped(DRAFTS_KEY, this.scope), box, isStoredDraft, null);
+    writeBox(scoped(KEPT_KEY, this.scope), box, isKeptApart, null);
     this.keepPictures(box, []);
     return super.delete(box);
   }
@@ -220,6 +239,15 @@ export function createComposerDraftStore(
       drafts.delete(runId);
       restored.delete(runId);
       sendAttempts.settle(runId);
+    },
+    keptApart: () =>
+      Object.entries(
+        readRunRecords(scoped(KEPT_KEY, scope), isKeptApart),
+      ).filter(([box]) => drafts.has(box)),
+    keepApart: (box, kept) => {
+      if (drafts.has(box)) {
+        writeBox(scoped(KEPT_KEY, scope), box, isKeptApart, kept);
+      }
     },
   };
 }

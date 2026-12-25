@@ -4424,6 +4424,12 @@ export interface ChatSearchThread {
      * @memberof ChatSearchThread
      */
     pullRequests: Array<DisplayedPullRequest>;
+    /**
+     * The command center's manager chat, which is read there and in no chat list
+     * @type {boolean}
+     * @memberof ChatSearchThread
+     */
+    commandCenter: boolean;
 }
 
 

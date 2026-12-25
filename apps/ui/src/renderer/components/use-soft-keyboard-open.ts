@@ -37,7 +37,7 @@ export const KEYBOARD_RISE_MS = 1000;
 
 const readers = new Set<() => void>();
 let open = false;
-/** Px of its height the window has given the keyboard. */
+/** Px of its height the window has given the keyboard and not yet had back. */
 let taken = 0;
 let stopWatching: (() => void) | null = null;
 
@@ -80,6 +80,27 @@ function watchKeyboard(): () => void {
   // after, where the finger was. Drawing the tab bar back in between moves
   // the button the tap was for, so a close met mid-tap waits for it to end.
   let closeOwed = false;
+  // A keyboard closing in steps counts as gone while the window is still short.
+  let returning = false;
+  let awaited: number | null = null;
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
+  const stopAwaiting = (): void => {
+    clearTimeout(giveUp);
+    awaited = null;
+  };
+  const awaitWindow = (height: number): void => {
+    if (height === awaited) {
+      return;
+    }
+    stopAwaiting();
+    awaited = height;
+    // A browser's toolbar may keep a part of the window for good.
+    giveUp = setTimeout(() => {
+      returning = false;
+      rest = { width: root.clientWidth, height: root.clientHeight };
+      read();
+    }, KEYBOARD_RISE_MS);
+  };
   const press = watchPress(() => {
     if (closeOwed) {
       read();
@@ -104,7 +125,7 @@ function watchKeyboard(): () => void {
     const { clientWidth: width, clientHeight: height } = root;
     if (!cut) {
       // A rising keyboard shrinks a typed-in window before it counts as cut.
-      const growOnly = field && width === rest.width;
+      const growOnly = (field || returning) && width === rest.width;
       rest = {
         width,
         height: growOnly ? Math.max(rest.height, height) : height,
@@ -113,7 +134,14 @@ function watchKeyboard(): () => void {
     const up = field && (cut || rising !== undefined);
     closeOwed = !up && press.held();
     if (!closeOwed) {
-      publish(up, up ? Math.max(0, rest.height - height) : 0);
+      const short = Math.max(0, rest.height - height);
+      returning = short > 0 && (up || returning);
+      publish(up, up || returning ? short : 0);
+      if (returning && !up) {
+        awaitWindow(height);
+      } else {
+        stopAwaiting();
+      }
     }
   };
   const read = (): void => settle(takesTyping(document.activeElement));
@@ -137,6 +165,7 @@ function watchKeyboard(): () => void {
   return () => {
     press.stop();
     clearTimeout(rising);
+    stopAwaiting();
     watch.disconnect();
     viewport?.removeEventListener('resize', resized);
     document.removeEventListener('focusin', read);
@@ -173,7 +202,10 @@ export function useSoftKeyboardOpen(): boolean {
   return useKeyboard(() => open, false);
 }
 
-/** The px of its height the window has given the keyboard; 0 under a keyboard laid over it. */
+/**
+ * The px of its height the window has given the keyboard and not had back yet;
+ * 0 under a keyboard laid over it.
+ */
 export function useKeyboardTakenHeight(): number {
   return useKeyboard(() => taken, 0);
 }

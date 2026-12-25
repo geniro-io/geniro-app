@@ -91,7 +91,7 @@ function lineChanges(
 
 // An ACP agent names a call by a whole title, path and all.
 const TOOL_NAME_CLASS = 'min-w-0 truncate';
-const SHARED_NAME_CLASS = 'max-w-[70%]';
+const SHARED_NAME_CLASS = 'max-w-[70%] max-sm:shrink-0';
 
 // A path row takes the whole path: shortened first, it would be cut twice.
 function ToolName({ name }: { name: string }): React.JSX.Element {

@@ -10,11 +10,42 @@ export const PROJECT_NONE = '__none__';
 /** From this many projects the menu gets a filter field. */
 export const PROJECT_SEARCH_FROM = 8;
 
+/**
+ * The end of each folder whose project shares its name with another: as many of
+ * its last parts as tell the namesakes apart.
+ */
+function namesakePlaces(
+  projects: readonly Pick<ProjectDto, 'id' | 'name' | 'folder'>[],
+): Map<string, string> {
+  const places = new Map<string, string>();
+  for (const project of projects) {
+    const parts = project.folder.split('/').filter((part) => part !== '');
+    const others = projects
+      .filter(({ id, name }) => id !== project.id && name === project.name)
+      .map(({ folder }) => `/${folder.split('/').filter(Boolean).join('/')}`);
+    if (others.length === 0) {
+      continue;
+    }
+    let taken = 1;
+    while (
+      taken < parts.length &&
+      others.some((other) =>
+        other.endsWith(`/${parts.slice(-taken).join('/')}`),
+      )
+    ) {
+      taken += 1;
+    }
+    places.set(project.id, parts.slice(-taken).join('/'));
+  }
+  return places;
+}
+
 /** The project menu's one group: none first, then every project. */
 export function projectMenuGroups(
   projects: readonly Pick<ProjectDto, 'id' | 'name' | 'folder'>[],
   noneLabel: string,
 ): MenuGroup[] {
+  const places = namesakePlaces(projects);
   return [
     {
       items: [
@@ -23,6 +54,9 @@ export function projectMenuGroups(
           value: project.id,
           label: project.name,
           icon: <FolderGit2 />,
+          ...(places.has(project.id)
+            ? { subLabel: places.get(project.id), title: project.folder }
+            : {}),
         })),
       ],
     },

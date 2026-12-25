@@ -4,7 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonApis } from '../daemon-api';
-import { type TeamMemoryFate, TeamMemoryFatePick } from './team-memory-fate';
+import {
+  countTeamMemories,
+  type TeamMemoryFate,
+  TeamMemoryFatePick,
+} from './team-memory-fate';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -47,14 +51,10 @@ async function draw(
   apis: DaemonApis,
   onChange: (fate: TeamMemoryFate) => void = () => undefined,
 ): Promise<void> {
-  await act(async () => {
+  const total = await countTeamMemories(apis.memories, 'dev');
+  act(() => {
     root.render(
-      <TeamMemoryFatePick
-        apis={apis}
-        slug="dev"
-        value="forget"
-        onChange={onChange}
-      />,
+      <TeamMemoryFatePick total={total} value="forget" onChange={onChange} />,
     );
   });
 }

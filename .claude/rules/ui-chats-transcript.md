@@ -11,7 +11,7 @@ paths:
 - A chat opens on its newest page (`Settings.historyPageSize`, capped at `REMOTE_HISTORY_PAGE` through the gateway) and pages older through `beforeSeq`. Anything that describes the whole thread, a call or an agent comes from the daemon (`daemon-stats.md` → _Whole-history figures_): run state, spend, worked time, tool counts, timeline, artifacts, task lists, shells, delegates, node liveness. The turn in flight is added on top (`withLiveCost`, `openTurns`).
 - A window is cut back by reading the newest page again (`renewWindow` → `replaceWindow`, one commit), never by trimming rows on the client. A reader who scrolled up is never swapped under.
 - The replay reads from the gap (`gapAfterRef`), which survives a second drop and a failed read; only the newest replay applies. Rows read back together join through `ingestAll`, never `ingest` per row, which copies the list each time.
-- A window that may lack the newest rows says so, with Retry, only in the one floating pill shared with Latest (`jump-to-latest.tsx`), hung from a zero-height row so it never resizes the transcript.
+- A window that may lack the newest rows says so, with Retry, only in the one floating pill shared with Latest (`jump-to-latest.tsx`), hung from a zero-height row so it never resizes the transcript. Latest gives way to the start of a row a jump landed on while a docked card leaves no room for both (`use-landing-clear.ts`).
 
 ## Opening a thread
 

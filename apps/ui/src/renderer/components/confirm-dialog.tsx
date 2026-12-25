@@ -19,6 +19,7 @@ export function ConfirmDialog({
   open,
   busy = false,
   error,
+  errorInPlace = false,
   title,
   confirmLabel,
   confirmVariant = 'destructive',
@@ -37,6 +38,12 @@ export function ConfirmDialog({
   /** The action is in flight — both buttons lock. */
   busy?: boolean;
   error?: string | null;
+  /**
+   * The error stands in the description's place and takes exactly its room, a
+   * longer one scrolling there, so the buttons never move. For an expected
+   * refusal under a description of several lines.
+   */
+  errorInPlace?: boolean;
   title: string;
   /** Label of the destructive button (e.g. "Delete"). */
   confirmLabel: string;
@@ -80,10 +87,25 @@ export function ConfirmDialog({
       title={<span className="wrap-anywhere">{title}</span>}
       className={className}>
       <div className="flex flex-col">
-        <div className="text-[13px] leading-[1.5] text-muted-foreground">
-          {children}
+        <div className="relative">
+          <div
+            className={
+              'text-[13px] leading-[1.5] text-muted-foreground' +
+              (error && errorInPlace ? ' invisible' : '')
+            }>
+            {children}
+          </div>
+          {error ? (
+            <ErrorText
+              className={
+                errorInPlace
+                  ? 'scroll-x-visible absolute inset-0 overflow-y-auto [&::-webkit-scrollbar]:w-[8px]'
+                  : 'mt-[8px]'
+              }>
+              {error}
+            </ErrorText>
+          ) : null}
         </div>
-        {error ? <ErrorText className="mt-[8px]">{error}</ErrorText> : null}
         <div
           data-slot="confirm-dialog-footer"
           className="-mx-[16px] mt-[14px] -mb-[14px] flex min-h-[49px] items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]">

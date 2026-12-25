@@ -34,12 +34,12 @@ export function useBottomTabBarShown(): boolean {
 /**
  * `null` while the bar is in sight; else the px the window has given the
  * keyboard. The bar, out of sight, keeps the rest of its height, so a field
- * above it never drops as the window shrinks.
+ * above it never drops as the window shrinks, nor rises early as it grows back.
  */
 export function useHeldTabBar(): number | null {
   const shown = useBottomTabBarShown();
   const taken = useKeyboardTakenHeight();
-  return shown ? null : taken;
+  return shown && taken === 0 ? null : taken;
 }
 
 /** Carries `useHeldTabBar` to the classes that size what is left of the bar. */
@@ -49,6 +49,13 @@ export function heldTabBarStyle(
   return held === null
     ? undefined
     : ({ '--keyboard-taken': `${held}px` } as React.CSSProperties);
+}
+
+/** The bottom edge of a phone surface that ends above the bar, or above what the keyboard has left of it. */
+export function aboveTabBarClass(held: number | null): string {
+  return held === null
+    ? 'max-sm:bottom-tab-bar'
+    : 'max-sm:bottom-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]';
 }
 
 /**

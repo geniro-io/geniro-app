@@ -29,6 +29,7 @@ import type {
 import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
 import type { PracticeProjectPreset } from '../practice/use-practice';
 import { projectTextDrafts } from './project-instructions-form';
+import { projectSaves } from './project-saves';
 
 const SAMPLE_PRESET = {
   name: 'Shop website (sample)',
@@ -196,6 +197,7 @@ let guards: BeforeSendGuards = createBeforeSendGuards();
 
 beforeEach(() => {
   projectTextDrafts.clear();
+  projectSaves.clear();
   guards = createBeforeSendGuards();
   knowledgeApi.knowledgeCounts.mockResolvedValue({
     places: [],

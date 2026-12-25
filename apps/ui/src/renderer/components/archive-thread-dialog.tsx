@@ -300,10 +300,6 @@ export function closesTask(
   );
 }
 
-function failureReason(err: unknown): string {
-  return describeDaemonError(err).replace(/[.!?]+$/, '');
-}
-
 function linkedTaskName(task: ArchiveLinkedTask): string {
   return task.identifier === null
     ? task.title
@@ -562,11 +558,12 @@ export function useArchiveThread({
   teamsApi?: DaemonApis['teams'] | null;
   /** Reads the background processes a thread holds open; null reads none. */
   chatsApi?: DaemonApis['chats'] | null;
-  /** Reads the thread's board card and moves the ones the user keeps ticked to Done; null offers none. */
+  /** Reads the thread's board card, offered to be closed with the archive; null offers none. */
   tasksApi?: DaemonApis['tasks'] | null;
   archive: (
     target: ArchiveTarget,
     lessons: ArchiveChatLessonsEnum | undefined,
+    closeTaskId: string | undefined,
   ) => Promise<void>;
 }): ArchiveThreadFlow {
   const [target, setTarget] = useState<ArchiveTarget | null>(null);
@@ -771,35 +768,17 @@ export function useArchiveThread({
         : linkedTasksKnown(reading.tasks, taskPicks)
           ? reading.tasks
           : await reading.settled;
-    const closing = known.filter((task) => closesTask(task, taskPicks));
-    for (const task of closing) {
-      try {
-        await tasksApi?.moveTaskStatus({
-          taskId: task.id,
-          moveTaskStatusDto: { from: task.status, to: TaskStatus.Done },
-        });
-      } catch (err) {
-        setError(
-          `Could not close ${linkedTaskName(task)} — ${failureReason(err)}.`,
-        );
-        setLinkedTasksRead((read) => read + 1);
-        setBusy(false);
-        return;
-      }
-    }
+    const closing = known.find((task) => closesTask(task, taskPicks));
     try {
       await archive(
         target,
         offersLessons ? (extractLessons ? 'reflect' : 'skip') : undefined,
+        closing?.id,
       );
       setTarget(null);
     } catch (err) {
-      setError(
-        closing.length === 0
-          ? describeDaemonError(err)
-          : `${failureReason(err)} — already moved to Done: ${closing.map(linkedTaskName).join(', ')}.`,
-      );
-      if (closing.length > 0) {
+      setError(describeDaemonError(err));
+      if (closing !== undefined) {
         setLinkedTasksRead((read) => read + 1);
       }
     } finally {
@@ -811,7 +790,6 @@ export function useArchiveThread({
     offersLessons,
     extractLessons,
     closeLinkedTasks,
-    tasksApi,
     taskPicks,
   ]);
 

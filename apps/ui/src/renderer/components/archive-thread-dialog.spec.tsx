@@ -352,6 +352,7 @@ describe('ArchiveThreadDialog', () => {
 type Archive = (
   target: ArchiveTarget,
   lessons: ArchiveChatLessonsEnum | undefined,
+  closeTaskId: string | undefined,
 ) => Promise<void>;
 
 function Harness({
@@ -471,7 +472,7 @@ describe('useArchiveThread', () => {
 
     await press('Archive');
 
-    expect(archive).toHaveBeenCalledWith(SETTLED, 'reflect');
+    expect(archive).toHaveBeenCalledWith(SETTLED, 'reflect', undefined);
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
@@ -484,7 +485,7 @@ describe('useArchiveThread', () => {
     });
     await press('Archive');
 
-    expect(archive).toHaveBeenCalledWith(SETTLED, 'skip');
+    expect(archive).toHaveBeenCalledWith(SETTLED, 'skip', undefined);
   });
 
   it('archives with no lessons choice when the thread has no signals', async () => {
@@ -493,7 +494,7 @@ describe('useArchiveThread', () => {
 
     await press('Archive');
 
-    expect(archive).toHaveBeenCalledWith(SETTLED, undefined);
+    expect(archive).toHaveBeenCalledWith(SETTLED, undefined, undefined);
   });
 
   it('keeps the dialog up with the error when the archive fails', async () => {
@@ -990,28 +991,96 @@ describe('useArchiveThread — linked board cards', () => {
     }
   });
 
-  it('moves a ticked card to Done from its column before the thread is archived', async () => {
-    const calls: string[] = [];
-    const move = vi.fn(() => {
-      calls.push('move');
-      return Promise.resolve(CARD);
-    });
-    const archive = vi.fn<Archive>(() => {
-      calls.push('archive');
-      return Promise.resolve();
-    });
-    renderTaskFlow({ move, archive });
+  function refusal(status: number, code: string, message: string): Error {
+    return new Error(
+      `daemon POST /v1/chats/run-1/archive failed (${status}): ${JSON.stringify({ statusCode: status, code, message })}`,
+    );
+  }
+
+  it('asks the daemon to close the ticked card with the archive, and moves nothing itself', async () => {
+    const { move, archive } = renderTaskFlow();
     await openDialog();
     await settle();
 
     await press('Archive');
 
-    expect(move).toHaveBeenCalledWith({
-      taskId: 'task-12',
-      moveTaskStatusDto: { from: TaskStatus.InProgress, to: TaskStatus.Done },
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined, 'task-12');
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it('leaves the card exactly as stored when the daemon refuses the archive', async () => {
+    const stored = { status: CARD.status, doneStamps: 0 };
+    const move = vi.fn(
+      ({ moveTaskStatusDto }: { moveTaskStatusDto: { to: TaskStatus } }) => {
+        stored.status = moveTaskStatusDto.to;
+        stored.doneStamps += moveTaskStatusDto.to === TaskStatus.Done ? 1 : 0;
+        return Promise.resolve(CARD);
+      },
+    );
+    const { readTask } = renderTaskFlow({
+      move,
+      archive: vi.fn<Archive>(() =>
+        Promise.reject(refusal(500, 'INTERNAL', 'Internal server error')),
+      ),
     });
-    expect(calls).toEqual(['move', 'archive']);
-    expect(archive).toHaveBeenCalledWith(LINKED, undefined);
+    await openDialog();
+    await settle();
+
+    act(() => button('Archive').focus());
+    await press('Archive');
+    await settle();
+
+    expect(stored).toEqual({ status: CARD.status, doneStamps: 0 });
+    expect(document.body.textContent).toContain('Internal server error');
+    expect(document.body.textContent).not.toContain('daemon POST');
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    await expectAskedAnew(button('Archive'));
+    expect(readTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the card as the daemon left it when the archive got no answer', async () => {
+    const readTask = vi
+      .fn()
+      .mockResolvedValueOnce(CARD)
+      .mockResolvedValue({ ...CARD, status: TaskStatus.Done });
+    renderTaskFlow({
+      readTask,
+      archive: vi.fn<Archive>(() =>
+        Promise.reject(new DOMException('timed out', 'TimeoutError')),
+      ),
+    });
+    await openDialog();
+    await settle();
+
+    await press('Archive');
+    await settle();
+
+    expect(readTask).toHaveBeenCalledTimes(2);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('says the thread was filed and its card was not closed, and asks for the card again on a second press', async () => {
+    const archive = vi.fn<Archive>(() =>
+      Promise.reject(
+        refusal(
+          400,
+          'ARCHIVED_CARD_NOT_CLOSED',
+          'The thread is archived, but its card was not closed: disk full',
+        ),
+      ),
+    );
+    renderTaskFlow({ archive });
+    await openDialog();
+    await settle();
+
+    await press('Archive');
+    await settle();
+
+    expect(document.body.textContent).toContain(
+      'The thread is archived, but its card was not closed: disk full',
+    );
+    await press('Archive');
+    expect(archive).toHaveBeenLastCalledWith(LINKED, undefined, 'task-12');
   });
 
   it('closes nothing when "Close linked tasks" is unticked, and still archives', async () => {
@@ -1025,11 +1094,11 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rowBox().getAttribute('aria-checked')).toBe('false');
     await press('Archive');
     expect(move).not.toHaveBeenCalled();
-    expect(archive).toHaveBeenCalledWith(LINKED, undefined);
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined, undefined);
   });
 
   it('marks a card whose pull request is still open "PR not merged" and leaves it unticked until the user ticks it', async () => {
-    const { move, pullRequests } = renderTaskFlow({
+    const { archive, pullRequests } = renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
       pullRequests: vi.fn(() => Promise.resolve([prResult({ state: 'open' })])),
     });
@@ -1049,10 +1118,7 @@ describe('useArchiveThread — linked board cards', () => {
     await click(rowBox());
     await press('Archive');
 
-    expect(move).toHaveBeenCalledWith({
-      taskId: 'task-12',
-      moveTaskStatusDto: { from: TaskStatus.InProgress, to: TaskStatus.Done },
-    });
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined, 'task-12');
   });
 
   function pending<T>(): {
@@ -1071,20 +1137,9 @@ describe('useArchiveThread — linked board cards', () => {
 
   it('waits on a press made while the pull requests are still being read, then closes the card they show merged', async () => {
     const read = pending<PullRequestRefResult[]>();
-    const calls: string[] = [];
-    const move = vi.fn(() => {
-      calls.push('move');
-      return Promise.resolve(CARD);
-    });
-    const archive = vi.fn<Archive>(() => {
-      calls.push('archive');
-      return Promise.resolve();
-    });
-    renderTaskFlow({
+    const { archive } = renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
       pullRequests: vi.fn(() => read.promise),
-      move,
-      archive,
     });
     await openDialog();
     await settle();
@@ -1102,11 +1157,7 @@ describe('useArchiveThread — linked board cards', () => {
       read.resolve([prResult({ state: 'merged' })]);
     });
 
-    expect(move).toHaveBeenCalledWith({
-      taskId: 'task-12',
-      moveTaskStatusDto: { from: TaskStatus.InProgress, to: TaskStatus.Done },
-    });
-    expect(calls).toEqual(['move', 'archive']);
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined, 'task-12');
   });
 
   it('archives without closing the card when the pull request read it waited on fails', async () => {
@@ -1124,12 +1175,12 @@ describe('useArchiveThread — linked board cards', () => {
     });
 
     expect(move).not.toHaveBeenCalled();
-    expect(archive).toHaveBeenCalledWith(LINKED, undefined);
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined, undefined);
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('ticks a card whose pull requests are all merged', async () => {
-    const { move } = renderTaskFlow({
+    const { archive } = renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
       pullRequests: vi.fn(() =>
         Promise.resolve([prResult({ state: 'merged' })]),
@@ -1141,59 +1192,6 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rows()[0]?.textContent).not.toContain('PR not merged');
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
     await press('Archive');
-    expect(move).toHaveBeenCalled();
-  });
-
-  it('keeps the dialog up naming the card, archives nothing and reads the card again when its move fails', async () => {
-    const { readTask, archive, move } = renderTaskFlow({
-      move: vi.fn(() =>
-        Promise.reject(
-          new Error(
-            'daemon PATCH /v1/tasks/task-12/status failed (409): {"statusCode":409,"code":"TASK_STATUS_CONFLICT","message":"The card moved on the board since it was read."}',
-          ),
-        ),
-      ),
-    });
-    await openDialog();
-    await settle();
-
-    act(() => button('Archive').focus());
-    await press('Archive');
-    await settle();
-
-    await expectAskedAnew(button('Archive'));
-    expect(move).toHaveBeenCalledTimes(1);
-    expect(archive).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain(
-      'Could not close GEN-12 Fix the login link — The card moved on the board since it was read.',
-    );
-    expect(document.body.textContent).not.toContain('daemon PATCH');
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(readTask).toHaveBeenCalledTimes(2);
-  });
-
-  it('names the cards it already moved when the archive itself fails, and reads them again', async () => {
-    const { readTask, move } = renderTaskFlow({
-      archive: vi.fn<Archive>(() =>
-        Promise.reject(
-          new Error(
-            'daemon POST /v1/chats/run-1/archive failed (500): {"statusCode":500,"message":"Internal server error"}',
-          ),
-        ),
-      ),
-    });
-    await openDialog();
-    await settle();
-
-    await press('Archive');
-    await settle();
-
-    expect(move).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain(
-      'Internal server error — already moved to Done: GEN-12 Fix the login link.',
-    );
-    expect(document.body.textContent).not.toContain('daemon POST');
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(readTask).toHaveBeenCalledTimes(2);
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined, 'task-12');
   });
 });

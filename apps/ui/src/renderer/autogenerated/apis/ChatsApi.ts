@@ -125,6 +125,7 @@ export interface ChatsApiApplyRecommendationsRequest {
 export interface ChatsApiArchiveChatRequest {
     runId: string;
     lessons?: ArchiveChatLessonsEnum;
+    closeTaskId?: string;
 }
 
 export interface ChatsApiCancelChatRequest {
@@ -771,6 +772,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         if (requestParameters['lessons'] != null) {
             queryParameters['lessons'] = requestParameters['lessons'];
+        }
+
+        if (requestParameters['closeTaskId'] != null) {
+            queryParameters['closeTaskId'] = requestParameters['closeTaskId'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

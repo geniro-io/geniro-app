@@ -16281,6 +16281,7 @@ export function Chats({
                                             narrowViewport,
                                             awaitingKindOf(awaitingRequests) ===
                                               'approval',
+                                            composerButton?.label === 'Queue',
                                           )
                                         : hosted !== null &&
                                             (!streaming || compactComposer)

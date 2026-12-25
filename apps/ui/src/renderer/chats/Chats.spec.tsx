@@ -25997,6 +25997,22 @@ describe('Chats — every card that waits on the user is pinned', () => {
     expect(dockTabs(container)).toContain('Lessons · 1');
   });
 
+  it('promises no moving on under a question the working agent is stopped on: a message queues', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      questionRow('r1', 9, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(dockOf(container)).not.toBeNull();
+    expect(container.querySelector('textarea[aria-label="Message the agent"]')!
+      .getAttribute('placeholder')).toBe(
+      'Answer the question above — your message will queue…',
+    );
+  });
+
   it('with only a recommendations card docked, the composer keeps its usual placeholder and the header shows no awaiting pill', async () => {
     api.listChats.mockResolvedValue([ANALYSIS_RUN]);
     api.listRunItems.mockResolvedValue([

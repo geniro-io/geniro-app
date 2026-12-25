@@ -10,6 +10,12 @@ const IDLE = { archived: false, working: false, team: false };
 describe('questionWaitingPlaceholder', () => {
   it('keeps the short form on a phone', () => {
     expect(questionWaitingPlaceholder(true)).toBe('Or write to move on…');
+    expect(questionWaitingPlaceholder(true, false, true)).toBe(
+      'Your message will queue…',
+    );
+    expect(questionWaitingPlaceholder(true, true, true)).toBe(
+      'Your message will queue…',
+    );
   });
 });
 

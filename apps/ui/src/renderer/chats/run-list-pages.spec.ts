@@ -6,9 +6,11 @@ import { inScope, olderPageQuery, reconcileListing } from './run-list-pages';
 
 /** A run created `day` days into 2026; `archived` puts it on the shelf. */
 function run(id: string, day: number, archived = true): ChatRun {
+  const at = new Date(Date.UTC(2026, 0, day)).toISOString();
   return {
     id,
-    createdAt: new Date(Date.UTC(2026, 0, day)).toISOString(),
+    createdAt: at,
+    lastActivityAt: at,
     archivedAt: archived ? '2026-12-31T00:00:00.000Z' : null,
   } as ChatRun;
 }

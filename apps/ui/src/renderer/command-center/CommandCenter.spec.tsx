@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useContext } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +7,8 @@ import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { rowMenuLabels } from '../__tests__/row-menu';
+import type { ThreadMessage } from '../chats/hosted-thread';
+import { ThreadBoardContext } from '../chats/thread-done-context';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
@@ -14,6 +16,7 @@ import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_HOVER_CLASS,
 } from '../components/attention-chip';
+import { ThreadUnarchiveContext } from '../components/thread-archive';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
@@ -32,6 +35,7 @@ const { probes, fakes } = vi.hoisted(() => {
         onOpenThread: (runId: string) => void;
         workingThreads: readonly WorkingThread[];
         managerNotices?: unknown;
+        showMessage?: ThreadMessage | null;
       } | null,
     },
     fakes: {
@@ -116,8 +120,22 @@ vi.mock('./manager-dock', () => ({
     workingThreads: readonly WorkingThread[];
   }) => {
     probes.dock = props;
+    const board = useContext(ThreadBoardContext);
+    const unarchive = useContext(ThreadUnarchiveContext);
     return (
       <div data-slot="stub-manager-dock">
+        <button
+          type="button"
+          data-slot="stub-chat-retry"
+          onClick={() => void board?.retry?.('run-f')}>
+          Retry in chat
+        </button>
+        <button
+          type="button"
+          data-slot="stub-chat-unarchive"
+          onClick={unarchive?.('run-f') ?? undefined}>
+          Unarchive in chat
+        </button>
         <button
           type="button"
           data-slot="stub-open-chat"
@@ -253,6 +271,7 @@ function managerNoticesOf(unresolved: number) {
     doneDismissedFinish: new Map(),
     doneDismissedAt: new Map(),
     unresolved,
+    reload: vi.fn(),
     dismiss: vi.fn(),
     dismissDone: vi.fn(),
   };
@@ -325,6 +344,7 @@ async function settle(): Promise<void> {
 interface PageOptions {
   active?: boolean;
   phoneHomeSignal?: number;
+  managerMessage?: ThreadMessage;
   client?: DaemonClient;
 }
 
@@ -338,6 +358,7 @@ function drawPage(options: PageOptions = {}): void {
           client={options.client ?? ({} as DaemonClient)}
           active={options.active ?? true}
           phoneHomeSignal={options.phoneHomeSignal}
+          managerMessage={options.managerMessage}
           onOpenThread={onOpenThread}
         />
       </NoticeHostProvider>,
@@ -441,6 +462,18 @@ describe('CommandCenter — showing a thread on the canvas', () => {
 
     clickOn(container.querySelector('[data-slot="command-center-chat-close"]'));
     expect(chat.hidden).toBe(true);
+  });
+
+  it('opens the manager’s chat on the message a search hit names', async () => {
+    const managerMessage = { runId: 'mgr', seq: 12 };
+    await renderPage({ managerMessage });
+
+    expect(
+      container.querySelector<HTMLElement>(
+        '[data-slot="command-center-chat-bounds"]',
+      )!.hidden,
+    ).toBe(false);
+    expect(probes.dock!.showMessage).toEqual(managerMessage);
   });
 
   it('moves the project filter to the thread’s project when another project is picked', async () => {
@@ -838,6 +871,50 @@ describe('CommandCenter — the Inbox gallery', () => {
     expect(gallery()!.textContent).not.toContain('the chat is busy');
   });
 
+  it("says why a failed thread's Retry in the manager chat was refused, and leaves the Inbox alone", async () => {
+    const failed = cardOf('run-f', 'p1') as { run: { status: string } };
+    failed.run.status = 'failed';
+    fakes.board = boardOf([failed]);
+    fakes.requests = { requests: [], error: null, answer: vi.fn() };
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: vi.fn(() => Promise.reject(new Error('the chat is busy'))),
+      },
+    };
+    await renderPage();
+
+    clickOn(container.querySelector('[data-slot="stub-chat-retry"]'));
+    await settle();
+
+    expect(
+      document.body.querySelector('[data-slot="action-notice"]')?.textContent,
+    ).toContain('the chat is busy');
+    clickOn(needsToggle());
+    expect(gallery()!.textContent).not.toContain('the chat is busy');
+  });
+
+  it('shows decisions that could not be read as a failure with Retry, not as an empty Inbox', async () => {
+    const notices = { ...managerNoticesOf(0), notices: null };
+    fakes.managerNotices = notices;
+    fakes.noticeStore = { notices: null };
+    fakes.board = boardOf([cardOf('run-d', 'p1', 'done')]);
+    fakes.requests = {
+      requests: [],
+      loaded: true,
+      error: null,
+      answer: vi.fn(),
+      retry: vi.fn(),
+    };
+    await renderPage();
+
+    clickOn(needsToggle());
+
+    expect(gallery()!.textContent).not.toContain('All caught up');
+    clickOn(gallery()!.querySelector('[data-slot="load-failed"] button'));
+    expect(notices.reload).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the gallery from the header button, with no sidebar list', async () => {
     await renderPage();
     expect(gallery()).toBeNull();
@@ -1192,6 +1269,75 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
         .textContent,
     ).toBe('2');
     expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 2');
+  });
+
+  it('takes a refusal away when the same press is made again, and leaves another action’s notice', async () => {
+    const refusedOnce = (reason: string) =>
+      vi
+        .fn(() => Promise.resolve())
+        .mockImplementationOnce(() => Promise.reject(new Error(reason)));
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: refusedOnce('the chat is busy'),
+        unarchiveChat: refusedOnce('daemon gone'),
+      },
+    };
+    await renderPage();
+    const shown = () =>
+      container.querySelector('[data-slot="action-notice"]')?.textContent ?? '';
+    const press = async (slot: string): Promise<void> => {
+      clickOn(container.querySelector(`[data-slot="${slot}"]`));
+      await settle();
+    };
+
+    await press('stub-chat-retry');
+    expect(shown()).toContain('the chat is busy');
+    await press('stub-chat-retry');
+    await vi.waitFor(() => expect(shown()).toBe(''));
+
+    await press('stub-chat-unarchive');
+    await press('stub-chat-retry');
+    expect(shown()).toContain('daemon gone');
+    expect(container.querySelector('.animate-fade-out')).toBeNull();
+    await press('stub-chat-unarchive');
+    await vi.waitFor(() => expect(shown()).toBe(''));
+  });
+
+  it('shows a refusal pressed in the chat over the chat that fills a phone, and on the page once it is closed or left', async () => {
+    stubMatchMedia(true);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: vi.fn(() => Promise.reject(new Error('the chat is busy'))),
+        unarchiveChat: vi.fn(() => Promise.reject(new Error('daemon gone'))),
+      },
+    };
+    await renderPage();
+    openChat();
+    const texts = () =>
+      [...container.querySelectorAll('[data-slot="action-notice"]')].map(
+        (notice) => [
+          notice.closest('[data-slot="command-center-chat"]') !== null,
+          notice.querySelector('[data-slot="action-notice-detail"]')!
+            .textContent,
+        ],
+      );
+
+    clickOn(container.querySelector('[data-slot="stub-chat-retry"]'));
+    await settle();
+    expect(texts()).toEqual([[true, 'the chat is busy']]);
+
+    clickOn(container.querySelector('[data-slot="stub-chat-unarchive"]'));
+    await settle();
+    expect(texts()).toEqual([[true, 'daemon gone']]);
+
+    await renderPage({ active: false });
+    expect(texts()).toEqual([[false, 'daemon gone']]);
+
+    await renderPage();
+    clickOn(container.querySelector('[data-slot="command-center-chat-close"]'));
+    expect(texts()).toEqual([[false, 'daemon gone']]);
   });
 
   it('leaves the graph as last drawn while the chat covers it on a phone, and redraws it once the chat closes', async () => {

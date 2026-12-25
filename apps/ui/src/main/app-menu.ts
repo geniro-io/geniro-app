@@ -61,6 +61,7 @@ export function applicationMenuTemplate({
   version,
   openGuide,
   openPractice,
+  reload,
   componentCatalogUrl = null,
 }: {
   /** What macOS calls this app — electron-builder's `productName`. */
@@ -71,6 +72,8 @@ export function applicationMenuTemplate({
   openGuide: () => void;
   /** Help → Practice with sample items: bring the main window up and open the practice in it. */
   openPractice: () => void;
+  /** Reload and Force Reload; never the roles, which reload the whole window under the in-app browser. */
+  reload: (ignoreCache: boolean) => void;
   /**
    * Where the component catalog is served, or null to omit its row entirely.
    *
@@ -123,8 +126,16 @@ export function applicationMenuTemplate({
     {
       label: 'View',
       submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
+        {
+          label: 'Reload',
+          accelerator: 'CmdOrCtrl+R',
+          click: () => reload(false),
+        },
+        {
+          label: 'Force Reload',
+          accelerator: 'Shift+CmdOrCtrl+R',
+          click: () => reload(true),
+        },
         // Beside the two Reloads because it is the same act one layer down:
         // Reload throws away what the WINDOW holds, this throws away what the
         // DAEMON holds about the CLIs — their models, the settings each model
@@ -299,6 +310,7 @@ export function installApplicationMenu({
   isDev,
   openGuide,
   openPractice,
+  reload,
 }: {
   /**
    * Whether this launch is a development one — `main/index.ts` reads it from
@@ -309,6 +321,7 @@ export function installApplicationMenu({
   isDev: boolean;
   openGuide: () => void;
   openPractice: () => void;
+  reload: (ignoreCache: boolean) => void;
 }): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
@@ -317,6 +330,7 @@ export function installApplicationMenu({
         name: app.getName(),
         openGuide,
         openPractice,
+        reload,
         // The same reading the About panel above this row and the updater's
         // `currentVersion` already take, so the three cannot disagree. Under a
         // DEV launch it is Electron's own version — there is no app bundle to

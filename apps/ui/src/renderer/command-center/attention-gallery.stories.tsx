@@ -97,6 +97,24 @@ type Story = StoryObj<typeof meta>;
 /** One card at a time, every kind it draws: a question, an approval, a failed thread and a finished one. */
 export const AllKinds: Story = {};
 
+/** One source could not be read: the cards it has stay, with the reason and Retry above them. */
+export const ReadFailed: Story = {
+  args: {
+    loaded: true,
+    error: 'Finished threads and decisions waiting for you could not be read.',
+    onRetry: () => undefined,
+  },
+};
+
+/** Nothing could be shown because a source failed: never "All caught up". */
+export const ReadFailedEmpty: Story = {
+  args: {
+    ...ReadFailed.args,
+    cards: [],
+    counts: attentionCountsOf([]),
+  },
+};
+
 /** Two questions: the pager under the card counts them. */
 export const Questions: Story = {
   args: {

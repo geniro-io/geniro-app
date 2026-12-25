@@ -31,6 +31,7 @@ import {
 } from '../components/live-value';
 import { PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
+import { DialogTakesBackContext } from '../components/ui/dialog';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -109,6 +110,9 @@ const CHANGED_CODES: ReadonlySet<string> = new Set([
 ]);
 const CHANGED_MEANWHILE =
   'This document changed after you opened it, so nothing was deleted. Look at it again, then try once more.';
+
+const NEWER_PROPOSAL =
+  'A newer change took the place of the one you were reading. Read it before you decide.';
 
 const ARCHIVED_NOTICE = 'knowledge-archived';
 
@@ -224,6 +228,12 @@ export function Knowledge({
   );
   const [tab, setTab] = useState<DocumentTab>('document');
   const [mode, setMode] = useState<Mode>('read');
+  /** The document as the edit form took it: what its save quotes, whatever was read since. */
+  const [editing, setEditing] = useState<KnowledgeDocumentDetailDto | null>(
+    null,
+  );
+  /** The proposal that took the place of the one on screen. */
+  const [newerProposal, setNewerProposal] = useState<string | null>(null);
   const form = useOwnLiveValue<KnowledgeFormValue>(EMPTY_FORM);
   const moveState = useOwnLiveValue<KnowledgeMoveState>(null);
   const recheck = useOwnLiveValue(0);
@@ -350,8 +360,19 @@ export function Knowledge({
       if (wanted.current !== id) {
         return;
       }
+      const shownAt = revision?.createdAt;
       try {
-        await loadDocument(id);
+        const proposal = (await loadDocument(id))?.proposal ?? null;
+        if (
+          shownAt !== undefined &&
+          proposal !== null &&
+          proposal.createdAt > shownAt
+        ) {
+          setNewerProposal(proposal.id);
+          if (phone) {
+            inApp.show({ icon: <Info />, title: NEWER_PROPOSAL });
+          }
+        }
       } catch (err: unknown) {
         lost(id, err);
       }
@@ -390,6 +411,7 @@ export function Knowledge({
           setOpening(null);
           setOpenId(id);
           setMode('read');
+          setLeaving(null);
           setStale(false);
           setGone(false);
           setFormErrors({});
@@ -578,7 +600,11 @@ export function Knowledge({
       body: open.body,
       place: open.place,
     };
+    // A read still under way would close the form it lands on.
+    generation.current += 1;
+    setOpening(null);
     setInfo(null);
+    setEditing(open);
     form.set(next);
     moveState.set(null);
     startForm.current = next;
@@ -587,7 +613,7 @@ export function Knowledge({
     setMode('edit');
   };
 
-  const cancelForm = (): void => {
+  const cancelForm = useLatestCallback((): void => {
     if (gone && document !== null) {
       closeDocument();
       setInfo(alreadyDeleted(document.title));
@@ -596,6 +622,17 @@ export function Knowledge({
     setStale(false);
     setFormErrors({});
     setMode('read');
+    if (document !== null) {
+      void reread(document.id);
+    }
+  }, [closeDocument, reread]);
+
+  const leaveForm = (): void => {
+    if (hasUnsavedEdits()) {
+      setLeaving(() => cancelForm);
+    } else {
+      cancelForm();
+    }
   };
 
   const refuseField = (err: unknown): void => {
@@ -666,14 +703,13 @@ export function Knowledge({
   );
 
   const save = async (): Promise<void> => {
-    if (apis === null || document === null) {
+    if (apis === null || editing === null) {
       return;
     }
     const value = form.get();
     const handle = value.handle.trim();
-    const refiled =
-      value.place !== document.place || handle !== document.handle;
-    const rewritten = rewritesText(value, document);
+    const refiled = value.place !== editing.place || handle !== editing.handle;
+    const rewritten = rewritesText(value, editing);
     const sendable = refiled
       ? moveSendable(moveState.get(), value.place, handle)
       : null;
@@ -686,12 +722,12 @@ export function Knowledge({
       const saved =
         sendable !== null
           ? await apis.knowledge.moveKnowledge({
-              id: document.id,
+              id: editing.id,
               moveKnowledgeDto: {
                 to: value.place,
-                rev: document.rev,
+                rev: editing.rev,
                 consent: sendable.preview.consent,
-                ...(handle === document.handle ? {} : { handle }),
+                ...(handle === editing.handle ? {} : { handle }),
                 ...(rewritten
                   ? {
                       title: value.title,
@@ -703,17 +739,16 @@ export function Knowledge({
             })
           : rewritten
             ? await apis.knowledge.updateKnowledge({
-                id: document.id,
+                id: editing.id,
                 updateKnowledgeDto: {
-                  rev: document.rev,
+                  rev: editing.rev,
                   title: value.title,
                   whenToRead: value.whenToRead,
                   body: value.body,
-                  handle,
                 },
               })
             : null;
-      await openDocument(document.id);
+      await openDocument(editing.id);
       done(
         saved === null
           ? 'Nothing changed'
@@ -959,16 +994,25 @@ export function Knowledge({
 
   const loadingDoc = opening !== null && opening !== document?.id;
   const docOpen = loadingDoc || openId !== null || mode === 'new';
+  // While the page asks about unsaved text no entry is held, so a Back pressed
+  // then closes nothing behind the question; the answer takes them again.
+  const holdsBack = phone && leaving === null;
   const pageBack = usePhoneBackEntry(
     'knowledge-page',
-    phone && onBack !== undefined,
+    holdsBack && onBack !== undefined,
     () => onBack?.(),
-    { stackedOwners: ['knowledge'] },
+    { stackedOwners: ['knowledge', 'knowledge-form'] },
   );
   const phoneBack = usePhoneBackEntry(
     'knowledge',
-    phone && docOpen,
-    mode === 'read' || loadingDoc ? closeDocument : cancelForm,
+    holdsBack && (loadingDoc || openId !== null),
+    mode === 'read' || loadingDoc ? closeDocument : leaveForm,
+    { stackedOwners: ['knowledge-form'] },
+  );
+  const formBack = usePhoneBackEntry(
+    'knowledge-form',
+    holdsBack && mode !== 'read',
+    leaveForm,
   );
   const listVisible = phone ? !docOpen : !tablet || !docOpen || listForced;
   const docVisible = !phone || docOpen;
@@ -993,13 +1037,18 @@ export function Knowledge({
         onDismiss={() => setError(null)}
       />
     );
+  const shownInfo =
+    info ??
+    (newerProposal !== null && newerProposal === revision?.id
+      ? NEWER_PROPOSAL
+      : null);
   const infoLine =
-    info === null ? null : (
+    shownInfo === null ? null : (
       <p
         role="status"
         className="type-description m-0 flex items-center gap-[8px] text-muted-foreground">
         <Info aria-hidden="true" className="size-[14px] shrink-0" />
-        {info}
+        {shownInfo}
       </p>
     );
 
@@ -1023,7 +1072,7 @@ export function Knowledge({
           isNew={isNew}
           handle={<FormHandle draft={form} />}
           listToggle={listToggle}
-          onCancel={cancelForm}
+          onCancel={formBack}
           onReload={() => void reloadStale()}
           moveState={isNew ? undefined : moveState}
         />
@@ -1045,10 +1094,10 @@ export function Knowledge({
               onEdit={() => setFormErrors(clearErrors)}
               onSubmit={() => void (isNew ? create() : save())}
               move={
-                isNew || document === null
+                isNew || editing === null
                   ? undefined
                   : {
-                      saved: document,
+                      saved: editing,
                       check: checkMove,
                       state: moveState,
                       recheck,
@@ -1254,19 +1303,21 @@ export function Knowledge({
           </section>
         ) : null}
       </div>
-      <ConfirmDialog
-        open={leaving !== null}
-        title="Leave without saving?"
-        confirmLabel="Discard"
-        busyLabel="Discarding…"
-        onCancel={() => setLeaving(null)}
-        onConfirm={() => {
-          const go = leaving;
-          setLeaving(null);
-          go?.();
-        }}>
-        Your edits to this document are lost.
-      </ConfirmDialog>
+      <DialogTakesBackContext.Provider value={false}>
+        <ConfirmDialog
+          open={leaving !== null}
+          title="Leave without saving?"
+          confirmLabel="Discard"
+          busyLabel="Discarding…"
+          onCancel={() => setLeaving(null)}
+          onConfirm={() => {
+            const go = leaving;
+            setLeaving(null);
+            go?.();
+          }}>
+          Your edits to this document are lost.
+        </ConfirmDialog>
+      </DialogTakesBackContext.Provider>
     </div>
   );
 }

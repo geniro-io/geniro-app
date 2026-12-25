@@ -11,6 +11,8 @@ export interface ManagerNotices {
   notices: ReadonlyMap<string, SettingsNotice> | null;
   /** The first read has answered or failed, so what is counted from these stands until they change. */
   read: boolean;
+  /** Read the notices and the dismissals again. */
+  reload: () => void;
   /** Per thread, the seq of the newest Done row the user dismissed. */
   doneDismissedThrough: ReadonlyMap<string, number>;
   /** Per thread, the board's `finishKey` of the finish the user dismissed. */
@@ -211,6 +213,7 @@ export function useManagerNotices(
     () => ({
       notices,
       read,
+      reload,
       doneDismissedThrough,
       doneDismissedFinish,
       doneDismissedAt,
@@ -221,6 +224,7 @@ export function useManagerNotices(
     [
       notices,
       read,
+      reload,
       doneDismissedThrough,
       doneDismissedFinish,
       doneDismissedAt,

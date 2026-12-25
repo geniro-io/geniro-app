@@ -1578,12 +1578,14 @@ describe('registerIpc browser channels', () => {
   const noteUserAddress = vi.fn();
   const labelTab = vi.fn();
   const focusActiveTab = vi.fn();
+  const setPaneInUse = vi.fn();
   const browser = {
     setBounds,
     openTab,
     noteUserAddress,
     labelTab,
     focusActiveTab,
+    setPaneInUse,
   };
 
   beforeEach(() => {
@@ -1630,6 +1632,21 @@ describe('registerIpc browser channels', () => {
     expect(mocks.fromWebContents).toHaveBeenCalledWith(sender);
     expect(setBounds).toHaveBeenNthCalledWith(1, 'run-1', bounds, { sender });
     expect(setBounds).toHaveBeenNthCalledWith(2, 'run-1', null, { sender });
+  });
+
+  it("tells the browser whose pane the user is in, by the sender's own window, refusing a malformed run id", () => {
+    const sender = { id: 7 };
+
+    handler(IPC.browserPaneInUse)({ sender }, 'run-1');
+    handler(IPC.browserPaneInUse)({ sender }, null);
+
+    expect(setPaneInUse.mock.calls).toEqual([
+      ['run-1', sender],
+      [null, sender],
+    ]);
+    expect(() => handler(IPC.browserPaneInUse)({ sender }, 42)).toThrow(
+      ZodError,
+    );
   });
 
   it('labels a tab as the user and refuses a colour outside the palette', () => {

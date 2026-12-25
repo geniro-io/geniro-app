@@ -30,6 +30,48 @@ export const SAFE_CONFIG: readonly string[] = [
 ];
 
 /**
+ * {@link SAFE_CONFIG} plus what only a READ may refuse, with no knowledge of
+ * the repository.
+ *
+ * - `core.hooksPath`: a read refreshes the index, and git rewrites it on some
+ *   reads. Each rewrite runs the repository's `post-index-change` hook. The
+ *   actions keep their hooks on purpose.
+ * - `log.showSignature`: on, every `git log` runs the configured signature
+ *   program, whatever its format asks for.
+ * - `diff.submodule`: `diff` starts a second `git diff` inside the submodule,
+ *   under the submodule's own config and without this one's flags.
+ * - `safe.bareRepository`: a git directory committed as plain files arrives with
+ *   an ordinary clone, config included. It is no repository to a read; a real
+ *   `.git`, a `.git` file and a worktree of a bare repository still are.
+ */
+export const READ_CONFIG: readonly string[] = [
+  ...SAFE_CONFIG,
+  '-c',
+  'core.hooksPath=/dev/null',
+  '-c',
+  'log.showSignature=false',
+  '-c',
+  'diff.submodule=short',
+  '-c',
+  'safe.bareRepository=explicit',
+];
+
+/**
+ * The environment every read runs in. A partial clone fetches a missing object
+ * on demand, through whatever transport program the repository's config names,
+ * so a read never fetches. Git before 2.45 does not know the first variable and
+ * is stopped by the second, which allows no protocol at all: `file` would still
+ * run `remote.<name>.uploadpack`.
+ */
+export function gitReadEnv(): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    GIT_NO_LAZY_FETCH: '1',
+    GIT_ALLOW_PROTOCOL: 'none',
+  };
+}
+
+/**
  * The flag every READ that compares the working tree passes (`status`,
  * `diff` against the tree).
  *
@@ -52,10 +94,17 @@ export const IGNORE_SUBMODULE_WORKTREES = '--ignore-submodules=dirty';
  */
 const TRUSTED_SCOPES = new Set(['system', 'global', 'command']);
 
+/** What the repository's own config defines by name, each running a program. */
+interface UntrustedNames {
+  filter: Set<string>;
+  /** Hooks written in config (git 2.54), which `core.hooksPath` does not stop. */
+  hook: Set<string>;
+}
+
 /**
- * The repository-defined filter drivers in a `git config --show-scope
- * --name-only -z --get-regexp '^filter\.'` listing — or null when one of them
- * cannot be neutralised.
+ * The repository-defined filter drivers and hooks in a `git config --show-scope
+ * --name-only -z --get-regexp '^(filter|hook)\.'` listing — or null when one of
+ * them cannot be neutralised.
  *
  * The listing is `<scope>\0<key>\0` per entry. A key is `filter.<name>.<var>`,
  * and `<name>` is everything between the first and LAST dot, since a driver
@@ -69,26 +118,28 @@ const TRUSTED_SCOPES = new Set(['system', 'global', 'command']);
  * `filter.x` and neutralises nothing — measured, the driver still ran. No real
  * tool names a filter that way, so failing closed costs nobody anything.
  */
-function untrustedFilterDrivers(listing: string): string[] | null {
+function untrustedNames(listing: string): UntrustedNames | null {
   const fields = listing.split('\0');
-  const names = new Set<string>();
+  const names: UntrustedNames = { filter: new Set(), hook: new Set() };
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const scope = fields[index]!;
     const key = fields[index + 1]!;
     if (TRUSTED_SCOPES.has(scope)) {
       continue;
     }
+    const section = key.startsWith('hook.') ? 'hook' : 'filter';
+    const start = section.length + 1;
     const last = key.lastIndexOf('.');
-    if (!key.startsWith('filter.') || last <= 'filter.'.length - 1) {
+    if (last < start) {
       continue;
     }
-    const name = key.slice('filter.'.length, last);
+    const name = key.slice(start, last);
     if (name.includes('=')) {
       return null;
     }
-    names.add(name);
+    names[section].add(name);
   }
-  return [...names];
+  return names;
 }
 
 /** The numeric exit status an `execFile` rejection carries, if any. */
@@ -101,8 +152,8 @@ function exitStatus(error: unknown): number | null {
 }
 
 /**
- * {@link SAFE_CONFIG} plus an override for every filter driver the REPOSITORY
- * defines — the config every READ of a folder runs under. Null when the
+ * {@link READ_CONFIG} plus an override for every filter driver and config hook
+ * the REPOSITORY defines — the config every READ of a folder runs under. Null when the
  * repository's config cannot be read or cannot be neutralised, which every
  * caller treats as "git could not answer" rather than reading without it.
  *
@@ -137,38 +188,38 @@ export async function readSafeConfig(
     const { stdout } = await execFileAsync(
       'git',
       [
-        ...SAFE_CONFIG,
+        ...READ_CONFIG,
         'config',
         '--show-scope',
         '--name-only',
         '-z',
         '--get-regexp',
-        '^filter\\.',
+        '^(filter|hook)\\.',
       ],
-      { cwd: dir, timeout: timeoutMs, maxBuffer: 1024 * 1024 },
+      {
+        cwd: dir,
+        env: gitReadEnv(),
+        timeout: timeoutMs,
+        maxBuffer: 1024 * 1024,
+      },
     );
     listing = stdout;
   } catch (error) {
-    // Exit 1 is git's "no key matched" — a repository with no filters at all,
+    // Exit 1 is git's "no key matched" — a repository with none of either,
     // the ordinary case. Anything else (no such directory, no git, an
     // unreadable config) is an answer nobody could vouch for.
     if (exitStatus(error) !== 1) {
       return null;
     }
   }
-  const drivers = untrustedFilterDrivers(listing);
-  if (drivers === null) {
+  const names = untrustedNames(listing);
+  if (names === null) {
     return null;
   }
   return [
-    ...SAFE_CONFIG,
-    // A read refreshes the index, and git rewrites it on some reads. Each rewrite runs
-    // the repository's `post-index-change` hook from the hooks directory, which the
-    // folder's own config picks. Only reads take this, because the actions keep their
-    // hooks on purpose (see SAFE_CONFIG).
-    '-c',
-    'core.hooksPath=/dev/null',
-    ...drivers.flatMap((name) => [
+    ...READ_CONFIG,
+    ...[...names.hook].flatMap((name) => ['-c', `hook.${name}.enabled=false`]),
+    ...[...names.filter].flatMap((name) => [
       '-c',
       `filter.${name}.clean=`,
       '-c',

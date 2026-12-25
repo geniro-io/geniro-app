@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { missedFiresBetween, nextFireAfter } from './next-fire';
+import {
+  dueAfterZoneChange,
+  missedFiresBetween,
+  nextFireAfter,
+} from './next-fire';
 
 type Repeat = Parameters<typeof nextFireAfter>[0];
 
@@ -161,6 +165,56 @@ describe('next-fire', () => {
       expect(nextFireAfter(r, after)?.toISOString()).toBe(
         '2026-06-01T00:00:00.000Z',
       );
+    });
+  });
+
+  describe('dueAfterZoneChange', () => {
+    const daily = repeat({ kind: 'daily', time: '09:00' });
+    const NINE_IN_NEW_YORK = '2026-06-01T13:00:00.000Z';
+    const NINE_IN_BERLIN = '2026-06-01T07:00:00.000Z';
+    const due = (r: Repeat, at: string, from: string, now: string) =>
+      dueAfterZoneChange(r, new Date(at), from, new Date(now))?.toISOString() ??
+      null;
+
+    it.each([
+      [
+        'due while the Mac slept its way east',
+        'Europe/Berlin',
+        NINE_IN_NEW_YORK,
+        'America/New_York',
+        '2026-06-01T14:00:00Z',
+        NINE_IN_NEW_YORK,
+      ],
+      [
+        'whose time the new zone has already passed',
+        'Europe/Berlin',
+        NINE_IN_NEW_YORK,
+        'America/New_York',
+        '2026-06-01T08:00:00Z',
+        NINE_IN_BERLIN,
+      ],
+      [
+        'whose time is still ahead in the new zone',
+        'America/New_York',
+        NINE_IN_BERLIN,
+        'Europe/Berlin',
+        '2026-06-01T12:00:00Z',
+        null,
+      ],
+    ])('a run %s', (_name, zone, at, from, now, expected) => {
+      process.env.TZ = zone;
+      expect(due(daily, at, from, now)).toBe(expected);
+    });
+
+    it('an every-N-hours run is due by elapsed time, wherever the clock went', () => {
+      process.env.TZ = 'America/New_York';
+      const hourly = repeat({ kind: 'hourly', time: '09:00', everyHours: 2 });
+      expect(
+        due(hourly, NINE_IN_BERLIN, 'Europe/Berlin', '2026-06-01T08:00:00Z'),
+      ).toBe(NINE_IN_BERLIN);
+      expect(
+        due(hourly, NINE_IN_BERLIN, 'Europe/Berlin', '2026-06-01T06:00:00Z'),
+      ).toBeNull();
     });
   });
 

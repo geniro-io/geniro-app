@@ -60,6 +60,7 @@ const THREAD: ChatSearchThread = {
       outcome: null,
     },
   ],
+  commandCenter: false,
 };
 
 const RESOLVED: PullRequestRefResult = {
@@ -188,12 +189,28 @@ describe('GlobalChatSearchDialog', () => {
     act(() => {
       row!.click();
     });
-    expect(onJump).toHaveBeenCalledWith(HIT);
+    expect(onJump).toHaveBeenCalledWith(HIT, THREAD);
   });
 
-  it('shows why a search failed', async () => {
-    mount(vi.fn().mockRejectedValue(new Error('daemon is down')));
+  it('says a search failed, never that nothing matches, and asks the same words again', async () => {
+    const searchAllChats = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('daemon is down'))
+      .mockResolvedValue({ hits: [HIT], partialReason: null, runs: [THREAD] });
+    mount(searchAllChats);
     await type('платеж');
-    expect(document.body.textContent).toContain('Could not search chats');
+    const failed = document.querySelector('[data-slot="load-failed"]');
+    expect(failed).not.toBeNull();
+    expect(document.body.textContent).not.toContain('No matching messages');
+
+    act(() => {
+      failed!.querySelector('button')!.click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+
+    expect(searchAllChats).toHaveBeenLastCalledWith({ query: 'платеж' });
+    expect(document.querySelector('[data-slot="search-hit"]')).not.toBeNull();
   });
 });

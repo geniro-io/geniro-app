@@ -36,6 +36,8 @@ export class AgentOp {
   leavesGuardedPage = false;
   /** Whether the load under way is one the page itself began while the operation ran. */
   startedLoad = false;
+  /** The dialogs the page opened under the operation, each closed at once; `message` is null where the agent may not read the page. */
+  readonly dialogs: { type: string; message: string | null }[] = [];
   private readonly waits: boolean;
   private readonly allowed: ReadonlySet<string> | null;
   private readonly controller = new AbortController();

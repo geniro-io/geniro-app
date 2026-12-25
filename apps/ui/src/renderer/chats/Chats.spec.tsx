@@ -29442,7 +29442,7 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(dialogText()).not.toContain('It holds no chats.');
   });
 
-  it('shows a deleted group’s chat unpinned when it was read but not shown yet', async () => {
+  it('shows a deleted group’s chat unpinned when it was pinned elsewhere while read but not shown yet', async () => {
     const shelved = (id: string, day: number): ChatRun => {
       const at = new Date(Date.UTC(2026, 0, day)).toISOString();
       return {
@@ -29461,12 +29461,11 @@ describe('Chats — the sidebar groups threads into folders', () => {
       ...shelved('waiting run', 1),
       teamId: 'review-team',
       groupId: 'g1',
-      pinnedPosition: 0,
     };
     api.listChats.mockImplementation(
       (params?: { scope?: string; beforeId?: string }): Promise<ChatRun[]> =>
         Promise.resolve(
-          params?.scope !== 'archived'
+          params?.scope !== 'all'
             ? [run1]
             : params.beforeId === undefined
               ? recent
@@ -29475,12 +29474,15 @@ describe('Chats — the sidebar groups threads into folders', () => {
     );
     teamApi.listTeamRuns.mockImplementation(
       (params?: { scope?: string }): Promise<ChatRun[]> =>
-        Promise.resolve(params?.scope === 'archived' ? [waiting] : []),
+        Promise.resolve(params?.scope === 'all' ? [waiting] : []),
     );
     groupApi.listRunGroups.mockResolvedValue([work]);
-    const { client, fireGroupsChanged } = makeClient();
+    const { client, emitRunsChanged, fireGroupsChanged } = makeClient();
     const container = await mount(client);
-    await pickScope(container, 'Archived only');
+    await pickScope(container, 'Show all');
+    await act(async () => {
+      emitRunsChanged([{ ...waiting, archivedAt: null, pinnedPosition: 0 }]);
+    });
     expect(container.textContent).not.toContain('waiting run');
 
     groupApi.listRunGroups.mockResolvedValue([]);

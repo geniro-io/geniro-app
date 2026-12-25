@@ -45,6 +45,8 @@ export interface TeamOverlayState {
   /** The fields whose typed text the overlay commits before it writes or reads back. */
   pendingTexts: PendingTexts;
   flush: () => Promise<boolean>;
+  /** Whether what is typed and edited differs from the file as last read or written. */
+  unsaved: () => boolean;
   reload: (keepEdits?: boolean) => Promise<void>;
   /** Re-read the file unless the copy here holds unsaved edits — after an agent may have written it. */
   refresh: () => Promise<void>;
@@ -266,6 +268,11 @@ export function useTeamOverlay(
     flush,
   });
 
+  const unsaved = useLatestCallback((): boolean => {
+    pendingTexts.commitNow();
+    return autosave.unsaved();
+  }, [autosave.unsaved]);
+
   const refresh = useLatestCallback(async (): Promise<void> => {
     pendingTexts.commitNow();
     if (snapshotOf(store.get()) === autosave.saved()) {
@@ -285,6 +292,7 @@ export function useTeamOverlay(
     edit,
     pendingTexts,
     flush,
+    unsaved,
     reload,
     refresh,
   };

@@ -17,6 +17,7 @@ import {
 } from '../practice/practice-sample-context';
 import { ProjectDetail } from './project-detail';
 import { projectTextDrafts } from './project-instructions-form';
+import { projectSaves } from './project-saves';
 import { ProjectsLibrary } from './projects-library';
 import type { RunConfigSources } from './use-run-config-sources';
 
@@ -31,6 +32,7 @@ const openRoot = mountRoots();
 
 beforeEach(() => {
   projectTextDrafts.clear();
+  projectSaves.clear();
 });
 
 const REVIEW_CREW = { slug: 'review-crew', name: 'Review crew' };
@@ -245,6 +247,205 @@ describe('ProjectDetail · a write that was refused', () => {
 
     expect(onErrorCleared).toHaveBeenCalledWith('disk full');
     expect(state()).toBe('saved');
+  });
+
+  /** Leaves the page as the gallery does, then opens the same project again. */
+  async function leaveAndReturn(element: React.JSX.Element): Promise<void> {
+    await act(async () => {
+      root!.render(<></>);
+    });
+    await act(async () => {
+      root!.render(element);
+    });
+  }
+
+  it('does not say saved on return while the switch is still being written, then reports its refusal', async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    const updateProject = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    const element = page(
+      aProject({ id: 'p1' }),
+      apisWith({ updateProject, getProjectChat: async () => ({ chat: null }) }),
+    );
+    await draw(element);
+    await press('Worktree for each task');
+    await leaveAndReturn(element);
+
+    expect(state()).toBe('saving');
+    await act(async () => refuse(new Error('disk full')));
+    expect(state()).toBe('error');
+  });
+
+  async function openBlock(drawn: HTMLElement, id: string): Promise<void> {
+    await act(async () =>
+      drawn
+        .querySelector<HTMLButtonElement>(
+          `[data-block-id="${id}"] > button[aria-expanded="false"]`,
+        )
+        ?.click(),
+    );
+  }
+
+  const blockText = (drawn: HTMLElement, id: string): HTMLTextAreaElement =>
+    drawn.querySelector<HTMLTextAreaElement>(
+      `[data-block-id="${id}"] textarea[aria-label="Block text"]`,
+    )!;
+
+  const DRIFT =
+    'daemon PATCH /v1/projects/p1 failed (409): {"statusCode":409,"code":"PROJECT_INSTRUCTIONS_DRIFT","message":"drift"}';
+
+  /** Saves a new description from the details dialog, leaves the page with that write out, and returns. */
+  async function leaveWithDescription(
+    updateProject: ReturnType<typeof vi.fn>,
+  ): Promise<void> {
+    const apis = apisWith({
+      updateProject,
+      getProjectChat: async () => ({ chat: null }),
+    });
+    const project = aProject({
+      id: 'p1',
+      description: 'Old',
+      instructionBlocks: [{ id: 'b1', title: 'Style', text: 'Short' }],
+      instructionsRevision: 1,
+    });
+    await draw(page(project, apis, [REVIEW_CREW], { startWithDetails: true }));
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    await leaveAndReturn(page(project, apis));
+  }
+
+  function held(): {
+    updateProject: ReturnType<typeof vi.fn>;
+    refuse: (message: string) => Promise<void>;
+  } {
+    let reject: (error: Error) => void = () => undefined;
+    const updateProject = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail;
+          }),
+      )
+      .mockResolvedValue({ instructionsRevision: 2 });
+    return {
+      updateProject,
+      refuse: (message) => act(async () => reject(new Error(message))),
+    };
+  }
+
+  it('sends the text typed before leaving on Retry, when its write is refused after the return', async () => {
+    const { updateProject, refuse } = held();
+    await leaveWithDescription(updateProject);
+    expect(state()).toBe('saving');
+
+    await refuse('disk full');
+    expect(state()).toBe('error');
+    await retry();
+
+    await vi.waitFor(() => expect(state()).toBe('saved'));
+    expect(updateProject).toHaveBeenCalledTimes(2);
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+        expectedInstructionsRevision: 1,
+      }),
+    });
+  });
+
+  it('keeps what was typed after the return beside the refused text', async () => {
+    const { updateProject, refuse } = held();
+    await leaveWithDescription(updateProject);
+    await act(async () =>
+      container!
+        .querySelector<HTMLElement>('[data-section-row="instructions"]')!
+        .click(),
+    );
+    await openBlock(container!, 'b1');
+    typeIntoField(blockText(container!, 'b1'), 'Shorter');
+
+    await refuse('disk full');
+    await retry();
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+        instructionBlocks: [
+          expect.objectContaining({ id: 'b1', text: 'Shorter' }),
+        ],
+      }),
+    });
+  });
+
+  it('says changed elsewhere when a write left behind is found to have drifted', async () => {
+    const { updateProject, refuse } = held();
+    await leaveWithDescription(updateProject);
+
+    await refuse(DRIFT);
+
+    expect(state()).toBe('changed-elsewhere');
+  });
+
+  it('does not say saved on return when the overlay left behind was not written', async () => {
+    let flushes = 0;
+    const save = vi.fn(async () => {
+      flushes += 1;
+      throw new Error('disk full');
+    });
+    const api = apisWith({ getProjectChat: async () => ({ chat: null }) });
+    Object.assign(api.teams, {
+      getTeam: async () => ({
+        team: {
+          name: 'Review crew',
+          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
+          triggers: [{ kind: 'first-message', member: 'lead' }],
+          instructionBlocks: [],
+        },
+        hash: 'h1',
+      }),
+      getTeamOverlay: async () => ({
+        overlay: {
+          instructionBlocks: [
+            { id: 'o1', title: 'Tone', text: 'Kind', audience: ['lead'] },
+          ],
+        },
+        hash: 'h2',
+        orphans: [],
+      }),
+      saveTeamOverlay: save,
+      readTeamHealth: async () => ({ members: [] }),
+    });
+    const element = page(aProject({ id: 'p1', teamSlug: 'review-crew' }), api);
+    const drawn = await draw(element);
+    await act(async () =>
+      drawn
+        .querySelector<HTMLElement>('[data-section-row="instructions"]')!
+        .click(),
+    );
+    await vi.waitFor(() =>
+      expect(drawn.querySelector('[data-block-id="o1"]')).not.toBeNull(),
+    );
+    await openBlock(drawn, 'o1');
+    typeIntoField(blockText(drawn, 'o1'), 'Kinder');
+
+    await leaveAndReturn(element);
+
+    await vi.waitFor(() => expect(state()).toBe('error'));
+    expect(flushes).toBe(1);
   });
 
   type Held = { resolve: () => void; reject: () => void };

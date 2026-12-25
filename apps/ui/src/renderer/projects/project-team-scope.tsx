@@ -53,6 +53,7 @@ export function ProjectTeamScope({
   flushRef,
   onStaleChange,
   onSaveChange,
+  onLeftUnsaved,
   children,
 }: {
   projectId: string;
@@ -68,6 +69,8 @@ export function ProjectTeamScope({
   onStaleChange?: (reload: (() => Promise<void>) | null) => void;
   /** Told the overlay's save state and its retry; null once the scope is gone. */
   onSaveChange?: (save: OverlaySaveReport | null) => void;
+  /** Handed the write of an unsaved overlay as the scope is left, to report its end. */
+  onLeftUnsaved?: (flush: () => Promise<boolean>) => void;
   children: (scope: ProjectTeamScopeState) => React.ReactNode;
 }): React.JSX.Element {
   const [team, setTeam] = useState<Team | null>(null);
@@ -100,9 +103,17 @@ export function ProjectTeamScope({
   useEffect(() => () => onStaleChange?.(null), [onStaleChange]);
   const flushOverlay = useRef(overlayState.flush);
   flushOverlay.current = overlayState.flush;
+  const leaving = useRef({ unsaved: overlayState.unsaved, onLeftUnsaved });
+  leaving.current = { unsaved: overlayState.unsaved, onLeftUnsaved };
   useEffect(
     () => () => {
-      void flushOverlay.current();
+      const { unsaved, onLeftUnsaved: report } = leaving.current;
+      const flush = flushOverlay.current;
+      if (report !== undefined && unsaved()) {
+        report(() => flush());
+        return;
+      }
+      void flush();
     },
     [],
   );

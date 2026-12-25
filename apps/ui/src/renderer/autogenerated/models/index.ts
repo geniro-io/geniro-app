@@ -3120,7 +3120,7 @@ export interface BackgroundJobListDto {
      */
     nextBefore: string | null;
     /**
-     * How many jobs are queued or running
+     * How many jobs are queued or running, those waiting to be tried again left out
      * @type {number}
      * @memberof BackgroundJobListDto
      */

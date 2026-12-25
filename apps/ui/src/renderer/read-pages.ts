@@ -1,4 +1,3 @@
-/** One listing read from its start until it holds `atLeast` rows or ends, with the cursor of what is left. */
 export async function readPagesTo<Row, Page, Cursor>(
   atLeast: number,
   read: (cursor: Cursor | null) => Promise<Page>,

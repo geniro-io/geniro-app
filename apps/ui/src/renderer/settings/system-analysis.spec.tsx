@@ -738,6 +738,26 @@ describe('SystemAnalysisPage', () => {
     );
   });
 
+  it.each([
+    [1, 'An analysis of the last day is working.'],
+    [7, 'An analysis of the last 7 days is working.'],
+  ])('names a period of %i days in words', async (days, words) => {
+    const api = fakeApi();
+    api.listSystemAnalyses.mockResolvedValue({
+      analyses: [
+        analysisRow('r', '2026-11-22T09:00:00.000Z', {
+          status: 'running',
+          period: { ...PERIOD, days },
+        }),
+      ],
+      next: null,
+    });
+
+    await renderPage({ api: asApi(api) });
+
+    expect(container.textContent).toContain(words);
+  });
+
   it('says why an archived report did not open', async () => {
     await renderPage({
       onOpenReport: () => Promise.reject(new Error('no answer')),

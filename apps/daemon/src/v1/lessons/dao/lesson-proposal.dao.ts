@@ -86,7 +86,6 @@ export class LessonProposalDao extends BaseDao<LessonProposal> {
     return this.getRepo(txEm).count({ status: { $in: [...statuses] } });
   }
 
-  /** How many of these proposals are saved. */
   async countSaved(
     ids: readonly string[],
     txEm?: EntityManager,

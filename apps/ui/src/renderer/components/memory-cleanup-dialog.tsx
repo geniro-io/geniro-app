@@ -460,7 +460,6 @@ export function MemoryCleanupDialog({
   selected: ReadonlySet<string>;
   /** How many entries that look like a rule the last Select all left out. */
   tickSkipped: number | null;
-  /** The last Select all met the most entries it takes, so some of the list is not ticked. */
   tickCut: boolean;
   ticking: boolean;
   forgetting: boolean;

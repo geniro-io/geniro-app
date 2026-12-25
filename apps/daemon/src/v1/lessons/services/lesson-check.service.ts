@@ -269,7 +269,6 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
     return { status: 'recorded', kept: rows.length - dropped, dropped };
   }
 
-  /** Leave for the user the lessons whose check can no longer answer: their thread, and its stretch, were deleted. */
   async releaseDeleted(): Promise<void> {
     const em = this.em.fork();
     const held = await this.proposals.list({ statuses: ['checking'] }, em);

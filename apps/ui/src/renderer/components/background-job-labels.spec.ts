@@ -44,6 +44,15 @@ describe('backgroundJobResult', () => {
         backgroundJob({ status: 'failed', error: null, lessons: null }),
       ),
     ).toBe('Failed');
+    expect(
+      backgroundJobResult(
+        backgroundJob({
+          status: 'queued',
+          error: "You've hit your weekly limit",
+          lessons: null,
+        }),
+      ),
+    ).toBe("Waiting to try again: You've hit your weekly limit");
   });
 });
 

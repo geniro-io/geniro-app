@@ -316,7 +316,6 @@ function errorEnvelopeField(err: unknown, field: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/** What the daemon's schema refused, in words, for a refusal whose own message says only that it was one. */
 function refusedFieldText(err: unknown): string | null {
   if (errorEnvelopeField(err, 'code') !== 'VALIDATION_ERROR') {
     return null;

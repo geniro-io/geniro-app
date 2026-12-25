@@ -163,11 +163,7 @@ export class MemoryFindingsService {
     return result;
   }
 
-  /**
-   * Store what a check found and answer the findings it shows. A pair whose
-   * text changed while the model judged it, or was deleted for good, stores
-   * nothing: its quotes would outlive the text.
-   */
+  /** Store what a check found and answer the findings it shows. */
   async record(checks: readonly MemoryCheckRecord[]): Promise<MemoryFinding[]> {
     const em = this.em.fork();
     const ids = await em.transactional(async (tx) => {

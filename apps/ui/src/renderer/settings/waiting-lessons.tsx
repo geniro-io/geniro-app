@@ -28,7 +28,6 @@ import { type DaemonApis, describeDaemonError } from '../daemon-api';
 export interface WaitingLessonsState {
   /** Null until the first read answers; the tab's count is its length. */
   proposals: readonly LessonProposal[] | null;
-  /** Why the newest read failed: nothing listed is then no sign that nothing waits. */
   error: string | null;
   reload: () => void;
 }

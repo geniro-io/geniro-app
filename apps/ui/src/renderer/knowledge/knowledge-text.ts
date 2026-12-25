@@ -51,7 +51,6 @@ export interface KnowledgePlace {
 /** What a deleted place's name ends in. */
 export const DELETED_MARK = ' (deleted)';
 
-/** A place whose name cannot be told: its project is not read, or is gone. */
 export const UNAVAILABLE_PLACE = 'Unavailable place';
 
 /** A new document's place until the user picks who can read it. */

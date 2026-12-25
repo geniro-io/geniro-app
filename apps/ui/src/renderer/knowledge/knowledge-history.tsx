@@ -34,8 +34,7 @@ export function appliedRevisions(
 /**
  * The History tab: every kept version with its size of change, the diff of the
  * picked one, and a way back to it. A version's figures come from its own
- * diff, read once per version, one after another with the picked one first:
- * each carries its whole text.
+ * diff, read once per listed version.
  */
 export function KnowledgeHistory({
   apis,

@@ -217,7 +217,6 @@ export function AnalyzeThreadDialog({
     setConfig((current) => ({ ...current, ...patch }));
   };
 
-  /** Another period has another newest run, whose folder may still be there. */
   const readAnother = (): void => {
     if (folderGone) {
       setFolderGone(false);

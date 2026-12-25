@@ -1961,6 +1961,30 @@ describe('Knowledge — editing in the pane', () => {
     expect(noticed(el)).toBe('Saved as version 8');
   });
 
+  it('keeps the form typed meanwhile when the page was left before the slow save of the one before it answered', async () => {
+    let answer: (saved: unknown) => void = () => undefined;
+    knowledgeApi.updateKnowledge.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const draft = { current: null };
+    const el = await mount({ draft });
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(formBody(el)!, 'Text of A');
+    await press(pane(el), 'Save');
+    await press(el, 'New document');
+    await press(dialog(), 'Discard');
+    await type(formBody(el)!, 'Text of B');
+
+    await act(async () => root!.unmount());
+    await act(async () => answer(aKnowledgeDocument({ rev: 8 })));
+    await settle();
+
+    expect(formBody(await mount({ draft }))?.value).toBe('Text of B');
+  });
+
   it('asks for a handle instead of a check that never comes when it was emptied', async () => {
     const el = await mount();
     await openRow(el);

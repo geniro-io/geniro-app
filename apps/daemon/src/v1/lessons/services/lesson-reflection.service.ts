@@ -384,11 +384,7 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
     await this.failAttempt(segment, reason, em, cause === 'limit');
   }
 
-  /**
-   * Back to the queue for another attempt, or `failed` with the reason once
-   * the attempts are spent. One that met the account's usage limit waits
-   * first: tried again at once, it would meet the same limit.
-   */
+  /** Back to the queue for another attempt, or `failed` with the reason once the attempts are spent. */
   private async failAttempt(
     segment: LessonSegment,
     reason: string,

@@ -7,8 +7,7 @@ import type { DaemonClient } from '../daemon-client';
 /**
  * What a thread's "Reflect now" can do: nothing new since its last reflection,
  * start one, or wait for the one still working. `unknown` until the daemon
- * answers, and when it cannot; one already working stays so through a failed
- * read, which is tried again.
+ * answers, and when it cannot.
  */
 export type ThreadLessonsMark =
   'unknown' | 'nothing_new' | 'ready' | 'reflecting';

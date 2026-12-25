@@ -28,6 +28,7 @@ function segment(
     reflectionRunId: `refl-${id}`,
     checkRunId: null,
     failReason: null,
+    leaseUntil: null,
     ...extra,
   } as LessonSegment;
 }
@@ -120,6 +121,30 @@ describe('LessonBackgroundJobSource', () => {
       expect.objectContaining({ id: 'lessons:a', status: 'queued' }),
     ]);
     expect(list.running).toBe(2);
+  });
+
+  it('says why a queued stretch waits to be tried again, and does not count it as running until it may start', async () => {
+    const limited = (id: string, leaseUntil: Date): LessonSegment =>
+      segment(id, 'queued', {
+        failReason: "You've hit your weekly limit",
+        leaseUntil,
+      });
+    const h = build({
+      active: [
+        limited('a', new Date(Date.now() + 3_600_000)),
+        limited('b', new Date(Date.now() - 1_000)),
+      ],
+    });
+
+    const { active, running } = await h.registry.list({ limit: 5 });
+
+    expect(
+      Object.fromEntries(active.map(({ id, error }) => [id, error])),
+    ).toEqual({
+      'lessons:a': "You've hit your weekly limit",
+      'lessons:b': null,
+    });
+    expect(running).toBe(1);
   });
 
   it('counts what a finished run filed: saved, waiting for review, dropped and rejected', async () => {

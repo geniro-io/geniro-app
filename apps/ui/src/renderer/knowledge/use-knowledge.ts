@@ -25,7 +25,6 @@ export interface KnowledgeListState {
   /** What the daemon says a search left to words while search by meaning is on. */
   meaningNote: string | null;
   error: string | null;
-  /** The documents answer the place or status picked before; the one picked now is being read. */
   stale: boolean;
   hasMore: boolean;
   loadMore: () => void;
@@ -36,7 +35,6 @@ export interface KnowledgeListState {
 /** TWIN: `KNOWLEDGE_LIST_LIMIT_MAX` in `apps/daemon/src/v1/knowledge/knowledge.types.ts`. */
 export const LIST_LIMIT = 200;
 
-/** The rows on screen and the question they answer: a place and status, and a search. */
 interface HeldRows {
   filter: string;
   search: string;

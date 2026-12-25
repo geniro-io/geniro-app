@@ -35,7 +35,9 @@ function lessons(count: number): string {
 export function backgroundJobResult(job: BackgroundJob): string {
   switch (job.status) {
     case 'queued':
-      return 'Waiting to start';
+      return job.error === null
+        ? 'Waiting to start'
+        : `Waiting to try again: ${job.error}`;
     case 'running':
       return (job.phase === null ? null : PHASE_WORDS[job.phase]) ?? 'Working…';
     case 'failed':

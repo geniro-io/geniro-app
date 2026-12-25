@@ -370,7 +370,6 @@ export function Memory({
   const entriesRef = useRef<HTMLDivElement | null>(null);
   const readDocuments = documentsReaderOf(knowledgeApi);
   const [approvingAll, setApprovingAll] = useState(false);
-  /** What the listed entries answer: the filters and the search they were read with. */
   const [answered, setAnswered] = useState<{
     filter: string;
     search: string;

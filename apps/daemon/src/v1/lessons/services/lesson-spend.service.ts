@@ -15,7 +15,6 @@ import { type LessonRunSample, typicalSpendOf } from '../utils/typical-spend';
 
 /** How many failed stretches the readout names. */
 export const LESSON_FAILED_LISTED_MAX = 5;
-/** How long a failed stretch stays in the readout. */
 export const LESSON_FAILED_LISTED_MS = 7 * 24 * 60 * 60_000;
 /** How many of the newest finished runs are read to find the typical figures, same-model ones among them. */
 export const LESSON_TYPICAL_SCAN = 100;

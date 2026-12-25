@@ -138,7 +138,6 @@ interface PaneError {
 
 type Mode = 'read' | 'edit' | 'new';
 
-/** What typed text is about to be lost to, once the user agrees. */
 interface Leaving {
   to: 'elsewhere' | 'reload';
   go: () => void;
@@ -728,7 +727,6 @@ export function Knowledge({
     }
   };
 
-  /** A save the form no longer waits for says so on the page, never on the form opened since. */
   const refuseSave = useLatestCallback(
     (err: unknown, at: number): void => {
       if (at === generation.current) {
@@ -760,8 +758,8 @@ export function Knowledge({
           handle: value.handle.trim().length > 0 ? value.handle : undefined,
         },
       });
-      draft.current = null;
       if (at === generation.current) {
+        draft.current = null;
         closeDocument();
         await openDocument(made.id);
       }
@@ -838,9 +836,11 @@ export function Knowledge({
                 },
               })
             : null;
-      draft.current = null;
-      if (at === generation.current && !(await openDocument(editing.id))) {
-        setMode('read');
+      if (at === generation.current) {
+        draft.current = null;
+        if (!(await openDocument(editing.id))) {
+          setMode('read');
+        }
       }
       done(
         saved === null

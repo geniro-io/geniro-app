@@ -7,7 +7,6 @@ type LessonFailureCause = Pick<
   'cause' | 'resetsAt'
 >;
 
-/** Why a hidden lessons chat failed, as its own CLI words it; with no kind, as any CLI does. */
 export function failureCauseOf(
   adapters: Pick<AgentAdapterRegistry, 'all'>,
   agentKind: AgentKind | null,

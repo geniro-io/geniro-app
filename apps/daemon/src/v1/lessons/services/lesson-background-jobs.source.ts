@@ -148,7 +148,10 @@ export class LessonBackgroundJobSource
         model: sample?.model ?? null,
         costUsd: sample?.usd ?? null,
         durationMs: sample?.durationMs ?? null,
-        error: status === 'failed' ? segment.failReason : null,
+        error:
+          status === 'failed' || waitsToRetry(segment)
+            ? segment.failReason
+            : null,
         lessons:
           status === 'done'
             ? lessonsOf(bySegment.get(segment.id) ?? [], pending)
@@ -156,6 +159,14 @@ export class LessonBackgroundJobSource
       };
     });
   }
+}
+
+function waitsToRetry(segment: LessonSegment): boolean {
+  return (
+    segment.status === 'queued' &&
+    segment.leaseUntil !== null &&
+    segment.leaseUntil.getTime() > Date.now()
+  );
 }
 
 function jobStatusOf(status: LessonSegmentStatus): BackgroundJobStatus {

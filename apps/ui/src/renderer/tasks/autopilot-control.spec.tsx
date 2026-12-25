@@ -177,6 +177,32 @@ describe('AutopilotControl', () => {
     expect(panelText().replace('Autopilot · To do', 'Autopilot off')).toBe(off);
   });
 
+  it('breaks a path with no spaces in a reason instead of widening the list', () => {
+    const reason = `its agent could not be started: ${'/private/var/folders'.repeat(8)}`;
+    openPanel(
+      control(
+        { autopilotEnabled: true },
+        {
+          blocked: [
+            {
+              id: 't1',
+              title: 'head',
+              identifier: null,
+              reason,
+              kind: 'start',
+              retryInMs: null,
+            },
+          ],
+        },
+      ),
+    );
+
+    const line = [...document.body.querySelectorAll('span')].find(
+      (node) => node.textContent === reason,
+    );
+    expect(line?.className.split(' ')).toContain('wrap-anywhere');
+  });
+
   it('offers every column but Done to take tasks from', () => {
     openPanel(control());
     act(() => {

@@ -250,7 +250,7 @@ export class ReportPullRequestMergedDto extends createZodDto(
 
 /**
  * The autopilot could not prepare this card's worktree, or its start was
- * refused — see `Task.prepareFailedAt`.
+ * refused for good — see `Task.prepareFailedAt` and `RefusedStartsService`.
  *
  * TWIN PARSER: sent by `reportPrepareFailure` in
  * `apps/ui/src/main/autopilot-conductor.ts`, which cuts `reason` to the same

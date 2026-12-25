@@ -5,7 +5,7 @@
 
 ### Fixed
 
-- **Autopilot:** a task whose agent cannot be started says why under Can't start and is tried again every few minutes, instead of being restarted over and over
+- **Autopilot:** a task whose agent cannot be started says why under Can't start and waits for you to fix it, instead of being restarted over and over; the tasks behind it still start
 - **Task board:** a start that takes long to answer no longer loses the folder its agent is about to work in
 - **Task board:** when one picked file cannot be attached, the others still are, and the card names the refused one and why
 - **Task board:** a finished task is no longer marked overdue

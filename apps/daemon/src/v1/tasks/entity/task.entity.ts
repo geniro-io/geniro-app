@@ -243,10 +243,9 @@ export class Task extends TimestampsEntity {
   interruptedBy: InterruptCause | null = null;
 
   /**
-   * When the autopilot last failed to prepare this card's worktree, or had its
-   * start refused — reported by Electron main, which makes worktrees (`POST
-   * /v1/tasks/:taskId/prepare-failed`); null for a card whose last attempt did
-   * not fail there.
+   * When the autopilot last failed to prepare this card's worktree — reported
+   * by Electron main, which makes worktrees (`POST /v1/tasks/:taskId/
+   * prepare-failed`); null for a card whose last attempt did not fail there.
    *
    * The daemon never sees that failure otherwise, because no run is started:
    * without the mark the queue hands the same card out on every tick and it

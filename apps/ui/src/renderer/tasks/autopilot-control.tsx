@@ -447,7 +447,9 @@ function BlockedRow({ task }: { task: BlockedTask }): React.JSX.Element {
       </span>
       {/* The DAEMON's own sentence, verbatim. Restating it here would be a
           second wording of one refusal, free to drift from the one enforced. */}
-      <span className="text-[12px] text-muted-foreground">{task.reason}</span>
+      <span className="text-[12px] wrap-anywhere text-muted-foreground">
+        {task.reason}
+      </span>
     </>
   );
 }

@@ -185,7 +185,11 @@ export const AutopilotIntakeStatusSchema = TaskStatusSchema.exclude([
 export const TaskPrepareCauseSchema = z
   .enum(['worktree', 'checkout', 'start'])
   .meta({ id: 'TaskPrepareCause' });
-export type TaskPrepareCause = z.infer<typeof TaskPrepareCauseSchema>;
+/** What a card's row remembers and the autopilot tries again by itself; a refused start is held in memory. */
+export type TaskPrepareCause = Exclude<
+  z.infer<typeof TaskPrepareCauseSchema>,
+  'start'
+>;
 
 /** A thread at work in a folder a card would run in. */
 export const WorkingThreadSchema = z

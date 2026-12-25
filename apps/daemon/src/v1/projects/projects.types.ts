@@ -552,6 +552,8 @@ export interface ProjectQueueRaw {
   configDir: string | null;
   teamSlug: string | null;
   createWorktree: boolean;
+  /** Every setting the project's runs start with, as one comparable text. */
+  runSettings: string;
   /**
    * Every task sitting in the intake column, UNFILTERED — the rows a splitter
    * walks to decide `eligible` vs `blocked`. Full entities rather than a

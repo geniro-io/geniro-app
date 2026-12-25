@@ -384,6 +384,9 @@ export class ProjectsService {
     if (patch.commitAttribution !== undefined) {
       project.commitAttribution = patch.commitAttribution;
     }
+    const autopilotSwitched =
+      patch.autopilotEnabled !== undefined &&
+      patch.autopilotEnabled !== project.autopilotEnabled;
     if (patch.autopilotEnabled !== undefined) {
       project.autopilotEnabled = patch.autopilotEnabled;
     }
@@ -395,6 +398,9 @@ export class ProjectsService {
     }
 
     await em.flush();
+    if (autopilotSwitched) {
+      this.events.publishAutopilotSwitch(project.id);
+    }
     this.events.publish({
       projectId: project.id,
       ...(textsOnly(patch) ? { textsOnly: true } : {}),

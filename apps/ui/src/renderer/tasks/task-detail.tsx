@@ -862,7 +862,9 @@ export function TaskDetail({
           </PropertyRow>
         )}
         {reason === null ? null : (
-          <p className="py-[8px] text-[12px] text-hint">{reason}</p>
+          <p className="py-[8px] text-[12px] wrap-anywhere text-hint">
+            {reason}
+          </p>
         )}
       </PropertyGroup>
 

@@ -123,7 +123,11 @@ export const TaskCard = memo(function TaskCard({
   const status = taskStatusMeta(task.status);
   const priority = priorityMeta(task.priority);
   const showPriority = task.priority !== TaskPriority.None;
-  const due = dueDateView(task.dueDate);
+  const due = dueDateView(
+    task.dueDate,
+    undefined,
+    task.status === TaskStatus.Done,
+  );
   const extra = task.labels.length - VISIBLE_LABELS;
   const runner = runnerOf(task, active, team, identities);
   const working = active !== undefined;

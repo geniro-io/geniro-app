@@ -233,6 +233,25 @@ describe('TerminalPanel', () => {
   });
 });
 
+describe('TerminalPanel tab rename and the keyboard', () => {
+  it('gives the keyboard back to the tab when Escape ends the rename', async () => {
+    const { container } = await mount((t) => t.openTab('/work/app'));
+    await act(async () => optionsButton(container, 'app').click());
+    await act(async () => menuRow('Rename tab…').click());
+    const field = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Rename terminal app"]',
+    )!;
+
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(document.activeElement).toBe(tabButtons(container)[0]);
+  });
+});
+
 function optionsButton(
   container: HTMLElement,
   label: string,

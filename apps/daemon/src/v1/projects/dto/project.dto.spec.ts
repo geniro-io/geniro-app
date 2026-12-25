@@ -37,6 +37,19 @@ describe('project input schemas — the autopilot policy', () => {
     ).toEqual({ autopilotIntakeStatus: 'backlog' });
   });
 
+  it('refuses done as the intake column, on create and on a patch', () => {
+    expect(
+      createProjectSchema.safeParse({
+        name: 'geniro-app',
+        folder: '/tmp/x',
+        autopilotIntakeStatus: 'done',
+      }).success,
+    ).toBe(false);
+    expect(
+      updateProjectSchema.safeParse({ autopilotIntakeStatus: 'done' }).success,
+    ).toBe(false);
+  });
+
   // Refused rather than clamped: each concurrent task takes its own git
   // worktree, and a client that asked for fifty and silently got five would
   // believe it had fifty.

@@ -3,12 +3,14 @@ import {
   changedFilesLine,
   daemonRead,
   isCheckoutNotClean,
+  isRefusedForGood,
   mayGiveBack,
   messageOf,
   prepareRunWorktree,
   reportFailure,
   type RunStartDeps,
   type RunTask,
+  sentenceOf,
   startRunIn,
   startRunOn,
   workPlaceOf,
@@ -283,12 +285,13 @@ export class AutopilotConductor {
       this.deps.log(
         `autopilot did not start "${task.title}": ${messageOf(error)}`,
       );
+      await this.reportRefusedStart(handle, run, error);
       if (worktree.reused) {
         return;
       }
       if (!(await mayGiveBack(this.deps, handle, task.id, error))) {
         this.deps.log(
-          `autopilot left the worktree for "${task.title}" in place: another start of the card is using it`,
+          `autopilot left the worktree for "${task.title}" in place: a start of the card may be using it`,
         );
         return;
       }
@@ -344,13 +347,25 @@ export class AutopilotConductor {
           'checkout',
         );
       }
+      await this.reportRefusedStart(handle, run, error);
+    }
+  }
+
+  /** Hold a card whose start was refused for good, or every sweep would cut a worktree for the same answer. */
+  private async reportRefusedStart(
+    handle: DaemonHandle,
+    run: RunTask,
+    error: unknown,
+  ): Promise<void> {
+    if (isRefusedForGood(error)) {
+      await this.reportPrepareFailure(handle, run, sentenceOf(error), 'start');
     }
   }
 
   /**
-   * Tell the daemon this card's worktree could not be made, or that its checkout
-   * holds uncommitted changes — it cannot see
-   * that otherwise, since no run was started — so it holds the card in
+   * Tell the daemon this card's worktree could not be made, that its checkout
+   * holds uncommitted changes, or that its start was refused — it keeps no
+   * record of that otherwise, since no run was made — so it holds the card in
    * `blocked` instead of handing it out on every tick, and decides the retry
    * itself (`Task.prepareFailedAt`). A report that fails is logged, never
    * thrown: the sweep goes on.
@@ -359,7 +374,7 @@ export class AutopilotConductor {
     handle: DaemonHandle,
     task: Pick<RunTask, 'taskId' | 'title'>,
     line: string,
-    cause?: 'checkout',
+    cause?: 'checkout' | 'start',
   ): Promise<void> {
     try {
       await reportFailure(

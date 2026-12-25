@@ -7,6 +7,7 @@ import {
 } from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { randomId } from '../random-id';
+import { readReviewMemory, writeReviewMemory } from './review-memory';
 import { isSettledRunStatus } from './run-status';
 import type { ReplyTo } from './use-answered-requests';
 import { ACTION_RETRY_MS } from './use-chat-actions';
@@ -67,6 +68,19 @@ export function reviewErrorText(err: unknown): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The note survives a reload beside the comment fields' own words. */
+function keptNote(runId: string): LiveValue<string> {
+  const note = createLiveValue(readReviewMemory(runId).note ?? '');
+  note.subscribe(() => {
+    const value = note.get();
+    writeReviewMemory(runId, (was) => ({
+      ...was,
+      note: value.trim() === '' ? undefined : value,
+    }));
+  });
+  return note;
+}
+
 export function reviewSendOf(runId: string): ReviewSend {
   const held = sends.get(runId);
   if (held !== undefined) {
@@ -74,7 +88,7 @@ export function reviewSendOf(runId: string): ReviewSend {
   }
   const send: ReviewSend = {
     state: createLiveValue(IDLE),
-    note: createLiveValue(''),
+    note: keptNote(runId),
     pending: null,
     working: false,
     timer: null,

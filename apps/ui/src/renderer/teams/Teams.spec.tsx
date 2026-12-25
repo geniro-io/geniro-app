@@ -132,6 +132,7 @@ const EMPTY: Team = teamOf();
 const {
   createTeam,
   listTeams,
+  listUnreadableTeams,
   getTeam,
   saveTeam,
   startTeamChat,
@@ -191,6 +192,7 @@ const {
   getCapabilities: vi.fn(),
   createTeam: vi.fn(),
   listTeams: vi.fn(),
+  listUnreadableTeams: vi.fn(),
   getTeam: vi.fn(),
   saveTeam: vi.fn(),
   startTeamChat: vi.fn(),
@@ -219,6 +221,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     teams: {
       createTeam,
       listTeams,
+      listUnreadableTeams,
       getTeam,
       saveTeam,
       startTeamChat,
@@ -430,6 +433,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async () => ({ slug: 'first-team', team: EMPTY }));
   listTeams.mockReset().mockImplementation(async () => []);
+  listUnreadableTeams.mockReset().mockImplementation(async () => []);
   knowledgeCounts.mockReset().mockImplementation(async () => ({
     places: [],
     active: 0,
@@ -954,6 +958,246 @@ describe('Teams — the library list', () => {
     expect(
       container.querySelector('[data-slot="team-card-warnings"]')?.textContent,
     ).toContain('1');
+  });
+
+  it('drops the setup mark of a problem fixed on another screen, on return', async () => {
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    const healthWith =
+      (problems: unknown[]) =>
+      async ({ slug }: { slug: string }) => ({
+        slug,
+        checkedAt: '2026-11-02T10:00:00.000Z',
+        blocking: problems.length > 0,
+        team: [],
+        members: [
+          {
+            memberId: 'lead',
+            seats: [{ agent: 'claude', configDir: null, poolMember: null }],
+            checking: false,
+            status: 'error',
+            mcpCheckedAt: null,
+            problems,
+          },
+        ],
+      });
+    readTeamHealth.mockImplementation(
+      healthWith([
+        {
+          kind: 'cli_missing',
+          level: 'error',
+          message: 'Claude is not installed.',
+          agent: 'claude',
+          poolMember: null,
+          configDir: null,
+          server: null,
+          model: null,
+        },
+      ]),
+    );
+    const mark = () =>
+      container.querySelector('[data-slot="team-card-warnings"]');
+    await paint(true);
+    expect(mark()?.textContent).toBe('1 needs setup');
+
+    readTeamHealth.mockImplementation(healthWith([]));
+    await paint(false);
+    await paint(true);
+
+    expect(mark()).toBeNull();
+  });
+});
+
+describe('Teams — a team whose file does not load', () => {
+  const BROKEN = {
+    slug: 'night-shift',
+    name: 'Night shift',
+    path: '/data/teams/night-shift.team.yaml',
+    reason: 'members.0.approval: Invalid option',
+    updatedAt: '2026-09-05T00:00:00.000Z',
+  };
+  const refusal = new Error(
+    'daemon GET /v1/teams/night-shift failed (400): {"code":"TEAM_YAML_INVALID","message":"members.0.approval: Invalid option"}',
+  );
+  const repairPage = (): HTMLElement | null =>
+    container.querySelector('[data-slot="team-unreadable"]');
+
+  beforeEach(() => {
+    listUnreadableTeams.mockImplementation(async () => [BROKEN]);
+    getTeam.mockImplementation(async () => {
+      throw refusal;
+    });
+  });
+
+  it('stands in the library with why, never as an empty library', async () => {
+    await paint(true);
+
+    expect(container.textContent).not.toContain('Agents that work together');
+    const card = container.querySelector('[data-slot="library-card"]');
+    expect(card?.textContent).toContain('Night shift');
+    expect(card?.textContent).toContain(BROKEN.reason);
+    expect(card?.textContent).toContain('Could not read its file');
+  });
+
+  describe('beside teams that load', () => {
+    const DAY = summary('day-shift', 'Day shift');
+    const NIGHT = summary('night-shift', 'Night shift');
+    const LATE = summary('late-shift', 'Late shift');
+    const at = (
+      team: TeamSummaryDto,
+      day: number,
+      description: string | null = null,
+    ): TeamSummaryDto => ({
+      ...team,
+      description,
+      updatedAt: `2026-09-0${day}T00:00:00.000Z`,
+    });
+    const cards = (): (string | undefined)[] =>
+      [...container.querySelectorAll('[data-slot="library-card"] h3')].map(
+        (name) => name.textContent,
+      );
+    const onDisk = (
+      teams: TeamSummaryDto[],
+      broken: (typeof BROKEN)[] = [],
+    ): void => {
+      listTeams.mockImplementation(async () => teams);
+      listUnreadableTeams.mockImplementation(async () => broken);
+    };
+
+    it('takes its place by its last write at the first read', async () => {
+      onDisk([at(DAY, 9), at(LATE, 1)], [BROKEN]);
+      await paint(true);
+      expect(cards()).toEqual(['Day shift', 'Night shift', 'Late shift']);
+    });
+
+    it('keeps its place on the open library as it breaks and is repaired', async () => {
+      const order = ['Day shift', 'Night shift', 'Late shift'];
+      onDisk([at(DAY, 4), at(NIGHT, 3), at(LATE, 1)]);
+      await paint(true);
+      expect(cards()).toEqual(order);
+
+      onDisk([at(DAY, 4), at(LATE, 1)], [BROKEN]);
+      await announceWrite();
+      expect(cards()).toEqual(order);
+      expect(
+        container.querySelectorAll('[data-slot="library-card"]')[1]
+          ?.textContent,
+      ).toContain('Could not read its file');
+
+      onDisk([at(NIGHT, 6), at(DAY, 4), at(LATE, 1)]);
+      await announceWrite();
+      expect(cards()).toEqual(order);
+      expect(container.textContent).not.toContain('Could not read its file');
+    });
+
+    it('never swaps the open library’s cards for a team written elsewhere, and sorts them on the next visit', async () => {
+      onDisk([at(DAY, 4), at(NIGHT, 3), at(LATE, 1)]);
+      await paint(true);
+
+      onDisk([at(LATE, 9, 'Covers the evening.'), at(DAY, 4), at(NIGHT, 3)]);
+      await announceWrite();
+      expect(cards()).toEqual(['Day shift', 'Night shift', 'Late shift']);
+      expect(container.textContent).toContain('Covers the evening.');
+
+      await paint(false);
+      await paint(true);
+      expect(cards()).toEqual(['Late shift', 'Day shift', 'Night shift']);
+    });
+
+    it('stands a team just worked on first after Back', async () => {
+      onDisk([at(DAY, 4), at(LATE, 1)]);
+      getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+        slug,
+        team: teamOf({ name: 'Late shift' }),
+        hash: 'h1',
+      }));
+      await paint(true);
+      await press('Open Late shift');
+      onDisk([at(LATE, 9), at(DAY, 4)]);
+      await press('Teams');
+      expect(cards()).toEqual(['Late shift', 'Day shift']);
+    });
+  });
+
+  it('opens on what is wrong, with the file and a chat that repairs it', async () => {
+    const openInTextEditor = vi.fn(async () => ({ opened: true as const }));
+    window.geniro = createPreloadStub({ openInTextEditor });
+    listTeamChats.mockImplementation(async () => ({
+      chats: [changeChatSummary('run-7')],
+    }));
+    await paint(true);
+    await press('Open Night shift');
+
+    expect(repairPage()?.textContent).toContain(BROKEN.reason);
+    await press('Open in editor');
+    expect(openInTextEditor).toHaveBeenCalledWith(BROKEN.path);
+
+    await press('Fix with chat');
+    expect(listTeamChats).toHaveBeenCalledWith({ slug: 'night-shift' });
+    await press('Continue');
+    expect(reopenTeamChat).toHaveBeenCalledWith({
+      slug: 'night-shift',
+      runId: 'run-7',
+    });
+    expect(onOpenThread).toHaveBeenCalledWith('run-7');
+  });
+
+  it('opens the team by itself once its file is repaired', async () => {
+    await paint(true);
+    await press('Open Night shift');
+
+    listUnreadableTeams.mockImplementation(async () => []);
+    listTeams.mockImplementation(async () => [
+      summary('night-shift', 'Night shift'),
+    ]);
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: teamOf({ name: 'Night shift' }),
+      hash: 'h2',
+    }));
+    await announceWrite();
+
+    expect(repairPage()).toBeNull();
+    expect(memberNames()).toEqual(['Lead']);
+  });
+
+  it('opens its page for a link to it, not a word that it is gone', async () => {
+    await paint(true, undefined, undefined, {
+      request: 'night-shift',
+      onHandled: () => undefined,
+    });
+
+    expect(repairPage()?.textContent).toContain(BROKEN.reason);
+    expect(container.textContent).not.toContain('no longer in the team');
+  });
+});
+
+describe('Teams — an earlier builder chat continued', () => {
+  beforeEach(() => {
+    client = fakeClient();
+    getTeamChat.mockImplementation(async () => ({
+      chat: { ...builderChatRow(), id: 'run-newest' },
+    }));
+  });
+
+  it('holds the edits while it works and reads the team back when its turn ends', async () => {
+    await openBuilder();
+    getTeamChat.mockImplementation(async () => ({
+      chat: { ...builderChatRow(), id: 'run-earlier', status: 'running' },
+    }));
+    await announceRun('run-earlier', 'running');
+    expect(saveStateOf()).toBe('chat-working');
+    await edit();
+    await wait(900);
+    expect(saveTeam).not.toHaveBeenCalled();
+
+    const reads = getTeam.mock.calls.length;
+    getTeamChat.mockImplementation(async () => ({
+      chat: { ...builderChatRow(), id: 'run-earlier' },
+    }));
+    await announceRun('run-earlier', 'completed');
+    expect(getTeam.mock.calls.length).toBeGreaterThan(reads);
+    await wait(900);
+    expect(saveTeam).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1944,6 +2188,42 @@ describe('Teams — instruction blocks', () => {
     expect(lastSaved().instructionBlocks[0]!.title).toBe('Release checklist');
   });
 
+  it('asks by its title before a block with text is deleted, and keeps it on Cancel', async () => {
+    const block = {
+      id: 'rules',
+      title: 'Release rules',
+      text: 'Tag the commit.',
+      audience: 'everyone' as const,
+    };
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: teamOf({ instructionBlocks: [block] }),
+      hash: 'loaded-1',
+    }));
+    await openBuilder();
+    await openSection('instructions');
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="block-card"] [aria-expanded="false"]',
+        )!
+        .click(),
+    );
+
+    await press('Delete block');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Delete block “Release rules”?',
+    );
+    await act(async () => confirmInDialog('Cancel').click());
+    await wait(900);
+    expect(saveTeam).not.toHaveBeenCalled();
+
+    await press('Delete block');
+    await act(async () => confirmInDialog('Delete block').click());
+    await wait(900);
+    expect(lastSaved().instructionBlocks).toEqual([]);
+  });
+
   it('writes the block text typed just before Back, though the pause never came', async () => {
     await openBuilder();
     await openSection('instructions');
@@ -2842,6 +3122,25 @@ describe('Teams — the builder header', () => {
     expect(onOpenThread).toHaveBeenCalledWith('analysis-1');
   });
 
+  it('says a late failure of one team’s analyses on no other team’s page', async () => {
+    const late = deferred<{ analyses: TeamAnalysisSummary[] }>();
+    listTeamAnalyses.mockImplementation(() => late.promise);
+    listTeams.mockImplementation(async () => [
+      summary('dev-team', 'Dev Team'),
+      summary('docs', 'Docs'),
+    ]);
+    await paint(true);
+    await press('Open Dev Team');
+    await menuRow('Analyze & improve…');
+    await backToTeams();
+    await press('Open Docs');
+
+    await act(async () => late.reject(new Error('Synthetic service failure')));
+
+    expect(inBuilder()).toBe(true);
+    expect(container.textContent).not.toContain('Synthetic service failure');
+  });
+
   it('asks whether to continue the team’s latest analysis or start a new one, and continues it on Continue', async () => {
     listTeamAnalyses.mockImplementation(async () => ({
       analyses: [analysisSummary('analysis-2', { recommendations: 4 })],
@@ -3737,32 +4036,73 @@ describe('Teams — an open team changed on another device', () => {
     expect(saveStateOf()).toBe('saved');
   });
 
-  it('does not let Done in the Stages dialog write over it', async () => {
+  describe('while the Stages dialog is open', () => {
     const plan = { id: 'plan', title: 'Plan', goal: 'Agreed' };
-    const file = teamFile(teamOf({ stages: [plan] }));
-    await openBuilder();
-    await openFirstStage();
-
+    const review = { id: 'review', title: 'Review', goal: 'Reviewed' };
     const elsewhere = teamOf({
-      stages: [
-        { ...plan, next: ['review'] },
-        { id: 'review', title: 'Review', goal: 'Reviewed' },
-      ],
+      stages: [{ ...plan, next: ['review'] }, review],
     });
-    file.write(elsewhere);
-    await announceWrite();
-    const goal = [...document.querySelectorAll('label')].find(
-      (label) => label.textContent === 'How to work',
-    );
-    await type(
-      document.getElementById(goal!.htmlFor) as HTMLTextAreaElement,
-      'Ask first.',
-    );
-    await press('Done');
-    await wait(900);
 
-    expect(file.read().team).toEqual(elsewhere);
-    expect(saveStateOf()).toBe('changed-elsewhere');
+    /** Opens the dialog, types in it, and lets `change` move the file under it. */
+    async function typedOver(
+      change: (file: ReturnType<typeof teamFile>) => Promise<void>,
+    ): Promise<ReturnType<typeof teamFile>> {
+      const file = teamFile(teamOf({ stages: [plan] }));
+      await openBuilder();
+      await openFirstStage();
+      const howToWork = [...document.querySelectorAll('label')].find(
+        (label) => label.textContent === 'How to work',
+      );
+      await type(
+        document.getElementById(howToWork!.htmlFor) as HTMLTextAreaElement,
+        'Ask first.',
+      );
+      await change(file);
+      await press('Done');
+      await wait(900);
+      return file;
+    }
+
+    const byAnotherDevice = async (
+      file: ReturnType<typeof teamFile>,
+    ): Promise<void> => {
+      file.write(elsewhere);
+      await announceWrite();
+    };
+    const byTheBuilderChat = async (
+      file: ReturnType<typeof teamFile>,
+    ): Promise<void> => {
+      await startTurn();
+      file.write(elsewhere);
+      await endTurn();
+      await wait(0);
+    };
+
+    it.each([
+      ['another device', byAnotherDevice],
+      ['the builder chat', byTheBuilderChat],
+    ])(
+      'has Done ask instead of writing over the stages %s changed',
+      async (_who, change) => {
+        const file = await typedOver(change);
+
+        expect(file.read().team).toEqual(elsewhere);
+        const question = [...document.querySelectorAll('[role="dialog"]')].at(
+          -1,
+        )!;
+        expect(question.textContent).toContain('The stages changed elsewhere');
+        expect(question.textContent).toContain(
+          'Added: “Review”. Changed: “Plan”.',
+        );
+
+        await act(async () => confirmInDialog('Save mine').click());
+        await wait(900);
+        expect(file.read().team.stages).toEqual([
+          { ...plan, howToWork: 'Ask first.' },
+        ]);
+        expect(saveStateOf()).toBe('saved');
+      },
+    );
   });
 
   it('reads again when a save landed before a slow read answered', async () => {

@@ -14,6 +14,7 @@ import {
   DeleteLabelInstructionsCard,
   SaveLabelInstructionsCard,
 } from './services/label-instructions-card';
+import { RefusedStartsService } from './services/refused-starts.service';
 import { TaskArchiveCloseService } from './services/task-archive-close.service';
 import { TaskAttachmentService } from './services/task-attachment.service';
 import { TaskBoardToolService } from './services/task-board-tool.service';
@@ -87,6 +88,7 @@ import { TasksService } from './services/tasks.service';
     TaskBoardVocabularyService,
     TaskMergeService,
     TaskQueueService,
+    RefusedStartsService,
     TaskWorkplaceService,
     TaskLinkService,
   ],

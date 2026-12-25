@@ -2118,6 +2118,49 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     expect(editor().value).toBe('Half written comment');
   });
 
+  it('gives the keyboard back to the line number that opened the field', async () => {
+    await mount(screen());
+    must('Comment on new line 21').focus();
+    await press(must('Comment on new line 21'));
+    expect(document.activeElement).toBe(editor());
+
+    await keyDown(editor(), { key: 'Escape' });
+
+    expect(document.activeElement).toBe(must('Comment on new line 21'));
+  });
+
+  it('keeps the keyboard inside the screen when Escape closes a field restored with it', async () => {
+    await mount(screen());
+    await press(must('Comment on new line 21'));
+    await typeInto(editor(), 'For later');
+    await unmount();
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
+
+    await mount(screen());
+    editor().focus();
+    await keyDown(editor(), { key: 'Escape' });
+
+    expect(document.activeElement).toBe(must('Comment on new line 21'));
+    outside.remove();
+  });
+
+  it('gives the keyboard to the file’s comment button, and to the screen when a field stands on no line', async () => {
+    await mount(screen());
+    must('Comment on src/a.ts').focus();
+    await press(must('Comment on src/a.ts'));
+    await keyDown(editor(), { key: 'Escape' });
+    expect(document.activeElement).toBe(must('Comment on src/a.ts'));
+
+    await press(must('Comment on new line 22'));
+    await typeInto(editor(), 'Gone soon');
+    await reopen(screen({ changes: [FILE_A_EDITED, FILE_B] }));
+    editor().focus();
+    await keyDown(editor(), { key: 'Escape' });
+
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+  });
+
   it('forgets the words on Cancel', async () => {
     await mount(screen());
     await press(must('Comment on new line 21'));

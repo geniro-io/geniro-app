@@ -20,6 +20,7 @@ import type { DaemonClient } from '../daemon-client';
 import { useAutopilotLimitLapse } from '../projects/use-autopilot-limit-lapse';
 import { useProjectQueues } from '../projects/use-project-queues';
 import { failureCause } from '../strip-failure';
+import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
 import { RETRY_READ_SLACK_MS, soonestRetryInMs } from './queue-holds';
 import {
@@ -36,6 +37,48 @@ const NOTHING_STAGED: NewTaskAttachments = {
 };
 
 const NO_PROJECT_IDS: readonly string[] = [];
+
+/** Bind files on this machine to a card; every answer is the whole card. */
+function bindPaths(
+  apis: DaemonApis,
+  taskId: string,
+  paths: readonly string[],
+  onAnswer: (task: TaskDto) => void,
+): Promise<string | null> {
+  return attachEach(paths, {
+    nameOf: fileNameOf,
+    attach: async (path) =>
+      onAnswer(
+        await apis.tasks.attachTaskFile({
+          taskId,
+          attachTaskFileDto: { path },
+        }),
+      ),
+  });
+}
+
+/** Send a card the bytes of files; one the daemon would refuse for its size is never sent. */
+function sendFiles(
+  apis: DaemonApis,
+  taskId: string,
+  files: readonly File[],
+  onAnswer: (task: TaskDto) => void,
+): Promise<string | null> {
+  return attachEach(files, {
+    nameOf: (file) => file.name,
+    refusalOf: uploadRefusal,
+    attach: async (file) =>
+      onAnswer(
+        await apis.tasks.uploadTaskFile({
+          taskId,
+          uploadTaskFileDto: {
+            name: file.name,
+            data: await readAsBase64(file),
+          },
+        }),
+      ),
+  });
+}
 
 /** Shown where the card that holds the typed text is not open. */
 const DESCRIPTION_CONFLICT =
@@ -355,7 +398,7 @@ export interface BoardApi {
   updateAutopilot: (
     patch: {
       autopilotEnabled?: boolean;
-      autopilotIntakeStatus?: TaskDto['status'];
+      autopilotIntakeStatus?: UpdateProjectDto['autopilotIntakeStatus'];
       autopilotMaxConcurrent?: number;
     },
     projectId?: string,
@@ -784,8 +827,7 @@ export function useBoard(
    *
    * After the create, a failure costs one picture or one file, never the card:
    * it is reported, a picture's reference is taken out whole, and the rest
-   * carries on. Files stop at the first refusal, as `attachFiles` does, since
-   * the daemon's cap is the usual reason for one.
+   * carries on.
    */
   const createTask = useLatestCallback(
     async (
@@ -844,33 +886,17 @@ export function useBoard(
           failures.push(describeDaemonError(err));
         }
       }
-      for (const path of staged.files) {
-        try {
-          task = await apis.tasks.attachTaskFile({
-            taskId,
-            attachTaskFileDto: { path },
-          });
-        } catch (err: unknown) {
-          failures.push(describeDaemonError(err));
-          break;
-        }
-      }
+      const keep = (answered: TaskDto): void => {
+        task = answered;
+      };
       // Files a phone picked go up by their BYTES once the card exists — it has
       // no path on this machine to bind (`TaskAttachments.onUpload`).
-      for (const file of staged.uploads) {
-        try {
-          task = await apis.tasks.uploadTaskFile({
-            taskId,
-            uploadTaskFileDto: {
-              name: file.name,
-              data: await readAsBase64(file),
-            },
-          });
-        } catch (err: unknown) {
-          failures.push(describeDaemonError(err));
-          break;
-        }
-      }
+      failures.push(
+        ...[
+          await bindPaths(apis, taskId, staged.files, keep),
+          await sendFiles(apis, taskId, staged.uploads, keep),
+        ].filter((refused): refused is string => refused !== null),
+      );
 
       const final = task;
       if (final !== created) {
@@ -880,7 +906,7 @@ export function useBoard(
       }
       if (failures.length > 0) {
         setError(
-          `The task was created, but not everything staged for it could be attached: ${failures[0]}`,
+          `The task was created, but not everything staged for it could be attached: ${[...new Set(failures)].join('; ')}`,
           dto.projectId,
         );
       }
@@ -999,78 +1025,53 @@ export function useBoard(
     [apis, reload],
   );
 
-  /**
-   * Bind files to a card, one call each.
-   *
-   * SEQUENTIAL rather than fanned out, and the reason is the daemon's cap: the
-   * list is bounded, so a batch sent in parallel would have several calls race
-   * past the limit and land a set the route would have refused one at a time.
-   * Each answers with the whole card, so the last one in is the list.
-   *
-   * A refusal stops the run and is reported — attaching six files and being
-   * told about the third is more useful than six banners, and the ones already
-   * bound are on screen.
-   */
-  const attachFiles = useLatestCallback(
-    async (taskId: string, paths: readonly string[]): Promise<void> => {
+  const attachWith = useLatestCallback(
+    async (
+      taskId: string,
+      send: (
+        apis: DaemonApis,
+        onAnswer: (task: TaskDto) => void,
+      ) => Promise<string | null>,
+    ): Promise<void> => {
       if (!apis) {
         return;
       }
       const cardsProject = projectOfCard(taskId);
-      try {
-        for (const path of paths) {
-          const task = await apis.tasks.attachTaskFile({
-            taskId,
-            attachTaskFileDto: { path },
-          });
-          setTasks((current) =>
-            current.map((row) =>
-              row.id === taskId
-                ? withEditsInFlight(task, editsInFlight.current)
-                : row,
-            ),
-          );
-        }
-      } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject, null, taskId);
+      const refused = await send(apis, (task) => {
+        setTasks((current) =>
+          current.map((row) =>
+            row.id === taskId
+              ? withEditsInFlight(task, editsInFlight.current)
+              : row,
+          ),
+        );
+      });
+      if (refused !== null) {
+        setError(`Not attached: ${refused}`, cardsProject, null, taskId);
       }
     },
     [apis],
   );
 
+  /** Bind files to a card by their paths on this machine. */
+  const attachFiles = useLatestCallback(
+    (taskId: string, paths: readonly string[]): Promise<void> =>
+      attachWith(taskId, (to, onAnswer) =>
+        bindPaths(to, taskId, paths, onAnswer),
+      ),
+    [attachWith],
+  );
+
   /**
    * Attach files by their BYTES, for a device with no path on this machine —
-   * a phone over the LAN gateway. Sequential for `attachFiles`' reason: the
-   * daemon caps the list, and a parallel batch would race past it.
+   * a phone over the LAN gateway.
    */
   const uploadFiles = useLatestCallback(
-    async (taskId: string, files: readonly File[]): Promise<void> => {
-      if (!apis) {
-        return;
-      }
-      const cardsProject = projectOfCard(taskId);
-      try {
-        for (const file of files) {
-          const task = await apis.tasks.uploadTaskFile({
-            taskId,
-            uploadTaskFileDto: {
-              name: file.name,
-              data: await readAsBase64(file),
-            },
-          });
-          setTasks((current) =>
-            current.map((row) =>
-              row.id === taskId
-                ? withEditsInFlight(task, editsInFlight.current)
-                : row,
-            ),
-          );
-        }
-      } catch (err: unknown) {
-        setError(describeDaemonError(err), cardsProject, null, taskId);
-      }
-    },
-    [apis],
+    (taskId: string, files: readonly File[]): Promise<void> =>
+      attachWith(taskId, (to, onAnswer) =>
+        sendFiles(to, taskId, files, onAnswer),
+      ),
+    [attachWith],
   );
 
   const detachFile = useLatestCallback(

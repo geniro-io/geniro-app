@@ -68,6 +68,7 @@ import { isBreakerOpen } from '../tasks/autopilot-control';
 import { ProjectRunConfig } from '../tasks/project-run-config';
 import { ProjectDot } from '../teams/project-mark';
 import type { AutosaveState } from '../teams/use-autosave';
+import type { AdoptedDraft } from '../teams/use-team-overlay';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
 import { ProjectDetailsDialog } from './project-details-dialog';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
@@ -78,7 +79,7 @@ import {
 import { ProjectMcpServers } from './project-mcp-servers';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
-import { projectSaveOf } from './project-saves';
+import { keepOverlayDraft, projectSaveOf } from './project-saves';
 import { projectTeamInstructionsOf } from './project-team-instructions';
 import {
   ProjectKeptOverlays,
@@ -86,6 +87,7 @@ import {
   TeamUnread,
 } from './project-team-overrides';
 import {
+  type LeftOverlay,
   type OverlaySaveReport,
   ProjectTeamScope,
   type ProjectTeamScopeState,
@@ -416,30 +418,90 @@ export function ProjectDetail({
   }, [kept, patchProject, rearm]);
   /** The overlay's write of what was still unsaved as its page or team was left. */
   const overlayLeft = useLatestCallback(
-    (flush: () => Promise<boolean>): void => {
+    (left: LeftOverlay): void => {
       void save
-        .track([OVERLAY_KEY], async () => {
-          if (!(await flush())) {
-            throw new Error('the team settings were not saved');
-          }
-          kept.page.current?.readBack();
-        })
-        .catch(() => undefined);
+        .track(
+          [OVERLAY_KEY],
+          async () => {
+            if (!(await left.flush())) {
+              throw new Error('the team settings were not saved');
+            }
+            keepOverlayDraft(kept, left.slug, null);
+            kept.page.current?.readBack();
+          },
+          () => overlayLeft(left),
+        )
+        .catch(() => keepOverlayDraft(kept, left.slug, left.unsent()));
     },
     [kept],
   );
+  /** A page has taken the unsent text over, or none will: the old write is not retried. */
+  const dropOverlayRefusal = useLatestCallback((): void => {
+    if (save.facts.get().refusedKeys.includes(OVERLAY_KEY)) {
+      save.begin([OVERLAY_KEY], () => undefined).landed();
+    }
+  }, [save.facts, save.begin]);
+  const overlayDraftTaken = useLatestCallback(
+    (slug: string, taken: AdoptedDraft): void => {
+      keepOverlayDraft(kept, slug, null);
+      if (taken === 'written') {
+        dropOverlayRefusal();
+      }
+      if (
+        taken !== 'unwritten' ||
+        !save.facts.get().refusedKeys.includes(OVERLAY_KEY)
+      ) {
+        return;
+      }
+      // Not saved until this page writes it, and Retry sends what is on screen.
+      save
+        .begin(
+          [OVERLAY_KEY],
+          () =>
+            void overlayFlush.current?.().then((written) => {
+              if (written === true) {
+                dropOverlayRefusal();
+              }
+            }),
+        )
+        .refused('the team settings were not saved');
+    },
+    [kept, dropOverlayRefusal],
+  );
+  const overlayDrafts = useLiveValue(kept.overlayDrafts);
+  useEffect(() => {
+    const away = [...overlayDrafts.values()].filter(
+      (draft) => draft.slug !== teamSlug && draft.reported !== true,
+    );
+    for (const draft of away) {
+      const name =
+        sources.teams?.find((team) => team.slug === draft.slug)?.name ??
+        draft.slug;
+      failed(
+        `Your changes to how “${name}” works here were not saved. Run the project as that team again to see them.`,
+      );
+      keepOverlayDraft(kept, draft.slug, { ...draft, reported: true });
+    }
+    if (away.length > 0) {
+      dropOverlayRefusal();
+    }
+  }, [
+    overlayDrafts,
+    teamSlug,
+    sources.teams,
+    failed,
+    kept,
+    dropOverlayRefusal,
+  ]);
   // A later save of the team settings takes over from an earlier one that cannot be sent again.
   useEffect(
     () =>
       overlaySave?.status.subscribe(() => {
-        if (
-          overlaySave.status.get() === 'saved' &&
-          save.facts.get().refusedKeys.includes(OVERLAY_KEY)
-        ) {
-          save.begin([OVERLAY_KEY], () => undefined).landed();
+        if (overlaySave.status.get() === 'saved') {
+          dropOverlayRefusal();
         }
       }),
-    [overlaySave, save.facts, save.begin],
+    [overlaySave, dropOverlayRefusal],
   );
   const instructionsFlush = useRef<(() => Promise<unknown>) | null>(null);
   const overlayFlush = useRef<(() => Promise<unknown>) | null>(null);
@@ -512,6 +574,8 @@ export function ProjectDetail({
     },
     onReload: () => {
       if (overlayReload !== null) {
+        // Reloading gives the typed text up, a left page's write of it included.
+        dropOverlayRefusal();
         void overlayReload();
       }
       if (drifted.get()) {
@@ -926,7 +990,9 @@ export function ProjectDetail({
                 flushRef={overlayFlush}
                 onStaleChange={overlayStale}
                 onSaveChange={overlaySaveChanged}
-                onLeftUnsaved={overlayLeft}>
+                onLeftUnsaved={overlayLeft}
+                drafts={kept.overlayDrafts}
+                onDraftTaken={overlayDraftTaken}>
                 {content}
               </ProjectTeamScope>
             )}

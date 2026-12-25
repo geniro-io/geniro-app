@@ -1,6 +1,7 @@
 import { EntityManager, type FilterQuery } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
+import { sql } from 'kysely';
 
 import { readOffThread } from '../../../db/off-thread-read';
 import { Run } from '../../runs/entity/run.entity';
@@ -24,6 +25,7 @@ import type {
 import { agentFlagRunKindOf } from '../utils/agent-flags';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
+import { likeContainsPattern } from '../utils/like-pattern';
 import { positive } from '../utils/positive-figure';
 import { readRunPullRequests } from '../utils/pull-request-capture';
 import {
@@ -259,7 +261,9 @@ export class RunDao extends BaseDao<Run> {
       ranked = ranked.where('r.archived_at', 'is', null);
     }
     if (filter.query !== null) {
-      ranked = ranked.where('r.title', 'like', `%${filter.query}%`);
+      ranked = ranked.where(
+        sql<boolean>`r.title like ${likeContainsPattern(filter.query)} escape '\\'`,
+      );
     }
     if (filter.projectId !== null) {
       ranked = ranked.where('r.project_id', '=', filter.projectId);

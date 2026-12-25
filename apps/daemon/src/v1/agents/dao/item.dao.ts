@@ -37,6 +37,7 @@ import {
 } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
 import { asArray, parseJsonColumn, payloadString } from '../utils/json-util';
+import { likeContainsPattern } from '../utils/like-pattern';
 import { messagePreview, messageText } from '../utils/message-preview';
 import {
   PAYLOAD_REF_KEYS,
@@ -1781,7 +1782,7 @@ export class ItemDao extends BaseDao<Item> {
         $and: terms.map((term) => ({
           [raw(
             (alias) => `${alias}.search_text like ? escape '\\'`,
-            [`%${term.replace(/[\\%_]/g, '\\$&')}%`],
+            [likeContainsPattern(term)],
           )]: [],
         })),
       },

@@ -31,6 +31,20 @@ describe('unsent drafts kept past a reload', () => {
     expect(after.sendAttempts.of('run-0')?.id).toBe(id);
   });
 
+  it('keeps a send id with the box it was handed to, whatever is sent from the old one', () => {
+    const { sendAttempts } = createComposerDraftStore(null);
+    const press = (text: string) => ({ typed: text, text, sentKeys: [] });
+    const { id } = sendAttempts.next('__new__', press('first'));
+    sendAttempts.handOver('__new__', '__new__:1');
+    sendAttempts.next('__new__', press('second'));
+    sendAttempts.settle('__new__');
+
+    const after = createComposerDraftStore(null);
+
+    expect(after.sendAttempts.of('__new__:1')?.id).toBe(id);
+    expect(after.sendAttempts.of('__new__')).toBeNull();
+  });
+
   it('says which box it could not save when storage is full', () => {
     const store = createComposerDraftStore(null);
     store.drafts.set('saved', draft('fits'));

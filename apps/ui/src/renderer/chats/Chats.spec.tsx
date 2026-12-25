@@ -14505,6 +14505,32 @@ describe('Chats — where a new chat starts, and with what', () => {
       expect(startedWith().runId).toBe(runId);
     });
 
+    it('repeats the start of a set-aside message under its run id, another chat started meanwhile', async () => {
+      const { container } = await sendAndHold();
+      const { runId } = startedWith();
+      await pressNewChat(container);
+      const made = (id: string): ChatRun => ({
+        ...run1,
+        id,
+        status: 'pending',
+        archivedAt: null,
+      });
+      start().mockResolvedValue(made('r-other'));
+      await typeTask(container, 'another chat');
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(2);
+      expect(startedWith().runId).not.toBe(runId);
+
+      const again = await reload();
+      await press(kept(again)[0]!, 'Open');
+      expect(boxText(again)).toBe(SENT);
+      start().mockResolvedValue(made('r-new'));
+      await pressEnter(again);
+
+      expect(start()).toHaveBeenCalledTimes(3);
+      expect(startedWith().runId).toBe(runId);
+    });
+
     it('never gives what is set aside after a reload the box of a kept message', async () => {
       const { container, refuse } = await sendAndHold();
       await pressNewChat(container);
@@ -34915,6 +34941,32 @@ describe('Chats — a Command center card’s thread', () => {
     });
 
     expect(field(second).value).toBe('half written thought');
+  });
+
+  it('presses a message whose answer was lost under the same id after a reload', async () => {
+    api.sendChatMessage.mockRejectedValue(
+      new FetchError(new TypeError('Failed to fetch'), 'no answer'),
+    );
+    const first = await mount(makeClient().client, undefined, {
+      hosted: card(),
+    });
+    await write(first, 'ship it');
+    await press(first, 'Send');
+    await close();
+
+    const second = await mount(makeClient().client, undefined, {
+      hosted: card(),
+    });
+    expect(field(second).value).toBe('ship it');
+    await press(second, 'Send');
+
+    const ids = api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { clientMessageId: string } })
+          .sendMessageDto.clientMessageId,
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    expect(new Set(ids).size).toBe(1);
   });
 
   it('forgets a text the user cleared before closing the card', async () => {

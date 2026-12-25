@@ -109,8 +109,8 @@ export function createSendAttempts(store?: AttemptStore): SendAttempts {
     handOver(from, to) {
       const attempt = held.get(from);
       if (attempt !== undefined) {
-        held.delete(from);
-        held.set(to, attempt);
+        drop(from);
+        put(to, attempt);
       }
     },
   };

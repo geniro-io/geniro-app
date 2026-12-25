@@ -57,7 +57,7 @@ export function TerminalPanel({
   } = usePanelWidth({
     storageKey: 'terminal.panelHeight',
     defaultWidth: 280,
-    minWidth: 120,
+    minWidth: 96,
     maxWidth: 900,
     handleEdge: 'top',
     room:

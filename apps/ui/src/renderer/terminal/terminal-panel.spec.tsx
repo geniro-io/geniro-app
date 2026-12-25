@@ -243,7 +243,7 @@ describe('TerminalPanel in a small window', () => {
   it.each([
     ['nothing under it', 0, '340px'],
     ['the debug log under it', 160, '180px'],
-    ['a debug log that leaves it no room', 400, '120px'],
+    ['a debug log that leaves it no room', 400, '96px'],
   ])(
     'leaves room for the screen above it, with %s',
     async (_what, debugHeight, height) => {

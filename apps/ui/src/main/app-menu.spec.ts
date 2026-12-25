@@ -427,7 +427,7 @@ describe('sendPageChord', () => {
 
   it('acts in the main window without raising it again when it has the keyboard', () => {
     const main = mainWindow();
-    mocks.focused = main.window as unknown as typeof mocks.focused;
+    mocks.focused = main.window;
 
     sendPageChord(main.window, () => null, chord);
 

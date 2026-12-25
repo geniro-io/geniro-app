@@ -85,6 +85,12 @@ const api: GeniroApi = {
     return () =>
       ipcRenderer.removeListener(IPC.onFlushLineMeasurements, handler);
   },
+  onSaveEdits: (listener) => {
+    const handler = (_event: IpcRendererEvent, requestId: string): void =>
+      listener(requestId);
+    ipcRenderer.on(IPC.onSaveEdits, handler);
+    return () => ipcRenderer.removeListener(IPC.onSaveEdits, handler);
+  },
   pickProjectFolder: (defaultPath?: string) =>
     ipcRenderer.invoke(IPC.pickProjectFolder, defaultPath) as ReturnType<
       GeniroApi['pickProjectFolder']
@@ -305,6 +311,10 @@ const api: GeniroApi = {
   lineMeasurementsFlushed: (requestId) =>
     ipcRenderer.invoke(IPC.lineMeasurementsFlushed, requestId) as ReturnType<
       GeniroApi['lineMeasurementsFlushed']
+    >,
+  editsSaved: (requestId, unsaved) =>
+    ipcRenderer.invoke(IPC.editsSaved, requestId, unsaved) as ReturnType<
+      GeniroApi['editsSaved']
     >,
   getPullRequestsByRef: (refs) =>
     ipcRenderer.invoke(IPC.getPullRequestsByRef, refs) as ReturnType<

@@ -39,7 +39,7 @@ describe('LineMeasurementFlush', () => {
 
     await expect(
       new LineMeasurementFlush().request([], report),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([]);
     expect(report).not.toHaveBeenCalled();
   });
 

@@ -159,6 +159,7 @@ const knowledgePage = (
         request={null}
         onRequestHandled={() => undefined}
         onDocumentShown={() => undefined}
+        draft={{ current: null }}
         remote={false}
         {...props}
       />
@@ -2044,6 +2045,115 @@ describe('Knowledge — editing in the pane', () => {
       pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')
         ?.value,
     ).toBe('x');
+  });
+});
+
+describe('Knowledge — leaving with typed text', () => {
+  const body = (el: HTMLElement): HTMLTextAreaElement | null =>
+    el.querySelector<HTMLTextAreaElement>('textarea[id$="-body"]');
+  /** Another screen, then this one again: the shell keeps only `draft`. */
+  const leaveAndReturn = async (
+    props: Partial<React.ComponentProps<typeof Knowledge>>,
+  ): Promise<HTMLDivElement> => {
+    await act(async () => root!.unmount());
+    return mount(props);
+  };
+
+  it.each(['desktop', 'phone'] as const)(
+    'opens the new document as it was typed when the user comes back on a %s, and creates it',
+    async (width) => {
+      stubWidth(width);
+      knowledgeApi.createKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ id: 'new1' }),
+      );
+      const draft = { current: null };
+      let el = await mount({ draft });
+      await press(el, 'New document');
+      await type(
+        pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+        'Guide',
+      );
+      await type(
+        pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
+        'When writing.',
+      );
+      await type(body(el)!, 'forty minutes of typing');
+
+      el = await leaveAndReturn({ draft });
+      expect(body(el)?.value).toBe('forty minutes of typing');
+
+      await press(pane(el), 'Save');
+      expect(knowledgeApi.createKnowledge).toHaveBeenCalledWith({
+        createKnowledgeDto: expect.objectContaining({
+          title: 'Guide',
+          body: 'forty minutes of typing',
+        }),
+      });
+      el = await leaveAndReturn({ draft });
+      expect(body(el)).toBeNull();
+    },
+  );
+
+  it('comes back to an edit of the same document and saves it over the version it was opened on', async () => {
+    knowledgeApi.updateKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ rev: 9 }),
+    );
+    const draft = { current: null };
+    let el = await mount({ draft });
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(body(el)!, 'typed over it');
+
+    el = await leaveAndReturn({ draft, request: { documentId: 'd1' } });
+    expect(body(el)?.value).toBe('typed over it');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await press(pane(el), 'Save');
+    expect(knowledgeApi.updateKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      updateKnowledgeDto: expect.objectContaining({
+        rev: aKnowledgeDocument().rev,
+        body: 'typed over it',
+      }),
+    });
+  });
+
+  it.each(['desktop', 'phone'] as const)(
+    'asks before Cancel throws away a text the user came back to on a %s',
+    async (width) => {
+      stubWidth(width);
+      const draft = { current: null };
+      let el = await mount({ draft });
+      await openRow(el);
+      await press(pane(el), 'Edit');
+      await type(body(el)!, 'typed over it');
+      el = await leaveAndReturn({ draft });
+
+      await press(pane(el), 'Cancel');
+      await comes(dialog);
+      await press(dialog(), 'Cancel');
+      expect(body(el)?.value).toBe('typed over it');
+
+      await press(pane(el), 'Cancel');
+      await comes(dialog);
+      await press(dialog(), 'Discard');
+      expect(body(el)).toBeNull();
+      expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('asks before a document opened from another screen replaces the text, and keeps it on Cancel', async () => {
+    const draft = { current: null };
+    let el = await mount({ draft });
+    await press(el, 'New document');
+    await type(body(el)!, 'typed');
+    knowledgeApi.readKnowledge.mockClear();
+
+    el = await leaveAndReturn({ draft, request: { documentId: 'd2' } });
+    expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
+    await press(dialog(), 'Cancel');
+
+    expect(body(el)?.value).toBe('typed');
   });
 });
 

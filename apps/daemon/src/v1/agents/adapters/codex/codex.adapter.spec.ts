@@ -2448,6 +2448,55 @@ describe('CodexAdapter.sessionResumable', () => {
   });
 });
 
+describe('CodexAdapter.sessionHoldsMessage', () => {
+  const asked = {
+    sessionId: THREAD,
+    configDir: '/profiles/codex',
+    cwd: '/repo',
+    messageId: 'row-2',
+  };
+  const holding = (clientId: string | null) =>
+    answered({
+      thread: {
+        id: THREAD,
+        turns: [
+          {
+            id: 'u1',
+            items: [
+              {
+                type: 'userMessage',
+                id: 'um',
+                clientId,
+                content: [{ type: 'text', text: 'go', text_elements: [] }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+  it.each<[string, string, boolean]>([
+    ['its id', holding('row-2'), true],
+    ['another id', holding('row-1'), false],
+    ['no id', holding(null), false],
+    ['no reading', '', false],
+  ])('goes by the id its turn was started with: %s', async (_w, out, holds) => {
+    const { groupSpawnFn } = oneshotSpawn(out);
+    await expect(
+      adapterWith({ groupSpawnFn }).sessionHoldsMessage(asked),
+    ).resolves.toBe(holds);
+  });
+
+  it('proves nothing when codex cannot be started', async () => {
+    const spawnFn = (() => {
+      throw new Error('codex unavailable');
+    }) as typeof spawn;
+    await expect(
+      adapterWith({ groupSpawnFn: spawnFn }).sessionHoldsMessage(asked),
+    ).resolves.toBe(false);
+  });
+});
+
 describe('CodexAdapter.recoverSubagent', () => {
   const ref: SubagentRecoveryRef = {
     agentKind: AgentKind.Codex,

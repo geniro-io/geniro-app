@@ -290,7 +290,7 @@ describe('AnswerImagesService', () => {
   ])('while the agent has not had the answer %j either', (quote) => {
     const NOTED = `${quote}\n(1 image attached — see the next message)`;
     const TOGETHER = `${quote}\n(1 image attached)`;
-    const ONE = ['run-1', STORED, undefined, TOGETHER];
+    const ONE = ['run-1', STORED, undefined, TOGETHER, 'q-1'];
 
     async function waiting() {
       const h = harness();
@@ -322,7 +322,7 @@ describe('AnswerImagesService', () => {
       await h.outbox.notSent('run-1', ['q-1']);
 
       expect(h.notSent.mock.calls).toEqual([
-        ['run-1', STORED, undefined, NOTED],
+        ['run-1', STORED, undefined, NOTED, 'q-1'],
       ]);
     });
 

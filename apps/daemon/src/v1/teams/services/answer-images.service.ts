@@ -312,7 +312,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
         this.attachments.save(runId, image.mediaType, image.data),
       ),
       reason,
-      ...(memberId === SINGLE_AGENT_NODE ? [] : ['', memberId]),
+      ...(memberId === SINGLE_AGENT_NODE ? [] : ['', undefined, memberId]),
     );
   }
 }

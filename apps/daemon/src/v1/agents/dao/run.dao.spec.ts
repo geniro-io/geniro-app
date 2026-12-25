@@ -49,6 +49,14 @@ describe('RunDao (in-memory sqlite)', () => {
     dao = new RunDao(orm.em.fork());
   });
 
+  it('clears only the summary its agent read, never one written since', async () => {
+    await dao.create({ id: 'r1', pendingContext: 'plan B' });
+    await dao.clearPendingContext('r1', 'plan A');
+    expect(await dao.readPendingContext('r1')).toBe('plan B');
+    await dao.clearPendingContext('r1', 'plan B');
+    expect(await dao.readPendingContext('r1')).toBeNull();
+  });
+
   it('leaves a run it only READ exactly as it was when its fork is flushed', async () => {
     // Declared with the `'datetime'` string, every date column read as dirty
     // on load (its snapshot an ISO string, its value the stored number), so a

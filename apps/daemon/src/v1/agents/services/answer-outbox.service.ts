@@ -106,11 +106,12 @@ export class AnswerOutbox {
     cardIds: readonly string[],
     reason?: string,
   ): Promise<void> {
-    const given = this.take(runId, cardIds).map(({ cardId, answer }) =>
-      this.withPictures(runId, cardId, answer),
-    );
-    for (const answer of given) {
-      await this.show(runId, answer, reason);
+    const given = this.take(runId, cardIds).map(({ cardId, answer }) => ({
+      cardId,
+      answer: this.withPictures(runId, cardId, answer),
+    }));
+    for (const { cardId, answer } of given) {
+      await this.show(runId, cardId, answer, reason);
     }
     if (given.length > 0) {
       await this.save(runId);
@@ -125,8 +126,8 @@ export class AnswerOutbox {
       );
       const runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
       for (const run of runs) {
-        for (const answer of answersIn(run.undeliveredAnswers)) {
-          await this.show(run.id, answer);
+        for (const { cardId, answer } of answersIn(run.undeliveredAnswers)) {
+          await this.show(run.id, cardId, answer);
         }
         await this.runDao.setUndeliveredAnswers(run.id, null, this.em.fork());
       }
@@ -139,6 +140,7 @@ export class AnswerOutbox {
 
   private show(
     runId: string,
+    cardId: string,
     { text, images, memberId }: WaitingAnswer,
     reason?: string,
   ): Promise<void> {
@@ -147,6 +149,7 @@ export class AnswerOutbox {
       images,
       reason,
       text,
+      cardId,
       ...(memberId === undefined ? [] : [memberId]),
     );
   }
@@ -221,19 +224,25 @@ function pictureKey(runId: string, cardId: string): string {
   return `${runId}::${cardId}`;
 }
 
-function answersIn(column: string | null): WaitingAnswer[] {
+function answersIn(
+  column: string | null,
+): { cardId: string; answer: WaitingAnswer }[] {
   return asArray(parseJsonColumn(column)).flatMap((entry) => {
     const fields = asRecord(entry);
+    const cardId = asString(fields?.['cardId']);
     const text = asString(fields?.['text']);
-    if (text === null) {
+    if (cardId === null || text === null) {
       return [];
     }
     const images = AttachmentWireSchema.array().safeParse(fields?.['images']);
     return [
       {
-        text,
-        images: images.success ? images.data : [],
-        memberId: asString(fields?.['memberId']) ?? undefined,
+        cardId,
+        answer: {
+          text,
+          images: images.success ? images.data : [],
+          memberId: asString(fields?.['memberId']) ?? undefined,
+        },
       },
     ];
   });

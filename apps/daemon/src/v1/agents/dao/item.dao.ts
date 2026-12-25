@@ -2691,7 +2691,17 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
-    const [row] = await this.getRepo(txEm).find(
+    const [row] = await this.newestUserMessages(runId, 1, txEm);
+    return row ?? null;
+  }
+
+  /** The newest `limit` things the user said in this run, newest first. */
+  async newestUserMessages(
+    runId: string,
+    limit: number,
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'id' | 'seq' | 'payload'>[]> {
+    return this.getRepo(txEm).find(
       {
         runId,
         kind: 'message',
@@ -2701,12 +2711,11 @@ export class ItemDao extends BaseDao<Item> {
       },
       {
         orderBy: { seq: 'desc' },
-        limit: 1,
-        fields: ['seq', 'payload'],
+        limit,
+        fields: ['id', 'seq', 'payload'],
         disableIdentityMap: true,
       },
     );
-    return row ?? null;
   }
 
   /** The user messages these `deliveryId`s were given to, oldest first. */
@@ -2766,6 +2775,30 @@ export class ItemDao extends BaseDao<Item> {
         kind: { $in: [...kinds] },
         seq: { $gt: seq },
         inCall: '',
+      },
+      { limit: 1, fields: ['seq'], disableIdentityMap: true },
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Whether the agent of a member's own conversation, or the chat's (null),
+   * said or did anything after `seq`, or ended a turn there.
+   */
+  async agentWorkedAfter(
+    runId: string,
+    memberId: string | null,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        memberId,
+        inCall: '',
+        kind: { $in: ['message', 'reasoning', 'tool_call', 'turn_complete'] },
+        seq: { $gt: seq },
+        $or: [{ kind: { $ne: 'message' } }, { role: 'assistant' }],
       },
       { limit: 1, fields: ['seq'], disableIdentityMap: true },
     );

@@ -2283,34 +2283,28 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /**
-   * Take the summary this run is owed, clearing it in the SAME statement, and
-   * report what was taken.
-   *
-   * Read-then-clear rather than a read followed by a write: the column is
-   * consumed exactly once, and two turns racing for it — a follow-up delivered
-   * as another opens — would otherwise both read the summary and both prepend
-   * it. `nativeUpdate` reports how many rows the predicate matched, so the
-   * loser is told it took nothing rather than being handed a copy.
-   */
-  async takePendingContext(
+  /** The summary this run is owed, left in place until {@link clearPendingContext}. */
+  async readPendingContext(
     runId: string,
     txEm?: EntityManager,
   ): Promise<string | null> {
-    const repo = this.getRepo(txEm);
-    const run = await repo.findOne(
+    const run = await this.getRepo(txEm).findOne(
       { id: runId },
       { disableIdentityMap: true, fields: ['pendingContext'] },
     );
-    const pending = run?.pendingContext ?? null;
-    if (pending === null) {
-      return null;
-    }
-    const cleared = await repo.nativeUpdate(
-      { id: runId, pendingContext: pending },
+    return run?.pendingContext ?? null;
+  }
+
+  /** Forget a summary its agent has read; one written since stays owed. */
+  async clearPendingContext(
+    runId: string,
+    context: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId, pendingContext: context },
       { pendingContext: null },
     );
-    return cleared > 0 ? pending : null;
   }
 
   /**

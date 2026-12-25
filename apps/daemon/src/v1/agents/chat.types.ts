@@ -4587,6 +4587,8 @@ export interface SendExtras {
    * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
    */
   resends?: readonly string[];
+  /** The team member this message answers, on its row; absent when it is for the lead. */
+  answerFor?: string;
   /** Called right before the message is recorded or handed to the agent; throws to call it off. */
   beforeHandOff?: () => void;
 }

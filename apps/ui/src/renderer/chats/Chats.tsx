@@ -6467,6 +6467,7 @@ export function Chats({
       resends?: string[],
       /** The run's row where the list does not hold it, for its message route. */
       row?: ChatRun,
+      sentBefore = false,
     ): Promise<SendAnswer> => {
       await runPageGuard(runId);
       const reply = replyTo(runId, clientMessageId);
@@ -6475,6 +6476,9 @@ export function Chats({
         reply.hide();
       }
       const before = runRowOf(runId)?.status ?? statusBefore ?? null;
+      const raisesWorking =
+        runsOnDaemon(runId) ||
+        !(sentBefore || sendAttempts.repeated(runId, clientMessageId));
       // The live plane belongs to the chat that is ON SCREEN. A background
       // drain (see the `run_status` handler) starts a real turn in a thread
       // the user is not looking at — clearing THIS chat's error banner and
@@ -6485,15 +6489,12 @@ export function Chats({
       // `activateRun`, which sets this ref before its first await.
       if (runId === activeRunIdRef.current) {
         setError(null);
-        if (
-          before === 'running' ||
-          !sendAttempts.repeated(runId, clientMessageId)
-        ) {
+        if (raisesWorking) {
           setStreaming(true);
           turnEndReportedRef.current = false;
         }
       }
-      const mirrored = !pendingSends.startsTurn(runId);
+      const mirrored = raisesWorking && !pendingSends.startsTurn(runId);
       if (mirrored) {
         setRuns((prev) =>
           prev.map((run) =>
@@ -6855,6 +6856,7 @@ export function Chats({
         terms,
         pressTrace,
         resends,
+        repeated,
       ) =>
         startTurn(
           runId,
@@ -6866,6 +6868,12 @@ export function Chats({
           pressTrace,
           resends,
           runRowOf(runId) ?? (await readUnlistedRun(runId)),
+          repeated,
+        ),
+      statusOnDaemon: (runId) =>
+        readRunById(chatApi, teamApi, runId, { includeSystem: true }).then(
+          (run) => run?.status ?? null,
+          () => null,
         ),
       whenShown,
       releaseHeld: releaseHeldRows,

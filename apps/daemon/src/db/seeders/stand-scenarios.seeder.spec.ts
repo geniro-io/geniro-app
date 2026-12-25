@@ -151,6 +151,7 @@ describe('standScenariosFrom', () => {
       'inbox-cards',
       'rich-thread',
       'relay-thread',
+      'unsent-answers',
       'crowded-threads',
       'pinned-cards',
       'question-above-page',
@@ -1161,6 +1162,27 @@ describe('StandScenariosSeeder', () => {
       );
       expect(result?.payload).toContain(`Saved screenshot: ${shot}`);
     });
+  });
+
+  it('unsent-answers: two stopped team threads, each with four answers marked not sent', async () => {
+    await seed(['unsent-answers']);
+    for (const name of ['desktop', 'phone']) {
+      const rows = await itemsOf(`${PREFIX}unsent-answers-${name}`);
+      const said = rows.filter(
+        ({ role, payload }) =>
+          role === 'user' && payload.includes('"deliveryId"'),
+      );
+      const marks = rows.filter(({ payload }) =>
+        payload.includes('"unsentMessages"'),
+      );
+      expect(said.map(textOf)).toEqual([
+        'Redis',
+        'Frankfurt',
+        'Billing',
+        'Tuesday',
+      ]);
+      expect(marks).toHaveLength(4);
+    }
   });
 
   describe('relay-thread', () => {

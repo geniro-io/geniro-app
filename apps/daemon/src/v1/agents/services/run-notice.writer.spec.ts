@@ -113,20 +113,24 @@ describe('RunNoticeWriter', () => {
   });
 
   it('names the member an answer that was not sent is for', async () => {
-    await writer.notSent('run-1', [], undefined, 'Amber', 'worker');
+    await writer.notSent('run-1', [], undefined, 'Amber', 'card-1', 'worker');
 
     const [message] = await itemDao.rowsOfKinds('run-1', ['message']);
-    expect(itemToWire(message!).payload).toMatchObject({ answerFor: 'worker' });
+    expect(itemToWire(message!).payload).toMatchObject({
+      cardIds: ['card-1'],
+      answerFor: 'worker',
+    });
   });
 
   it('writes an answer that was not sent with its words and no pictures', async () => {
-    await writer.notSent('run-1', [], 'the folder is gone', 'Amber');
+    await writer.notSent('run-1', [], 'the folder is gone', 'Amber', 'card-1');
 
     const [message, mark] = (
       await itemDao.rowsOfKinds('run-1', ['message', 'system'])
     ).map((row) => itemToWire(row).payload as Record<string, unknown>);
     expect(message).toEqual({
       text: 'Amber',
+      cardIds: ['card-1'],
       deliveryId: expect.any(String) as unknown,
     });
     expect(mark).toMatchObject({

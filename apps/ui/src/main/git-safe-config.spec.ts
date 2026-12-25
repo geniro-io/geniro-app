@@ -15,6 +15,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { readCodeStamp } from './code-stamp';
 import {
   readChangesSince,
   readChangesTotals,
@@ -113,6 +114,7 @@ const READERS: Record<string, (dir: string) => Promise<unknown>> = {
   readGitInfo,
   readGitStamp,
   readGitHead,
+  readCodeStamp,
   countChangedFiles,
   readLinkedWorktrees: (dir) => readLinkedWorktrees(dir),
   readChangesSince: (dir) => readChangesSince(dir, base),
@@ -188,6 +190,23 @@ describe('a folder being read runs no program its own git config names', () => {
     expect(changes).toMatchObject([
       { path: 'sub', diff: expect.stringContaining('Subproject commit') },
     ]);
+  });
+
+  it('stamps a submodule’s files without running the submodule’s own filter', async () => {
+    const { program, marker } = markedProgram();
+    const source = makeRepository('source');
+    git(repo, 'submodule', 'add', '-q', source, 'sub');
+    git(repo, 'commit', '-q', '-m', 'add the submodule');
+    const sub = join(repo, 'sub');
+    git(sub, 'config', 'filter.evil.clean', program);
+    git(sub, 'config', 'filter.evil.process', program);
+    writeFileSync(join(sub, '.gitattributes'), '* filter=evil\n');
+    // The same size as before, so git has to read the content to compare it.
+    writeFileSync(join(sub, 'src', 'a.txt'), 'six\n');
+    gitWhateverItAnswers(repo, 'status', '--porcelain');
+    expect(existsSync(marker)).toBe(true);
+
+    expect(await readersThatRan(marker)).toEqual([]);
   });
 
   it.each([

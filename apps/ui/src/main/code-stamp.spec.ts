@@ -1,0 +1,289 @@
+import { execFileSync } from 'node:child_process';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { readCodeStamp, sweepCodeStampLeftovers } from './code-stamp';
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'code-stamp-spec-')));
+const previousGlobal = process.env.GIT_CONFIG_GLOBAL;
+let repo = '';
+
+beforeAll(() => {
+  const config = join(root, 'gitconfig');
+  writeFileSync(
+    config,
+    '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[protocol "file"]\n\tallow = always\n',
+  );
+  process.env.GIT_CONFIG_GLOBAL = config;
+});
+
+afterAll(() => {
+  if (previousGlobal === undefined) {
+    delete process.env.GIT_CONFIG_GLOBAL;
+  } else {
+    process.env.GIT_CONFIG_GLOBAL = previousGlobal;
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  repo = newRepository(mkdtempSync(join(root, 'case-')), 'repo');
+});
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+}
+
+function newRepository(top: string, name: string): string {
+  const dir = join(top, name);
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  git(dir, 'init', '-q');
+  writeFileSync(join(dir, '.gitignore'), 'ignored.txt\n');
+  writeFileSync(join(dir, 'src', 'a.txt'), 'one\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'first');
+  return dir;
+}
+
+async function treeOf(folder = repo): Promise<string> {
+  const { stamp, note } = await readCodeStamp(folder);
+  expect(note).toBeNull();
+  return stamp!.tree;
+}
+
+/** Every file of the git directory with its bytes, so a changed index, ref or object shows. */
+function gitDirState(dir: string): string[] {
+  return readdirSync(join(dir, '.git'), { recursive: true, encoding: 'utf8' })
+    .sort()
+    .map((name) => {
+      const path = join(dir, '.git', name);
+      return statSync(path).isFile()
+        ? `${name}:${readFileSync(path).toString('base64')}`
+        : name;
+    });
+}
+
+describe('readCodeStamp', () => {
+  it('names the commit, the branch and a clean checkout, from a folder inside the repository too', async () => {
+    expect(await readCodeStamp(join(repo, 'src'))).toEqual({
+      stamp: {
+        root: repo,
+        sha: git(repo, 'rev-parse', 'HEAD'),
+        tree: git(repo, 'rev-parse', 'HEAD^{tree}'),
+        branch: 'main',
+        dirty: false,
+      },
+      note: null,
+      touched: [],
+    });
+  });
+
+  it('keeps the id when what was checked is committed or put on another branch', async () => {
+    writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');
+    writeFileSync(join(repo, 'src', 'new.txt'), 'new\n');
+    const checked = await readCodeStamp(repo);
+    expect(checked.stamp?.dirty).toBe(true);
+
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'the same content');
+    expect(await treeOf()).toBe(checked.stamp?.tree);
+
+    git(repo, 'switch', '-q', '-c', 'other');
+    const other = await readCodeStamp(repo);
+    expect(other.stamp).toMatchObject({
+      tree: checked.stamp?.tree,
+      branch: 'other',
+      dirty: false,
+    });
+  });
+
+  it('gives another id for an uncommitted edit, a new file, other committed content and a branch that differs', async () => {
+    const first = await treeOf();
+    writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');
+    const edited = await treeOf();
+    expect(edited).not.toBe(first);
+
+    writeFileSync(join(repo, 'src', 'a.txt'), 'one\n');
+    expect(await treeOf()).toBe(first);
+
+    writeFileSync(join(repo, 'new file.txt'), 'new\n');
+    expect(await treeOf()).not.toBe(first);
+    rmSync(join(repo, 'new file.txt'));
+
+    git(repo, 'switch', '-q', '-c', 'other');
+    writeFileSync(join(repo, 'src', 'a.txt'), 'three\n');
+    git(repo, 'commit', '-q', '-a', '-m', 'other content');
+    expect(await treeOf()).not.toBe(first);
+    git(repo, 'switch', '-q', 'main');
+    expect(await treeOf()).toBe(first);
+  });
+
+  it('does not count a file git ignores', async () => {
+    const first = await treeOf();
+    writeFileSync(join(repo, 'ignored.txt'), 'a secret\n');
+    const now = await readCodeStamp(repo);
+    expect(now.stamp).toMatchObject({ tree: first, dirty: false });
+  });
+
+  it('changes nothing in the repository: not its index, objects, refs or files', async () => {
+    writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');
+    writeFileSync(join(repo, 'new.txt'), 'new\n');
+    git(repo, 'add', 'new.txt');
+    const before = gitDirState(repo);
+    const status = git(repo, 'status', '--porcelain');
+    const settled = gitDirState(repo);
+
+    await treeOf();
+
+    expect(gitDirState(repo)).toEqual(settled);
+    expect(settled.length).toBe(before.length);
+    expect(git(repo, 'status', '--porcelain')).toBe(status);
+  });
+
+  it('leaves no temporary folder behind, and the launch sweep takes only an old one', async () => {
+    // A temporary folder of its own: another spec may be reading a stamp now.
+    vi.stubEnv('TMPDIR', mkdtempSync(join(root, 'tmp-')));
+    await treeOf();
+    expect(readdirSync(tmpdir())).toEqual([]);
+
+    const old = mkdtempSync(join(tmpdir(), 'geniro-code-stamp-'));
+    const fresh = mkdtempSync(join(tmpdir(), 'geniro-code-stamp-'));
+    const hoursAgo = new Date(Date.now() - 3 * 60 * 60_000);
+    utimesSync(old, hoursAgo, hoursAgo);
+    await sweepCodeStampLeftovers();
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+    vi.unstubAllEnvs();
+  });
+
+  it('runs no filter, hook or monitor the repository names', async () => {
+    const ran = join(root, 'ran.log');
+    rmSync(ran, { force: true });
+    const program = join(repo, '..', 'program.sh');
+    writeFileSync(program, `#!/bin/sh\necho "$0 $*" >> '${ran}'\ncat\n`);
+    chmodSync(program, 0o755);
+    git(repo, 'config', 'filter.evil.clean', program);
+    git(repo, 'config', 'core.fsmonitor', program);
+    mkdirSync(join(repo, '.git', 'hooks'), { recursive: true });
+    writeFileSync(
+      join(repo, '.git', 'hooks', 'post-index-change'),
+      readFileSync(program),
+      { mode: 0o755 },
+    );
+    writeFileSync(join(repo, '.gitattributes'), '*.txt filter=evil\n');
+    writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');
+
+    await treeOf();
+    expect(existsSync(ran)).toBe(false);
+
+    // The probe works: git itself runs the same programs on the same folder.
+    git(repo, 'add', '-A');
+    expect(readFileSync(ran, 'utf8')).toContain('program.sh');
+  });
+
+  it('counts a nested repository by its commit, one with no commit included', async () => {
+    const first = await treeOf();
+    const nested = newRepository(repo, 'nested');
+    const withNested = await treeOf();
+    expect(withNested).not.toBe(first);
+
+    writeFileSync(join(nested, 'src', 'a.txt'), 'two\n');
+    expect(await treeOf()).toBe(withNested);
+    git(nested, 'commit', '-q', '-a', '-m', 'second');
+    expect(await treeOf()).not.toBe(withNested);
+
+    rmSync(nested, { recursive: true });
+    mkdirSync(join(repo, 'empty'));
+    git(join(repo, 'empty'), 'init', '-q');
+    writeFileSync(join(repo, 'empty', 'file.txt'), 'x\n');
+    expect((await readCodeStamp(repo)).note).toBeNull();
+  });
+
+  it('leaves the repository’s own worktrees out', async () => {
+    const first = await treeOf();
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', join(repo, 'wt'));
+    writeFileSync(join(repo, 'wt', 'more.txt'), 'x\n');
+    const now = await readCodeStamp(repo);
+    expect(now.stamp).toMatchObject({ tree: first, dirty: false });
+  });
+
+  it('names the files written since a moment, five at most', async () => {
+    writeFileSync(join(repo, 'old.txt'), 'x\n');
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(join(repo, 'old.txt'), past, past);
+    const since = Date.now() - 1000;
+    for (let at = 0; at < 7; at += 1) {
+      writeFileSync(join(repo, `f${at}.txt`), 'x\n');
+    }
+    const { touched } = await readCodeStamp(repo, since);
+    expect(touched).toHaveLength(5);
+    expect(touched).not.toContain('old.txt');
+  });
+
+  it('says why there is no stamp', async () => {
+    const plain = mkdtempSync(join(root, 'plain-'));
+    newRepository(plain, 'one');
+    newRepository(plain, 'two');
+    expect(await readCodeStamp(plain)).toEqual({
+      stamp: null,
+      note: 'no_repository',
+      touched: [],
+    });
+    appendFileSync(join(repo, 'big.bin'), Buffer.alloc(2048));
+    expect(
+      (
+        await readCodeStamp(repo, undefined, {
+          timeoutMs: 15_000,
+          maxUntrackedBytes: 1024,
+        })
+      ).note,
+    ).toBe('too_large');
+    expect(
+      (
+        await readCodeStamp(repo, undefined, {
+          timeoutMs: 0,
+          maxUntrackedBytes: 1024,
+        })
+      ).note,
+    ).toBe('timed_out');
+  });
+
+  it('identifies a repository with no commit yet', async () => {
+    const top = mkdtempSync(join(root, 'case-'));
+    git(top, 'init', '-q');
+    writeFileSync(join(top, 'a.txt'), 'x\n');
+    expect((await readCodeStamp(top)).stamp).toMatchObject({
+      sha: null,
+      branch: 'main',
+      dirty: true,
+    });
+  });
+});

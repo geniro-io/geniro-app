@@ -2,6 +2,7 @@ import type { Session, WebContents } from 'electron';
 
 import type { BrowserTabLabel } from '../../shared/contracts';
 import { ArtifactPreviewTimeoutError } from '../artifact-preview';
+import { readCodeStamp } from '../code-stamp';
 import { AgentOp, navigationNeedsApproval } from './browser-agent-op';
 import {
   type ArtifactPreviewPages,
@@ -1865,6 +1866,11 @@ async function execute(
         operations.delete(req.id);
       }
     }
+    // Not a tab's: the daemon runs no git, and this is its one line to main.
+    case 'codeStamp':
+      return {
+        text: JSON.stringify(await readCodeStamp(op.folder, op.touchedSince)),
+      };
     case 'open':
       return openOp(host, req, op);
     case 'navigate': {

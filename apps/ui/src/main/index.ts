@@ -50,6 +50,7 @@ import {
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
 import { readClis } from './cli-detect';
+import { sweepCodeStampLeftovers } from './code-stamp';
 import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
 import { DaemonKeepAlive } from './daemon-keepalive';
@@ -1404,6 +1405,7 @@ function main(): void {
     // running. Not gated on the auto-check setting: a user who switched checks
     // off still has whatever the last update left on their disk.
     void updates.sweepDebris();
+    void sweepCodeStampLeftovers();
     // Worktrees are collected once a daemon is up to say which cards are
     // finished — `reapWorktrees`, from `ensureDaemon`. The autopilot never
     // starts a card whose work is finished, so the two cannot meet over one

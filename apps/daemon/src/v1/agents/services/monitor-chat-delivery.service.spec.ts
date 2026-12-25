@@ -212,10 +212,12 @@ describe('MonitorChatDelivery', () => {
     });
     await registry.settled(owner.runId, 5000);
     await until(() => takeBack.mock.calls.length > 0);
+    expect(chat.sendMessage).toHaveBeenCalledTimes(1);
 
     chat.setHold(null);
     chat.settle();
     await until(() => chat.sendMessage.mock.calls.length === 2);
+    expect(chat.sendMessage.mock.calls[1]![1]).toContain('\nhi\n');
     expect(chat.sendMessage.mock.calls[1]![3]?.hostRow).toMatchObject({
       monitors: [{ id: 'm1', event: 'end', lines: ['hi'] }],
     });

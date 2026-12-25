@@ -250,10 +250,17 @@ function openSession(
   return { session, child: c, captured };
 }
 
-/** Not `advanceTimersByTimeAsync` over hours: each timer then costs a real event-loop turn, which the test limit counts. */
+/**
+ * `advanceTimersByTimeAsync` takes a real event-loop turn after every timer, which the
+ * test limit counts. Here promises settle between 5 s steps, so every poll still runs.
+ */
 async function passTime(ms: number): Promise<void> {
-  await vi.advanceTimersByTimeAsync(0);
-  vi.advanceTimersByTime(ms);
+  for (let left = ms; left > 0; left -= 5_000) {
+    for (let hop = 0; hop < 20; hop++) {
+      await Promise.resolve();
+    }
+    vi.advanceTimersByTime(Math.min(left, 5_000));
+  }
   await vi.advanceTimersByTimeAsync(0);
 }
 
@@ -6014,8 +6021,7 @@ describe('runCliSession — a CLI that says nothing while it waits on a command 
   it('lets a wait outlast the silence deadline, past the CLI’s own limit', async () => {
     const turn = waitingTurn();
     const failures = () => turn.events.filter((e) => e.type === 'error');
-    await vi.advanceTimersByTimeAsync(QUIET_MS);
-    await passTime(149 * 60 * 1000 - QUIET_MS);
+    await passTime(149 * 60 * 1000);
     expect(failures()).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
@@ -6031,8 +6037,7 @@ describe('runCliSession — a CLI that says nothing while it waits on a command 
 
   it('gives the agent a full window to answer once its wait ends', async () => {
     const turn = waitingTurn();
-    await vi.advanceTimersByTimeAsync(QUIET_MS);
-    await passTime(59 * 60 * 1000 - QUIET_MS);
+    await passTime(59 * 60 * 1000);
     turn.machine.running = false;
     await vi.advanceTimersByTimeAsync(5000);
     expect(turn.holds().at(-1)).toEqual({ type: 'turn_held', open: 0 });

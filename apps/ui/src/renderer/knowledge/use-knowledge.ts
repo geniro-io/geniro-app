@@ -25,6 +25,8 @@ export interface KnowledgeListState {
   /** What the daemon says a search left to words while search by meaning is on. */
   meaningNote: string | null;
   error: string | null;
+  /** The documents answer the place or status picked before; the one picked now is being read. */
+  stale: boolean;
   hasMore: boolean;
   loadMore: () => void;
   /** Reads as many documents again as are held. */
@@ -70,7 +72,8 @@ export function useKnowledgeList(
   const [meaningNote, setMeaningNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
-  const documents = held?.filter === filter ? held.rows : null;
+  const documents = held?.rows ?? null;
+  const stale = held !== null && held.filter !== filter;
 
   const read = useLatestCallback(
     (cursor: string | null, atLeast = 0) => {
@@ -130,7 +133,11 @@ export function useKnowledgeList(
         })
         .catch((err: unknown) => {
           if (mine === generation.current) {
-            setHeld((before) => (before?.search === search ? before : null));
+            setHeld((before) =>
+              before?.filter === filter && before.search === search
+                ? before
+                : null,
+            );
             setError(describeDaemonError(err));
           }
         });
@@ -183,7 +190,8 @@ export function useKnowledgeList(
     documents: shown,
     meaningNote,
     error,
-    hasMore: documents !== null && next !== null,
+    stale,
+    hasMore: next !== null,
     loadMore: () => read(next),
     reload,
     adoptRead,

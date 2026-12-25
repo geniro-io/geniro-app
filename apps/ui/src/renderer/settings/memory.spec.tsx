@@ -677,9 +677,16 @@ describe('Memory', () => {
   it('drops the entries of the filter that was left, and offers Retry when the picked one cannot be read', async () => {
     const api = await render({ api: fakeApi([ACTIVE, GONE]) });
     expect(rowOf('m1')).toBeDefined();
-    api.listMemories.mockRejectedValue(new Error('no answer'));
+    let refuse: (reason: Error) => void = () => undefined;
+    api.listMemories.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
 
     await press(tab(document.body, 'Forgotten', '3'));
+    expect(rowOf('m1').closest('[inert]')).not.toBeNull();
+    await act(async () => refuse(new Error('no answer')));
 
     expect(document.querySelector('[data-memory-handle="m1"]')).toBeNull();
     api.listMemories.mockResolvedValue({
@@ -726,7 +733,11 @@ describe('Memory', () => {
       entriesGroup().querySelectorAll('[data-memory-handle]').length;
     expect(listed()).toBe(230);
 
+    const before = api.listMemories.mock.calls.length;
     await act(async () => client.reconnect());
+    await vi.waitFor(() =>
+      expect(api.listMemories.mock.calls.length).toBeGreaterThan(before),
+    );
     await settle();
 
     expect(listed()).toBe(230);

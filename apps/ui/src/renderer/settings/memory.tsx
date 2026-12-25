@@ -55,6 +55,7 @@ import {
   SettingsPanelRow,
 } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
+import { staleList } from '../components/stale-list';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select } from '../components/ui/select';
@@ -375,7 +376,7 @@ export function Memory({
     search: string;
   } | null>(null);
   const filter = JSON.stringify([filters, focus]);
-  const listShown = answered?.filter === filter;
+  const listStale = answered !== null && answered.filter !== filter;
   const pendingShow = useShowAll(pending, PENDING_SHOWN);
   /** Why a press did nothing; {@link readError} is the lists' own. */
   const [error, setError] = useState<string | null>(null);
@@ -603,7 +604,9 @@ export function Memory({
       })
       .catch((err: unknown) => {
         if (mine === generation.current) {
-          setAnswered((held) => (held?.search === search ? held : null));
+          setAnswered((held) =>
+            held?.filter === filter && held.search === search ? held : null,
+          );
           setReadError(describeDaemonError(err));
         }
       });
@@ -1022,8 +1025,8 @@ export function Memory({
       <DataState
         what="memory entries"
         data={
-          listShown || listEdited !== null
-            ? withEdited(listShown ? entries : [], listEdited)
+          answered !== null || listEdited !== null
+            ? withEdited(answered === null ? [] : entries, listEdited)
             : null
         }
         error={readError}
@@ -1047,14 +1050,14 @@ export function Memory({
           )
         }>
         {(listed) => (
-          <SettingsList aria-label="Memory entries">
+          <SettingsList aria-label="Memory entries" {...staleList(listStale)}>
             {listed.map((entry) => (
               <li key={entry.id}>{row(entry)}</li>
             ))}
           </SettingsList>
         )}
       </DataState>
-      {listShown && next !== null ? (
+      {answered !== null && !listStale && next !== null ? (
         <Button
           type="button"
           size="sm"
@@ -1360,7 +1363,8 @@ export function Memory({
       {error === null ? null : (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
-      {readError === null || (!listShown && listEdited === null) ? null : (
+      {readError === null ||
+      (answered === null && listEdited === null) ? null : (
         <LoadFailed
           layout="inline"
           what="the newest entries"

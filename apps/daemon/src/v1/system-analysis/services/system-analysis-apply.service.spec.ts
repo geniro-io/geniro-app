@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  CardRecommendationItem,
-  ItemWire,
-  RecommendationsPayload,
+import {
+  type CardRecommendationItem,
+  type ItemWire,
+  MAX_RECOMMENDATIONS,
+  type RecommendationsPayload,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -23,7 +24,7 @@ import {
   type SystemAnalysisDb,
   systemAnalysisDb,
 } from '../__tests__/system-analysis-db';
-import type { SystemApply } from '../system-analysis.types';
+import { type SystemApply, SystemApplySchema } from '../system-analysis.types';
 import {
   cardBrief,
   SystemAnalysisApplyService,
@@ -541,6 +542,19 @@ describe('SystemAnalysisApplyService.apply (in-memory sqlite)', () => {
 
     expect(again.apply).not.toBeNull();
     expect(await tasksOf(PROJECT)).toHaveLength(2);
+  });
+});
+
+describe('SystemApplySchema', () => {
+  it('takes every item a report can hold', () => {
+    const apply = {
+      cardSeq: 1,
+      ids: Array.from({ length: MAX_RECOMMENDATIONS }, (_, n) => `G-${n}`),
+      action: 'cards',
+      clientMessageId: 'press-1',
+    };
+
+    expect(SystemApplySchema.safeParse(apply).success).toBe(true);
   });
 });
 

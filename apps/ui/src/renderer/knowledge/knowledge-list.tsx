@@ -6,11 +6,13 @@ import { EmptyState } from '../components/empty-state';
 import type { LiveValue } from '../components/live-value';
 import { QuickFilters } from '../components/quick-filters';
 import { SearchField } from '../components/search-panel';
+import { staleList } from '../components/stale-list';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
+import { cn } from '../components/ui/utils';
 import { usePersistedFlag } from '../components/use-persisted-flag';
 import { KnowledgeNote } from './knowledge-note';
 import { KnowledgePlaceGlyph } from './knowledge-place-mark';
@@ -298,7 +300,7 @@ export function KnowledgeList({
 }): React.JSX.Element {
   const searching = query.trim().length > 0;
   const documents = placesSettled ? list.documents : null;
-  const figures = !placesSettled || list.error !== null ? null : totals;
+  const figures = documents === null || list.error !== null ? null : totals;
   const countOf = (filter: KnowledgeStatusFilter): number | null =>
     figures === null || figures.shown[filter] === 0
       ? null
@@ -375,7 +377,7 @@ export function KnowledgeList({
         </div>
         {figures === null ? null : (
           <ScopeLine
-            found={searching ? (documents?.length ?? null) : null}
+            found={searching ? (documents?.length ?? 0) : null}
             placeName={placeName}
             shown={figures.shown[status]}
             everywhere={figures.everywhere[status]}
@@ -383,7 +385,12 @@ export function KnowledgeList({
           />
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-[6px] pb-[12px]">
+      <div
+        {...staleList(list.stale)}
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto px-[6px] pb-[12px]',
+          staleList(list.stale).className,
+        )}>
         <div className="flex flex-col gap-[8px]">
           {agentsOff ? (
             <KnowledgeNote>

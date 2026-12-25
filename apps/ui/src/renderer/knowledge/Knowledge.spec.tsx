@@ -1820,9 +1820,16 @@ describe('Knowledge — the list read again', () => {
   it('shows none of the documents of the filter that was left when the picked one cannot be read', async () => {
     const el = await mount();
     expect(rows(el)).toHaveLength(1);
-    knowledgeApi.listKnowledge.mockRejectedValue(new Error('no answer'));
+    let refuse: (reason: Error) => void = () => undefined;
+    knowledgeApi.listKnowledge.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
 
     await press(el, 'Archived');
+    expect(rows(el)[0]?.closest('[inert]')).not.toBeNull();
+    await act(async () => refuse(new Error('no answer')));
 
     expect(rows(el)).toHaveLength(0);
     expect(el.textContent).toContain('no answer');

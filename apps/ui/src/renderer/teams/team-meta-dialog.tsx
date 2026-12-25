@@ -13,10 +13,17 @@ import { Dialog } from '../components/ui/dialog';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
+import { ChangedElsewhereNotice } from './changed-elsewhere-notice';
 import type { TeamMeta } from './team-doc';
 
 /** Where a newly switched-on limit starts: low enough to mean something. */
 const DEFAULT_MAX_ACTIVE_TURNS = 4;
+
+const CLASH_FIELDS = [
+  ['name', 'name'],
+  ['description', 'description'],
+  ['limit', 'agents working at once'],
+] as const;
 
 /**
  * The one team-meta form (name, optional description, optional cap on
@@ -31,6 +38,7 @@ export function TeamMetaDialog({
   busy,
   error,
   heldReason = null,
+  heldAction,
   title,
   submitLabel,
   initial,
@@ -43,6 +51,8 @@ export function TeamMetaDialog({
   error?: string | null;
   /** Why the team cannot be written right now; Save is off while it stands. */
   heldReason?: string | null;
+  /** What makes the team writable again, offered beside `heldReason`; what is typed stays. */
+  heldAction?: { label: string; busy: boolean; onPress: () => void };
   title: string;
   submitLabel: string;
   /** Prefill for editing an existing team's meta; omit for a blank form. */
@@ -69,6 +79,8 @@ export function TeamMetaDialog({
     description: string;
     limit: number | undefined;
   } | null>(null);
+  /** The fields typed here that were also saved elsewhere meanwhile. */
+  const [clashes, setClashes] = useState<readonly string[]>([]);
   const limit = useRef<number | undefined>(undefined);
   limit.current = limited ? maxActiveTurns : undefined;
 
@@ -86,6 +98,21 @@ export function TeamMetaDialog({
     };
     const held = prefilled.current;
     prefilled.current = next;
+    const typed = {
+      name: name.get(),
+      description: description.get(),
+      limit: limit.current,
+    };
+    setClashes((shown) =>
+      held === null
+        ? []
+        : CLASH_FIELDS.filter(
+            ([field, label]) =>
+              typed[field] !== next[field] &&
+              (shown.includes(label) ||
+                (typed[field] !== held[field] && next[field] !== held[field])),
+          ).map(([, label]) => label),
+    );
     if (held === null || name.get() === held.name) {
       name.set(next.name);
     }
@@ -176,9 +203,22 @@ export function TeamMetaDialog({
             </span>
           </div>
         </Field>
-        {heldReason === null ? null : (
+        {heldReason === null ? null : heldAction === undefined ? (
           <p role="status" className="m-0 type-meta text-attention">
             {heldReason}
+          </p>
+        ) : (
+          <ChangedElsewhereNotice
+            label={heldReason}
+            action={heldAction.label}
+            busy={heldAction.busy}
+            onReload={heldAction.onPress}
+          />
+        )}
+        {clashes.length === 0 ? null : (
+          <p role="status" className="m-0 type-meta text-attention">
+            Also changed elsewhere: {clashes.join(', ')}. Save keeps yours,
+            Cancel keeps theirs.
           </p>
         )}
         {error ? <ErrorText>{error}</ErrorText> : null}

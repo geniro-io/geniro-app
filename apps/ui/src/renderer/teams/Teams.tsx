@@ -1050,6 +1050,7 @@ export function Teams({
       if (openGeneration.current !== generation) {
         return;
       }
+      metaBeforeRename.current = null;
       loadedHashRef.current = saved.hash;
       setActiveSlug(saved.slug);
       holdStale(false);
@@ -2202,6 +2203,8 @@ export function Teams({
       void openTeam(activeSlug);
     }
   };
+  /** What Edit team compares its fields with: never the values its own refused Save left in the editor. */
+  const savedMeta = metaBeforeRename.current ?? team;
   const savingNewTeam = deletedCopy && newTeamSave === openGeneration.current;
   const teamSaveStateProps: React.ComponentProps<typeof TeamSaveState> = {
     status: autosave.status,
@@ -2884,15 +2887,24 @@ export function Teams({
         busy={renaming}
         error={renameOpen ? error : null}
         heldReason={writeHeldReason}
+        {...(staleCopy && !chatWorking
+          ? {
+              heldAction: {
+                label: elsewhereNotice.action ?? 'Reload',
+                busy: savingNewTeam,
+                onPress: elsewhereNotice.onReload,
+              },
+            }
+          : {})}
         title="Edit team"
         submitLabel="Save"
         initial={{
-          name: team.name,
-          ...(team.description?.trim()
-            ? { description: team.description }
+          name: savedMeta.name,
+          ...(savedMeta.description?.trim()
+            ? { description: savedMeta.description }
             : {}),
-          ...(team.maxActiveTurns !== undefined
-            ? { maxActiveTurns: team.maxActiveTurns }
+          ...(savedMeta.maxActiveTurns !== undefined
+            ? { maxActiveTurns: savedMeta.maxActiveTurns }
             : {}),
         }}
         maxActiveTurnsCeiling={capabilities?.maxActiveTurnsCeiling ?? null}

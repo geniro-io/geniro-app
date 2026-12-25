@@ -4553,10 +4553,98 @@ describe('Teams — Edit team while the team cannot be written', () => {
 
     await press('Cancel');
 
+    expect(nameField()).toBeNull();
     expect(memberNames()).toEqual(['Lead', 'QA']);
     expect(saveStateOf()).toBe('saved');
     await wait(900);
     expect(file.read().team.name).toBe('Dev Team');
+  });
+});
+
+describe('Teams — Edit team over a file saved elsewhere', () => {
+  const field = (id: string): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>(id)!;
+  const pressInDialog = (label: string): Promise<void> =>
+    act(async () => {
+      [...field('#team-name').form!.querySelectorAll('button')]
+        .find((button) => button.textContent.trim() === label)!
+        .click();
+    });
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('reloads from the dialog, keeping the typed name and the description saved elsewhere', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write({ ...WITH_QA, description: 'Theirs' });
+    await menuRow('Edit name and description');
+    await type(field('#team-name'), 'Renamed');
+    await press('Save');
+
+    await pressInDialog('Reload');
+
+    expect(field('#team-name').value).toBe('Renamed');
+    expect(field('#team-description').value).toBe('Theirs');
+    expect(field('#team-name').form!.textContent).not.toContain(
+      'Also changed elsewhere',
+    );
+    await press('Save');
+    expect(field('#team-name')).toBeNull();
+    expect(file.read().team).toMatchObject({
+      name: 'Renamed',
+      description: 'Theirs',
+      members: [{ name: 'Lead' }, { name: 'QA' }],
+    });
+  });
+
+  it('says so before a typed name replaces one saved elsewhere, and Cancel keeps theirs', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write({ ...EMPTY, name: 'Their name' });
+    await menuRow('Edit name and description');
+    await type(field('#team-name'), 'Renamed');
+    await press('Save');
+    await pressInDialog('Reload');
+
+    expect(field('#team-name').value).toBe('Renamed');
+    expect(field('#team-name').form!.textContent).toContain(
+      'Also changed elsewhere: name',
+    );
+    await press('Cancel');
+    await wait(900);
+    expect(file.read().team.name).toBe('Their name');
+  });
+
+  it('saves a team deleted meanwhile as a new one from the dialog, under the typed name', async () => {
+    const file = teamFile();
+    await openBuilder();
+    saveTeam.mockImplementationOnce(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    });
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => {
+      if (slug === 'dev-team') {
+        throw new Error('daemon GET /v1/teams/dev-team failed (404): gone');
+      }
+      return file.read();
+    });
+    await menuRow('Edit name and description');
+    await type(field('#team-name'), 'Renamed');
+    await press('Save');
+
+    await pressInDialog('Save as new team');
+
+    const created = createTeam.mock.calls[0]![0] as {
+      createTeamDto: { team: Team };
+    };
+    expect(created.createTeamDto.team.name).toBe('Renamed');
+    expect(field('#team-name').value).toBe('Renamed');
+    await press('Cancel');
+    await wait(900);
+    expect(saveTeam).toHaveBeenCalledTimes(1);
   });
 });
 

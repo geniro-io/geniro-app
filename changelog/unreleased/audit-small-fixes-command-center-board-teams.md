@@ -13,5 +13,6 @@
 - **Task board:** a description you edit right after adding a card is no longer replaced when its pasted picture finishes uploading
 - **Teams:** a team named like one of Geniro's own addresses opens, a deleted team reports moved documents as a notice, and memory or a Used by list that failed to load offers Retry instead of reading as empty
 - **Instructions:** opening or shutting a block keeps keyboard focus on it
+- **Teams:** when a team was saved elsewhere while you edit its name and description, Reload is offered right in that window and keeps what you typed
 - **Teams:** typing made while a save was running is kept, a failed save retries on reconnect and after the background service restarts, and export includes your latest edits or says it does not
 - **Teams:** repeated instruction blocks are flagged before saving, a fix about a backup opens that backup, and an approval mode an agent does not offer says so under the member too

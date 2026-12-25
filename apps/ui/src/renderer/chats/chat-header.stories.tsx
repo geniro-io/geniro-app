@@ -68,6 +68,7 @@ const meta = {
     onReflect: () => undefined,
     onRename: () => undefined,
     onArchive: () => undefined,
+    fixPullRequests: { on: true, disabled: false, toggle: () => undefined },
     onOpenProgress: () => undefined,
     progressSummary: '5 of 8 goals',
   },

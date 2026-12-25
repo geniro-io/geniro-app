@@ -133,6 +133,7 @@ const run1: ChatRun = {
   goals: [],
   outcome: null,
   flag: null,
+  pullRequestFix: { on: true, from: 'app' },
 };
 const run2: ChatRun = { ...run1, id: 'r2', title: 'Other chat' };
 

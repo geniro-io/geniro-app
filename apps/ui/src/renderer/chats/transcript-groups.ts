@@ -58,6 +58,7 @@ import {
   type PublishedArtifact,
   readPublishedArtifact,
 } from './published-artifact';
+import { pullRequestWakeRest } from './pull-request-news-payload';
 import {
   readApply,
   readRecommendationOutcomes,
@@ -3851,6 +3852,7 @@ export function groupTranscript(
       isStallUpdate(item) ||
       isUndrawnMonitorNotice(item) ||
       (item.kind === 'system' && isUndrawnLateResult(item.payload)) ||
+      (item.kind === 'system' && pullRequestWakeRest(item.payload) === '') ||
       cardsInRows.has(answeredCardOf(item) ?? '')
     ) {
       // Bookkeeping, not narrative: the first two are the open and the close of

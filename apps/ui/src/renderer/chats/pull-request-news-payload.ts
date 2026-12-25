@@ -1,0 +1,86 @@
+/**
+ * The rows of a pull request's news.
+ *
+ * TWIN PARSER: `HostRowWire.pullRequestWake` and `.pullRequestChecks`
+ * (`PullRequestChecksRow`) in the daemon's `v1/agents/chat.types.ts`.
+ */
+export interface PullRequestNews {
+  delivery: string;
+  /** `#482` or `!482`. */
+  label: string;
+  url: string;
+  failed: readonly string[];
+  conflict: boolean;
+  try: number;
+  maxTries: number | null;
+  /** What the agent was told, word for word. */
+  text: string;
+}
+
+/** The message of a row that only opened a turn for the news (`pullRequestWakeRow` in the daemon). */
+const WAKE_MESSAGE = 'Pull request checks';
+
+function readNews(raw: unknown): PullRequestNews | null {
+  if (raw === null || typeof raw !== 'object') {
+    return null;
+  }
+  const row = raw as Record<string, unknown>;
+  const { delivery, label, url, failed, conflict, maxTries, text } = row;
+  const tried = row.try;
+  if (
+    typeof delivery !== 'string' ||
+    typeof label !== 'string' ||
+    typeof url !== 'string' ||
+    !Array.isArray(failed) ||
+    !failed.every((name) => typeof name === 'string') ||
+    typeof conflict !== 'boolean' ||
+    typeof tried !== 'number' ||
+    (maxTries !== null && typeof maxTries !== 'number') ||
+    typeof text !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    delivery,
+    label,
+    url,
+    failed,
+    conflict,
+    try: tried,
+    maxTries,
+    text,
+  };
+}
+
+/** The news a row recorded, or null for any other row. */
+export function readPullRequestNews(
+  payload: unknown,
+): PullRequestNews[] | null {
+  if (payload === null || typeof payload !== 'object') {
+    return null;
+  }
+  const rows = (payload as { pullRequestChecks?: unknown }).pullRequestChecks;
+  if (!Array.isArray(rows)) {
+    return null;
+  }
+  const news = rows
+    .map(readNews)
+    .filter((entry): entry is PullRequestNews => entry !== null);
+  return news.length === 0 ? null : news;
+}
+
+/**
+ * What a row that opened a turn for the news still has to say: its message
+ * without the wake's own, which wakes joined into one turn can add to. Null for
+ * any other row.
+ */
+export function pullRequestWakeRest(payload: unknown): string | null {
+  if (payload === null || typeof payload !== 'object') {
+    return null;
+  }
+  const row = payload as { pullRequestWake?: unknown; message?: unknown };
+  if (row.pullRequestWake !== true || typeof row.message !== 'string') {
+    return null;
+  }
+  return row.message.replace(WAKE_MESSAGE, '').trim();
+}

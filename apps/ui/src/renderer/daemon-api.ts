@@ -21,6 +21,7 @@ import {
   type Middleware,
   PluginsApi,
   ProjectsApi,
+  PullRequestsApi,
   SchedulesApi,
   SharesApi,
   SpeechApi,
@@ -422,6 +423,8 @@ export interface DaemonApis {
   stats: StatsApi;
   /** The folders a task board is scoped to (`/v1/projects`). */
   projects: ProjectsApi;
+  /** What geniro does about the pull requests threads opened (`/v1/pull-requests`). */
+  pullRequests: PullRequestsApi;
   /** Recurring and one-off agent runs (`/v1/schedules`). */
   schedules: SchedulesApi;
   /**
@@ -612,6 +615,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     diagnostics: new DiagnosticsApi(config),
     stats: new StatsApi(config),
     projects: new ProjectsApi(config),
+    pullRequests: new PullRequestsApi(config),
     schedules: new SchedulesApi(config),
     tasks: new TasksApi(config),
     labelInstructions: new LabelInstructionsApi(config),

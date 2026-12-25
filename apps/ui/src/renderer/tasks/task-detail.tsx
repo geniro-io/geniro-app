@@ -186,6 +186,7 @@ export function TaskDetail({
   tasksApi = null,
   chatsApi = null,
   teamsApi = null,
+  pullRequestsApi = null,
   runClient = null,
 }: {
   task: TaskDto;
@@ -259,6 +260,8 @@ export function TaskDetail({
   > | null;
   /** With {@link chatsApi}, reads a team run's archive state as a chat's. */
   teamsApi?: Pick<TeamsApi, 'listTeamRuns'> | null;
+  /** The Result tab's switches and state lines under the thread's pull requests. */
+  pullRequestsApi?: DaemonApis['pullRequests'] | null;
   /**
    * The daemon's run announcements: they re-read those figures as a turn ends,
    * and re-file the card's run when it is archived, restored or deleted.
@@ -909,7 +912,20 @@ export function TaskDetail({
           <StageLine stage={task.stage} />
         </PanelSection>
       ) : null}
-      <TaskPullRequests task={task} />
+      <TaskPullRequests
+        task={task}
+        following={
+          archive.state === 'missing'
+            ? undefined
+            : {
+                api: pullRequestsApi,
+                client: runClient,
+                runId: task.runId,
+                rowFix: archive.run?.pullRequestFix,
+                archived: archive.state === 'archived',
+              }
+        }
+      />
       <TaskReport
         report={task.report}
         reportedAt={task.reportedAt}

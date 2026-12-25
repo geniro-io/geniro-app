@@ -122,6 +122,11 @@ import { PoolSlotControl } from './pool-slot-control';
 import { PromptCacheBadge } from './prompt-cache-badge';
 import type { PublishedArtifact } from './published-artifact';
 import { PullRequestAccessNote } from './pull-request-access';
+import {
+  PullRequestEntry,
+  type PullRequestFixing,
+  PullRequestListFixHeader,
+} from './pull-request-entry';
 import { PullRequestOutcomeHistory } from './pull-request-outcome-history';
 import { PullRequestListRow } from './pull-request-row';
 import { RunMemberChip } from './run-member-chip';
@@ -1916,22 +1921,37 @@ function ThreadPullRequestList({
   results,
   showRepo,
   outcomes,
+  fixing,
 }: {
   results: readonly PullRequestRefResult[];
   showRepo: boolean;
   outcomes: ReadonlyMap<string, RunPullRequestOutcomes>;
+  fixing?: PullRequestFixing;
 }): React.JSX.Element {
   return (
-    <ul className="m-0 flex list-none flex-col p-0">
+    <ul
+      className={cn(
+        'm-0 flex list-none flex-col p-0',
+        fixing !== undefined && 'divide-y divide-border',
+      )}>
       {results.map((result) => {
         const history = outcomes.get(pullRequestOutcomeKey(result.ref));
         return (
           <li key={result.ref.url} className="-mx-[6px] flex flex-col">
-            <PullRequestListRow
-              result={result}
-              showRepo={showRepo}
-              accessNoted
-            />
+            {fixing === undefined ? (
+              <PullRequestListRow
+                result={result}
+                showRepo={showRepo}
+                accessNoted
+              />
+            ) : (
+              <PullRequestEntry
+                result={result}
+                showRepo={showRepo}
+                accessNoted
+                fixing={fixing}
+              />
+            )}
             {result.access === undefined ? null : (
               <PullRequestAccessNote access={result.access} />
             )}
@@ -1964,9 +1984,12 @@ function ThreadPullRequestList({
 export function ThreadPullRequestsSection({
   results,
   outcomes,
+  fixing,
 }: {
   results: readonly PullRequestRefResult[];
   outcomes: readonly RunPullRequestOutcomes[];
+  /** The state lines and switches under each row; absent keeps the rows alone. */
+  fixing?: PullRequestFixing;
 }): React.JSX.Element {
   const outcomesByKey = new Map(
     outcomes.map((history) => [pullRequestOutcomeKey(history), history]),
@@ -1987,11 +2010,17 @@ export function ThreadPullRequestsSection({
   );
   return (
     <section aria-label="Pull requests" className="flex shrink-0 flex-col">
+      {fixing === undefined ? null : (
+        <div className="-mx-[6px]">
+          <PullRequestListFixHeader results={results} fixing={fixing} />
+        </div>
+      )}
       {open.length > 0 ? (
         <ThreadPullRequestList
           results={open}
           showRepo={showRepo}
           outcomes={outcomesByKey}
+          fixing={fixing}
         />
       ) : null}
       {settled.length > 0 ? (
@@ -2011,6 +2040,7 @@ export function ThreadPullRequestsSection({
               results={settled}
               showRepo={showRepo}
               outcomes={outcomesByKey}
+              fixing={fixing}
             />
           ) : null}
         </>

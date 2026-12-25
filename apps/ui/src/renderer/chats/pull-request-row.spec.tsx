@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestInfo, PullRequestState } from '../../shared/contracts';
 import { BrowserPaneContext } from './browser/browser-pane-context';
+import { ThreadPullRequestChips } from './composer-shelf';
 import {
   PullRequestBadge,
   PullRequestListRow,
-  ThreadPullRequestChip,
   ThreadPullRequestRow,
 } from './pull-request-row';
 
@@ -57,6 +57,11 @@ async function mount(ui: ReactNode): Promise<void> {
   });
 }
 
+const chipButton = (): HTMLButtonElement =>
+  container.querySelector<HTMLButtonElement>(
+    '[data-slot="pull-request-chip"] button',
+  )!;
+
 describe('a GitLab merge request', () => {
   const url = 'https://gitlab.com/group/web/-/merge_requests/42';
   const ref = {
@@ -71,25 +76,22 @@ describe('a GitLab merge request', () => {
 
   it('names an unresolved one by host, path and bang, and adds what is missing', async () => {
     await mount(
-      <ThreadPullRequestChip
-        result={{
-          ref,
-          pullRequest: null,
-          access: {
-            reason: 'cli-missing',
-            cli: 'glab',
-            host: 'gitlab.com',
-            command: null,
+      <ThreadPullRequestChips
+        results={[
+          {
+            ref,
+            pullRequest: null,
+            access: {
+              reason: 'cli-missing',
+              cli: 'glab',
+              host: 'gitlab.com',
+              command: null,
+            },
           },
-        }}
-        showRepo={false}
+        ]}
       />,
     );
-    expect(
-      container
-        .querySelector('[data-slot="pull-request-chip"]')
-        ?.getAttribute('title'),
-    ).toBe(
+    expect(chipButton().getAttribute('title')).toBe(
       'gitlab.com/group/web!42\nGitLab state is not shown: glab is not installed.',
     );
   });
@@ -105,12 +107,11 @@ describe('a pull request whose state could not be read', () => {
 
   it('keeps the last state read and says it was not refreshed', async () => {
     await mount(
-      <ThreadPullRequestChip
-        result={{ ref, pullRequest: pr('merged'), unread: 'failed' }}
-        showRepo={false}
+      <ThreadPullRequestChips
+        results={[{ ref, pullRequest: pr('merged'), unread: 'failed' }]}
       />,
     );
-    const chip = container.querySelector('[data-slot="pull-request-chip"]')!;
+    const chip = chipButton();
     expect(chip.getAttribute('title')).toContain('merged');
     expect(chip.getAttribute('title')).toContain(
       'Not refreshed — the host did not answer',
@@ -204,7 +205,7 @@ describe('PullRequestBadge', () => {
   });
 });
 
-describe('ThreadPullRequestChip — recorded outcome', () => {
+describe('the lone pull request chip — recorded outcome', () => {
   const result = {
     ref: {
       owner: 'o',
@@ -216,12 +217,10 @@ describe('ThreadPullRequestChip — recorded outcome', () => {
   };
 
   it('draws no mark and no outcome line when none was recorded', async () => {
-    await mount(<ThreadPullRequestChip result={result} showRepo={false} />);
-    const chip = container.querySelector('[data-slot="pull-request-chip"]');
-    expect(
-      chip?.querySelector('[data-slot="pull-request-outcome"]'),
-    ).toBeNull();
-    expect(chip?.getAttribute('title')).not.toContain('Outcome');
+    await mount(<ThreadPullRequestChips results={[result]} />);
+    const chip = chipButton();
+    expect(chip.querySelector('[data-slot="pull-request-outcome"]')).toBeNull();
+    expect(chip.getAttribute('title')).not.toContain('Outcome');
   });
 });
 
@@ -251,18 +250,16 @@ describe('pull request links — the chat browser', () => {
     return notPrevented;
   }
 
-  it('opens the chip in the chat browser while its pane is open', async () => {
+  it('opens a listed row in the chat browser while its pane is open', async () => {
     const openUrl = vi.fn();
     await mount(
       <BrowserPaneContext.Provider
         value={{ openPane: vi.fn(), openUrl, isOpen: () => true }}>
-        <ThreadPullRequestChip result={result} showRepo={false} />
+        <PullRequestListRow result={result} showRepo={false} />
       </BrowserPaneContext.Provider>,
     );
 
-    expect(
-      clickOn(container.querySelector('[data-slot="pull-request-chip"]')),
-    ).toBe(false);
+    expect(clickOn(container.querySelector('a'))).toBe(false);
     expect(openUrl).toHaveBeenCalledExactlyOnceWith(
       'https://github.com/o/r/pull/70',
     );

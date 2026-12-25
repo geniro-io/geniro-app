@@ -1400,6 +1400,32 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     expect(openPullRequests).toHaveBeenCalledTimes(1);
   });
 
+  it('switches the automatic fixes of the thread from the phone sheet, which stays open', () => {
+    stubPhoneViewport();
+    const toggle = vi.fn();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        fixPullRequests={{ on: true, disabled: false, toggle }}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+    const control =
+      document.querySelector<HTMLButtonElement>('li [role="switch"]')!;
+
+    expect(control.getAttribute('aria-checked')).toBe('true');
+    expect(control.closest('button:not([role="switch"])')).toBeNull();
+    act(() => control.click());
+
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('li [role="switch"]')).not.toBeNull();
+  });
+
   it('adds the comments not sent to the phone sheet Changes row', () => {
     stubPhoneViewport();
     const el = render(

@@ -30,6 +30,7 @@ import {
   Terminal,
   Undo2,
   Users,
+  Wrench,
 } from 'lucide-react';
 import * as React from 'react';
 
@@ -54,6 +55,7 @@ import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Spinner } from '../components/ui/spinner';
+import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -991,6 +993,52 @@ function HeaderIconButton({
   );
 }
 
+export interface FixPullRequestsControl {
+  on: boolean;
+  disabled: boolean;
+  toggle: () => void;
+}
+
+interface SheetRowData {
+  icon: LucideIcon;
+  label: string;
+  value: string | null;
+  run: (() => void) | undefined;
+  switched?: FixPullRequestsControl;
+}
+
+function SheetSwitchRow({
+  icon,
+  label,
+  control,
+}: {
+  icon: LucideIcon;
+  label: string;
+  control: FixPullRequestsControl;
+}): React.JSX.Element {
+  const Icon = icon;
+  const id = React.useId();
+  return (
+    <li className="flex min-h-[52px] w-full items-center gap-[12px] px-[16px] text-[15px] text-foreground">
+      <label
+        htmlFor={id}
+        className="flex min-w-0 flex-1 items-center gap-[12px] self-stretch">
+        <Icon
+          aria-hidden="true"
+          className="size-[18px] shrink-0 text-muted-foreground"
+        />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+      </label>
+      <Switch
+        id={id}
+        checked={control.on}
+        disabled={control.disabled}
+        onCheckedChange={control.toggle}
+      />
+    </li>
+  );
+}
+
 interface HeaderAction {
   value: string;
   label: string;
@@ -1134,12 +1182,15 @@ export function ChatHeader({
   lessonsMark = 'unknown',
   onRename,
   onArchive,
+  fixPullRequests = null,
   onOpenProgress,
   progressSummary = null,
   onBack,
   onShowList,
 }: {
   label: string;
+  /** Drawn in the menu and the phone's actions; null on a system chat. */
+  fixPullRequests?: FixPullRequestsControl | null;
   /** Keep the title for screen readers only: the surface's own head names the conversation. */
   hideTitle?: boolean;
   /** No longer drawn: the members' avatars show a team. Kept until the caller stops passing it. */
@@ -1429,6 +1480,14 @@ export function ChatHeader({
       disabled: LESSONS_BUTTON[lessonsMark].disabled,
       title: LESSONS_BUTTON[lessonsMark].title,
     },
+    {
+      value: 'fix-pull-requests',
+      label: 'Fix pull requests',
+      icon: Wrench,
+      run: fixPullRequests?.toggle,
+      checked: fixPullRequests?.on,
+      disabled: fixPullRequests?.disabled,
+    },
     { value: 'rename', label: 'Rename', icon: Pencil, run: onRename },
     { value: 'archive', label: 'Archive', icon: Archive, run: onArchive },
   ];
@@ -1494,63 +1553,81 @@ export function ChatHeader({
     setMenuOpen(false);
   };
 
-  const sheetRows = [
-    ...systemActions.map((action) => ({
-      icon: action.icon,
-      label: action.label,
-      value: null,
-      run: () => pickSystemAction(action),
-    })),
-    {
-      icon: Users,
-      label: 'Agents',
-      value: workingCount > 0 ? `${workingCount} working` : null,
-      run: onOpenAgents,
-    },
-    {
-      icon: History,
-      label: 'Timeline',
-      value: progressSummary,
-      run: onOpenProgress,
-    },
-    {
-      icon: GitPullRequest,
-      label: 'Pull requests',
-      value: String(pullRequestCount),
-      run: pullRequestCount > 0 ? onOpenPullRequests : undefined,
-    },
-    {
-      icon: FileDiff,
-      label: 'Changes',
-      value: changesValue(
-        changesCount,
-        changesTruncated,
-        unsentComments,
-        reviewWaiting,
-      ),
-      run: onOpenChanges,
-    },
-    {
-      icon: NotebookPen,
-      label: 'Notes',
-      value: notesCount,
-      run: onNotes,
-    },
-    {
-      icon: Search,
-      label: 'Search this conversation',
-      value: null,
-      run: onSearch,
-    },
-    {
-      icon: AlignLeft,
-      label: 'Where the run went',
-      value: null,
-      run: onWaterfall,
-    },
-    { icon: ScanSearch, label: 'Analyze thread…', value: null, run: onAnalyze },
-    { icon: Archive, label: 'Archive', value: null, run: onArchive },
-  ].filter((row) => row.run !== undefined);
+  const sheetRows = (
+    [
+      ...systemActions.map((action) => ({
+        icon: action.icon,
+        label: action.label,
+        value: null,
+        run: () => pickSystemAction(action),
+      })),
+      {
+        icon: Users,
+        label: 'Agents',
+        value: workingCount > 0 ? `${workingCount} working` : null,
+        run: onOpenAgents,
+      },
+      {
+        icon: History,
+        label: 'Timeline',
+        value: progressSummary,
+        run: onOpenProgress,
+      },
+      {
+        icon: GitPullRequest,
+        label: 'Pull requests',
+        value: String(pullRequestCount),
+        run: pullRequestCount > 0 ? onOpenPullRequests : undefined,
+      },
+      ...(fixPullRequests === null
+        ? []
+        : [
+            {
+              icon: Wrench,
+              label: 'Fix pull requests',
+              value: null,
+              run: fixPullRequests.toggle,
+              switched: fixPullRequests,
+            },
+          ]),
+      {
+        icon: FileDiff,
+        label: 'Changes',
+        value: changesValue(
+          changesCount,
+          changesTruncated,
+          unsentComments,
+          reviewWaiting,
+        ),
+        run: onOpenChanges,
+      },
+      {
+        icon: NotebookPen,
+        label: 'Notes',
+        value: notesCount,
+        run: onNotes,
+      },
+      {
+        icon: Search,
+        label: 'Search this conversation',
+        value: null,
+        run: onSearch,
+      },
+      {
+        icon: AlignLeft,
+        label: 'Where the run went',
+        value: null,
+        run: onWaterfall,
+      },
+      {
+        icon: ScanSearch,
+        label: 'Analyze thread…',
+        value: null,
+        run: onAnalyze,
+      },
+      { icon: Archive, label: 'Archive', value: null, run: onArchive },
+    ] satisfies SheetRowData[] as SheetRowData[]
+  ).filter((row) => row.run !== undefined);
 
   const menuButton = (phone ? sheetRows.length > 0 : menuGroups.length > 0) ? (
     <span className="relative inline-flex shrink-0">
@@ -1865,18 +1942,27 @@ export function ChatHeader({
             </p>
           )}
           <ul className="m-0 list-none p-0 pb-[12px]">
-            {sheetRows.map((row) => (
-              <SheetRow
-                key={row.label}
-                icon={row.icon}
-                label={row.label}
-                value={row.value}
-                onSelect={() => {
-                  setSheetOpen(false);
-                  row.run?.();
-                }}
-              />
-            ))}
+            {sheetRows.map((row) =>
+              row.switched === undefined ? (
+                <SheetRow
+                  key={row.label}
+                  icon={row.icon}
+                  label={row.label}
+                  value={row.value}
+                  onSelect={() => {
+                    setSheetOpen(false);
+                    row.run?.();
+                  }}
+                />
+              ) : (
+                <SheetSwitchRow
+                  key={row.label}
+                  icon={row.icon}
+                  label={row.label}
+                  control={row.switched}
+                />
+              ),
+            )}
           </ul>
         </BottomSheet>
       ) : null}

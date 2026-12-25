@@ -626,6 +626,7 @@ const run1: ChatRun = {
   goals: [],
   outcome: null,
   flag: null,
+  pullRequestFix: { on: true, from: 'app' },
 };
 
 // A fake DaemonClient whose item/reconnect listeners the test can fire.
@@ -9225,6 +9226,7 @@ describe('Chats team runs', () => {
     goals: [],
     outcome: null,
     flag: null,
+    pullRequestFix: { on: true, from: 'app' },
   };
 
   function wfItem(
@@ -12429,6 +12431,7 @@ describe('Chats — handing a conversation to the user', () => {
       goals: [],
       outcome: null,
       flag: null,
+      pullRequestFix: { on: true, from: 'app' },
     };
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     teamApi.getTeam.mockResolvedValue({

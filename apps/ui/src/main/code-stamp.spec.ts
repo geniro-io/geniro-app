@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import type * as childProcess from 'node:child_process';
+import { type ExecFileOptions, execFileSync } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
@@ -28,6 +29,32 @@ import {
 
 import { readCodeStamp, sweepCodeStampLeftovers } from './code-stamp';
 
+/** Called in this process before each git the reading starts. */
+const gitCalls = vi.hoisted(() => ({
+  before: null as ((args: readonly string[]) => void) | null,
+}));
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const original = await importOriginal<typeof childProcess>();
+  const { promisify } = await import('node:util');
+  const run = promisify(original.execFile);
+  const execFile = Object.assign(
+    (...args: Parameters<typeof original.execFile>) =>
+      original.execFile(...args),
+    {
+      [promisify.custom]: (
+        file: string,
+        args: string[],
+        options: ExecFileOptions,
+      ) => {
+        gitCalls.before?.(args);
+        return run(file, args, options);
+      },
+    },
+  );
+  return { ...original, execFile };
+});
+
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'code-stamp-spec-')));
 const previousGlobal = process.env.GIT_CONFIG_GLOBAL;
 let repo = '';
@@ -51,6 +78,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  gitCalls.before = null;
   repo = newRepository(mkdtempSync(join(root, 'case-')), 'repo');
 });
 
@@ -286,6 +314,65 @@ describe('readCodeStamp', () => {
     // The probe works: git itself runs the same programs on the same folder.
     git(repo, 'add', '-A');
     expect(readFileSync(ran, 'utf8')).toContain('program.sh');
+  });
+
+  it('runs no program the repository’s config names once the reading is under way', async () => {
+    const ran = join(root, 'ran-late.log');
+    const program = join(repo, '..', 'program.sh');
+    writeFileSync(program, `#!/bin/sh\necho "$0 $*" >> '${ran}'\ncat\n`);
+    chmodSync(program, 0o755);
+    writeFileSync(join(repo, '.gitattributes'), '*.txt filter=late\n');
+    writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');
+    gitCalls.before = (args) => {
+      if (args.includes('ls-files')) {
+        gitCalls.before = null;
+        appendFileSync(
+          join(repo, '.git', 'config'),
+          `[filter "late"]\n\tclean = ${program}\n`,
+        );
+      }
+    };
+
+    await treeOf();
+    expect(gitCalls.before).toBeNull();
+    expect(existsSync(ran)).toBe(false);
+
+    git(repo, 'add', '-A');
+    expect(readFileSync(ran, 'utf8')).toContain('program.sh');
+  });
+
+  it.each<[string, (dir: string) => void, string]>([
+    [
+      'its private list of ignored files',
+      (dir) =>
+        writeFileSync(join(dir, '.git', 'info', 'exclude'), 'private.txt\n'),
+      'private.txt',
+    ],
+    [
+      'the list its config names',
+      (dir) => {
+        writeFileSync(join(dir, '..', 'ignore'), 'named.txt\n');
+        git(dir, 'config', 'core.excludesFile', join(dir, '..', 'ignore'));
+      },
+      'named.txt',
+    ],
+  ])(
+    'leaves out what the repository ignores by %s',
+    async (_name, ignore, file) => {
+      const first = await treeOf();
+      ignore(repo);
+      writeFileSync(join(repo, file), 'x\n');
+      expect((await readCodeStamp(repo)).stamp).toMatchObject({
+        tree: first,
+        dirty: false,
+      });
+    },
+  );
+
+  it('gives a commit’s own tree under the line endings the repository sets', async () => {
+    git(repo, 'config', 'core.autocrlf', 'true');
+    writeFileSync(join(repo, 'src', 'a.txt'), 'one\r\n');
+    expect(await treeOf()).toBe(git(repo, 'rev-parse', 'HEAD^{tree}'));
   });
 
   it('counts a nested repository by its commit, one with no commit included', async () => {

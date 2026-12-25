@@ -2324,8 +2324,10 @@ export interface PullRequestMergeRequest {
   ref: PullRequestRef;
   /** The thread whose row was pressed: the merge is written into it. */
   runId: string;
-  /** The commit the dialog showed. */
+  /** The commit and the target branch the dialog showed: a host may change either on its own. */
   headSha: string;
+  base: string;
+  /** How the dialog said it will be merged; `squash` also when the merge request itself sets it. */
   choice: { method: PullRequestMergeMethod } | { squash: boolean };
   /** Pressed as Merge without review. */
   skipReview: boolean;

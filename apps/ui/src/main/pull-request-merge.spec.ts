@@ -73,6 +73,8 @@ interface GithubState {
   rules: unknown;
   branch: unknown;
   protection: unknown;
+  /** Whether the older protection waits for a deployment. */
+  deployments: unknown;
   behindBy: number;
 }
 
@@ -115,6 +117,7 @@ function githubState(): GithubState {
     rules: [],
     branch: { protected: false, protection: { enabled: false } },
     protection: null,
+    deployments: false,
     behindBy: 0,
   };
 }
@@ -148,6 +151,17 @@ function reviewMissing(): GithubState {
 
 function githubAnswer(state: GithubState, args: readonly string[]): CliResult {
   const [, endpoint = ''] = args;
+  if (args.some((arg) => arg.includes('branchProtectionRule'))) {
+    return ok({
+      data: {
+        repository: {
+          ref: {
+            branchProtectionRule: { requiresDeployments: state.deployments },
+          },
+        },
+      },
+    });
+  }
   if (endpoint === 'graphql') {
     return ok({
       data: {
@@ -302,6 +316,7 @@ const pressed = (
   ref: GITHUB,
   runId: 'run-1',
   headSha: SHA,
+  base: 'main',
   choice: { method: 'squash' },
   skipReview: false,
   ...over,
@@ -383,6 +398,28 @@ describe('merging a pull request on GitHub', () => {
     expect(writes).toEqual([]);
   });
 
+  it('sends nothing into another branch than the dialog named', async () => {
+    const { instance, writes } = github(githubState());
+
+    expect(
+      await instance.merge(pressed({ base: 'feat/parent' })),
+    ).toMatchObject({
+      status: 'refused',
+      text: 'its target branch changed, check it again',
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it('gives a second press, from another device, the answer of the first', async () => {
+    const state = githubState();
+    const { instance, writes } = github(state, lands(state));
+
+    expect(
+      await Promise.all([instance.merge(pressed()), instance.merge(pressed())]),
+    ).toEqual([{ status: 'merged' }, { status: 'merged' }]);
+    expect(writes).toHaveLength(1);
+  });
+
   it('sends nothing while the checks GitHub shows are of another commit', async () => {
     const state = githubState();
     state.checkedSha = NEWER;
@@ -419,7 +456,7 @@ describe('merging a pull request on GitHub', () => {
   });
 
   it('gives GitHub’s reason for a refusal, without gh’s advice to turn on auto-merge', async () => {
-    const { instance } = github(githubState(), () =>
+    const { instance, rememberMethod } = github(githubState(), () =>
       failed(
         'X Pull request atlas/web#482 is not mergeable: the base branch policy prohibits the merge.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.\n',
       ),
@@ -430,6 +467,7 @@ describe('merging a pull request on GitHub', () => {
       reason: 'failed',
       text: 'the base branch policy prohibits the merge',
     });
+    expect(rememberMethod).not.toHaveBeenCalled();
   });
 
   it('calls a command that never answered unconfirmed, sends no second one meanwhile, and records the merge once it shows', async () => {
@@ -442,7 +480,7 @@ describe('merging a pull request on GitHub', () => {
 
     expect(await instance.merge(pressed())).toEqual({ status: 'unknown' });
     expect(await instance.merge(pressed())).toMatchObject({
-      status: 'refused',
+      status: 'unknown',
     });
     expect(writes).toHaveLength(1);
     expect(onMerged).not.toHaveBeenCalled();
@@ -633,6 +671,14 @@ describe('merging past a missing review', () => {
       classic({ required_linear_history: { enabled: true } }),
     ],
     [
+      'the older protection waits for a deployment',
+      { ...classic(), deployments: true },
+    ],
+    [
+      'the older protection says nothing of deployments',
+      { ...classic(), deployments: undefined },
+    ],
+    [
       'the older protection limits who may push',
       classic({ restrictions: { users: [], teams: [] } }),
     ],
@@ -724,8 +770,21 @@ describe('merging a merge request on GitLab', () => {
       squash: true,
       mayTurnSquashOn: false,
     });
-    await second.instance.merge(pressedGitlab());
+    await second.instance.merge(pressedGitlab({ choice: { squash: true } }));
+    expect(second.writes).toHaveLength(1);
     expect(second.writes[0]?.join(' ')).not.toContain('squash');
+  });
+
+  it('sends nothing once the merge request squashes though the dialog said it would not', async () => {
+    const state = gitlabState();
+    state.row.squashOnMerge = true;
+    const { instance, writes } = gitlab(state, landsOnGitlab(state));
+
+    expect(await instance.merge(pressedGitlab())).toMatchObject({
+      status: 'refused',
+      reason: 'blocked',
+    });
+    expect(writes).toEqual([]);
   });
 
   it('never merges past a review', async () => {

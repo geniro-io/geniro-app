@@ -72,7 +72,8 @@ function sentence(clause: string): string {
  * command's exit code.
  */
 export class PullRequestMerger {
-  private readonly running = new Set<string>();
+  /** One merge a pull request: a second press, from any device, gets the first one's answer. */
+  private readonly running = new Map<string, Promise<PullRequestMergeResult>>();
   /** Merges their hosts did not confirm yet, which are not to be sent a second time. */
   private readonly awaited = new Set<string>();
 
@@ -104,22 +105,25 @@ export class PullRequestMerger {
   ): Promise<PullRequestMergeResult> {
     const ref = pullRequestRefOf(request.ref);
     const key = pullRequestOutcomeKey(ref);
-    if (this.running.has(key) || this.awaited.has(key)) {
-      return refused('failed', 'it is already being merged');
+    const under = this.running.get(key);
+    if (under !== undefined) {
+      return under;
     }
-    this.running.add(key);
-    try {
-      return await this.attempt(ref, request);
-    } finally {
-      this.running.delete(key);
+    if (this.awaited.has(key)) {
+      return { status: 'unknown' };
     }
+    const attempt = this.attempt(ref, request).finally(() =>
+      this.running.delete(key),
+    );
+    this.running.set(key, attempt);
+    return attempt;
   }
 
   private async attempt(
     ref: ParsedPullRequestRef,
     request: PullRequestMergeRequest,
   ): Promise<PullRequestMergeResult> {
-    const { headSha, choice, skipReview } = request;
+    const { headSha, base, choice, skipReview } = request;
     if (skipReview && ref.kind !== 'github') {
       return refused('blocked', 'GitLab lets nobody merge past a review');
     }
@@ -144,6 +148,9 @@ export class PullRequestMerger {
     const { facts } = before;
     if (facts.headSha !== headSha) {
       return refused('head-changed', HEAD_CHANGED);
+    }
+    if (facts.base !== base) {
+      return refused('blocked', 'its target branch changed, check it again');
     }
     if (facts.skipReview !== skipReview) {
       return refused(
@@ -173,20 +180,28 @@ export class PullRequestMerger {
         base: facts.base,
         skippedReview: skipReview,
       };
-      this.deps.rememberMethod(pullRequestRepositoryKey(ref), method);
     } else {
       const target = await gitlabPathOf(ref, cli.run);
       const wanted = 'squash' in choice && choice.squash;
       if (!('path' in target) || facts.project === null) {
         return refused('failed', 'GitLab did not answer');
       }
-      if (wanted && !facts.project.squash && !facts.project.mayTurnSquashOn) {
+      const set = facts.project.squash;
+      if (set && !wanted) {
+        return refused(
+          'blocked',
+          'its commits would be squashed now, check it again',
+        );
+      }
+      if (wanted && !set && !facts.project.mayTurnSquashOn) {
         return refused('blocked', 'this project no longer allows squashing');
       }
-      const squash = wanted && facts.project.mayTurnSquashOn;
-      args = gitlabMergeArgs(ref, target.path, { headSha, squash });
+      args = gitlabMergeArgs(ref, target.path, {
+        headSha,
+        squash: wanted && !set,
+      });
       landed = {
-        how: squash || facts.project.squash ? 'squashed' : 'merged',
+        how: wanted ? 'squashed' : 'merged',
         base: facts.base,
         skippedReview: false,
       };
@@ -242,10 +257,16 @@ export class PullRequestMerger {
   }
 
   private report(
-    { runId, ref }: PullRequestMergeRequest,
+    { runId, ref, choice }: PullRequestMergeRequest,
     landed: Landed,
   ): void {
     this.deps.onMerged();
+    if ('method' in choice) {
+      this.deps.rememberMethod(
+        pullRequestRepositoryKey(pullRequestRefOf(ref)),
+        choice.method,
+      );
+    }
     void this.tellDaemon({ runId, url: ref.url, ...landed }).catch(
       (error: unknown) =>
         this.deps.log(

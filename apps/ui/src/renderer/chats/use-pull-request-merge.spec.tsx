@@ -170,6 +170,7 @@ describe('merging from a thread', () => {
       ref: expect.objectContaining({ url: PULL_REQUEST_URL }),
       runId: 'run-1',
       headSha: PULL_REQUEST_HEAD,
+      base: 'main',
       choice: { method: 'squash' },
       skipReview: false,
     });

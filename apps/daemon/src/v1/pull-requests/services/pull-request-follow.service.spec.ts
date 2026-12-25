@@ -53,6 +53,8 @@ describe('PullRequestFollowService', () => {
   let bus: AgentEventBus;
   let approvals: ApprovalRegistry;
   let published: HostWake[];
+  /** The flags taken down, by the seq they were raised at. */
+  let lowered: number[];
   let wakeLead: ReturnType<typeof vi.fn>;
   let awaitsChecks: () => boolean;
 
@@ -91,9 +93,12 @@ describe('PullRequestFollowService', () => {
     follows = new PullRequestFollowDao(em);
     approvals = new ApprovalRegistry();
     published = [];
+    lowered = [];
     wakeLead = vi.fn(async () => 'woken');
     const notify = {
-      clear: async () => undefined,
+      clear: async (_runId: string, seq: number) => {
+        lowered.push(seq);
+      },
       raiseByGeniro: async () => 1,
       onLowered: () => () => undefined,
     } as unknown as NotifyBroker;
@@ -385,6 +390,7 @@ describe('PullRequestFollowService', () => {
   it('writes the user’s merge into its thread without a turn, tells every screen, and stops following it', async () => {
     await thread('chat', [1]);
     await settle([1, red()]);
+    await follows.patch((await followOf(1))!.id, { flagSeq: 4 });
     published.length = 0;
     const announced: string[] = [];
     bus.allStatuses().subscribe(({ pullRequestMerged }) => {
@@ -410,6 +416,7 @@ describe('PullRequestFollowService', () => {
     expect(announced).toEqual([urlOf(1)]);
     expect(published).toEqual([]);
     expect(await followOf(1)).toMatchObject({ phase: 'ended' });
+    expect(lowered).toEqual([4]);
     expect(await news.takeForTurn('chat')).toBeNull();
   });
 

@@ -1408,6 +1408,7 @@ describe('registerIpc mergePullRequest', () => {
     runId: 'run-1',
     headSha: 'a'.repeat(40),
     choice: { method: 'squash' },
+    base: 'main',
     skipReview: false,
   };
 

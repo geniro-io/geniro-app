@@ -220,7 +220,11 @@ export function MergePullRequestDialog({
     setRefusal(null);
     const result = await merge({
       headSha: facts.headSha,
-      choice: picked === null ? { squash } : { method: picked },
+      base: facts.base,
+      choice:
+        picked === null
+          ? { squash: squash || facts.project?.squash === true }
+          : { method: picked },
       skipReview: facts.skipReview,
     });
     setBusy(false);

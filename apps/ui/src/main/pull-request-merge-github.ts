@@ -131,7 +131,35 @@ function allPassed(
   });
 }
 
-type ReadJson = (path: string) => Promise<unknown>;
+/** `gh api` with these arguments; undefined when it gave no answer. */
+type ReadJson = (...args: string[]) => Promise<unknown>;
+
+/** The protection's REST answer leaves required deployments out altogether. */
+const DEPLOYMENTS_QUERY =
+  'query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { ref(qualifiedName: $branch) { branchProtectionRule { requiresDeployments } } } }';
+
+async function needsNoDeployment(
+  read: ReadJson,
+  { owner, repo }: PullRequestRef,
+  base: string,
+): Promise<boolean> {
+  const body = objectOf(
+    await read(
+      'graphql',
+      '-f',
+      `query=${DEPLOYMENTS_QUERY}`,
+      '-f',
+      `owner=${owner}`,
+      '-f',
+      `name=${repo}`,
+      '-f',
+      `branch=refs/heads/${base}`,
+    ),
+  );
+  const repository = objectOf(objectOf(body?.data)?.repository);
+  const rule = objectOf(objectOf(repository?.ref)?.branchProtectionRule);
+  return rule?.requiresDeployments === false;
+}
 
 /**
  * Whether the missing review is the only thing `--admin` would skip here: it
@@ -140,6 +168,7 @@ type ReadJson = (path: string) => Promise<unknown>;
  */
 async function onlyReviewMissing(
   read: ReadJson,
+  ref: PullRequestRef,
   repository: string,
   {
     base,
@@ -164,7 +193,8 @@ async function onlyReviewMissing(
     : { names: [], strict: false };
   if (
     byProtection === null ||
-    !allPassed([...byRules.names, ...byProtection.names], checks)
+    !allPassed([...byRules.names, ...byProtection.names], checks) ||
+    (enabled && !(await needsNoDeployment(read, ref, base)))
   ) {
     return false;
   }
@@ -290,8 +320,8 @@ export async function readGithubMerge(
     return noAnswer('github');
   }
   const path = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`;
-  const read: ReadJson = async (endpoint) => {
-    const answer = await run(['api', endpoint]);
+  const read: ReadJson = async (...args) => {
+    const answer = await run(['api', ...args]);
     return answer.ended === undefined ? parseJson(answer.stdout) : undefined;
   };
   const rules = await read(
@@ -300,7 +330,7 @@ export async function readGithubMerge(
   const { list, whole } = headChecksOf(row.commits);
   if (
     offer === 'skip-review' &&
-    !(await onlyReviewMissing(read, path, {
+    !(await onlyReviewMissing(read, ref, path, {
       base,
       headSha,
       rules,

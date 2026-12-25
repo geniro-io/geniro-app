@@ -83,6 +83,7 @@ import {
   RUN_CONFIG_SOURCE_HINT,
   runConfigSource,
 } from './task-target';
+import type { CardDeletion } from './use-board';
 import { useCutsWorktrees } from './use-cuts-worktrees';
 import {
   descriptionOverLimit,
@@ -194,9 +195,10 @@ export function TaskDetail({
   onRun?: () => void;
   /**
    * Delete this card, once its confirmation is answered — stopping the agent
-   * working it first when `stopAgent` is set. Throws when the stop is refused.
+   * working it first when `stopAgent` is set; `agent-working` keeps the
+   * confirmation open and has it offer that stop.
    */
-  onDelete?: (options: { stopAgent: boolean }) => void | Promise<void>;
+  onDelete?: (options: { stopAgent: boolean }) => Promise<CardDeletion>;
   /** Follow this card's own conversation — the run its agent is working in. */
   onOpenThread?: (runId: string) => void;
   /** Bind files to this card, by absolute path — geniro copies nothing. */
@@ -323,6 +325,8 @@ export function TaskDetail({
   const [preferDialog, setAsDialog] = usePersistedFlag(DIALOG_KEY, false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  /** A delete came back because an agent works the card, which this board had not heard. */
+  const [agentFound, setAgentFound] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   /**
    * At phone width the card is a full-screen page, never the popup: the popup
@@ -338,17 +342,14 @@ export function TaskDetail({
     maxWidth: MAX_WIDTH,
     handleEdge: 'left',
   });
-  // Worked only while the daemon's queue says an agent works it: a run whose
-  // turn ended leaves the card in progress until its agent moves it.
+  // Worked only while the daemon's queue says an agent works it, never by the
+  // column: a run whose turn ended leaves the card in progress until its agent
+  // moves it, and one written to after review works on a card already handed in.
   const archive = useTaskRunArchived(chatsApi, teamsApi, task.runId, runClient);
   const threadGone =
     archive.state === 'archived' || archive.state === 'missing';
   const attached = task.runAttached && !threadGone;
-  const running =
-    task.runId !== null &&
-    task.status === 'in_progress' &&
-    !threadGone &&
-    working;
+  const running = task.runId !== null && !threadGone && working;
   const hasThread = task.runId !== null && archive.state !== 'missing';
   const shelved = archive.state === 'archived' && task.status === 'in_progress';
   const [tab, setTab] = useState<PanelTab>('task');
@@ -1020,16 +1021,18 @@ export function TaskDetail({
     onDelete === undefined ? null : (
       <TaskDeleteConfirm
         open={confirmingDelete}
-        working={running}
+        working={running || agentFound}
         inCheckout={
           task.workplace === 'checkout' || task.workplace === 'folder'
         }
         onCancel={() => {
           setConfirmingDelete(false);
+          setAgentFound(false);
         }}
         onConfirm={async () => {
-          await onDelete({ stopAgent: running });
-          setConfirmingDelete(false);
+          const outcome = await onDelete({ stopAgent: running || agentFound });
+          setAgentFound(outcome === 'agent-working');
+          setConfirmingDelete(outcome === 'agent-working');
         }}
       />
     );

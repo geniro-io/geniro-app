@@ -1,3 +1,5 @@
+import { realpath } from 'node:fs/promises';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
@@ -44,6 +46,7 @@ import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import { resolveTaskFolder } from '../utils/task-folder';
 import { parseLabels } from '../utils/task-labels';
+import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
 import { isWorkFinished } from '../utils/work-finished';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
@@ -116,12 +119,16 @@ export class TasksService implements OnModuleInit {
   private owedReconcile: ((taskId: string) => void) | null = null;
 
   /**
+   * Cards whose worktree may go once their run is done with it, by run id:
    * Done cards whose settled run still had live work when they would have
-   * finished, by run id: asked again whenever that work may have ended. In
-   * memory: a restart ends monitors and command actions, and main's reaper
-   * asks `finishedAmong` at every daemon start.
+   * finished, and cards deleted while their agent worked. Asked again whenever
+   * that work may have ended. In memory: a restart ends monitors and command
+   * actions, and main's reaper asks `finishedAmong` at every daemon start.
    */
-  private readonly finishWithheld = new Map<string, string>();
+  private readonly finishWithheld = new Map<
+    string,
+    Pick<Task, 'id' | 'projectId' | 'status'>
+  >();
   private readonly finishChecks = new Map<string, Promise<void>>();
 
   constructor(
@@ -189,7 +196,7 @@ export class TasksService implements OnModuleInit {
 
   /**
    * Which of these cards' work is FINISHED (`isWorkFinished`). A card that is
-   * no longer there counts: nothing will ever run in its worktree again.
+   * no longer there counts once no thread works in the worktree it left.
    *
    * Asked by the Electron main process about the worktrees its registry still
    * holds — the one reader that knows which directories exist and nothing
@@ -202,7 +209,11 @@ export class TasksService implements OnModuleInit {
     const finished: string[] = [];
     for (const taskId of new Set(taskIds)) {
       const task = await this.taskDao.getById(taskId, em);
-      if (task === null || (await this.isFinished(task, em))) {
+      const free =
+        task === null
+          ? !(await this.isWorktreeInUse(taskId, em))
+          : await this.isFinished(task, em);
+      if (free) {
         finished.push(taskId);
       }
     }
@@ -248,17 +259,37 @@ export class TasksService implements OnModuleInit {
     });
   }
 
+  /** A card was deleted; with a `reason` only once its worktree is free to go. */
+  private announceDeleted(
+    card: Pick<Task, 'id' | 'projectId' | 'status'>,
+    free: boolean,
+  ): void {
+    this.events.publishTaskChanged({
+      taskId: card.id,
+      projectId: card.projectId,
+      status: card.status,
+      ...(free ? { reason: 'deleted' as const } : {}),
+    });
+  }
+
   /** Ask again whether the withheld card of this run is finished now. */
   async recheckFinish(runId: string): Promise<void> {
     const previous = this.finishChecks.get(runId) ?? Promise.resolve();
     const check = previous.then(async () => {
-      const taskId = this.finishWithheld.get(runId);
-      if (taskId === undefined) {
+      const withheld = this.finishWithheld.get(runId);
+      if (withheld === undefined) {
         return;
       }
       const em = this.em.fork();
-      const task = await this.taskDao.getById(taskId, em);
-      if (task === null || task.runId !== runId || task.status !== 'done') {
+      const task = await this.taskDao.getById(withheld.id, em);
+      if (task === null) {
+        if (!(await this.isWorktreeInUse(withheld.id, em))) {
+          this.finishWithheld.delete(runId);
+          this.announceDeleted(withheld, true);
+        }
+        return;
+      }
+      if (task.runId !== runId || task.status !== 'done') {
         this.finishWithheld.delete(runId);
         return;
       }
@@ -283,7 +314,7 @@ export class TasksService implements OnModuleInit {
    * still holds live work is withheld, to be asked again when that work ends.
    */
   private async judgeFinish(
-    task: Pick<Task, 'id' | 'status' | 'runId'>,
+    task: Pick<Task, 'id' | 'projectId' | 'status' | 'runId'>,
     em: EntityManager,
   ): Promise<boolean> {
     const { status, heldBy } = await this.workOf(task.runId, em);
@@ -298,7 +329,11 @@ export class TasksService implements OnModuleInit {
       heldBy !== null &&
       (status === null || isTerminalRunStatus(status))
     ) {
-      this.finishWithheld.set(task.runId, task.id);
+      this.finishWithheld.set(task.runId, {
+        id: task.id,
+        projectId: task.projectId,
+        status: task.status,
+      });
       if (!wasWithheld) {
         this.logger.log(
           `card ${task.id} is done but its run ${task.runId} still holds ${heldBy}: its worktree is kept until that ends`,
@@ -311,6 +346,38 @@ export class TasksService implements OnModuleInit {
   private async isFinished(task: Task, em: EntityManager): Promise<boolean> {
     const { status, heldBy } = await this.workOf(task.runId, em);
     return isWorkFinished(task.status, status, heldBy !== null);
+  }
+
+  /**
+   * Whether a thread still works in a deleted card's worktree. Asked of the
+   * folder, since the delete let go of the runs that worked the card.
+   */
+  private async isWorktreeInUse(
+    taskId: string,
+    em: EntityManager,
+  ): Promise<boolean> {
+    if (this.starting.has(taskId)) {
+      return true;
+    }
+    // A run stores the resolved path of its folder, and the data folder may be
+    // reached through a link.
+    const root = taskWorktreesRoot();
+    const roots = new Set([root, await realpath(root).catch(() => root)]);
+    for (const place of roots) {
+      const placed = await this.runDao.placedUnder(
+        taskRunFolder(taskId, place),
+        em,
+      );
+      if (
+        placed.some(
+          (run) =>
+            run.status === 'running' || this.liveWork.heldBy(run.id) !== null,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   async listForProject(projectId: string): Promise<TaskWire[]> {
@@ -936,6 +1003,7 @@ export class TasksService implements OnModuleInit {
     };
   }
 
+  /** Asks nothing about an agent at work: `TaskRunsService.removeCard` does. */
   async remove(taskId: string): Promise<{ deleted: boolean }> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -963,12 +1031,20 @@ export class TasksService implements OnModuleInit {
     // Captured off the row BEFORE the delete rather than re-read after: a
     // soft-deleted task is invisible to `getById` (the `softDelete` filter),
     // so there is nothing left here to read `status`/`projectId` off of.
-    this.events.publishTaskChanged({
-      taskId: task.id,
+    const card = {
+      id: task.id,
       projectId: task.projectId,
       status: task.status,
-      reason: 'deleted',
-    });
+    };
+    // Withheld before the question, so work ending meanwhile is not missed.
+    if (task.runId !== null) {
+      this.finishWithheld.set(task.runId, card);
+    }
+    const free = !(await this.isWorktreeInUse(taskId, em));
+    if (free && task.runId !== null) {
+      this.finishWithheld.delete(task.runId);
+    }
+    this.announceDeleted(card, free);
     return { deleted: true };
   }
 

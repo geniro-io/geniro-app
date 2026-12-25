@@ -279,6 +279,7 @@ function DesktopVoice(): React.JSX.Element {
       setActionError(null);
       try {
         await save.track(
+          Object.keys(patch).map((field) => `voiceInput:${field}`),
           () => saveVoiceInput(patch),
           () => void write(patch).catch(() => undefined),
         );

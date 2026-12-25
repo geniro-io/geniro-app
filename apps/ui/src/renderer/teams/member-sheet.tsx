@@ -773,19 +773,13 @@ export function MemberSheet({
     );
 
   const problemsShown = shown === null && problems.length > 0;
-  const banner =
-    !problemsShown && (!fullScreen || !saveTrouble) ? undefined : (
-      <div className="flex flex-col gap-[10px]">
-        {fullScreen ? saveTrouble : null}
-        {!problemsShown ? null : (
-          <HeldProblems
-            problems={problems}
-            slot="member-sheet-problems"
-            role="status"
-          />
-        )}
-      </div>
-    );
+  const banner = !problemsShown ? undefined : (
+    <HeldProblems
+      problems={problems}
+      slot="member-sheet-problems"
+      role="status"
+    />
+  );
 
   return (
     <div
@@ -818,6 +812,7 @@ export function MemberSheet({
             })}
         banner={banner}
         footer={footer}
+        status={fullScreen ? saveTrouble : undefined}
         width={width}
         placement={tablet ? 'over' : 'beside'}
         scrim={tablet}
@@ -835,7 +830,7 @@ export function MemberSheet({
           )
         }
         phonePage
-        bodyClassName="gap-[16px] pt-[4px] pb-[24px]">
+        bodyClassName="gap-[16px] pt-[4px] pb-[24px] *:shrink-0">
         {shown === null ? face : shown.body}
       </SideSheet>
       <ConfirmDialog

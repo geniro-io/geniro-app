@@ -180,7 +180,7 @@ export class FinishedTasksDto extends createZodDto(
     taskIds: z
       .array(z.string())
       .describe(
-        'The subset whose work is finished — Done with no run working in it, or no longer a card at all',
+        'The subset whose work is finished — Done with no run working in it, or no longer a card with no thread working in the worktree it left',
       ),
   }),
 ) {}

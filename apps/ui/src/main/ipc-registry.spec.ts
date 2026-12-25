@@ -245,6 +245,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'terminalResize',
   'terminalAck',
   'lineMeasurementsFlushed',
+  'editsSaved',
   // The line measurement's reads: the desktop window's alone.
   'getGitHead',
   'getChangesTotals',

@@ -7,6 +7,7 @@ import {
   type CreateTaskDto,
   type ProjectDto,
   type ProjectQueueDto,
+  type TaskBlocker,
   type TaskDto,
   TaskStatus,
   type UpdateProjectDto,
@@ -40,6 +41,8 @@ const NO_PROJECT_IDS: readonly string[] = [];
 const DESCRIPTION_CONFLICT =
   'Your description was not saved: the task’s description changed meanwhile. Open the task to choose which one stays.';
 const NO_BLOCKED: BlockedTask[] = [];
+const NO_WORKING: ActiveTask[] = [];
+const NO_TASKS: TaskDto[] = [];
 
 /**
  * The board's columns, left to right.
@@ -126,22 +129,34 @@ export function arrangeColumn(
 /** One card edit the daemon has not answered yet, numbered in sending order. */
 interface EditInFlight {
   id: number;
-  dto: UpdateTaskDto;
+  fields: Partial<TaskDto>;
 }
 
 /**
  * The fields an edit NAMES, as card fields. An `undefined` in a DTO means "not
- * part of this edit", never "clear it" — clearing is an explicit null.
+ * part of this edit", never "clear it" — clearing is an explicit null. An edit
+ * names its blockers by id and a card holds the cards themselves, so they are
+ * looked up among `cards` and the blockers those already carry.
  */
-function editedFields(dto: UpdateTaskDto): Partial<TaskDto> {
-  return Object.fromEntries(
+function editedFields(
+  { blockedBy, ...dto }: UpdateTaskDto,
+  cards: readonly TaskDto[],
+): Partial<TaskDto> {
+  const fields: Partial<TaskDto> = Object.fromEntries(
     Object.entries(dto).filter(([, value]) => value !== undefined),
   );
-}
-
-/** A card with an edit laid over it — what the board shows before the answer. */
-function withEdit(row: TaskDto, dto: UpdateTaskDto): TaskDto {
-  return { ...row, ...editedFields(dto) };
+  if (blockedBy === undefined) {
+    return fields;
+  }
+  const known = new Map<string, TaskBlocker>(
+    [...cards.flatMap((card) => card.blockedBy), ...cards].map(
+      ({ id, number, title, status }) => [id, { id, number, title, status }],
+    ),
+  );
+  return {
+    ...fields,
+    blockedBy: blockedBy.flatMap((id) => known.get(id) ?? []),
+  };
 }
 
 /**
@@ -158,7 +173,7 @@ function withEditsInFlight(
   inFlight: ReadonlyMap<string, readonly EditInFlight[]>,
 ): TaskDto {
   return (inFlight.get(row.id) ?? []).reduce(
-    (current, edit) => withEdit(current, edit.dto),
+    (current, edit) => ({ ...current, ...edit.fields }),
     row,
   );
 }
@@ -170,11 +185,11 @@ function withEditsInFlight(
  */
 function withoutEdit(
   row: TaskDto,
-  dto: UpdateTaskDto,
+  fields: Partial<TaskDto>,
   before: TaskDto,
 ): TaskDto {
   const restored = Object.fromEntries(
-    Object.entries(editedFields(dto))
+    Object.entries(fields)
       .filter(
         ([field, wrote]) =>
           JSON.stringify(row[field as keyof TaskDto]) === JSON.stringify(wrote),
@@ -197,6 +212,9 @@ interface BoardFailure {
   conflict: boolean;
 }
 
+/** How a press of Delete ended; `refused` is on the card's own banner. */
+export type CardDeletion = 'deleted' | 'refused' | 'agent-working';
+
 export interface BoardApi {
   projects: ProjectDto[];
   /** Whether the project list has answered once; until then `projects` is no answer. */
@@ -212,14 +230,17 @@ export interface BoardApi {
   tasksError: string | null;
   /** The open project, or null for every project's cards on one board. */
   selectedProjectId: string | null;
+  /** The cards of the board on view; empty until that very board has answered. */
   tasks: TaskDto[];
   /**
-   * Every card an agent is working, across the projects on screen — the
-   * daemon's own answer, since `Task.runId` outlives the run it names.
+   * Every card an agent is working, in any column, across the projects on
+   * screen — the daemon's own answer, since `Task.runId` outlives the run it
+   * names. More than the cards that take an autopilot slot.
    */
   activeTasks: ActiveTask[];
   /** Every card the autopilot skips on the board on view, with the daemon's reason. */
   blocked: BlockedTask[];
+  /** A read is under way, or the board on view has not answered yet. */
   loading: boolean;
   /**
    * The last failure, in the daemon's own words, until it is dismissed — null
@@ -272,10 +293,14 @@ export interface BoardApi {
     beforeTaskId: string | null,
   ) => Promise<void>;
   /**
-   * Delete a card from the board. Answers whether it went, so the panel that
-   * asked closes only when it did.
+   * Delete a card from the board, stopping the agent that works it first when
+   * `stopAgent` is set. Answers `agent-working`, with nothing changed, when an
+   * agent does and it is not.
    */
-  deleteTask: (taskId: string) => Promise<boolean>;
+  deleteTask: (
+    taskId: string,
+    options?: { stopAgent: boolean },
+  ) => Promise<CardDeletion>;
   /**
    * Work a card: main starts its agent in the card's worktree or in its folder's checkout.
    *
@@ -354,21 +379,44 @@ export function useBoard(
   client: DaemonClient | null,
   sharedQueues?: ReadonlyMap<string, ProjectQueueDto>,
 ): BoardApi {
-  const [queue, setQueue] = useState<ProjectQueueDto | null>(null);
+  const [heldQueue, setHeldQueue] = useState<{
+    projectId: string;
+    read: ProjectQueueDto;
+  } | null>(null);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
   );
-  const [tasks, setTasks] = useState<TaskDto[]>([]);
-  const [activeTasks, setActiveTasks] = useState<ActiveTask[]>([]);
-  const [loading, setLoading] = useState(false);
+  /** The cards last read, with the board they were read for. */
+  const [heldCards, setHeldCards] = useState<{
+    projectId: string | null;
+    rows: TaskDto[];
+  } | null>(null);
+  const [reading, setReading] = useState(false);
   const [tasksFailure, setTasksFailure] = useState<{
     projectId: string | null;
     message: string;
   } | null>(null);
-  const answeredBoard = useRef<{ projectId: string | null } | null>(null);
+  const answered =
+    heldCards !== null && heldCards.projectId === selectedProjectId;
+  const tasks = answered ? heldCards.rows : NO_TASKS;
+  const queue =
+    heldQueue !== null && heldQueue.projectId === selectedProjectId
+      ? heldQueue.read
+      : null;
+  /** `heldCards` as an answer landing later finds it. */
+  const answeredBoard = useRef(heldCards);
+  answeredBoard.current = heldCards;
+  /** Set by every write to the cards: a read sent before it answers from before it. */
+  const cardsWritten = useRef(false);
+  const setTasks = (change: (rows: TaskDto[]) => TaskDto[]): void => {
+    cardsWritten.current = true;
+    setHeldCards((held) =>
+      held === null ? held : { ...held, rows: change(held.rows) },
+    );
+  };
   const selectedRef = useRef(selectedProjectId);
   selectedRef.current = selectedProjectId;
   const [failure, setFailure] = useState<BoardFailure | null>(null);
@@ -399,12 +447,9 @@ export function useBoard(
       failure.projectId === selectedProjectId)
       ? failure
       : null;
-  // TWO counters, not one. A task write echoes its own broadcast back, and a
-  // single counter both effects keyed on turned every card move into a
-  // `listProjects` as well as a `listTasks` of the whole board.
   const [startingTaskId, setStartingTaskId] = useState<string | null>(null);
   const [projectsNonce, setProjectsNonce] = useState(0);
-  const [tasksNonce, setTasksNonce] = useState(0);
+  const [connection, setConnection] = useState(0);
   /**
    * Card edits the daemon has not answered, per card, oldest first — laid back
    * over every row the board receives until each one lands (`withEditsInFlight`).
@@ -416,8 +461,10 @@ export function useBoard(
   /** The newest edit per card whose ANSWER is on the board — see `updateTask`. */
   const answeredEdit = useRef(new Map<string, number>());
 
+  /** Reads the board on view again; the read effect below puts it here. */
+  const readBoard = useRef<() => void>(() => undefined);
   const reload = useLatestCallback(() => {
-    setTasksNonce((n) => n + 1);
+    readBoard.current();
   }, []);
 
   const refreshProjects = useLatestCallback(() => {
@@ -443,8 +490,8 @@ export function useBoard(
     () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.blocked ?? []),
     [everyProjectIds, projectQueues],
   );
-  const everyProjectActive = useMemo(
-    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.active ?? []),
+  const everyProjectWorking = useMemo(
+    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.working ?? []),
     [everyProjectIds, projectQueues],
   );
 
@@ -457,7 +504,10 @@ export function useBoard(
         refreshProjects();
       }
     });
-    const stopReconnect = client.onReconnect(refreshProjects);
+    const stopReconnect = client.onReconnect(() => {
+      refreshProjects();
+      setConnection((n) => n + 1);
+    });
     return () => {
       stopReading();
       stopReconnect();
@@ -503,58 +553,52 @@ export function useBoard(
     };
   }, [apis, projectsNonce]);
 
+  // One read of the board at a time: a change announced while one runs is
+  // served by one more after it. Dropping the running one instead would leave
+  // the board standing still for as long as changes keep coming faster than it
+  // answers. Another board, or a new connection, starts a read of its own at
+  // once and lets the old one go.
   useEffect(() => {
     if (!apis) {
-      setTasks([]);
-      setQueue(null);
-      setActiveTasks([]);
+      setHeldCards(null);
+      setHeldQueue(null);
       setTasksFailure(null);
-      answeredBoard.current = null;
+      setReading(false);
       return;
     }
-    let cancelled = false;
-    setLoading(true);
-    // Beside the board rather than inside it, and its failure is SWALLOWED:
-    // this only decides whether a banner can count, and a board that refused
-    // to draw because a count could not be read would trade the whole screen
-    // for a line of it.
-    if (selectedProjectId === null) {
-      setQueue(null);
-    } else {
-      void apis.projects
-        .readProjectQueue({ projectId: selectedProjectId })
-        .catch(() => null)
-        .then((read) => {
-          if (cancelled) {
-            return;
-          }
-          setQueue(read);
-          setActiveTasks(read?.active ?? []);
-        });
-    }
+    let current = true;
+    let running = false;
+    let again = false;
     // RECONCILE rather than list, and it answers with the board so this is
     // still one call. A run that settled while no window was open announced to
     // nobody, so without this the card it belongs to is still drawn as working
     // — which is exactly the force-quit case the milestone is asked to handle.
-    void apis.tasks
-      .reconcileTasks({
-        reconcileTasksDto:
-          selectedProjectId === null ? {} : { projectId: selectedProjectId },
-      })
-      .then((rows) => {
-        if (cancelled) {
+    const readCards = async (): Promise<void> => {
+      try {
+        const rows = await apis.tasks.reconcileTasks({
+          reconcileTasksDto:
+            selectedProjectId === null ? {} : { projectId: selectedProjectId },
+        });
+        if (!current) {
           return;
         }
-        answeredBoard.current = { projectId: selectedProjectId };
+        if (cardsWritten.current) {
+          again = true;
+          return;
+        }
         setTasksFailure(null);
-        setTasks(
-          rows.map((row) => withEditsInFlight(row, editsInFlight.current)),
-        );
-      })
-      .catch((err: unknown) => {
-        if (cancelled) {
+        setHeldCards({
+          projectId: selectedProjectId,
+          rows: rows.map((row) =>
+            withEditsInFlight(row, editsInFlight.current),
+          ),
+        });
+        setReading(false);
+      } catch (err: unknown) {
+        if (!current) {
           return;
         }
+        setReading(false);
         if (answeredBoard.current?.projectId === selectedProjectId) {
           setError(describeDaemonError(err), selectedProjectId);
         } else {
@@ -563,16 +607,46 @@ export function useBoard(
             message: describeDaemonError(err),
           });
         }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
+      }
     };
-  }, [apis, selectedProjectId, tasksNonce]);
+    // Beside the board rather than inside it: a board that refused to draw
+    // because a count could not be read would trade the whole screen for a
+    // line of it. A failed read keeps the last one, or every working card
+    // would read as free until the next.
+    const readQueue = async (): Promise<void> => {
+      if (selectedProjectId === null) {
+        return;
+      }
+      const read = await apis.projects
+        .readProjectQueue({ projectId: selectedProjectId })
+        .catch(() => null);
+      if (current && read !== null) {
+        setHeldQueue({ projectId: selectedProjectId, read });
+      }
+    };
+    const read = async (): Promise<void> => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      do {
+        again = false;
+        cardsWritten.current = false;
+        setReading(true);
+        await Promise.all([readCards(), readQueue()]);
+      } while (current && again);
+      running = false;
+    };
+    readBoard.current = () => {
+      void read();
+    };
+    void read();
+    return () => {
+      current = false;
+      readBoard.current = () => undefined;
+    };
+  }, [apis, selectedProjectId, connection]);
 
   // Stable for the subscribe effect, so re-subscribing does not depend on the
   // render that produced the callback.
@@ -843,10 +917,11 @@ export function useBoard(
       }
       const { expectedDescription: _, ...dto } = sent;
       const cardsProject = projectOfCard(taskId);
+      const fields = editedFields(dto, tasks);
       lastEditId.current += 1;
       const id = lastEditId.current;
       const inFlight = editsInFlight.current;
-      inFlight.set(taskId, [...(inFlight.get(taskId) ?? []), { id, dto }]);
+      inFlight.set(taskId, [...(inFlight.get(taskId) ?? []), { id, fields }]);
       const settle = (answered: (edit: EditInFlight) => boolean): void => {
         const left = (inFlight.get(taskId) ?? []).filter(
           (edit) => !answered(edit),
@@ -867,7 +942,7 @@ export function useBoard(
             return row;
           }
           before.row = row;
-          return withEdit(row, dto);
+          return { ...row, ...fields };
         }),
       );
       try {
@@ -901,7 +976,7 @@ export function useBoard(
         setTasks((current) =>
           current.map((row) =>
             row.id === taskId && before.row !== null
-              ? withoutEdit(row, dto, before.row)
+              ? withoutEdit(row, fields, before.row)
               : row,
           ),
         );
@@ -1078,22 +1153,32 @@ export function useBoard(
    * agent's commits outlive the card that asked for them.
    */
   const deleteTask = useLatestCallback(
-    async (taskId: string): Promise<boolean> => {
+    async (
+      taskId: string,
+      { stopAgent }: { stopAgent: boolean } = { stopAgent: false },
+    ): Promise<CardDeletion> => {
       if (!apis) {
-        return false;
+        return 'refused';
       }
       const cardsProject = projectOfCard(taskId);
       try {
-        await apis.tasks.deleteTask({ taskId });
+        await apis.tasks.deleteTask({
+          taskId,
+          ...(stopAgent ? { stopAgent: 'true' } : {}),
+        });
       } catch (err: unknown) {
+        if (daemonErrorCode(err) === 'TASK_AGENT_WORKING') {
+          reload();
+          return 'agent-working';
+        }
         setError(describeDaemonError(err), cardsProject, null, taskId);
-        return false;
+        return 'refused';
       }
       setTasks((current) => current.filter((row) => row.id !== taskId));
       await window.geniro.pruneTaskWorktree(taskId).catch(() => false);
-      return true;
+      return 'deleted';
     },
-    [apis],
+    [apis, reload],
   );
 
   /**
@@ -1289,12 +1374,19 @@ export function useBoard(
         : null,
     selectedProjectId,
     tasks,
-    activeTasks: selectedProjectId === null ? everyProjectActive : activeTasks,
+    activeTasks:
+      selectedProjectId === null
+        ? everyProjectWorking
+        : (queue?.working ?? NO_WORKING),
     blocked:
       selectedProjectId === null
         ? everyProjectBlocked
         : (queue?.blocked ?? NO_BLOCKED),
-    loading,
+    loading:
+      reading ||
+      (apis !== null &&
+        !answered &&
+        tasksFailure?.projectId !== selectedProjectId),
     error: shownFailure?.message ?? null,
     errorDetail: shownFailure?.detail ?? null,
     errorTaskId: shownFailure?.taskId ?? null,

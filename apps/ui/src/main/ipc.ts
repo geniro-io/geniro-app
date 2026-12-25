@@ -118,6 +118,7 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  unsavedEditsSchema,
   voiceInputEnabledSchema,
   workFolderFlagSchema,
 } from './ipc-schemas';
@@ -171,11 +172,12 @@ import {
   startCardPress,
 } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
+import { unsavedEdits } from './unsaved-edits';
 import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
 import { reportMainLog } from './window-diagnostics';
 import {
-  pruneWorktreeForTask,
+  pruneDeletedCardWorktree,
   removeWorktreeOnRequest,
   settleFinishedWorktree,
   worktreesRoot,
@@ -1069,6 +1071,16 @@ export function registerIpc(
         lineFlushRequestIdSchema.parse(requestId),
       ),
   );
+  handle(
+    IPC.editsSaved,
+    lineFlushDeny,
+    (event, requestId: unknown, unsaved: unknown) =>
+      unsavedEdits.acknowledge(
+        event.sender.id,
+        lineFlushRequestIdSchema.parse(requestId),
+        unsavedEditsSchema.parse(unsaved),
+      ),
+  );
 
   // The name is what reaches a PATH here (the dialog's starting point), so it
   // is validated as a bare filename; the content is only ever written to what
@@ -1164,7 +1176,7 @@ export function registerIpc(
     },
   );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
-    pruneWorktreeForTask(taskIdSchema.parse(taskId)),
+    pruneDeletedCardWorktree(taskIdSchema.parse(taskId), finishedCards),
   );
 
   handle(IPC.settleTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>

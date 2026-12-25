@@ -13,6 +13,7 @@ import { cardMarkdown } from './a2ui-components';
 import type { SurfaceRow } from './a2ui-payload';
 import { SurfaceCard } from './a2ui-surface';
 import { type SurfaceHost, SurfaceHostContext } from './use-surface';
+import { forgetPresses, notePressTurn } from './waiting-presses';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -207,6 +208,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  forgetPresses();
   Reflect.deleteProperty(URL, 'createObjectURL');
   Reflect.deleteProperty(URL, 'revokeObjectURL');
 });
@@ -440,7 +442,7 @@ describe('SurfaceCard', () => {
 
     await vi.waitFor(() =>
       expect(container.textContent).toContain(
-        'Waiting — goes to the agent when its turn ends',
+        'Waiting — sent when the turn ends',
       ),
     );
     expect(api.pressChatSurface).toHaveBeenCalledTimes(1);
@@ -454,6 +456,164 @@ describe('SurfaceCard', () => {
       ([args]) => args.pressSurfaceDto.clientMessageId,
     );
     expect(ids[1]).toBe(ids[0]);
+  });
+
+  it('sends a press that waits though the card is off the screen, and shows it sent on return', async () => {
+    const surface = surfaceOf({ components: ONE_SHOT });
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockImplementationOnce(async () => {
+      throw daemonError(409, 'RUN_BUSY');
+    });
+    api.pressChatSurface.mockImplementation(async () => {
+      api.readSurface.mockResolvedValue({
+        ...surface,
+        oneShotPressed: ['approve'],
+      });
+      return surface;
+    });
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    await act(async () => buttonNamed('Approve').click());
+    await renderCard(null);
+
+    notePressTurn('run-1', false);
+    await vi.waitFor(() =>
+      expect(api.pressChatSurface).toHaveBeenCalledTimes(2),
+    );
+
+    // The card is drawn from what this run read before the press.
+    await renderCard(hostOf(surface, api, { known: () => surface }));
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('Sent · this button works once'),
+    );
+  });
+
+  /** Every box that takes room in the card, in order: what can move a button. */
+  const boxes = (): string[] =>
+    [...container.querySelectorAll<HTMLElement>('div, p, span, button')]
+      .filter((element) => element.closest('.absolute') === null)
+      .map((element) => `${element.tagName}.${element.className}`);
+
+  it('adds nothing that takes room when a press waits and when it is sent', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValueOnce(daemonError(409, 'RUN_BUSY'));
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    const status = (): Element | null =>
+      container.querySelector('[data-slot="a2ui-press-status"]');
+    const atRest = boxes();
+    expect(status()?.textContent).toBe('');
+    expect(status()?.className).toContain('min-h-4');
+
+    await act(async () => buttonNamed('Save').click());
+    expect(status()?.textContent).toBe('Waiting — sent when the turn ends');
+    expect(boxes()).toEqual(atRest);
+
+    await renderCard(hostOf(surface, api, { turnOpen: false }));
+    await vi.waitFor(() => expect(status()?.textContent).toBe('Sent'));
+    expect(boxes()).toEqual(atRest);
+  });
+
+  it('keeps no room for a press in a card without a button that is sent', async () => {
+    const surface = surfaceOf({ components: PICTURE });
+    await renderCard(hostOf(surface, fakeApi(surface)));
+
+    expect(
+      container.querySelector('[data-slot="a2ui-press-status"]'),
+    ).toBeNull();
+  });
+
+  it('says which button was refused, and why', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValue(daemonError(500, 'BROKEN'));
+    await renderCard(hostOf(surface, api));
+    await act(async () => buttonNamed('Save').click());
+
+    expect(
+      container.querySelector('[data-slot="a2ui-press-status"]')?.textContent,
+    ).toBe('Save · BROKEN');
+  });
+
+  it('keeps the label of a button that waits, marks it, and takes no second press', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValue(daemonError(409, 'RUN_BUSY'));
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    await act(async () => buttonNamed('Save').click());
+
+    const button = buttonNamed('Save');
+    expect(button.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(
+      button.parentElement?.querySelector('[data-slot="a2ui-button-mark"]'),
+    ).not.toBeNull();
+
+    await act(async () => button.click());
+    expect(api.pressChatSurface).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends both buttons of one card pressed while the turn ran', async () => {
+    const surface = surfaceOf({
+      components: [
+        { id: 'root', component: 'Column', children: ['a', 'b'] },
+        {
+          id: 'a',
+          component: 'Button',
+          child: 'a_label',
+          action: { event: { name: 'a', context: {} } },
+        },
+        TEXT('a_label', 'First'),
+        {
+          id: 'b',
+          component: 'Button',
+          child: 'b_label',
+          action: { event: { name: 'b', context: {} } },
+        },
+        TEXT('b_label', 'Second'),
+      ],
+    });
+    const api = fakeApi(surface);
+    const refuse = async (): Promise<never> => {
+      throw daemonError(409, 'RUN_BUSY');
+    };
+    api.pressChatSurface
+      .mockImplementationOnce(refuse)
+      .mockImplementationOnce(refuse);
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    await act(async () => buttonNamed('First').click());
+    await act(async () => buttonNamed('Second').click());
+
+    await renderCard(hostOf(surface, api, { turnOpen: false }));
+
+    await vi.waitFor(() =>
+      expect(
+        api.pressChatSurface.mock.calls
+          .slice(2)
+          .map(([args]) => args.pressSurfaceDto.sourceComponentId),
+      ).toEqual(['a', 'b']),
+    );
+  });
+
+  it('does not put back what was typed at the press over what is typed while it waits', async () => {
+    const surface = surfaceOf();
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockImplementationOnce(async () => {
+      throw daemonError(409, 'RUN_BUSY');
+    });
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    typeInto(fieldInput('Name'), 'old');
+    await act(async () => buttonNamed('Save').click());
+    typeInto(fieldInput('Name'), 'new');
+
+    await renderCard(hostOf(surface, api, { turnOpen: false }));
+
+    await vi.waitFor(() =>
+      expect(
+        api.pressChatSurface.mock.calls.map(
+          ([args]) => args.pressSurfaceDto.changes,
+        ),
+      ).toEqual([{ '/name': 'old' }, {}]),
+    );
   });
 
   it('spins on the pressed button, keeping its label and its focus, while its press is on its way', async () => {

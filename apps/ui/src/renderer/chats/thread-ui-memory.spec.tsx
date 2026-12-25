@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { createComposerDraftStore } from './composer-draft-store';
 import {
   forgetThread,
   MAX_REMEMBERED_THREADS,
@@ -136,6 +137,29 @@ describe('thread UI memory', () => {
     expect(localStorage.getItem('geniro.threadUi.first')).toBeNull();
     expect(readThreadFlag(`t-${MAX_REMEMBERED_THREADS - 1}`, 'block')).toBe(
       true,
+    );
+  });
+
+  it('drops a deleted thread’s draft and pictures that another surface stored', () => {
+    const board = createComposerDraftStore('board');
+    const image = {
+      key: 'k1',
+      mediaType: 'image/png' as const,
+      data: 'iVBORw0KGgo=',
+      preview: 'data:image/png;base64,iVBORw0KGgo=',
+      name: 'shot.png',
+      owner: 'a',
+    };
+    board.drafts.set('a', { text: 'half written', images: [image] });
+    board.drafts.set('b', { text: 'kept', images: [] });
+
+    forgetThread('a');
+
+    const after = createComposerDraftStore('board').drafts;
+    expect(after.get('a')).toBeUndefined();
+    expect(after.get('b')?.text).toBe('kept');
+    expect(localStorage.getItem('geniro.questionDraftImages')).not.toContain(
+      image.data,
     );
   });
 

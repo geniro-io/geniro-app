@@ -1255,6 +1255,12 @@ beforeEach(() => {
   localStorage.removeItem('geniro.queuedMessages');
   localStorage.removeItem('geniro.queuedMessages:team-chat:dev-team');
   localStorage.removeItem('geniro.queuedMessages:command-center-thread:h1');
+  localStorage.removeItem('geniro.questionDraftImages');
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('geniro.composer')) {
+      localStorage.removeItem(key);
+    }
+  }
   forgetThread('w1');
   forgetThread('r1');
   forgetThread('r2');
@@ -14456,6 +14462,104 @@ describe('Chats — where a new chat starts, and with what', () => {
       expect(boxText(container)).toBe('');
     });
 
+    const reload = async (): Promise<HTMLElement> => {
+      await act(async () => {
+        roots.at(-1)!.unmount();
+      });
+      const container = await mount(aClient());
+      await settle();
+      return container;
+    };
+
+    it('keeps a message refused after the user left over a reload', async () => {
+      const { container, refuse } = await sendAndHold();
+      await pressNewChat(container);
+      await refuse();
+
+      const again = await reload();
+
+      expect(kept(again)[0]?.textContent).toContain(REFUSED);
+      await press(kept(again)[0]!, 'Open');
+      expect(boxText(again)).toBe(SENT);
+      expect(kept(again)).toEqual([]);
+    });
+
+    it('keeps one still on its way over a reload, saying it may not have been sent', async () => {
+      const { container } = await sendAndHold();
+      const { runId } = startedWith();
+      await pressNewChat(container);
+
+      const again = await reload();
+
+      expect(kept(again)[0]?.textContent).toContain(
+        "may not have been sent: Geniro didn't answer. Sending it again won't send it twice.",
+      );
+      await press(kept(again)[0]!, 'Open');
+      expect(boxText(again)).toBe(SENT);
+      start().mockResolvedValue({
+        ...run1,
+        id: 'r-new',
+        status: 'pending',
+        archivedAt: null,
+      });
+      await pressEnter(again);
+      expect(start()).toHaveBeenCalledTimes(2);
+      expect(runId).toEqual(expect.any(String));
+      expect(startedWith().runId).toBe(runId);
+    });
+
+    it('repeats the start of a set-aside message under its run id, another chat started meanwhile', async () => {
+      const { container } = await sendAndHold();
+      const { runId } = startedWith();
+      await pressNewChat(container);
+      const made = (id: string): ChatRun => ({
+        ...run1,
+        id,
+        status: 'pending',
+        archivedAt: null,
+      });
+      start().mockResolvedValue(made('r-other'));
+      await typeTask(container, 'another chat');
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(2);
+      expect(startedWith().runId).not.toBe(runId);
+
+      const again = await reload();
+      await press(kept(again)[0]!, 'Open');
+      expect(boxText(again)).toBe(SENT);
+      start().mockResolvedValue(made('r-new'));
+      await pressEnter(again);
+
+      expect(start()).toHaveBeenCalledTimes(3);
+      expect(startedWith().runId).toBe(runId);
+    });
+
+    it('never gives what is set aside after a reload the box of a kept message', async () => {
+      const { container, refuse } = await sendAndHold();
+      await pressNewChat(container);
+      await refuse();
+      const again = await reload();
+      start().mockReturnValueOnce(Promise.withResolvers<ChatRun>().promise);
+      await typeTask(again, 'written since');
+      await pressEnter(again);
+      await pressNewChat(again);
+
+      await press(kept(again)[0]!, 'Open');
+
+      expect(boxText(again)).toBe(SENT);
+    });
+
+    it('keeps nothing of a message whose chat was made after the user left', async () => {
+      const { container, answer } = await sendAndHold();
+      await pressNewChat(container);
+      await answer();
+
+      const again = await reload();
+
+      expect(kept(again)).toEqual([]);
+      expect(boxText(again)).toBe('');
+    });
+
     it('keeps a message refused in its box with its place once the user leaves it', async () => {
       const { container, refuse } = await sendAndHold();
       await refuse();
@@ -23529,6 +23633,235 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('a draft kept over a reload', () => {
+    /** The page going away and coming back: the screen is unmounted, its storage stays. */
+    async function reload(open: 'thread' | 'new chat' = 'thread') {
+      await act(async () => {
+        roots.pop()!.unmount();
+      });
+      document.body.replaceChildren();
+      const { client } = makeClient();
+      const container = await mount(client);
+      if (open === 'thread') {
+        await clickRun(container, 'My chat');
+      }
+      return container;
+    }
+
+    const stored = (): string =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('geniro.composerDraft'))
+        .map((key) => localStorage.getItem(key))
+        .join('');
+
+    const thumbnails = (container: HTMLElement): number =>
+      container.querySelectorAll('[data-slot="staged-attachment"]').length;
+
+    async function pasteImage(container: HTMLElement): Promise<void> {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', {
+        value: {
+          files: [
+            new File([new Uint8Array([0x89, 0x50])], 'shot.png', {
+              type: 'image/png',
+            }),
+          ],
+        },
+      });
+      await act(async () => {
+        box(container).dispatchEvent(event);
+      });
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(thumbnails(container)).toBe(1);
+      });
+    }
+
+    it('brings back the unsent text of a thread', async () => {
+      const container = await openIdleThread();
+      await write(container, 'half a thought\nand its second line');
+
+      const after = await reload();
+
+      expect(box(after).value).toBe('half a thought\nand its second line');
+    });
+
+    it('brings back the pictures staged beside it', async () => {
+      const container = await openIdleThread();
+      await write(container, 'look');
+      await pasteImage(container);
+
+      const after = await reload();
+
+      expect(box(after).value).toBe('look');
+      expect(thumbnails(after)).toBe(1);
+    });
+
+    it('brings back what the new-chat box held', async () => {
+      const { client } = makeClient();
+      const container = await mount(client);
+      await write(container, 'a task for a new chat');
+
+      const after = await reload('new chat');
+
+      expect(box(after).value).toBe('a task for a new chat');
+    });
+
+    it('says when a draft could not be saved', async () => {
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const setItem = Storage.prototype.setItem;
+      const full = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(function (this: Storage, key, value) {
+          if (key.startsWith('geniro.composerDrafts')) {
+            throw new DOMException('full', 'QuotaExceededError');
+          }
+          setItem.call(this, key, value);
+        });
+
+      await write(container, 'more than the browser will keep');
+      full.mockRestore();
+
+      expect(container.textContent).toContain('a reload would lose it');
+    });
+
+    it('forgets the draft once the daemon confirms the send', async () => {
+      const container = await openIdleThread();
+      api.sendChatMessage.mockResolvedValue(msg(2, 'user', 'ship it'));
+      await write(container, 'ship it');
+      await press(container, 'Send');
+
+      expect(stored()).not.toContain('ship it');
+      const after = await reload();
+
+      expect(box(after).value).toBe('');
+    });
+
+    it('keeps the draft of a send that never reached the daemon', async () => {
+      const container = await openIdleThread();
+      api.sendChatMessage.mockRejectedValue(lost());
+      await write(container, 'not gone yet');
+      await press(container, 'Send');
+
+      const after = await reload();
+
+      expect(box(after).value).toBe('not gone yet');
+    });
+
+    it('sends it again under the same id after a reload during the send', async () => {
+      const container = await openIdleThread();
+      hold<ChatItem>(api.sendChatMessage);
+      await write(container, 'once only');
+      await press(container, 'Send');
+
+      const after = await reload();
+      expect(box(after).value).toBe('once only');
+      api.sendChatMessage.mockResolvedValue(msg(2, 'user', 'once only'));
+      await press(after, 'Send');
+
+      const [first, second] = messageIds();
+      expect(second).toBe(first);
+    });
+
+    it('holds each thread its own text and pictures over a reload', async () => {
+      api.listChats.mockResolvedValue([
+        run1,
+        { ...run1, id: 'r2', title: 'Second chat' },
+      ]);
+      const container = await openIdleThread();
+      await write(container, 'for the first');
+      await pasteImage(container);
+      await clickRun(container, 'Second chat');
+      await write(container, 'for the second');
+
+      const after = await reload();
+      expect(box(after).value).toBe('for the first');
+      expect(thumbnails(after)).toBe(1);
+      await clickRun(after, 'Second chat');
+
+      expect(box(after).value).toBe('for the second');
+      expect(thumbnails(after)).toBe(0);
+    });
+
+    it('empties the box after a reload once the thread holds the message the daemon took', async () => {
+      const container = await openIdleThread();
+      hold<ChatItem>(api.sendChatMessage);
+      await write(container, 'taken already');
+      await press(container, 'Send');
+      const [clientMessageId] = messageIds();
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        terminal(1),
+        {
+          ...msg(2, 'user', 'taken already'),
+          payload: { text: 'taken already', clientMessageId },
+        },
+      ]);
+
+      const after = await reload();
+
+      expect(box(after).value).toBe('');
+      expect(drawnTimes(after, 'taken already')).toBe(1);
+      expect(stored()).not.toContain('taken already');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves no draft of a deleted open thread', async () => {
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+      const { client, emitRunDeleted } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await write(container, 'for a thread that goes');
+      await pasteImage(container);
+
+      await act(async () => emitRunDeleted('r1'));
+
+      expect(box(container).value).toBe('');
+      expect(stored()).not.toContain('for a thread that goes');
+      expect(localStorage.getItem('geniro.questionDraftImages') ?? '{}').toBe(
+        '{}',
+      );
+    });
+
+    it('repeats a team start under the same run id after a reload', async () => {
+      teamApi.listTeams.mockResolvedValue([
+        {
+          slug: 'review-team',
+          name: 'Review team',
+          description: null,
+          memberCount: 2,
+          updatedAt: 'now',
+        },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await pickMenuRow(container, targetTrigger(container), 'Review team');
+      await write(container, 'build it');
+      teamApi.startTeamRun.mockRejectedValueOnce(lost());
+      await press(container, 'Start run');
+
+      const after = await reload('new chat');
+      expect(box(after).value).toBe('build it');
+      await pickMenuRow(after, targetTrigger(after), 'Review team');
+      teamApi.startTeamRun.mockResolvedValue({
+        ...run1,
+        id: 'w9',
+        agentKind: null,
+        teamId: 'review-team',
+      });
+      await press(after, 'Start run');
+
+      const runIds = teamApi.startTeamRun.mock.calls.map(
+        ([request]) =>
+          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+      );
+      expect(runIds).toHaveLength(2);
+      expect(runIds[1]).toBe(runIds[0]);
+    });
+  });
 });
 
 describe('Chats error strip', () => {
@@ -26565,6 +26898,134 @@ describe('Chats — a screenshot pasted into a question answer', () => {
         .querySelector('[data-dock-card]:not([hidden])')!
         .getAttribute('data-dock-card'),
     ).toBe('r1-q-q-4');
+  });
+
+  const pressSendAnswer = async (container: HTMLElement): Promise<void> => {
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Send answer')!
+        .click();
+    });
+  };
+  const lost = (): FetchError =>
+    new FetchError(new TypeError('Failed to fetch'), 'lost');
+  const dockText = (container: HTMLElement): string =>
+    container.querySelector('[data-slot="pinned-request"]')?.textContent ?? '';
+
+  const ownQuestion = (requestId: string, text: string): ChatItem => ({
+    ...question(requestId),
+    payload: {
+      id: requestId,
+      toolName: 'AskUserQuestion',
+      questions: [{ question: text, options: [] }],
+    },
+  });
+
+  it.each([
+    ['its own', () => ownQuestion('q-5', 'Which one, then?'), 'q-5'],
+    [
+      'a relayed',
+      () => relayedQuestion([], 'thread-lost'),
+      'thread_question#1',
+    ],
+  ] as const)(
+    'sends a worded answer to %s question in one request, again while its reply is lost, and says so on the card',
+    async (_, asked, requestId) => {
+      api.answerWithImages.mockRejectedValue(lost());
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), asked()]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await typeAnswer(container);
+
+      await pressSendAnswer(container);
+
+      expect(client.sendVerdict).not.toHaveBeenCalled();
+      expect(api.answerWithImages).toHaveBeenCalledTimes(3);
+      expect(api.answerWithImages).toHaveBeenLastCalledWith({
+        runId: 'r1',
+        requestId,
+        answerWithImagesDto: { answer: 'the left one', images: [] },
+      });
+      expect(dockText(container)).toContain("Couldn't reach Geniro");
+      expect(
+        container.querySelector<HTMLTextAreaElement>(
+          '[data-slot="pinned-request"] textarea',
+        )!.value,
+      ).toBe('the left one');
+
+      api.answerWithImages.mockResolvedValue(undefined);
+      await pressSendAnswer(container);
+      expect(api.answerWithImages).toHaveBeenCalledTimes(4);
+      expect(dockText(container)).not.toContain("Couldn't reach Geniro");
+    },
+  );
+
+  it('gives way to the answer the thread recorded, when a lost worded answer was answered elsewhere', async () => {
+    api.answerWithImages.mockRejectedValue(lost());
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      ownQuestion('q-6', 'Which side, then?'),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await typeAnswer(container);
+    await pressSendAnswer(container);
+    expect(dockText(container)).toContain("Couldn't reach Geniro");
+
+    await act(async () => {
+      emitItem({
+        ...question('q-6'),
+        id: 'r1-verdict',
+        seq: 2,
+        kind: 'approval_verdict',
+        payload: { id: 'q-6', allow: true, answer: 'the right one' },
+      });
+    });
+
+    expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
+    expect(container.textContent).not.toContain("Couldn't reach Geniro");
+    expect(container.textContent).toContain('the right one');
+  });
+
+  it('stores no secret answer and offers no message for a refused one', async () => {
+    api.answerWithImages.mockRejectedValue(QUESTION_CLOSED);
+    const questions = [{ question: 'Your token?', options: [], secret: true }];
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      {
+        ...question('q-7'),
+        payload: {
+          id: 'q-7',
+          toolName: 'AskUserQuestion',
+          questions,
+        },
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const field = container.querySelector<HTMLInputElement>(
+      '[data-slot="pinned-request"] input[type="password"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'tok-SECRET-123');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await pressSendAnswer(container);
+
+    expect(api.answerWithImages).toHaveBeenCalled();
+    expect(
+      Object.keys(localStorage)
+        .map((key) => localStorage.getItem(key))
+        .join(''),
+    ).not.toContain('tok-SECRET-123');
+    expect(sendAsMessage(container)).toBeUndefined();
   });
 
   describe('leaves every word the user typed alone when the manager’s composer adds a picture', () => {
@@ -34541,6 +35002,46 @@ describe('Chats — a Command center card’s thread', () => {
     const second = await mount(client, undefined, { hosted: card() });
 
     expect(field(second).value).toBe('half written thought');
+  });
+
+  it('keeps the unsent text over a reload', async () => {
+    const first = await mount(makeClient().client, undefined, {
+      hosted: card(),
+    });
+    await write(first, 'half written thought');
+    await close();
+
+    const second = await mount(makeClient().client, undefined, {
+      hosted: card(),
+    });
+
+    expect(field(second).value).toBe('half written thought');
+  });
+
+  it('presses a message whose answer was lost under the same id after a reload', async () => {
+    api.sendChatMessage.mockRejectedValue(
+      new FetchError(new TypeError('Failed to fetch'), 'no answer'),
+    );
+    const first = await mount(makeClient().client, undefined, {
+      hosted: card(),
+    });
+    await write(first, 'ship it');
+    await press(first, 'Send');
+    await close();
+
+    const second = await mount(makeClient().client, undefined, {
+      hosted: card(),
+    });
+    expect(field(second).value).toBe('ship it');
+    await press(second, 'Send');
+
+    const ids = api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { clientMessageId: string } })
+          .sendMessageDto.clientMessageId,
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    expect(new Set(ids).size).toBe(1);
   });
 
   it('forgets a text the user cleared before closing the card', async () => {

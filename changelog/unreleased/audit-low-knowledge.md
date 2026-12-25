@@ -15,7 +15,7 @@
 - **Knowledge:** reviewing a moved document in the manager's chat names its project, and a document an agent's line could not read says so
 - **Memory:** Restore on an entry that changed elsewhere no longer approves an agent's note you have not reviewed
 - **Memory:** Approve all and Select all say how many entries they take when the list is longer
-- **Memory:** import keeps your ticks when an earlier read of the notes answers late, and a team's memory never says it has no notes when they could not be read
+- **Memory:** import keeps your ticks when an earlier read of the notes answers late
 - **Memory:** a conflict check finished after an entry was deleted for good no longer keeps a quote of it
 - **Lessons:** a lesson whose thread was deleted while it was checked waits for you instead of staying in the check forever
 - **Lessons:** the counts no longer call a lesson saved while it waits for your review, and a failed run leaves the spend line after a week

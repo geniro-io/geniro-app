@@ -111,6 +111,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
         },
         activeSpans: [],
         pausedSpans: [],
+        workingSince: null,
       }),
     },
     // The board reads the team library for its two target pickers. The

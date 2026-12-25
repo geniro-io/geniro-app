@@ -2141,6 +2141,7 @@ describe('ChatMetricsService.readTotalsResponse', () => {
     const response = await service.readTotalsResponse('run-1');
 
     expect(response.activeSpans).toEqual([]);
+    expect(response.workingSince).toBeNull();
     expect(response.totals.costUsd).toBe(1);
     expect(turnSpanRows).not.toHaveBeenCalled();
   });
@@ -2196,6 +2197,7 @@ describe('ChatMetricsService.readTotalsResponse', () => {
 
     const response = await service.readTotalsResponse('run-1');
 
+    expect(response.workingSince).toBe(at(0).getTime());
     expect(response.pausedSpans).toEqual([
       { startMs: at(20).getTime(), endMs: null },
     ]);

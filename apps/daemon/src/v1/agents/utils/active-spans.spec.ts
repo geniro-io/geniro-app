@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ActiveSpan } from '../chat.types';
 import {
-  activeSpansFrom,
   mergeSpans,
   type SpanRow,
   subtractSpans,
+  teamClockFrom,
 } from './active-spans';
+
+const activeSpansFrom = (rows: readonly SpanRow[]): ActiveSpan[] =>
+  teamClockFrom(rows).activeSpans;
 
 const T0 = Date.UTC(2026, 8, 27, 10, 0, 0);
 const at = (seconds: number): Date => new Date(T0 + seconds * 1000);
@@ -50,7 +54,7 @@ const parkedCall = (between: SpanRow[] = []): SpanRow[] => [
   done('manager', 100, 100_000),
 ];
 
-describe('activeSpansFrom', () => {
+describe('teamClockFrom — the working stretches', () => {
   it('merges two agents working at once into ONE stretch — a clock, not a sum', () => {
     // The reported case: a Manager's turn stays open while its Engineer works,
     // so summing the two ran the header's clock at 2 s/s.
@@ -64,7 +68,7 @@ describe('activeSpansFrom', () => {
     expect(spans).toEqual([{ startMs: T0, endMs: T0 + 100_000 }]);
   });
 
-  it('measures work a callee does by itself inside its open call, from its off-turn row to the turn ending written for it', () => {
+  it('counts an open call through the waits between its turns, up to the status that ends it', () => {
     const inCall = (s: number, value: string, extra = {}): SpanRow =>
       row('status', 'engineer', s, {
         nodeId: 'engineer',
@@ -85,11 +89,7 @@ describe('activeSpansFrom', () => {
       inCall(91, 'completed'),
     ]);
 
-    expect(spans).toEqual([
-      { startMs: T0, endMs: T0 + 10_000 },
-      { startMs: T0 + 40_000, endMs: T0 + 55_000 },
-      { startMs: T0 + 80_000, endMs: T0 + 90_000 },
-    ]);
+    expect(spans).toEqual([{ startMs: T0, endMs: T0 + 91_000 }]);
   });
 
   it('measures a turn with no CLI timing from its member’s running row', () => {
@@ -195,7 +195,102 @@ describe('activeSpansFrom', () => {
   });
 });
 
-describe('activeSpansFrom — waiting on the user', () => {
+describe('teamClockFrom — since when the team works', () => {
+  const inCall = (
+    callId: string,
+    s: number,
+    kind: string,
+    payload: Record<string, unknown> = {},
+  ): SpanRow => row(kind, 'engineer', s, { ...payload, callId });
+  const running = (callId: string, s: number): SpanRow =>
+    inCall(callId, s, 'status', { status: 'running' });
+  const settled = (callId: string, s: number): SpanRow[] => [
+    inCall(callId, s, 'turn_complete', { usage: { durationMs: 1000 } }),
+    inCall(callId, s, 'status', { status: 'completed' }),
+  ];
+
+  it('goes on from a member’s other call when one of two parallel calls ends', () => {
+    const rows = [
+      status('manager', 0, 'running'),
+      running('c1', 10),
+      running('c2', 20),
+      done('manager', 30, 30_000),
+      ...settled('c1', 60),
+    ];
+
+    expect(teamClockFrom(rows).workingSince).toBe(T0 + 20_000);
+    expect(
+      teamClockFrom([...rows, ...settled('c2', 90)]).workingSince,
+    ).toBeNull();
+  });
+
+  it('goes on while an open call waits between its turns, as on a monitor', () => {
+    const waiting = [
+      running('c1', 0),
+      inCall('c1', 40, 'turn_complete', { usage: { durationMs: 40_000 } }),
+    ];
+
+    expect(teamClockFrom(waiting)).toEqual({
+      activeSpans: [{ startMs: T0, endMs: T0 + 40_000 }],
+      pausedSpans: [],
+      workingSince: T0 + 40_000,
+    });
+    expect(
+      teamClockFrom([
+        ...waiting,
+        inCall('c1', 100, 'status', { status: 'completed' }),
+      ]),
+    ).toEqual({
+      activeSpans: [{ startMs: T0, endMs: T0 + 100_000 }],
+      pausedSpans: [],
+      workingSince: null,
+    });
+  });
+
+  it('stands once a member’s own turn is over, whatever it left running', () => {
+    expect(
+      teamClockFrom([
+        status('manager', 0, 'running'),
+        row('shell_open', 'manager', 5, { id: 'bash_1' }),
+        done('manager', 30, 30_000),
+      ]).workingSince,
+    ).toBeNull();
+  });
+
+  it.each([
+    ['failed', {}],
+    ['cancelled', { continues: true }],
+  ])(
+    'leaves the downtime out of a waiting call a boot closed as %s',
+    (value, extra) => {
+      expect(
+        teamClockFrom([
+          running('c1', 0),
+          inCall('c1', 40, 'turn_complete', { usage: null }),
+          inCall('c1', 86_400, 'status', { status: value, ...extra }),
+        ]),
+      ).toEqual({
+        activeSpans: [{ startMs: T0, endMs: T0 + 40_000 }],
+        pausedSpans: [],
+        workingSince: null,
+      });
+    },
+  );
+
+  it('keeps the turn open through a continuation that ends inside it', () => {
+    expect(
+      teamClockFrom([
+        status('manager', 0, 'running'),
+        row('turn_complete', 'manager', 30, {
+          insideTurn: true,
+          usage: { durationMs: 30_000 },
+        }),
+      ]).workingSince,
+    ).toBe(T0 + 30_000);
+  });
+});
+
+describe('teamClockFrom — waiting on the user', () => {
   it('stops the clock while a card waits on the user and nothing runs in the background', () => {
     // A Manager in `await_agent` and an Engineer parked on a question are two
     // open turns and no work.

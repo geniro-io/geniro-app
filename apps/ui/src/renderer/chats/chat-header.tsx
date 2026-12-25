@@ -279,12 +279,14 @@ interface MetricsReading {
 type MetricsInputs = Omit<Parameters<typeof metricsReadingOf>[0], 'now'>;
 
 /**
- * The readout as of the clock's last second, ticking while a turn is open: the
+ * The readout as of the clock's last second, ticking while a turn or a call is open: the
  * part that draws it redraws when what it shows changes, the header never.
  */
 function useMetricsReading(inputs: MetricsInputs): MetricsReading {
-  const shown = useSecondClock(inputs.openTurns.length > 0, (now) =>
-    JSON.stringify(metricsReadingOf({ ...inputs, now })),
+  const shown = useSecondClock(
+    inputs.openTurns.length > 0 ||
+      (inputs.activeSpans !== null && inputs.workingSince !== null),
+    (now) => JSON.stringify(metricsReadingOf({ ...inputs, now })),
   );
   return React.useMemo(() => JSON.parse(shown) as MetricsReading, [shown]);
 }
@@ -304,6 +306,7 @@ function metricsReadingOf({
   settledMs,
   activeSpans,
   pausedSpans,
+  workingSince,
   turnCount,
   openTurns,
   costUsd,
@@ -314,6 +317,7 @@ function metricsReadingOf({
   settledMs: number;
   activeSpans: readonly Span[] | null;
   pausedSpans: readonly Span[];
+  workingSince: number | null;
   turnCount: number;
   openTurns: readonly OpenTurn[];
   costUsd: number | null;
@@ -327,7 +331,7 @@ function metricsReadingOf({
   // the moment the sum ran at 2 s/s.
   const totalMs =
     activeSpans !== null
-      ? clockMs(activeSpans, openTurns, now, pausedSpans)
+      ? clockMs(activeSpans, openTurns, now, pausedSpans, workingSince)
       : summedMs;
   const clock = activeSpans !== null;
   // The running turns count toward the tally because their time counts toward
@@ -1080,6 +1084,7 @@ export function ChatHeader({
   openTurns = EMPTY_OPEN_TURNS,
   activeSpans = null,
   pausedSpans = EMPTY_SPANS,
+  workingSince = null,
   systemKind = null,
   systemSource = null,
   systemActions = EMPTY_SYSTEM_ACTIONS,
@@ -1174,6 +1179,8 @@ export function ChatHeader({
   activeSpans?: readonly Span[] | null;
   /** Where a TEAM waited on the user with nothing running. */
   pausedSpans?: readonly Span[];
+  /** Since when some turn or call of a team is open, as the daemon reads it; null while none is. */
+  workingSince?: number | null;
   /** The run's members, as faces in the header. */
   members?: readonly HeaderMember[];
   /** Opens the inspector's Agents tab; absent leaves the faces unpressable. */
@@ -1249,6 +1256,7 @@ export function ChatHeader({
     settledMs: workedMs,
     activeSpans,
     pausedSpans,
+    workingSince,
     turnCount,
     openTurns,
     costUsd,

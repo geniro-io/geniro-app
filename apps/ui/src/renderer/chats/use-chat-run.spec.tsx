@@ -5970,7 +5970,7 @@ describe('a window that grows while it is open', () => {
       expect(harness.state().arrivals).toEqual([]);
       expect(marksOf(harness)).toMatchObject({
         turnEnds: before.turnEnds + 1,
-        pausedSpanRows: before.pausedSpanRows + 1,
+        clockRows: before.clockRows + 1,
         userSeq: 7,
         agentSeq: 7,
         artifactSeq: 7,

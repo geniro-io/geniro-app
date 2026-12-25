@@ -9,7 +9,7 @@ import {
 import { delegateIdOf } from './open-delegates';
 import { usageFiguresFromRaw } from './usage-figures';
 
-/** One row of the projection {@link activeSpansFrom} folds. */
+/** One row of the projection {@link teamClockFrom} folds. */
 export interface SpanRow {
   kind: string;
   memberId: string | null;
@@ -19,11 +19,11 @@ export interface SpanRow {
 }
 
 /**
- * Every kind {@link activeSpansFrom} reads — what its DAO projection selects.
+ * Every kind {@link teamClockFrom} reads — what its DAO projection selects.
  *
  * TWIN PARSER: `apps/ui/src/renderer/chats/turn-duration.ts` →
- * `movesPausedSpans`, the rows on whose arrival the renderer re-reads these
- * spans (cards, background units, and `running` status rows).
+ * `movesTeamClock`, the rows on whose arrival the renderer re-reads the clock
+ * (cards, background units, `running` status rows and a call's ending one).
  */
 export const SPAN_ROW_KINDS = [
   'status',
@@ -44,6 +44,16 @@ const TURN_ENDING_KINDS: ReadonlySet<string> = new Set<ItemKind>([
   'error',
 ]);
 
+/** A TEAM header's clock over a whole run, as {@link teamClockFrom} folds it. */
+export interface TeamClock {
+  /** The stretches already over, every paused one cut out. */
+  activeSpans: ActiveSpan[];
+  /** Where the run waited on the user with nothing running. */
+  pausedSpans: ActiveSpan[];
+  /** Since when some turn or call has been open without a break, epoch ms; null while none is. */
+  workingSince: number | null;
+}
+
 /**
  * The wall-clock stretches in which SOME agent of a run was working, merged —
  * what the chat header's clock is drawn from on a TEAM run.
@@ -63,18 +73,28 @@ const TURN_ENDING_KINDS: ReadonlySet<string> = new Set<ItemKind>([
  * `running` row reaches back from its end by the CLI's own `durationMs`; a turn
  * with neither is left out: a stretch nothing measured is not invented.
  *
+ * A CALL counts between its turns too, until the status that ends it: its
+ * callee waits there on a monitor, a command or a call of its own, which the
+ * call's own clock (`call-clock.ts`) counts as well. What a boot closed
+ * (`failed`, or `continues`) is left out, downtime being no wait of the call's.
+ * A member's own conversation between its turns counts nothing.
+ *
  * The union then loses every {@link pausedSpansFrom} stretch — a card waiting
  * on the user with no background work running: an open turn does not count as
  * work through it.
  *
  * Rows must arrive in `seq` order.
  */
-export function activeSpansFrom(
-  rows: readonly SpanRow[],
-  paused: readonly ActiveSpan[] = pausedSpansFrom(rows),
-): ActiveSpan[] {
-  const runningSince = new Map<string, number>();
+export function teamClockFrom(rows: readonly SpanRow[]): TeamClock {
+  const openSince = new Map<string, number>();
   const spans: ActiveSpan[] = [];
+  const close = (key: string, at: number): void => {
+    const since = openSince.get(key);
+    openSince.delete(key);
+    if (since !== undefined && since < at) {
+      spans.push({ startMs: since, endMs: at });
+    }
+  };
   for (const row of rows) {
     const at = row.createdAt.getTime();
     if (
@@ -84,41 +104,56 @@ export function activeSpansFrom(
       continue;
     }
     const body = parseJsonColumn(row.payload);
+    const record = asRecord(body);
+    const callId = payloadString(body, 'callId');
     // Parallel calls run one member in several conversations at once.
-    const key = `${row.memberId ?? ''}\u0000${payloadString(body, 'callId') ?? ''}`;
+    const key = `${row.memberId ?? ''}\u0000${callId ?? ''}`;
     if (row.kind === 'status') {
-      const status = asRecord(body)?.status;
-      if (status === 'running' && !runningSince.has(key)) {
-        runningSince.set(key, at);
+      const status = record?.status;
+      if (status === 'running' && !openSince.has(key)) {
+        openSince.set(key, at);
       } else if (
         status === 'completed' ||
         status === 'failed' ||
         status === 'cancelled' ||
         status === 'skipped'
       ) {
+        if (
+          callId !== null &&
+          status !== 'failed' &&
+          record?.continues !== true
+        ) {
+          close(key, at);
+        }
         // A stretch that ended with no row of its own ending — an off-turn
         // badge restored — must not lend its start to the member's NEXT turn,
         // or that one would be measured from here. A turn writes the row that
         // ends it before this one.
-        runningSince.delete(key);
+        openSince.delete(key);
       }
       continue;
     }
-    const since = runningSince.get(key);
-    runningSince.delete(key);
-    const durationMs = usageFiguresFromRaw(row.payload)?.durationMs ?? null;
-    const startMs =
-      since !== undefined
-        ? since
-        : durationMs !== null && durationMs > 0
-          ? at - durationMs
-          : null;
-    if (startMs === null || startMs >= at) {
+    if (openSince.has(key)) {
+      close(key, at);
+      if (
+        row.kind === 'turn_complete' &&
+        (callId !== null || record?.insideTurn === true)
+      ) {
+        openSince.set(key, at);
+      }
       continue;
     }
-    spans.push({ startMs, endMs: at });
+    const durationMs = usageFiguresFromRaw(row.payload)?.durationMs ?? null;
+    if (durationMs !== null && durationMs > 0) {
+      spans.push({ startMs: at - durationMs, endMs: at });
+    }
   }
-  return subtractSpans(mergeSpans(spans), paused);
+  const pausedSpans = pausedSpansFrom(rows);
+  return {
+    activeSpans: subtractSpans(mergeSpans(spans), pausedSpans),
+    pausedSpans,
+    workingSince: openSince.size === 0 ? null : Math.min(...openSince.values()),
+  };
 }
 
 /**
@@ -137,7 +172,7 @@ export function activeSpansFrom(
  * its own conversation starts its next turn, so one lost close cannot stop the
  * clock for the rest of the run.
  */
-export function pausedSpansFrom(rows: readonly SpanRow[]): ActiveSpan[] {
+function pausedSpansFrom(rows: readonly SpanRow[]): ActiveSpan[] {
   const cards = new Map<
     string,
     { since: number; memberId: string | null; callId: string | null }

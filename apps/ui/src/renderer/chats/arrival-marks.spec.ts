@@ -22,7 +22,7 @@ function row(
 }
 
 describe('arrivalMarks', () => {
-  it('counts the turn ends and the rows that move a team’s paused spans', () => {
+  it('counts the turn ends and the rows that move a team’s clock', () => {
     const marks = arrivalMarks([
       row(1, 'turn_complete'),
       row(2, 'turn_cancelled'),
@@ -33,10 +33,11 @@ describe('arrivalMarks', () => {
       row(7, 'status', { payload: { status: 'running' } }),
       row(8, 'status', { payload: { status: 'completed' } }),
       row(9, 'message', { role: 'assistant' }),
+      row(10, 'status', { payload: { status: 'completed', callId: 'c1' } }),
     ]);
 
     expect(marks.turnEnds).toBe(3);
-    expect(marks.pausedSpanRows).toBe(4);
+    expect(marks.clockRows).toBe(5);
   });
 
   it('takes the newest seq of each refresh kind, and the agent’s side excludes the user’s messages', () => {
@@ -67,7 +68,7 @@ describe('arrivalMarks', () => {
     expect(marks).toEqual({
       ids: new Set(['r1-3', 'r1-40']),
       turnEnds: 2,
-      pausedSpanRows: base.pausedSpanRows + 1,
+      clockRows: base.clockRows + 1,
       userSeq: 20,
       agentSeq: 20,
       artifactSeq: 20,

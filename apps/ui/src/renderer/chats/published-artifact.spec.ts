@@ -42,6 +42,7 @@ describe('readPublishedArtifact', () => {
       summary: 'three phases',
       key: 'a'.repeat(64),
       kind: null,
+      updatedAt: '1970-01-01T00:00:01.000Z',
     });
   });
 

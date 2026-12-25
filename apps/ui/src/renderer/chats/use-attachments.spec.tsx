@@ -9,6 +9,7 @@ import type { DecodedImage, ImageCodec } from './normalize-image';
 import {
   type AttachmentRouting,
   MAX_ATTACHMENT_BYTES,
+  MAX_SOURCE_IMAGE_BYTES,
   type StagedAttachment,
   useAttachments,
 } from './use-attachments';
@@ -269,6 +270,75 @@ describe('useAttachments — addFiles (the paperclip)', () => {
       'spec.pdf',
     ]);
     expect(latest.map((a) => a.name)).toEqual(['shot.png']);
+  });
+});
+
+describe('useAttachments — a picture heavier than a message may carry', () => {
+  /** A file of a stated size without its bytes, which nothing here decodes. */
+  const heavy = (name: string, type: string, bytes: number): File => {
+    const file = new File([new Uint8Array(4)], name, { type });
+    Object.defineProperty(file, 'size', { value: bytes });
+    return file;
+  };
+  function mountWithError(codec: ImageCodec): {
+    paste: (file: File) => Promise<void>;
+    pick: (file: File) => Promise<File[]>;
+    now: () => ReturnType<typeof useAttachments>;
+  } {
+    let latest!: ReturnType<typeof useAttachments>;
+    function Probe(): null {
+      latest = useAttachments(codec);
+      return null;
+    }
+    root = openRoot().root;
+    act(() => root!.render(<Probe />));
+    return {
+      paste: async (file) => {
+        act(() => {
+          latest.addFromClipboard({ files: [file] } as unknown as DataTransfer);
+        });
+        await settle();
+      },
+      pick: async (file) => {
+        let left: File[] = [];
+        act(() => {
+          left = latest.addFiles([file], { shrink: true });
+        });
+        await settle();
+        return left;
+      },
+      now: () => latest,
+    };
+  }
+
+  it('shrinks a big screenshot instead of refusing it, pasted or picked', async () => {
+    const stage = mountWithError(codecOf(6016, 3384, 'image/png'));
+    const shot = heavy('shot.png', 'image/png', MAX_ATTACHMENT_BYTES + 1);
+    await stage.paste(shot);
+    expect(await stage.pick(shot)).toEqual([]);
+    expect(stage.now().error).toBeNull();
+    expect(stage.now().attachments).toHaveLength(2);
+  });
+
+  it('says a picture is too large when shrinking did not bring it down', async () => {
+    const stage = mountWithError({
+      decode: () => Promise.reject(new Error('not decodable')),
+      encode: () => Promise.reject(new Error('unreachable')),
+    });
+    await stage.paste(heavy('shot.png', 'image/png', MAX_ATTACHMENT_BYTES + 1));
+    expect(stage.now().attachments).toEqual([]);
+    expect(stage.now().error).toBe('shot.png is larger than 5MB');
+  });
+
+  it('decodes nothing past the source limit, nor a GIF that would lose its motion', async () => {
+    const stage = mountWithError(codecOf(6016, 3384, 'image/png'));
+    await stage.paste(
+      heavy('huge.png', 'image/png', MAX_SOURCE_IMAGE_BYTES + 1),
+    );
+    expect(stage.now().error).toBe('huge.png is larger than 50MB');
+    await stage.paste(heavy('a.gif', 'image/gif', MAX_ATTACHMENT_BYTES + 1));
+    expect(stage.now().error).toBe('a.gif is larger than 5MB');
+    expect(stage.now().attachments).toEqual([]);
   });
 });
 

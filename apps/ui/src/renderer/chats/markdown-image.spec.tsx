@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeniroApi } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { stubReconnects } from '../__tests__/reconnects';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { ReconnectContext } from '../components/use-retried-read';
 import { ApprovalCard } from './approval-card';
 import {
   KnownImageContext,
@@ -330,5 +332,53 @@ describe('a block drawn again with another text', () => {
     expect(sources()).toEqual(picturesOf('a'));
     await openTab(1);
     expect(sources()).toEqual(picturesOf('b'));
+  });
+});
+
+describe('a picture that could not be read the first time', () => {
+  it('keeps its box while it waits, and comes back by Retry or with the connection', async () => {
+    const reconnects = stubReconnects();
+    let down = true;
+    const load = vi.fn(async () => {
+      if (down) {
+        throw new Error('offline');
+      }
+      return 'data:image/png;base64,AAAA';
+    });
+    const draw = async (content: string): Promise<void> => {
+      await act(async () => {
+        root.render(
+          <ReconnectContext.Provider value={reconnects}>
+            <LocalImageLoaderContext.Provider value={load}>
+              <MarkdownContent content={content} />
+            </LocalImageLoaderContext.Provider>
+          </ReconnectContext.Provider>,
+        );
+      });
+    };
+    const retry = (): HTMLButtonElement =>
+      container.querySelector(
+        '[data-slot="markdown-image-unavailable"] button',
+      )!;
+
+    await draw('![](/tmp/a.png)');
+    expect(retry().textContent).toBe('Retry');
+    await act(async () => retry().click());
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(retry()).not.toBeNull();
+    down = false;
+    await act(async () => retry().click());
+    expect(src()).toBe('data:image/png;base64,AAAA');
+
+    down = true;
+    await draw('![](/tmp/b.png)');
+    expect(unavailable()).toContain('/tmp/b.png');
+    down = false;
+    await act(async () => reconnects.back());
+    expect(src()).toBe('data:image/png;base64,AAAA');
+
+    load.mockClear();
+    await act(async () => reconnects.back());
+    expect(load).not.toHaveBeenCalled();
   });
 });

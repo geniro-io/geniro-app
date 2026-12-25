@@ -21443,39 +21443,30 @@ describe('Chats sidebar list', () => {
     expect(container.textContent).not.toContain('What are we building?');
   });
 
-  it.each([
-    [
-      'closes a thread last active before the window',
-      '2020-01-01T00:00:00.000Z',
-      true,
-    ],
-    ['keeps a thread active inside the window', null, false],
-  ] as const)(
-    'narrowing to Today %s',
-    async (_label, lastActivityAt, closes) => {
-      const row = {
-        ...run1,
-        status: 'completed' as const,
-        lastActivityAt: lastActivityAt ?? new Date().toISOString(),
-      };
-      api.listChats.mockResolvedValue([row]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
+  it('narrowing to Today keeps an older open thread on screen, off the list', async () => {
+    const row = {
+      ...run1,
+      status: 'completed' as const,
+      lastActivityAt: '2020-01-01T00:00:00.000Z',
+    };
+    api.listChats.mockImplementation((query?: { activeSince?: string }) =>
+      Promise.resolve(query?.activeSince === undefined ? [row] : []),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
 
-      await pickScope(container, 'Today');
+    await pickScope(container, 'Today');
 
-      expect(api.listChats).toHaveBeenLastCalledWith(
-        expect.objectContaining({ activeSince: expect.any(String) }),
-      );
-      if (closes) {
-        expect(client.leaveRun).toHaveBeenCalledWith('r1');
-        expect(container.textContent).toContain('What are we building?');
-      } else {
-        expect(client.leaveRun).not.toHaveBeenCalledWith('r1');
-      }
-    },
-  );
+    expect(api.listChats).toHaveBeenLastCalledWith(
+      expect.objectContaining({ activeSince: expect.any(String) }),
+    );
+    expect(client.leaveRun).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="chat-header"]')?.textContent,
+    ).toContain('My chat');
+    expect(container.querySelector('aside li[draggable="true"]')).toBeNull();
+  });
 
   it('a failed archive keeps the confirm up with the reason, and the row alive', async () => {
     // Mirrors the delete failure test. `run1` is running, so this goes through

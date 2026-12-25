@@ -105,7 +105,7 @@ export interface NormalizedImage {
  * Bring one pasted image within {@link MAX_ATTACHMENT_PIXELS}, and within
  * `maxBytes` if the resize alone does not get it there.
  *
- * An image already inside the ceiling comes back UNTOUCHED — same bytes, same
+ * An image already inside both comes back UNTOUCHED — same bytes, same
  * media type — which is the common case and the one where doing nothing is
  * strictly better than re-encoding.
  *
@@ -123,10 +123,15 @@ export async function normalizeImage(
 ): Promise<NormalizedImage> {
   const image = await codec.decode(blob);
   try {
-    const target = scaleToFit(image.width, image.height, MAX_ATTACHMENT_PIXELS);
-    if (target === null) {
+    const smaller = scaleToFit(
+      image.width,
+      image.height,
+      MAX_ATTACHMENT_PIXELS,
+    );
+    if (smaller === null && blob.size <= maxBytes) {
       return { mediaType, blob };
     }
+    const target = smaller ?? { width: image.width, height: image.height };
     const png = await codec.encode(
       image,
       target.width,

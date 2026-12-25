@@ -1,5 +1,5 @@
 import { Camera, ImageOff } from 'lucide-react';
-import { useContext, useEffect, useState } from 'react';
+import { useContext } from 'react';
 
 import {
   TranscriptCard,
@@ -10,6 +10,8 @@ import { Button } from '../components/ui/button';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { UnreadPicture } from '../components/unread-picture';
+import { useRetriedRead } from '../components/use-retried-read';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { readBrowserScreenshot } from './browser-screenshot-payload';
 import { useTurnOver } from './live-row';
@@ -21,57 +23,6 @@ import {
 } from './local-image-loader';
 import { useThreadFlag } from './thread-ui-memory';
 import { type ToolPair, toolPairStatus } from './transcript-groups';
-
-type ScreenshotImage =
-  { kind: 'ready'; url: string } | { kind: 'failed'; reason: string };
-
-/**
- * The saved picture as a `data:` URL, read through the same loader a markdown
- * image and a gallery tile use, and RELEASED when the card folds: the bytes are
- * held only while the card is open, for the reason the gallery's walk is.
- */
-function useScreenshotImage(
-  path: string | null,
-  enabled: boolean,
-): { image: ScreenshotImage | null; loaderMissing: boolean } {
-  const load = useContext(LocalImageLoaderContext);
-  const known = useContext(KnownImageContext);
-  const [image, setImage] = useState<ScreenshotImage | null>(() => {
-    const seen = enabled && path !== null ? known?.(path) : null;
-    return seen ? { kind: 'ready', url: seen.url } : null;
-  });
-  useEffect(() => {
-    if (!enabled || path === null) {
-      setImage(null);
-      return;
-    }
-    const refusal = refusalFor(path);
-    if (refusal !== null) {
-      setImage({ kind: 'failed', reason: refusal });
-      return;
-    }
-    if (load === null) {
-      return;
-    }
-    let live = true;
-    load(path).then(
-      (url) => {
-        if (live) {
-          setImage({ kind: 'ready', url });
-        }
-      },
-      () => {
-        if (live) {
-          setImage({ kind: 'failed', reason: 'could not be read' });
-        }
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [path, enabled, load]);
-  return { image, loaderMissing: load === null };
-}
 
 /**
  * What an agent saw in the in-app browser: the picture `browser_screenshot`
@@ -94,7 +45,16 @@ export function BrowserScreenshotCard({
   const status = toolPairStatus(pair, useTurnOver(closed));
   const shot = readBrowserScreenshot(pair);
   const [open, setOpen] = useThreadFlag(memoryKey, true);
-  const { image, loaderMissing } = useScreenshotImage(shot.path, open);
+  const load = useContext(LocalImageLoaderContext);
+  const known = useContext(KnownImageContext);
+  const refusal = shot.path === null ? null : refusalFor(shot.path);
+  // The bytes are held only while the card is open.
+  const image = useRetriedRead({
+    id: open && refusal === null ? shot.path : null,
+    source: load,
+    read: (read, path) => read(path),
+    known: (path) => known?.(path)?.url ?? null,
+  });
   const pane = useBrowserPane();
   const caption = 'Screenshot';
   const note =
@@ -120,11 +80,11 @@ export function BrowserScreenshotCard({
         {note}
       </span>
     );
-  } else if (image?.kind === 'ready') {
-    const size = imageSizeOf(image.url);
+  } else if (image.value !== null) {
+    const size = imageSizeOf(image.value);
     body = (
       <ZoomableImage
-        src={image.url}
+        src={image.value}
         alt={caption}
         title={caption}
         imgSlot="browser-screenshot-image"
@@ -134,17 +94,27 @@ export function BrowserScreenshotCard({
         height={size?.height}
       />
     );
+  } else if (image.failed) {
+    body = (
+      <UnreadPicture
+        what="The screenshot"
+        busy={image.busy}
+        onRetry={image.retry}
+        className="h-[110px] w-full rounded-lg">
+        <span>Could not be read</span>
+      </UnreadPicture>
+    );
   } else {
     body = (
       <span
         data-slot="browser-screenshot-placeholder"
         className="flex h-[110px] w-full items-center justify-center gap-1 rounded-lg bg-window px-2 text-center text-[12px] text-muted-foreground">
-        {image === null && !loaderMissing ? (
+        {refusal === null && load !== null ? (
           'loading…'
         ) : (
           <>
             <ImageOff aria-hidden="true" className="size-3" />
-            {image?.reason ?? 'no image loader'}
+            {refusal ?? 'no image loader'}
           </>
         )}
       </span>

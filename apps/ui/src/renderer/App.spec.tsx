@@ -22,6 +22,7 @@ const chatsMock = vi.hoisted(() => ({
   opened: [] as string[],
   /** The thread the stand-in's "open by hand" button opens, as a sidebar click would. */
   byHand: '',
+  reconnects: null as unknown,
 }));
 const changelogOverride = vi.hoisted(() => ({
   releases: null as readonly ChangelogRelease[] | null,
@@ -36,7 +37,8 @@ vi.mock('./changelog/changelog-data', async (importOriginal) => {
   };
 });
 vi.mock('./chats/Chats', async () => {
-  const { useEffect } = await import('react');
+  const { useContext, useEffect } = await import('react');
+  const { ReconnectContext } = await import('./components/use-retried-read');
   return {
     Chats: (props: {
       phoneHomeSignal?: number;
@@ -55,6 +57,7 @@ vi.mock('./chats/Chats', async () => {
       // Honours a thread request the way the real screen does: opens it,
       // reports it open, and clears the request.
       const { openRunId, onActiveRunChange, onRunOpened } = props;
+      chatsMock.reconnects = useContext(ReconnectContext);
       useEffect(() => {
         if (openRunId) {
           chatsMock.opened.push(openRunId);
@@ -725,6 +728,7 @@ describe('App — the team library', () => {
     });
     await flush();
     expect(teamLibraryWrites.get()).toBe(before + 2);
+    expect(chatsMock.reconnects).toBe(client);
   });
 });
 

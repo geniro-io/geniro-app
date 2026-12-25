@@ -81,7 +81,9 @@ describe('ComparisonCard', () => {
     const heads = [...el.querySelectorAll('[data-slot="comparison-option"]')];
     expect(heads[0]?.getAttribute('data-recommended')).toBe('true');
     expect(heads[1]?.getAttribute('data-recommended')).toBe('false');
-    expect(el.querySelector('[title*="single-writer"]')).not.toBeNull();
+    expect(
+      el.querySelector('[data-slot="comparison-recommendation"]')?.textContent,
+    ).toBe('Why SQLite: the daemon is single-writer and local-first by rule');
   });
 
   it('omits the answer line entirely when there is no recommendation', () => {

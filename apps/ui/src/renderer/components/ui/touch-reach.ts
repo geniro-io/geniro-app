@@ -26,6 +26,10 @@ export const TOUCH_REACH_SEGMENT_CLASS =
 export const PHONE_TOUCH_REACH_TALL_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-1/2';
 
+/** On a touch screen the ✕ 3px inside the top right corner of a small tile presses 40px, 12px of it past the corner, so the tile's centre is still the tile's own press. Tiles in one row then stand 12px apart (`pointer-coarse:gap-[12px]`). */
+export const TOUCH_REACH_CORNER_CLASS =
+  'pointer-coarse:after:absolute pointer-coarse:after:-top-[15px] pointer-coarse:after:-right-[15px] pointer-coarse:after:size-touch';
+
 /** On a phone a cluster of 28px icon presses stands 40px apart: the gap grows to 12px and each press's invisible box is at least 40px wide, so neighbouring boxes meet and neither takes the other's press. A press that is not a direct button of the cluster wears `PHONE_TOUCH_REACH_CLASS` itself. */
 export const PHONE_TOUCH_CLUSTER_CLASS =
   'max-sm:gap-[12px] max-sm:[&>button]:after:min-w-touch';

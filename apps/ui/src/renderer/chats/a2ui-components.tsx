@@ -84,6 +84,11 @@ import { Spinner } from '../components/ui/spinner';
 import { Textarea } from '../components/ui/textarea';
 import { TimeField } from '../components/ui/time-field';
 import { cn } from '../components/ui/utils';
+import { UnreadPicture } from '../components/unread-picture';
+import {
+  type RetriedRead,
+  useRetriedRead,
+} from '../components/use-retried-read';
 import {
   type A2uiComponent,
   boundPointer,
@@ -442,46 +447,49 @@ function IconView({
   return <Glyph className="size-5 shrink-0" aria-hidden="true" />;
 }
 
-function useMediaUrl(
-  file: string | null,
-  kind: 'image' | 'av',
-  enabled: boolean,
-): string | null {
+function useMediaImage(file: string | null): RetriedRead<string> {
   const render = useContext(RenderContext);
-  const [url, setUrl] = useState<string | null>(null);
-  const readMedia = render?.state.readMedia;
+  return useRetriedRead({
+    id: file,
+    source: render?.state.readMedia ?? null,
+    read: async (readMedia, name) => {
+      const { mediaType, data } = await readMedia(name);
+      return `data:${mediaType};base64,${data}`;
+    },
+  });
+}
+
+/** A sound or a clip, read on Play and again only by a press: playing by itself once the connection is back would surprise. */
+function usePlayable(
+  file: string | null,
+  enabled: boolean,
+): Omit<RetriedRead<Blob>, 'value'> & { src: string | null } {
+  const render = useContext(RenderContext);
+  const { value: blob, ...reading } = useRetriedRead({
+    id: enabled ? file : null,
+    source: render?.state.readMedia ?? null,
+    read: async (readMedia, name) => {
+      const { mediaType, data } = await readMedia(name);
+      return new Blob(
+        [Uint8Array.from(atob(data), (char) => char.charCodeAt(0))],
+        { type: mediaType },
+      );
+    },
+    auto: false,
+  });
+  const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    if (file === null || !enabled || readMedia === undefined) {
+    if (blob === null) {
       return;
     }
-    let live = true;
-    let objectUrl: string | null = null;
-    void readMedia(file)
-      .then(({ mediaType, data }) => {
-        if (!live) {
-          return;
-        }
-        if (kind === 'image') {
-          setUrl(`data:${mediaType};base64,${data}`);
-          return;
-        }
-        const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-        objectUrl = URL.createObjectURL(new Blob([bytes], { type: mediaType }));
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (live) {
-          setUrl(null);
-        }
-      });
+    const url = URL.createObjectURL(blob);
+    setSrc(url);
     return () => {
-      live = false;
-      if (objectUrl !== null) {
-        URL.revokeObjectURL(objectUrl);
-      }
+      setSrc(null);
+      URL.revokeObjectURL(url);
     };
-  }, [file, kind, enabled, readMedia]);
-  return url;
+  }, [blob]);
+  return { ...reading, src };
 }
 
 function storedFile(value: unknown): string | null {
@@ -498,27 +506,32 @@ function ImageView({
 }): React.JSX.Element | null {
   const render = useContext(RenderContext);
   const file = storedFile(component.url);
-  const src = useMediaUrl(file, 'image', true);
+  const { value: src, failed, busy, retry } = useMediaImage(file);
   const source =
     file === null ? null : (render?.surface.media[file]?.source ?? null);
+  const variant = str(component.variant, 'mediumFeature');
+  const small = variant === 'icon' || variant === 'avatar';
+  if (src === null && failed) {
+    return (
+      <UnreadPicture
+        what="The card’s picture"
+        busy={busy}
+        onRetry={retry}
+        iconOnly={small}
+        className={cn('rounded-md', IMAGE_VARIANT[variant], small || 'w-full')}
+      />
+    );
+  }
   if (src === null) {
     return (
-      <div
-        className={cn(
-          'rounded-md bg-muted',
-          IMAGE_VARIANT[str(component.variant, 'mediumFeature')],
-        )}
-      />
+      <div className={cn('rounded-md bg-muted', IMAGE_VARIANT[variant])} />
     );
   }
   return (
     <ZoomableImage
       src={src}
       alt={source ?? ''}
-      className={cn(
-        'max-w-full',
-        IMAGE_VARIANT[str(component.variant, 'mediumFeature')],
-      )}
+      className={cn('max-w-full', IMAGE_VARIANT[variant])}
       imgClassName={cn(
         'size-full rounded-md',
         IMAGE_FIT[str(component.fit, 'fill')],
@@ -535,16 +548,23 @@ function MediaView({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const file = storedFile(component.url);
-  const poster = useMediaUrl(storedFile(component.posterUrl), 'image', true);
-  const src = useMediaUrl(file, 'av', open);
+  const poster = useMediaImage(storedFile(component.posterUrl)).value;
+  const { src, failed, busy, retry } = usePlayable(file, open);
   const video = component.component === 'Video';
+  const word = video ? 'video' : 'sound';
   if (!open || src === null) {
     return (
       <button
         type="button"
         data-slot="a2ui-media-play"
         disabled={file === null}
-        onClick={() => setOpen(true)}
+        aria-busy={(open && !failed) || busy || undefined}
+        onClick={() => {
+          setOpen(true);
+          if (failed && !busy) {
+            retry();
+          }
+        }}
         className={cn(
           'flex items-center justify-center gap-2 rounded-md border border-border bg-muted text-sm text-muted-foreground hover:text-foreground',
           video ? 'aspect-video w-full max-w-xl' : 'h-12 w-full max-w-md',
@@ -554,12 +574,14 @@ function MediaView({
             ? undefined
             : { backgroundImage: `url(${poster})`, backgroundSize: 'cover' }
         }>
-        {open ? (
-          <Spinner className="size-4 text-current" />
+        {open && (busy || !failed) ? (
+          <Spinner className="size-4 shrink-0 text-current" />
+        ) : failed ? (
+          <RefreshCw className="size-4 shrink-0 text-destructive" />
         ) : (
-          <Play className="size-4" />
+          <Play className="size-4 shrink-0" />
         )}
-        {video ? 'Play video' : 'Play sound'}
+        {failed && !busy ? `Couldn’t load the ${word}. Retry` : `Play ${word}`}
       </button>
     );
   }

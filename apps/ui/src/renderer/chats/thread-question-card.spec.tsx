@@ -515,7 +515,7 @@ describe('a thread question relayed into the manager chat', () => {
     );
   });
 
-  it('keeps the question answerable, with the page marked unavailable, when the thread’s page listing cannot be read', async () => {
+  it('keeps the question answerable, with the page said not loaded, when the thread’s page listing cannot be read', async () => {
     const onRespond = vi.fn();
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.reject(new Error('listing unreadable')),
@@ -548,9 +548,10 @@ describe('a thread question relayed into the manager chat', () => {
       });
     });
     const chip = container.querySelector('[data-slot="question-attachment"]');
-    expect(chip?.getAttribute('data-state')).toBe('unavailable');
-    expect(chip?.textContent).toContain('Plan');
-    expect(chip?.querySelector('button')).toBeNull();
+    expect(chip?.getAttribute('data-state')).toBe('unread');
+    expect(chip?.querySelector('button')?.getAttribute('aria-label')).toBe(
+      'Plan, version 1, couldn’t be loaded. Retry',
+    );
     expect(container.querySelector('iframe')).toBeNull();
     const redis = [...container.querySelectorAll('button')].find((candidate) =>
       candidate.textContent?.startsWith('Redis'),

@@ -63,6 +63,7 @@ import {
   keepsHeldAddress,
   usePhoneBackEntry,
 } from './components/use-phone-back-entry';
+import { ReconnectContext } from './components/use-retried-read';
 import { useVisibleViewport } from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
@@ -2128,18 +2129,20 @@ export function App(): React.JSX.Element {
     </CapabilitiesContext.Provider>
   );
   return (
-    <AgentsApiContext.Provider value={apis?.agents ?? null}>
-      {shell}
-      {onboarding === null ? null : (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Set up Geniro"
-          tabIndex={-1}
-          className="fixed inset-0 z-40 bg-background outline-none">
-          {onboarding}
-        </div>
-      )}
-    </AgentsApiContext.Provider>
+    <ReconnectContext.Provider value={clientRef.current}>
+      <AgentsApiContext.Provider value={apis?.agents ?? null}>
+        {shell}
+        {onboarding === null ? null : (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Set up Geniro"
+            tabIndex={-1}
+            className="fixed inset-0 z-40 bg-background outline-none">
+            {onboarding}
+          </div>
+        )}
+      </AgentsApiContext.Provider>
+    </ReconnectContext.Provider>
   );
 }

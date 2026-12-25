@@ -1,6 +1,10 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext } from 'react';
 
+import { Button } from '../components/ui/button';
 import { ZoomableImage } from '../components/ui/image-viewer';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
+import { useRetriedRead } from '../components/use-retried-read';
 import { localPathOfHref } from './file-link';
 import {
   imageSizeOf,
@@ -77,38 +81,17 @@ function PictureOf({
   const load = useContext(LocalImageLoaderContext);
   const { reference, inline, notPicture, refusal } = readReference(written);
   const known = useContext(KnownImageContext);
-  const [resolved, setResolved] = useState<string | null>(
-    () => known?.(reference)?.url ?? null,
-  );
-  const [failed, setFailed] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (
-      !load ||
-      refusal !== null ||
-      inline ||
-      reference === '' ||
-      (known?.(reference) ?? null) !== null
-    ) {
-      return;
-    }
-    let live = true;
-    setFailed(null);
-    void load(reference)
-      .then((url) => {
-        if (live) {
-          setResolved(url);
-        }
-      })
-      .catch((err: unknown) => {
-        if (live) {
-          setFailed(err instanceof Error ? err.message : 'could not be read');
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [load, reference, refusal, inline]);
+  const {
+    value: resolved,
+    failed,
+    busy,
+    retry,
+  } = useRetriedRead({
+    id: refusal !== null || inline || reference === '' ? null : reference,
+    source: load,
+    read: (read, path) => read(path),
+    known: (path) => known?.(path)?.url ?? null,
+  });
 
   if (notPicture && localPathOfHref(written) !== null) {
     return (
@@ -128,25 +111,48 @@ function PictureOf({
       </span>
     );
   }
-  if (failed !== null) {
-    return (
-      <span
-        data-slot="markdown-image-unavailable"
-        className="my-1 block w-fit rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
-        could not read {reference}
-      </span>
-    );
-  }
   const url = inline ? reference : resolved;
   const size = url === null ? null : imageSizeOf(url);
-  if (url === null) {
-    // Nothing yet — a bare box would be indistinguishable from the failure
-    // above, so the reference itself stands in until the bytes land.
+  if (url === null && load === null) {
     return (
       <span
         data-slot="markdown-image-loading"
         className="my-1 block w-fit text-xs text-muted-foreground">
         {alt || reference}
+      </span>
+    );
+  }
+  if (url === null) {
+    // Both states share one cell, so the box keeps its size when a read fails.
+    return (
+      <span
+        data-slot={
+          failed ? 'markdown-image-unavailable' : 'markdown-image-loading'
+        }
+        className="my-1 grid w-fit max-w-full rounded-md border border-border px-2 py-1 text-xs wrap-anywhere text-muted-foreground">
+        <span
+          aria-hidden={failed || undefined}
+          className={cn('col-start-1 row-start-1', failed && 'invisible')}>
+          {alt || reference}
+        </span>
+        <span
+          aria-hidden={!failed || undefined}
+          className={cn('col-start-1 row-start-1', !failed && 'invisible')}>
+          could not read {reference}{' '}
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            reach={false}
+            busy={busy}
+            onClick={retry}
+            className={cn(
+              'h-auto px-0 text-xs leading-[inherit] underline underline-offset-2',
+              PHONE_TOUCH_REACH_CLASS,
+            )}>
+            Retry
+          </Button>
+        </span>
       </span>
     );
   }

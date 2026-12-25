@@ -158,3 +158,27 @@ describe('a browser screenshot card', () => {
     expect(load).not.toHaveBeenCalled();
   });
 });
+
+describe('a browser screenshot that could not be read', () => {
+  it('reads it again by Retry, in the same box', async () => {
+    let down = true;
+    await draw(pair({ text: SAVED }), {
+      load: async () => {
+        if (down) {
+          throw new Error('offline');
+        }
+        return 'data:image/png;base64,AAAA';
+      },
+    });
+    const unread = container.querySelector<HTMLButtonElement>(
+      '[data-slot="unread-picture"]',
+    )!;
+    expect(unread.className).toContain('h-[110px]');
+
+    down = false;
+    await act(async () => unread.click());
+    expect(
+      container.querySelector('[data-slot="browser-screenshot-image"]'),
+    ).not.toBeNull();
+  });
+});

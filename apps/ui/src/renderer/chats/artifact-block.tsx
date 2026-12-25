@@ -17,6 +17,7 @@ import {
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
+import { useFocusHandOff } from '../components/ui/return-focus';
 import { Skeleton } from '../components/ui/skeleton';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
@@ -38,8 +39,7 @@ import {
 } from './artifact-share';
 import { SectionLabel } from './block-shell';
 import { pageKindLook } from './page-kind';
-import type { PublishedArtifact } from './published-artifact';
-import { formatClockTime } from './relative-time';
+import { type PublishedArtifact, updatedText } from './published-artifact';
 import { useThreadOverride } from './thread-ui-memory';
 
 /**
@@ -56,8 +56,6 @@ export function ArtifactCard({
   artifact: PublishedArtifact;
   latest?: boolean;
   memoryKey?: string;
-  /** When the page last changed, as the row says; drawn as "Updated HH:MM". */
-  updatedAt?: string | null;
   /** How many answers the page has saved for this reader; drawn when above zero. */
   answersSaved?: number | null;
   /** The page is shared: its card says so and carries the link mark. */
@@ -254,6 +252,58 @@ export function UnavailableArtifactCard({
 }
 
 /**
+ * A page whose listing could not be read, in the compact card's frame. The
+ * card's usual line still sets its size, so nothing beside it moves, and Retry
+ * takes the place of its version and end mark; the whole card is the press.
+ */
+export function UnreadArtifactCard({
+  title,
+  version,
+  busy,
+  onRetry,
+}: {
+  title: string;
+  version: number;
+  busy: boolean;
+  onRetry: () => void;
+}): React.JSX.Element {
+  const ref = useRef<HTMLButtonElement | null>(null);
+  useFocusHandOff(ref);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-slot="artifact-compact-unread"
+      title={`Couldn’t load ${title} · v${version}`}
+      aria-label={`${title}, version ${version}, couldn’t be loaded. Retry`}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
+      onClick={busy ? undefined : onRetry}
+      className={cn(
+        COMPACT_CARD_CLASS,
+        'relative cursor-pointer transition-colors is-hover:bg-card focus-outline',
+      )}>
+      <span
+        aria-hidden="true"
+        className="invisible flex min-w-0 flex-1 items-center gap-[8px]">
+        <CompactCardLine icon={null} title={title} version={version} />
+      </span>
+      <span className="absolute inset-0 flex items-center gap-[8px] py-[8px] pr-[10px] pl-[8px]">
+        <span className="flex size-[24px] shrink-0 items-center justify-center rounded-md bg-card text-destructive [&_svg]:size-[14px]">
+          {busy ? <Spinner className="size-[14px]" /> : <FileX />}
+        </span>
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+          {title}
+        </span>
+        <span className="shrink-0 text-[12px] font-medium text-foreground underline underline-offset-2">
+          Retry
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
  * A compact card's place while its page is read: the card's own line at its
  * final width, the kind icon a static skeleton until the page is known.
  */
@@ -291,12 +341,10 @@ function PreviewArtifactCard({
   artifact,
   latest = true,
   memoryKey,
-  updatedAt = null,
   answersSaved = null,
   shared = false,
 }: {
   artifact: PublishedArtifact;
-  updatedAt?: string | null;
   answersSaved?: number | null;
   shared?: boolean;
   /**
@@ -324,9 +372,7 @@ function PreviewArtifactCard({
   // The reader's own press outranks the derived default.
   const open = override ?? latest;
   const facts = [
-    updatedAt === null || updatedAt === ''
-      ? null
-      : `Updated ${formatClockTime(updatedAt)}`,
+    updatedText(artifact),
     answersSaved === null || answersSaved <= 0
       ? null
       : `${answersSaved} ${answersSaved === 1 ? 'answer' : 'answers'} saved on the page`,

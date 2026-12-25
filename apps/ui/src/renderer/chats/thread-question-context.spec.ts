@@ -528,6 +528,7 @@ describe('the listing of a thread run a reader keeps', () => {
         summary: null,
         key: 'k',
         kind: null,
+        updatedAt: '2026-09-20T00:00:00.000Z',
       },
     ]);
     expect(second).toEqual(first);

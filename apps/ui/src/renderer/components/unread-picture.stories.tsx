@@ -1,0 +1,35 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+
+import { ThemePair } from '../__stories__/sheet';
+import { UnreadPicture } from './unread-picture';
+
+const meta = {
+  title: 'Components/UnreadPicture',
+  component: UnreadPicture,
+  args: {
+    what: 'The attached picture',
+    busy: false,
+    onRetry: () => undefined,
+    className: 'size-14 rounded-lg',
+  },
+} satisfies Meta<typeof UnreadPicture>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Playground: Story = {};
+
+export const Sheet: Story = {
+  render: (args) => (
+    <ThemePair surface="page" className="w-[420px]">
+      <div className="flex items-start gap-[12px] p-[16px]">
+        <UnreadPicture {...args} />
+        <UnreadPicture {...args} busy />
+        <UnreadPicture {...args} className="h-[98px] w-[156px] rounded-lg">
+          <span>Could not be read</span>
+        </UnreadPicture>
+        <UnreadPicture {...args} iconOnly className="size-6 rounded-md" />
+      </div>
+    </ThemePair>
+  ),
+};

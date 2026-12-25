@@ -78,16 +78,28 @@ describe('the images on a user’s own message', () => {
     expect(full?.getAttribute('src')).toBe('data:image/png;base64,AAA');
   });
 
-  it('offers nothing to press when the bytes could not be read', async () => {
-    // There is no picture to open, and a control that opens an empty window is
-    // worse than the sentence saying why.
-    const load = vi.fn(async () => {
-      throw new Error('gone');
+  it('says the picture could not be read in its own box, and reads it again there', async () => {
+    let down = true;
+    await render(async () => {
+      if (down) {
+        throw new Error('offline');
+      }
+      return 'AAA';
     });
 
-    await render(load);
-
     expect(container.querySelector('[data-slot="zoomable-image"]')).toBeNull();
-    expect(container.textContent).toContain('image unavailable');
+    const unread = container.querySelector<HTMLButtonElement>(
+      '[data-slot="unread-picture"]',
+    )!;
+    expect(unread.getAttribute('aria-label')).toBe(
+      'The attached picture could not be read. Retry',
+    );
+    expect(unread.className).toContain('size-14');
+
+    down = false;
+    await act(async () => unread.click());
+    expect(
+      container.querySelector('[data-slot="zoomable-image"]'),
+    ).not.toBeNull();
   });
 });

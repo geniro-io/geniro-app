@@ -9,7 +9,7 @@ import type { ComparisonSpec } from './comparison-payload';
 
 /**
  * A decision table an agent handed over: options across the top, criteria down
- * the side, and the answer underneath.
+ * the side, and the answer with its reason underneath.
  *
  * The table is what markdown cannot hold: a per-cell verdict and the
  * recommended column. A bad verdict is the destructive text colour; the
@@ -33,12 +33,7 @@ export function ComparisonCard({
         icon={<Scale aria-hidden="true" />}
         title={comparison.title}
         meta={
-          recommendation === null ? undefined : (
-            <span
-              title={
-                recommendation.reason
-              }>{`pick: ${recommendation.option}`}</span>
-          )
+          recommendation === null ? undefined : `pick: ${recommendation.option}`
         }
       />
       <div className="overflow-x-auto border-t border-border text-[12.5px]">
@@ -97,6 +92,16 @@ export function ComparisonCard({
           </tbody>
         </table>
       </div>
+      {recommendation === null ? null : (
+        <p
+          data-slot="comparison-recommendation"
+          className="m-0 border-t border-border px-[12px] py-[8px] text-[12.5px] leading-[1.5] wrap-anywhere text-muted-foreground">
+          <span className="font-medium text-success">
+            Why {recommendation.option}:
+          </span>{' '}
+          {recommendation.reason}
+        </p>
+      )}
     </TranscriptCard>
   );
 }

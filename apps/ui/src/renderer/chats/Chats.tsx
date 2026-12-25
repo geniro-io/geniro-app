@@ -6414,14 +6414,10 @@ export function Chats({
 
   const handleActivityWindow = useLatestCallback(
     (preset: ActivityPreset, next: ActivityWindow | null): void => {
-      const open = runRowOf(activeRunId);
-      if (open !== undefined && !inScope(open, chatScope, next)) {
-        deactivateRun();
-      }
       setActivityPreset(preset);
       showActivityWindow(next);
     },
-    [activeRunId, runRowOf, deactivateRun, showActivityWindow, chatScope],
+    [showActivityWindow],
   );
 
   const confirmDelete = useLatestCallback(async (): Promise<void> => {

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ImageOff, Images } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Images } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
 import {
@@ -12,6 +12,8 @@ import {
   ZOOMABLE_TRIGGER_CLASS,
 } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
+import { UnreadPictureFace } from '../components/unread-picture';
+import { useReadAgain } from '../components/use-retried-read';
 import type { GallerySpec } from './gallery-payload';
 import { LocalImageLoaderContext, refusalFor } from './local-image-loader';
 import { useThreadFlag } from './thread-ui-memory';
@@ -24,7 +26,9 @@ import { useThreadFlag } from './thread-ui-memory';
  * not read — deserve their own sentences.
  */
 type GalleryTile =
-  { kind: 'ready'; url: string } | { kind: 'failed'; reason: string };
+  | { kind: 'ready'; url: string }
+  | { kind: 'refused'; reason: string }
+  | { kind: 'failed'; busy: boolean };
 
 /**
  * A set of pictures an agent handed over, shown as a horizontally scrolling
@@ -56,7 +60,11 @@ type GalleryTile =
 function useGalleryImages(
   paths: readonly string[],
   enabled: boolean,
-): { tiles: Map<string, GalleryTile>; loaderMissing: boolean } {
+): {
+  tiles: Map<string, GalleryTile>;
+  loaderMissing: boolean;
+  retry: () => void;
+} {
   const load = useContext(LocalImageLoaderContext);
   const [resolved, setResolved] = useState<Map<string, GalleryTile>>(new Map());
   // The CONTENT of the list, not the array. The card rebuilds `paths` on every
@@ -75,6 +83,14 @@ function useGalleryImages(
   // stretch, when the effect re-runs while the card is still on screen.
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
+  const { attempt, retry } = useReadAgain(
+    enabled &&
+      load !== null &&
+      paths.some((path) => {
+        const kind = resolved.get(path)?.kind;
+        return kind !== 'ready' && kind !== 'refused';
+      }),
+  );
 
   useEffect(() => {
     if (!enabled) {
@@ -99,16 +115,31 @@ function useGalleryImages(
     // goes. `resolvedRef` only refreshes on commit, which lags the loop's own
     // awaits — so a path repeated later in one gallery would pass that check
     // before the first write landed and be fetched twice.
-    const attempted = new Set(resolvedRef.current.keys());
+    // A failed one is walked again, keeping its place on screen meanwhile.
+    const attempted = new Set(
+      [...resolvedRef.current].flatMap(([path, tile]) =>
+        tile.kind === 'failed' ? [] : [path],
+      ),
+    );
+    setResolved((prev) =>
+      [...prev.values()].some((tile) => tile.kind === 'failed')
+        ? new Map(
+            [...prev].map(([path, tile]) => [
+              path,
+              tile.kind === 'failed' ? { kind: 'failed', busy: true } : tile,
+            ]),
+          )
+        : prev,
+    );
     void (async () => {
       for (const path of pathsRef.current) {
         if (!live) {
           return;
         }
-        // Anything already ATTEMPTED in THIS open stretch is skipped, a failure
-        // included — an effect re-run while the card is still open must not
-        // re-read what it already has. A reopen is a different matter: the map
-        // was released, so nothing is skipped and the set is read again.
+        // Anything already read in THIS open stretch is skipped — an effect
+        // re-run while the card is still open must not re-read what it already
+        // has. A reopen is a different matter: the map was released, so nothing
+        // is skipped and the set is read again.
         if (attempted.has(path)) {
           continue;
         }
@@ -121,7 +152,7 @@ function useGalleryImages(
         const refusal = refusalFor(path);
         if (refusal !== null) {
           setResolved((prev) =>
-            new Map(prev).set(path, { kind: 'failed', reason: refusal }),
+            new Map(prev).set(path, { kind: 'refused', reason: refusal }),
           );
           continue;
         }
@@ -138,10 +169,7 @@ function useGalleryImages(
           // the work over one moved file.
           if (live) {
             setResolved((prev) =>
-              new Map(prev).set(path, {
-                kind: 'failed',
-                reason: 'Could not be read',
-              }),
+              new Map(prev).set(path, { kind: 'failed', busy: false }),
             );
           }
         }
@@ -150,9 +178,9 @@ function useGalleryImages(
     return () => {
       live = false;
     };
-  }, [key, enabled, load]);
+  }, [key, enabled, load, attempt]);
 
-  return { tiles: resolved, loaderMissing: load === null };
+  return { tiles: resolved, loaderMissing: load === null, retry };
 }
 
 /**
@@ -215,7 +243,11 @@ export function GalleryCard({
   const [open, setOpen] = useThreadFlag(memoryKey, true);
   const [viewing, setViewing] = useState<number | null>(null);
   const paths = gallery.images.map((image) => image.path);
-  const { tiles: resolved, loaderMissing } = useGalleryImages(paths, open);
+  const {
+    tiles: resolved,
+    loaderMissing,
+    retry,
+  } = useGalleryImages(paths, open);
   const stripRef = useRef<HTMLUListElement>(null);
   const scroll = useStripScroll(stripRef, open);
 
@@ -269,11 +301,12 @@ export function GalleryCard({
             // Fixed-width cards in one row: a set grows sideways rather than
             // into a wall in the transcript, and the next card peeking in at
             // the edge says there is more.
-            className="scroll-x-visible m-0 flex list-none snap-x snap-mandatory gap-[8px] overflow-x-auto px-[12px] pb-[12px]">
+            className="scroll-x-visible m-0 flex list-none snap-x snap-mandatory scroll-px-[12px] gap-[8px] overflow-x-auto px-[12px] pb-[12px]">
             {gallery.images.map((image, index) => {
               const tile = resolved.get(image.path);
               const name = image.caption ?? image.source ?? image.path;
               const failed = tile?.kind === 'failed' ? tile : null;
+              const unread = failed !== null || tile?.kind === 'refused';
               return (
                 <li
                   key={`${image.path}-${index}`}
@@ -284,18 +317,31 @@ export function GalleryCard({
                     <button
                       type="button"
                       data-slot="gallery-tile"
-                      disabled={tile?.kind !== 'ready'}
+                      disabled={tile?.kind !== 'ready' && failed === null}
                       aria-label={
-                        image.caption
-                          ? `View ${image.caption}`
-                          : `View image ${index + 1} of ${count}`
+                        failed !== null
+                          ? `${name} could not be read. Retry`
+                          : image.caption
+                            ? `View ${image.caption}`
+                            : `View image ${index + 1} of ${count}`
                       }
+                      aria-busy={failed?.busy || undefined}
+                      aria-disabled={failed?.busy || undefined}
                       title={name}
-                      onClick={() => setViewing(index)}
+                      onClick={() => {
+                        if (failed === null) {
+                          setViewing(index);
+                        } else if (!failed.busy) {
+                          retry();
+                        }
+                      }}
                       className={cn(
                         'block h-[98px] w-full overflow-hidden rounded-lg bg-window',
                         ZOOMABLE_TRIGGER_CLASS,
-                        tile?.kind === 'ready' || 'cursor-default',
+                        failed !== null && 'cursor-pointer',
+                        tile?.kind === 'ready' ||
+                          failed !== null ||
+                          'cursor-default',
                       )}>
                       {tile?.kind === 'ready' ? (
                         <img
@@ -304,51 +350,46 @@ export function GalleryCard({
                           alt={image.caption ?? ''}
                           className="size-full object-cover"
                         />
-                      ) : failed !== null ? (
-                        <span
-                          data-slot="gallery-tile-placeholder"
-                          className="flex size-full items-center justify-center bg-destructive-soft text-destructive">
-                          <ImageOff
-                            aria-hidden="true"
-                            className="size-[16px]"
-                          />
-                        </span>
+                      ) : unread ? (
+                        <UnreadPictureFace
+                          // Clear of the strip's arrows, which stand over a tile's edges.
+                          className="px-[33px]"
+                          busy={failed?.busy}
+                          retry={failed !== null}>
+                          {image.caption === null ? (
+                            <span className="max-w-full truncate">
+                              {image.source ??
+                                image.path.slice(
+                                  image.path.lastIndexOf('/') + 1,
+                                )}
+                            </span>
+                          ) : null}
+                          <span data-slot="gallery-failure">
+                            {tile?.kind === 'refused'
+                              ? tile.reason
+                              : 'Could not be read'}
+                          </span>
+                        </UnreadPictureFace>
                       ) : (
                         <span
                           data-slot="gallery-tile-placeholder"
                           className="flex size-full items-center justify-center text-[11px] text-hint">
-                          {tile === undefined && !loaderMissing ? (
-                            'loading…'
-                          ) : loaderMissing ? (
-                            'no image loader'
-                          ) : (
-                            <ImageOff
-                              aria-hidden="true"
-                              className="size-[16px]"
-                            />
-                          )}
+                          {loaderMissing ? 'no image loader' : 'loading…'}
                         </span>
                       )}
                     </button>
                     {image.caption === null &&
-                    image.description === null &&
-                    failed === null ? null : (
+                    image.description === null ? null : (
                       <figcaption className="flex min-w-0 flex-col">
-                        {image.caption === null && failed === null ? null : (
+                        {image.caption === null ? null : (
                           <p
                             data-slot="gallery-caption"
                             className="m-0 mt-[6px] line-clamp-2 text-[12.5px] font-medium break-words text-foreground"
-                            title={image.caption ?? name}>
-                            {image.caption ?? name}
+                            title={image.caption}>
+                            {image.caption}
                           </p>
                         )}
-                        {failed !== null ? (
-                          <p
-                            data-slot="gallery-failure"
-                            className="m-0 text-[12px] text-destructive">
-                            {failed.reason}
-                          </p>
-                        ) : image.description === null ? null : (
+                        {image.description === null ? null : (
                           <p
                             data-slot="gallery-description"
                             className="m-0 line-clamp-3 text-[12px] leading-snug whitespace-pre-line text-muted-foreground"

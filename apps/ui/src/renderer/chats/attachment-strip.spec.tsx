@@ -66,4 +66,23 @@ describe('the images staged on the composer', () => {
         ?.getAttribute('src'),
     ).toBe('data:image/png;base64,one.png');
   });
+
+  it('shows its ✕ without a hover on a phone and any touch screen, with a finger-sized press', () => {
+    const onRemove = render();
+    const remove = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Remove one.png"]',
+    )!;
+
+    expect(remove.className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'max-sm:opacity-100',
+        'pointer-coarse:opacity-100',
+        'pointer-coarse:after:size-touch',
+      ]),
+    );
+    expect(remove.closest('.overflow-hidden')).toBeNull();
+
+    act(() => remove.click());
+    expect(onRemove).toHaveBeenCalledWith('k-one.png');
+  });
 });

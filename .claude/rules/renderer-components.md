@@ -46,7 +46,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 **Actions**
 
-- Asking before an action: `confirm-dialog` or `confirm-action-button`, never a second press on the same button. One action with choices: `split-button`. Clipboard: `copy-button`.
+- Asking before an action: `confirm-dialog` or `confirm-action-button`, never a second press on the same button; a question that changes while it is open asks anew, from Cancel, and `asks` names what is confirmed where the words can stay the same. One action with choices: `split-button`. Clipboard: `copy-button`.
 - Tooltip: a plain `title`, drawn by the one `TooltipLayer`. A tip with controls or a reading: `hover-popover`. A panel opened by hover: `use-pointer-grace`, never a close timer.
 - A press target on a phone: `ui/touch-reach.ts`.
 

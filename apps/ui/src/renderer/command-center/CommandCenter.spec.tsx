@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { afterPopstate } from '../__tests__/after-popstate';
 import { rowMenuLabels } from '../__tests__/row-menu';
 import type { ThreadMessage } from '../chats/hosted-thread';
 import { ThreadBoardContext } from '../chats/thread-done-context';
@@ -1851,6 +1852,27 @@ describe('CommandCenter — a thread’s question on the graph', () => {
     };
     await renderPage();
     expect(lineOfThread()).not.toBe('Asks: How should it retry?');
+  });
+});
+
+describe('CommandCenter — Back over the Answer popup on a phone', () => {
+  it('closes the popup and stays on the page', async () => {
+    stubMatchMedia(true);
+    fakes.requests = {
+      requests: [openRequestOf('run-a', 'item-7', 'How should it retry?')],
+      error: null,
+      answer: vi.fn(),
+    };
+    await renderPage();
+    const anchor = document.body.appendChild(document.createElement('button'));
+    act(() => probes.graph!.onAnswer('run-a', anchor));
+    await settle();
+    expect(answerPopover()).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(answerPopover()).toBeNull();
+    anchor.remove();
   });
 });
 

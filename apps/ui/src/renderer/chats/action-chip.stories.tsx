@@ -123,7 +123,7 @@ export const States: Story = {
     initialPhases: new Map<number, ActionPressPhase>([
       [5, { kind: 'pressing' }],
       [4, { kind: 'error', message: 'this action is no longer live' }],
-      [3, { kind: 'waiting', clientMessageId: 'c1' }],
+      [3, { kind: 'waiting' }],
     ]),
   },
 };

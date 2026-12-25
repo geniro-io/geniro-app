@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { useHeldTabBar } from './bottom-tab-bar';
 import {
   KEYBOARD_RISE_MS,
   takesTyping,
@@ -376,6 +377,93 @@ describe('useSoftKeyboardOpen beside the visible viewport', () => {
     await resize(FULL);
 
     expect(span.textContent).toBe('closed');
+  });
+});
+
+describe('useHeldTabBar as the keyboard leaves a shrunk window', () => {
+  const FULL = 844;
+  const CUT = 534;
+
+  async function typingInAShrunkWindow(): Promise<{
+    held: () => string;
+    resize: (height: number) => Promise<void>;
+    field: HTMLTextAreaElement;
+  }> {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const viewport = Object.assign(new EventTarget(), {
+      height: FULL,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(FULL);
+    const resize = (height: number): Promise<void> => {
+      windowHeight.mockReturnValue(height);
+      return act(async () => {
+        viewport.height = height;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+    };
+    function HeldProbe(): React.JSX.Element {
+      return <span>{String(useHeldTabBar())}</span>;
+    }
+    const probe = openRoot();
+    await act(async () => {
+      probe.root.render(<HeldProbe />);
+    });
+    const textarea = document.createElement('textarea');
+    probe.container.appendChild(textarea);
+    await focus(textarea);
+    await resize(CUT);
+    await act(async () => {
+      vi.advanceTimersByTime(KEYBOARD_RISE_MS);
+    });
+    const span = probe.container.querySelector('span')!;
+    return { held: () => span.textContent, resize, field: textarea };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the bar out of the way until a window closing in steps has its height back', async () => {
+    const { held, resize } = await typingInAShrunkWindow();
+    expect(held()).toBe(String(FULL - CUT));
+
+    // 145px short is below what counts as a keyboard, so the field must not be
+    // raised by the whole bar here.
+    await resize(FULL - 145);
+    expect(held()).toBe('145');
+    await resize(FULL - 10);
+    expect(held()).toBe('10');
+    await resize(FULL);
+
+    expect(held()).toBe('null');
+  });
+
+  it('keeps it so for a field that was left while the window is still short', async () => {
+    const { held, resize, field } = await typingInAShrunkWindow();
+
+    await act(async () => {
+      field.blur();
+    });
+    expect(held()).toBe(String(FULL - CUT));
+    await resize(FULL - 145);
+    expect(held()).toBe('145');
+  });
+
+  it('gives the bar back to a window that stays short, once the keyboard has had its time', async () => {
+    const { held, resize } = await typingInAShrunkWindow();
+
+    await resize(FULL - 90);
+    expect(held()).toBe('90');
+    await act(async () => {
+      vi.advanceTimersByTime(KEYBOARD_RISE_MS);
+    });
+
+    expect(held()).toBe('null');
   });
 });
 

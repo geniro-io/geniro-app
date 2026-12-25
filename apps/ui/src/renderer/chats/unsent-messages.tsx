@@ -86,6 +86,22 @@ export function unsentWords(
     : `${said} The ${missing.join(' and the ')} no longer exist${missing.length === 1 ? 's' : ''}.`;
 }
 
+/** Why a message whose team or project was deleted waits, and what lets it go. */
+export function goneRecipientWords({
+  team,
+  project,
+}: {
+  team: string | null;
+  project: string | null;
+}): string {
+  if (team !== null && project !== null) {
+    return `${team} and ${project} no longer exist. Choose who answers, and a project or folder, to send this.`;
+  }
+  return team !== null
+    ? `${team} no longer exists. Choose who answers to send this.`
+    : `${project} no longer exists. Choose a project or folder to send this.`;
+}
+
 function sentence(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }

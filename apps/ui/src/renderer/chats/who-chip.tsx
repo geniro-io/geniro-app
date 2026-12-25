@@ -148,7 +148,7 @@ export function WhoChip({
   firstMessageOf?: string | null;
   /** The model and its settings. Absent for a team target. */
   settings?: ModelSettingsSelectProps;
-  /** The trigger's first word in a thread — the member who answers. */
+  /** The trigger's first word: in a thread the member who answers, in a new chat the name of a team no longer listed. */
   who?: string;
   /** The trigger's model in a thread, as its own label. */
   model?: string;
@@ -232,7 +232,9 @@ export function WhoChip({
   const teamName =
     chosenTeamSlug === null
       ? null
-      : (teams.find((team) => team.slug === chosenTeamSlug)?.name ?? target);
+      : (teams.find((team) => team.slug === chosenTeamSlug)?.name ??
+        who ??
+        chosenTeamSlug);
   const agentKind: CliKind | null = isTeam
     ? null
     : target === undefined

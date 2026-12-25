@@ -13759,6 +13759,10 @@ describe('Chats — where a new chat starts, and with what', () => {
   };
   const boxText = (container: HTMLElement): string | undefined =>
     container.querySelector('textarea')?.value;
+  const sendButton = (container: HTMLElement): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('button[data-sends]')!;
+  const whoTrigger = (container: HTMLElement): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('[data-slot="who-chip"]')!;
   const pillText = (container: HTMLElement): string =>
     wherePill(container).textContent ?? '';
   const noticeText = (container: HTMLElement): string =>
@@ -14234,7 +14238,7 @@ describe('Chats — where a new chat starts, and with what', () => {
       expect(noticeText(container)).toContain('could not switch to main');
     });
 
-    it('says the project is gone, and opens the message in its folder without it', async () => {
+    it('sends nothing for a deleted project until the user says where it goes', async () => {
       const { container, refuse, fireProjectsChanged } = await sendAndHold();
       await applySetup(container, 'Billing work');
       projectsApi.listProjects.mockResolvedValue([billing]);
@@ -14242,34 +14246,84 @@ describe('Chats — where a new chat starts, and with what', () => {
       await act(async () => fireProjectsChanged());
       await settle();
       await refuse();
-      expect(kept(container)[0]?.textContent).toContain(
-        `${REFUSED} The project no longer exists.`,
-      );
+      // Left and opened again, the message still names what it was for.
+      for (let opened = 0; opened < 2; opened++) {
+        expect(kept(container)[0]?.textContent).toContain(
+          `${REFUSED} The project no longer exists.`,
+        );
+        await press(kept(container)[0]!, 'Open');
+        expect(boxText(container)).toBe(SENT);
+        expect(noticeText(container)).toContain('Shop no longer exists.');
+        expect(sendButton(container).disabled).toBe(true);
+        await pressEnter(container);
+        expect(start()).toHaveBeenCalledTimes(1);
+        if (opened === 0) {
+          await pressNewChat(container);
+        }
+      }
 
-      await press(kept(container)[0]!, 'Open');
-      expect(pillText(container)).toBe('inproj·main');
-      expect(boxText(container)).toBe(SENT);
+      await press(
+        container.querySelector<HTMLElement>('[data-slot="new-chat-notice"]')!,
+        'Use this folder',
+      );
+      expect(noticeText(container)).toBe('');
+      start().mockResolvedValueOnce({
+        ...run1,
+        id: 'r-shop',
+        status: 'pending',
+      });
+      await pressEnter(container);
+      expect(start()).toHaveBeenCalledTimes(2);
+      expect(startedWith()).toMatchObject({ cwd: '/proj' });
+      expect(startedWith()).not.toHaveProperty('projectId');
     });
 
-    it('takes a refused message out of its box when its project is deleted', async () => {
+    it('holds a refused message in its box when its project is deleted', async () => {
       const { container, refuse, fireProjectsChanged } = await sendAndHold();
-      await applySetup(container, 'Billing work');
       await refuse();
-      stored.runConfigs = [];
-      await press(kept(container)[0]!, 'Open');
-      await pickWhere(container, 'Project', 'Billing');
-      await settle();
-      expect(boxText(container)).toBe(SENT);
-
-      projectsApi.listProjects.mockResolvedValue([shop]);
+      projectsApi.listProjects.mockResolvedValue([billing]);
       projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
       await act(async () => fireProjectsChanged());
       await settle();
-      expect(boxText(container)).toBe('');
-      expect(kept(container)[0]?.textContent).toContain('billing · trunk');
-      expect(kept(container)[0]?.textContent).toContain(
-        'The project no longer exists.',
+      expect(boxText(container)).toBe(SENT);
+      expect(noticeText(container)).toContain('Shop no longer exists.');
+      expect(noticeText(container)).not.toContain('Retry');
+      expect(sendButton(container).disabled).toBe(true);
+
+      await pickWhere(container, 'Project', 'Billing');
+      await settle();
+      expect(sendButton(container).disabled).toBe(false);
+    });
+
+    it('shows the branch the folder is on when it could not be taken back', async () => {
+      const { container, refuse } = await sendAndHold();
+      await refuse();
+      // Another tool moves the folder; nothing tells this screen.
+      shopBranch = 'dev';
+      window.geniro.switchBranch = vi.fn(() =>
+        Promise.reject(
+          new RemoteChannelDeniedError({
+            code: 'REMOTE_CHANNEL_DENIED',
+            channel: IPC.switchBranch,
+            reason: 'switches the branch',
+          }),
+        ),
       );
+      vi.mocked(window.geniro.getGitInfo).mockClear();
+      await clickRun(container, 'Other thread');
+      const read = window.geniro.getGitInfo;
+      window.geniro.getGitInfo = vi.fn(() => Promise.resolve(repoOn('main')));
+      await pressNewChat(container);
+      expect(pillText(container)).toBe('inShop·main');
+      window.geniro.getGitInfo = read;
+
+      await press(kept(container)[0]!, 'Open');
+      expect(noticeText(container)).toContain('can only be done on your Mac');
+      expect(pillText(container)).toBe('inShop·dev');
+
+      // The message keeps the branch it was written for.
+      await pressNewChat(container);
+      expect(kept(container)[0]?.textContent).toContain(REFUSED);
     });
 
     it('deletes a kept message on a press', async () => {
@@ -14388,7 +14442,7 @@ describe('Chats — where a new chat starts, and with what', () => {
     expect(staged()).toBe(1);
   });
 
-  it('keeps a message with its team when the team is deleted', async () => {
+  it('never hands a deleted team’s message to another agent by itself', async () => {
     teamApi.listTeams.mockResolvedValue([
       { slug: 'dev', name: 'Dev team', members: [] },
     ]);
@@ -14398,17 +14452,39 @@ describe('Chats — where a new chat starts, and with what', () => {
     await settle();
     await typeTask(container, 'for the team');
     await pressEnter(container);
-    expect(boxText(container)).toBe('for the team');
 
     teamApi.listTeams.mockResolvedValue([]);
     await act(async () => announceTeamsChanged());
     await settle();
-    expect(boxText(container)).toBe('');
-    const row = container.querySelector('[data-slot="unsent-messages"] li')!;
-    expect(row.textContent).toContain(
-      'Message to Dev team in proj · main was not sent: no such team. The team no longer exists.',
-    );
-    expect(api.createChat).not.toHaveBeenCalled();
+    for (let opened = 0; opened < 3; opened++) {
+      expect(boxText(container)).toBe('for the team');
+      expect(noticeText(container)).toBe(
+        'Dev team no longer exists. Choose who answers to send this.',
+      );
+      expect(whoTrigger(container).textContent).toContain('Dev team');
+      expect(sendButton(container).disabled).toBe(true);
+      await pressEnter(container);
+      expect(api.createChat).not.toHaveBeenCalled();
+      expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
+
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      await settle();
+      expect(boxText(container)).toBe('');
+      expect(whoTrigger(container).textContent).toContain('claude');
+      const row = container.querySelector('[data-slot="unsent-messages"] li')!;
+      expect(row.textContent).toContain(
+        'Message to Dev team in proj · main was not sent: no such team. The team no longer exists.',
+      );
+      await clickEl(row.querySelector('button[title^="Back"]')!);
+      await settle();
+    }
+
+    await clickEl(whoTrigger(container));
+    await clickEl(container.querySelector('button[title="claude"]')!);
+    await settle();
+    expect(noticeText(container)).toBe('');
+    await pressEnter(container);
+    expect(api.createChat).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a message whose branch was refused after the user had left it', async () => {

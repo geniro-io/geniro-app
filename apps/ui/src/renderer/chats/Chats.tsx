@@ -650,6 +650,7 @@ import {
 } from './turn-duration';
 import {
   type GoneFromPlace,
+  goneRecipientWords,
   type NewChatPlace,
   type UnsentMessage,
   UnsentMessages,
@@ -2193,7 +2194,7 @@ export function Chats({
     const refused = refusedHere.current;
     if (send !== null) {
       newChatSend.current = null;
-      send.place = newChatPlace(send.place);
+      send.place = newChatPlace();
       send.box = partFromNewChat();
       pendingSends.handOver(NEW_CHAT_DRAFT, send.box);
       return;
@@ -2209,7 +2210,14 @@ export function Chats({
         ? null
         : shown,
     );
-    const place = newChatPlace(refused.place);
+    const now = newChatPlace();
+    // The branch moves without the user, or stays where it could not be moved
+    // from; the message keeps the one it was written for until they pick.
+    const branch =
+      refused.place.setup.cwd === now.setup.cwd
+        ? (refused.place.setup.branch ?? now.setup.branch)
+        : now.setup.branch;
+    const place = { ...now, setup: { ...now.setup, branch } };
     const box = partFromNewChat();
     if (draftsRef.current.has(box)) {
       keepUnsent({ box, place, reason: refused.reason });
@@ -2221,7 +2229,19 @@ export function Chats({
       leaveNewChat();
     }
   }, []);
-  /** The new chat's place changed by itself: a message not taken yet stays with the old one. */
+  /** The user picked the new chat's branch: a refused message is for that one now. */
+  const pickBranch = useLatestCallback((): void => {
+    leaveSending();
+    const refused = refusedHere.current;
+    if (refused !== null) {
+      const { place } = refused;
+      refusedHere.current = {
+        ...refused,
+        place: { ...place, setup: { ...place.setup, branch: null } },
+      };
+    }
+  }, []);
+  /** Another device changed the new chat's folder: a message not taken yet stays with the old one. */
   const leaveUnsent = useLatestCallback((): void => {
     if (newChatSend.current !== null || refusedHere.current !== null) {
       leaveNewChat();
@@ -2765,15 +2785,22 @@ export function Chats({
   }, [active]);
 
   // A remembered team target can be gone (deleted/renamed on the Teams
-  // page): once the library has ACTUALLY loaded, fall back instead of keeping
-  // a dead selection. Gated on teamsLoaded so the initial empty list (or
-  // a failed fetch) never clobbers a target the restore just set.
-  useEffect(() => {
-    if (teamsLoaded && teamSlug && !teams.some((wf) => wf.slug === teamSlug)) {
-      leaveUnsent();
-      setTarget(CLI_KINDS[0]!);
+  // page). Gated on teamsLoaded so the initial empty list (or a failed fetch)
+  // never clobbers a target the restore just set.
+  const targetTeamGone =
+    teamsLoaded &&
+    teamSlug !== null &&
+    !teams.some((library) => library.slug === teamSlug);
+  /** The projects and teams listed since this screen opened, so one deleted under a message is still named. */
+  const listedNames = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    for (const { id, name } of projects) {
+      listedNames.current.set(id, name);
     }
-  }, [teamsLoaded, teamSlug, teams, leaveUnsent]);
+    for (const { slug, name } of teams) {
+      listedNames.current.set(`team:${slug}`, name);
+    }
+  }, [projects, teams]);
 
   /** Composer target change — remembered as the default for next time. */
   const changeTarget = useLatestCallback((value: string): void => {
@@ -5123,10 +5150,9 @@ export function Chats({
   const pickFolder = useLatestCallback(async (): Promise<void> => {
     const chosen = await window.geniro.pickProjectFolder();
     if (chosen) {
-      leaveSending();
-      chooseFolder(chosen);
+      pickChatFolder(chosen);
     }
-  }, [chooseFolder, leaveSending]);
+  }, []);
 
   const projectFolder =
     projects.find((project) => project.id === composerProject.projectId)
@@ -5375,19 +5401,46 @@ export function Chats({
 
   // The folder's own project, by the rule a new run follows; asked again when
   // the projects change, so one made or moved meanwhile is seen.
-  // A chosen project deleted since falls back to the folder's own, so the chip
-  // and the run agree; an unanswered list keeps the choice.
+  // An unanswered list keeps the choice.
   const chosenProjectGone =
     projectRefs !== null &&
-    composerProject.source !== 'folder' &&
     composerProject.projectId !== null &&
+    (composerProject.source !== 'folder' ||
+      listedNames.current.has(composerProject.projectId)) &&
     !projectRefs.some((project) => project.id === composerProject.projectId);
-  useEffect(() => {
+  /**
+   * The new chat's team or project was deleted. An empty box falls back to the
+   * default agent and the folder's own project; one that holds a message keeps
+   * both, and its Send waits until the user picks who and what it is for.
+   */
+  const recipientGone = targetTeamGone || chosenProjectGone;
+  const settleGoneRecipient = useLatestCallback((): void => {
+    const empty =
+      composerOwnerRef.current === NEW_CHAT_DRAFT
+        ? composerText.get() === '' && attachmentsRef.current.length === 0
+        : !draftsRef.current.has(NEW_CHAT_DRAFT);
+    if (targetTeamGone && empty) {
+      setTarget(CLI_KINDS[0]!);
+    }
     if (chosenProjectGone) {
-      leaveUnsent();
+      setComposerProject((current) =>
+        empty ? FOLDER_PROJECT : { ...current, source: 'manual' },
+      );
+    }
+  }, []);
+  useEffect(() => {
+    if (recipientGone) {
+      settleGoneRecipient();
+    }
+  }, [recipientGone, activeRunId, unsentMessages, settleGoneRecipient]);
+  /** A folder picked by hand: also the answer to where a deleted project's message goes. */
+  const pickChatFolder = useLatestCallback((chosen: string): void => {
+    leaveSending();
+    if (chosenProjectGone) {
       setComposerProject(FOLDER_PROJECT);
     }
-  }, [chosenProjectGone, leaveUnsent]);
+    chooseFolder(chosen);
+  }, []);
 
   const folderProjectFor = composerProject.source === 'folder' ? folder : null;
   useEffect(() => {
@@ -5974,10 +6027,14 @@ export function Chats({
    *  re-mark every other row in the same frame. */
   const closeOpenThread = useLatestCallback((): void => {
     deactivateRun();
+    if (chosenProjectGone) {
+      settleGoneRecipient();
+      return;
+    }
     setComposerProject((current) =>
       current.source === 'folder' ? current : FOLDER_PROJECT,
     );
-  }, [deactivateRun]);
+  }, [deactivateRun, settleGoneRecipient]);
 
   /** The sidebar's + : back to the new-run composer. Nothing is created —
    *  the run (chat or team) is only seeded when the composer sends. The
@@ -5985,6 +6042,9 @@ export function Chats({
   const newChat = useLatestCallback((): void => {
     leaveNewChat();
     closeOpenThread();
+    if (recipientGone) {
+      settleGoneRecipient();
+    }
     refreshRuns();
     void git.refresh();
   }, [leaveNewChat, closeOpenThread, refreshRuns]);
@@ -6521,7 +6581,12 @@ export function Chats({
     // An image on its own is a complete message; only the fully empty composer
     // is a no-op. A paste still being read is refused rather than sent without
     // the image — see `useAttachments`' `reading`.
-    if ((!text && images.length === 0) || streaming || attachBusy) {
+    if (
+      (!text && images.length === 0) ||
+      streaming ||
+      attachBusy ||
+      recipientGone
+    ) {
       return;
     }
     setError(null);
@@ -8622,47 +8687,39 @@ export function Chats({
     setComposerFocusRequests((n) => n + 1);
   }, []);
 
-  /** The new chat as its page stands; `before` names what was deleted since. */
-  const newChatPlace = useLatestCallback(
-    (before: NewChatPlace | null = null): NewChatPlace => {
-      const { projectId, source } = composerProject;
-      const project = projects.find(({ id }) => id === projectId);
-      const cwd = folder ?? projectFolder;
-      const move = branchMove.current;
-      const setup = captureRunConfig({
-        name: '',
-        target,
-        cwd,
-        branch:
-          (move?.cwd === cwd ? move.branch : null) ??
-          (git.info.isRepo ? git.info.branch : null),
-        configDir,
-        models,
-        efforts,
-        contextWindows,
-        modelParameters,
-        approval: approvalMode,
-        projectId,
-      });
-      return {
-        setup,
-        projectSource: source,
-        projectName:
-          project?.name ??
-          (projectId !== null && before?.setup.projectId === projectId
-            ? before.projectName
-            : null),
-        teamName:
-          teamSlug === null
-            ? null
-            : (teamNames.get(teamSlug) ??
-              (before?.setup.target === target ? before.teamName : null) ??
-              teamSlug),
-        otherFolder: project !== undefined && project.folder !== cwd,
-      };
-    },
-    [],
-  );
+  const goneProjectName = (id: string | null): string | null =>
+    id === null ? null : (listedNames.current.get(id) ?? null);
+  const listedTeamName = (slug: string): string =>
+    listedNames.current.get(`team:${slug}`) ?? slug;
+  /** The new chat as its page stands. */
+  const newChatPlace = useLatestCallback((): NewChatPlace => {
+    const { projectId, source } = composerProject;
+    const project = projects.find(({ id }) => id === projectId);
+    const cwd = folder ?? projectFolder;
+    const move = branchMove.current;
+    const setup = captureRunConfig({
+      name: '',
+      target,
+      cwd,
+      branch:
+        (move?.cwd === cwd ? move.branch : null) ??
+        (git.info.isRepo ? git.info.branch : null),
+      configDir,
+      models,
+      efforts,
+      contextWindows,
+      modelParameters,
+      approval: approvalMode,
+      projectId,
+    });
+    return {
+      setup,
+      projectSource: source,
+      projectName: project?.name ?? goneProjectName(projectId),
+      teamName: teamSlug === null ? null : listedTeamName(teamSlug),
+      otherFolder: project !== undefined && project.folder !== cwd,
+    };
+  }, []);
 
   /**
    * Put the cursor back where the user types, after a fast action wrote into
@@ -8889,14 +8946,14 @@ export function Chats({
               : `${asked} ${branch}, which is checked out in the worktree at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
           );
         }
-        // Re-read either way: the chip must show the branch the folder is
-        // ACTUALLY on, and a configuration naming the folder already selected
-        // changes nothing the hook would read for.
-        await git.refresh(cwd);
         return result.ok;
       } catch (err) {
         tell(stripFailureOf(err, { action: `switch to ${branch}` }).message);
         return false;
+      } finally {
+        // Re-read whatever came of it: the chip must show the branch the folder
+        // is ACTUALLY on, and one already selected is read for nothing else.
+        await git.refresh(cwd);
       }
     },
     [git, setRunConfigBranchNotice],
@@ -9004,15 +9061,12 @@ export function Chats({
       setSendFailure(null);
       setRunConfigBranchNotice(null);
       git.clearError();
-      const gone = goneFromPlace(place);
       seedNewChat(
-        gone.team ? { ...applied, target: CLI_KINDS[0]! } : applied,
-        gone.project
-          ? FOLDER_PROJECT
-          : {
-              projectId: place.setup.projectId ?? null,
-              source: place.projectSource,
-            },
+        applied,
+        {
+          projectId: place.setup.projectId ?? null,
+          source: goneFromPlace(place).project ? 'manual' : place.projectSource,
+        },
         'This message is for',
       );
       moveDraft(box, NEW_CHAT_DRAFT);
@@ -9060,38 +9114,60 @@ export function Chats({
    * work is the guard doing its job, and it comes with an offer to pull the
    * branch up to date without losing that work.
    */
+  const goneRecipient = !recipientGone
+    ? null
+    : {
+        team:
+          targetTeamGone && teamSlug !== null ? listedTeamName(teamSlug) : null,
+        project: chosenProjectGone
+          ? (goneProjectName(composerProject.projectId) ?? 'The project')
+          : null,
+      };
+  /** Why the new chat's Send waits, or null: its team or project was deleted. */
+  const sendWaitsFor =
+    goneRecipient === null || !hasContent || pendingSends.holds(NEW_CHAT_DRAFT)
+      ? null
+      : goneRecipientWords(goneRecipient);
   const composerNotice: GitNotice | null =
-    error !== null && !listShowsItsFailure
+    sendWaitsFor !== null
       ? {
-          message: stripMessageOf(error).message,
-          tone: 'error',
+          message: sendWaitsFor,
+          tone: 'warning',
           offerPull: false,
           carryTo: null,
           useFolder: null,
         }
-      : (attachments.error ?? fileAttach.error) !== null
+      : error !== null && !listShowsItsFailure
         ? {
-            message: (attachments.error ?? fileAttach.error)!,
+            message: stripMessageOf(error).message,
             tone: 'error',
             offerPull: false,
             carryTo: null,
             useFolder: null,
           }
-        : (git.notice ??
-          (runConfigBranchNotice === null ||
-          runConfigBranchNotice.cwd !== folder
-            ? null
-            : {
-                message: runConfigBranchNotice.message,
-                tone: 'warning',
-                offerPull: false,
-                carryTo: null,
-                // No offer here, deliberately: a configuration names a FOLDER
-                // as well as a branch, so pointing the run at the worktree that
-                // holds the branch would run it somewhere the user's own saved
-                // answer does not name. The sentence still says where it is.
-                useFolder: null,
-              }));
+        : (attachments.error ?? fileAttach.error) !== null
+          ? {
+              message: (attachments.error ?? fileAttach.error)!,
+              tone: 'error',
+              offerPull: false,
+              carryTo: null,
+              useFolder: null,
+            }
+          : (git.notice ??
+            (runConfigBranchNotice === null ||
+            runConfigBranchNotice.cwd !== folder
+              ? null
+              : {
+                  message: runConfigBranchNotice.message,
+                  tone: 'warning',
+                  offerPull: false,
+                  carryTo: null,
+                  // No offer here, deliberately: a configuration names a FOLDER
+                  // as well as a branch, so pointing the run at the worktree that
+                  // holds the branch would run it somewhere the user's own saved
+                  // answer does not name. The sentence still says where it is.
+                  useFolder: null,
+                }));
   /**
    * The worktree the strip is offering, hoisted out of the notice so the click
    * handler closes over a `const` string: TypeScript drops the narrowing of a
@@ -14887,15 +14963,12 @@ export function Chats({
                                   }}
                                   folder={folder}
                                   recentFolders={recentFolders}
-                                  onChooseFolder={(chosen) => {
-                                    leaveSending();
-                                    chooseFolder(chosen);
-                                  }}
+                                  onChooseFolder={pickChatFolder}
                                   onBrowseFolder={() => void pickFolder()}
                                   git={git.info}
                                   onSwitchBranch={(branch) => {
                                     if (folder !== null) {
-                                      leaveSending();
+                                      pickBranch();
                                       trackBranchMove(
                                         folder,
                                         branch,
@@ -14951,17 +15024,20 @@ export function Chats({
                                               : 'Send'
                                         }
                                         title={
-                                          sendPending
-                                            ? SENDING_LABEL
-                                            : attachBusy
-                                              ? attachBusyTitle
-                                              : teamSlug
-                                                ? 'Start run'
-                                                : 'Send'
+                                          sendWaitsFor !== null
+                                            ? sendWaitsFor
+                                            : sendPending
+                                              ? SENDING_LABEL
+                                              : attachBusy
+                                                ? attachBusyTitle
+                                                : teamSlug
+                                                  ? 'Start run'
+                                                  : 'Send'
                                         }
                                         disabled={
                                           (!hasContent && !attachBusy) ||
-                                          streaming
+                                          streaming ||
+                                          recipientGone
                                         }
                                         busy={attachBusy || sendPending}
                                         sending={sendPending}
@@ -14979,6 +15055,11 @@ export function Chats({
                                     }>
                                     <WhoChip
                                       openRequest={composerSettingsRequest}
+                                      who={
+                                        targetTeamGone && teamSlug !== null
+                                          ? listedTeamName(teamSlug)
+                                          : undefined
+                                      }
                                       target={target}
                                       teams={teams}
                                       cliDetections={cliDetections}
@@ -15130,14 +15211,33 @@ export function Chats({
                                   <ErrorBanner
                                     message={composerNotice.message}
                                     detail={
-                                      shownSendFailure?.detail ??
-                                      (error === null
+                                      sendWaitsFor !== null
                                         ? null
-                                        : stripMessageOf(error).detail)
+                                        : (shownSendFailure?.detail ??
+                                          (error === null
+                                            ? null
+                                            : stripMessageOf(error).detail))
                                     }
                                     tone={composerNotice.tone}
                                     action={
-                                      noticeUseFolder !== null ? (
+                                      sendWaitsFor !== null ? (
+                                        chosenProjectGone && folder !== null ? (
+                                          <Button
+                                            type="button"
+                                            variant="link"
+                                            size="sm"
+                                            className={cn(
+                                              'h-5 shrink-0 p-0 text-xs',
+                                              PHONE_TOUCH_REACH_TALL_CLASS,
+                                            )}
+                                            title={`Send without the project, in ${folder}`}
+                                            onClick={() =>
+                                              pickChatFolder(folder)
+                                            }>
+                                            Use this folder
+                                          </Button>
+                                        ) : null
+                                      ) : noticeUseFolder !== null ? (
                                         // The way out of a branch another worktree
                                         // holds: git will never check it out twice, so
                                         // the only route to that branch is the folder
@@ -15156,8 +15256,7 @@ export function Chats({
                                             // checked out there, so there is nothing
                                             // left to switch, and `useGitInfo` re-reads
                                             // on its own when the directory changes.
-                                            leaveSending();
-                                            chooseFolder(noticeUseFolder);
+                                            pickChatFolder(noticeUseFolder);
                                             git.clearError();
                                           }}>
                                           Use that folder
@@ -15180,7 +15279,7 @@ export function Chats({
                                           }}
                                           onCarry={() => {
                                             if (folder !== null) {
-                                              leaveSending();
+                                              pickBranch();
                                               trackBranchMove(
                                                 folder,
                                                 composerNotice.carryTo,
@@ -15191,7 +15290,11 @@ export function Chats({
                                         />
                                       )
                                     }
-                                    onDismiss={dismissError}
+                                    onDismiss={
+                                      sendWaitsFor === null
+                                        ? dismissError
+                                        : undefined
+                                    }
                                   />
                                 ) : null
                               }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
 import { Field } from '../components/field';
@@ -64,17 +64,39 @@ export function TeamMetaDialog({
     DEFAULT_MAX_ACTIVE_TURNS,
   );
 
+  const prefilled = useRef<{
+    name: string;
+    description: string;
+    limit: number | undefined;
+  } | null>(null);
+  const limit = useRef<number | undefined>(undefined);
+  limit.current = limited ? maxActiveTurns : undefined;
+
   // A reopened dialog starts from `initial` (or blank) — never from the
-  // previous visit's abandoned draft.
+  // previous visit's abandoned draft. While it stays open, a change of the team
+  // under it reaches only the fields the user has not changed.
   useEffect(() => {
-    if (open) {
-      name.set(initial?.name ?? '');
-      description.set(initial?.description ?? '');
-      setLimited(initial?.maxActiveTurns !== undefined);
-      setMaxActiveTurns(initial?.maxActiveTurns ?? DEFAULT_MAX_ACTIVE_TURNS);
+    if (!open) {
+      prefilled.current = null;
+      return;
     }
-    // `initial` is compared by its fields: a rename dialog reopened for the
-    // same team must reset even when the caller rebuilt the object.
+    const next = {
+      name: initial?.name ?? '',
+      description: initial?.description ?? '',
+      limit: initial?.maxActiveTurns,
+    };
+    const held = prefilled.current;
+    prefilled.current = next;
+    if (held === null || name.get() === held.name) {
+      name.set(next.name);
+    }
+    if (held === null || description.get() === held.description) {
+      description.set(next.description);
+    }
+    if (held === null || limit.current === held.limit) {
+      setLimited(next.limit !== undefined);
+      setMaxActiveTurns(next.limit ?? DEFAULT_MAX_ACTIVE_TURNS);
+    }
   }, [
     open,
     initial?.name,

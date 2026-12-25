@@ -43,6 +43,7 @@ export function ScheduleFireRow({
     fire.runId !== null && fire.runId === schedule.busyRun?.runId
       ? schedule.busy
       : null,
+    fire.reason,
   );
   const when = formatWhen(fire.dueAt);
   const opensChat = fire.runId !== null || fire.chatDeleted;
@@ -50,7 +51,7 @@ export function ScheduleFireRow({
     fire.state === ScheduleFireState.Skipped
       ? 'Skipped — previous run still working'
       : fire.state === ScheduleFireState.Missed
-        ? `Missed — Geniro was closed${fire.missedCount > 1 ? ` ×${fire.missedCount}` : ''}`
+        ? `Missed — ${fire.reason ?? 'Geniro was closed'}${fire.missedCount > 1 ? ` ×${fire.missedCount}` : ''}`
         : null;
   return (
     <li

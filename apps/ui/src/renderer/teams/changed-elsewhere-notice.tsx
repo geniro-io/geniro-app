@@ -9,9 +9,11 @@ import { Button } from '../components/ui/button';
 export function ChangedElsewhereNotice({
   label,
   onReload,
+  action = 'Reload',
 }: {
   label: string;
   onReload: () => void;
+  action?: string;
 }): React.JSX.Element {
   return (
     <div
@@ -25,7 +27,7 @@ export function ChangedElsewhereNotice({
         variant="secondary"
         className="shrink-0"
         onClick={onReload}>
-        Reload
+        {action}
       </Button>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   type NewTaskAttachments,
   NewTaskDialog,
   type NewTaskInput,
+  useProjectGoneUnderDialog,
 } from './new-task-dialog';
 import type { TaskFieldsContext } from './task-fields';
 
@@ -112,6 +113,74 @@ const submit = (): void => {
     button.click();
   });
 };
+
+describe('a project deleted while the dialog is open', () => {
+  const ATLAS = { id: 'p1', name: 'Atlas' };
+  const BOREALIS = { id: 'p2', name: 'Borealis' };
+
+  function watch(): {
+    show: (
+      open: boolean,
+      current: typeof ATLAS | null,
+      projects: readonly (typeof ATLAS)[],
+    ) => void;
+    read: () => string | null;
+  } {
+    const { root: probe } = openRoot();
+    let gone: string | null = null;
+    function Probe(props: {
+      open: boolean;
+      current: typeof ATLAS | null;
+      projects: readonly (typeof ATLAS)[];
+    }): null {
+      gone = useProjectGoneUnderDialog(
+        props.open,
+        props.current,
+        props.projects,
+      );
+      return null;
+    }
+    return {
+      show: (open, current, projects) => {
+        act(() => {
+          probe.render(
+            <Probe open={open} current={current} projects={projects} />,
+          );
+        });
+      },
+      read: () => gone,
+    };
+  }
+
+  it('names the project that went, never one the user switched away from', () => {
+    const probe = watch();
+    probe.show(true, ATLAS, [ATLAS, BOREALIS]);
+    probe.show(true, BOREALIS, [ATLAS, BOREALIS]);
+    expect(probe.read()).toBeNull();
+
+    probe.show(true, ATLAS, [ATLAS]);
+
+    expect(probe.read()).toBe('Borealis');
+  });
+
+  it('forgets it once the dialog closes', () => {
+    const probe = watch();
+    probe.show(true, BOREALIS, [ATLAS, BOREALIS]);
+    probe.show(true, ATLAS, [ATLAS]);
+    probe.show(false, ATLAS, [ATLAS]);
+    probe.show(true, ATLAS, [ATLAS]);
+
+    expect(probe.read()).toBeNull();
+  });
+
+  it('says where the task goes now', () => {
+    open({ projectName: 'Atlas', goneProject: 'Borealis' });
+
+    expect(document.body.textContent).toContain(
+      'Borealis was deleted, so this task now goes to Atlas.',
+    );
+  });
+});
 
 describe('the properties a draft carries', () => {
   it('offers the projects a card can land in, first in the row, where the board shows several', () => {

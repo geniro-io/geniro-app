@@ -42,6 +42,7 @@ export function SaveState({
   onOpenChat,
   chatWorkingLabel = 'A chat is changing this',
   elsewhereLabel = 'Changed elsewhere',
+  reloadLabel = 'Reload',
   errorReason,
 }: {
   state: SaveStateKind;
@@ -50,6 +51,7 @@ export function SaveState({
   onOpenChat?: () => void;
   chatWorkingLabel?: string;
   elsewhereLabel?: string;
+  reloadLabel?: string;
   errorReason?: string;
 }): React.JSX.Element {
   return (
@@ -114,7 +116,7 @@ export function SaveState({
             size="sm"
             className="shrink-0"
             onClick={onReload}>
-            Reload
+            {reloadLabel}
           </Button>
         </Cell>
       ) : null}

@@ -1,5 +1,5 @@
 import { FileText, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
 import { ConfirmActionButton } from './confirm-action-button';
@@ -156,6 +156,19 @@ export function InstructionBlockCard({
     }
     onOpenChange?.(next);
   };
+  const rowRef = useRef<HTMLButtonElement | null>(null);
+  const shutRef = useRef<HTMLButtonElement | null>(null);
+  const pressed = useRef(false);
+  const toggle = (next: boolean): void => {
+    pressed.current = true;
+    setOpen(next);
+  };
+  useLayoutEffect(() => {
+    if (pressed.current) {
+      pressed.current = false;
+      (isOpen ? shutRef : rowRef).current?.focus({ preventScroll: true });
+    }
+  }, [isOpen]);
   const name = title.trim() || 'Untitled block';
   const at = (field: InstructionBlockIssue['field']): InstructionBlockIssue[] =>
     issues.filter((issue) => issue.field === field);
@@ -173,10 +186,11 @@ export function InstructionBlockCard({
         data-open="false"
         className="flex">
         <button
+          ref={rowRef}
           type="button"
           aria-expanded={false}
           className={cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS)}
-          onClick={() => setOpen(true)}>
+          onClick={() => toggle(true)}>
           <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
             <span className="truncate">
               {title.trim() || firstLineOf(text) || name}
@@ -238,12 +252,13 @@ export function InstructionBlockCard({
           />
         )}
         <Button
+          ref={shutRef}
           type="button"
           variant="ghost"
           size="icon"
           aria-label="Shut block"
           title="Shut block"
-          onClick={() => setOpen(false)}>
+          onClick={() => toggle(false)}>
           <FoldChevron open />
         </Button>
       </div>

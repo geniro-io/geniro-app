@@ -5,6 +5,7 @@ import {
   FileText,
   FolderGit2,
   History,
+  Info,
   MessagesSquare,
   MoreHorizontal,
   Pencil,
@@ -43,6 +44,7 @@ import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
+import { useNotice } from '../components/action-notice';
 import {
   CommitMarkingRow,
   ownCommitMarking,
@@ -84,6 +86,7 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import {
   createDaemonApis,
   daemonErrorCode,
+  daemonErrorStatus,
   describeDaemonError,
   describeSaveFailure,
 } from '../daemon-api';
@@ -157,7 +160,7 @@ import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
 import { TeamOpening, TeamPage, type TeamSection } from './team-page';
 import { TeamUsedBy } from './team-used-by';
-import { validateTeam } from './team-validate';
+import { repeatedBlockIssues, validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
 import { teamLibraryWrites } from './team-write-signals';
 import { TeamsLibrary } from './teams-library';
@@ -189,16 +192,19 @@ import { useTeamVersions } from './use-team-versions';
 
 const NO_MEMBERS: readonly TeamMember[] = [];
 
+const blocksOnDisk = new WeakSet<InstructionBlock>();
+
 /** Everything the daemon would refuse about a team as it stands. */
 function problemsOf(team: Team) {
   const shape = validateTeam(team);
   const memberIssues = new Map(
     team.members.map((member) => [member.id, validateMember(member)]),
   );
+  const repeats = repeatedBlockIssues(team.instructionBlocks, blocksOnDisk);
   const blockIssues = new Map(
     team.instructionBlocks.map((block) => [
       block.id,
-      validateInstructionBlock(block),
+      [...validateInstructionBlock(block), ...(repeats.get(block.id) ?? [])],
     ]),
   );
   const stageFields = validateStageFields(team.stages);
@@ -277,13 +283,21 @@ function drawnFactsOf(team: Team | null): string {
   return facts;
 }
 const ELSEWHERE_LABEL = 'Changed elsewhere — your edits are not saved';
+const DELETED_LABEL = 'Deleted elsewhere — your edits are not saved';
+const SAVE_AS_NEW = 'Save as new team';
+const FLUSH_ROUNDS = 5;
 const AGENT_CHANGED = 'Reloaded — the agent changed this team';
 const CHANGED_ELSEWHERE = 'Reloaded — this team was changed elsewhere';
 /** How long a one-off outcome (an export path) stays on the page. */
 const NOTICE_TTL_MS = 6_000;
 
 /** The member the sheet shows. */
-type Selection = { kind: 'member'; id: string; mcpOpen?: boolean } | null;
+type Selection = {
+  kind: 'member';
+  id: string;
+  mcpOpen?: boolean;
+  backup?: { index: number };
+} | null;
 
 /** An inspector edit to a member: any field but its id. */
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
@@ -365,6 +379,9 @@ export function Teams({
   const metaBeforeRename = useRef<TeamMeta | null>(null);
   const loadTeam = (next: Team | null): void => {
     metaBeforeRename.current = null;
+    for (const block of next?.instructionBlocks ?? []) {
+      blocksOnDisk.add(block);
+    }
     teamStore.set(next);
     setLoads((count) => count + 1);
   };
@@ -457,10 +474,16 @@ export function Teams({
   /** The file changed under edits the editor still holds; autosave holds off until Reload. */
   const [staleCopy, setStaleCopy] = useState(false);
   const staleRef = useRef(false);
-  const holdStale = useLatestCallback((stale: boolean): void => {
-    staleRef.current = stale;
-    setStaleCopy(stale);
-  }, []);
+  const [deletedCopy, setDeletedCopy] = useState(false);
+  const holdStale = useLatestCallback(
+    (stale: boolean, deleted = false): void => {
+      staleRef.current = stale;
+      setStaleCopy(stale);
+      setDeletedCopy(deleted);
+    },
+    [],
+  );
+  const inAppNotice = useNotice();
   const [stagesDialog, setStagesDialog] = useState<{
     stageId: string | null;
     add: boolean;
@@ -804,6 +827,17 @@ export function Teams({
         if (openGeneration.current === generation) {
           if (daemonErrorCode(err) === 'TEAM_CHANGED') {
             holdStale(true);
+            if (activeSlug !== null) {
+              void api.getTeam({ slug: activeSlug }).catch((gone: unknown) => {
+                if (
+                  daemonErrorStatus(gone) === 404 &&
+                  openGeneration.current === generation &&
+                  staleRef.current
+                ) {
+                  holdStale(true, true);
+                }
+              });
+            }
           } else {
             saveError.current = describeSaveFailure(err, 'the team');
             setError(saveError.current);
@@ -824,6 +858,7 @@ export function Teams({
   // is in flight, while the chat's agent edits the same file, after a refused
   // stale save, and while the team has a problem the daemon would refuse.
   const autosave = useAutosave({
+    client,
     enabled:
       started &&
       activeSlug !== null &&
@@ -849,10 +884,19 @@ export function Teams({
 
   /** Writes what is typed but not yet in the editor, then everything pending. */
   const flushTeam = useLatestCallback(async (): Promise<boolean> => {
-    await Promise.resolve();
-    pendingTexts.commitAll();
-    return autosave.flush();
-  }, [pendingTexts, autosave.flush]);
+    for (let round = 0; round < FLUSH_ROUNDS; round += 1) {
+      await Promise.resolve();
+      pendingTexts.commitAll();
+      if (!(await autosave.flush())) {
+        return false;
+      }
+      pendingTexts.commitAll();
+      if (!autosave.unsaved()) {
+        return true;
+      }
+    }
+    return false;
+  }, [pendingTexts, autosave.flush, autosave.unsaved]);
 
   useUnsavedEdits({
     name: `the team “${team?.name ?? ''}”`,
@@ -952,13 +996,46 @@ export function Teams({
         );
         await refreshList();
       } catch (err) {
-        if (openGeneration.current === generation) {
-          setError(describeDaemonError(err));
+        if (openGeneration.current !== generation) {
+          return;
         }
+        if (daemonErrorStatus(err) === 404 && autosave.unsaved()) {
+          holdStale(true, true);
+          return;
+        }
+        setError(describeDaemonError(err));
       }
     },
     [api, activeSlug, refreshList],
   );
+
+  const saveAsNewTeam = useLatestCallback(async (): Promise<void> => {
+    if (!api) {
+      return;
+    }
+    pendingTexts.commitAll();
+    const current = teamStore.get();
+    if (current === null) {
+      return;
+    }
+    const generation = openGeneration.current;
+    setError(null);
+    try {
+      const saved = await api.createTeam({
+        createTeamDto: { team: normalizedTeam(current) },
+      });
+      if (openGeneration.current !== generation) {
+        return;
+      }
+      loadedHashRef.current = saved.hash;
+      setActiveSlug(saved.slug);
+      holdStale(false);
+      markSaved(saved.slug, snapshotOf(current));
+      await refreshList();
+    } catch (err) {
+      setError(describeDaemonError(err));
+    }
+  }, [api, refreshList, pendingTexts]);
 
   /**
    * The open team may have been written elsewhere: another device, an approved
@@ -1186,7 +1263,15 @@ export function Teams({
           knowledge: question.knowledgeFate,
         });
         await refreshList();
-        setError(renamedNotice(knowledgeRenamed));
+        const renamed = renamedNotice(knowledgeRenamed);
+        if (renamed !== null) {
+          inAppNotice.show({
+            id: 'team-delete-renamed',
+            icon: <Info className="size-[14px]" />,
+            title: 'Knowledge documents moved',
+            detail: renamed,
+          });
+        }
         return true;
       } catch (err) {
         setError(describeDaemonError(err));
@@ -1194,7 +1279,7 @@ export function Teams({
         return false;
       }
     },
-    [api, refreshList],
+    [api, refreshList, inAppNotice],
   );
 
   const confirmDelete = useLatestCallback(async (): Promise<void> => {
@@ -1462,19 +1547,25 @@ export function Teams({
       if (!path) {
         return;
       }
+      const written = await flushTeam();
       await api.exportTeam({
         slug: activeSlug,
         exportTeamDto: { path },
       });
+      const exported = team?.members.some(
+        (member) => member.avatar?.kind === 'picture',
+      )
+        ? `Exported to ${path}. Member pictures stay on this Mac.`
+        : `Exported to ${path}`;
       setNotice(
-        team?.members.some((member) => member.avatar?.kind === 'picture')
-          ? `Exported to ${path}. Member pictures stay on this Mac.`
-          : `Exported to ${path}`,
+        written
+          ? exported
+          : `${exported.replace(/\.$/, '')}. Your unsaved edits are not in the file.`,
       );
     } catch (err) {
       setError(describeDaemonError(err));
     }
-  }, [api, activeSlug]);
+  }, [api, activeSlug, flushTeam]);
 
   const editTeam = useLatestCallback(
     (change: (current: Team) => Team): void => {
@@ -1594,9 +1685,16 @@ export function Teams({
   const mcpSignIn = useMemberMcpSignIn(apis, {
     onSettled: () => memberMcp.refresh(),
   });
-  const openMember = (memberId: string): void => {
+  const openMember = (
+    memberId: string,
+    poolMember: number | null = null,
+  ): void => {
     setFocusNameOf(null);
-    setSelection({ kind: 'member', id: memberId });
+    setSelection({
+      kind: 'member',
+      id: memberId,
+      ...(poolMember === null ? {} : { backup: { index: poolMember - 2 } }),
+    });
   };
   const openMemberMcp = ({
     memberId,
@@ -2084,15 +2182,21 @@ export function Teams({
             ? 'error'
             : null,
     chatWorkingLabel: 'The builder chat is changing this team',
-    elsewhereLabel: ELSEWHERE_LABEL,
+    elsewhereLabel: deletedCopy ? DELETED_LABEL : ELSEWHERE_LABEL,
+    ...(deletedCopy ? { reloadLabel: SAVE_AS_NEW } : {}),
     ...(builderChat.reading === null
       ? {}
       : { onOpenChat: () => onOpenThread?.(builderChat.reading!.id) }),
-    onReload: reloadTeam,
+    onReload: deletedCopy ? () => void saveAsNewTeam() : reloadTeam,
     ...(invalid ? {} : { onRetry: () => void flushTeam() }),
   };
 
   const stale = teamSaveStateProps.held === 'changed-elsewhere';
+  const elsewhereNotice: React.ComponentProps<typeof ChangedElsewhereNotice> = {
+    label: teamSaveStateProps.elsewhereLabel ?? ELSEWHERE_LABEL,
+    onReload: teamSaveStateProps.onReload ?? reloadTeam,
+    ...(deletedCopy ? { action: SAVE_AS_NEW } : {}),
+  };
   /** The held state in the words a header under 640px has room for. */
   const compactSaveState = stale ? (
     <SaveState state="error" />
@@ -2102,11 +2206,13 @@ export function Teams({
 
   const writeHeldReason = chatWorking
     ? 'The chat’s agent is working on this team.'
-    : staleCopy
-      ? 'This copy of the team is out of date — reload it first.'
-      : invalid
-        ? 'This team has problems to fix first.'
-        : null;
+    : deletedCopy
+      ? 'This team was deleted — save it as a new team first.'
+      : staleCopy
+        ? 'This copy of the team is out of date — reload it first.'
+        : invalid
+          ? 'This team has problems to fix first.'
+          : null;
 
   const statuses = (
     <>
@@ -2115,7 +2221,7 @@ export function Teams({
           <ErrorText>{error}</ErrorText>
         </FloatingStatusCard>
       ) : null}
-      {notice !== null && !error ? (
+      {notice !== null ? (
         <FloatingStatusCard>
           <p
             role="status"
@@ -2127,10 +2233,7 @@ export function Teams({
       ) : null}
       {stale ? (
         <FloatingStatusCard className="@min-[640px]:hidden">
-          <ChangedElsewhereNotice
-            label={ELSEWHERE_LABEL}
-            onReload={reloadTeam}
-          />
+          <ChangedElsewhereNotice {...elsewhereNotice} />
         </FloatingStatusCard>
       ) : null}
     </>
@@ -2589,10 +2692,7 @@ export function Teams({
                 )}
                 saveTrouble={
                   stale ? (
-                    <ChangedElsewhereNotice
-                      label={ELSEWHERE_LABEL}
-                      onReload={reloadTeam}
-                    />
+                    <ChangedElsewhereNotice {...elsewhereNotice} />
                   ) : (
                     (compactSaveState ?? (
                       <TeamSaveState {...teamSaveStateProps} onlyTrouble />
@@ -2618,6 +2718,7 @@ export function Teams({
                 active={active}
                 focusName={focusNameOf === selected.id}
                 openTools={selection?.mcpOpen === true}
+                openBackup={selection?.backup ?? null}
                 runsOn={(onOpen) => (
                   <MemberRunsOn
                     agentsApi={apis?.agents ?? null}

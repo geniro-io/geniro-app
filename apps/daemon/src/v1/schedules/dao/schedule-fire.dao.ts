@@ -49,20 +49,15 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
   async latestOf(
     scheduleIds: readonly string[],
   ): Promise<Map<string, ScheduleFire>> {
-    const rows =
-      scheduleIds.length === 0
-        ? []
-        : await this.getRepo(this.em.fork()).find(
-            {
-              scheduleId: { $in: [...scheduleIds] },
-              state: { $ne: 'claimed' },
-            },
-            { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
-          );
+    const em = this.em.fork();
     const latest = new Map<string, ScheduleFire>();
-    for (const row of rows) {
-      if (!latest.has(row.scheduleId)) {
-        latest.set(row.scheduleId, row);
+    for (const scheduleId of scheduleIds) {
+      const row = await this.getRepo(em).findOne(
+        { scheduleId, state: { $ne: 'claimed' } },
+        { orderBy: { createdAt: 'desc' }, disableIdentityMap: true },
+      );
+      if (row !== null) {
+        latest.set(scheduleId, row);
       }
     }
     return latest;

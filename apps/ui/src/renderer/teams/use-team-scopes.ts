@@ -13,31 +13,33 @@ export interface TeamScopesReading {
   retry?: () => void;
 }
 
-/** The projects a team's overlay list names, read once per team. */
+const NO_SCOPES: TeamOverlayScope[] = [];
+
+/** The projects a team's overlay list names, read once per team and again when `readKey` moves. */
 export function useTeamScopes(
   api: TeamsApi | null,
   slug: string | null,
   readKey: unknown = null,
 ): TeamScopesReading {
-  const [scopes, setScopes] = useState<TeamOverlayScope[]>([]);
+  const [held, setHeld] = useState<{
+    api: TeamsApi;
+    slug: string;
+    scopes: TeamOverlayScope[];
+  } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [asked, setAsked] = useState(0);
-  const retry = useLatestCallback(() => setAsked((held) => held + 1), []);
+  const retry = useLatestCallback(() => setAsked((count) => count + 1), []);
   useEffect(() => {
-    setScopes([]);
     setFailed(false);
-    setLoaded(false);
     if (api === null || slug === null) {
       return;
     }
     let stale = false;
     api
       .listTeamOverlays({ slug })
-      .then(({ scopes: listed }) => {
+      .then(({ scopes }) => {
         if (!stale) {
-          setScopes(listed);
-          setLoaded(true);
+          setHeld({ api, slug, scopes });
         }
       })
       .catch(() => {
@@ -49,5 +51,12 @@ export function useTeamScopes(
       stale = true;
     };
   }, [api, slug, readKey, asked]);
-  return { scopes, failed, loaded, retry };
+  const current =
+    held !== null && held.api === api && held.slug === slug ? held : null;
+  return {
+    scopes: current?.scopes ?? NO_SCOPES,
+    failed: failed && current === null,
+    loaded: current !== null,
+    retry,
+  };
 }

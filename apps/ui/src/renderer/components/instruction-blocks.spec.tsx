@@ -62,6 +62,26 @@ describe('InstructionBlockCard', () => {
     expect(container.querySelector('[aria-label="Block text"]')).not.toBeNull();
   });
 
+  it('keeps keyboard focus on the block as it opens and shuts', () => {
+    draw(card());
+    const row = (): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>('[aria-expanded="false"]')!;
+    row().focus();
+    act(() => row().click());
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'Shut block',
+    );
+
+    act(() => (document.activeElement as HTMLButtonElement).click());
+    expect(document.activeElement).toBe(row());
+  });
+
+  it('takes no focus when its owner opens it', () => {
+    draw(card({ open: false }));
+    draw(card({ open: true }));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('deletes a block that holds nothing without asking', () => {
     const onRemove = vi.fn();
     draw(card({ title: '', text: '', onRemove }));

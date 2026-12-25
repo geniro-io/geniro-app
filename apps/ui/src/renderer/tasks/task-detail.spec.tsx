@@ -1029,7 +1029,7 @@ async function renderCard({
   unarchiveChat?: (request: { runId: string }) => Promise<RunDto>;
   runClient?: Pick<
     DaemonClient,
-    'onRunStatus' | 'onRunsChanged' | 'onRunDeleted'
+    'onRunStatus' | 'onRunsChanged' | 'onRunDeleted' | 'onReconnect'
   > | null;
   onOpenThread?: (runId: string) => void;
   onDelete?: React.ComponentProps<typeof TaskDetail>['onDelete'];
@@ -1132,16 +1132,24 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
   function fakeRunClient(): {
     client: Pick<
       DaemonClient,
-      'onRunStatus' | 'onRunsChanged' | 'onRunDeleted'
+      'onRunStatus' | 'onRunsChanged' | 'onRunDeleted' | 'onReconnect'
     >;
     announceRuns: (runs: RunDto[]) => void;
     announceDeleted: (runId: string) => void;
+    reconnect: () => void;
   } {
     const changed = new Set<(runs: RunDto[]) => void>();
     const deleted = new Set<(runId: string) => void>();
+    const reconnected = new Set<() => void>();
     return {
       client: {
         onRunStatus: () => () => undefined,
+        onReconnect: (listener) => {
+          reconnected.add(listener);
+          return () => {
+            reconnected.delete(listener);
+          };
+        },
         onRunsChanged: (listener) => {
           changed.add(listener);
           return () => {
@@ -1165,8 +1173,31 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
           listener(runId);
         }
       },
+      reconnect: () => {
+        for (const listener of reconnected) {
+          listener();
+        }
+      },
     };
   }
+
+  it('reads the thread’s archive state again after a reconnect, also when the first read failed', async () => {
+    const runs = fakeRunClient();
+    const listChats = vi
+      .fn<() => Promise<RunDto[]>>()
+      .mockRejectedValueOnce(new Error('daemon gone'))
+      .mockResolvedValue([runRow('run-1', ARCHIVED)]);
+    await renderCard({ listChats, runClient: runs.client });
+    expect(bannerOf()).toBeNull();
+
+    await act(async () => {
+      runs.reconnect();
+    });
+
+    expect(bannerOf()?.textContent).toContain(
+      "This task's thread is archived.",
+    );
+  });
 
   it('reads a team run’s archive as a chat’s, so a card a team works shows its archived thread', async () => {
     await renderCard({
@@ -1345,6 +1376,7 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
       over: { runAttached: true },
       runClient: {
         onRunStatus: () => () => undefined,
+        onReconnect: () => () => undefined,
         onRunsChanged: (listener) => {
           refile = listener;
           return () => undefined;

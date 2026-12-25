@@ -399,6 +399,18 @@ describe('TeamMemoryPanel', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(rowOf('m1')).not.toBeNull();
   });
+
+  it('says a list it never read could not be loaded, never that there are no notes', async () => {
+    const { apis, memories } = fakeApis([]);
+    memories.listMemories.mockRejectedValue(new Error('daemon is down'));
+    await render(apis);
+
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain('Couldn’t load team memories.');
+    expect(failed.textContent).toContain('daemon is down');
+    expect(container.textContent).not.toContain('No notes yet.');
+    expect(container.querySelector('[aria-label="Dismiss error"]')).toBeNull();
+  });
 });
 
 describe('TeamMemoryPanel — the team’s lessons setting', () => {

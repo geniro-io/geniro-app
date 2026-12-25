@@ -418,6 +418,7 @@ export class SchedulesService implements OnModuleInit {
                   ? last.runId
                   : null,
               state: last.state,
+              reason: last.reason,
               at: last.dueAt.toISOString(),
             },
       busy,

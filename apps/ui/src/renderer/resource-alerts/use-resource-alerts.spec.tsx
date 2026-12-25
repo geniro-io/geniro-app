@@ -256,6 +256,19 @@ describe('useResourceAlerts', () => {
     expect(state?.error).toBeNull();
   });
 
+  it('says so when the daemon stopped nothing', async () => {
+    listed = [alert('ra1')];
+    stopResourceAlertCommand.mockResolvedValueOnce({ stoppedPids: [] });
+    act(() => root.render(<Probe />));
+    await flush();
+
+    await act(async () => {
+      await state?.stop('ra1');
+    });
+
+    expect(state?.error).toContain('Nothing was stopped');
+  });
+
   it('takes a stop of a command that already ended as done', async () => {
     listed = [alert('ra1')];
     stopResourceAlertCommand.mockRejectedValueOnce(

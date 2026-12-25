@@ -239,7 +239,7 @@ export function validateMember(member: TeamMember): MemberIssue[] {
     ...mcpAllowedIssues('This member', 'settings', member.mcpAllowed),
   );
   (member.pool ?? []).forEach((entry, index) => {
-    const owner = `Pool member ${index + 2}`;
+    const owner = `Backup ${index + 1}`;
     issues.push(...mcpDisabledIssues(owner, 'pool', entry.mcpDisabled));
     issues.push(
       ...mcpRegistryDisabledIssues(owner, 'pool', entry.mcpRegistryDisabled),

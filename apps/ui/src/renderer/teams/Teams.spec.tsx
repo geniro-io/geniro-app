@@ -34,6 +34,7 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from '../chats/before-send-guards';
+import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import type * as expandableTextareaModule from '../components/expandable-textarea';
 import type * as personCardModule from '../components/person-card';
 import type * as daemonApiModule from '../daemon-api';
@@ -141,6 +142,7 @@ const {
   reopenTeamChat,
   listRunItems,
   deleteTeam,
+  exportTeam,
   getCapabilities,
   listAgentMcpServers,
   listMcpRegistryServers,
@@ -172,6 +174,7 @@ const {
   readTeamFigures: vi.fn(),
   readTeamHealth: vi.fn(),
   listMemories: vi.fn(),
+  exportTeam: vi.fn(),
   uploadTeamAvatar: vi.fn(),
   getTeamAnalysis: vi.fn(),
   listTeamAnalyses: vi.fn(),
@@ -212,6 +215,8 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     .daemonErrorCode,
   describeDaemonError: (await importOriginal<typeof daemonApiModule>())
     .describeDaemonError,
+  daemonErrorStatus: (await importOriginal<typeof daemonApiModule>())
+    .daemonErrorStatus,
   describeSaveFailure: (await importOriginal<typeof daemonApiModule>())
     .describeSaveFailure,
   readableDaemonError: (await importOriginal<typeof daemonApiModule>())
@@ -231,6 +236,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       discardTeamChat: vi.fn(async () => ({ deleted: 0 })),
       listTeamRuns: vi.fn(async () => []),
       deleteTeam,
+      exportTeam,
       measureInstructionSizes,
       measureFreshSessionBases,
       getTeamAnalysis,
@@ -471,6 +477,7 @@ beforeEach(() => {
   deleteTeam
     .mockReset()
     .mockImplementation(async () => ({ deleted: true, knowledgeRenamed: [] }));
+  exportTeam.mockReset().mockImplementation(async () => ({}));
   getTeamAnalysis
     .mockReset()
     .mockImplementation(async () => ({ analysis: null }));
@@ -558,20 +565,23 @@ async function paint(
   await act(async () => {
     root.render(
       <InTheShell>
-        <BeforeSendGuardsContext.Provider value={guards}>
-          <Teams
-            handle={HANDLE}
-            client={client}
-            active={active}
-            firstLaunch={firstLaunch}
-            onFirstLaunchHandled={onFirstLaunchHandled}
-            openRequest={open?.request ?? null}
-            onOpenRequestHandled={open?.onHandled}
-            onOpenProject={openProject}
-            onOpenThread={onOpenThread}
-            phoneHomeSignal={phoneHomeSignal}
-          />
-        </BeforeSendGuardsContext.Provider>
+        <NoticeHostProvider>
+          <BeforeSendGuardsContext.Provider value={guards}>
+            <Teams
+              handle={HANDLE}
+              client={client}
+              active={active}
+              firstLaunch={firstLaunch}
+              onFirstLaunchHandled={onFirstLaunchHandled}
+              openRequest={open?.request ?? null}
+              onOpenRequestHandled={open?.onHandled}
+              onOpenProject={openProject}
+              onOpenThread={onOpenThread}
+              phoneHomeSignal={phoneHomeSignal}
+            />
+          </BeforeSendGuardsContext.Provider>
+          <NoticeHost />
+        </NoticeHostProvider>
       </InTheShell>,
     );
   });
@@ -2438,6 +2448,81 @@ describe('Teams — a member’s CLI', () => {
   });
 });
 
+describe('Teams — what a member’s panel says about its approvals and backups', () => {
+  const capabilities = (modes: string[]) => async () => ({
+    agents: [],
+    approvals: [{ agent: 'claude', modes, probe: null }],
+    configDirs: [],
+    interactiveTerminals: [],
+    modelEfforts: [],
+    options: [],
+    followUps: [],
+  });
+
+  it('says so under Approvals when the member’s CLI does not offer its mode', async () => {
+    getCapabilities.mockImplementation(capabilities(['ask']));
+    await openBuilder();
+    await selectMember('Lead');
+
+    expect(
+      document.querySelector('[data-slot="member-approval-note"]')?.textContent,
+    ).toContain('This CLI does not offer');
+  });
+
+  it('says nothing there while the CLI offers the mode', async () => {
+    getCapabilities.mockImplementation(capabilities(['auto', 'ask']));
+    await openBuilder();
+    await selectMember('Lead');
+
+    expect(
+      document.querySelector('[data-slot="member-approval-note"]'),
+    ).toBeNull();
+  });
+
+  it('opens the backup a fix is about, not the member itself', async () => {
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: teamOf({
+        members: [{ ...LEAD, pool: [{ agent: 'claude', model: 'retired' }] }],
+      }),
+      hash: 'loaded-1',
+    }));
+    readTeamHealth.mockImplementation(async ({ slug }) => ({
+      slug,
+      checkedAt: '2026-11-02T10:00:00.000Z',
+      blocking: false,
+      team: [],
+      members: [
+        {
+          memberId: 'lead',
+          seats: [{ agent: 'claude', configDir: null, poolMember: 2 }],
+          checking: false,
+          status: 'warning',
+          mcpCheckedAt: null,
+          problems: [
+            {
+              kind: 'model_not_offered',
+              level: 'warning',
+              message: '“retired” is not offered.',
+              agent: 'claude',
+              poolMember: 2,
+              configDir: null,
+              server: null,
+              model: 'retired',
+            },
+          ],
+        },
+      ],
+    }));
+    await openBuilder();
+    await press('Choose model');
+
+    expect(
+      document.querySelector('[data-slot="member-sheet"]')?.textContent,
+    ).toContain('Backup 1');
+  });
+});
+
 describe('Teams — a member’s profile', () => {
   beforeEach(() => {
     getCapabilities.mockImplementation(async () => ({
@@ -3551,6 +3636,98 @@ describe('Teams — deleting a team that keeps memories', () => {
     await act(async () => count.resolve({ memories: [], next: null }));
 
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe('Teams — a delete that moves knowledge documents', () => {
+  it('says which documents moved, on the library the delete returns to', async () => {
+    deleteTeam.mockResolvedValueOnce({
+      deleted: true,
+      knowledgeRenamed: [{ from: 'k1', to: 'k9' }],
+    } as never);
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    const shown = document.querySelector('[data-slot="action-notice"]');
+    expect(shown?.textContent).toContain('Knowledge documents moved');
+    expect(shown?.textContent).toContain('k1 → k9');
+    expect(inBuilder()).toBe(false);
+  });
+});
+
+describe('Teams — an export with edits not yet written', () => {
+  beforeEach(() => {
+    window.geniro = createPreloadStub({
+      pickTeamExport: vi.fn(async () => '/exports/dev-team.team.yaml'),
+    });
+  });
+
+  it('writes the held edits before it exports', async () => {
+    await openBuilder();
+    await edit();
+    await menuRow('Export…');
+
+    expect(exportTeam).toHaveBeenCalledTimes(1);
+    expect(saveTeam.mock.invocationCallOrder[0]).toBeLessThan(
+      exportTeam.mock.invocationCallOrder[0]!,
+    );
+    expect(notice()).toContain('Exported to /exports/dev-team.team.yaml');
+    expect(notice()).not.toContain('not in the file');
+  });
+
+  it('says the edits are not in the file when they cannot be written', async () => {
+    saveTeam.mockImplementation(async () => {
+      throw new Error('daemon PUT /v1/teams/dev-team failed (500): boom');
+    });
+    await openBuilder();
+    await edit();
+    await menuRow('Export…');
+
+    expect(exportTeam).toHaveBeenCalledTimes(1);
+    expect(notice()).toContain('Your unsaved edits are not in the file.');
+  });
+});
+
+describe('Teams — a team deleted while it is open', () => {
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('offers to save the held edits as a new team', async () => {
+    const file = teamFile();
+    await openBuilder();
+    saveTeam.mockImplementation(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    });
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => {
+      if (slug === 'dev-team') {
+        throw new Error('daemon GET /v1/teams/dev-team failed (404): gone');
+      }
+      return file.read();
+    });
+
+    await edit();
+    await wait(900);
+    expect(container.textContent).toContain(
+      'Deleted elsewhere — your edits are not saved',
+    );
+
+    await press('Save as new team');
+
+    expect(createTeam).toHaveBeenCalledTimes(1);
+    const created = createTeam.mock.calls[0]![0] as {
+      createTeamDto: { team: Team };
+    };
+    expect(created.createTeamDto.team.members.map((m) => m.name)).toEqual([
+      'Lead',
+      'Member 2',
+    ]);
+    expect(container.textContent).not.toContain('Deleted elsewhere');
+    expect(saveStateOf()).toBe('saved');
   });
 });
 

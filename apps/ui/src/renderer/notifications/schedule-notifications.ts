@@ -41,12 +41,16 @@ export function scheduleNoticesOf(
   for (const schedule of schedules) {
     const { missed } = schedule;
     if (missed !== null && missed.notifiedAt === null) {
+      const reason =
+        (schedule.lastRun?.state === 'missed'
+          ? schedule.lastRun.reason
+          : null) ?? 'Geniro was closed';
       owe({
         key: `missed:${schedule.id}:${missed.dueAt}`,
         scheduleId: schedule.id,
         kind: 'missed',
         title: MISSED_TITLE,
-        body: `${schedule.name} did not run at ${formatWhen(missed.dueAt, now)} — Geniro was closed`,
+        body: `${schedule.name} did not run at ${formatWhen(missed.dueAt, now)} — ${reason}`,
       });
     }
     if (

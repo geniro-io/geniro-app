@@ -8,6 +8,7 @@ import {
 } from '../components/live-value';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
 import { teamSnapshot } from '../teams/team-doc';
 import type { AutosaveState } from '../teams/use-autosave';
 import {
@@ -65,6 +66,7 @@ export function ProjectTeamScope({
   projectId,
   slug,
   apis,
+  client = null,
   chatWorking,
   reloadKey,
   flushRef,
@@ -78,6 +80,7 @@ export function ProjectTeamScope({
   projectId: string;
   slug: string;
   apis: DaemonApis;
+  client?: Pick<DaemonClient, 'onReconnect'> | null;
   /** The page's chat is working: the overlay is not autosaved meanwhile. */
   chatWorking: boolean;
   /** Moves after each turn of the page's chat: the team and overlay are read again. */
@@ -116,6 +119,7 @@ export function ProjectTeamScope({
     slug,
     projectId,
     !chatWorking,
+    client,
   );
   const reloadOverlay = useRef(overlayState.reload);
   reloadOverlay.current = overlayState.reload;

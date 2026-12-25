@@ -279,6 +279,7 @@ export function MemberSheet({
   active,
   focusName = false,
   openTools = false,
+  openBackup = null,
   runsOn,
   backups,
   backup,
@@ -314,6 +315,7 @@ export function MemberSheet({
   focusName?: boolean;
   /** Open on the tools, for a fix that opens the MCP window there. */
   openTools?: boolean;
+  openBackup?: { index: number } | null;
   /** The model, the backups, the approvals and the tools as rows. */
   runsOn: (open: (view: MemberView) => void) => React.ReactNode;
   backups: (open: (view: MemberView) => void) => React.ReactNode;
@@ -362,10 +364,12 @@ export function MemberSheet({
   useLayoutEffect(() => {
     if (nameWanted.current) {
       setView({ name: 'role' });
+    } else if (openBackup !== null) {
+      setView({ name: 'backup', index: openBackup.index });
     } else if (openTools) {
       setView({ name: 'tools' });
     }
-  }, [openTools]);
+  }, [openTools, openBackup]);
 
   const open = useLatestCallback(
     (next: MemberView): void => {

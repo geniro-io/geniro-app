@@ -311,6 +311,54 @@ describe('useAutosave', () => {
       expect(flushed).toBe(true);
     });
 
+    it('writes again what was typed while its own write was out', async () => {
+      const release: ((ok: boolean) => void)[] = [];
+      const save = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            release.push(resolve);
+          }),
+      );
+      render({ save });
+      let flushed: boolean | undefined;
+      await act(async () => {
+        void latest.flush().then((ok) => {
+          flushed = ok;
+        });
+      });
+      render({ save, snapshot: 'v3' });
+      await act(async () => {
+        release[0]!(true);
+      });
+      expect(flushed).toBeUndefined();
+      await act(async () => {
+        release[1]!(true);
+      });
+
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(flushed).toBe(true);
+    });
+
+    it('tries a failed write again once the daemon is reached anew', async () => {
+      let reconnect: () => void = () => undefined;
+      const client = {
+        onReconnect: (listener: () => void) => {
+          reconnect = listener;
+          return () => undefined;
+        },
+      };
+      const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+      render({ save, client });
+      await tick();
+      expect(state()).toBe('failed');
+
+      act(() => reconnect());
+      await tick();
+
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(state()).toBe('saved');
+    });
+
     it('reports a failed write as not saved', async () => {
       const save = vi.fn().mockResolvedValue(false);
       render({ save });

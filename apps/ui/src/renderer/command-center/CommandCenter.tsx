@@ -1095,7 +1095,12 @@ export function CommandCenter({
     [inAppNotice],
   );
   const { groups: rosterMonitors, refresh: refreshRosterMonitors } =
-    useRosterMonitors(apis.chats, rosterMonitorThreads, showMonitorStopFailed);
+    useRosterMonitors(
+      apis.chats,
+      rosterMonitorThreads,
+      showMonitorStopFailed,
+      client,
+    );
   const rosterPullRequests = useKeptWhileSame(
     useMemo(
       () =>

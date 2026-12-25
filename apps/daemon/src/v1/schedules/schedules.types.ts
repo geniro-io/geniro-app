@@ -130,6 +130,7 @@ export const ScheduleWireSchema = z
         fireId: z.string(),
         runId: z.string().nullable(),
         state: ScheduleFireStateSchema,
+        reason: z.string().nullable(),
         at: z.string(),
       })
       .nullable(),

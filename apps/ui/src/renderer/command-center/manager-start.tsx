@@ -57,6 +57,7 @@ export function ManagerStart({
   onOpened: () => void;
 }): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
 
   const capability = approvalCapabilityFor(choice.agent);
   const approval = isChatApprovalMode(choice.approval)
@@ -77,6 +78,7 @@ export function ManagerStart({
 
   const open = (): void => {
     setError(null);
+    setOpening(true);
     void managerStartRequest(choice)
       .then((request) =>
         apis.commandCenter.openCommandCenterChat({
@@ -84,7 +86,8 @@ export function ManagerStart({
         }),
       )
       .then(onOpened)
-      .catch((err: unknown) => setError(describeDaemonError(err)));
+      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .finally(() => setOpening(false));
   };
 
   return (
@@ -135,7 +138,7 @@ export function ManagerStart({
           />
         ) : null}
       </div>
-      <Button type="button" size="sm" onClick={open}>
+      <Button type="button" size="sm" busy={opening} onClick={open}>
         Open the manager
       </Button>
       {error === null ? null : (

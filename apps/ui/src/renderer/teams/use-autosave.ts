@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import { type LiveValue, useOwnLiveValue } from '../components/live-value';
 import { useLatestCallback } from '../components/use-latest-callback';
+import type { DaemonClient } from '../daemon-client';
 
 /**
  * Debounced autosave for the team builder and a project's overlay, and the
@@ -52,6 +53,7 @@ export interface UseAutosaveOptions {
    *  edit was undone. The owner drops the error text it showed for it. */
   onFailureCleared?: () => void;
   delayMs?: number;
+  client?: Pick<DaemonClient, 'onReconnect'> | null;
 }
 
 export interface UseAutosaveResult {
@@ -94,6 +96,7 @@ export function useAutosave({
   save,
   onFailureCleared,
   delayMs = AUTOSAVE_DELAY_MS,
+  client = null,
 }: UseAutosaveOptions): UseAutosaveResult {
   const status = useOwnLiveValue<AutosaveState>('idle');
   const phase = useRef<Exclude<AutosaveState, 'paused'>>('idle');
@@ -213,23 +216,41 @@ export function useAutosave({
 
   useEffect(() => stop, [stop]);
 
+  useEffect(
+    () =>
+      client?.onReconnect(() => {
+        if (phase.current === 'failed') {
+          arm();
+        }
+      }),
+    [client, arm],
+  );
+
   const flush = useLatestCallback(async (): Promise<boolean> => {
-    const target = now();
-    let baseline = savedRef.current;
-    const pending = inFlight.current;
-    if (pending !== null) {
-      const landed = await pending;
-      if (landed.ok) {
-        baseline = landed.snapshot;
+    let written: string | null = null;
+    for (;;) {
+      const pending = inFlight.current;
+      if (pending !== null) {
+        const landed = await pending;
+        if (landed.ok) {
+          written = landed.snapshot;
+        }
+        continue;
       }
+      const target = now();
+      const baseline = written ?? savedRef.current;
+      if (baseline === null || baseline === target) {
+        return true;
+      }
+      if (!latest.current.enabled) {
+        return false;
+      }
+      const landed = await write(target);
+      if (!landed.ok) {
+        return false;
+      }
+      written = now() === savedRef.current ? savedRef.current : landed.snapshot;
     }
-    if (baseline === null || baseline === target) {
-      return true;
-    }
-    if (!latest.current.enabled) {
-      return false;
-    }
-    return (await write(target)).ok;
   }, [write]);
 
   const settled = useLatestCallback(async (): Promise<void> => {

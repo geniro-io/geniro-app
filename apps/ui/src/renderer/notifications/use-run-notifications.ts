@@ -121,6 +121,7 @@ export function useRunNotifications<TRun extends { id: string }>({
   const seenRef = useRef<ReadonlyMap<string, RunStatusKind>>(new Map());
   /** The newest notice already handled — they arrive in id order. */
   const handledNoticeRef = useRef(0);
+  const unplacedRef = useRef(new Set<number>());
   /** Runs whose agent sent a notice during the turn now under way. */
   const noticedRef = useRef<Set<string>>(new Set());
   /** Runs whose last ending was posted provisionally and is still standing. */
@@ -143,16 +144,24 @@ export function useRunNotifications<TRun extends { id: string }>({
       return;
     }
     for (const notice of notices) {
-      if (notice.id <= handledNoticeRef.current) {
+      const unplaced = unplacedRef.current.has(notice.id);
+      if (notice.id <= handledNoticeRef.current && !unplaced) {
         continue;
       }
-      handledNoticeRef.current = notice.id;
+      handledNoticeRef.current = Math.max(handledNoticeRef.current, notice.id);
       // Marked whether or not a banner goes out: the user watching the chat
       // has seen the agent say it, which is just as much a reason not to
       // announce the same ending again.
-      noticedRef.current.add(notice.runId);
+      if (!unplaced) {
+        noticedRef.current.add(notice.runId);
+      }
       const run = runs.find((candidate) => candidate.id === notice.runId);
-      if (run === undefined || watching(notice.runId)) {
+      if (run === undefined) {
+        unplacedRef.current.add(notice.id);
+        continue;
+      }
+      unplacedRef.current.delete(notice.id);
+      if (watching(notice.runId)) {
         continue;
       }
       post({

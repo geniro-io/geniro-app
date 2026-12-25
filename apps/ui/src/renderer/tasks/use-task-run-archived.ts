@@ -41,9 +41,13 @@ export function useTaskRunArchived(
   api: Pick<ChatsApi, 'listChats'> | null,
   teamApi: Pick<TeamsApi, 'listTeamRuns'> | null,
   runId: string | null,
-  client: Pick<DaemonClient, 'onRunsChanged' | 'onRunDeleted'> | null,
+  client: Pick<
+    DaemonClient,
+    'onRunsChanged' | 'onRunDeleted' | 'onReconnect'
+  > | null,
 ): { state: TaskRunState; run: RunDto | null; reflect: (run: RunDto) => void } {
   const [reading, setReading] = useState<Reading | null>(null);
+  const [reconnects, setReconnects] = useState(0);
 
   useEffect(() => {
     if (api === null || teamApi === null || runId === null) {
@@ -60,12 +64,15 @@ export function useTaskRunArchived(
     return () => {
       current = false;
     };
-  }, [api, teamApi, runId]);
+  }, [api, teamApi, runId, reconnects]);
 
   useEffect(() => {
     if (client === null || runId === null) {
       return;
     }
+    const offReconnect = client.onReconnect(() =>
+      setReconnects((count) => count + 1),
+    );
     const offRuns = client.onRunsChanged((runs) => {
       const run = runs.find((row) => row.id === runId);
       if (run !== undefined) {
@@ -78,6 +85,7 @@ export function useTaskRunArchived(
       }
     });
     return () => {
+      offReconnect();
       offRuns();
       offDeleted();
     };

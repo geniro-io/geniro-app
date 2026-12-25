@@ -22437,6 +22437,12 @@ export interface ScheduleLastRun {
      * @type {string}
      * @memberof ScheduleLastRun
      */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleLastRun
+     */
     at: string;
 }
 

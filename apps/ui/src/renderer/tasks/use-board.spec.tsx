@@ -1007,7 +1007,7 @@ describe('useBoard', () => {
     expect(board.current.tasks.find((row) => row.id === 't1')?.status).toBe(
       'in_progress',
     );
-    expect(board.current.startingTaskId).toBe('t1');
+    expect([...board.current.startingTaskIds]).toEqual(['t1']);
     await act(async () => {
       answer({ ok: true });
       await run;
@@ -1016,6 +1016,37 @@ describe('useBoard', () => {
       status: 'in_progress',
       runId: 'run-1',
     });
+  });
+
+  it('keeps each of two presses starting until its own start answers', async () => {
+    window.geniro = createPreloadStub();
+    const answers = new Map<string, (value: { ok: true }) => void>();
+    window.geniro.startTaskRun = vi.fn(
+      ({ taskId }: { taskId: string }) =>
+        new Promise<{ ok: true }>((resolve) => {
+          answers.set(taskId, resolve);
+        }),
+    );
+    const { apis, reconcileTasks } = stubApis();
+    reconcileTasks.mockResolvedValue([task(), task({ id: 't2' })]);
+    Object.assign(apis.tasks, {
+      readTask: vi.fn().mockResolvedValue(task({ status: 'in_progress' })),
+    });
+    const board = await mount(apis);
+
+    let first: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      first = board.current.runTask('t1');
+      void board.current.runTask('t2');
+    });
+    expect([...board.current.startingTaskIds]).toEqual(['t1', 't2']);
+
+    await act(async () => {
+      answers.get('t1')!({ ok: true });
+      await first;
+    });
+
+    expect([...board.current.startingTaskIds]).toEqual(['t2']);
   });
 
   it('keeps the card, and says why, when the delete is refused', async () => {
@@ -1803,6 +1834,51 @@ describe('creating a card with what the dialog staged', () => {
 
     expect(stub.attachTaskFile).toHaveBeenCalledTimes(2);
     expect(board.current.error).toContain('a.zip (it is gone)');
+  });
+
+  it('keeps an edit still on its way when the create’s own writes answer', async () => {
+    const stub = stagedApis();
+    let saved: (value: { path: string; name: string }) => void = () =>
+      undefined;
+    stub.addTaskAttachment.mockReturnValue(
+      new Promise((resolve) => {
+        saved = resolve;
+      }),
+    );
+    const described = stub.updateTask.getMockImplementation() as unknown as (
+      input: unknown,
+    ) => Promise<unknown>;
+    stub.updateTask.mockImplementation(
+      (input: { updateTaskDto: UpdateTaskDto }) =>
+        (input.updateTaskDto.title === undefined
+          ? described(input)
+          : new Promise(() => {})) as never,
+    );
+    const board = await mount(stub.apis);
+
+    let creating: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      creating = board.current.createTask(
+        {
+          projectId: 'p1',
+          title: 'Bug',
+          description: 'Look:\n![shot.png](staged-image:1)',
+        },
+        { images: [image('staged-image:1')], files: [], uploads: [] },
+      );
+    });
+    act(() => {
+      void board.current.updateTask('new', { title: 'Renamed' });
+    });
+    await act(async () => {
+      saved({ path: '/u/task-attachments/new/a.png', name: 'shot.png' });
+      await creating;
+    });
+
+    expect(board.current.tasks.find((row) => row.id === 'new')).toMatchObject({
+      title: 'Renamed',
+      description: 'Look:\n![shot.png](/u/task-attachments/new/a.png)',
+    });
   });
 
   it('binds the staged files once the card exists', async () => {

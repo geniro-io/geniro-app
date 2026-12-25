@@ -18,6 +18,7 @@ import {
   describeDaemonError,
   describeSaveFailure,
 } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
 import { useUnsavedEdits } from '../unsaved-edits';
 import { withoutBlankBlocks } from './team-overlay-doc';
 import { announceOverlaySaved } from './team-write-signals';
@@ -121,6 +122,7 @@ export function useTeamOverlay(
   slug: string | null,
   projectId: string | null,
   enabled: boolean,
+  client: Pick<DaemonClient, 'onReconnect'> | null = null,
 ): TeamOverlayState {
   const store = useOwnLiveValue<TeamOverlay | null>(null);
   useLiveValueFact(store, drawnFactsOf);
@@ -264,6 +266,7 @@ export function useTeamOverlay(
   }, [api, slug, projectId]);
 
   const autosave = useAutosave({
+    client,
     enabled: enabled && projectId !== null && !stale && overlay !== null,
     snapshot: snapshotOf(overlay),
     current: () => snapshotOf(store.get()),

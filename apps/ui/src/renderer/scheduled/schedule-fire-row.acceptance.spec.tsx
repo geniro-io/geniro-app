@@ -73,6 +73,26 @@ describe('a schedule run in the history', () => {
     expect(row.textContent).not.toContain('Open chat');
   });
 
+  it('calls a run the user stopped Stopped, not Completed', async () => {
+    const row = await rowOf({ reason: 'stopped' });
+
+    expect(row.textContent).toContain('Stopped');
+    expect(row.textContent).not.toContain('Completed');
+  });
+
+  it('says why a run was missed, in the daemon’s own words', async () => {
+    const row = await rowOf({
+      state: ScheduleFireState.Missed,
+      reason: 'Geniro could not start it in time',
+      runId: null,
+    });
+
+    expect(row.textContent).toContain(
+      'Missed — Geniro could not start it in time',
+    );
+    expect(row.textContent).not.toContain('Geniro was closed');
+  });
+
   it('offers Open chat for a run whose chat exists', async () => {
     const row = await rowOf({ state: ScheduleFireState.Failed });
 

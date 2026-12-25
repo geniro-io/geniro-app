@@ -120,6 +120,31 @@ function stagedUpload(file: File, index: number): TaskFile {
 
 const UPLOAD_ID_PREFIX = 'upload:';
 
+export function useProjectGoneUnderDialog(
+  open: boolean,
+  current: Pick<ProjectDto, 'id' | 'name'> | null,
+  projects: readonly Pick<ProjectDto, 'id'>[],
+): string | null {
+  const [shown, setShown] = useState<Pick<ProjectDto, 'id' | 'name'> | null>(
+    null,
+  );
+  const [gone, setGone] = useState<string | null>(null);
+  if (!open) {
+    if (shown !== null) {
+      setShown(null);
+      setGone(null);
+    }
+  } else if (current !== null && shown?.id !== current.id) {
+    setGone(
+      shown !== null && !projects.some((project) => project.id === shown.id)
+        ? shown.name
+        : null,
+    );
+    setShown({ id: current.id, name: current.name });
+  }
+  return gone;
+}
+
 /**
  * Writing a new card: a composer, not a form. The title leads, then the card's
  * properties as one row of chips and the run configuration from the "Runs as"
@@ -136,6 +161,7 @@ export function NewTaskDialog({
   knownLabels = [],
   context,
   projectChoice,
+  goneProject = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -163,6 +189,7 @@ export function NewTaskDialog({
     projectId: string;
     onChange: (projectId: string) => void;
   };
+  goneProject?: string | null;
 }): React.JSX.Element {
   const title = useOwnLiveValue('');
   const description = useOwnLiveValue('');
@@ -212,6 +239,12 @@ export function NewTaskDialog({
   const patch = (next: Partial<TaskFieldsValue>): void => {
     setDraft((current) => ({ ...current, ...next }));
   };
+
+  useEffect(() => {
+    if (goneProject !== null) {
+      patch(INHERIT_RUN_CONFIG);
+    }
+  }, [goneProject]);
 
   const submit = async (): Promise<void> => {
     const {
@@ -415,6 +448,11 @@ export function NewTaskDialog({
             <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
           )}
         </div>
+        {goneProject === null ? null : (
+          <p role="status" className="m-0 type-meta text-attention">
+            {goneProject} was deleted, so this task now goes to {projectName}.
+          </p>
+        )}
         <FormErrorSlot>
           {overLimit === 0
             ? failure

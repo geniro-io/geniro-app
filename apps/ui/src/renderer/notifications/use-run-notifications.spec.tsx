@@ -202,6 +202,32 @@ describe('useRunNotifications', () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
+  it('posts a notice for a thread the window learns of only afterwards, once', () => {
+    const late = { id: 'r2', status: 'running' as const, shellsOpen: 0 };
+    notices.push({ id: 1, runId: 'r2', message: 'the report is ready' });
+    show('running');
+    expect(notify).not.toHaveBeenCalled();
+
+    const showBoth = (): void => {
+      act(() =>
+        root.render(
+          <Probe
+            runs={[{ id: 'r1', status: 'running', shellsOpen: 0 }, late]}
+            notices={[...notices]}
+          />,
+        ),
+      );
+    };
+    showBoth();
+    showBoth();
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]![0]).toMatchObject({
+      runId: 'r2',
+      body: 'the report is ready',
+    });
+  });
+
   it('does not announce the ending of a turn whose agent already notified', () => {
     show('running');
     agentSays('All done — the build is green.', 'running');

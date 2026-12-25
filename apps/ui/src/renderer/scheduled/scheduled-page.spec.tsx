@@ -370,6 +370,7 @@ describe('the Scheduled list', () => {
 
     expect(el.querySelector('[data-slot="load-failed"]')).not.toBeNull();
     expect(el.textContent).not.toContain('No scheduled tasks yet');
+    expect(el.textContent.split('daemon down')).toHaveLength(2);
 
     press(
       [...el.querySelectorAll<HTMLButtonElement>('button')].find(
@@ -437,6 +438,7 @@ describe('the Scheduled list', () => {
             fireId: 'f1',
             runId: 'run-1',
             state: ScheduleFireState.Failed,
+            reason: null,
             at: '2026-03-02T09:00:00.000Z',
           },
         }),
@@ -468,6 +470,7 @@ describe('the Scheduled list', () => {
             fireId: 'f',
             runId: null,
             state: ScheduleFireState.Failed,
+            reason: null,
             at: '2026-03-02T09:00:00.000Z',
           },
         }),
@@ -581,7 +584,12 @@ describe('Run now while a run is at work', () => {
     });
     return settle();
   };
-  const started = { fireId: 'f1', runId: 'run-1', state: 'started' } as const;
+  const started = {
+    fireId: 'f1',
+    runId: 'run-1',
+    state: 'started',
+    reason: null,
+  } as const;
   const ranAt = '2026-03-02T09:00:00.000Z';
   const running = aSchedule({
     busy: 'working',
@@ -759,6 +767,7 @@ describe('the editor', () => {
             fireId: 'f1',
             runId: 'run-1',
             state: ScheduleFireState.Done,
+            reason: null,
             at: '2026-01-02T09:00:00.000Z',
           },
         }),

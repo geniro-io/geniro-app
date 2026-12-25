@@ -190,7 +190,7 @@ import {
   readCursorProfileToken,
 } from './utils/cursor-account.utils';
 import { readCursorAgentFailure } from './utils/cursor-agent-failure.utils';
-import { readCursorContextUsage } from './utils/cursor-context-store.utils';
+import { readCursorContextCheckpoint } from './utils/cursor-context-store.utils';
 import { readCursorConversation } from './utils/cursor-conversation-store.utils';
 import { realPath, seedCursorDataDir } from './utils/cursor-data-dir.utils';
 import {
@@ -2905,7 +2905,9 @@ export class CursorAcpAdapter extends AgentAdapter {
     input: AgentSessionReadInput,
   ): Promise<AgentContextUsage | null> {
     return Promise.resolve(
-      input.sessionId ? this.readSessionContext(input.sessionId) : null,
+      input.sessionId
+        ? (this.readSessionContext(input.sessionId)?.usage ?? null)
+        : null,
     );
   }
 
@@ -2919,7 +2921,9 @@ export class CursorAcpAdapter extends AgentAdapter {
    * `createTurnDriver`). Both are the same question about the same file, and a
    * second copy of the path join is a second thing to get wrong.
    */
-  private readSessionContext(sessionId: string): AgentContextUsage | null {
+  private readSessionContext(
+    sessionId: string,
+  ): { usage: AgentContextUsage; checkpoint: string } | null {
     const path = this.sessionStorePath(sessionId);
     // A store that does not exist yet is the NORMAL state of a conversation's
     // first turn — the CLI writes it when it first accounts for the window — so
@@ -2929,7 +2933,7 @@ export class CursorAcpAdapter extends AgentAdapter {
     // driver now takes a reading per turn, and a channel that warns when
     // nothing is wrong is one people learn to skip.
     return path !== null && existsSync(path)
-      ? readCursorContextUsage(path, this.warn)
+      ? readCursorContextCheckpoint(path, this.warn)
       : null;
   }
 
@@ -3755,13 +3759,14 @@ export class CursorAcpAdapter extends AgentAdapter {
         // contextWindowTokens: 200000}` in the row, against `inputTokens: null`
         // beside it — the row could only have got those from here.
         readContext: (sessionId) => {
-          const usage = this.readSessionContext(sessionId);
-          return usage === null
+          const read = this.readSessionContext(sessionId);
+          return read === null
             ? null
             : {
-                usedTokens: usage.totalTokens,
-                windowTokens: usage.maxTokens,
-                model: usage.model,
+                usedTokens: read.usage.totalTokens,
+                windowTokens: read.usage.maxTokens,
+                model: read.usage.model,
+                checkpoint: read.checkpoint,
               };
         },
         compactionPrompt: CURSOR_COMPACT_PROMPT,

@@ -43,6 +43,25 @@ export function freshestFigures(
   };
 }
 
+/**
+ * A durable row that counts tokens but states no window had it dropped by a
+ * model change, so only a live reading may state the current one.
+ */
+export function withoutDroppedWindow(
+  figures: ContextFigures,
+  row: ReadingSource | null | undefined,
+  live: ReadingSource | null | undefined,
+): ContextFigures {
+  if (
+    row?.contextTokens === null ||
+    row?.contextTokens === undefined ||
+    row.contextWindowTokens !== null
+  ) {
+    return figures;
+  }
+  return { ...figures, window: live?.contextWindowTokens ?? null };
+}
+
 export interface ChatContextSources {
   /** The live plane's reading for the turn in flight. */
   live: ReadingSource | undefined;
@@ -73,11 +92,11 @@ export interface ChatContextSources {
 export function chatContextFigures(
   sources: ChatContextSources,
 ): ContextFigures {
-  const figures = freshestFigures([
-    sources.live,
+  const figures = withoutDroppedWindow(
+    freshestFigures([sources.live, sources.run, sources.transcript]),
     sources.run,
-    sources.transcript,
-  ]);
+    sources.live,
+  );
   if (figures.tokens !== null) {
     return figures;
   }

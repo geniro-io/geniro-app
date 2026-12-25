@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 
 import type { AgentKind } from '../../runs/runs.types';
 import type { TeamMember } from '../teams.types';
-import { poolMemberNode, poolSize } from './agent-pool';
+import { poolMemberNode, poolMembersOf, poolSize } from './agent-pool';
 
 /** The CLI settings of a member a run may change for itself. */
 export interface MemberCliSettings {
@@ -96,6 +96,17 @@ export function withAutoCompact(
     ...set(member),
     ...(member.pool === undefined ? {} : { pool: member.pool.map(set) }),
   };
+}
+
+/** What each pool slot's context window belongs to: its CLI, model and window choice. */
+export function windowChoiceOf(member: TeamMember): string {
+  return JSON.stringify(
+    poolMembersOf(member).map((slot) => [
+      slot.agent,
+      slot.model ?? null,
+      slot.contextWindow ?? null,
+    ]),
+  );
 }
 
 /** Where a member's CLI session lives: its CLI and its profile. */

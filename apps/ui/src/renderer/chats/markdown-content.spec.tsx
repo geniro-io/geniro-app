@@ -64,6 +64,24 @@ describe('MarkdownContent — prose takes the whole width', () => {
   });
 });
 
+describe('MarkdownContent links to an IPv6 address', () => {
+  it.each([
+    ['[Preview](http://[::1]:5173/app?a=1)', 'http://[::1]:5173/app?a=1'],
+    ['<http://[::1]:5173>', 'http://[::1]:5173'],
+    ['[Preview](https://[2001:db8::1]/)', 'https://[2001:db8::1]/'],
+    [
+      '[Report](https://example.com/a[1]?q=[::1])',
+      'https://example.com/a%5B1%5D?q=%5B::1%5D',
+    ],
+  ])('keeps the host of %s one a browser opens', (content, href) => {
+    const link = render(<MarkdownContent content={content} />).querySelector(
+      'a',
+    );
+
+    expect(link?.getAttribute('href')).toBe(href);
+  });
+});
+
 describe('MarkdownContent headings', () => {
   it('marks each heading with its level, so a page can size them', () => {
     const el = render(

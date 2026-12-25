@@ -14,4 +14,5 @@
 - **Browser:** Open in new window works in a thread with no tabs, a sign-in prompt goes away with its page, and a chat link the panel cannot open goes to your system browser
 - **Browser:** an agent is told a tab was closed instead of that the browser failed, and Show in browser on an older message no longer jumps to a newer page after a restart
 - **Browser:** a site with an unusual status line no longer breaks the app
+- **Browser:** a link in a chat to an IPv6 address, such as `http://[::1]:5173`, opens that page instead of a web search for it
 - **Terminal:** in a small window the panel stays on screen, the line you type in included, and leaves room for the message field also with the debug log open

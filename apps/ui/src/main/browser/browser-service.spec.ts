@@ -1814,6 +1814,11 @@ describe('resolveAddress', () => {
     ['pr-4.localhost', 'http://pr-4.localhost'],
     ['stand.local:5173', 'http://stand.local:5173'],
     ['example.com/docs', 'https://example.com/docs'],
+    ['http://[::1]:5173/app', 'http://[::1]:5173/app'],
+    ['[::1]:5173', 'http://[::1]:5173'],
+    ['[fe80::1]:3000/a', 'http://[fe80::1]:3000/a'],
+    ['[beef]', 'https://duckduckgo.com/?q=%5Bbeef%5D'],
+    ['std::vector', 'https://duckduckgo.com/?q=std%3A%3Avector'],
     [
       'how to center a div',
       'https://duckduckgo.com/?q=how%20to%20center%20a%20div',

@@ -229,10 +229,11 @@ function isLocalHost(hostname: string): boolean {
   return (
     hostname === 'localhost' ||
     hostname.endsWith('.localhost') ||
-    /^127(\.\d{1,3}){3}$/.test(hostname) ||
-    hostname === '[::1]'
+    /^127(\.\d{1,3}){3}$/.test(hostname)
   );
 }
+
+const IPV6_HOST = /^\[[\da-f.]*:[\da-f:.]*\]$/;
 
 /** What the address bar's text means: an address as is, or words to search. */
 export function resolveAddress(input: string): string | null {
@@ -250,7 +251,11 @@ export function resolveAddress(input: string): string | null {
   const authority = typed.split(/[/?#]/, 1)[0] ?? typed;
   const hostname = authority.replace(/:\d{0,5}$/, '').toLowerCase();
   let candidate: string | null = null;
-  if (isLocalHost(hostname) || /^[^\s/:]+:\d{1,5}$/.test(authority)) {
+  if (
+    isLocalHost(hostname) ||
+    IPV6_HOST.test(hostname) ||
+    /^[^\s/:]+:\d{1,5}$/.test(authority)
+  ) {
     candidate = `http://${typed}`;
   } else if (hostname.includes('.')) {
     candidate = `https://${typed}`;

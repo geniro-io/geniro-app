@@ -575,6 +575,38 @@ describe('PluginBlockSection', () => {
     expect(container.textContent).toContain('Restart: Done');
   });
 
+  it('holds every button whose command runs, not only the one pressed last', async () => {
+    const api = fakeApi();
+    api.pressPluginButton.mockReturnValue(new Promise(() => {}));
+    const block = blockOf({
+      view: BUTTON_VIEW,
+      buttons: [{ ...PUBLISH, confirm: false }, RESTART],
+    });
+    const publishing = pressOf({ buttonId: 'publish', finishedAt: null });
+    renderBlock({ ...block, presses: [publishing] }, api);
+    await flush();
+    const held = (): boolean[] =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="a2ui-button"]',
+        ),
+      ].map(
+        (button) =>
+          button.getAttribute('aria-disabled') === 'true' &&
+          button.getAttribute('aria-busy') === 'true',
+      );
+    expect(held()).toEqual([true, false]);
+
+    click(buttonNamed('Restart'));
+    await flush();
+    expect(held()).toEqual([true, true]);
+
+    const restarting = pressOf({ finishedAt: null });
+    renderBlock({ ...block, presses: [publishing, restarting] }, api);
+    await flush();
+    expect(held()).toEqual([true, true]);
+  });
+
   it('never calls a press whose answer was lost failed, and shows its outcome once the daemon tells it', async () => {
     const api = fakeApi();
     api.pressPluginButton.mockRejectedValue(

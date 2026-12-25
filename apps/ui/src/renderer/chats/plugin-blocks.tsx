@@ -327,19 +327,15 @@ export function PluginBlockSection({
   // button is held, so another one can be pressed meanwhile.
   const sending = pressing !== null && pressOf(pressing)?.finishedAt !== null;
 
-  const runningId =
-    pressing ??
-    presses.find(({ finishedAt }) => finishedAt === null)?.buttonId ??
-    null;
-  const runningComponent =
-    runningId === null
-      ? null
-      : String(
-          block.view.find(
-            (component: Record<string, unknown>) =>
-              pluginButtonOf(block.view, String(component.id)) === runningId,
-          )?.id ?? runningId,
-        );
+  const runningComponents = block.view
+    .map((component: Record<string, unknown>) => String(component.id))
+    .filter((componentId) => {
+      const buttonId = pluginButtonOf(block.view, componentId);
+      return (
+        buttonId !== null &&
+        (buttonId === pressing || pressOf(buttonId)?.finishedAt === null)
+      );
+    });
 
   const onViewPress = (componentId: string): void => {
     const buttonId = pluginButtonOf(block.view, componentId);
@@ -590,7 +586,7 @@ export function PluginBlockSection({
                   state={pluginSurfaceState(
                     surface,
                     data,
-                    runningComponent,
+                    runningComponents,
                     onViewPress,
                   )}
                   inert={!approved || loading}

@@ -67,14 +67,14 @@ export function opensPluginLink(url: string): boolean {
 }
 
 /**
- * The surface state a plugin block draws with: its data, the view Button whose
- * command is running, and a press that maps a view Button to its plugin
+ * The surface state a plugin block draws with: its data, the view Buttons whose
+ * commands are running, and a press that maps a view Button to its plugin
  * button. No values are ever set and no media read.
  */
 export function pluginSurfaceState(
   surface: SurfaceDto,
   data: unknown,
-  pressing: string | null,
+  running: readonly string[],
   onPress: (componentId: string) => void,
 ): SurfaceState {
   return {
@@ -82,9 +82,7 @@ export function pluginSurfaceState(
     error: null,
     model: { data },
     highlighted: new Set(),
-    phases: new Map(
-      pressing === null ? [] : [[pressing, { kind: 'pressing' as const }]],
-    ),
+    phases: new Map(running.map((id) => [id, { kind: 'pressing' as const }])),
     setValue: () => undefined,
     press: (componentId) => onPress(componentId),
     readMedia: () =>

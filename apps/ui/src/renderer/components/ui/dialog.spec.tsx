@@ -1005,3 +1005,32 @@ describe('Dialog — focus once the lost daemon is back', () => {
     }
   });
 });
+
+describe('Dialog — content that arrives after it opened', () => {
+  it('moves the top of the card, not the buttons at its bottom, and no further than the window has room', () => {
+    let height = 200;
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 0, 300, height),
+    );
+    const show = (next: number): string[] => {
+      height = next;
+      act(() => {
+        root.render(
+          <Dialog open holdBottom onClose={vi.fn()} title="Merge">
+            <button type="button">Cancel</button>
+          </Dialog>,
+        );
+      });
+      const { style } = document.querySelector<HTMLElement>(
+        '[role="dialog"] [tabindex="-1"]',
+      )!;
+      return [style.marginTop, style.marginBottom];
+    };
+
+    expect(show(200)).toEqual(['0px', '0px']);
+    expect(show(240)).toEqual(['0px', '40px']);
+    expect(show(170)).toEqual(['30px', '0px']);
+    expect(show(400)).toEqual(['0px', '0px']);
+  });
+});

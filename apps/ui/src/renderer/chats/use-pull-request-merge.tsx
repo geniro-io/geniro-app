@@ -28,10 +28,13 @@ async function mergeOnHost(
 ): Promise<PullRequestMergeResult> {
   const { url } = request.ref;
   notePullRequestMerge(url, { phase: 'merging' });
-  // A call that broke off, as a phone's does, says nothing about the merge.
-  const result = await window.geniro
-    .mergePullRequest(request)
-    .catch((): PullRequestMergeResult => ({ status: 'unknown' }));
+  let result: PullRequestMergeResult;
+  try {
+    result = await window.geniro.mergePullRequest(request);
+  } catch {
+    notePullRequestMerge(url, { phase: 'unanswered' });
+    return { status: 'unknown' };
+  }
   if (result.status === 'merged') {
     announcePullRequestMerged(url);
   } else {
@@ -57,7 +60,7 @@ export function usePullRequestMerge({
   runId: string | null;
   /** The thread's agent is in a turn. */
   working: boolean;
-  /** Reads the thread's pull requests again after a refusal. */
+  /** Reads the thread's pull requests again: a refusal or the dialog's own reading differs from the row. */
   refresh: () => void;
 }): { merging: PullRequestMerging; dialog: React.JSX.Element | null } {
   const byUrl = usePullRequestMerges();
@@ -94,6 +97,7 @@ export function usePullRequestMerge({
             }
             return result;
           }}
+          onHeld={refresh}
           onClose={() => setTarget(null)}
         />
       ),

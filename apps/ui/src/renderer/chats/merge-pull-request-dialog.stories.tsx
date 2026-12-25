@@ -7,6 +7,7 @@ import type {
   PullRequestMergeReading,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { pullRequestResult } from '../__fixtures__/pull-request-follows';
 import { MergePullRequestDialog } from './merge-pull-request-dialog';
 
 const SHA = '4f21c9a0000000000000000000000000000000aa';
@@ -44,6 +45,12 @@ const FACTS: PullRequestMergeFacts = {
   project: null,
 };
 
+const REVIEW_MISSING: PullRequestInfo['landing'] = {
+  ...pullRequestResult().pullRequest!.landing!,
+  review: 'required',
+  maySkipReview: true,
+};
+
 const LONG =
   'Derive the idempotency key of every payment retry from the order it belongs to rather than from the attempt that made it';
 
@@ -52,12 +59,15 @@ function Asked({
   reading,
   gitlab = false,
   working = false,
+  skipReview = false,
   refuses,
 }: {
   /** Null keeps it reading. */
   reading: PullRequestMergeReading | null;
   gitlab?: boolean;
   working?: boolean;
+  /** The row offered Merge without review. */
+  skipReview?: boolean;
   refuses?: string;
 }): React.JSX.Element {
   useState(() => {
@@ -86,7 +96,7 @@ function Asked({
     <div className="h-[420px]">
       <MergePullRequestDialog
         pullRequest={url}
-        info={INFO}
+        info={skipReview ? { ...INFO, landing: REVIEW_MISSING } : INFO}
         working={working}
         merge={() =>
           Promise.resolve(
@@ -95,6 +105,7 @@ function Asked({
               : { status: 'refused', reason: 'head-changed', text: refuses },
           )
         }
+        onHeld={() => undefined}
         onClose={() => undefined}
       />
     </div>
@@ -116,7 +127,10 @@ export const Ready: Story = {};
 export const Reading: Story = { args: { reading: null } };
 
 export const WithoutReview: Story = {
-  args: { reading: { ...FACTS, approvedBy: [], skipReview: true } },
+  args: {
+    skipReview: true,
+    reading: { ...FACTS, approvedBy: [], skipReview: true },
+  },
 };
 
 /** Press Merge to see the refusal; the dialog reads the pull request again and asks anew. */

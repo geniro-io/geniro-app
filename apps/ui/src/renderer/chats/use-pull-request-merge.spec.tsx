@@ -43,6 +43,8 @@ const FACTS: PullRequestMergeFacts = {
   project: null,
 };
 
+const REVIEW_MISSING = { review: 'required', maySkipReview: true } as const;
+
 const readMerge = vi.fn<GeniroApi['readPullRequestMerge']>();
 const merge = vi.fn<GeniroApi['mergePullRequest']>();
 const readStates = vi.fn<GeniroApi['getPullRequestsByRef']>();
@@ -120,11 +122,14 @@ const settle = (): Promise<void> =>
     });
   });
 
-async function openDialog(props: { working?: boolean } = {}): Promise<void> {
+async function openDialog(
+  props: { working?: boolean } = {},
+  button = 'Merge',
+): Promise<void> {
   const { root } = openRoot();
   act(() => root.render(<Thread {...props} />));
   await settle();
-  press('Merge');
+  press(button);
   await settle();
 }
 
@@ -179,13 +184,14 @@ describe('merging from a thread', () => {
   });
 
   it('names a merge without review for what it is, and only then asks for one', async () => {
+    onHost = { ...onHost, landing: { ...onHost.landing!, ...REVIEW_MISSING } };
     readMerge.mockResolvedValue({
       ...FACTS,
       approvedBy: [],
       skipReview: true,
     });
     merge.mockResolvedValue({ status: 'merged' });
-    await openDialog();
+    await openDialog({}, 'Merge…');
 
     expect(dialog()?.textContent).toContain('GitHub lets your account skip');
     await pressInDialog('Merge without review');
@@ -214,6 +220,16 @@ describe('merging from a thread', () => {
     opened.mockRestore();
   });
 
+  it('never turns the button the user is about to press into a merge past the review, and reads the row again', async () => {
+    readMerge.mockResolvedValue({ ...FACTS, skipReview: true });
+    await openDialog();
+
+    expect(dialog()?.textContent).toContain('needs an approving review now');
+    await pressInDialog('Merge');
+    expect(merge).not.toHaveBeenCalled();
+    expect(readStates).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a refusal on screen, asks again about the new commit, and shows it on the row until the pull request changes', async () => {
     merge.mockResolvedValueOnce(refusal());
     await openDialog();
@@ -239,8 +255,23 @@ describe('merging from a thread', () => {
     expect(row()).toContain('GitHub refused: the policy prohibits it');
   });
 
+  it('offers the merge again at once when the Mac never answered the press', async () => {
+    merge.mockRejectedValueOnce(new Error('Failed to fetch'));
+    await openDialog();
+    await pressInDialog('Merge');
+
+    expect(dialog()).toBeNull();
+    expect(row()).toContain('Your Mac did not answer');
+
+    press('Merge');
+    await settle();
+    merge.mockResolvedValueOnce({ status: 'unknown' });
+    await pressInDialog('Merge');
+    expect(merge).toHaveBeenCalledTimes(2);
+  });
+
   it('waits on a merge the host did not confirm, and takes it from another device or a later answer', async () => {
-    merge.mockRejectedValue(new Error('no answer'));
+    merge.mockResolvedValue({ status: 'unknown' });
     await openDialog();
     await pressInDialog('Merge');
 

@@ -4,6 +4,7 @@ import {
   Clock,
   type LucideIcon,
   TriangleAlert,
+  Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -18,9 +19,11 @@ import type {
 import { mergeOfferOf } from '../../shared/pull-request-offer';
 import { pullRequestLabel } from '../../shared/pull-request-ref';
 import { ConfirmDialog } from '../components/confirm-dialog';
+import { Button } from '../components/ui/button';
 import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { openInChatBrowserByDefault } from './browser/chat-link';
 import { hostNameOf } from './use-changes-source';
@@ -77,6 +80,25 @@ function Fact({
   );
 }
 
+/** A fact on its way, in the height of a read one; `long` is one that names what failed. */
+function Unread({
+  className,
+  long = false,
+  ...props
+}: React.ComponentProps<'li'> & { long?: boolean }): React.JSX.Element {
+  return (
+    <li
+      {...props}
+      className={cn(
+        'flex h-[19.5px] items-center gap-[8px]',
+        long && 'mb-[19.5px]',
+      )}>
+      <Skeleton className="size-[14px]" />
+      <Skeleton className={className} />
+    </li>
+  );
+}
+
 function Callout({
   failed = false,
   children,
@@ -113,7 +135,7 @@ function Choice({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="flex min-h-[28px] items-center justify-between gap-[12px] border-t border-border pt-[10px] text-foreground max-sm:min-h-[34px]">
+    <div className="flex min-h-[39px] items-center justify-between gap-[12px] border-t border-border pt-[10px] text-foreground max-sm:min-h-[45px]">
       <span className="shrink-0">{name}</span>
       <span className="flex min-w-0 justify-end">{children}</span>
     </div>
@@ -143,6 +165,7 @@ export function MergePullRequestDialog({
   info,
   working,
   merge,
+  onHeld,
   onClose,
 }: {
   pullRequest: PullRequestRef;
@@ -154,6 +177,8 @@ export function MergePullRequestDialog({
   merge: (
     request: Omit<PullRequestMergeRequest, 'ref' | 'runId'>,
   ) => Promise<PullRequestMergeResult>;
+  /** The host allows no such merge now, so the row that offered it is out of date. */
+  onHeld: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const [reading, setReading] = useState<Reading>({ state: 'reading' });
@@ -162,7 +187,12 @@ export function MergePullRequestDialog({
   const [method, setMethod] = useState<PullRequestMergeMethod | null>(null);
   const [squash, setSquash] = useState(false);
   const [busy, setBusy] = useState(false);
+  // What the row offered. The other of the two merges is never put under a press meant for this one.
+  const [skipReview] = useState(
+    () => mergeOfferOf(info, Date.now()) === 'skip-review',
+  );
   const pane = useBrowserPane();
+  const outdated = useLatestCallback(onHeld, [onHeld]);
 
   useEffect(() => {
     let live = true;
@@ -172,21 +202,28 @@ export function MergePullRequestDialog({
         (answer): Reading =>
           'unavailable' in answer
             ? { state: 'held', why: answer.unavailable }
-            : { state: 'ready', facts: answer },
-        (): Reading => ({
-          state: 'held',
-          why: 'Geniro could not read it from its host.',
-        }),
+            : answer.skipReview === skipReview
+              ? { state: 'ready', facts: answer }
+              : {
+                  state: 'held',
+                  why: answer.skipReview
+                    ? 'It needs an approving review now, check it again.'
+                    : 'It no longer needs a review, check it again.',
+                },
+        (): Reading => ({ state: 'held', why: 'Your Mac did not answer.' }),
       )
       .then((next) => {
         if (live) {
           setReading(next);
+          if (next.state === 'held') {
+            outdated();
+          }
         }
       });
     return () => {
       live = false;
     };
-  }, [pullRequest, asked]);
+  }, [pullRequest, asked, skipReview, outdated]);
 
   const host = hostNameOf(pullRequest);
   const label = pullRequestLabel(pullRequest);
@@ -194,25 +231,20 @@ export function MergePullRequestDialog({
   const base = facts?.base ?? info.baseRefName ?? 'the base branch';
   const headSha =
     reading.state === 'held' ? undefined : (facts?.headSha ?? info.headRefOid);
-  const skipReview =
-    facts?.skipReview ??
-    (reading.state === 'reading' &&
-      mergeOfferOf(info, Date.now()) === 'skip-review');
   const picked =
     facts?.methods.find((allowed) => allowed === method) ??
     facts?.method ??
     null;
   const held = reading.state === 'held' ? reading.why : null;
 
-  const press = async (): Promise<void> => {
-    if (held !== null) {
-      const url = info.url;
-      if (!openInChatBrowserByDefault(pane, url)) {
-        window.open(url, '_blank', 'noopener');
-      }
-      onClose();
-      return;
+  const openOnHost = (): void => {
+    if (!openInChatBrowserByDefault(pane, info.url)) {
+      window.open(info.url, '_blank', 'noopener');
     }
+    onClose();
+  };
+
+  const press = async (): Promise<void> => {
     if (facts === null) {
       return;
     }
@@ -248,23 +280,15 @@ export function MergePullRequestDialog({
       asks={JSON.stringify([reading.state, headSha])}
       className="max-w-[440px]"
       confirmVariant="default"
-      confirmLabel={
-        held !== null
-          ? `Open on ${host}`
-          : skipReview
-            ? 'Merge without review'
-            : 'Merge'
-      }
+      confirmLabel={skipReview ? 'Merge without review' : 'Merge'}
       busyLabel="Merging…"
-      confirmDisabled={reading.state === 'reading'}
-      cancelLabel={held === null ? 'Cancel' : 'Close'}
+      confirmDisabled={facts === null}
+      holdActions
       note={
-        held === null ? (
-          <>
-            <span className="max-sm:hidden">Can’t be undone from Geniro</span>
-            <span className="sm:hidden">Can’t be undone</span>
-          </>
-        ) : null
+        <>
+          <span className="max-sm:hidden">Can’t be undone from Geniro</span>
+          <span className="sm:hidden">Can’t be undone</span>
+        </>
       }
       onCancel={onClose}
       onConfirm={() => void press()}>
@@ -289,13 +313,12 @@ export function MergePullRequestDialog({
         {held !== null ? null : (
           <ul className="m-0 flex list-none flex-col gap-[4px] p-0 text-foreground">
             {facts === null ? (
-              <li
+              <Unread
+                className="w-[128px]"
+                long={info.landing?.checks === 'optional-failed'}
                 role="status"
                 aria-label={`Reading ${label} from ${host}`}
-                className="flex h-[19.5px] items-center gap-[8px]">
-                <Skeleton className="size-[14px]" />
-                <Skeleton className="w-[128px]" />
-              </li>
+              />
             ) : facts.optionalFailed ? (
               <Fact icon={TriangleAlert} tone="text-attention">
                 {facts.checks}
@@ -304,7 +327,13 @@ export function MergePullRequestDialog({
               <Fact>{facts.checks}</Fact>
             )}
             <Fact>No conflict with {base}</Fact>
-            {facts === null || facts.approvedBy.length === 0 ? null : (
+            {facts === null ? (
+              <Unread className="w-[96px]" />
+            ) : facts.approvedBy.length === 0 ? (
+              <Fact icon={Users} tone="text-hint">
+                No approvals
+              </Fact>
+            ) : (
               <Fact>Approved by {listed(facts.approvedBy)}</Fact>
             )}
             {working ? (
@@ -331,10 +360,25 @@ export function MergePullRequestDialog({
         ) : held !== null ? (
           <Callout>{held}</Callout>
         ) : null}
-        {held !== null ? null : facts === null ? (
-          <Choice name="Method">
-            <Skeleton variant="button" className="w-[136px]" />
-          </Choice>
+        {held !== null ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="self-start max-sm:h-touch"
+            onClick={openOnHost}>
+            Open on {host}
+          </Button>
+        ) : facts === null ? (
+          <>
+            <Choice name="Method">
+              <Skeleton variant="button" className="w-[136px]" />
+            </Choice>
+            {host === 'GitLab' ? (
+              <Choice name="Squash commits">
+                <Skeleton variant="button" className="w-[64px]" />
+              </Choice>
+            ) : null}
+          </>
         ) : project === null ? (
           <Choice name="Method">
             {picked !== null && facts.methods.length > 1 ? (

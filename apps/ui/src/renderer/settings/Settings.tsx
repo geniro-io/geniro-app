@@ -1662,7 +1662,9 @@ export function Settings({
                         apis ? (kind) => void signInToCli(kind) : undefined
                       }
                       onSignOut={
-                        apis ? (kind) => void signOutFromCli(kind) : undefined
+                        apis && !remote
+                          ? (kind) => void signOutFromCli(kind)
+                          : undefined
                       }
                       // The press is answered before the daemon replies. That reply is
                       // held until the CLI prints its URL — measured at 4001ms — and the
@@ -1740,7 +1742,7 @@ export function Settings({
                                   : undefined
                               }
                               onSignOut={
-                                apis
+                                apis && !remote
                                   ? (dir) => void signOutFromCli(kind, dir)
                                   : undefined
                               }

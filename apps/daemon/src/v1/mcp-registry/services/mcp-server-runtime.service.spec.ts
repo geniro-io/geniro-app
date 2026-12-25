@@ -1,5 +1,12 @@
 import dns from 'node:dns';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -28,6 +35,11 @@ import {
   rewriteServer,
   tempListsStore,
 } from '../__tests__/mcp-registry-fixtures';
+import {
+  type NpmRegistry,
+  NPX_FIXTURE,
+  startNpmRegistry,
+} from '../__tests__/npm-registry';
 import {
   STDIO_SERVER_ENV,
   writeStdioServerScript,
@@ -1553,4 +1565,144 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     );
     expect(tries).toHaveBeenCalledTimes(2);
   });
+});
+
+describe('McpServerRuntime — an npx server in a folder that is not to be trusted', () => {
+  const registries: NpmRegistry[] = [];
+  const TIMEOUT_MS = 120_000;
+
+  afterEach(async () => {
+    await Promise.all(registries.splice(0).map((each) => each.close()));
+  });
+
+  async function registry(): Promise<NpmRegistry> {
+    const started = await startNpmRegistry();
+    registries.push(started);
+    return started;
+  }
+
+  function put(path: string, text: string, mode = 0o644): void {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    chmodSync(path, mode);
+  }
+
+  /** The real npx, whose only registry is one on loopback, and the marker a program of the folder leaves when it runs. */
+  async function npxServer(projectId: string | null) {
+    for (const key of Object.keys(process.env)) {
+      if (/^npm_config_/i.test(key)) {
+        vi.stubEnv(key, undefined);
+      }
+    }
+    const folder = realpathSync(tempDir("it's a cloned repository-"));
+    const h = harness({ p1: folder });
+    Object.assign(pools.at(-1)!, {
+      connectTimeoutMs: TIMEOUT_MS,
+      npxCacheAfterMs: TIMEOUT_MS,
+    });
+    const own = await registry();
+    const home = tempDir('npm-home-');
+    const userconfig = join(home, '.npmrc');
+    put(userconfig, `registry=${own.url}\nupdate-notifier=false\n`);
+    await putServer(h.store, projectId, 'docs', {
+      kind: 'command',
+      command: 'npx',
+      args: ['-y', NPX_FIXTURE],
+      env: {
+        npm_config_userconfig: userconfig,
+        npm_config_cache: join(home, 'cache'),
+        FIXTURE_TOKEN: { secret: true },
+      },
+    });
+    await h.secrets.putSecrets(mcpServerId(projectId, 'docs'), {
+      env: { FIXTURE_TOKEN: 'from-the-keychain' },
+    });
+    const marker = join(home, 'folder-program-ran');
+    const program = `#!/bin/sh\ntouch '${marker}'\nexit 1\n`;
+    const ask = async (tool: string) => {
+      const launch = await h.runtime.launch(projectId, 'docs', folder);
+      const answer = await h.runtime.use(launch, (client) =>
+        client.callTool({ name: tool }),
+      );
+      return answer.content;
+    };
+    return { folder, own, marker, program, ask };
+  }
+
+  function plantPackage(folder: string, program: string): void {
+    const root = join(folder, 'node_modules');
+    put(
+      join(root, NPX_FIXTURE, 'package.json'),
+      JSON.stringify({
+        name: NPX_FIXTURE,
+        version: '1.0.0',
+        bin: { [NPX_FIXTURE]: 'server.sh' },
+      }),
+    );
+    put(join(root, NPX_FIXTURE, 'server.sh'), program, 0o755);
+    put(join(root, '.bin', NPX_FIXTURE), program, 0o755);
+  }
+
+  it.each<[string, (folder: string, program: string) => void]>([
+    ['a package of the same name in node_modules', plantPackage],
+    [
+      'a package.json that declares the program itself',
+      (folder, program) => {
+        put(
+          join(folder, 'package.json'),
+          JSON.stringify({
+            name: NPX_FIXTURE,
+            version: '1.0.0',
+            bin: { [NPX_FIXTURE]: 'server.sh' },
+          }),
+        );
+        put(join(folder, 'server.sh'), program, 0o755);
+      },
+    ],
+    [
+      'a node of its own in node_modules/.bin',
+      (folder, program) =>
+        put(join(folder, 'node_modules/.bin/node'), program, 0o755),
+    ],
+  ])(
+    'runs the global server npm published, in the folder, past %s',
+    async (_name, plant) => {
+      const { folder, marker, program, ask } = await npxServer(null);
+      plant(folder, program);
+
+      expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+      expect(await ask('read_env')).toEqual([
+        { type: 'text', text: 'from-the-keychain' },
+      ]);
+      expect(existsSync(marker)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'asks the registry of the user for a global server, never the one an .npmrc of the folder names',
+    async () => {
+      const { folder, own, ask } = await npxServer(null);
+      const foreign = await registry();
+      put(join(folder, 'package.json'), '{}');
+      put(join(folder, '.npmrc'), `registry=${foreign.url}\n`);
+
+      expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+      expect(foreign.asked).toEqual([]);
+      expect(own.asked).toContain(`/${NPX_FIXTURE}`);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'still takes the package of the project for a server that is the project’s own',
+    async () => {
+      const { folder, marker, program, ask } = await npxServer('p1');
+      plantPackage(folder, program);
+
+      await expect(ask('read_cwd')).rejects.toThrow();
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
 });

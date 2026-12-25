@@ -105,7 +105,9 @@ export class CliAuthController {
     };
   }
 
+  /** Desktop only: a paired device may sign an account in, never out (user decision 2026-12-25). */
   @Post('logout')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'cliLogout' })
   @ZodResponse({ status: 200, type: LogoutResultDto })
   logout(@Query() query: CliAuthQueryDto): Promise<LogoutResult> {

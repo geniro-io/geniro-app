@@ -709,7 +709,6 @@ describe('useMessageQueue drain', () => {
     let busy = true;
     queue.current.handlersRef.current = {
       ...handlersSending(send),
-      activeRunId: () => 'run-1',
       agentBusy: () => busy,
     };
     act(() => {

@@ -40,7 +40,7 @@ alwaysApply: false
 - Every write goes through autosave, Edit team's Save included, so whatever holds autosave holds it too.
 - A page that keeps edits registers them with `useUnsavedEdits` (`renderer/unsaved-edits.ts`): they are written as the page is hidden, closed, reloaded or quit, and the user is asked before any that cannot be written are lost.
 - The page follows, of the chats about the team (or the project), the one at work, else the last used (`useFollowedChat`'s `oneOfSeveral`): an earlier chat can be continued.
-- Autosave is paused while the builder chat's agent works. Before every turn there the `team:<slug>` guard waits for a running re-read, reads the team again, then writes the editor. The post-turn re-read compares against the last load or save, never against the editor; edits held while the agent worked are never replaced by it (the page reads Changed elsewhere, user decision 2026-12-25).
+- Autosave is paused while the builder chat's agent works. Before every turn there the `team:<slug>` guard waits for a running re-read, reads the team again, then writes the editor. The post-turn re-read compares against the last load or save, never against the editor; it never replaces edits held while the agent worked: over them the page reads Changed elsewhere.
 - Leaving by any path, a chat card's Open team included, waits for `flush`; when it fails the page stays and asks before dropping the edits. A late answer for another team is dropped.
 - Every save writes `normalizedTeam`, with an empty stage list ABSENT, never `[]`: a dropped field would be lost or loop autosave.
 - `RunDto.awaiting` is three-state: absent asserts nothing, `null` clears.

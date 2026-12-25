@@ -819,6 +819,23 @@ describe('Projects page', () => {
     },
   );
 
+  it('keeps on the device what was typed and not written when the page is reloaded', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ instructions: 'Old text' }),
+    ]);
+    await mountSection('instructions');
+    await openBlock('b1');
+    type(field('block-b1-text'), 'Typed just before');
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    expect(localStorage.getItem('geniro.projectTextDrafts')).toContain(
+      'Typed just before',
+    );
+  });
+
   it('shows a refused save outside the scrolling page, so its fields stay where they are', async () => {
     vi.useFakeTimers();
     projectsApi.listProjects.mockResolvedValue([

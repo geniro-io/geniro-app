@@ -60,15 +60,6 @@ export function pluginNeedOf(
 }
 
 /** How many rows a block's data holds, when it is a list or holds one. */
-function changedWords(state: string): string {
-  if (state === 'invalid') {
-    return 'Plugin file does not read · not run';
-  }
-  return state === 'unapproved'
-    ? 'Plugin not approved yet · not run'
-    : 'Plugin file changed · not run since';
-}
-
 function rowCount(data: unknown): number | null {
   if (Array.isArray(data)) {
     return data.length;
@@ -498,42 +489,43 @@ export function PluginBlockSection({
       }>
       {open ? (
         <div data-slot="plugin-block" className="flex flex-col gap-2">
-          {/* One line of one height either way, so a file that changes moves nothing below. */}
-          {approved ? (
-            <div className="flex h-5 min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-              <span
-                className="flex min-w-0 items-center gap-1 truncate rounded-control bg-muted px-1.5 py-0.5"
-                title={block.folder}>
-                <Folder aria-hidden className="size-3 shrink-0" />
-                <span className="truncate">{block.folderName}</span>
-              </span>
+          <div className="flex h-[20px] min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span
+              className="flex min-w-0 items-center gap-1 truncate rounded-control bg-muted px-1.5 py-0.5"
+              title={block.folder}>
+              <Folder aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{block.folderName}</span>
+            </span>
+            {approved ? (
               <span className="shrink-0">
                 {result === null
                   ? 'not checked yet'
                   : `checked ${formatRelativeTime(result.at)}`}
                 {` · every ${block.refreshMinutes} min`}
               </span>
-            </div>
-          ) : (
-            <div
-              data-slot="plugin-changed"
-              className="flex h-5 min-w-0 items-center justify-between gap-2 rounded-control bg-warning/10 px-1.5 text-[11px]">
-              <span
-                className="min-w-0 truncate"
-                title={changedWords(block.state)}>
-                {changedWords(block.state)}
-              </span>
-              {block.state === 'changed' || block.state === 'unapproved' ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-5 shrink-0 px-0 text-[11px] underline"
-                  onClick={() => openFile('review')}>
-                  Review
-                </Button>
-              ) : null}
-            </div>
-          )}
+            ) : (
+              <>
+                <span
+                  data-slot="plugin-changed"
+                  className="shrink-0 rounded-control bg-warning/10 px-1.5 py-0.5 text-foreground">
+                  {block.state === 'invalid'
+                    ? 'Plugin file does not read · not run'
+                    : block.state === 'unapproved'
+                      ? 'Plugin not approved yet · not run'
+                      : 'Plugin file changed · not run since'}
+                </span>
+                {block.state === 'changed' || block.state === 'unapproved' ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="ml-auto h-[20px] px-0 text-[11px] underline"
+                    onClick={() => openFile('review')}>
+                    Review
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </div>
           {requestError !== null ||
           (result !== null && result.error !== null) ? (
             <div

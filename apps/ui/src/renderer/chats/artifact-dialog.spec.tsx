@@ -122,7 +122,7 @@ describe('ArtifactDialog — the keyboard', () => {
 
     act(() =>
       document
-        .querySelector<HTMLElement>('[data-slot="artifact-focus-back"]')!
+        .querySelector<HTMLElement>('[data-slot="artifact-page-end"]')!
         .focus(),
     );
 

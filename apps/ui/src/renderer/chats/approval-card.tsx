@@ -944,7 +944,7 @@ function QuestionCard({
   const nextTab = nextUnansweredFrom(activeIndex);
   const answeredCurrent = answerAt(activeIndex).length > 0;
   const answeredCount = questions.length - unanswered.length;
-  const PICK_HINT = 'Pick or type one';
+  const PICK_HINT = 'Pick an option or type an answer';
   const footerNote =
     showTabs && nextTab !== null
       ? answeredCurrent
@@ -1419,7 +1419,14 @@ function QuestionCard({
                           'text-[12px] text-hint',
                           docked && 'min-w-0 flex-1 truncate',
                         )}>
-                        {footerNote}
+                        {footerNote === PICK_HINT ? (
+                          <>
+                            <span className="sm:hidden">Pick or type one</span>
+                            <span className="max-sm:hidden">{PICK_HINT}</span>
+                          </>
+                        ) : (
+                          footerNote
+                        )}
                       </span>
                     )}
                     <Button

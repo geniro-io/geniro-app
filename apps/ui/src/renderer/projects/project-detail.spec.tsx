@@ -598,6 +598,23 @@ describe('ProjectDetail · a write that was refused', () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the refused team text of a page left before Geniro was reloaded', async () => {
+    const save = vi.fn(async () => {
+      throw new Error('disk full');
+    });
+    const { element } = teamProject({ save });
+    await typeTone(element);
+    await leaveAndReturn(<div />);
+    await vi.waitFor(() =>
+      expect(localStorage.getItem('geniro.unsentTeamEdits')).not.toBeNull(),
+    );
+    projectSaves.clear();
+
+    await leaveAndReturn(element);
+
+    await expectTone('Kinder');
+  });
+
   it('writes, on return, team text typed while the project chat was changing it', async () => {
     let working = true;
     const save = vi.fn(async () => WRITTEN);

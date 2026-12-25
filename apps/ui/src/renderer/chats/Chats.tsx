@@ -3005,6 +3005,14 @@ export function Chats({
   useEffect(() => {
     shellsOutRef.current = shellsOut;
   }, [shellsOut]);
+  const parkedFactsOf = (runId: string, streaming: boolean): ParkedFacts => ({
+    streaming,
+    held: holdingRef.current.has(runId),
+    awaitingCalls: awaitingCallsRef.current.has(runId),
+    rootsIdle: rootsIdleRef.current.has(runId),
+    subagentsOut: delegatesOutRef.current.has(runId),
+    shellsOut: shellsOutRef.current.has(runId),
+  });
 
   /**
    * What each chat's context ring last read — see {@link useContextReadings}.
@@ -7114,18 +7122,14 @@ export function Chats({
       isWorking: () => streamingRef.current,
       agentBusy: () => {
         const runId = activeRunIdRef.current;
-        return (
-          streamingRef.current &&
-          runId !== null &&
-          parkedReason({
-            streaming: true,
-            held: holdingRef.current.has(runId),
-            awaitingCalls: awaitingCallsRef.current.has(runId),
-            rootsIdle: rootsIdleRef.current.has(runId),
-            subagentsOut: delegatesOutRef.current.has(runId),
-            shellsOut: shellsOutRef.current.has(runId),
-          }) === null
-        );
+        if (runId === null) {
+          return false;
+        }
+        const decision = followUpDelivery({
+          ...parkedFactsOf(runId, streamingRef.current),
+          queued: true,
+        });
+        return decision.action === 'queue' && !decision.kickDrain;
       },
       onHeldForAnswer: (runId) => {
         if (runId === activeRunIdRef.current) {
@@ -7186,13 +7190,8 @@ export function Chats({
       { now = false, pressedAt }: { now?: boolean; pressedAt?: string } = {},
     ): Promise<boolean> => {
       const decision = followUpDelivery({
-        streaming,
+        ...parkedFactsOf(runId, streaming),
         queued: hasQueuedMessages(runId),
-        held: holdingRef.current.has(runId),
-        awaitingCalls: awaitingCallsRef.current.has(runId),
-        rootsIdle: rootsIdleRef.current.has(runId),
-        subagentsOut: delegatesOutRef.current.has(runId),
-        shellsOut: shellsOutRef.current.has(runId),
         takenByDaemon:
           !now &&
           sendAttempts.repeated(runId, message.clientMessageId) &&
@@ -7525,13 +7524,11 @@ export function Chats({
       // The kick `sendFollowUp` would make for a message typed now: not
       // while the agent is working, whose turn end drains the queue anyway.
       const decision = followUpDelivery({
-        streaming: activeRunIdRef.current === runId && streamingRef.current,
+        ...parkedFactsOf(
+          runId,
+          activeRunIdRef.current === runId && streamingRef.current,
+        ),
         queued: true,
-        held: holdingRef.current.has(runId),
-        awaitingCalls: awaitingCallsRef.current.has(runId),
-        rootsIdle: rootsIdleRef.current.has(runId),
-        subagentsOut: delegatesOutRef.current.has(runId),
-        shellsOut: shellsOutRef.current.has(runId),
       });
       if (decision.action !== 'queue' || decision.kickDrain) {
         drainQueueRef.current(runId);

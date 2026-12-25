@@ -12,11 +12,8 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { aTask } from './__tests__/fixtures';
 import { TaskDetail } from './task-detail';
-import {
-  descriptionDrafts,
-  type EditAnswer,
-  titleDrafts,
-} from './use-description-editor';
+import { descriptionDrafts, type EditAnswer } from './use-description-editor';
+import { titleDrafts } from './use-title-editor';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1865,10 +1862,51 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
     expect(titleField()!.value).toBe('New name');
     expect(onSave).toHaveBeenCalledTimes(1);
 
-    act(() => titleField()!.focus());
     keyIn(titleField()!, 'Escape');
     expect(titleField()).toBeNull();
     expect(onSave).toHaveBeenCalledTimes(1);
+    expect(titleDrafts.size).toBe(0);
+  });
+
+  it('leaves the caret in the description when a title is refused meanwhile', async () => {
+    let refuse = (_answer: EditAnswer): void => undefined;
+    const onSave = vi.fn<Props['onSave']>(
+      () =>
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+    );
+    show({ title: 'Old name', description: 'Text' }, { onSave });
+    openTitle();
+    typeInto(titleField()!, 'New name');
+    await leaveField();
+    openEditor();
+    act(() => editor()!.focus());
+
+    await act(async () => refuse('refused'));
+
+    expect(titleField()!.value).toBe('New name');
+    expect(document.activeElement).toBe(editor());
+  });
+
+  it('opens a card again on the title and description typed when the page was reloaded', () => {
+    show({ title: 'Old name', description: 'Old text' });
+    openTitle();
+    typeInto(titleField()!, 'New name');
+    openEditor();
+    typeInto(editor()!, 'New text');
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    expect(JSON.parse(localStorage.getItem('geniro.titleDrafts')!)).toEqual({
+      t1: 'New name',
+    });
+    expect(
+      JSON.parse(localStorage.getItem('geniro.descriptionDrafts')!),
+    ).toEqual({
+      t1: { text: 'New text', base: 'Old text', trouble: 'refused' },
+    });
   });
 
   it('leaves a description somebody else changed alone when nothing was typed', async () => {

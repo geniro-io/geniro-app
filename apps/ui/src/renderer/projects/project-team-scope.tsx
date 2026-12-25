@@ -71,7 +71,6 @@ export function ProjectTeamScope({
   onStaleChange,
   onSaveChange,
   onLeftUnsaved,
-  onPageClosing,
   drafts = NO_DRAFTS,
   onDraftTaken,
   children,
@@ -91,8 +90,6 @@ export function ProjectTeamScope({
   onSaveChange?: (save: OverlaySaveReport | null) => void;
   /** Handed the write of an unsaved overlay as the scope is left, to report its end. */
   onLeftUnsaved?: (left: LeftOverlay) => void;
-  /** Handed an unsaved overlay as the window closes or reloads, to keep it. */
-  onPageClosing?: (draft: UnsentOverlay) => void;
   /** What earlier visits could not write; this team's is taken over once it is read. */
   drafts?: LiveValue<ReadonlyMap<string, UnsentOverlay>>;
   onDraftTaken?: (slug: string, taken: AdoptedDraft) => void;
@@ -147,19 +144,6 @@ export function ProjectTeamScope({
     },
     [],
   );
-  const keepOnClose = useLatestCallback((): void => {
-    const left = leaving.current.overlayState;
-    if (left.unsaved()) {
-      const unsent = left.unsent();
-      if (unsent !== null) {
-        onPageClosing?.(unsent);
-      }
-    }
-  }, [onPageClosing]);
-  useEffect(() => {
-    window.addEventListener('pagehide', keepOnClose);
-    return () => window.removeEventListener('pagehide', keepOnClose);
-  }, [keepOnClose]);
   const draft = useLiveValueFact(drafts, (held) => held.get(slug));
   const overlayRead = overlayState.overlay !== null;
   const adopt = useRef(overlayState.adopt);

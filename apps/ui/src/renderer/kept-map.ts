@@ -1,15 +1,20 @@
-import { readRunRecords, writeRunRecords } from './command-center/run-records';
+import {
+  readRunRecords,
+  withRunRecord,
+  writeRunRecords,
+} from './command-center/run-records';
 
 const ENTRIES_KEPT = 30;
 
 /**
- * A Map kept on this device under `key`, so what was typed and not yet taken by
- * the daemon is there again after a reload or a quit; the newest entries stay.
+ * A Map kept on this device under `key`: what was typed and not taken by the
+ * daemon is there again after a reload or a quit. Each write changes its own
+ * entry alone, so two tabs do not drop each other's.
  */
 export class KeptMap<V> extends Map<string, V> {
   constructor(
     private readonly key: string,
-    isValue: (value: unknown) => value is V,
+    private readonly isValue: (value: unknown) => value is V,
   ) {
     super();
     for (const [name, value] of Object.entries(readRunRecords(key, isValue))) {
@@ -18,28 +23,27 @@ export class KeptMap<V> extends Map<string, V> {
   }
 
   override set(name: string, value: V): this {
-    super.set(name, value);
-    this.write();
-    return this;
+    writeRunRecords(
+      this.key,
+      withRunRecord(
+        readRunRecords(this.key, this.isValue),
+        name,
+        value,
+        ENTRIES_KEPT,
+      ),
+    );
+    return super.set(name, value);
   }
 
   override delete(name: string): boolean {
-    const had = super.delete(name);
-    if (had) {
-      this.write();
+    if (!super.delete(name)) {
+      return false;
     }
-    return had;
-  }
-
-  override clear(): void {
-    super.clear();
-    this.write();
-  }
-
-  private write(): void {
-    writeRunRecords(
+    const { [name]: _dropped, ...rest } = readRunRecords(
       this.key,
-      Object.fromEntries([...this].slice(-ENTRIES_KEPT)),
+      this.isValue,
     );
+    writeRunRecords(this.key, rest);
+    return true;
   }
 }

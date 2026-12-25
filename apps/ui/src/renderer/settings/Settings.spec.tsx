@@ -3309,6 +3309,37 @@ describe('Settings — what another device saves', () => {
     });
   });
 
+  it('keeps an agent switch the phone wrote between this page’s read and its write', async () => {
+    capabilitiesApi.getCapabilities.mockResolvedValue(
+      agentOptionsCaps() as never,
+    );
+    const store = withStore({});
+    await mount('agents');
+    await openAgentCard('claude');
+    await openMoreSettings('claude');
+    const phone = { 'cursor-agent': { maxMode: true } };
+    const read = store.channels.getSettings;
+    window.geniro.getSettings = vi.fn(read).mockImplementationOnce(async () => {
+      const before = await read();
+      store.elsewhere({ agentOptions: phone }, { announced: false });
+      return before;
+    });
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '#settings-agent-option-claude-browserTools',
+        )!
+        .click(),
+    );
+    await tick();
+
+    expect(store.get().agentOptions).toEqual({
+      claude: { browserTools: true },
+      ...phone,
+    });
+  });
+
   it('shows instructions saved elsewhere in a box nobody typed in', async () => {
     const store = withStore({ customInstructions: 'v1' });
     await mount('instructions');

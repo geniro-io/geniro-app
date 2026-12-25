@@ -1036,7 +1036,7 @@ describe('ApprovalCard', () => {
       />,
     );
     // Unfinished: the blocked tabs are named, not left to be guessed.
-    expect(el.textContent).toContain('Pick or type one');
+    expect(el.textContent).toContain('Pick an option or type an answer');
     click(buttonNamed(el, 'Blue'));
     expect(el.textContent).toContain('1 of 2 answered');
     expect(el.textContent).not.toContain('still empty: Color');
@@ -2512,7 +2512,7 @@ describe('ApprovalCard docked above the composer', () => {
       ...el.querySelectorAll<HTMLElement>(
         '[data-slot="transcript-card-footer"] span',
       ),
-    ].find((span) => span.textContent === 'Pick or type one')!;
+    ].find((span) => span.title === 'Pick an option or type an answer')!;
 
   it('keeps its footer one row, the hint giving way with an ellipsis and its full text in the tooltip', () => {
     const el = render(
@@ -2529,7 +2529,7 @@ describe('ApprovalCard docked above the composer', () => {
     expect(hint.className).toContain('truncate');
     expect(hint.className).toContain('min-w-0');
     expect(hint.className).toContain('flex-1');
-    expect(hint.title).toBe('Pick or type one');
+    expect(hint.title).toBe('Pick an option or type an answer');
   });
 });
 
@@ -2561,7 +2561,7 @@ describe('ApprovalCard answer row and receipt', () => {
       />,
     );
     expect(buttonNamed(el, 'Next question').disabled).toBe(true);
-    expect(el.textContent).toContain('Pick or type one');
+    expect(el.textContent).toContain('Pick an option or type an answer');
 
     typeInto(answerFieldOf(el), 'something teal');
 

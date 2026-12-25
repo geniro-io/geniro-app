@@ -25,6 +25,7 @@ import {
   describeDaemonError,
 } from '../daemon-api';
 import { KeptMap } from '../kept-map';
+import { usePageLeaving } from '../use-page-leaving';
 import {
   MAX_PROJECT_INSTRUCTION_BLOCKS,
   newProjectBlock,
@@ -338,6 +339,11 @@ export function ProjectInstructionsForm({
       keepUnsaved();
     };
   }, [keepUnsaved]);
+  usePageLeaving(() => {
+    if (!sameTexts(store.get(), savedRef.current)) {
+      keep(store.get());
+    }
+  });
 
   const edit = (patch: Partial<Texts>): void => {
     store.set((current) => ({ ...current, ...patch }));

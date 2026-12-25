@@ -33,7 +33,7 @@ import { useChatTotals } from '../chats/use-chat-totals';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { LiveInput } from '../components/live-text-fields';
-import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { useLiveValueFact } from '../components/live-value';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { SaveState } from '../components/save-state';
 import { SideSheet } from '../components/side-sheet';
@@ -90,11 +90,11 @@ import {
   type EditAnswer,
   TASK_DESCRIPTION_MAX,
   TASK_TITLE_MAX,
-  titleDrafts,
   useDescriptionEditor,
 } from './use-description-editor';
 import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
+import { useTitleEditor } from './use-title-editor';
 import { WORKPLACE_META } from './workplace';
 
 /** Where the choice between the side panel and the popup is remembered. */
@@ -290,25 +290,12 @@ export function TaskDetail({
     createWorktree?: boolean | null;
   }) => Promise<EditAnswer> | void;
 }): React.JSX.Element {
-  const [leftTitle] = useState(() => titleDrafts.get(task.id) ?? null);
-  const [editingTitle, setEditingTitle] = useState(leftTitle !== null);
-  const title = useOwnLiveValue(leftTitle ?? task.title);
-  const titleBefore = useRef(task.title);
-  /** A refused title comes back into its field, so it is not lost to the old one. */
-  const saveTitle = (typed: string): void => {
-    void Promise.resolve(onSave({ title: typed })).then((answer) => {
-      if (answer === 'refused' || answer === 'changed') {
-        titleDrafts.set(task.id, typed);
-        title.set(typed);
-        setEditingTitle(true);
-      }
-    });
-  };
-  const letGoTitle = (): void => {
-    if (titleDrafts.delete(task.id)) {
-      onLetGo?.();
-    }
-  };
+  const titleEditor = useTitleEditor({
+    taskId: task.id,
+    saved: task.title,
+    onSave: (title) => onSave({ title }),
+    onLetGo: () => onLetGo?.(),
+  });
   const {
     editing: editingBody,
     text: body,
@@ -469,69 +456,58 @@ export function TaskDetail({
     spentUsd === null ? null : formatExactUsd(spentUsd),
   ].filter((part): part is string => part !== null && part !== '');
 
-  const titleNode = editingTitle ? (
-    <LiveInput
-      autoFocus
-      aria-label="Task title"
-      text={title}
-      maxLength={TASK_TITLE_MAX}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) {
-          return;
-        }
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          letGoTitle();
-          event.currentTarget.blur();
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          letGoTitle();
-          title.set(titleBefore.current);
-          event.currentTarget.blur();
-        }
-      }}
-      onBlur={() => {
-        const typed = title.get().trim();
-        // Refused text stays in its field until Enter tries again or Escape lets it go.
-        if (typed !== '' && typed === titleDrafts.get(task.id)) {
-          return;
-        }
-        letGoTitle();
-        setEditingTitle(false);
-        if (typed && typed !== titleBefore.current && typed !== task.title) {
-          saveTitle(typed);
-        }
-      }}
-    />
-  ) : (
-    <button
-      type="button"
-      aria-label="Edit title"
-      className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[16px] leading-snug font-semibold whitespace-normal wrap-anywhere max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
-      onClick={() => {
-        titleBefore.current = task.title;
-        title.set(task.title);
-        setEditingTitle(true);
-      }}>
-      {task.title}
-    </button>
-  );
+  const titleNode =
+    titleEditor.field === 'closed' ? (
+      <button
+        type="button"
+        aria-label="Edit title"
+        className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[16px] leading-snug font-semibold whitespace-normal wrap-anywhere max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
+        onClick={titleEditor.start}>
+        {task.title}
+      </button>
+    ) : (
+      <LiveInput
+        autoFocus={titleEditor.field === 'typing'}
+        aria-label="Task title"
+        aria-invalid={titleEditor.field === 'unsaved' || undefined}
+        text={titleEditor.text}
+        maxLength={TASK_TITLE_MAX}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            titleEditor.save();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            titleEditor.cancel();
+          }
+        }}
+        onBlur={titleEditor.leave}
+      />
+    );
 
-  const factsNode = measured ? (
-    factsWords.join(' · ')
-  ) : (
-    <>
-      Created{' '}
-      <time dateTime={task.createdAt} title={task.createdAt}>
-        {ageWords(task.createdAt)}
-      </time>{' '}
-      · updated{' '}
-      <time dateTime={task.updatedAt} title={task.updatedAt}>
-        {ageWords(task.updatedAt)}
-      </time>
-    </>
-  );
+  const factsNode =
+    titleEditor.field === 'unsaved' ? (
+      <span className="text-destructive">
+        Name not saved · Enter to retry{phone ? '' : ', Esc to drop it'}
+      </span>
+    ) : measured ? (
+      factsWords.join(' · ')
+    ) : (
+      <>
+        Created{' '}
+        <time dateTime={task.createdAt} title={task.createdAt}>
+          {ageWords(task.createdAt)}
+        </time>{' '}
+        · updated{' '}
+        <time dateTime={task.updatedAt} title={task.updatedAt}>
+          {ageWords(task.updatedAt)}
+        </time>
+      </>
+    );
 
   const statusPicker = (
     <TaskStatusPicker value={task.status} onChange={onMove} />

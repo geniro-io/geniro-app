@@ -17435,6 +17435,24 @@ describe('Chats queued messages', () => {
     ).toBeNull();
   });
 
+  it('sends nothing into the running turn when Resume is pressed, and sends the message once it ends', async () => {
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'held back'));
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'held back');
+    await clickButton(container, 'Queue');
+    await clickStripControl(container, 'Pause');
+
+    await clickStripControl(container, 'Resume');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('drains ONE queued message per settled turn, in order', async () => {
     api.sendChatMessage
       // Both are held client-side, so the ONLY calls are the drain's.

@@ -1,9 +1,5 @@
-import {
-  readRunRecords,
-  withRunRecord,
-  writeRunRecords,
-} from '../command-center/run-records';
 import { daemonErrorStatus } from '../daemon-api';
+import { KeptMap } from '../kept-map';
 import type { ArtifactAnswersStore } from './published-artifact';
 
 /** How long a page's answers settle before they are kept, so typing saves once. */
@@ -17,23 +13,6 @@ export const ANSWERS_SLOW_RETRY_MS = 10_000;
 
 /** How many sends in a row may fail before the page says so. */
 const QUIET_ATTEMPTS = 3;
-
-const KEPT_KEY = 'geniro.unsavedPicks';
-const PAGES_KEPT = 30;
-/** A pick older than this is not sent over what may have been picked since. */
-const KEPT_FOR_MS = 24 * 60 * 60_000;
-
-interface KeptPicks {
-  at: number;
-  values: Record<string, unknown>;
-}
-
-const isKeptPicks = (value: unknown): value is KeptPicks =>
-  typeof value === 'object' &&
-  value !== null &&
-  typeof (value as KeptPicks).at === 'number' &&
-  typeof (value as KeptPicks).values === 'object' &&
-  (value as KeptPicks).values !== null;
 
 export interface ArtifactAnswersWatcher {
   /** The whole kept set, with the save counts of this frame's own picks in it, null when none was its own. */
@@ -73,42 +52,34 @@ const pages = new Map<string, PageAnswers>();
 
 const outbox = Symbol('artifact answers outbox');
 
-/** Writes what the page still owes, so a reload or a quit drops nothing. */
-function keepOnDevice(key: string, page: PageAnswers): void {
-  const records = readRunRecords(KEPT_KEY, isKeptPicks);
+type Picks = Record<string, unknown>;
+
+/** The values still owed, by page, so a reload or a quit drops none. */
+const keptPicks = new KeptMap(
+  'geniro.unsavedPicks',
+  (value: unknown): value is Picks =>
+    typeof value === 'object' && value !== null && !Array.isArray(value),
+);
+
+const keyOf = (runId: string, artifactId: string): string =>
+  `${runId}:${artifactId}`;
+
+function keepOnDevice(page: PageAnswers): void {
+  const key = keyOf(page.store.runId, page.artifactId);
   if (page.unsaved.size === 0) {
-    const { [key]: saved, ...rest } = records;
-    if (saved !== undefined) {
-      writeRunRecords(KEPT_KEY, rest);
-    }
+    keptPicks.delete(key);
     return;
   }
-  const values = Object.fromEntries(
-    [...page.unsaved].map(([name, { value }]) => [name, value]),
-  );
-  writeRunRecords(
-    KEPT_KEY,
-    withRunRecord(records, key, { at: Date.now(), values }, PAGES_KEPT),
-  );
-}
-
-function keptOnDevice(key: string): Map<string, UnsavedPick> {
-  const kept = readRunRecords(KEPT_KEY, isKeptPicks)[key];
-  return new Map(
-    kept === undefined || Date.now() - kept.at > KEPT_FOR_MS
-      ? []
-      : Object.entries(kept.values).map(([name, value]) => [
-          name,
-          { value, frame: outbox, seq: null },
-        ]),
+  keptPicks.set(
+    key,
+    Object.fromEntries(
+      [...page.unsaved].map(([name, { value }]) => [name, value]),
+    ),
   );
 }
-
-const keyOf = (page: PageAnswers): string =>
-  `${page.store.runId}:${page.artifactId}`;
 
 function pageOf(store: ArtifactAnswersStore, artifactId: string): PageAnswers {
-  const key = `${store.runId}:${artifactId}`;
+  const key = keyOf(store.runId, artifactId);
   const known = pages.get(key);
   if (known !== undefined) {
     known.store = store;
@@ -117,7 +88,12 @@ function pageOf(store: ArtifactAnswersStore, artifactId: string): PageAnswers {
   const page: PageAnswers = {
     store,
     artifactId,
-    unsaved: keptOnDevice(key),
+    unsaved: new Map(
+      Object.entries(keptPicks.get(key) ?? {}).map(([name, value]) => [
+        name,
+        { value, frame: outbox, seq: null },
+      ]),
+    ),
     sending: false,
     timer: null,
     failedAttempts: 0,
@@ -156,7 +132,7 @@ function settle(page: PageAnswers, batch: Map<string, UnsavedPick>): void {
       page.unsaved.delete(name);
     }
   }
-  keepOnDevice(keyOf(page), page);
+  keepOnDevice(page);
 }
 
 function confirmedFor(
@@ -249,7 +225,7 @@ export function keepArtifactAnswer(
 ): void {
   const page = pageOf(store, artifactId);
   page.unsaved.set(name, pick);
-  keepOnDevice(keyOf(page), page);
+  keepOnDevice(page);
   schedule(page, ANSWERS_SAVE_DELAY_MS);
 }
 
@@ -298,11 +274,9 @@ export function forgetArtifactAnswers(runId: string): void {
       pages.delete(key);
     }
   }
-  const records = readRunRecords(KEPT_KEY, isKeptPicks);
-  writeRunRecords(
-    KEPT_KEY,
-    Object.fromEntries(
-      Object.entries(records).filter(([key]) => !key.startsWith(`${runId}:`)),
-    ),
-  );
+  for (const key of [...keptPicks.keys()]) {
+    if (key.startsWith(`${runId}:`)) {
+      keptPicks.delete(key);
+    }
+  }
 }

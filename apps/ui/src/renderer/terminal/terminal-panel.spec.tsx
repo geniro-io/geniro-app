@@ -244,7 +244,7 @@ describe('TerminalPanel in a small window', () => {
     try {
       const { container } = await mount((tabs) => tabs.openTab('/work/app'));
 
-      expect(container.querySelector('aside')!.style.height).toBe('400px');
+      expect(container.querySelector('aside')!.style.height).toBe('300px');
       expect(localStorage.getItem('terminal.panelHeight')).toBe('700');
     } finally {
       Object.defineProperty(window, 'innerHeight', {

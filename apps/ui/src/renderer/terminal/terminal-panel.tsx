@@ -16,7 +16,7 @@ import {
   type TerminalTabs,
 } from './use-terminal-tabs';
 
-const ROOM_ABOVE_PX = 200;
+const ROOM_ABOVE_PX = 300;
 
 // Split out: xterm and its stylesheet are only worth loading once somebody
 // actually opens a terminal.

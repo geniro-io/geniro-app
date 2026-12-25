@@ -6654,6 +6654,64 @@ describe('useChatRun — a thread the list on show does not hold', () => {
     expect(state.runsOnDaemon('r2')).toBe(true);
   });
 
+  it('does not read a finished team thread as idle when its roots are announced idle after it settled', async () => {
+    const team: ChatRun = {
+      ...run2,
+      teamId: 'dev',
+      status: 'running',
+      rootsWorking: 1,
+    };
+    const { harness, emitRunStatus } = await mountDesk([team]);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: 'completed' });
+    });
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: null, rootsWorking: 0 });
+    });
+
+    expect([...harness.state().rootsIdle]).toEqual([]);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: 'running' });
+    });
+
+    expect([...harness.state().rootsIdle]).toEqual(['r2']);
+  });
+
+  it('keeps a team thread woken while its roots still work from reading as idle', async () => {
+    const team: ChatRun = {
+      ...run2,
+      teamId: 'dev',
+      status: 'completed',
+      rootsWorking: 1,
+    };
+    const { harness, emitRunStatus } = await mountDesk([team]);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: 'running' });
+    });
+
+    expect([...harness.state().rootsIdle]).toEqual([]);
+  });
+
+  it('reads a finished team thread it listed idle-rooted as idle only once it runs again', async () => {
+    const team: ChatRun = {
+      ...run2,
+      teamId: 'dev',
+      status: 'completed',
+      rootsWorking: 0,
+    };
+    const { harness, emitRunStatus } = await mountDesk([team]);
+    expect([...harness.state().rootsIdle]).toEqual([]);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: 'running' });
+    });
+
+    expect([...harness.state().rootsIdle]).toEqual(['r2']);
+  });
+
   it('puts a thread that starts working today on the list of today', async () => {
     const { harness, emitRunStatus } = await mountDesk();
     await act(async () => {

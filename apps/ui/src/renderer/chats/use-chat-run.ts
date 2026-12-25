@@ -1347,6 +1347,22 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   useEffect(() => {
     rootsIdleRef.current = rootsIdle;
   }, [rootsIdle]);
+  /** Team runs whose newest `rootsWorking` count is 0, whatever their status: a woken run states no new one. */
+  const rootsAtZeroRef = useRef<ReadonlySet<string>>(new Set());
+  const restateRootsIdle = useLatestCallback((runId: string): boolean => {
+    const idle = rootsAtZeroRef.current.has(runId) && runsOnDaemon(runId);
+    if (idle !== rootsIdleRef.current.has(runId)) {
+      const next = new Set(rootsIdleRef.current);
+      if (idle) {
+        next.add(runId);
+      } else {
+        next.delete(runId);
+      }
+      rootsIdleRef.current = next;
+      setRootsIdle(next);
+    }
+    return idle;
+  }, []);
   /**
    * The runs holding a DETACHED command that has not reported — see
    * {@link ChatRunState.shellsOut}.
@@ -1919,7 +1935,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       for (const row of rows) {
         noteRunning(row.id, row.status === 'running');
       }
-      const idle = into(rootsIdleRef.current, ids(teamRootsIdle));
+      rootsAtZeroRef.current = into(
+        rootsAtZeroRef.current,
+        ids((r) => r.teamId !== null && r.rootsWorking === 0),
+      );
+      const idle = new Set([...rootsAtZeroRef.current].filter(runsOnDaemon));
       rootsIdleRef.current = idle;
       setRootsIdle(idle);
       // Seeded from the SNAPSHOT for a sharper version of the reason above: a
@@ -4262,32 +4282,22 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               )
             : prev,
         );
-        const idle = count === 0;
+        const zero = new Set(rootsAtZeroRef.current);
+        if (count === 0) {
+          zero.add(event.runId);
+        } else {
+          zero.delete(event.runId);
+        }
+        rootsAtZeroRef.current = zero;
         const wasIdle = rootsIdleRef.current.has(event.runId);
-        if (idle !== wasIdle) {
-          const next = new Set(rootsIdleRef.current);
-          if (idle) {
-            next.add(event.runId);
-          } else {
-            next.delete(event.runId);
-          }
-          rootsIdleRef.current = next;
-          setRootsIdle(next);
-          if (idle && hasQueuedMessages(event.runId)) {
+        if (restateRootsIdle(event.runId) && !wasIdle) {
+          if (hasQueuedMessages(event.runId)) {
             drainQueueRef.current(event.runId);
           }
         }
-      } else if (
-        event.status !== null &&
-        event.status !== 'running' &&
-        rootsIdleRef.current.has(event.runId)
-      ) {
-        // A settled run's next pass starts with its roots about to work; a
-        // stale "idle" would let a second message skip the queue meanwhile.
-        const next = new Set(rootsIdleRef.current);
-        next.delete(event.runId);
-        rootsIdleRef.current = next;
-        setRootsIdle(next);
+      } else if (event.status !== null) {
+        // A settled run is never idle-rooted: nothing of it runs to be messaged past.
+        restateRootsIdle(event.runId);
       }
       // A team run can settle with no terminal ROW (a woken run put back to
       // rest), and a row is what the chat path drains on. Never after Stop.

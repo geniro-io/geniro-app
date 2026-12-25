@@ -11,6 +11,7 @@ import {
   callSessionKey,
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
+import type { UntakenMessage } from '../../agents/utils/untaken-message';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   RESTART_CONTINUE_ATTEMPTS,
@@ -69,6 +70,7 @@ function setup(runs: Partial<Run>[], profiled = false) {
   const chats = {
     hostTurnHold: vi.fn((): 'wait' | 'closing' | null => null),
     sendMessage: vi.fn(async () => ({})),
+    untakenMessage: vi.fn(async (): Promise<UntakenMessage | null> => null),
     abandonRestartContinuation: vi.fn(async () => undefined),
     tellStoppedCommands: vi.fn(async () => undefined),
   };
@@ -205,7 +207,7 @@ describe('RestartContinuationService', () => {
 
     expect(ctx.chats.sendMessage).toHaveBeenCalledWith(
       'chat-1',
-      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Stopped monitors (not started again): m2 — CI run — `gh run watch 7` (~6 min were left); start them again with monitor if you still need them.',
+      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, answer the last message in it if you have not yet, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Stopped monitors (not started again): m2 — CI run — `gh run watch 7` (~6 min were left); start them again with monitor if you still need them.',
       [],
       {
         ownTurn: true,
@@ -280,6 +282,52 @@ describe('RestartContinuationService', () => {
     expect(ctx.sessions.oweKeyNote).toHaveBeenCalledWith(
       'chat-1',
       expect.stringContaining('m2 — CI run — `gh run watch 7`'),
+    );
+  });
+
+  it('gives a chat the message the stop cut off before its agent read it, with its pictures', async () => {
+    const chat = () =>
+      setup([
+        {
+          id: 'chat-1',
+          teamId: null,
+          restartContinuation: JSON.stringify({ ...CHAT_RECORD, monitors: [] }),
+        },
+      ]);
+    const untaken = {
+      id: 'row-7',
+      text: 'rename the release',
+      images: [{ mediaType: 'image/png', data: 'cGlj' }],
+    } as UntakenMessage;
+    const ctx = chat();
+    ctx.chats.untakenMessage.mockResolvedValue(untaken);
+
+    await ctx.service.drain();
+
+    expect(ctx.chats.sendMessage).toHaveBeenCalledWith(
+      'chat-1',
+      expect.stringMatching(
+        /may not hold the user's last message.*\n\nThe user's message:\nrename the release$/,
+      ),
+      untaken.images,
+      expect.objectContaining({ ownTurn: true, messageId: 'row-7' }),
+    );
+    expect(ctx.chats.sendMessage).not.toHaveBeenCalledWith(
+      'chat-1',
+      expect.stringContaining('Your session is intact'),
+      expect.anything(),
+      expect.anything(),
+    );
+
+    const taken = chat();
+    taken.chats.untakenMessage.mockResolvedValue(untaken);
+    taken.chats.sendMessage.mockRejectedValue(
+      new ConflictException('RUN_BUSY', 'busy'),
+    );
+    await taken.service.drain();
+    expect(taken.sessions.oweKeyNote).toHaveBeenCalledWith(
+      'chat-1',
+      expect.stringContaining("The user's message:\nrename the release"),
     );
   });
 

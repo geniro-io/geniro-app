@@ -16,6 +16,8 @@ export interface QueuedMessage {
   /** The `deliveryId`s of the "not sent" messages it sends again. */
   resends?: string[];
   pressTrace?: SendMessageDtoPressTrace;
+  /** A send of it went unanswered, so the daemon may have taken it already. */
+  answerLost?: boolean;
   /** The queue scope of the surface that queued it and takes it back. */
   origin?: string;
 }
@@ -143,7 +145,9 @@ export function readStoredQueueState(
   }
   if (typeof stored.sending === 'object' && stored.sending !== null) {
     for (const [runId, id] of Object.entries(stored.sending)) {
-      if (queues[runId]?.some((message) => message.id === id)) {
+      const sending = queues[runId]?.find((message) => message.id === id);
+      if (sending !== undefined) {
+        sending.answerLost = true;
         paused.add(runId);
       }
     }

@@ -82,11 +82,11 @@ function busyRetryDelay(
 
 /** Send, and send again under the same id while the daemon's answer is lost. */
 export async function sendSurvivingLostAnswers<T>(
-  send: () => Promise<T>,
+  send: (resends: number) => Promise<T>,
 ): Promise<T> {
   for (let resends = 0; ; resends += 1) {
     try {
-      return await send();
+      return await send(resends);
     } catch (err) {
       if (!daemonAnswerLost(err) || resends >= LOST_ANSWER_RESENDS) {
         throw err;
@@ -115,7 +115,11 @@ export interface MessageQueueHandlers {
     terms: QueueSendTerms,
     pressTrace: SendMessageDtoPressTrace | undefined,
     resends: string[] | undefined,
+    /** Its answer was lost before, so the daemon may have run it already. */
+    repeated: boolean,
   ) => Promise<SendAnswer>;
+  /** The run's status as the daemon says it now, null when it cannot. */
+  statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
   /** Draws the rows the thread held back for a message it no longer waits on. */
@@ -531,6 +535,54 @@ export function useMessageQueue({
     };
   }, []);
 
+  /** The daemon's answer to this message was lost: its next send is a repeat. */
+  const markAnswerLost = useLatestCallback(
+    (runId: string, id: string): void => {
+      const marked = (
+        prev: Record<string, QueuedMessage[]>,
+      ): Record<string, QueuedMessage[]> => ({
+        ...prev,
+        [runId]: (prev[runId] ?? []).map((queued) =>
+          queued.id === id ? { ...queued, answerLost: true } : queued,
+        ),
+      });
+      queuesRef.current = marked(queuesRef.current);
+      setQueues(marked);
+    },
+    [],
+  );
+
+  /** Runs whose turn end was heard while a message of theirs was being sent. */
+  const endedMidSendRef = useRef<Set<string>>(new Set());
+
+  /**
+   * After a send whose turn end may be behind it: a repeat of a message the
+   * daemon had already run, or an end heard before the send was answered. No
+   * other end is coming to send the next message, so with the run settled on the
+   * daemon it goes out now. An end heard meanwhile sends it instead, never both.
+   */
+  const goOnIfSettled = useLatestCallback(
+    async (runId: string): Promise<void> => {
+      const nextId = (): string | undefined =>
+        queuesRef.current[runId]?.find(goesByItself)?.id;
+      const next = nextId();
+      if (next === undefined) {
+        return;
+      }
+      const status =
+        (await handlersRef.current.statusOnDaemon?.(runId)) ?? null;
+      if (
+        status !== null &&
+        status !== 'running' &&
+        (settleReleasesQueue(status) || owedAfterStop(runId)) &&
+        nextId() === next
+      ) {
+        void drain(runId);
+      }
+    },
+    [owedAfterStop],
+  );
+
   /** Send this run's next queued message after a settled turn. One message per
    *  settled turn, in order; RUN_BUSY is retried per {@link busyRetryDelay}. */
   const drain = useLatestCallback(
@@ -538,11 +590,12 @@ export function useMessageQueue({
       retireRefusals(
         (queuesRef.current[runId] ?? []).map((queued) => queued.id),
       );
-      if (drainingRef.current.has(runId)) {
-        return;
-      }
       const next = (queuesRef.current[runId] ?? []).find(goesByItself);
       if (next === undefined) {
+        return;
+      }
+      if (drainingRef.current.has(runId) || flightRef.current.has(next.id)) {
+        endedMidSendRef.current.add(runId);
         return;
       }
       // The pause, gated HERE rather than at every place a drain is fired from —
@@ -553,9 +606,12 @@ export function useMessageQueue({
         return;
       }
       drainingRef.current.add(runId);
+      endedMidSendRef.current.delete(runId);
       owedAfterStopRef.current.delete(runId);
       awaitingSignInRef.current.delete(runId);
       let signInReason: string | null = null;
+      let sent = false;
+      let repeated = false;
       // The head STAYS in the queue until the send resolves, so it stays visible
       // and removable while in flight. Handed over on success only.
       let busySince: number | null = null;
@@ -584,8 +640,10 @@ export function useMessageQueue({
             flightRef.current.set(current.id, current);
             let taken = false;
             try {
-              const answer = await sendSurvivingLostAnswers(() =>
-                handlersRef.current.send(
+              repeated = current.answerLost === true;
+              const answer = await sendSurvivingLostAnswers((again) => {
+                repeated ||= again > 0;
+                return handlersRef.current.send(
                   runId,
                   current.text,
                   current.images,
@@ -593,8 +651,10 @@ export function useMessageQueue({
                   { waitForAnswer: true },
                   current.pressTrace,
                   current.resends,
-                ),
-              );
+                  repeated,
+                );
+              });
+              sent = true;
               taken = true;
               drainsOn = answer === 'no-turn';
             } finally {
@@ -620,6 +680,9 @@ export function useMessageQueue({
               signInReason = daemonErrorDetail(err);
               handlersRef.current.onHeldForAnswer(runId);
               return;
+            }
+            if (daemonAnswerLost(err)) {
+              markAnswerLost(runId, current.id);
             }
             if (!isRunBusyError(err)) {
               // A real failure: the message is still at the head for the user to
@@ -657,6 +720,7 @@ export function useMessageQueue({
             drainSleepsRef.current.delete(runId);
             const end = await takenOver;
             if (end !== null && end !== 'held') {
+              sent = end === 'sent';
               drainsOn = end === 'no-turn';
               return;
             }
@@ -679,8 +743,11 @@ export function useMessageQueue({
         if (signInReason !== null) {
           setSteerOutcome(next.id, { state: 'held', reason: signInReason });
         }
+        const ended = endedMidSendRef.current.delete(runId);
         if (drainsOn) {
           void drain(runId);
+        } else if (sent && (repeated || ended)) {
+          void goOnIfSettled(runId);
         }
       }
     },
@@ -691,6 +758,8 @@ export function useMessageQueue({
       store,
       markPosting,
       handOver,
+      markAnswerLost,
+      goOnIfSettled,
     ],
   );
 
@@ -713,7 +782,12 @@ export function useMessageQueue({
       ...prev,
       [runId]: (prev[runId] ?? []).map((message) =>
         message.id === id
-          ? { ...message, text, clientMessageId: randomId() }
+          ? {
+              ...message,
+              text,
+              clientMessageId: randomId(),
+              answerLost: false,
+            }
           : message,
       ),
     }));
@@ -864,13 +938,16 @@ export function useMessageQueue({
       const wasWorking = handlersRef.current.isWorking();
       const settlesAtPress = settlesRef.current.get(runId) ?? 0;
       let end: SteerEnd = 'failed';
+      let repeated = false;
       try {
         markPosting(runId, id, true);
         flightRef.current.set(id, message);
         let taken = false;
         try {
-          const answer = await sendSurvivingLostAnswers(() =>
-            handlersRef.current.send(
+          repeated = message.answerLost === true;
+          const answer = await sendSurvivingLostAnswers((again) => {
+            repeated ||= again > 0;
+            return handlersRef.current.send(
               runId,
               message.text,
               message.images,
@@ -878,8 +955,9 @@ export function useMessageQueue({
               { backgroundWork },
               message.pressTrace,
               message.resends,
-            ),
-          );
+              repeated,
+            );
+          });
           taken = true;
           end = answer === 'no-turn' ? answer : 'sent';
         } finally {
@@ -894,6 +972,9 @@ export function useMessageQueue({
           void drain(runId);
         }
       } catch (err) {
+        if (daemonAnswerLost(err)) {
+          markAnswerLost(runId, id);
+        }
         const wouldCancel =
           daemonErrorCode(err) === 'FOLLOW_UP_CANCELS_SUBAGENTS';
         if (wouldCancel) {
@@ -944,6 +1025,15 @@ export function useMessageQueue({
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
       } finally {
         handover.end?.(end);
+        const ended =
+          !drainingRef.current.has(runId) &&
+          endedMidSendRef.current.delete(runId);
+        if (
+          (end === 'sent' && (repeated || ended)) ||
+          (end === 'held' && ended)
+        ) {
+          void goOnIfSettled(runId);
+        }
       }
     },
     [
@@ -953,6 +1043,8 @@ export function useMessageQueue({
       handOver,
       moveToFront,
       drain,
+      markAnswerLost,
+      goOnIfSettled,
     ],
   );
 

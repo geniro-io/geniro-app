@@ -61,6 +61,9 @@ import type {
   CarrySessionInput,
   DelegateFigures,
   InstalledApprovalSupport,
+  SessionHoldsMessageInput,
+  SessionResumability,
+  SessionResumableInput,
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
@@ -148,7 +151,7 @@ import { ActionBroker } from './action.broker';
 import { ActionCommandRegistry } from './action-command.registry';
 import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
-import type { AgentEventBus } from './agent-events.bus';
+import { AgentEventBus } from './agent-events.bus';
 import type { AgentMcpService } from './agent-mcp.service';
 import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
@@ -376,6 +379,11 @@ class FakeRunDao {
       run.pendingMemberQuestions = value;
     }
   }
+  async listRunsWithUndeliveredAnswers(): Promise<Run[]> {
+    return [...this.runs.values()].filter(
+      (run) => (run.undeliveredAnswers ?? null) !== null,
+    );
+  }
   async setUndeliveredAnswers(id: string, value: string | null): Promise<void> {
     const run = this.runs.get(id);
     if (run) {
@@ -517,14 +525,14 @@ class FakeRunDao {
       run.pendingContext = context;
     }
   }
-  /** Mirrors the real read-and-clear: the column is consumed exactly once. */
-  async takePendingContext(id: string): Promise<string | null> {
+  async readPendingContext(id: string): Promise<string | null> {
+    return this.runs.get(id)?.pendingContext ?? null;
+  }
+  async clearPendingContext(id: string, context: string): Promise<void> {
     const run = this.runs.get(id);
-    const pending = run?.pendingContext ?? null;
-    if (run) {
+    if (run?.pendingContext === context) {
       run.pendingContext = null;
     }
-    return pending;
   }
   async listRunningChats(): Promise<Run[]> {
     // Mirrors the real query's chat-only scoping (teamId null).
@@ -805,10 +813,25 @@ class FakeItemDao {
       .filter((i) => i.runId === runId && i.seq > afterSeq)
       .sort((a, b) => a.seq - b.seq);
   }
-  async rowsOfKinds(runId: string, kinds: readonly string[]): Promise<Item[]> {
+  async rowsOfKinds(
+    runId: string,
+    kinds: readonly string[],
+    range: { after?: number } = {},
+  ): Promise<Item[]> {
     return this.items
-      .filter((i) => i.runId === runId && kinds.includes(i.kind))
+      .filter(
+        (i) =>
+          i.runId === runId &&
+          kinds.includes(i.kind) &&
+          (range.after === undefined || i.seq > range.after),
+      )
       .sort((a, b) => a.seq - b.seq);
+  }
+  async newestUserMessages(runId: string, limit: number): Promise<Item[]> {
+    return (await this.rowsOfKinds(runId, ['message']))
+      .filter((row) => row.role === 'user')
+      .reverse()
+      .slice(0, limit);
   }
   async artifactRows(runId: string): Promise<Item[]> {
     return this.rowsOfKinds(runId, ['show_artifact']);
@@ -909,6 +932,20 @@ class FakeItemDao {
         row.memberId === memberId &&
         kinds.includes(row.kind) &&
         row.seq > seq,
+    );
+  }
+  async agentWorkedAfter(
+    runId: string,
+    memberId: string | null,
+    seq: number,
+  ): Promise<boolean> {
+    return this.items.some(
+      (row) =>
+        row.runId === runId &&
+        row.memberId === memberId &&
+        row.seq > seq &&
+        (['reasoning', 'tool_call', 'turn_complete'].includes(row.kind) ||
+          (row.kind === 'message' && row.role === 'assistant')),
     );
   }
   async latestUserMessage(
@@ -1132,7 +1169,13 @@ function fakeAdapter(
       respond: (allow: boolean, input?: unknown) => boolean,
     ) => boolean;
   }[];
+  /** Sessions this CLI never saved: `sessionResumable` answers `unsaved`. */
+  unsavedSessions: Set<string>;
+  /** Sessions nothing proves hold a message: `sessionHoldsMessage` answers false. */
+  promptlessSessions: Set<string>;
 } {
+  const unsavedSessions = new Set<string>();
+  const promptlessSessions = new Set<string>();
   let onEvent: ((event: AgentEvent) => void) | null = null;
   const resolveCalls: { model: string | null; configDir: string | null }[] = [];
   /** When set, the pre-spawn probe blocks on it — see liveStreamSupport. */
@@ -1351,7 +1394,15 @@ function fakeAdapter(
       // the confusion the key exists to prevent.
       vocabularyProfile: (configDir: string | null) =>
         real.vocabularyProfile(configDir),
+      sessionResumable: async ({
+        sessionId,
+      }: SessionResumableInput): Promise<SessionResumability> =>
+        unsavedSessions.has(sessionId) ? 'unsaved' : 'resumable',
+      sessionHoldsMessage: async ({ sessionId }: SessionHoldsMessageInput) =>
+        !promptlessSessions.has(sessionId),
     } as unknown as ClaudeAdapter,
+    unsavedSessions,
+    promptlessSessions,
     start,
     emit: (event) => onEvent?.(event),
     finish: () => resolveDone?.(),
@@ -5131,6 +5182,82 @@ describe('ChatService', () => {
         expect(userTexts(itemDao)).toEqual(['hello', 'Amber']);
       });
 
+      it.each([
+        ['alone', ['Amber'], false],
+        ['in one message with another', ['Amber', 'Indigo'], false],
+        ['alone, as beta 150 wrote it', ['Amber'], true],
+        ['with another, as beta 150 wrote them', ['Amber', 'Indigo'], true],
+      ])(
+        'is left to its Resend when the daemon stopped while handing it over, %s',
+        async (_how, answers, beta) => {
+          const {
+            service,
+            claude,
+            itemDao,
+            runDao,
+            userQuestions,
+            approvals,
+            run,
+          } = await answeredTooLate();
+          for (const answer of answers.slice(1)) {
+            const call = new AbortController();
+            const abandoned = userQuestions.ask(
+              run.id,
+              SINGLE_AGENT_NODE,
+              [{ question: 'And the accent?', options: [{ label: answer }] }],
+              null,
+              call.signal,
+            );
+            await drain();
+            const { requestId } = approvals.listByRun(run.id).at(-1)!;
+            call.abort();
+            await abandoned;
+            approvals.resolve(run.id, requestId, true, answer);
+            await drain();
+          }
+          // The stop comes after the answer's row and before its hand-over is recorded.
+          const save = vi
+            .spyOn(runDao, 'setUndeliveredAnswers')
+            .mockResolvedValue(undefined);
+          await settle(claude);
+          await drain();
+          save.mockRestore();
+          const handedOver = answers.join('\n\n');
+          expect(userTexts(itemDao)).toEqual(['hello', handedOver]);
+          expect((await service.untakenMessage(run.id))?.text).toBe(handedOver);
+          if (beta) {
+            const row = itemDao.items.findLast(({ role }) => role === 'user')!;
+            const { cardIds: _named, ...written } = JSON.parse(
+              row.payload,
+            ) as Record<string, unknown>;
+            row.payload = JSON.stringify(written);
+          }
+
+          const em = fakeEntityManager();
+          await new AnswerOutbox(
+            em,
+            runDao as unknown as RunDao,
+            new RunNoticeWriter(
+              em,
+              runDao as unknown as RunDao,
+              itemDao as unknown as ItemDao,
+              new AgentEventBus(),
+              NO_CALL_INDEX,
+              new ItemSeqAllocator(em, itemDao as unknown as ItemDao),
+            ),
+            {} as AttachmentStoreService,
+          ).reportLeftOver();
+
+          expect(userTexts(itemDao)).toEqual(['hello', handedOver, ...answers]);
+          expect(
+            itemDao.items.filter(({ payload }) =>
+              payload.includes('unsentMessages'),
+            ),
+          ).toHaveLength(answers.length);
+          expect(await service.untakenMessage(run.id)).toBeNull();
+        },
+      );
+
       it('is sent no second time when the agent asked again and took it', async () => {
         const { claude, userQuestions, itemDao, runDao, run, card } =
           await answeredTooLate();
@@ -5520,7 +5647,11 @@ describe('ChatService', () => {
           await drain();
           expect(cursor.start).toHaveBeenCalledTimes(2);
           expect(sentMessages(itemDao)).toEqual([
-            { text: 'Postgres', answersCard: card.requestId },
+            {
+              text: 'Postgres',
+              answersCard: card.requestId,
+              cardIds: [card.requestId],
+            },
           ]);
           expect(marks(itemDao)).toEqual([]);
           expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
@@ -5671,7 +5802,7 @@ describe('ChatService', () => {
         });
 
         it('never retires the next question, and goes out with its answer', async () => {
-          const { cursor, userQuestions, approvals, itemDao, run } =
+          const { cursor, userQuestions, approvals, itemDao, run, card } =
             await answeredWhileBusy();
           await userQuestions.ask(
             run.id,
@@ -5691,7 +5822,10 @@ describe('ChatService', () => {
 
           expect(cursor.start).toHaveBeenCalledTimes(2);
           expect(sentMessages(itemDao)).toEqual([
-            { text: 'Postgres\n\nRedis' },
+            {
+              text: 'Postgres\n\nRedis',
+              cardIds: [card.requestId, second!.requestId],
+            },
           ]);
           expect(itemDao.items.some((i) => i.kind === 'unanswerable')).toBe(
             false,
@@ -8467,12 +8601,47 @@ describe('ChatService', () => {
       expect(next.resumeSessionId).toBeNull();
       expect(next.prompt).toContain('we agreed on plan B');
       expect(next.prompt.endsWith('now do it')).toBe(true);
-      expect((await runDao.getById(run.id))?.pendingContext).toBeNull();
       await turn(cursor, 'done');
+      expect((await runDao.getById(run.id))?.pendingContext).toBeNull();
 
       await service.sendMessage(run.id, 'and again');
       const third = cursor.start.mock.calls[2]?.[0] as AgentTurnInput;
       expect(third.prompt).toBe('and again');
+      await turn(cursor, 'ok');
+    });
+
+    it('carries the summary again after a send the agent never took, and drops it once one is answered', async () => {
+      const { service, cursor, runDao } = setup();
+      const run = await service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await service.sendMessage(run.id, '/compact');
+      cursor.emit({ type: 'session', sessionId: 'sess-1' });
+      await turn(cursor, 'we agreed on plan B');
+
+      await service.sendMessage(run.id, 'now do it');
+      cursor.emit({ type: 'session', sessionId: 'sess-2' });
+      cursor.emit({ type: 'error', message: 'Authentication required' });
+      cursor.finish();
+      await drain();
+      expect((await runDao.getById(run.id))?.pendingContext).toBe(
+        'we agreed on plan B',
+      );
+
+      await service.sendMessage(run.id, 'signed in, go on');
+      const again = cursor.start.mock.calls[2]?.[0] as AgentTurnInput;
+      expect(again.prompt).toContain('we agreed on plan B');
+      cursor.emit({ type: 'text_delta', text: 'on it' });
+      await drain();
+      expect((await runDao.getById(run.id))?.pendingContext).toBeNull();
+      cursor.emit({ type: 'error', message: 'the network went away' });
+      cursor.finish();
+      await drain();
+
+      await service.sendMessage(run.id, 'and again');
+      const fourth = cursor.start.mock.calls[3]?.[0] as AgentTurnInput;
+      expect(fourth.prompt).toBe('and again');
       await turn(cursor, 'ok');
     });
 
@@ -8891,6 +9060,94 @@ describe('ChatService', () => {
     });
   });
 
+  describe('a session its CLI never saved', () => {
+    const stoppedAtOnce = async () => {
+      const made = setup();
+      const run = await made.service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await made.service.sendMessage(run.id, 'a typo');
+      made.cursor.emit({ type: 'session', sessionId: 'sess-1' });
+      await drain();
+      await made.service.cancel(run.id);
+      made.cursor.emit({ type: 'turn_cancelled' });
+      made.cursor.finish();
+      await drain();
+      expect(made.nodeDao.saved).toEqual(['sess-1']);
+      return { ...made, run };
+    };
+    const lastStart = (cursor: { start: { mock: { calls: unknown[][] } } }) =>
+      cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput;
+
+    it('starts a new one for the next message, and resumes that from then on', async () => {
+      const { service, cursor, nodeDao, sessions, run } = await stoppedAtOnce();
+      cursor.unsavedSessions.add('sess-1');
+
+      await service.sendMessage(run.id, 'corrected');
+      expect(lastStart(cursor)).toMatchObject({
+        prompt: 'corrected',
+        resumeSessionId: null,
+      });
+      cursor.emit({ type: 'session', sessionId: 'sess-2' });
+      await finishTurn(cursor);
+      expect(nodeDao.saved).toEqual(['sess-1', 'sess-2']);
+
+      sessions.close(run.id, 'idle');
+      await service.sendMessage(run.id, 'and more');
+      expect(lastStart(cursor).resumeSessionId).toBe('sess-2');
+      await finishTurn(cursor);
+    });
+
+    it('is resumed as before when the CLI did save it', async () => {
+      const { service, cursor, run } = await stoppedAtOnce();
+
+      await service.sendMessage(run.id, 'corrected');
+      expect(lastStart(cursor).resumeSessionId).toBe('sess-1');
+      await finishTurn(cursor);
+    });
+
+    it('is never replaced once its agent has answered, though the CLI lost it', async () => {
+      const { service, cursor, sessions } = setup();
+      const run = await service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await service.sendMessage(run.id, 'hi');
+      cursor.emit({ type: 'session', sessionId: 'sess-1' });
+      await finishTurn(cursor);
+      cursor.unsavedSessions.add('sess-1');
+      sessions.close(run.id, 'idle');
+
+      await service.sendMessage(run.id, 'go on');
+      expect(lastStart(cursor).resumeSessionId).toBe('sess-1');
+      await finishTurn(cursor);
+    });
+  });
+
+  it('names the message a stop would cut off while nothing proves the CLI kept it, until its turn ends', async () => {
+    const { service, cursor, itemDao } = setup();
+    const run = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+    });
+    await service.sendMessage(run.id, 'rename the release');
+    cursor.emit({ type: 'session', sessionId: 'sess-1' });
+    await drain();
+    expect(await service.untakenMessage(run.id)).toBeNull();
+    cursor.promptlessSessions.add('sess-1');
+    const { id } = itemDao.items.find(({ role }) => role === 'user')!;
+    expect(cursor.start.mock.lastCall![0]).toMatchObject({ messageId: id });
+    const untaken = { id, text: 'rename the release', images: [] };
+    expect(await service.untakenMessage(run.id)).toEqual(untaken);
+
+    cursor.emit({ type: 'text', text: 'on it' });
+    await drain();
+    expect(await service.untakenMessage(run.id)).toEqual(untaken);
+    await finishTurn(cursor);
+    expect(await service.untakenMessage(run.id)).toBeNull();
+  });
+
   describe('retry carries a failed turn on', () => {
     it('refuses a run that is WORKING before it closes anything', async () => {
       // Order is the whole finding. `sessions.close` is unconditional and kills
@@ -9015,6 +9272,70 @@ describe('ChatService', () => {
         (row) => row.runId === run.id && row.role === 'user',
       );
       expect(said).toHaveLength(2);
+    });
+
+    describe('with no session to carry on', () => {
+      const failedOn = async (text: string) => {
+        const made = setup();
+        const run = await made.service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        const fail = async (): Promise<void> => {
+          made.cursor.emit({
+            type: 'error',
+            message: 'Authentication required',
+          });
+          made.cursor.finish();
+          await drain();
+        };
+        await made.service.sendMessage(run.id, text);
+        const lastPrompt = (): string =>
+          (made.cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput).prompt;
+        return { ...made, run, fail, lastPrompt };
+      };
+
+      it('sends the first message again', async () => {
+        const { service, cursor, run, fail, lastPrompt } =
+          await failedOn('fix the form');
+        await fail();
+
+        await service.retry(run.id);
+
+        expect(cursor.start).toHaveBeenCalledTimes(2);
+        expect(lastPrompt()).toBe('fix the form');
+        await finishTurn(cursor);
+      });
+
+      it('sends the message after a compaction again, with the summary', async () => {
+        const { service, cursor, run, fail, lastPrompt } =
+          await failedOn('/compact');
+        cursor.emit({ type: 'session', sessionId: 'sess-1' });
+        cursor.emit({ type: 'text', text: 'we agreed on plan B' });
+        await finishTurn(cursor);
+        await service.sendMessage(run.id, 'now do it');
+        await fail();
+
+        await service.retry(run.id);
+
+        expect(cursor.start).toHaveBeenCalledTimes(3);
+        expect(lastPrompt()).toContain('we agreed on plan B');
+        expect(lastPrompt().endsWith('now do it')).toBe(true);
+        await finishTurn(cursor);
+      });
+
+      it('is refused once the agent has answered, whose history a new session would not hold', async () => {
+        const { service, cursor, run, fail } = await failedOn('fix the form');
+        cursor.emit({ type: 'text', text: 'the form is fixed' });
+        await finishTurn(cursor);
+        await service.sendMessage(run.id, 'and the footer');
+        await fail();
+
+        await expect(service.retry(run.id)).rejects.toMatchObject({
+          errorCode: 'RUN_NOT_RESUMABLE',
+        });
+        expect(cursor.start).toHaveBeenCalledTimes(2);
+      });
     });
 
     describe('in a folder the user trusts', () => {
@@ -9209,10 +9530,6 @@ describe('ChatService', () => {
     });
 
     it('leaves a carried summary standing for the next REAL message', async () => {
-      // `takePendingContext` is read-and-CLEAR, so reaching it on a turn that
-      // sends no prompt consumes the summary a geniro compaction put aside and
-      // delivers it nowhere — leaving the next real message to open on an agent
-      // that has forgotten the conversation it just summarised.
       const { service, nodeDao, cursor, runDao } = setup();
       const run = await service.createChat({
         agentKind: 'cursor-agent',

@@ -105,7 +105,10 @@ import {
   unsentReplyOf,
 } from './unsent-replies';
 import { HISTORY_PAGE } from './use-chat-run';
-import { QUEUED_BUSY_RECHECK_FOR_MS } from './use-message-queue';
+import {
+  LOST_ANSWER_RESENDS,
+  QUEUED_BUSY_RECHECK_FOR_MS,
+} from './use-message-queue';
 import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import { SHELLS_LINGER_MS } from './use-steady-shells';
@@ -22673,6 +22676,61 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await write(container, 'and now?');
     await press(container, 'Send');
     expect(api.sendChatMessage).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends the next queued message once the daemon answers a repeat of one it already ran, and shows no work in between', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem(msg(2, 'user', 'typed on the phone'));
+    });
+    await write(container, 'first queued');
+    await press(container, 'Queue');
+    await write(container, 'second queued');
+    await press(container, 'Queue');
+
+    api.sendChatMessage.mockRejectedValue(lost());
+    await act(async () => {
+      emitItem(terminal(3));
+      emitRunStatus({ runId: 'r1', status: 'completed', activity: null });
+    });
+    await vi.waitFor(() =>
+      expect(messageIds()).toHaveLength(1 + LOST_ANSWER_RESENDS),
+    );
+    const firstId = messageIds()[0]!;
+
+    const answered = (seq: number, text: string, id: string): ChatItem => ({
+      ...msg(seq, 'user', text),
+      payload: { text, clientMessageId: id },
+    });
+    const repeat = hold<ChatItem>(api.sendChatMessage);
+    await act(async () => {
+      emitItem(msg(4, 'user', 'first queued'));
+      emitItem(msg(5, 'assistant', 'answer to the first'));
+      emitItem(terminal(6));
+    });
+    await vi.waitFor(() =>
+      expect(messageIds()).toHaveLength(2 + LOST_ANSWER_RESENDS),
+    );
+    expect(messageIds().at(-1)).toBe(firstId);
+    expect(button(container, 'Stop')).toBeNull();
+
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+    const second = hold<ChatItem>(api.sendChatMessage);
+    await act(async () => repeat.land(answered(4, 'first queued', firstId)));
+    await vi.waitFor(() =>
+      expect(messageIds()).toHaveLength(3 + LOST_ANSWER_RESENDS),
+    );
+    expect(messageIds().at(-1)).not.toBe(firstId);
+    expect(button(container, 'Stop')).not.toBeNull();
+    await act(async () =>
+      second.land(answered(7, 'second queued', messageIds().at(-1)!)),
+    );
+    expect(queueText(container)).not.toContain('queued');
+    expect(messageIds()).toHaveLength(3 + LOST_ANSWER_RESENDS);
   });
 
   it('keeps Stop on a Retry while the turn the lost press started is still running, and queues the next message', async () => {

@@ -53,6 +53,7 @@ import type {
   InstalledApprovalSupport,
   LiveStreamSupport,
   SessionCloseCause,
+  SessionHoldsMessageInput,
   SessionResumability,
   SessionResumableInput,
   TurnInstructionInput,
@@ -730,6 +731,30 @@ class FakeItemDao {
       (row) => row.memberId === memberId && row.seq > seq && !row.inCall,
     );
   }
+  async agentWorkedAfter(
+    runId: string,
+    memberId: string | null,
+    seq: number,
+  ): Promise<boolean> {
+    return this.ofKinds(runId, [
+      'message',
+      'reasoning',
+      'tool_call',
+      'turn_complete',
+    ]).some(
+      (row) =>
+        row.memberId === memberId &&
+        row.seq > seq &&
+        !row.inCall &&
+        (row.kind !== 'message' || row.role === 'assistant'),
+    );
+  }
+  async newestUserMessages(runId: string, limit: number): Promise<Item[]> {
+    return this.ofKinds(runId, ['message'])
+      .filter((row) => row.role === 'user' && !row.inCall)
+      .reverse()
+      .slice(0, limit);
+  }
   async latestUserMessage(runId: string): Promise<Item | null> {
     return (
       this.items
@@ -739,8 +764,14 @@ class FakeItemDao {
         .sort((a, b) => b.seq - a.seq)[0] ?? null
     );
   }
-  async rowsOfKinds(runId: string, kinds: readonly string[]): Promise<Item[]> {
-    return this.ofKinds(runId, kinds);
+  async rowsOfKinds(
+    runId: string,
+    kinds: readonly string[],
+    range: { after?: number } = {},
+  ): Promise<Item[]> {
+    return this.ofKinds(runId, kinds).filter(
+      (row) => range.after === undefined || row.seq > range.after,
+    );
   }
   async callHandOffRows(runId: string): Promise<Item[]> {
     return this.ofKinds(runId, ['system']).filter((row) => {
@@ -1155,6 +1186,11 @@ class FakeAdapter {
       this.briefLessSessions.has(input.sessionId)
       ? 'prompt-missing'
       : 'resumable';
+  }
+  /** Session ids nothing proves hold a message: `sessionHoldsMessage` answers false. */
+  readonly messageLessSessions = new Set<string>();
+  async sessionHoldsMessage(input: SessionHoldsMessageInput): Promise<boolean> {
+    return !this.messageLessSessions.has(input.sessionId);
   }
 
   /**
@@ -1886,6 +1922,11 @@ function setup(
     save: (_runId: string, mediaType: string) => ({
       id: `pic-${savedAttachments++}.png`,
       mediaType,
+    }),
+    read: (_runId: string, id: string) => ({
+      id,
+      mediaType: 'image/png',
+      bytes: Buffer.from('pic'),
     }),
     pathOf: (runId: string, id: string) => join(dir, 'attachments', runId, id),
   } as unknown as AttachmentStoreService;
@@ -24285,6 +24326,129 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       ).toHaveLength(1);
     });
 
+    describe('with the lead cut off before it read the user’s message', () => {
+      /** A lead with one finished turn in `sess-lead`, its next message cut off by an update. */
+      const cutOffLead = async (
+        work: (turn: FakeTurn) => void = () => undefined,
+      ) => {
+        const ctx = setup();
+        const run = await ctx.service.startRun({
+          slug: 'bg',
+          team: CALL_TEAM,
+          cwd: dir,
+          prompt: 'hello',
+        });
+        await drain();
+        ctx.claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-lead' });
+        completeTurn(ctx.claude.starts[0]!, 'hi');
+        await drain();
+        await ctx.service.sendMessage(run.id, 'rename the release', [
+          { mediaType: 'image/png', data: 'cGlj' },
+        ]);
+        await drain();
+        work(ctx.claude.starts[1]!);
+        await drain();
+        stopCause.peek.mockReturnValueOnce('self-update');
+        ctx.service.beforeApplicationShutdown();
+        await ctx.registry.onApplicationShutdown();
+        await drain();
+
+        const next = setup();
+        next.itemDao.items = [...ctx.itemDao.items];
+        next.runDao.runs.set(run.id, {
+          ...ctx.runDao.runs.get(run.id)!,
+          status: 'running',
+        });
+        for (const [key, row] of ctx.nodeDao.rows) {
+          next.nodeDao.rows.set(key, row);
+        }
+        await next.service.reconcileOrphanedRuns('self-update');
+        const record = readRestartContinuation(
+          next.runDao.runs.get(run.id)!.restartContinuation,
+        )!;
+        return { ...next, run, record };
+      };
+
+      it('gives the message again, with its pictures, in the session it had', async () => {
+        const ctx = await cutOffLead();
+        ctx.claude.messageLessSessions.add('sess-lead');
+        await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
+        await drain();
+
+        expect(ctx.claude.starts).toHaveLength(1);
+        const { input } = ctx.claude.starts[0]!;
+        expect(input.resumeSessionId).toBe('sess-lead');
+        expect(input.prompt).toMatch(
+          /The user's message:\nrename the release$/,
+        );
+        expect(input.images).toHaveLength(1);
+        const row = ctx.itemDao.items.find(({ payload }) =>
+          payload.includes('rename the release'),
+        )!;
+        expect(input.messageId).toBe(row.id);
+      });
+
+      it('names each of the user’s messages by the row it is kept in, the first one too', async () => {
+        const ctx = setup();
+        const run = await ctx.service.startRun({
+          slug: 'bg',
+          team: CALL_TEAM,
+          cwd: dir,
+          prompt: 'hello',
+        });
+        await drain();
+        completeTurn(ctx.claude.starts[0]!, 'hi');
+        await drain();
+        await ctx.service.sendMessage(run.id, 'rename the release');
+        await drain();
+
+        const rows = ctx.itemDao.items.filter(({ role }) => role === 'user');
+        expect(rows).toHaveLength(2);
+        expect(ctx.claude.starts.map(({ input }) => input.messageId)).toEqual(
+          rows.map(({ id }) => id),
+        );
+      });
+
+      it.each<[string, (turn: FakeTurn) => void]>([
+        ['had not answered yet', () => undefined],
+        [
+          'had begun on it',
+          (turn) => turn.emit({ type: 'text', text: 'renaming it now' }),
+        ],
+      ])(
+        'gives nothing again that its session holds, though the lead %s',
+        async (_state, work) => {
+          const ctx = await cutOffLead(work);
+          await ctx.service.continueAfterRestart(ctx.run.id, ctx.record);
+          await drain();
+
+          const { input } = ctx.claude.starts[0]!;
+          expect(input.prompt).not.toContain('rename the release');
+          expect(input.images ?? []).toEqual([]);
+        },
+      );
+    });
+
+    it('starts a new session for the message after a lead stopped before its CLI saved one', async () => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'a typo',
+      });
+      await drain();
+      ctx.claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-lead' });
+      await drain();
+      await ctx.service.cancel(run.id);
+      await drain();
+      ctx.claude.unwrittenSessions.add('sess-lead');
+
+      await ctx.service.sendMessage(run.id, 'corrected');
+      await drain();
+      expect(ctx.claude.starts[1]!.input.resumeSessionId ?? null).toBeNull();
+    });
+
     it('times the silence of work a continued callee does by itself', async () => {
       const ctx = await cutOffByUpdate(true, 'quit');
       const before = ctx.claude.starts.length;
@@ -24596,7 +24760,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       );
       const callee = fresh.find((t) => t.input.prompt.includes('on this call'));
       expect(lead!.input.prompt).toMatch(
-        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; its result comes to you when it finishes\.\n\nYour earlier session could not be resumed after the restart/,
+        /^\[geniro\] The app was updated while you were working\. That stop was geniro's, not the user's: .* Check what is already done, run the interrupted command again, then carry on\. The interrupted command may still be running: check for it before you run it again\. Still open: call-1 \(callee\) continues; its result comes to you when it finishes\.\n\nThe user's message:\ngo\n\nYour earlier session could not be resumed after the restart/,
       );
       expect(callee!.input.resumeSessionId).toBe('sess-callee');
       const rows = ctx.itemDao.items.filter((i) => i.runId === ctx.run.id);

@@ -53,6 +53,7 @@ import type {
   RecoveredSubagentOutcome,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionResumability,
   SessionResumableInput,
   SubagentRecoveryRef,
@@ -179,6 +180,7 @@ import {
 } from './utils/codex-subagent-recovery.utils';
 import {
   codexThreadHistory,
+  codexThreadMessageIds,
   codexThreadUserTexts,
   readCodexThreads,
 } from './utils/codex-threads.utils';
@@ -1631,14 +1633,7 @@ export class CodexAdapter extends AgentAdapter {
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
     try {
-      const reply = await this.oneshotReply(
-        CODEX_METHODS.threadRead,
-        { threadId: input.sessionId, includeTurns: true },
-        {
-          configDir: input.configDir,
-          cwd: this.codexOptions.homeDir ?? homedir(),
-        },
-      );
+      const reply = await this.readThread(input);
       if (reply === null) {
         return 'resumable';
       }
@@ -1652,6 +1647,34 @@ export class CodexAdapter extends AgentAdapter {
     } catch {
       return 'resumable';
     }
+  }
+
+  /** A thread keeps the `clientUserMessageId` each turn was started with. */
+  override async sessionHoldsMessage(
+    input: SessionHoldsMessageInput,
+  ): Promise<boolean> {
+    try {
+      const reply = await this.readThread(input);
+      return (
+        reply?.ok === true &&
+        codexThreadMessageIds(reply.result).includes(input.messageId)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private readThread({
+    sessionId,
+    configDir,
+  }: Pick<SessionResumableInput, 'sessionId' | 'configDir'>): ReturnType<
+    CodexAdapter['oneshotReply']
+  > {
+    return this.oneshotReply(
+      CODEX_METHODS.threadRead,
+      { threadId: sessionId, includeTurns: true },
+      { configDir, cwd: this.codexOptions.homeDir ?? homedir() },
+    );
   }
 
   /**

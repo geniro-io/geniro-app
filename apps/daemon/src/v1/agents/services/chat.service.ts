@@ -298,6 +298,8 @@ import {
 } from '../utils/pending-question';
 import { persistItemAndEmit, runToWire } from '../utils/persist-item';
 import { isProjectChat } from '../utils/project-chat';
+import { showsPromptTaken } from '../utils/prompt-taken';
+import { reopenableSession } from '../utils/reopenable-session';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
@@ -339,6 +341,7 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../utils/unanswerable';
+import { type UntakenMessage, untakenMessage } from '../utils/untaken-message';
 import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
 import { refuseWithheldCommand } from '../utils/withheld-commands';
 import { AccountSignIns, awaitsSignIn } from './account-sign-ins.service';
@@ -466,6 +469,13 @@ function heldActivity(count: number, unit?: 'command'): string | null {
 
 function isStandingCard(entry: PendingApproval): boolean {
   return entry.standing === true;
+}
+
+function noSessionToCarryOn(): ConflictException {
+  return new ConflictException(
+    'RUN_NOT_RESUMABLE',
+    'this chat has no agent session to carry on from — send a message to start one',
+  );
 }
 
 function parsePayload(raw: string): unknown {
@@ -1329,6 +1339,34 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `boot reconcile of orphaned running runs failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /** The user's message a stop cut off before this chat's agent read it ({@link untakenMessage}). */
+  async untakenMessage(runId: string): Promise<UntakenMessage | null> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run === null || !run.agentKind) {
+      return null;
+    }
+    const node = await this.nodeStateDao.getByRunNode(
+      runId,
+      SINGLE_AGENT_NODE,
+      em,
+    );
+    return untakenMessage(
+      {
+        itemDao: this.itemDao,
+        attachments: this.attachments,
+        adapter: this.adapterFor(run.agentKind),
+      },
+      { runId, memberId: null },
+      {
+        sessionId: node?.agentSessionId ?? null,
+        configDir: run.configDir ?? null,
+        cwd: run.cwd,
+      },
+      em,
+    );
   }
 
   /**
@@ -2470,6 +2508,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...(answersCard === undefined || reply.joined === true
           ? {}
           : { answersCard }),
+        ...(reply.answers.length === 0 ? {} : { cardIds: reply.answers }),
       });
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
@@ -7093,11 +7132,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * nothing there, and the transcript row the turn writes is the only evidence
    * the recovery happened. A CLI that cannot is refused instead.
    *
-   * A session id is required either way. Without one there is nothing to carry
-   * on FROM: the resume-only turn would open a fresh session and settle at once
-   * (a success reported for a recovery that did not happen), and the re-send
-   * would start a brand-new conversation with the old message in it, losing
-   * every earlier turn the reader can still see above the button.
+   * A chat whose agent has answered needs a session id to carry on FROM: the
+   * resume-only turn would open a fresh session and settle at once (a success
+   * reported for a recovery that did not happen), and the re-send would start a
+   * brand-new conversation with the old message in it, losing every earlier
+   * turn the reader can still see above the button. Before the first answer, or
+   * with a compaction's summary still owed, a new session loses nothing.
    *
    * The kept session is CLOSED first, and that is what keeps a turn that merely
    * reloads an already-live session out of reach: a failure the agent reports
@@ -7199,13 +7239,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         'run is missing an agent',
       );
     }
-    // A folder refused on the chat's first message left no session, and that
-    // message is all there is to start over with.
-    if (!node?.agentSessionId && trustedFolder === null) {
-      throw new ConflictException(
-        'RUN_NOT_RESUMABLE',
-        'this chat has no agent session to carry on from — send a message to start one',
-      );
+    if (
+      !node?.agentSessionId &&
+      trustedFolder === null &&
+      !run.pendingContext &&
+      (await this.itemDao.agentWorkedAfter(runId, null, -1, em))
+    ) {
+      throw noSessionToCarryOn();
     }
     // What a retry SENDS. Read BEFORE the close below, so a transcript this
     // cannot answer for costs the user nothing: closing first would take the
@@ -7228,13 +7268,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       });
       return { retried: true };
     }
+    if (!node?.agentSessionId) {
+      throw noSessionToCarryOn();
+    }
     // Nothing to send again. A per-CLI fact decides the rest, not a branch on
     // the agent's name: an adapter that cannot honour a resume-only turn would
     // otherwise run this one as an ordinary turn and spend a real, billed
     // request on the EMPTY prompt it composes.
     const cannotReopen = this.adapterFor(run.agentKind).getConfig()
       .resumeOnlyUnavailableReason;
-    if (cannotReopen !== null || !node?.agentSessionId) {
+    if (cannotReopen !== null) {
       throw new ConflictException(
         'RUN_NOT_RESUMABLE',
         failed === null || failed.hostSeq === null
@@ -7326,6 +7369,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       /** The deferred card this message answers, kept on the user's row: the card shows the answer. */
       answersCard?: string;
+      /** Every card this message answers, kept on the user's row: what a "not sent" answer left by a stop is known by ({@link untakenMessage}). */
+      cardIds?: readonly string[];
+      /** {@link AgentTurnInput.messageId} of a message a host turn gives again; else the row this writes. */
+      messageId?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
       trustedFolder?: string;
       /** The error row a retry answers, stamped on its opening row so it runs once. */
@@ -7422,6 +7469,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       withheld?: boolean;
       review?: ReviewPayload;
       answersCard?: string;
+      cardIds?: readonly string[];
+      messageId?: string;
       trustedFolder?: string;
       retryOf?: number;
     } & SendExtras,
@@ -7906,6 +7955,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ...(options.answersCard === undefined
                     ? {}
                     : { answersCard: options.answersCard }),
+                  ...(options.cardIds === undefined
+                    ? {}
+                    : { cardIds: options.cardIds }),
                   ...withheldMark(options.storedText ?? text, options.withheld),
                   ...retryOf,
                   ...(options.resends === undefined
@@ -7915,6 +7967,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               );
 
       openingWire = sentWire;
+      const turnMessageId =
+        options.messageId ??
+        (sentWire.role === 'user' ? sentWire.id : undefined);
 
       const adapter: AgentAdapter = this.adapterFor(agentKind);
       await adapter.validateModel(model);
@@ -7962,9 +8017,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * agent's session, so without this the next turn opens on an agent that
        * has forgotten the conversation it just summarised. What other threads
        * left waiting follows the text.
-       *
-       * The take is read-and-clear, so the column cannot ride a second prompt —
-       * including this one's own retry.
        */
       const commandCenterSuffix =
         options.resumeOnly === true || !isCommandCenterChat(run)
@@ -7976,14 +8028,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           : `${text}\n\n${commandCenterSuffix}`;
       const turnPrompt =
         options.resumeOnly === true
-          ? // Nothing is composed for a turn that sends no prompt — and the
-            // take is read-and-CLEAR, so reaching it here would consume a
-            // carried summary this turn cannot deliver and leave the next real
-            // message opening on an agent that has forgotten the conversation
-            // it just summarised.
+          ? // Nothing is composed for a turn that sends no prompt, so a carried
+            // summary stays owed to the next real message.
             ''
           : withCarriedContext(
-              (carriedContext = await this.runDao.takePendingContext(
+              (carriedContext = await this.runDao.readPendingContext(
                 runId,
                 em,
               )),
@@ -7999,7 +8048,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         SINGLE_AGENT_NODE,
         em,
       );
-      const resumeSessionId = node?.agentSessionId ?? null;
+      const storedSessionId = node?.agentSessionId ?? null;
+      const resumeSessionId =
+        storedSessionId === null || this.sessions.peek(runId) !== null
+          ? storedSessionId
+          : await reopenableSession(
+              { itemDao: this.itemDao, adapter },
+              { runId, memberId: null },
+              {
+                sessionId: storedSessionId,
+                configDir: configDir ?? null,
+                cwd,
+              },
+              em,
+            );
       const saveSessionId = createSessionIdSaver(
         this.nodeStateDao,
         runId,
@@ -9135,6 +9197,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         adapter,
         {
           prompt: turnPrompt,
+          ...(turnMessageId === undefined ? {} : { messageId: turnMessageId }),
           cwd,
           model,
           effort,
@@ -9188,6 +9251,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // the same single agent the rest of a chat's per-member state is.
         },
         (event) => {
+          if (carriedContext !== null && showsPromptTaken(event)) {
+            const read = carriedContext;
+            carriedContext = null;
+            enqueue(() => this.runDao.clearPendingContext(runId, read, em));
+          }
           // Serialize handling so seq allocation and writes stay ordered even
           // though onEvent is a sync callback firing as stdout arrives.
           enqueue(async () => {
@@ -10442,9 +10510,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         try {
           gone = await this.goneWhileStarting(runId);
           if (gone === null) {
-            if (carriedContext !== null) {
-              await this.runDao.setPendingContext(runId, carriedContext, em);
-            }
             await this.persist(
               em,
               runId,

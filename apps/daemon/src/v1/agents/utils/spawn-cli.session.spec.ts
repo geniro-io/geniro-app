@@ -250,6 +250,20 @@ function openSession(
   return { session, child: c, captured };
 }
 
+/**
+ * `advanceTimersByTimeAsync` takes a real event-loop turn after every timer, which the
+ * test limit counts. Here promises settle between 5 s steps, so every poll still runs.
+ */
+async function passTime(ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 5_000) {
+    for (let hop = 0; hop < 20; hop++) {
+      await Promise.resolve();
+    }
+    vi.advanceTimersByTime(Math.min(left, 5_000));
+  }
+  await vi.advanceTimersByTimeAsync(0);
+}
+
 /** Feed the child one NDJSON line. */
 function line(
   child: { stdout: { emitData(chunk: string): void } },
@@ -701,7 +715,7 @@ describe('a session turn that goes silent', () => {
     const { session } = openSession();
     const handle = session.startTurn({ onEvent: (e) => events.push(e) });
 
-    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    await passTime(30 * 60 * 1000);
     await handle?.done;
 
     expect(events).toEqual([
@@ -723,13 +737,13 @@ describe('a session turn that goes silent', () => {
     const handle = session.startTurn({ onEvent: (e) => events.push(e) });
 
     for (let i = 0; i < 6; i++) {
-      await vi.advanceTimersByTimeAsync(25 * 60 * 1000);
+      await passTime(25 * 60 * 1000);
       // Deliberately a line this mapper makes NO event of: unrecognised
       // stdout is still the process talking, and settling over one would
       // present a vocabulary gap to the user as a hang.
       line(child, { note: i });
     }
-    await vi.advanceTimersByTimeAsync(25 * 60 * 1000);
+    await passTime(25 * 60 * 1000);
 
     // Two and a half hours in, still running.
     expect(events).toEqual([]);
@@ -754,7 +768,7 @@ describe('a session turn that goes silent', () => {
     expect(events).toEqual([]);
 
     // A FULL thirty minutes from the wake — not the 45s-shortened remainder.
-    await vi.advanceTimersByTimeAsync(30 * 60 * 1000 - 1000);
+    await passTime(30 * 60 * 1000 - 1000);
     expect(events).toEqual([]);
 
     // …after which it is still a deadline: genuine silence is given up on.
@@ -775,14 +789,14 @@ it('gives a turn the silence deadline its caller asked for, and the next one the
     onEvent: (e) => events.push(e),
     silenceDeadlineMs: 60 * 60_000,
   });
-  await vi.advanceTimersByTimeAsync(60 * 60_000 - 1);
+  await passTime(60 * 60_000 - 1);
   expect(events).toEqual([]);
   line(child, { done: true });
   await long?.done;
   events.length = 0;
 
   const usual = session.startTurn({ onEvent: (e) => events.push(e) });
-  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  await passTime(30 * 60_000);
   await usual?.done;
   expect(events).toEqual([
     {
@@ -798,18 +812,18 @@ describe('a turn waiting on a call to geniro itself', () => {
     const events: AgentEvent[] = [];
     const { session } = openSession();
     const turn = session.startTurn({ onEvent: (e) => events.push(e) })!;
-    await vi.advanceTimersByTimeAsync(29 * 60_000);
+    await passTime(29 * 60_000);
 
     const answered = turn.pauseSilence!();
     const other = turn.pauseSilence!();
-    await vi.advanceTimersByTimeAsync(5 * 60 * 60_000);
+    await passTime(5 * 60 * 60_000);
     other();
     other();
-    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await passTime(60 * 60_000);
     expect(events).toEqual([]);
 
     answered();
-    await vi.advanceTimersByTimeAsync(30 * 60_000 - 1);
+    await passTime(30 * 60_000 - 1);
     expect(events).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(events).toEqual([
@@ -828,7 +842,7 @@ describe('a turn waiting on a call to geniro itself', () => {
     events.length = 0;
 
     answered();
-    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await passTime(60 * 60_000);
 
     expect(events).toEqual([]);
   });
@@ -864,7 +878,7 @@ describe('a turn parked on a question nobody has answered yet', () => {
 
     line(child, { ask: 'card-1' });
     // Three hours away from the desk — six times the old deadline.
-    await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000);
+    await passTime(3 * 60 * 60 * 1000);
 
     expect(events).toEqual([
       expect.objectContaining({ type: 'approval_request', id: 'card-1' }),
@@ -889,16 +903,16 @@ describe('a turn parked on a question nobody has answered yet', () => {
     const handle = startAnswerableTurn(session, events);
 
     line(child, { ask: 'card-1' });
-    await vi.advanceTimersByTimeAsync(29 * 60 * 1000);
+    await passTime(29 * 60 * 1000);
     expect(handle?.respondApproval('card-1', true, undefined)).toBe(true);
 
     // 58 minutes into the turn, 29 since the answer: still running.
-    await vi.advanceTimersByTimeAsync(29 * 60 * 1000);
+    await passTime(29 * 60 * 1000);
     expect(events.some((e) => e.type === 'error')).toBe(false);
 
     // …and the deadline is genuinely BACK, not disabled for good — a turn that
     // stays silent after its answer is still given up on.
-    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+    await passTime(2 * 60 * 1000);
     await handle?.done;
     expect(events.at(-1)).toEqual({
       type: 'error',
@@ -919,7 +933,7 @@ describe('a turn parked on a question nobody has answered yet', () => {
     line(child, { ask: 'card-2' });
     expect(handle?.respondApproval('card-1', true, undefined)).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(90 * 60 * 1000);
+    await passTime(90 * 60 * 1000);
     expect(events.some((e) => e.type === 'error')).toBe(false);
 
     expect(handle?.respondApproval('card-2', true, undefined)).toBe(true);
@@ -975,7 +989,7 @@ describe('a turn parked on a question nobody has answered yet', () => {
     });
 
     line(child, { ask: 'card-1' });
-    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    await passTime(2 * 60 * 60 * 1000);
 
     handle?.cancel();
     // The CLI answers an interrupt with an errored result, which the cancel
@@ -1673,7 +1687,7 @@ describe('cancelling a session turn', () => {
       const { child, handle, events } = openAnsweredTurn();
 
       line(child, { continuationDone: true, finalText: 'Shipped.' });
-      await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      await passTime(30 * 60 * 1000);
       await handle?.done;
 
       expect(events.some((event) => event.type === 'error')).toBe(false);
@@ -3825,7 +3839,7 @@ describe('a turn whose background work outlives its result', () => {
       if (ending === 'idle') {
         line(child, { state: 'idle' });
       } else {
-        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+        await passTime(30 * 60 * 1000);
       }
       await handle?.done;
       expect(
@@ -3862,7 +3876,7 @@ describe('a turn whose background work outlives its result', () => {
 
     line(child, { work: 'task-1', phase: 'started', unit: 'agent' });
     line(child, { done: true });
-    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    await passTime(30 * 60 * 1000);
     await handle?.done;
 
     expect(events).toEqual([{ type: 'turn_held', open: 1 }, COMPLETE]);
@@ -4240,7 +4254,7 @@ describe('a turn whose background work outlives its result', () => {
       call: 'toolu_a',
     });
     line(child, { done: true });
-    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    await passTime(30 * 60 * 1000);
 
     expect(between.map((event) => event.type)).toEqual([
       'subagent_info',
@@ -4281,7 +4295,7 @@ describe('a turn whose background work outlives its result', () => {
     expect(between).toEqual([held]);
 
     // A full window from the wake, not the 45s-shortened remainder.
-    await vi.advanceTimersByTimeAsync(30 * 60 * 1000 - 1);
+    await passTime(30 * 60 * 1000 - 1);
     expect(between).toEqual([held]);
     await vi.advanceTimersByTimeAsync(1);
     expect(between).toEqual([held, { type: 'turn_held', open: 0 }, COMPLETE]);
@@ -4300,7 +4314,7 @@ describe('a turn whose background work outlives its result', () => {
 
     line(child, { work: 'task-1', phase: 'started', unit: 'agent' });
     line(child, { done: true });
-    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    await passTime(30 * 60 * 1000);
     await first?.done;
 
     const second = session.startTurn({ onEvent: (e) => events.push(e) });
@@ -6007,7 +6021,7 @@ describe('runCliSession — a CLI that says nothing while it waits on a command 
   it('lets a wait outlast the silence deadline, past the CLI’s own limit', async () => {
     const turn = waitingTurn();
     const failures = () => turn.events.filter((e) => e.type === 'error');
-    await vi.advanceTimersByTimeAsync(149 * 60 * 1000);
+    await passTime(149 * 60 * 1000);
     expect(failures()).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
@@ -6023,12 +6037,12 @@ describe('runCliSession — a CLI that says nothing while it waits on a command 
 
   it('gives the agent a full window to answer once its wait ends', async () => {
     const turn = waitingTurn();
-    await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+    await passTime(59 * 60 * 1000);
     turn.machine.running = false;
     await vi.advanceTimersByTimeAsync(5000);
     expect(turn.holds().at(-1)).toEqual({ type: 'turn_held', open: 0 });
 
-    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await passTime(5 * 60 * 1000);
 
     expect(turn.events.filter((e) => e.type === 'error')).toEqual([]);
   });
@@ -6049,7 +6063,7 @@ describe('runCliSession — a CLI that says nothing while it waits on a command 
       unit: 'command',
     });
 
-    await vi.advanceTimersByTimeAsync(31 * 60 * 1000);
+    await passTime(31 * 60 * 1000);
 
     expect(events.filter((e) => e.type === 'error')).toEqual([
       {
@@ -6151,7 +6165,7 @@ describe('runCliSession — a CLI that says nothing while it waits on a command 
 
   it('still gives up after one window with nothing to wait on', async () => {
     const turn = waitingTurn({ running: false });
-    await vi.advanceTimersByTimeAsync(31 * 60 * 1000);
+    await passTime(31 * 60 * 1000);
 
     expect(turn.events.filter((e) => e.type === 'error')).toEqual([
       {
@@ -6373,7 +6387,7 @@ describe('a follow-up written into a turn the CLI has not taken yet', () => {
     const turn = turnWithFollowUp();
     try {
       line(turn.child, { done: true, finalText: 'answer to the prompt' });
-      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 1);
+      await passTime(30 * 60 * 1000 + 1);
     } finally {
       vi.useRealTimers();
     }

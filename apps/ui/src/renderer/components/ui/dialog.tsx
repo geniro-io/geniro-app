@@ -2,7 +2,7 @@ import { X } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
-import { CoveredConnectionStrip } from '../alert-strip';
+import { CoveredAlertStrip } from '../alert-strip';
 import {
   aboveTabBarClass,
   heldTabBarStyle,
@@ -481,7 +481,7 @@ export function Dialog({
             </Button>
           ) : null}
         </div>
-        {fullScreen ? <CoveredConnectionStrip /> : null}
+        {fullScreen ? <CoveredAlertStrip modal /> : null}
         {/* The body SCROLLS, so it clips: a picker inside it whose panel opens
             past an edge is cut, and `overflow-x: visible` cannot be restored on
             a box that scrolls vertically. Declaring it here is what lets every

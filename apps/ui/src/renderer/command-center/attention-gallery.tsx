@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useKeepFieldInView } from '../chats/use-keep-field-in-view';
+import { CoveringNoticeHost } from '../components/action-notice';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed, LoadingState } from '../components/load-state';
@@ -11,6 +12,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -266,6 +268,12 @@ export function AttentionGallery({
     // Re-centred whenever the cards or the layout change, so neither moves the card in view.
   }, [open, keysKey, shownKey, phone]);
 
+  useEffect(() => {
+    if (open && focusOnNothing(document.activeElement)) {
+      regionRef.current?.focus({ preventScroll: true });
+    }
+  }, [open, keysKey]);
+
   const keepFocus = (next: number): void => {
     const region = regionRef.current;
     const active = document.activeElement;
@@ -486,7 +494,7 @@ export function AttentionGallery({
         aria-roledescription="carousel"
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
-        className="flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
+        className="relative flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
         {error === null || cards.length === 0 ? null : (
           <ErrorBanner
             message={error}
@@ -624,6 +632,7 @@ export function AttentionGallery({
             </div>
           </>
         )}
+        <CoveringNoticeHost edge="bottom" />
       </div>
     </Dialog>
   );

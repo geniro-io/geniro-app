@@ -42,6 +42,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { plural } from '../plural';
 import { useProjectRefs } from '../projects/use-projects';
 import {
   BreakdownCard,
@@ -690,7 +691,8 @@ function GoalFigure({
 /**
  * The goals of the threads started in the period, and how the threads ended:
  * done, partial and failed as one segmented bar, each part with its glyph and
- * word. Threads from before the goals ledger count in none of these.
+ * word. The share of threads with goals is out of the tracked ones only: those
+ * Geniro watched for goals from their start.
  */
 function GoalCells({
   metrics,
@@ -702,6 +704,12 @@ function GoalCells({
   const { goals, outcomes } = metrics;
   const coverage =
     goals.coverage === null ? null : formatPercent(goals.coverage * 100);
+  const trackedThreads = plural(
+    goals.measuredRuns,
+    'tracked thread',
+    'tracked threads',
+    formatCount,
+  );
   const achieved =
     goals.achievedShare === null
       ? null
@@ -782,7 +790,7 @@ function GoalCells({
           className="flex flex-wrap gap-x-[20px] gap-y-[6px] text-[13px] text-muted-foreground">
           {coverage === null ? null : (
             <span>
-              <Figure>{coverage}</Figure> of threads had goals
+              <Figure>{coverage}</Figure> of {trackedThreads} had goals
             </span>
           )}
           {achieved === null ? null : (
@@ -802,9 +810,9 @@ function GoalCells({
         sub={
           goals.measuredRuns === 0
             ? undefined
-            : `${formatCount(goals.runsWithGoals)} of ${formatCount(goals.measuredRuns)} threads`
+            : `${formatCount(goals.runsWithGoals)} of ${trackedThreads}`
         }
-        hint="Share of the period's threads whose agent or user recorded goals with the goals tool."
+        hint="Share of the period's tracked threads whose agent or user recorded goals. Tracked threads are those Geniro watched for goals from their start; older ones are left out."
       />
       <GoalFigure
         label="Goals achieved"

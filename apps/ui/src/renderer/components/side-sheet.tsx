@@ -1,7 +1,7 @@
 import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
-import { CoveredConnectionStrip } from './alert-strip';
+import { CoveredAlertStrip } from './alert-strip';
 import {
   aboveTabBarClass,
   heldTabBarStyle,
@@ -245,7 +245,7 @@ export function SideSheet({
             ) : null}
           </div>
         ) : null}
-        {asPage ? <CoveredConnectionStrip /> : null}
+        {asPage ? <CoveredAlertStrip /> : null}
         {topBar === undefined ? null : (
           <div
             data-slot="side-sheet-top-bar"

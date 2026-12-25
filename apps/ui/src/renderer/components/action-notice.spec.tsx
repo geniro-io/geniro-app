@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ActionNotice,
+  CoveringNoticeHost,
   DEFAULT_ACTION_NOTICE_MS,
   type NoticeApi,
   NoticeHost,
@@ -149,6 +150,66 @@ function hostOf(): HTMLElement {
 function noticeCount(): number {
   return container.querySelectorAll('[data-slot="action-notice"]').length;
 }
+
+describe('CoveringNoticeHost', () => {
+  function renderCovered(covers: readonly string[]): void {
+    act(() => {
+      root.render(
+        <NoticeHostProvider>
+          <CaptureNotices />
+          <NoticeHost />
+          {covers.map((name) => (
+            <div key={name} data-cover={name} tabIndex={-1}>
+              <CoveringNoticeHost edge="bottom" />
+            </div>
+          ))}
+        </NoticeHostProvider>,
+      );
+    });
+  }
+  const holder = (): string | null | undefined =>
+    noticeOf().closest('[data-cover]')?.getAttribute('data-cover');
+
+  it('draws the notice once, in the surface opened last, and hands it down as each closes', () => {
+    renderCovered([]);
+    show({ id: 'a' });
+    renderCovered(['window']);
+    expect(holder()).toBe('window');
+
+    renderCovered(['window', 'inbox']);
+    expect(noticeCount()).toBe(1);
+    expect(holder()).toBe('inbox');
+
+    renderCovered(['window']);
+    expect(noticeCount()).toBe(1);
+    expect(holder()).toBe('window');
+
+    renderCovered([]);
+    expect(noticeCount()).toBe(1);
+    expect(holder()).toBeUndefined();
+  });
+
+  it('gives focus its action held to the surface it floated over', async () => {
+    renderCovered(['inbox']);
+    show({ action: { label: 'Undo', onAction: vi.fn() } });
+    const undo = [...noticeOf().querySelectorAll('button')].find(
+      (button) => button.textContent === 'Undo',
+    )!;
+    act(() => {
+      undo.focus();
+      undo.click();
+    });
+    advance(LEFT_THE_PAGE_MS);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(noticeCount()).toBe(0);
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-cover="inbox"]'),
+    );
+  });
+});
 
 describe('NoticeHost', () => {
   it('a notice with the id of the one on screen takes its new content, and its countdown starts over', () => {

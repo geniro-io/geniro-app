@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,6 +12,7 @@ import {
 } from 'react';
 
 import { Button } from './ui/button';
+import { focusHomeIfLost, focusOnNothing } from './ui/return-focus';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
@@ -40,6 +42,27 @@ export interface ActionNoticeProps {
   className?: string;
 }
 
+/** Focus a leaving notice held goes to the surface it floated over, else to the page. */
+function useFocusBackToSurface(
+  noticeRef: React.RefObject<HTMLElement | null>,
+): void {
+  useLayoutEffect(() => {
+    const notice = noticeRef.current;
+    const surface = notice?.closest<HTMLElement>('[tabindex="-1"]') ?? null;
+    return () => {
+      if (notice?.contains(document.activeElement) !== true) {
+        return;
+      }
+      queueMicrotask(() => {
+        if (surface?.isConnected && focusOnNothing(document.activeElement)) {
+          surface.focus({ preventScroll: true });
+        }
+        focusHomeIfLost();
+      });
+    };
+  }, [noticeRef]);
+}
+
 export function ActionNotice({
   icon,
   title,
@@ -53,6 +76,8 @@ export function ActionNotice({
   const [hovered, setHovered] = useState(false);
   const remaining = useRef(durationMs);
   const dismiss = useLatestCallback(() => onDismiss(), [onDismiss]);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
+  useFocusBackToSurface(noticeRef);
 
   useEffect(() => {
     if (hovered) {
@@ -71,6 +96,7 @@ export function ActionNotice({
 
   return (
     <div
+      ref={noticeRef}
       role="status"
       data-slot="action-notice"
       onMouseEnter={() => setHovered(true)}
@@ -142,8 +168,8 @@ export interface NoticeApi {
 
 interface NoticeControls extends NoticeApi {
   close: (seq: number) => void;
-  /** Hands the notice to a host drawn over the page's own until the returned call. */
-  cover: () => () => void;
+  /** Hands the notice to the host named `id`, drawn over the others, until the returned call. */
+  cover: (id: string) => () => void;
 }
 
 interface ShownNotice {
@@ -157,7 +183,8 @@ interface ShownNotice {
 
 const NoticeControlsContext = createContext<NoticeControls | null>(null);
 const ShownNoticeContext = createContext<ShownNotice | null>(null);
-const NoticeCoveredContext = createContext(false);
+/** The covering host drawn last, which holds the notice; null while only the page's own is there. */
+const TopCoverContext = createContext<string | null>(null);
 const NO_NOTICES: NoticeApi = {
   show: () => undefined,
   dismiss: () => undefined,
@@ -173,14 +200,14 @@ export function NoticeHostProvider({
   children: React.ReactNode;
 }): React.JSX.Element {
   const [shown, setShown] = useState<ShownNotice | null>(null);
-  const [covers, setCovers] = useState(0);
+  const [covers, setCovers] = useState<readonly string[]>([]);
   const shownRef = useRef<ShownNotice | null>(null);
   shownRef.current = shown;
   const lastSeq = useRef(0);
   const [controls] = useState<NoticeControls>(() => ({
-    cover: () => {
-      setCovers((count) => count + 1);
-      return () => setCovers((count) => count - 1);
+    cover: (id) => {
+      setCovers((ids) => [...ids, id]);
+      return () => setCovers((ids) => ids.filter((each) => each !== id));
     },
     show: (notice) => {
       lastSeq.current += 1;
@@ -235,9 +262,9 @@ export function NoticeHostProvider({
   return (
     <NoticeControlsContext.Provider value={controls}>
       <ShownNoticeContext.Provider value={shown}>
-        <NoticeCoveredContext.Provider value={covers > 0}>
+        <TopCoverContext.Provider value={covers.at(-1) ?? null}>
           {children}
-        </NoticeCoveredContext.Provider>
+        </TopCoverContext.Provider>
       </ShownNoticeContext.Provider>
     </NoticeControlsContext.Provider>
   );
@@ -257,20 +284,27 @@ export function useNotice(): NoticeApi {
 
 /** The notice on screen, drawn bottom-centre over its positioned parent without moving anything, and above a phone's row of actions that carries `data-notice-above`. */
 export function NoticeHost(): React.JSX.Element | null {
-  return useContext(NoticeCoveredContext) ? null : (
+  return useContext(TopCoverContext) !== null ? null : (
     <HostedNotice className="bottom-4 [main:has([data-notice-above])_&]:bottom-[81px]" />
   );
 }
 
 /**
- * The notice at the top of a surface that covers the page, a phone's full
- * window, in place of the page's own host while this is mounted: at the bottom
- * it would lie on the surface's message box.
+ * The notice inside a surface that covers the page (a phone's full window, a
+ * dialog), in place of the hosts under it while this is mounted. At the top by
+ * default, since at the bottom it would lie on a window's message box.
  */
-export function CoveringNoticeHost(): React.JSX.Element | null {
+export function CoveringNoticeHost({
+  edge = 'top',
+}: {
+  edge?: 'top' | 'bottom';
+}): React.JSX.Element | null {
   const controls = useContext(NoticeControlsContext);
-  useLayoutEffect(() => controls?.cover(), [controls]);
-  return <HostedNotice className="top-2" />;
+  const id = useId();
+  useLayoutEffect(() => controls?.cover(id), [controls, id]);
+  return useContext(TopCoverContext) === id ? (
+    <HostedNotice className={edge === 'top' ? 'top-2' : 'bottom-2'} />
+  ) : null;
 }
 
 function HostedNotice({

@@ -17,7 +17,7 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 
 - Desktop window only, the only drag region (`.app-drag`); a control inside it needs `.app-no-drag`. It carries no title, and never a flex `gap`.
 - `TRAFFIC_LIGHT_*` and `TITLEBAR_CONTENT_INSET` live in `shared/contracts.ts` because main positions the buttons; `trafficLightPosition.y` and `h-titlebar` move together. Re-measure before changing them.
-- One alert line sits under it (`components/alert-strip.tsx`): the connection outranks resource alerts. It is the one banner that pushes the page down (user decision 2026-12-21), never an overlay. It never shows a socket's own words or an address, and stands only after a first failed attempt or drop. A surface drawn over it repeats it (`CoveredConnectionStrip`).
+- One alert line sits under it (`components/alert-strip.tsx`): the connection outranks resource alerts. It is the one banner that pushes the page down (user decision 2026-12-21), never an overlay. It never shows a socket's own words or an address, and stands only after a first failed attempt or drop. A surface drawn over it repeats it, warnings included, without the buttons that leave the surface (`CoveredAlertStrip`).
 - Background work is read on its announce and after a reconnect, never by polling; process figures are polled only while their panel is open.
 
 ## Specs

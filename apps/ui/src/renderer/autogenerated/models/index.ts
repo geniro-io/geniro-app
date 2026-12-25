@@ -8921,7 +8921,7 @@ export interface GoalFigures {
      */
     achievedShare: number | null;
     /**
-     * 
+     * measured runs with at least one goal recorded
      * @type {number}
      * @memberof GoalFigures
      */

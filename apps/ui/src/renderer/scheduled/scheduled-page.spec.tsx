@@ -299,6 +299,28 @@ describe('the Scheduled list', () => {
     );
   });
 
+  it('keeps a paused schedule’s state whole beside a name that is cut, and reads the name whole in its detail', async () => {
+    const name =
+      'Audit: collect weekly project summaries, merge notes, and test results for the complete release window';
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule({ name, enabled: false })],
+    });
+    const el = await mount();
+
+    const row = rowNamed(el, name);
+    const state = row.querySelector('[data-slot="status-dot"]')!;
+    expect(state.textContent).toBe('Paused');
+    expect(state.classList).toContain('shrink-0');
+
+    press(row.querySelector('button'));
+    await settle();
+    const sheet = document.body.querySelector('[data-slot="side-sheet"]')!;
+    expect(sheet.getAttribute('aria-label')).toBe(name);
+    const heading = sheet.querySelector('[data-slot="schedule-name"]')!;
+    expect(heading.textContent).toBe(name);
+    expect(heading.classList).toContain('whitespace-normal');
+  });
+
   it('narrows to one project through the filter', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [

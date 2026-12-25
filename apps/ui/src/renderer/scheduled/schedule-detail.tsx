@@ -85,7 +85,14 @@ export function ScheduleDetail({
       <SideSheet
         open
         onClose={onClose}
-        title={schedule.name}
+        label={schedule.name}
+        title={
+          <span
+            data-slot="schedule-name"
+            className="block wrap-anywhere whitespace-normal">
+            {schedule.name}
+          </span>
+        }
         sub={state === null ? summary : `${state.word} · ${summary}`}
         width={420}
         placement={tablet ? 'over' : 'beside'}

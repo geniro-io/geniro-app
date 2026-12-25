@@ -104,7 +104,9 @@ function MonitorRow({
       }
       notice={
         failed === null ? undefined : (
-          <ErrorText className="text-[12px]">{failed}</ErrorText>
+          <ErrorText className="pr-[12px] pb-[8px] pl-[38px] text-[12px]">
+            {failed}
+          </ErrorText>
         )
       }
     />

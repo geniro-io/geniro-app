@@ -740,14 +740,13 @@ export function useBoard(
       return;
     }
     const title = tasks.find((row) => row.id === taskId)?.title;
+    const why = `${kept.charAt(0).toUpperCase()}${kept.slice(1)}`;
     notice.show({
       id: `worktree-kept:${taskId}`,
       icon: createElement(FolderGit2),
-      title:
-        title === undefined
-          ? 'A finished card’s worktree was kept'
-          : `The worktree of “${title}” was kept`,
-      detail: `${kept.charAt(0).toUpperCase()}${kept.slice(1)}. It is listed in Settings → Storage.`,
+      title: `Worktree kept: ${title ?? 'a finished card'}`,
+      detail: why,
+      detailHint: `${why}. Settings → Storage lists the worktree.`,
     });
   };
   const settleWorktreeRef = useRef(settleWorktree);

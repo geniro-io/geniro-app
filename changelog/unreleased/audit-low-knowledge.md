@@ -16,6 +16,7 @@
 - **Memory:** Restore on an entry that changed elsewhere no longer approves an agent's note you have not reviewed
 - **Memory:** Approve all and Select all say how many entries they take when the list is longer
 - **Memory:** import keeps your ticks when you cancel it and open it again, or when an earlier read of the notes answers late
+- **Memory:** the page no longer slides sideways on a narrow phone
 - **Memory:** a conflict check finished after an entry was deleted for good no longer keeps a quote of it
 - **Lessons:** a lesson whose thread was deleted while it was checked waits for you instead of staying in the check forever
 - **Lessons:** the counts no longer call a lesson saved while it waits for your review, and a failed run leaves the spend line after a week

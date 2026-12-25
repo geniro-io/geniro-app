@@ -339,7 +339,7 @@ export function LessonsSettingsPanel({
           description={MEMORY_SETTINGS.reflections.description}>
           <Select
             aria-label="Reflections"
-            className="w-[286px] max-w-full max-sm:w-full max-[380px]:text-[13px]"
+            className="w-[286px] max-w-full max-sm:w-full max-[24rem]:text-[13px]"
             groups={[{ items: REFLECTION_MODES }]}
             value={current.mode}
             disabled={disabled}

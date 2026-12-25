@@ -97,12 +97,14 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
-/** The same for a thread's header, whose readout keeps a steady room: the title is left as much as before it did. */
+/** The same for a thread's header, whose readout keeps a steady room. */
 const NARROW_THREAD_HEADER_PX = 712;
+/** The title room a thread's header must keep for where it happens to stay beside the readout. */
+const MIN_THREAD_TITLE_PX = 160;
 /** The title room a system header must keep for its readout to stay beside the buttons, and then for its kind badge to stay before the title. */
 const MIN_SYSTEM_TITLE_PX = 96;
-/** A readout moved into the menu comes back only with this much room, so a fraction of a pixel never flips it twice. */
-const SHOW_SYSTEM_TITLE_PX = MIN_SYSTEM_TITLE_PX + 2;
+/** A part moved into the menu comes back only with this much more room, so a fraction of a pixel never flips it twice. */
+const SHOW_AGAIN_PX = 2;
 
 /** The header's own width at or under which the avatars, the status time and the Browser and Terminal buttons leave it for the Agents tab, the status tooltip and the menu. */
 const COMPACT_HEADER_PX = 480;
@@ -147,9 +149,9 @@ function statusWordCut(line: HTMLElement): boolean {
 
 /**
  * The room the title has with the readout drawn beside the buttons and without
- * it, from the parts' own widths alone: the readout and the kind badge count
- * in their rows whether they stand there or wait out of the flow, so the
- * answers never depend on where they are drawn.
+ * it, from the parts' own widths alone: where the thread happens, the readout
+ * and the kind badge count in their rows whether they stand there or wait out
+ * of the flow, so the answers never depend on where they are drawn.
  */
 function titleRoom(header: HTMLElement): {
   withReadout: number;
@@ -601,12 +603,12 @@ function MetricsReadout({
   inputs: MetricsInputs;
   steady: boolean;
   measureOnly?: boolean;
-  onShape?: (shape: string) => void;
+  onShape: (shape: string) => void;
 }): React.JSX.Element | null {
   const reading = useMetricsReading(inputs);
   const shape = `${figureShape(reading.worked)}|${figureShape(reading.spend)}`;
   React.useLayoutEffect(() => {
-    onShape?.(shape);
+    onShape(shape);
   }, [onShape, shape]);
   if (reading.worked === null && reading.spend === null) {
     return null;
@@ -1072,8 +1074,9 @@ function changesValue(
  * The open transcript's header — ONE 46px row. On the LEFT the thread's title
  * (the part that truncates first) and one status pill; on the RIGHT where the
  * thread happens, what it worked and cost, its members, the four panel buttons
- * and a menu holding the rest. Below 712px of its own width the where and the
- * readout move into the menu. On a phone the same header is a back chevron, a
+ * and a menu holding the rest. The where moves into the menu once the title
+ * would keep under 160px beside it, and the readout below 712px of the header's
+ * own width. On a phone the same header is a back chevron, a
  * title over a status sub-line, the members and one menu that opens the
  * actions sheet.
  */
@@ -1270,6 +1273,7 @@ export function ChatHeader({
     headerSize.width > 0 &&
     headerSize.width <
       (systemKind === null ? NARROW_THREAD_HEADER_PX : NARROW_HEADER_PX);
+  const [roomForWhere, setRoomForWhere] = React.useState(true);
   const [roomForReadout, setRoomForReadout] = React.useState(true);
   const [roomForKind, setRoomForKind] = React.useState(true);
   const [roomForTitle, setRoomForTitle] = React.useState(true);
@@ -1306,26 +1310,29 @@ export function ChatHeader({
     systemActions.map((action) => action.label).join('/'),
     actions === null,
     archived,
+    agentKind,
+    project?.name,
+    worktreeOf ?? cwd,
+    branch,
+    workplace,
+    members.length,
     pill.label,
     figureShape(pill.settled ? formatRelativeTime(lastActivityAt) : null),
     flagBeside,
     readoutShape,
   ].join('|');
   React.useLayoutEffect(() => {
-    if (
-      systemKind === null ||
-      headerElement === null ||
-      headerSize.width === 0
-    ) {
+    if (headerElement === null || headerSize.width === 0) {
       return;
     }
     const room = titleRoom(headerElement);
+    const min = systemKind === null ? MIN_THREAD_TITLE_PX : MIN_SYSTEM_TITLE_PX;
     const keeps = (held: boolean, title: number): boolean =>
-      title >= SHOW_SYSTEM_TITLE_PX
-        ? true
-        : title < MIN_SYSTEM_TITLE_PX
-          ? false
-          : held;
+      title >= min + SHOW_AGAIN_PX ? true : title < min ? false : held;
+    if (systemKind === null) {
+      setRoomForWhere((held) => keeps(held, room.withReadout));
+      return;
+    }
     setRoomForReadout((held) => keeps(held, room.withReadout));
     setRoomForKind((held) => keeps(held, room.withoutReadout));
     setRoomForTitle((held) => keeps(held, room.withoutKind));
@@ -1349,6 +1356,7 @@ export function ChatHeader({
   const surface = systemKind === null && !archived;
   const placeKept = systemKind === null && archived && workplace !== null;
   const whereShown = (surface || placeKept) && !narrow;
+  const whereBeside = whereShown && roomForWhere;
   const metricsShown = !readoutInMenu;
   const panelShown = surface && !phone;
   const whereText = [
@@ -1487,13 +1495,18 @@ export function ChatHeader({
   const where = (surface || placeKept) && whereText !== '' ? whereText : null;
   const menuGroups: MenuGroup[] =
     actionGroups.length === 0 ||
-    !readoutInMenu ||
-    (where === null && reading.worked === null && reading.spend === null)
+    (readoutInMenu
+      ? where === null && reading.worked === null && reading.spend === null
+      : where === null || whereBeside)
       ? actionGroups
       : [
           {
             ...actionGroups[0]!,
-            note: <ReadoutLine where={where} inputs={metrics} />,
+            note: readoutInMenu ? (
+              <ReadoutLine where={where} inputs={metrics} />
+            ) : (
+              where
+            ),
           },
           ...actionGroups.slice(1),
         ];
@@ -1773,7 +1786,13 @@ export function ChatHeader({
             </Button>
           )}
           {whereShown ? (
-            <>
+            <span
+              data-slot="header-where"
+              aria-hidden={whereBeside ? undefined : true}
+              className={cn(
+                'flex w-max shrink-0 items-center gap-[10px]',
+                !whereBeside && 'pointer-events-none invisible absolute',
+              )}>
               {surface ? (
                 <ThreadIdentity
                   agentKind={agentKind}
@@ -1795,14 +1814,14 @@ export function ChatHeader({
                 aria-hidden="true"
                 className="h-[16px] w-px shrink-0 bg-border"
               />
-            </>
+            </span>
           ) : null}
           {metricsShown || systemKind !== null ? (
             <MetricsReadout
               inputs={metrics}
               steady={systemKind === null}
               measureOnly={!metricsShown}
-              onShape={systemKind === null ? undefined : setReadoutShape}
+              onShape={setReadoutShape}
             />
           ) : null}
           {surface && !compact ? (

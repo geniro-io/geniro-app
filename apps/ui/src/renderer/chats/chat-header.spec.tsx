@@ -197,13 +197,14 @@ describe('ChatHeader', () => {
     }
   });
 
-  describe("a system chat's readout and the room its title keeps", () => {
+  describe('the parts beside the title and the room it keeps', () => {
     const openRoot = mountRoots();
     const PADDING = 32;
     const GAP = 10;
     const MIN_TITLE = 96;
     const READOUT = 92.13;
     const PART_WIDTHS: Record<string, number> = {
+      'header-where': 134,
       'system-chat-kind': 148,
       'system-source-chip': 142,
       'chat-header-actions': 113,
@@ -380,6 +381,59 @@ describe('ChatHeader', () => {
       el.querySelector('[data-slot="thread-metrics"]') === null
         ? 'menu'
         : 'beside';
+
+    it('moves where a thread happens into the menu before its title keeps under 160px, and leaves the time beside the buttons', () => {
+      const PILL = 500;
+      geometry.pill = PILL;
+      const headerWithRoom = (room: number): number =>
+        room +
+        PADDING +
+        2 * GAP +
+        PILL +
+        (PART_WIDTHS['header-where']! +
+          READOUT +
+          PART_WIDTHS['chat-header-menu']! +
+          2 * GAP);
+      geometry.header = headerWithRoom(159.9);
+      const { root, container } = openRoot();
+      act(() => {
+        root.render(
+          <ChatHeader
+            {...baseProps}
+            agentKind="claude"
+            cwd="/Users/me/geniro-app"
+            workedMs={252_000}
+            costUsd={1.25}
+            onSearch={vi.fn()}
+          />,
+        );
+      });
+      const whereAt = (room?: number): 'beside' | 'menu' => {
+        if (room !== undefined) {
+          resizeHeaderTo(headerWithRoom(room));
+        }
+        return container
+          .querySelector('[data-slot="header-where"]')!
+          .classList.contains('invisible')
+          ? 'menu'
+          : 'beside';
+      };
+      expect(whereAt()).toBe('menu');
+      expect(drawn(container)).toBe('beside');
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="chat-header-menu"]')!
+          .click();
+      });
+      const panel = document.querySelector('[data-slot="menu-panel"]');
+      expect(panel?.textContent).toContain('geniro-app');
+      expect(panel?.textContent).not.toContain('4m 12s');
+
+      expect(whereAt(161.9)).toBe('menu');
+      expect(whereAt(162.1)).toBe('beside');
+      expect(whereAt(160.1)).toBe('beside');
+      expect(whereAt(159.9)).toBe('menu');
+    });
 
     it.each([86, 146, 183, 191])(
       'keeps the readout beside the buttons while the title keeps 96px, under a %ipx status pill',

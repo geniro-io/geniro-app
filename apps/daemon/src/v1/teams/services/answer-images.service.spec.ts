@@ -197,7 +197,9 @@ describe('AnswerImagesService', () => {
     await h.outbox.notSent('run-1', ['q-1']);
 
     expect(h.outbox.takePictures('run-1', 'q-1')).toBeNull();
-    expect(h.notSent.mock.calls).toEqual([['run-1', [], undefined, 'CSV']]);
+    expect(h.notSent.mock.calls).toEqual([
+      ['run-1', [], undefined, 'CSV', 'q-1'],
+    ]);
   });
 
   it('leaves a card only the Mac may approve open when a paired device answers it in words', () => {
@@ -338,7 +340,7 @@ describe('AnswerImagesService', () => {
   ])('while the agent has not had the answer %j either', (quote) => {
     const NOTED = `${quote}\n(1 image attached — see the next message)`;
     const TOGETHER = `${quote}\n(1 image attached)`;
-    const ONE = ['run-1', STORED, undefined, TOGETHER];
+    const ONE = ['run-1', STORED, undefined, TOGETHER, 'q-1'];
 
     async function waiting() {
       const h = harness();
@@ -370,7 +372,7 @@ describe('AnswerImagesService', () => {
       await h.outbox.notSent('run-1', ['q-1']);
 
       expect(h.notSent.mock.calls).toEqual([
-        ['run-1', STORED, undefined, NOTED],
+        ['run-1', STORED, undefined, NOTED, 'q-1'],
       ]);
     });
 

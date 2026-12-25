@@ -41,7 +41,7 @@ export function withheldMark(
  * Whether a user row came from a card with a hidden field. A press without the
  * key counts once it holds the mask: nothing proves the user wrote it.
  */
-function hidesCardValue(row: Pick<FailedTurnRow, 'payload'>): boolean {
+export function hidesCardValue(row: Pick<FailedTurnRow, 'payload'>): boolean {
   const payload = payloadOf(row);
   const text = asString(payload.text) ?? '';
   return 'withheld' in payload

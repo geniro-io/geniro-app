@@ -110,12 +110,14 @@ import type {
   LiveStreamSupport,
   LoadedHooks,
   NativeMemoryReading,
+  NextTurnExtras,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptHook,
   ScriptHookedAction,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -689,6 +691,16 @@ export abstract class AgentAdapter {
     _input: SessionResumableInput,
   ): Promise<SessionResumability> {
     return Promise.resolve('resumable');
+  }
+
+  /**
+   * Whether the CLI's own store proves this conversation holds the user's
+   * message, by the id its turn was given. False when it does not, when the
+   * store cannot be read, and for a CLI that keeps no id: the default. Must
+   * NEVER throw.
+   */
+  sessionHoldsMessage(_input: SessionHoldsMessageInput): Promise<boolean> {
+    return Promise.resolve(false);
   }
 
   /**
@@ -2846,7 +2858,7 @@ export abstract class AgentAdapter {
   protected buildNextTurnPayload(
     _message: FollowUpMessage,
     _sessionContext: string | null = null,
-    _promptAside?: string,
+    _extras: NextTurnExtras = {},
   ): string | undefined {
     return undefined;
   }
@@ -3435,7 +3447,7 @@ export abstract class AgentAdapter {
           ? this.buildNextTurnPayload(
               { text: opening.prompt, images: turnInput.images },
               opening.context,
-              turnInput.promptAside,
+              turnInput,
             )
           : this.buildStdinPayload(
               { ...turnInput, prompt: opening.prompt },

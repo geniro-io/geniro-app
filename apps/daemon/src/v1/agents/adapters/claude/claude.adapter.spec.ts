@@ -661,25 +661,50 @@ describe('ClaudeAdapter', () => {
     const written = '11111111-2222-4333-8444-555555555555';
     const project = join(profile, 'projects', '-proj');
     mkdirSync(project, { recursive: true });
-    writeFileSync(join(project, `${written}.jsonl`), '{}\n');
+    const opened = '22222222-2222-4333-8444-555555555555';
+    const queued = (operation: string) => ({
+      type: 'queue-operation',
+      operation,
+    });
+    const save = (id: string, lines: readonly object[]) =>
+      writeFileSync(
+        join(project, `${id}.jsonl`),
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+      );
+    save(opened, [queued('enqueue'), queued('dequeue')]);
+    save(written, [
+      queued('enqueue'),
+      queued('dequeue'),
+      {
+        type: 'user',
+        uuid: 'row-1',
+        message: { role: 'user', content: 're-encoded or reworded' },
+      },
+      {
+        type: 'user',
+        uuid: 'row-2',
+        isSidechain: true,
+        message: { role: 'user', content: 'rename it' },
+      },
+    ]);
     const adapter = new ClaudeAdapter({ waitForMcpServers: false });
+    const session = (sessionId: string) => ({
+      sessionId,
+      configDir: profile,
+      cwd: '/proj',
+    });
+    const resumable = (sessionId: string) =>
+      adapter.sessionResumable({ ...session(sessionId), prompts: [] });
+    const holds = (sessionId: string, messageId: string) =>
+      adapter.sessionHoldsMessage({ ...session(sessionId), messageId });
+    const missing = '99999999-2222-4333-8444-555555555555';
 
-    await expect(
-      adapter.sessionResumable({
-        sessionId: written,
-        configDir: profile,
-        cwd: '/proj',
-        prompts: [],
-      }),
-    ).resolves.toBe('resumable');
-    await expect(
-      adapter.sessionResumable({
-        sessionId: '99999999-2222-4333-8444-555555555555',
-        configDir: profile,
-        cwd: '/proj',
-        prompts: [],
-      }),
-    ).resolves.toBe('unsaved');
+    await expect(resumable(written)).resolves.toBe('resumable');
+    await expect(resumable(opened)).resolves.toBe('unsaved');
+    await expect(resumable(missing)).resolves.toBe('unsaved');
+    await expect(holds(written, 'row-1')).resolves.toBe(true);
+    await expect(holds(written, 'row-2')).resolves.toBe(false);
+    await expect(holds(missing, 'row-1')).resolves.toBe(false);
   });
 
   it('emits turn_cancelled when the process is killed', async () => {

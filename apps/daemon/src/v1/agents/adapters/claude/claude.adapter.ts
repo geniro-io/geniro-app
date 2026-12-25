@@ -60,12 +60,14 @@ import type {
   InstalledApprovalSupport,
   LoadedPlugin,
   NativeMemoryReading,
+  NextTurnExtras,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptHook,
   ScriptHookedAction,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -306,8 +308,8 @@ import {
   carryClaudeSession,
   claudeProjectDirName,
   deleteClaudeSession,
-  findSessionFile,
   listClaudeSessions,
+  readClaudeMessageIds,
   readClaudeSessionHistory,
 } from './utils/claude-sessions.utils';
 import {
@@ -1734,21 +1736,36 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   /**
-   * The transcript file exists in the profile. The CLI writes it only once it
-   * reads the first prompt, so an id assigned at spawn names nothing on disk
-   * when the process died before that (`CLAUDE_SESSION_ID_FLAG`). The asked
-   * prompt is not looked for in it.
+   * The transcript holds a user line. The CLI writes one about 0.1 s after the
+   * prompt's first request goes out (2.1.354), so an id assigned at spawn names
+   * no conversation when the process died before that: with no transcript, or
+   * one with no user line, `--resume` is refused (`No conversation found`).
+   * The asked prompt is not looked for in it.
    */
   override async sessionResumable(
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    return (await findSessionFile(
-      this.profileDir(input.configDir),
-      input.sessionId,
-      input.cwd,
-    )) !== null
-      ? 'resumable'
-      : 'unsaved';
+    const ids = await this.savedMessageIds(input);
+    return ids?.length === 0 ? 'unsaved' : 'resumable';
+  }
+
+  /** The transcript keeps the `uuid` each prompt was sent under. */
+  override async sessionHoldsMessage(
+    input: SessionHoldsMessageInput,
+  ): Promise<boolean> {
+    return (
+      (await this.savedMessageIds(input))?.includes(input.messageId) ?? false
+    );
+  }
+
+  private savedMessageIds(
+    input: Omit<SessionResumableInput, 'prompts'>,
+  ): Promise<string[] | null> {
+    return readClaudeMessageIds({
+      profileDir: this.profileDir(input.configDir),
+      sessionId: input.sessionId,
+      cwd: input.cwd,
+    });
   }
 
   /** The `pr-link` lines the session's transcript carries. */
@@ -2895,6 +2912,7 @@ export class ClaudeAdapter extends AgentAdapter {
       input.images,
       sessionContext,
       input.promptAside,
+      input.messageId,
     );
   }
 
@@ -3077,13 +3095,14 @@ export class ClaudeAdapter extends AgentAdapter {
   protected override buildNextTurnPayload(
     message: FollowUpMessage,
     sessionContext: string | null = null,
-    promptAside?: string,
+    { promptAside, messageId }: NextTurnExtras = {},
   ): string {
     return this.userMessageLine(
       message.text,
       message.images,
       sessionContext,
       promptAside,
+      messageId,
     );
   }
 
@@ -3123,9 +3142,11 @@ export class ClaudeAdapter extends AgentAdapter {
     images: TurnImage[] | undefined,
     sessionContext: string | null = null,
     promptAside?: string,
+    messageId?: string,
   ): string {
     return `${JSON.stringify({
       type: 'user',
+      ...(messageId === undefined ? {} : { uuid: messageId }),
       message: {
         role: 'user',
         // Attached images ride as real base64 content blocks — the CLI's

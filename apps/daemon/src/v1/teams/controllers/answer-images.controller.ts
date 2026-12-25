@@ -9,12 +9,13 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
-import { AnswerWithImagesDto } from '../../agents/dto/chat.dto';
+import { AnswerWithImagesDto, CardVerdictDto } from '../../agents/dto/chat.dto';
 import { AnswerImagesService } from '../services/answer-images.service';
 
 /**
- * A question answered in words, with or without pictures, in a chat, a team run
- * or the manager's relay of either; every other verdict goes over the socket's `verdict`.
+ * The user's answers to the cards of a chat, a team run or the manager's relay of
+ * either. A settings card's Apply alone goes over the socket's `verdict`: the
+ * window that sent it reports back on that socket.
  */
 @Controller('v1/chats/:runId/questions')
 @ApiTags('chats')
@@ -36,6 +37,24 @@ export class AnswerImagesController {
       runId,
       requestId,
       { text: dto.answer, images: dto.images, unsentText: dto.unsentAnswer },
+      cameViaRemote(headers) ? 'remote' : 'desktop',
+    );
+  }
+
+  /** 409 `QUESTION_CLOSED` when the card takes no answer any more, a different one included; the same verdict sent again is taken once */
+  @Post(':requestId/verdict')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'sendCardVerdict' })
+  verdict(
+    @Param('runId') runId: string,
+    @Param('requestId') requestId: string,
+    @Body() dto: CardVerdictDto,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ): void {
+    this.answers.verdict(
+      runId,
+      requestId,
+      dto,
       cameViaRemote(headers) ? 'remote' : 'desktop',
     );
   }

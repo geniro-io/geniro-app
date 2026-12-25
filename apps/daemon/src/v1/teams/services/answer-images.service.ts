@@ -66,6 +66,12 @@ export interface AnswerWithImages {
   unsentText?: string;
 }
 
+export interface CardVerdict {
+  allow: boolean;
+  answer?: string;
+  optionId?: string;
+}
+
 /**
  * Answers a question in words, with any pictures pasted into it, in one request:
  * the answer closes the question first, and the pictures follow as the thread's
@@ -73,6 +79,8 @@ export interface AnswerWithImages {
  * An answer that is not sent keeps its pictures in its own message
  * ({@link AnswerOutbox}); ones whose answer went out, still waiting when Geniro
  * quits or updates, stay in the thread as a message of their own.
+ *
+ * Every other verdict on a card (`verdict`) is accepted here the same way, once.
  *
  * Lives in `v1/teams` because it needs both `ChatService` and
  * `TeamExecutorService`.
@@ -111,9 +119,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     via: ActionVia,
   ): void {
     const key = `${runId}::${requestId}`;
-    const digest = createHash('sha256')
-      .update(JSON.stringify([text, images]))
-      .digest('hex');
+    const digest = digestOf([text, images]);
     if (this.accepted.get(key) === digest) {
       return;
     }
@@ -139,6 +145,35 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       )
       .finally(() => this.sends.delete(send));
     this.sends.add(send);
+  }
+
+  /** Accept the verdict or throw; the same one sent again is accepted once, a different one never replaces it. */
+  verdict(
+    runId: string,
+    requestId: string,
+    { allow, answer, optionId }: CardVerdict,
+    via: ActionVia,
+  ): void {
+    const key = `${runId}::${requestId}`;
+    const digest = digestOf({ allow, answer, optionId });
+    if (this.accepted.get(key) === digest) {
+      return;
+    }
+    if (this.approvals.waitsForMac(runId, requestId, allow, via)) {
+      throw new ConflictException(
+        'WAITS_FOR_MAC',
+        'only the Mac can approve this',
+      );
+    }
+    const asked = this.cardBehind(runId, requestId);
+    if (asked === null) {
+      throw requestClosed();
+    }
+    this.approvals.resolve(runId, requestId, allow, answer, optionId, via);
+    if (asked.handedOver === undefined) {
+      throw requestClosed();
+    }
+    this.remember(key, digest);
   }
 
   /** The open request a card answers: the card itself, or the thread's own behind the manager's relay. */
@@ -350,10 +385,21 @@ class PicturesClaim {
   }
 }
 
+function digestOf(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
 function questionClosed(): ConflictException {
   return new ConflictException(
     'QUESTION_CLOSED',
     'this question is no longer open',
+  );
+}
+
+function requestClosed(): ConflictException {
+  return new ConflictException(
+    'QUESTION_CLOSED',
+    'this request is no longer open',
   );
 }
 

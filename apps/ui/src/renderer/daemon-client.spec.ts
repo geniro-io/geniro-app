@@ -395,6 +395,18 @@ describe('DaemonClient', () => {
     });
   });
 
+  it('sends no verdict while the socket is down, and says so', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    fireConnect();
+    expect(client.sendVerdict('r1', 'req-1', true)).toBe(true);
+    mocks.emit.mockClear();
+    mocks.socket.connected = false;
+
+    expect(client.sendVerdict('r1', 'req-1', false)).toBe(false);
+    expect(mocks.emit).not.toHaveBeenCalled();
+  });
+
   it('reports a failed connection ATTEMPT, with the reason', () => {
     // Socket.IO retries forever and reports nothing else, so without this the
     // renderer cannot tell "still connecting" from "will never connect" — and

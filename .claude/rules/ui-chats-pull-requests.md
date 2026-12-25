@@ -28,6 +28,9 @@ paths:
 - A ref whose state is not known never draws a state glyph: Reading…, Status unavailable, or Not found, each with its reason in the row itself, since a touch screen shows no tooltip. A read with no answer keeps the state an earlier read found, marked as not refreshed. Not found keeps no earlier state and is left out of timed reads.
 - A ref the host could not answer still draws a row, explaining a missing CLI, login or access, with the fixing command in Terminal, never on a paired device.
 - Checks are worded as CI, so they never read as the thread's own state.
+- The one line under an open pull request is `pullRequestLineOf` (pure): what the host says from `PullRequestInfo.landing`, what geniro does from the daemon's follow record, and the record's words only while both name the same commit. Null draws nothing. The same block and switches stand in the inspector, the shelf list and a card's result, never in the command center's list, the review screen or the sidebar.
+- The fix switches (`PullRequestFixSwitch`, `PullRequestFixHeader`, the thread menu's `fix-pull-requests`) stand outside the row's link, are the user's alone, and are shown disabled in an archived thread. Their state is the daemon's (`RunWire.pullRequestFix`, `pullRequestFollows`), replaced whole on each announce.
+- The row of news sent to an agent folds to its first line and opens to the exact text the agent got (`pull-request-news-payload.ts`). The wake that only opened the turn is not drawn.
 - A recorded outcome is the daemon's (`DisplayedPullRequest.outcome`, `GET /v1/chats/:runId/outcomes`), never folded from the window.
 - `keepFresherRows`: what is written without moving `updatedAt` (a pin, a colour, the pull-request list, live readings) is decided by the listing, unless an announce of that very reading arrived while it was in flight. A recorded outcome is written that way too and is ordered by its `seq`.
 

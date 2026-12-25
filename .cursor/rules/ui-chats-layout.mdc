@@ -15,7 +15,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Thread inspector (user decisions)
 
-- The one side panel of a thread: Agents / Timeline / Pull requests / Notes / Plugins, with Pull requests and Plugins only while the thread has one. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it. Changes, context and processes popups live elsewhere (shelf chip, composer ring, header ⋯ menu).
+- The one side panel of a thread: Agents / Timeline / Pull requests / Notes / Plugins, with Pull requests and Plugins only while the thread has one. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it. Changes, context and processes popups live elsewhere (shelf chip, composer ring, header ⋯ menu). The switch that fixes a thread's pull requests is also in that menu and the phone's Thread actions, since the tab is not there before the first pull request.
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.
 - Reads are gated on their section being shown (`onProcessesShown`, `mcpOpen`), never on the inspector being open.
 - The Plugins tab stays mounted, hidden, so a block's timer goes on (`plugins.md` → _Renderer_).

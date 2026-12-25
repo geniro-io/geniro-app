@@ -854,6 +854,7 @@ describe('useChatRun', () => {
       [
         {
           scope: 'archived',
+          order: 'activity',
           limit: RUN_LIST_PAGE + 1,
           includeSystem: 'true',
         },
@@ -1296,6 +1297,7 @@ describe('useChatRun', () => {
         id,
         archivedAt: '2026-12-31T00:00:00.000Z',
         createdAt: new Date(Date.UTC(2026, 0, day)).toISOString(),
+        lastActivityAt: new Date(Date.UTC(2026, 0, day)).toISOString(),
         ...extra,
       };
     }
@@ -1328,11 +1330,40 @@ describe('useChatRun', () => {
         scope: 'archived',
         limit: RUN_LIST_PAGE + 1,
         includeSystem: 'true',
-        beforeCreatedAt: oldest.createdAt,
+        order: 'activity',
+        beforeActivityAt: oldest.lastActivityAt,
         beforeId: oldest.id,
       });
       expect(harness.state().runs.at(-1)?.id).toBe('c100');
       expect(harness.state().hasOlderRuns).toBe(false);
+    });
+
+    it('puts a long-lived thread that was last active today on the first page, where the list draws it', async () => {
+      const { client } = makeClient();
+      const harness = await mount(client);
+      const longLived = runOn('long-lived', 1, {
+        lastActivityAt: new Date(Date.UTC(2026, 0, 250)).toISOString(),
+      });
+      const shelf = [...fullChatPage(200), longLived];
+      chatApi.listChats.mockImplementation(
+        (query?: { order?: string; limit?: number }) =>
+          Promise.resolve(
+            [...shelf]
+              .sort((a, b) =>
+                query?.order === 'activity'
+                  ? b.lastActivityAt!.localeCompare(a.lastActivityAt!)
+                  : b.createdAt.localeCompare(a.createdAt),
+              )
+              .slice(0, query?.limit),
+          ),
+      );
+
+      await act(async () => {
+        harness.state().showScope('archived');
+      });
+
+      expect(harness.state().runs.map((run) => run.id)).toContain('long-lived');
+      expect(harness.state().hasOlderRuns).toBe(true);
     });
 
     it('holds back rows of the deeper half until the other half reaches them', async () => {
@@ -1451,6 +1482,7 @@ describe('useChatRun', () => {
 
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
+        order: 'activity',
         limit: RUN_LIST_MAX,
         includeSystem: 'true',
       });
@@ -4468,6 +4500,145 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
     expect(seqs(harness).at(-1)).toBe(2999);
   });
 
+  it('drops the page below one jump once another jump replaced the window', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(8000);
+    });
+    const below = holdRead(rows, (args) => args.take === 'oldest');
+    let newer = Promise.resolve(false);
+    await act(async () => {
+      newer = harness.state().loadNewer();
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await below.land();
+      await newer;
+    });
+
+    expect(below.asked()).toBe(true);
+    expect(seqs(harness)).toEqual(jumped);
+    await expect(newer).resolves.toBe(false);
+  });
+
+  it('keeps the later jump on screen when the earlier one answers last', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const first = holdRead(rows, () => true);
+    let earlier = Promise.resolve(false);
+    await act(async () => {
+      earlier = harness.state().loadAround(8000);
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await first.land();
+      await earlier;
+    });
+
+    expect(seqs(harness)).toEqual(jumped);
+    await expect(earlier).resolves.toBe(false);
+  });
+
+  it('drops a jump read once the reader has gone somewhere else', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const tail = seqs(harness);
+    const held = holdRead(rows, () => true);
+    let jump = Promise.resolve(true);
+    await act(async () => {
+      jump = harness.state().loadAround(2000);
+    });
+    act(() => harness.state().dropAround());
+
+    await act(async () => {
+      await held.land();
+      await jump;
+    });
+
+    expect(seqs(harness)).toEqual(tail);
+    await expect(jump).resolves.toBe(false);
+  });
+
+  it('leaves a later jump on screen when the newest page arrives after it', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(8000);
+    });
+    const held = holdRead(rows, () => true);
+    let back = Promise.resolve(false);
+    await act(async () => {
+      back = harness.state().returnToTail();
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await held.land();
+      await back;
+    });
+
+    expect(seqs(harness)).toEqual(jumped);
+    expect(harness.state().awayFromTail).toBe(true);
+    await expect(back).resolves.toBe(true);
+  });
+
+  it('drops a jump read once its thread was left and opened again', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const held = holdRead(rows, () => true);
+    let jump = Promise.resolve(true);
+    await act(async () => {
+      jump = harness.state().loadAround(2000);
+    });
+    await open(harness, 'r2');
+    await open(harness, 'r1');
+    const reopened = seqs(harness);
+
+    await act(async () => {
+      await held.land();
+      await jump;
+    });
+
+    expect(seqs(harness)).toEqual(reopened);
+  });
+
   it('stays away from the tail when the way back FAILS', async () => {
     // Clearing the flag on a failed refetch would resume appending live rows
     // onto the mid-conversation window still on screen — the exact join the
@@ -6418,5 +6589,149 @@ describe('the newest messages after a drop', () => {
     expect(chatApi.listRunItems).toHaveBeenLastCalledWith(
       expect.objectContaining({ afterSeq: 3009 }),
     );
+  });
+});
+
+describe('useChatRun — a thread the list on show does not hold', () => {
+  const DAY = '2026-12-24';
+  const on = (date: string, time = '09:00'): string =>
+    `${date}T${time}:00.000Z`;
+  const today = { since: on(DAY, '00:00'), until: null };
+  const old: ChatRun = {
+    ...run1,
+    status: 'completed',
+    createdAt: on('2026-12-01'),
+    updatedAt: on('2026-12-23'),
+    lastActivityAt: on('2026-12-23'),
+  };
+  const fresh: ChatRun = { ...old, id: 'r2', lastActivityAt: on(DAY) };
+  const idsOf = (rows: readonly ChatRun[]): string[] => rows.map((r) => r.id);
+
+  /** The desk lists `old` and `fresh`; the archive is empty and today holds `fresh`. */
+  async function mountDesk(rows: readonly ChatRun[] = [old, fresh]) {
+    chatApi.listChats.mockImplementation(
+      (query?: { scope?: string; activeSince?: string; runId?: string }) =>
+        Promise.resolve(
+          rows.filter((row) =>
+            query?.runId !== undefined
+              ? row.id === query.runId
+              : query?.scope !== 'archived' &&
+                (query?.activeSince === undefined ||
+                  (row.lastActivityAt ?? '') >= query.activeSince),
+          ),
+        ),
+    );
+    const made = makeClient();
+    return { ...made, harness: await mount(made.client) };
+  }
+
+  it('keeps what a working thread waits on while the list shows the archive, so a message to it is still sent at once', async () => {
+    const held: ChatRun = {
+      ...run1,
+      holdingFor: 2,
+      shellsOpen: 1,
+      subagentsOut: 2,
+    };
+    const team: ChatRun = {
+      ...run2,
+      teamId: 'dev',
+      rootsWorking: 0,
+      awaitingCalls: 1,
+    };
+    const { harness } = await mountDesk([held, team]);
+
+    await act(async () => {
+      harness.state().showScope('archived');
+    });
+
+    const state = harness.state();
+    expect(idsOf(state.runs)).toEqual([]);
+    expect([...state.holding.keys()]).toEqual(['r1']);
+    expect([...state.shellsOut]).toEqual(['r1']);
+    expect([...state.delegatesOut]).toEqual(['r1']);
+    expect([...state.rootsIdle]).toEqual(['r2']);
+    expect([...state.awaitingCalls]).toEqual(['r2']);
+    expect(state.runsOnDaemon('r2')).toBe(true);
+  });
+
+  it('puts a thread that starts working today on the list of today', async () => {
+    const { harness, emitRunStatus } = await mountDesk();
+    await act(async () => {
+      harness.state().showActivityWindow(today);
+    });
+    expect(idsOf(harness.state().runs)).toEqual(['r2']);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', at: on(DAY, '12:00') });
+    });
+
+    expect(idsOf(harness.state().runs).sort()).toEqual(['r1', 'r2']);
+    expect(findRunRow(harness.state().runs, [], 'r1')?.status).toBe('running');
+    expect(harness.state().offScopeRuns).toEqual([]);
+  });
+
+  it('shows a rename, notes and a colour given to it on another device, and leaves it open', async () => {
+    const { harness } = await mountDesk();
+    await open(harness, 'r1');
+    await act(async () => {
+      harness.state().showScope('archived');
+    });
+    const closeOpen = vi.fn();
+
+    await act(async () => {
+      harness
+        .state()
+        .refileChangedRuns(
+          [{ ...old, title: 'New name', notes: 'my note', color: 'red' }],
+          closeOpen,
+        );
+    });
+
+    expect(harness.state().runRowOf('r1')).toMatchObject({
+      title: 'New name',
+      notes: 'my note',
+      color: 'red',
+    });
+    expect(closeOpen).not.toHaveBeenCalled();
+  });
+
+  it('closes it when another device archives it, as a listed one is', async () => {
+    const { harness } = await mountDesk();
+    await act(async () => {
+      harness.state().showActivityWindow(today);
+    });
+    await open(harness, 'r1');
+    const closeOpen = vi.fn();
+
+    await act(async () => {
+      harness
+        .state()
+        .refileChangedRuns([{ ...old, archivedAt: on(DAY) }], closeOpen);
+    });
+
+    expect(closeOpen).toHaveBeenCalledTimes(1);
+    expect(harness.state().runRowOf('r1')?.archivedAt).toBe(on(DAY));
+  });
+
+  it('never closes the open thread for a rename because of the dates on show', async () => {
+    const { harness } = await mountDesk([]);
+    await act(async () => {
+      harness.state().showActivityWindow(today);
+    });
+    const made: ChatRun = { ...old, id: 'n1', lastActivityAt: null };
+    await act(async () => {
+      harness.state().addRun(made);
+    });
+    await open(harness, 'n1');
+    const closeOpen = vi.fn();
+
+    await act(async () => {
+      harness
+        .state()
+        .refileChangedRuns([{ ...made, title: 'Named' }], closeOpen);
+    });
+
+    expect(closeOpen).not.toHaveBeenCalled();
+    expect(harness.state().runs.map((run) => run.title)).toEqual(['Named']);
   });
 });

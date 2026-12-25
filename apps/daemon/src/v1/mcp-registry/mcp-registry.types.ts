@@ -427,6 +427,13 @@ const ValueInputSchema = z.strictObject({
     .nullable()
     .describe('Null keeps a secret already stored'),
   secret: z.boolean(),
+  storedAs: z
+    .string()
+    .max(128)
+    .optional()
+    .describe(
+      'The name a kept secret is stored under, when the edit renames it',
+    ),
 });
 
 export const McpServerInputSchema = z.strictObject({

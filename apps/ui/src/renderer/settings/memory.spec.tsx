@@ -1607,6 +1607,44 @@ describe('Memory clean up', () => {
     expect(api.restoreMemoryBatch).toHaveBeenCalledWith({ batchId: 'batch-1' });
   });
 
+  it('drops the tick of an entry the user keeps, so the next Forget leaves it', async () => {
+    let kept = false;
+    const second = reviewRow(
+      memoryEntry({ id: 'c9', handle: 'm29', title: 'Other cold' }),
+    );
+    const api = fakeApi(undefined, () => ({
+      rows: kept ? [second] : [COLD, second],
+      total: kept ? 1 : 2,
+      younger: 0,
+      next: null,
+    }));
+    api.listMemoryReviewIds.mockResolvedValue({
+      ids: ['c1', 'c9'],
+      warnedSkipped: 0,
+    });
+    api.keepMemory.mockImplementation((request) => {
+      kept = true;
+      return Promise.resolve({
+        id: request.memoryId,
+        keptAt: '2026-11-11T00:00:00.000Z',
+      });
+    });
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    await press(button(inDialog(), 'Select all'));
+    await pressMemoryRowAction(dialogRow('m21'), 'Keep');
+    await settle();
+
+    expect(
+      inDialog().querySelector('[data-slot="memory-cleanup-picked"]')
+        ?.textContent,
+    ).toBe('1 selected');
+    await press(button(inDialog(), 'Forget 1'));
+    expect(api.forgetMemoryBatch).toHaveBeenCalledWith({
+      forgetMemoryBatchDto: { ids: ['c9'] },
+    });
+  });
+
   it('shows a refused bulk Forget as an error and keeps the ticks', async () => {
     const api = fakeApi(undefined, () => ({
       rows: [COLD],
@@ -1741,6 +1779,28 @@ describe('Memory clean up', () => {
     await press(button(recent as HTMLElement, 'Undo'));
 
     expect(api.restoreMemoryBatch).toHaveBeenCalledWith({ batchId: 'batch-7' });
+  });
+
+  it('forgets a kept entry by its own Forget on the Kept tab', async () => {
+    const kept = reviewRow(
+      memoryEntry({ id: 'k1', handle: 'm31', title: 'Billing edge cases' }),
+      { keptAt: '2026-11-10T09:00:00.000Z' },
+    );
+    const api = await render({
+      api: fakeApi(undefined, (request) =>
+        request.tab === 'kept'
+          ? { rows: [kept], total: 1, younger: null, next: null }
+          : { rows: [], total: 0, younger: 0, next: null },
+      ),
+    });
+    await press(button(document.body, 'Review…'));
+    await press(tab(inDialog(), 'Kept', '1'));
+    await pressMemoryRowAction(dialogRow('m31'), 'Forget…');
+    await press(confirmInDialog('Forget'));
+
+    expect(api.forgetMemoryBatch).toHaveBeenCalledWith({
+      forgetMemoryBatchDto: { ids: ['k1'], includeKept: true },
+    });
   });
 
   it('stops keeping an entry from the Kept tab', async () => {
@@ -2084,7 +2144,7 @@ describe('Memory duplicates and contradictions', () => {
     await press(button(finding(), 'Keep A, forget B'));
 
     expect(api.forgetMemoryBatch).toHaveBeenCalledWith({
-      forgetMemoryBatchDto: { ids: ['p2'] },
+      forgetMemoryBatchDto: { ids: ['p2'], includeKept: true },
     });
     const notice = inDialog().querySelector(
       '[data-slot="memory-cleanup-notice"]',
@@ -2179,7 +2239,7 @@ describe('Memory duplicates and contradictions', () => {
     await press(button(finding(), 'Keep B, forget A'));
 
     expect(api.forgetMemoryBatch).toHaveBeenCalledWith({
-      forgetMemoryBatchDto: { ids: ['p1'] },
+      forgetMemoryBatchDto: { ids: ['p1'], includeKept: true },
     });
     const notice = inDialog().querySelector(
       '[data-slot="memory-cleanup-notice"]',

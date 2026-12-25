@@ -40,7 +40,6 @@ import {
 } from './plugin-surface';
 import { formatRelativeTime } from './relative-time';
 import { useThreadFlag } from './thread-ui-memory';
-import type { SurfacePressPhase } from './use-surface';
 
 export type PluginBlocksApi = Pick<
   PluginsApi,
@@ -332,18 +331,15 @@ export function PluginBlockSection({
     pressing ??
     presses.find(({ finishedAt }) => finishedAt === null)?.buttonId ??
     null;
-  const phase: SurfacePressPhase =
+  const runningComponent =
     runningId === null
-      ? { kind: 'idle' }
-      : {
-          kind: 'pressing',
-          componentId: String(
-            block.view.find(
-              (component: Record<string, unknown>) =>
-                pluginButtonOf(block.view, String(component.id)) === runningId,
-            )?.id ?? runningId,
-          ),
-        };
+      ? null
+      : String(
+          block.view.find(
+            (component: Record<string, unknown>) =>
+              pluginButtonOf(block.view, String(component.id)) === runningId,
+          )?.id ?? runningId,
+        );
 
   const onViewPress = (componentId: string): void => {
     const buttonId = pluginButtonOf(block.view, componentId);
@@ -591,7 +587,12 @@ export function PluginBlockSection({
               <div className={cn('min-w-0', !approved && 'opacity-50')}>
                 <SurfaceBody
                   surface={surface}
-                  state={pluginSurfaceState(surface, data, phase, onViewPress)}
+                  state={pluginSurfaceState(
+                    surface,
+                    data,
+                    runningComponent,
+                    onViewPress,
+                  )}
                   inert={!approved || loading}
                   opensLink={opensPluginLink}
                 />

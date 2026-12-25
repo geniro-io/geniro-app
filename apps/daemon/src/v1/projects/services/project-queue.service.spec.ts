@@ -306,6 +306,8 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
         const queue = await service.readRaw(projectId);
 
         expect(queue.running).toBe(2);
+        expect(queue.active.map((row) => row.runId)).not.toContain(left.id);
+        expect(queue.working.map((row) => row.runId)).toContain(left.id);
       }
     });
 
@@ -411,6 +413,8 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
 
         expect(queue.running).toBe(0);
         expect(queue.handOutWork).toBe(true);
+        expect(queue.active).toEqual([]);
+        expect(queue.working.map((row) => row.id)).toEqual([task.id]);
       }
     });
 
@@ -428,6 +432,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       const queue = await service.readRaw(projectId);
 
       expect(queue.running).toBe(0);
+      expect(queue.working).toEqual([]);
     });
   });
 

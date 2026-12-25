@@ -2874,11 +2874,11 @@ export interface GeniroApi {
   /** Where a Run press would start the card now, and whether its checkout is free. */
   getTaskStartPlace(taskId: string): Promise<TaskStartPlaceResult>;
   /**
-   * Take down the worktree a task was given, keeping its BRANCH.
+   * Take down the worktree of a DELETED task, keeping its BRANCH.
    *
    * Answers false when this app never made one for that task — the caller
    * cannot name a path, only a task, so nothing outside the registry is
-   * reachable from here.
+   * reachable from here — and while an agent still works in it.
    */
   pruneTaskWorktree(taskId: string): Promise<boolean>;
   /**
@@ -2890,7 +2890,7 @@ export interface GeniroApi {
    * the worktree instead — the branch is the only place the work would
    * survive, so nothing is removed until it is on there.
    *
-   * Separate from `pruneTaskWorktree`, the failed-start and card-delete path,
+   * Separate from `pruneTaskWorktree`, the card-delete path,
    * which must never commit: it removes only a clean tree, and the only
    * changes in that directory would be the user's own.
    */
@@ -3117,8 +3117,10 @@ export interface GeniroApi {
   ): Promise<void>;
   /** A still of the chat's active tab as a data URL, shown while an overlay covers the pane. */
   browserCapture(runId: string): Promise<string | null>;
-  /** Give the chat's active tab the keyboard: the user clicked the still that stood in for it. */
+  /** Give the chat's active tab the keyboard: the user opened an address in it or clicked the still that stood in for it. */
   browserFocus(runId: string): Promise<void>;
+  /** The chat whose browser the user is in, in this window; null once they turn to anything else. */
+  browserPaneInUse(runId: string | null): Promise<void>;
   /** Close a deleted or archived chat's tabs and clear its cookies. */
   browserForgetRun(runId: string): Promise<void>;
   /** Stop the agent operation running on a tab. */
@@ -3346,6 +3348,7 @@ export const IPC = {
   browserAnswerAuth: 'geniro:browserAnswerAuth',
   browserCapture: 'geniro:browserCapture',
   browserFocus: 'geniro:browserFocus',
+  browserPaneInUse: 'geniro:browserPaneInUse',
   browserForgetRun: 'geniro:browserForgetRun',
   browserStopAgent: 'geniro:browserStopAgent',
   browserLabelTab: 'geniro:browserLabelTab',

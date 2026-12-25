@@ -126,6 +126,7 @@ describe('attentionReadFailure', () => {
     boardCards: [],
     boardError: null,
     waiting: null,
+    noticesFailed: false,
   };
 
   it('names a board read that failed before the board answered', () => {

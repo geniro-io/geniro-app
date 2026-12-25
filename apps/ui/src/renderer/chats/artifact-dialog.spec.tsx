@@ -79,18 +79,26 @@ describe('ArtifactDialog — a link the full-screen page opens', () => {
 
     const frame = document.querySelector('iframe');
     expect(frame).not.toBeNull();
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          data: {
-            source: 'geniro-artifact',
-            type: 'link',
-            href: 'https://example.com/a',
-          },
-          source: frame?.contentWindow ?? null,
-        }),
-      );
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: { isActive: true },
     });
+    await act(async () => {
+      frame?.focus();
+      const port: {
+        onmessage?: (sent: { data: string }) => void;
+        close: () => void;
+      } = { close: vi.fn() };
+      const event = new MessageEvent('message', {
+        data: { source: 'geniro-artifact', type: 'links' },
+        source: frame?.contentWindow ?? null,
+      });
+      Object.defineProperty(event, 'ports', { value: [port] });
+      window.dispatchEvent(event);
+      port.onmessage?.({ data: 'https://example.com/a' });
+    });
+
+    Reflect.deleteProperty(navigator, 'userActivation');
 
     expect(open).toHaveBeenCalledExactlyOnceWith(
       'https://example.com/a',
@@ -170,6 +178,7 @@ describe('ArtifactDialog — a picture the page shows, then the page', () => {
 describe('ArtifactDialog — the footer', () => {
   function storeHolding(values: Record<string, unknown>): ArtifactAnswersStore {
     return {
+      runId: 'run-1',
       read: () => Promise.resolve(values),
       save: (_artifactId, changes) => Promise.resolve(changes),
       subscribe: () => () => undefined,

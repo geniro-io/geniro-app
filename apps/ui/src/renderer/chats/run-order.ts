@@ -42,7 +42,8 @@ export function lastActivityOf(run: {
   return run.lastActivityAt ?? run.updatedAt;
 }
 
-function placeOf(run: {
+/** Where a list draws a run among the others: its last bump, else its last activity. */
+export function listPlaceOf(run: {
   bumpedAt?: string | null;
   lastActivityAt: string | null;
   updatedAt: string;
@@ -82,7 +83,7 @@ export function sortRunsForSidebar<
     }
     // ISO-8601 UTC strings from the daemon, so a lexical compare IS a
     // chronological one.
-    const place = placeOf(b).localeCompare(placeOf(a));
+    const place = listPlaceOf(b).localeCompare(listPlaceOf(a));
     return place !== 0 ? place : b.createdAt.localeCompare(a.createdAt);
   });
 }

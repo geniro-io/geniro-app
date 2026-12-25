@@ -1153,4 +1153,14 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'text', nullable: true })
   delegateSpend: string | null = null;
+
+  /**
+   * JSON: each member whose model or window choice changed → the conversations
+   * that have reported a window since, null while none ever changed
+   * (`PartialStreamService.awaitsMeasurement`). Kept so a restart does not serve
+   * the previous model's breakdown off a CLI's own session file. TEXT for the
+   * same additive schema sync as {@link unrecordedSpend}.
+   */
+  @Property({ type: 'text', nullable: true })
+  unmeasuredContext: string | null = null;
 }

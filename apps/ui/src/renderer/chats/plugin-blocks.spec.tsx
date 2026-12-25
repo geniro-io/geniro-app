@@ -85,7 +85,7 @@ const BUTTON_VIEW = [
   {
     id: 'root',
     component: 'Column',
-    children: ['title', 'publish', 'restart'],
+    children: ['title', 'publish', 'restart_button'],
   },
   { id: 'title', component: 'Text', text: { '@path': '/data/title' } },
   {
@@ -96,7 +96,7 @@ const BUTTON_VIEW = [
   },
   { id: 'publish_label', component: 'Text', text: 'Publish' },
   {
-    id: 'restart',
+    id: 'restart_button',
     component: 'Button',
     child: 'restart_label',
     action: { event: { name: 'restart', context: {} } },
@@ -521,11 +521,12 @@ describe('PluginBlockSection', () => {
     );
     await flush();
     expect(container.textContent).toContain('Restart: Running…');
-    click(
-      container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="a2ui-button"]',
-      )[1]!,
+    const [publish, restart] = container.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="a2ui-button"]',
     );
+    expect(restart!.getAttribute('aria-busy')).toBe('true');
+    expect(publish!.getAttribute('aria-busy')).toBeNull();
+    click(restart!);
     await flush();
     expect(api.pressPluginButton).not.toHaveBeenCalled();
 

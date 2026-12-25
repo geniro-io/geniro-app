@@ -15,6 +15,7 @@ const KILLED: PreviousStop = {
 function harness(
   stop: PreviousStop = { cause: 'crash', detail: null },
   settle: () => Promise<void> = async () => undefined,
+  settleFires: () => Promise<void> = async () => undefined,
 ) {
   const calls: string[] = [];
   const details: {
@@ -51,6 +52,12 @@ function harness(
         await settle();
       },
     },
+    schedules: {
+      settleEndedFires: async () => {
+        calls.push('fires');
+        await settleFires();
+      },
+    },
     logError: (message: string) => errors.push(message),
   };
   return { deps, calls, details, errors, unattended, reads: () => reads };
@@ -63,7 +70,7 @@ describe('closeInterruptedRuns', () => {
     expect(h.reads()).toBe(1);
   });
 
-  it('reads the note once, hands its cause to both reconciles, then settles every board', async () => {
+  it('reads the note once, hands its cause to both reconciles, then settles every board and schedule', async () => {
     // A second read would find the note already gone and call every
     // team's stop `unknown`; settling first would find no run closed yet.
     const h = harness();
@@ -76,6 +83,7 @@ describe('closeInterruptedRuns', () => {
       'chats:crash',
       'teams:crash',
       'settle:null',
+      'fires',
     ]);
   });
 
@@ -157,6 +165,21 @@ describe('closeInterruptedRuns', () => {
 
     expect(h.errors).toEqual([
       'boot settle of interrupted task cards failed: database is locked',
+    ]);
+  });
+
+  it('logs a failed schedule settle instead of failing the boot', async () => {
+    const h = harness(undefined, undefined, async () => {
+      throw new Error('database is locked');
+    });
+
+    await expect(closeInterruptedRuns(h.deps)).resolves.toEqual({
+      cause: 'crash',
+      detail: null,
+    });
+
+    expect(h.errors).toEqual([
+      'boot settle of interrupted scheduled runs failed: database is locked',
     ]);
   });
 });

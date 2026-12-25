@@ -7,7 +7,7 @@ const LEAD_WRITES =
 export function goalsInstructions(teamMember: boolean): string {
   return (
     "Record what this task is meant to achieve, and close each goal with the evidence of how it ended. The user sees the list beside the chat and edits it too, and the run's statistics count how many goals were achieved. " +
-    'Use it at the start of a task: `set` a few goals — each one checkable outcome ("the export button saves a .csv", "the failing spec passes"), not a plan step; mark `source` user for what the user asked for, agent for what you inferred. ' +
+    'Use it at the start of a task: `set` a few goals — each one checkable outcome ("the export button saves a .csv", "the failing spec passes"), not a plan step; mark `source` user for what the user asked for, agent for what you inferred. A goal the user wrote in the app stays on the list, and the answer names it: it is yours to meet and close too. ' +
     "When the task changes, `add`, `update` or `remove` open goals; `list` reads them, the user's edits included. " +
     'Before you finish, `complete` every goal: achieved, not_achieved or dropped, always with `evidence` — the test run, command, link or file that shows it, or why it was dropped. ' +
     'An unclosed goal counts as not achieved. ' +

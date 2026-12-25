@@ -18,6 +18,7 @@ import { adapterQuestionOf } from '../../utils/card-questions';
 import { asNumber, asRecord, asString } from '../../utils/json-util';
 import { ModelVocabularyCache } from '../../utils/model-vocabulary-cache';
 import { isOwnWorkFolder } from '../../utils/own-work-folders';
+import { ProbeBackoff } from '../../utils/probe-backoff';
 import {
   isPlainSessionId,
   SESSION_ID_INVALID_MESSAGE,
@@ -189,7 +190,7 @@ import {
   readCursorProfileToken,
 } from './utils/cursor-account.utils';
 import { readCursorAgentFailure } from './utils/cursor-agent-failure.utils';
-import { readCursorContextUsage } from './utils/cursor-context-store.utils';
+import { readCursorContextCheckpoint } from './utils/cursor-context-store.utils';
 import { readCursorConversation } from './utils/cursor-conversation-store.utils';
 import { realPath, seedCursorDataDir } from './utils/cursor-data-dir.utils';
 import {
@@ -1360,6 +1361,18 @@ export class CursorAcpAdapter extends AgentAdapter {
     };
   }
 
+  private readonly modelAsks = new ProbeBackoff();
+
+  override async listModels(
+    input: AgentModelsInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentModel[]> {
+    const version = await this.resolveBinaryVersion(options);
+    return this.modelAsks.list(input.configDir, version, () =>
+      this.probeModels(input, options),
+    );
+  }
+
   /**
    * The models this account can run, read from an ACP handshake.
    *
@@ -1382,9 +1395,9 @@ export class CursorAcpAdapter extends AgentAdapter {
    * CLI that stays alive, so the read owns terminating it. It cannot be an
    * `execFile` either way — the answer requires WRITING two frames first.
    */
-  override async listModels(
+  private async probeModels(
     input: AgentModelsInput,
-    options: AgentCommandOptions = {},
+    options: AgentCommandOptions,
   ): Promise<AgentModel[]> {
     // A DISPOSABLE folder, never the daemon's own cwd. A model vocabulary is an
     // ACCOUNT fact — `ModelsService` caches it per CLI version with no cwd in
@@ -2892,7 +2905,9 @@ export class CursorAcpAdapter extends AgentAdapter {
     input: AgentSessionReadInput,
   ): Promise<AgentContextUsage | null> {
     return Promise.resolve(
-      input.sessionId ? this.readSessionContext(input.sessionId) : null,
+      input.sessionId
+        ? (this.readSessionContext(input.sessionId)?.usage ?? null)
+        : null,
     );
   }
 
@@ -2906,7 +2921,9 @@ export class CursorAcpAdapter extends AgentAdapter {
    * `createTurnDriver`). Both are the same question about the same file, and a
    * second copy of the path join is a second thing to get wrong.
    */
-  private readSessionContext(sessionId: string): AgentContextUsage | null {
+  private readSessionContext(
+    sessionId: string,
+  ): { usage: AgentContextUsage; checkpoint: string } | null {
     const path = this.sessionStorePath(sessionId);
     // A store that does not exist yet is the NORMAL state of a conversation's
     // first turn — the CLI writes it when it first accounts for the window — so
@@ -2916,7 +2933,7 @@ export class CursorAcpAdapter extends AgentAdapter {
     // driver now takes a reading per turn, and a channel that warns when
     // nothing is wrong is one people learn to skip.
     return path !== null && existsSync(path)
-      ? readCursorContextUsage(path, this.warn)
+      ? readCursorContextCheckpoint(path, this.warn)
       : null;
   }
 
@@ -3742,13 +3759,14 @@ export class CursorAcpAdapter extends AgentAdapter {
         // contextWindowTokens: 200000}` in the row, against `inputTokens: null`
         // beside it — the row could only have got those from here.
         readContext: (sessionId) => {
-          const usage = this.readSessionContext(sessionId);
-          return usage === null
+          const read = this.readSessionContext(sessionId);
+          return read === null
             ? null
             : {
-                usedTokens: usage.totalTokens,
-                windowTokens: usage.maxTokens,
-                model: usage.model,
+                usedTokens: read.usage.totalTokens,
+                windowTokens: read.usage.maxTokens,
+                model: read.usage.model,
+                checkpoint: read.checkpoint,
               };
         },
         compactionPrompt: CURSOR_COMPACT_PROMPT,
@@ -3806,6 +3824,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * store, and clearing it here would leave the models listing's copy standing.
    */
   override clearCaches(): number {
+    this.modelAsks.clear();
     const scans = this.pluginScans.size;
     this.pluginScans.clear();
     return this.handshakeProbeCache.clear() + scans;
@@ -3818,6 +3837,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * write is refused by the store's own epoch, read at the probe's start.
    */
   override forgetAccountCaches(): number {
+    this.modelAsks.clear();
     return this.handshakeProbeCache.forget(this.getConfig().kind);
   }
 

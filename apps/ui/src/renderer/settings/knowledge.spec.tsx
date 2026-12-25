@@ -9,9 +9,20 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { runtime } from '../__tests__/remote-runtime';
 import type { DaemonApis } from '../daemon-api';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { Knowledge } from './knowledge';
+
+const narrow = vi.hoisted(() => ({ phone: false }));
+vi.mock('../components/use-narrow-viewport', () => ({
+  useNarrowViewport: () => narrow.phone,
+}));
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -152,6 +163,45 @@ describe('Knowledge settings — a phone’s width', () => {
 
     const row = agentWritesGroup().closest('[data-slot="settings-panel-row"]')!;
     expect(agentWritesGroup().parentElement!.parentElement).toBe(row);
+  });
+});
+
+describe('Knowledge settings — a narrow window', () => {
+  afterEach(() => {
+    narrow.phone = false;
+    runtime.remote = false;
+  });
+
+  it('keeps the three segments on a Mac window zoomed narrow', async () => {
+    narrow.phone = true;
+    install(DEFAULT_SETTINGS.knowledge);
+    await render();
+
+    expect(agentWritesOptions()).toHaveLength(3);
+    expect(container.querySelector('[role="combobox"]')).toBeNull();
+  });
+
+  it('shows a paired phone the chosen way of writing on one line and saves another from its sheet', async () => {
+    narrow.phone = true;
+    runtime.remote = true;
+    install({ enabled: true, agentWrites: 'direct' });
+    await render();
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[role="combobox"][aria-label="Agent writes"]',
+    )!;
+    expect(trigger.textContent).toBe('Saved at once');
+    await press(trigger);
+    const option = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="bottom-sheet"] [role="option"]',
+      ),
+    ].find((button) => button.textContent === 'Wait for my review')!;
+    await press(option);
+
+    expect(writes).toEqual([
+      { knowledge: { enabled: true, agentWrites: 'review' } },
+    ]);
   });
 });
 

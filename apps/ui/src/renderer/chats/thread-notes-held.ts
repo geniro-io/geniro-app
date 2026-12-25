@@ -1,5 +1,9 @@
 import { createLiveValue, useLiveValueFact } from '../components/live-value';
-import { randomId } from '../random-id';
+import {
+  dropTabRecord,
+  ownRecordKey,
+  tabRecordsOnDevice,
+} from '../tab-records';
 
 /** Notes typed here that the daemon has not stored. */
 export interface HeldNotes {
@@ -18,7 +22,6 @@ export interface HeldNotes {
 type RecordsByRun = Readonly<Record<string, HeldNotes>>;
 
 const HELD_PREFIX = 'geniro.threadNotesHeld:';
-const TAB_KEY = 'geniro.threadNotesTab';
 
 function isHeld(value: unknown): value is HeldNotes {
   const held = value as Partial<HeldNotes> | null;
@@ -31,52 +34,18 @@ function isHeld(value: unknown): value is HeldNotes {
   );
 }
 
-/**
- * This tab's name in the keys below: a record is written by its own tab alone,
- * so two tabs never overwrite each other's drafts. The name lies in session
- * storage only from the page's going to its return, since a duplicated tab
- * starts with a copy of what lies there.
- */
-function takeTabName(): string {
-  let name = randomId();
-  try {
-    name = sessionStorage.getItem(TAB_KEY) ?? name;
-    sessionStorage.removeItem(TAB_KEY);
-  } catch {
-    return name;
-  }
-  window.addEventListener('pagehide', () => {
-    try {
-      sessionStorage.setItem(TAB_KEY, name);
-    } catch {
-      return;
-    }
-  });
-  return name;
-}
-
-const tab = takeTabName();
-const keyOf = (runId: string): string => `${HELD_PREFIX}${runId}:${tab}`;
+const keyOf = (runId: string): string => ownRecordKey(HELD_PREFIX, runId);
 
 /** Every tab's records on this device: of one thread, or of all. */
 function recordsOnDevice(
   runId?: string,
 ): { key: string; runId: string; held: HeldNotes }[] {
-  try {
-    return Object.keys(localStorage).flatMap((key) => {
-      if (!key.startsWith(HELD_PREFIX)) {
-        return [];
-      }
-      const of = key.slice(HELD_PREFIX.length, key.lastIndexOf(':'));
-      if (runId !== undefined && of !== runId) {
-        return [];
-      }
-      const held = parsed(localStorage.getItem(key));
-      return held === null ? [] : [{ key, runId: of, held }];
-    });
-  } catch {
-    return [];
-  }
+  return tabRecordsOnDevice(HELD_PREFIX, runId).flatMap((record) => {
+    const held = parsed(record.raw);
+    return held === null
+      ? []
+      : [{ key: record.key, runId: record.runId, held }];
+  });
 }
 
 function parsed(text: string | null): HeldNotes | null {
@@ -89,14 +58,6 @@ function parsed(text: string | null): HeldNotes | null {
 }
 
 const storedMark = (text: string): string => JSON.stringify({ stored: text });
-
-function dropKey(key: string): void {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    return;
-  }
-}
 
 /** This tab's own records. */
 const heldNotes = createLiveValue<RecordsByRun>(
@@ -127,7 +88,7 @@ export function patchHeldNotes(runId: string, patch: Partial<HeldNotes>): void {
 
 /** Let go of this tab's own text for a thread. */
 export function releaseHeldNotes(runId: string): void {
-  dropKey(keyOf(runId));
+  dropTabRecord(keyOf(runId));
   heldNotes.set((records) => {
     const { [runId]: held, ...others } = records;
     return held === undefined ? records : others;
@@ -155,14 +116,14 @@ export function dropCopies(
         // The tab puts its record back, and settles it itself.
       }
     }
-    dropKey(key);
+    dropTabRecord(key);
   }
 }
 
 /** Forget every tab's text for a deleted thread. */
 export function forgetHeldNotes(runId: string): void {
   for (const { key } of recordsOnDevice(runId)) {
-    dropKey(key);
+    dropTabRecord(key);
   }
   releaseHeldNotes(runId);
 }

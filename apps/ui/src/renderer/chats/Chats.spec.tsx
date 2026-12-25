@@ -282,6 +282,7 @@ const lessonsApi = vi.hoisted(() => ({
 const sharesApi = vi.hoisted(() => ({
   listShares: vi.fn(() => Promise.resolve({ shares: [] })),
 }));
+const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
 const commandCenterApi = vi.hoisted(() => ({
   listCommandCenterNotices: vi.fn(() => Promise.resolve({ notices: [] })),
   reportCommandCenterNoticeReadings: vi.fn(() => Promise.resolve()),
@@ -307,6 +308,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     lessons: lessonsApi,
     commandCenter: commandCenterApi,
     mcpRegistry: mcpRegistryApi,
+    tasks: tasksApi,
   })),
 }));
 // The module reads `window.geniro` once at import, before this spec installs its
@@ -21079,6 +21081,34 @@ describe('Chats sidebar list', () => {
         lessons: undefined,
       });
     });
+
+    it('hands the daemon the card to close with the archive', async () => {
+      tasksApi.readTask.mockResolvedValue({
+        id: 'task-12',
+        runId: 'r1',
+        identifier: null,
+        title: 'Fix the login link',
+        status: 'in_progress',
+        pullRequests: [],
+      });
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'completed', taskId: 'task-12' },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await act(async () => {
+        rowAction(container, 'Archive My chat')!.dispatchEvent(
+          new MouseEvent('click', { bubbles: true }),
+        );
+      });
+
+      await press(container, 'Archive');
+
+      expect(api.archiveChat).toHaveBeenCalledWith({
+        runId: 'r1',
+        closeTaskId: 'task-12',
+      });
+    });
   });
 
   it('asks before archiving a RUNNING chat, and says the turn will be cancelled', async () => {
@@ -26675,6 +26705,23 @@ describe('Chats — every card that waits on the user is pinned', () => {
     await clickRun(container, 'My chat');
 
     expect(dockTabs(container)).toContain('Lessons · 1');
+  });
+
+  it('promises no moving on under a question the working agent is stopped on: a message queues', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      questionRow('r1', 9, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(dockOf(container)).not.toBeNull();
+    expect(
+      container
+        .querySelector('textarea[aria-label="Message the agent"]')!
+        .getAttribute('placeholder'),
+    ).toBe('Answer the question above — your message will queue…');
   });
 
   it('with only a recommendations card docked, the composer keeps its usual placeholder and the header shows no awaiting pill', async () => {

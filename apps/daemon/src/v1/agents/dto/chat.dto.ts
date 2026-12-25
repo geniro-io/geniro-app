@@ -690,6 +690,13 @@ export const archiveRunQuerySchema = z.object({
     .describe(
       'What becomes of the stretch this archive closes: `reflect` queues its reflection even with lessons off for the thread, `skip` moves past it unreflected. Without it, the lessons settings decide',
     ),
+  closeTaskId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'The board card this thread works, moved to Done once the archive is written; refused before anything is stopped when the card is not the thread’s',
+    ),
 });
 export class ArchiveRunQueryDto extends createZodDto(archiveRunQuerySchema) {}
 

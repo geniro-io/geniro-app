@@ -51,6 +51,13 @@ import { isWorkFinished } from '../utils/work-finished';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 
+/** A run's ending held off for the archive that is closing its card. */
+export interface HeldSettle {
+  runId: string;
+  status: RunStatus;
+  from: 'event' | 'reconcile';
+}
+
 /** What {@link TasksService.update} may change on a card. */
 export type TaskUpdatePatch = {
   title?: string;
@@ -117,6 +124,9 @@ export class TasksService implements OnModuleInit {
 
   /** What `releaseStart` calls for an owed reconcile — the settle's own. */
   private owedReconcile: ((taskId: string) => void) | null = null;
+
+  /** Cards an archive is closing, each with the settle held off meanwhile. */
+  private readonly closing = new Map<string, HeldSettle | null>();
 
   /**
    * Cards whose worktree may go once their run is done with it, by run id:
@@ -192,6 +202,38 @@ export class TasksService implements OnModuleInit {
    */
   useOwedReconcile(reconcile: (taskId: string) => void): void {
     this.owedReconcile = reconcile;
+  }
+
+  /** Claim `taskId` for an archive closing it; false when one already has. */
+  claimClose(taskId: string): boolean {
+    if (this.closing.has(taskId)) {
+      return false;
+    }
+    this.closing.set(taskId, null);
+    return true;
+  }
+
+  /**
+   * True when an archive holds `taskId`, so `settle` waits for it. An `event`
+   * is kept over a `reconcile`: only it counts the ending of a card that has
+   * left In progress by then.
+   */
+  holdSettle(taskId: string, settle: HeldSettle): boolean {
+    const held = this.closing.get(taskId);
+    if (held === undefined) {
+      return false;
+    }
+    if (held?.from !== 'event' || settle.from === 'event') {
+      this.closing.set(taskId, settle);
+    }
+    return true;
+  }
+
+  /** End the archive's claim; answers the settle it held off. */
+  releaseClose(taskId: string): HeldSettle | null {
+    const held = this.closing.get(taskId) ?? null;
+    this.closing.delete(taskId);
+    return held;
   }
 
   /**

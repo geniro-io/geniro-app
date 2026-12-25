@@ -1670,6 +1670,47 @@ describe('CommandCenter — archiving a finished thread', () => {
     }
   });
 
+  it('hands the daemon the card to close with the archive', async () => {
+    const archiveChat = vi.fn(() => Promise.resolve());
+    const readTask = vi.fn(() =>
+      Promise.resolve({
+        id: 'task-12',
+        runId: 'run-d',
+        identifier: null,
+        title: 'Fix the login link',
+        status: 'in_progress',
+        pullRequests: [],
+      }),
+    );
+    const card = cardOf('run-d', 'p2', 'done') as { run: object };
+    fakes.board = boardOf([
+      { ...card, run: { ...card.run, taskId: 'task-12' } },
+    ]);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { archiveChat },
+      lessons: { estimateLessons: () => Promise.resolve(NO_LESSONS) },
+      tasks: { readTask },
+    };
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="thread-card-archive"]')!
+        .click();
+    });
+    await settle();
+
+    await act(async () => {
+      dialogButton('Archive').click();
+    });
+    await settle();
+
+    expect(archiveChat).toHaveBeenCalledWith({
+      runId: 'run-d',
+      closeTaskId: 'task-12',
+    });
+  });
+
   describe('Undo puts the thread back where it was', () => {
     const PLACE = { x: 320, y: -140 };
     const BLOCK = { x: 40, y: 60 };

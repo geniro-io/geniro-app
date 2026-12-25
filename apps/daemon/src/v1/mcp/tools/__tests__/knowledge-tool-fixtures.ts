@@ -79,6 +79,7 @@ export function headOf(over: Partial<KnowledgeHeadDto> = {}): KnowledgeHeadDto {
     updatedAt: '2026-10-02T00:00:00.000Z',
     lastReadAt: null,
     approvedAt: '2026-10-02T00:00:00.000Z',
+    listed: true,
     ...over,
   };
 }

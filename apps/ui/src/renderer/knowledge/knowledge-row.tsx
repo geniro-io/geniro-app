@@ -86,7 +86,7 @@ export function KnowledgeRow({
   const waiting =
     !archived && (document.status === 'proposed' || document.pending > 0);
   const tag = stateTag(document, archivedShown);
-  const listed = document.status === 'active' && document.approvedAt !== null;
+  const listed = document.status === 'active' && document.listed;
   return (
     <button
       type="button"

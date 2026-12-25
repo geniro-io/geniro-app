@@ -1116,9 +1116,75 @@ describe('KnowledgeService', () => {
       expect(listedThen).toContain('- saved-at-once — Saved at once.');
       expect(searchOnly).toMatchObject({
         kind: 'changed',
-        head: { approvedAt: null },
+        head: { approvedAt: expect.any(String), listed: false },
       });
       expect((await service.runSnapshot(facts)).knowledgeIndex).toBeNull();
+    });
+
+    it('keeps the user’s own document reviewed once it is off the list, and off the list through an edit and a restored version', async () => {
+      const facts = { taskId: null, cwd: null, projectId: null };
+      const made = applied(await service.create(doc()));
+
+      await service.setIndexed(made.id, false);
+      const off = await service.get(made.id);
+      expect(off).toMatchObject({
+        approvedAt: made.approvedAt,
+        listed: false,
+      });
+
+      const edited = applied(
+        await service.edit(made.id, { ...doc(), rev: 1, body: 'New steps.' }),
+      );
+      expect(edited).toMatchObject({
+        approvedAt: expect.any(String),
+        listed: false,
+      });
+
+      const { revisions } = await service.revisions(made.id);
+      const first = revisions.find((row) => row.rev === 1);
+      const restored = applied(
+        await service.restoreRevision(first?.id ?? '', edited.rev),
+      );
+      expect(restored).toMatchObject({
+        approvedAt: expect.any(String),
+        listed: false,
+      });
+      expect((await service.runSnapshot(facts)).knowledgeIndex).toBeNull();
+
+      await service.setIndexed(made.id, true);
+      expect((await service.runSnapshot(facts)).knowledgeIndex).toContain(
+        'Release checklist',
+      );
+    });
+
+    it('keeps a document off the list when the user approves an agent’s change to it', async () => {
+      service.setConfig({ enabled: true, agentWrites: 'review' });
+      const made = applied(await service.create(doc()));
+      await service.setIndexed(made.id, false);
+      proposed(
+        await service.save(
+          AGENT,
+          {
+            handle: made.handle,
+            rev: made.rev,
+            edits: [
+              { find: 'Tag only after CI is green.', replace: 'Agent steps.' },
+            ],
+            reason: 'r',
+          },
+          NOWHERE,
+        ),
+      );
+
+      const approved = applied(
+        await service.approve((await pendingOf(made.id)).id),
+      );
+
+      expect(approved).toMatchObject({
+        body: 'Agent steps.',
+        approvedAt: expect.any(String),
+        listed: false,
+      });
     });
 
     it('saves agent writes at once until Electron pushes a setting', () => {

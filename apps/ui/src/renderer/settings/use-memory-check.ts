@@ -45,8 +45,8 @@ export interface MemoryMergeText {
 /**
  * The cleanup's check for duplicates and contradictions: the stored findings,
  * the pairs still to check and what checking them would take, and a queue
- * that asks the chosen CLI one batch at a time. Stop ends the queue; the batch
- * already asked still finishes, and is billed. Every decision on a finding is
+ * that asks the chosen CLI one batch at a time. Stop, or leaving the page, ends
+ * the queue; the batch already asked still finishes, and is billed. Every decision on a finding is
  * a press of the user's, and a forget or a merge leaves an Undo.
  */
 export function useMemoryCheck(
@@ -85,6 +85,12 @@ export function useMemoryCheck(
   const stopRef = useRef(false);
   const runningRef = useRef(false);
   const pairsGeneration = useRef(0);
+  useEffect(
+    () => () => {
+      stopRef.current = true;
+    },
+    [],
+  );
 
   const readFindings = useLatestCallback(() => {
     if (api === null || !open) {

@@ -5,6 +5,33 @@ import { Button } from './ui/button';
 import { Dialog, swallowFollowingTap } from './ui/dialog';
 import { swallowHeldKey } from './ui/held-key';
 
+/** A confirm's opening words. A refusal scrolls inside their box: no length of it moves what stands below. */
+export function ConfirmLead({
+  error,
+  children,
+}: {
+  error: string | null;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The press that was refused may have scrolled these words out of a tall dialog on a phone.
+    if (error !== null) {
+      box.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [error]);
+  return (
+    <div ref={box} className="relative">
+      <p className={error === null ? undefined : 'invisible'}>{children}</p>
+      {error === null ? null : (
+        <ErrorText className="scroll-y-visible absolute inset-0 overflow-y-auto">
+          {error}
+        </ErrorText>
+      )}
+    </div>
+  );
+}
+
 /**
  * The one modal confirmation for a destructive action — a title, what is about
  * to happen, and Cancel / <destructive action>. Built on the shared `Dialog`

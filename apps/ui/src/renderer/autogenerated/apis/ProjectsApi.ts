@@ -37,6 +37,7 @@ export interface ProjectsApiCreateProjectRequest {
 export interface ProjectsApiDeleteProjectRequest {
     projectId: string;
     knowledge?: DeleteProjectKnowledgeEnum;
+    memories?: DeleteProjectMemoriesEnum;
 }
 
 export interface ProjectsApiDiscardProjectChatRequest {
@@ -154,6 +155,10 @@ export class ProjectsApi extends runtime.BaseAPI {
 
         if (requestParameters['knowledge'] != null) {
             queryParameters['knowledge'] = requestParameters['knowledge'];
+        }
+
+        if (requestParameters['memories'] != null) {
+            queryParameters['memories'] = requestParameters['memories'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -771,3 +776,11 @@ export const DeleteProjectKnowledgeEnum = {
     Delete: 'delete'
 } as const;
 export type DeleteProjectKnowledgeEnum = typeof DeleteProjectKnowledgeEnum[keyof typeof DeleteProjectKnowledgeEnum];
+/**
+ * @export
+ */
+export const DeleteProjectMemoriesEnum = {
+    Global: 'global',
+    Forget: 'forget'
+} as const;
+export type DeleteProjectMemoriesEnum = typeof DeleteProjectMemoriesEnum[keyof typeof DeleteProjectMemoriesEnum];

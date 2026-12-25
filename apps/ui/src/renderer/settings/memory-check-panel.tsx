@@ -388,9 +388,9 @@ export function MemoryCheckPanel({
         label="Pairs checked"
       />
       <p className="m-0 text-xs text-muted-foreground">
-        Findings appear as they land, and closing keeps them. Stop ends the
-        queue; the batch already asked still finishes and is billed, up to 3
-        minutes.
+        Findings appear as they land, and closing keeps them. Stop or leaving
+        this page ends the queue; the batch already asked still finishes and is
+        billed, up to 3 minutes.
       </p>
     </div>
   ) : (

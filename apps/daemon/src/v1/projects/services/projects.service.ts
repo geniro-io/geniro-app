@@ -37,6 +37,8 @@ import {
   type ProjectInstructionBlock,
   ProjectInstructionBlockSchema,
   type ProjectInstructionField,
+  type ProjectMemoryFate,
+  type ProjectMemoryRemovalParticipant,
   type ProjectRemovalParticipant,
   type ProjectWire,
 } from '../projects.types';
@@ -120,6 +122,13 @@ export class ProjectsService {
    */
   useRemovalParticipant(participant: ProjectRemovalParticipant): void {
     this.removalParticipant = participant;
+  }
+
+  private memoryRemoval: ProjectMemoryRemovalParticipant | null = null;
+
+  /** {@link useRemovalParticipant} for the project's memory, registered by the memory module. */
+  useMemoryRemoval(participant: ProjectMemoryRemovalParticipant): void {
+    this.memoryRemoval = participant;
   }
 
   /** Writes to one project, in arrival order: a revision check and its write must not interleave with another's. */
@@ -514,6 +523,7 @@ export class ProjectsService {
   async remove(
     projectId: string,
     knowledge: KnowledgeFate = 'global',
+    memories: ProjectMemoryFate = 'global',
   ): Promise<ProjectDeleted> {
     const em = this.em.fork();
     await this.require(projectId, em);
@@ -528,7 +538,7 @@ export class ProjectsService {
     // The chats that worked those cards go on as ordinary chats rather than
     // naming cards that are gone — the same release a single card's delete
     // makes (`releaseTaskRuns`).
-    const settled = await em.transactional(async (tx) => {
+    const [settled, memory] = await em.transactional(async (tx) => {
       await this.taskDao.deleteForProject(projectId, tx);
       await releaseTaskRuns(
         this.runDao,
@@ -537,9 +547,13 @@ export class ProjectsService {
       );
       await this.labelInstructionDao.deleteForProject(projectId, tx);
       await this.projectDao.deleteById(projectId, tx);
-      return this.removalParticipant?.(projectId, knowledge, tx) ?? null;
+      return [
+        (await this.removalParticipant?.(projectId, knowledge, tx)) ?? null,
+        (await this.memoryRemoval?.(projectId, memories, tx)) ?? null,
+      ] as const;
     });
     settled?.announce();
+    memory?.announce();
     // Each card's pasted images, on `TasksService.remove`'s own reasoning:
     // after the rows, outside the transaction, and one failure stepped over
     // rather than thrown — the board is already gone, so a permission error on

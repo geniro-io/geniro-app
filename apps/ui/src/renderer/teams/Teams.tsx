@@ -78,6 +78,7 @@ import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
 import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
+import { checkingItem } from '../components/use-delete-question';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -132,7 +133,6 @@ import { stageTitle, validateStageFields } from './stage-validate';
 import { StagesDialog } from './stages-dialog';
 import { TeamAnalysisChooser } from './team-analysis-chooser';
 import {
-  checkingItem,
   TeamDeleteDialog,
   type TeamDeleteQuestion,
   useTeamDelete,

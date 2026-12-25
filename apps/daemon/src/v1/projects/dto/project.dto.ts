@@ -15,6 +15,7 @@ import {
   MAX_PROJECT_INSTRUCTION_BLOCKS,
   PROJECT_DESCRIPTION_MAX,
   PROJECT_MAX_CONCURRENT_CEILING,
+  PROJECT_MEMORY_FATES,
   PROJECT_NAME_MAX,
   ProjectForFolderSchema,
   ProjectInstructionBlockSchema,
@@ -195,7 +196,7 @@ export class ProjectDeletedDto extends createZodDto(
   }),
 ) {}
 
-/** What a project's delete does with the documents filed under it. */
+/** What a project's delete does with the documents and memory entries filed under it. */
 export class DeleteProjectQueryDto extends createZodDto(
   z.object({
     knowledge: z
@@ -203,6 +204,12 @@ export class DeleteProjectQueryDto extends createZodDto(
       .optional()
       .describe(
         'What happens to the documents filed under the project: move them to Global, or delete them; default global',
+      ),
+    memories: z
+      .enum(PROJECT_MEMORY_FATES)
+      .optional()
+      .describe(
+        'What happens to the memory entries filed under the project: file them as global, or forget them (restorable, as global); default global',
       ),
   }),
 ) {}

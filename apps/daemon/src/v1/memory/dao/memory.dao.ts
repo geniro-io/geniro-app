@@ -45,6 +45,12 @@ export interface MemoryReviewFilter {
   now: Date;
 }
 
+/** The one team or project whose entries a delete settles. */
+export interface FiledUnder {
+  column: 'team_slug' | 'project_id';
+  id: string;
+}
+
 /** What the automatic sweep takes: rows quiet since `before`, in a live scope. */
 export interface MemoryAutoForgetFilter {
   before: Date;
@@ -371,9 +377,9 @@ export class MemoryDao extends BaseDao<Memory> {
     return Number(result.numUpdatedRows);
   }
 
-  /** Forget a team's active and pending entries, each kept restorable. */
-  async forgetTeam(
-    teamSlug: string,
+  /** Forget the active and pending entries of one team or project, each kept restorable. */
+  async forgetFiled(
+    { column, id }: FiledUnder,
     at: Date,
     em: EntityManager = this.em,
   ): Promise<number> {
@@ -387,27 +393,28 @@ export class MemoryDao extends BaseDao<Memory> {
         ...forgottenColumns(at, null),
       }))
       .where('deleted_at', 'is', null)
-      .where('team_slug', '=', teamSlug)
+      .where(column, '=', id)
       .where('status', 'in', ['active', 'pending'])
       .executeTakeFirst();
     return Number(result.numUpdatedRows);
   }
 
-  /** File every entry of a team, whatever its status, as global. */
-  async refileTeamAsGlobal(
-    teamSlug: string,
+  /** File every entry of one team or project, whatever its status, as global. */
+  async refileAsGlobal(
+    { column, id }: FiledUnder,
     at: Date,
     em: EntityManager = this.em,
   ): Promise<number> {
     const result = await this.database(em)
       .updateTable('memories')
       .set((eb) => ({
+        project_id: null,
         team_slug: null,
         rev: eb('rev', '+', 1),
         updated_at: at.getTime(),
       }))
       .where('deleted_at', 'is', null)
-      .where('team_slug', '=', teamSlug)
+      .where(column, '=', id)
       .executeTakeFirst();
     return Number(result.numUpdatedRows);
   }

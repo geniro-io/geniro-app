@@ -65,6 +65,10 @@ export class KnowledgeDocument extends TimestampsEntity {
   @Property({ type: DateTimeType, nullable: true })
   approvedAt: Date | null = null;
 
+  /** The user took it off the list new chats get; kept apart from the review, which it never undoes. */
+  @Property({ type: 'boolean', default: false })
+  searchOnly: boolean = false;
+
   @Property({ type: 'string' })
   sourceActor!: KnowledgeActorKind;
 

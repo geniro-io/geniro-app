@@ -341,6 +341,27 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
     });
   });
 
+  it('keeps the refusal on Beta rather than calling a beta it cannot see up to date', async () => {
+    for (const current of ['1.4.0', '1.5.0-beta.2', '1.4.0-beta.2']) {
+      limited();
+      expect(
+        await fetchLatestRelease({ channel: 'beta', current }),
+        current,
+      ).toMatchObject({
+        ok: false,
+        cause: expect.objectContaining({ status: 403 }),
+      });
+    }
+  });
+
+  it('still offers Beta a stable newer than the running version', async () => {
+    limited();
+
+    expect(
+      await fetchLatestRelease({ channel: 'beta', current: '1.3.0' }),
+    ).toMatchObject({ ok: true, release: { version: '1.4.0' } });
+  });
+
   it.each([403, 429])(
     'reads the latest release off its checksum file instead (HTTP %i)',
     async (status) => {

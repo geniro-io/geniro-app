@@ -22,6 +22,7 @@ import { Onboarding } from './Onboarding';
 // that an install STARTS it, so the controller is replaced by a spy.
 const login = vi.hoisted(() => ({
   start: vi.fn(() => Promise.resolve()),
+  state: {} as Partial<useCliLoginModule.CliLoginController>,
 }));
 vi.mock('../use-cli-login', async (importOriginal) => {
   const actual = await importOriginal<typeof useCliLoginModule>();
@@ -37,6 +38,7 @@ vi.mock('../use-cli-login', async (importOriginal) => {
       dismiss: vi.fn(),
       error: null,
       errorTarget: null,
+      ...login.state,
     }),
   };
 });
@@ -215,6 +217,7 @@ beforeEach(() => {
   geniro.pickAgentBinary.mockReset().mockResolvedValue(null);
   geniro.installCli.mockReset();
   login.start.mockClear();
+  login.state = {};
   capabilities.loading = false;
   capabilities.profilesFor = null;
   window.geniro = createPreloadStub(geniro);
@@ -871,6 +874,73 @@ describe('Onboarding', () => {
       await click(buttonByText('Install'));
 
       expect(login.start).not.toHaveBeenCalled();
+    });
+
+    it('opens the agent’s row on a running sign-in, so its Cancel is there while the way forward is held', async () => {
+      await mount();
+      login.state = {
+        login: {
+          kind: 'cursor-agent',
+          server: null,
+          configDir: null,
+          session: {
+            id: 's1',
+            agent: 'cursor-agent',
+            status: 'waiting',
+            url: null,
+            message: null,
+          },
+        },
+      };
+      await click(buttonByText('claude'));
+
+      expect(buttonByText('Continue').disabled).toBe(true);
+      expect(buttonByText('Cancel').disabled).toBe(false);
+      const row = pathInput('cursor-agent')?.closest(
+        '[data-slot="agent-row-group"]',
+      );
+      expect(row?.textContent).toContain('Signing in…');
+      expect(row?.textContent).not.toContain('Ready');
+    });
+
+    it('says on the agent’s row why a sign-in was refused before it began', async () => {
+      login.state = {
+        error:
+          'Error: daemon POST /v1/auth/login failed (409): {"code":"LOGIN_BUSY","message":"Another sign-in is running."}',
+        errorTarget: { kind: 'claude', server: null, configDir: null },
+      };
+      await mount();
+
+      const row = pathInput('claude')?.closest('[data-slot="agent-row-group"]');
+      expect(row?.textContent).toContain('Another sign-in is running.');
+      expect(buttonByText('Continue').disabled).toBe(false);
+    });
+
+    it('says a refusal once, on the row it was pressed on, while another sign-in shows its own progress', async () => {
+      await mount();
+      login.state = {
+        login: {
+          kind: 'claude',
+          server: null,
+          configDir: null,
+          session: {
+            id: 's1',
+            agent: 'claude',
+            status: 'waiting',
+            url: null,
+            message: null,
+          },
+        },
+        error:
+          'Error: daemon POST /v1/auth/login failed (503): {"message":"The service is busy."}',
+        errorTarget: { kind: 'claude', server: null, configDir: null },
+      };
+      await click(buttonByText('cursor-agent'));
+
+      expect(container.textContent?.split('The service is busy.')).toHaveLength(
+        2,
+      );
+      expect(container.textContent).not.toContain('daemon POST');
     });
 
     it('holds navigation while an installer runs', async () => {

@@ -163,6 +163,15 @@ function labelled(text: string): HTMLInputElement | null {
   return control instanceof HTMLInputElement ? control : null;
 }
 
+/** The Add a place dialog's own text, never the page's behind it. */
+function formText(): string {
+  return (
+    document
+      .querySelector('[data-slot="sharing-form"]')
+      ?.closest('[role="dialog"]')?.textContent ?? ''
+  );
+}
+
 function optionNamed(label: string): HTMLElement {
   const option = [
     ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -259,8 +268,36 @@ describe('Settings → Sharing', () => {
     await press(button('Add place'));
 
     expect(writes).toEqual([]);
-    expect(container.textContent).toContain('must start with https://');
+    expect(formText()).toContain('must start with https://');
+    expect(container.textContent).not.toContain('must start with https://');
   });
+
+  it.each([
+    ['Bucket', 'gs://company-share', 'without gs://'],
+    ['Folder in the bucket', '/reports/', 'no slash at either end'],
+  ])(
+    'explains a %s of %s in the form, before main could answer with its own check',
+    async (label, value, said) => {
+      install({
+        destinations: [],
+        defaultDestinationId: null,
+        agentsMayShare: false,
+        autoRevokeAfterDays: null,
+      });
+      await render(fakeApi());
+
+      await press(button('Add a place'));
+      await type('Name', 'Company');
+      await type('Link address', 'https://artifacts.example.com');
+      await type('Bucket', 'company-share');
+      await type(label, value);
+      await press(button('Add place'));
+
+      expect(writes).toEqual([]);
+      expect(formText()).toContain(said);
+      expect(labelled(label)?.value).toBe(value);
+    },
+  );
 
   it('keeps what was typed when main refuses the place, so it can be corrected', async () => {
     install({
@@ -281,9 +318,40 @@ describe('Settings → Sharing', () => {
     await type('Bucket', 'company-share');
     await press(button('Add place'));
 
-    expect(container.textContent).toContain('Invalid prefix');
+    expect(formText()).toContain('Invalid prefix');
     expect(labelled('Name')?.value).toBe('Company');
     expect(button('Add place').disabled).toBe(false);
+  });
+
+  it('explains a schema’s refusal by its sentence, never by its JSON', async () => {
+    install({
+      destinations: [],
+      defaultDestinationId: null,
+      agentsMayShare: false,
+      autoRevokeAfterDays: null,
+    });
+    const issues = JSON.stringify([
+      { code: 'too_big', path: ['sharing'], message: 'Too long: 200 at most' },
+    ]);
+    window.geniro = {
+      ...window.geniro,
+      updateSettings: () =>
+        Promise.reject(
+          new Error(
+            `Error invoking remote method 'geniro:updateSettings': ZodError: ${issues}`,
+          ),
+        ),
+    };
+    await render(fakeApi());
+
+    await press(button('Add a place'));
+    await type('Name', 'Company');
+    await type('Link address', 'https://artifacts.example.com');
+    await type('Bucket', 'company-share');
+    await press(button('Add place'));
+
+    expect(formText()).toContain('Too long: 200 at most');
+    expect(formText()).not.toContain('too_big');
   });
 
   it('saves a place once however often Save is pressed while the write is pending', async () => {
@@ -451,9 +519,16 @@ describe('Settings → Sharing', () => {
       area('Upload command', '/usr/local/bin/put\n{file}\n{object}');
       area('Remove command', '/usr/local/bin/del\n{object}');
       area('Login command', '/usr/local/bin/put\nlogin');
-      area('Sign-in required when output contains', 'session expired\n');
+      area('Sign-in required when output contains', 'x'.repeat(201));
     });
 
+    await press(button('Add place'));
+    expect(writes).toEqual([]);
+    expect(formText()).toContain('Keep each sign-in phrase up to 200');
+
+    await act(async () => {
+      area('Sign-in required when output contains', 'session expired\n');
+    });
     await press(button('Add place'));
 
     expect(writes[0]?.sharing?.destinations).toEqual([

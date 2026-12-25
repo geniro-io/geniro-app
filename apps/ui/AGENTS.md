@@ -67,7 +67,7 @@ Rules: `renderer-design-system.md`, `renderer-components.md`. Not covered there:
 - `archiveRetentionDays` (null by default) and `toolCallLogRetentionDays` arm permanent deletions. `memoryAutoForgetAfterDays` only forgets, never purges. `sharing.autoRevokeAfterDays` is null by default.
 - `voiceInput.mode` is main's: `offer` (the button is there, its press offers the model), `on`, `off` (no button). It changes only through `setVoiceInputEnabled`, `downloadSpeechModel` and their undoing; a renderer's settings write keeps the stored one.
 - `semanticSearch` is off by default; turning it on downloads the model, turning it off keeps the files. Word search is untouched.
-- `onboardingProgress` names its step, never numbers it. A re-run of onboarding writes nothing while stepping through but a path the user pins.
+- `onboardingProgress` names its step, never numbers it. A re-run of onboarding writes nothing while stepping through but a path the user pins, and is drawn over the shell: unmounting the shell ends every open terminal.
 - `practice`: a step is done only from what the daemon reports about a sample item, never from a press. Removal deletes only the recorded sample ids, and only while they are still the practice's own (`sample-items.ts`).
 - `lastSeenChangelogVersion` is written only by the renderer in a packaged build (`changelog.md`).
 

@@ -93,11 +93,15 @@ function apisWith(
     skipped: { key: string; reason: string }[];
   } = { moved: [], skipped: [] },
   memories: () => Promise<number> = async () => 0,
+  forgotten = 0,
 ): DaemonApis {
   return {
     memories: {
-      listMemories: vi.fn(async () => ({
-        memories: Array.from({ length: await memories() }, () => ({})),
+      listMemories: vi.fn(async ({ status }: { status?: string }) => ({
+        memories: Array.from(
+          { length: status === 'forgotten' ? forgotten : await memories() },
+          () => ({}),
+        ),
         next: null,
       })),
     },
@@ -256,5 +260,53 @@ describe('ProjectDeleteDialog — the memories the project holds', () => {
       knowledge: 'global',
       memories: 'global',
     });
+  });
+
+  it('holds the answers it sent until the delete is refused, then lets them change', async () => {
+    let refuse: (reason: Error) => void = () => undefined;
+    const apis = apisWith([], [], undefined, async () => 1);
+    vi.mocked(apis.projects.deleteProject).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    await mount(apis);
+    await press(buttonWith('Delete project'));
+
+    await press(optionWith('Forget it'));
+    expect(optionWith('Forget it')?.matches(':disabled')).toBe(true);
+    expect(optionWith('Move it to Global')?.ariaPressed).toBe('true');
+
+    await act(async () => refuse(new Error('daemon failed (409): busy')));
+    await press(optionWith('Forget it'));
+    await press(buttonWith('Delete project'));
+
+    expect(
+      vi
+        .mocked(apis.projects.deleteProject)
+        .mock.calls.map(([request]) => request.memories),
+    ).toEqual(['global', 'forget']);
+  });
+
+  it('says what becomes of memories already forgotten, even when it holds no others', async () => {
+    const apis = apisWith([], [], undefined, async () => 0, 2);
+    await mount(apis);
+
+    expect(
+      document.body.querySelector('[data-slot="project-memory-fate"]'),
+    ).toBeNull();
+    expect(
+      document.body.querySelector('[data-slot="project-forgotten-memories"]')
+        ?.textContent,
+    ).toContain('2 forgotten memories');
+  });
+
+  it('keeps its buttons at the bottom edge while a tall question scrolls', async () => {
+    await mount(apisWith([projectServer('linear')], []));
+
+    expect(
+      document.body.querySelector('[data-slot="confirm-dialog-footer"]')
+        ?.classList,
+    ).toContain('sticky');
   });
 });

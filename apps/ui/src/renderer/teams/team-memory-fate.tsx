@@ -29,12 +29,13 @@ const FATES: readonly {
 /** The most entries one read counts before the dialog says "or more". */
 const COUNT_LIMIT = 200;
 
-/** How many memories are filed under one team or project, as its delete dialog words it; null when the count failed. */
+/** How many memories are filed under one team or project, waiting ones included and forgotten ones only when asked for, as its delete dialog words it; null when the count failed. */
 export function countMemories(
   memoriesApi: DaemonApis['memories'],
-  filed:
+  filed: (
     | { scope: 'team'; teamSlug: string }
-    | { scope: 'project'; projectId: string },
+    | { scope: 'project'; projectId: string }
+  ) & { status?: 'forgotten' },
 ): Promise<string | null> {
   return memoriesApi.listMemories({ ...filed, limit: COUNT_LIMIT }).then(
     (list) =>

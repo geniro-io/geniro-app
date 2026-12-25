@@ -65,3 +65,28 @@ export function ProjectMemoryFatePick({
     </div>
   );
 }
+
+/**
+ * What deleting a project does with the memories already forgotten in it,
+ * whatever is picked for the others: they stay forgotten, but one restored
+ * later has every run for a reader. Draws nothing while there are none.
+ */
+export function ForgottenMemoriesNote({
+  total,
+}: {
+  /** What `countMemories` read. */
+  total: string | null;
+}): React.JSX.Element | null {
+  if (total === '0') {
+    return null;
+  }
+  return (
+    <p data-slot="project-forgotten-memories">
+      {total === null
+        ? 'Its forgotten memories could not be counted. Any it holds stay forgotten, but restored later, they come back to Global.'
+        : total === '1'
+          ? 'Its forgotten memory stays forgotten. Restored later, it comes back to Global, where every run reads it.'
+          : `Its ${total} forgotten memories stay forgotten. Restored later, they come back to Global, where every run reads them.`}
+    </p>
+  );
+}

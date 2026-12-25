@@ -6,5 +6,6 @@
 
 ### Fixed
 
+- **Projects, Teams:** the answers in a delete question are locked while the delete runs, so what you see is what was sent, and on a small phone Cancel and Delete stay in place at the bottom while a long question scrolls
 - **Knowledge:** a document you take off the list of new chats stays reviewed, so agents still read it as your own instructions, and editing it no longer puts it back on the list
 - **Memory:** the check for duplicates and contradictions stops when you leave the page instead of going on asking your agent at your cost

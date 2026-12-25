@@ -113,7 +113,7 @@ export class RunNoticeWriter {
     message: string,
     fields?: Pick<
       HostRowWire,
-          | 'threadDone'
+      | 'threadDone'
       | 'waitingItems'
       | 'settingsNotice'
       | 'startFailed'

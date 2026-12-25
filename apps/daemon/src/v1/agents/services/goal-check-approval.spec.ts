@@ -175,7 +175,7 @@ describe('permission for an agent’s check command', () => {
       expect((await complete('g1')).text).toContain('"waiting_for_user":true');
       const { card, respond } = await oneCard();
 
-      expect((card.input as unknown as GoalCheckCardInput).commands).toEqual([
+      expect((card.input as GoalCheckCardInput).commands).toEqual([
         {
           goalId: 'g1',
           goalText: 'Tests pass',
@@ -262,9 +262,7 @@ describe('permission for an agent’s check command', () => {
     await complete('g1');
     const { card, respond } = await oneCard();
     expect(
-      (card.input as unknown as GoalCheckCardInput).commands.map(
-        ({ goalId }) => goalId,
-      ),
+      (card.input as GoalCheckCardInput).commands.map(({ goalId }) => goalId),
     ).toEqual(['g1', 'g2']);
 
     respond(false);

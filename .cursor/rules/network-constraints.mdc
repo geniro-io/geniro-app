@@ -76,6 +76,7 @@ Mechanics: `plugins.md`.
 - Only the exact text the user approved runs, and a command's output never becomes a command: `plugins.md` → _Approval_, _Buttons_.
 - 30 s default timeout (120 s at most), 1 MB of output, one run per plugin and folder at a time, a timed one at most once a minute.
 - Only a registered secret is masked in the output (`redactSecrets`); an unregistered one can show in the block.
+- The command that checks a goal is held to the same (user decision 2026-12-25): this Mac, the thread's folder, the user's login, only the exact text allowed, by the user or by the turn's own rules, and never on a timer (`daemon-host-tools-outcomes.md` → _Checks_).
 
 ## 10. An MCP server the user added to Geniro
 

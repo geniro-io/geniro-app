@@ -40,7 +40,11 @@ import {
   type CheckTicket,
   GoalsService,
 } from './goals.service';
-import { hostWakeSessionKey, HostWakeBus, lateResultRow } from './host-wake.bus';
+import {
+  HostWakeBus,
+  hostWakeSessionKey,
+  lateResultRow,
+} from './host-wake.bus';
 import { ProfileIdentityService } from './profile-identity.service';
 import { RunNamedPathsService } from './run-named-paths.service';
 import { ScriptWaits } from './script-waits.registry';
@@ -180,8 +184,7 @@ export class GoalCheckService
         (await this.namedPaths.named(runId, candidates, 'outside-scripts'))
           .named,
     );
-    return roots.some(
-      (root) => isWithinDirectory(folder, root))
+    return roots.some((root) => isWithinDirectory(folder, root))
       ? { folder }
       : {
           reason: `${folder} is outside this chat's folder and the worktrees it works in`,
@@ -299,7 +302,9 @@ export class GoalCheckService
     const state = this.runs.get(runId);
     return (
       state !== undefined &&
-      (state.current !== null || state.queue.length > 0 || state.untold.size > 0)
+      (state.current !== null ||
+        state.queue.length > 0 ||
+        state.untold.size > 0)
     );
   }
 
@@ -673,7 +678,9 @@ export class GoalCheckService
   /** The agent asked again before it was told: this answer carries the result, the wake does not. */
   private tellNow(runId: string, goal: RunGoal): CheckReport {
     const state = this.stateOf(runId);
-    const entry = [...state.untold].find(([, { report }]) => report.id === goal.id);
+    const entry = [...state.untold].find(
+      ([, { report }]) => report.id === goal.id,
+    );
     if (entry !== undefined) {
       state.untold.delete(entry[0]);
       withdrawWake(state);
@@ -732,10 +739,7 @@ function exitCodeOf(outcome: CheckOutcome): number | null {
 }
 
 /** A `moved` run of a goal marked never out of date counts as passed. */
-function resultOf(
-  outcome: CheckOutcome,
-  goal: RunGoal,
-): CheckReport['result'] {
+function resultOf(outcome: CheckOutcome, goal: RunGoal): CheckReport['result'] {
   if (outcome.kind === 'interrupted') {
     return 'stopped';
   }

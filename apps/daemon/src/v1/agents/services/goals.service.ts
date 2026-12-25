@@ -21,7 +21,6 @@ import {
   type GoalCheckCardInput,
   type GoalCheckDraft,
   type GoalCheckProof,
-  type GoalCheckSpec,
   type GoalClosedBy,
   type GoalClosingStatus,
   type GoalDraft,
@@ -33,7 +32,6 @@ import {
   HOST_GOAL_CHANGE_CARD,
   HOST_GOAL_CHECK_CARD,
   type RunGoal,
-  type RunGoalCheck,
   type RunGoalCheckOutput,
   SINGLE_AGENT_NODE,
 } from '../chat.types';
@@ -47,11 +45,9 @@ import {
   isApproved,
   isChecking,
   isProven,
-  protectionOf,
   readAsker,
   readGoalChange,
   readStamp,
-  readTouched,
   sameCommand,
   type StoredGoalChange,
 } from '../utils/goal-check-rules';
@@ -211,9 +207,7 @@ export class GoalsService implements OnModuleInit {
     const em = this.em.fork();
     const goal = find(await this.goalDao.listByRun(runId, em), id);
     const check =
-      goal === null
-        ? undefined
-        : (await this.checksOf(runId, em)).get(goal.id);
+      goal === null ? undefined : (await this.checksOf(runId, em)).get(goal.id);
     return check === undefined
       ? null
       : {
@@ -367,9 +361,7 @@ export class GoalsService implements OnModuleInit {
       }
       let number =
         (await this.goalDao.highestNumber(write.run.id, write.em)) + 1;
-      return drafts.map((draft) =>
-        this.newGoal(write, actor, draft, number++),
-      );
+      return drafts.map((draft) => this.newGoal(write, actor, draft, number++));
     });
   }
 
@@ -780,7 +772,8 @@ export class GoalsService implements OnModuleInit {
       }
       check.lastAttempt = null;
       check.finishedAt = new Date();
-      check.stamp = outcome.stamp === null ? null : JSON.stringify(outcome.stamp);
+      check.stamp =
+        outcome.stamp === null ? null : JSON.stringify(outcome.stamp);
       check.stampNote = outcome.stampNote;
       if (!('exitCode' in outcome)) {
         check.result = 'passed';
@@ -840,7 +833,9 @@ export class GoalsService implements OnModuleInit {
           check.lastAttempt === null
         ) {
           closeGoal(goal, 'achieved', check.pendingEvidence, 'geniro');
-          goal.memberId = memberIdOf(readAsker(check.askedBy)?.memberId ?? null);
+          goal.memberId = memberIdOf(
+            readAsker(check.askedBy)?.memberId ?? null,
+          );
           closed.push(goal);
         }
         forgetAsk(check);
@@ -1279,7 +1274,8 @@ export class GoalsService implements OnModuleInit {
         }
         settle([...goals, ...changedOf(changed)], checks, effects);
         await em.flush();
-        const wire = (goal: Goal): RunGoal => goalToWire(goal, checks.get(goal.id));
+        const wire = (goal: Goal): RunGoal =>
+          goalToWire(goal, checks.get(goal.id));
         const after = await this.read(runId, em);
         if ('unchanged' in changed) {
           return {
@@ -1403,7 +1399,10 @@ function settle(
         goal.status === 'dropped' ||
         goal.status === 'not_achieved' ||
         (goal.status === 'achieved' && goal.closedBy === 'user');
-      if (check.activity === 'waiting_approval' && (over || isApproved(check))) {
+      if (
+        check.activity === 'waiting_approval' &&
+        (over || isApproved(check))
+      ) {
         leaveCard(check, effects);
         forgetAsk(check);
       }

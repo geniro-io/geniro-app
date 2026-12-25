@@ -6,7 +6,6 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-
 import { vi } from 'vitest';
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';

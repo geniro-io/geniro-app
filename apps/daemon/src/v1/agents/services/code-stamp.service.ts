@@ -4,10 +4,7 @@ import {
   BROWSER_NO_WINDOW_REASON,
   BrowserBridgeService,
 } from '../../browser/services/browser-bridge.service';
-import {
-  type CodeStampReading,
-  CodeStampReadingSchema,
-} from '../chat.types';
+import { type CodeStampReading, CodeStampReadingSchema } from '../chat.types';
 import { parseJsonColumn } from '../utils/json-util';
 
 const unread = (note: CodeStampReading['note']): CodeStampReading => ({

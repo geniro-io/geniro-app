@@ -206,7 +206,8 @@ export function readGoals(
     return { error: read.error };
   }
   const { action, goals, id, text, check, status, evidence } = read.query;
-  const reason = evidence === undefined || evidence === '' ? {} : { reason: evidence };
+  const reason =
+    evidence === undefined || evidence === '' ? {} : { reason: evidence };
   switch (action) {
     case 'list':
       return { action };

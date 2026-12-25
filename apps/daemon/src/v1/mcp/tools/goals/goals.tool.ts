@@ -257,7 +257,8 @@ export class GoalsTool extends BaseMcpTool {
     const draft = {
       command: asked.command,
       folder,
-      timeoutMinutes: asked.timeout_minutes ?? GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES,
+      timeoutMinutes:
+        asked.timeout_minutes ?? GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES,
     };
     if (
       standing?.some(

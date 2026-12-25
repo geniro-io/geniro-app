@@ -71,7 +71,6 @@ import {
   type FailureGroup,
   groupFailures,
 } from '../utils/failure-groups';
-import { goalIdOf } from '../utils/goal-wire';
 import { handedOnCallOf, handsOnCall } from '../utils/failure-incidents';
 import {
   type FailureRetry,
@@ -80,6 +79,7 @@ import {
   retryFinder,
   retryKeyChange,
 } from '../utils/failure-retry';
+import { goalIdOf } from '../utils/goal-wire';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { payloadFieldText, toolResultText } from '../utils/payload-field-text';

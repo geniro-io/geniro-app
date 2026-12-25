@@ -362,9 +362,7 @@ async function nestedRepositories(
       }
     }
   }
-  const inside = [...commits.keys(), ...ownWorktrees].map(
-    (path) => `${path}/`,
-  );
+  const inside = [...commits.keys(), ...ownWorktrees].map((path) => `${path}/`);
   return {
     commits,
     ownWorktrees,

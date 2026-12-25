@@ -80,7 +80,9 @@ function goalNamed(goal: Pick<RunGoal, 'id' | 'text'>): string {
 }
 
 /** Why a goal's check does not prove it now, as the agent and the feed read it. */
-export function unprovenReason(goal: Pick<RunGoal, 'status' | 'check'>): string {
+export function unprovenReason(
+  goal: Pick<RunGoal, 'status' | 'check'>,
+): string {
   const { check, status } = goal;
   if (check === undefined) {
     return 'no check';
@@ -97,7 +99,11 @@ export function unprovenReason(goal: Pick<RunGoal, 'status' | 'check'>): string 
   if (check.result === 'timed_out') {
     return `its check was stopped after ${check.timeoutMinutes} min`;
   }
-  if (check.result === 'passed' && check.proof === 'stale' && !check.neverStale) {
+  if (
+    check.result === 'passed' &&
+    check.proof === 'stale' &&
+    !check.neverStale
+  ) {
     return 'out of date: the code changed after its check passed';
   }
   if (check.lastAttempt === 'moved') {

@@ -1209,7 +1209,9 @@ describe('RunOutcomeBroker — a success while a check is not proven', () => {
       } as unknown as AgentAdapterRegistry),
       {} as unknown as PullRequestCaptureService,
       db.bus,
-      { read: async () => ({ artifacts: [] }) } as unknown as ChatArtifactsService,
+      {
+        read: async () => ({ artifacts: [] }),
+      } as unknown as ChatArtifactsService,
       harness.goalWriters,
       db.goals,
       db.proofs,
@@ -1227,7 +1229,11 @@ describe('RunOutcomeBroker — a success while a check is not proven', () => {
   async function checkedGoals(teamId: string | null = null): Promise<void> {
     await db.seedRun(RUN, { teamId });
     const added = await db.goals.add(RUN, CHECK_AGENT, [
-      { text: 'All payment tests pass', source: 'user', check: db.check('true') },
+      {
+        text: 'All payment tests pass',
+        source: 'user',
+        check: db.check('true'),
+      },
       { text: 'Rollout plan agreed', source: 'agent' },
     ]);
     expect(added.status).toBe('ok');

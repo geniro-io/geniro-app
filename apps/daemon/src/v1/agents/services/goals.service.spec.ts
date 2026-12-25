@@ -396,9 +396,7 @@ describe('an agent changing a goal', () => {
   const GOALS = {
     typed: async () => {
       ok(
-        await db.goals.add(RUN, CHECK_USER, [
-          { text: 'goal', source: 'user' },
-        ]),
+        await db.goals.add(RUN, CHECK_USER, [{ text: 'goal', source: 'user' }]),
       );
     },
     'requested with a check': async () => {
@@ -439,7 +437,8 @@ describe('an agent changing a goal', () => {
     'its own after a failure',
   ];
   const CHANGES = {
-    'new words': () => db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }),
+    'new words': () =>
+      db.goals.update(RUN, CHECK_AGENT, 'g1', { text: 'less' }),
     'another command': () =>
       db.goals.update(RUN, CHECK_AGENT, 'g1', { check: db.check('exit 0') }),
     'a removal': () => db.goals.remove(RUN, CHECK_AGENT, 'g1', 'too hard'),

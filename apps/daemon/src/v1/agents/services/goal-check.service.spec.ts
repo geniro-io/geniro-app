@@ -95,7 +95,10 @@ describe('GoalCheckService', () => {
   });
 
   it('keeps a goal open whose command exits 1, and hands the agent the code and the end of the output', async () => {
-    await agentGoal('One charge per order', 'echo "expected 2 to be 1"; exit 1');
+    await agentGoal(
+      'One charge per order',
+      'echo "expected 2 to be 1"; exit 1',
+    );
 
     const report = checked(await complete('g1'));
 
@@ -167,7 +170,11 @@ describe('GoalCheckService', () => {
     expect(proven.status).toBe('achieved');
     expect(await db.goal(RUN, 'g1')).toMatchObject({
       status: 'open',
-      check: { lastAttempt: 'moved', result: 'none', touched: ['src/retry.ts'] },
+      check: {
+        lastAttempt: 'moved',
+        result: 'none',
+        touched: ['src/retry.ts'],
+      },
     });
   });
 
@@ -307,10 +314,7 @@ describe('GoalCheckService', () => {
 
     it('keeps the proof a goal had when a second run of its check is stopped', async () => {
       const slow = join(dir, 'slow');
-      await agentGoal(
-        'Green',
-        marked(`[ ! -e '${slow}' ] || sleep 30`),
-      );
+      await agentGoal('Green', marked(`[ ! -e '${slow}' ] || sleep 30`));
       checked(await complete('g1'));
       await release('slow');
       okGoals(await db.checks.runForUser(RUN, 'g1'));
@@ -355,9 +359,7 @@ describe('GoalCheckService', () => {
       await agentGoal('Green', marked(), { approved: false });
 
       expect((await complete('g1')).status).toBe('waiting_for_user');
-      const row = await db.em
-        .fork()
-        .findOneOrFail(GoalCheck, { runId: RUN });
+      const row = await db.em.fork().findOneOrFail(GoalCheck, { runId: RUN });
       db.checks.runAllowed(RUN, [
         {
           goalId: row.goalId,

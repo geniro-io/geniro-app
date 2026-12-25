@@ -18,7 +18,6 @@ import {
 } from '../../agents/services/code-mode.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
-import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
 import { RunScripts } from '../../agents/services/run-scripts.registry';
 import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import {
@@ -36,7 +35,6 @@ import {
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { scriptReadRoots } from '../../agents/utils/read-roots';
-import { runTagEnv } from '../../agents/utils/run-process-scan';
 import {
   commandGrantOptions,
   editGrantOptions,
@@ -1363,7 +1361,11 @@ export class CodeModeService {
     const verdict = await judgeAction({
       action,
       toolInput,
-      policy: { mode, readOnly, shellRefusal: adapter.scriptShellRefusal(mode) },
+      policy: {
+        mode,
+        readOnly,
+        shellRefusal: adapter.scriptShellRefusal(mode),
+      },
       rules: script.rules,
       hooks: script.hooks,
       granted: this.granted(context.runId, action),
@@ -1730,8 +1732,4 @@ function cardInputOf(
   input: Record<string, unknown>,
 ): Record<string, unknown> {
   return action.class === 'edit' ? { ...input, file_path: action.path } : input;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

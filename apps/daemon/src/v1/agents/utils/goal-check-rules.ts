@@ -7,8 +7,8 @@ import type { GoalCheck } from '../../runs/entity/goal-check.entity';
 import {
   type CodeStamp,
   CodeStampSchema,
-  GoalChangeKindSchema,
   type GoalAsker,
+  GoalChangeKindSchema,
   type GoalCheckSpec,
   GoalCheckSpecSchema,
   GoalStatusSchema,

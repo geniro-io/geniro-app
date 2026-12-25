@@ -4442,7 +4442,7 @@ export type ActiveSpan = z.infer<typeof ActiveSpanSchema>;
 
 /**
  * One stretch in which a run waited on the user with nothing running
- * (`utils/active-spans.ts` → `pausedSpansFrom`); `endMs` null while it lasts.
+ * (`utils/active-spans.ts` → `teamClockFrom`); `endMs` null while it lasts.
  */
 export const PausedSpanSchema = z
   .object({
@@ -4480,6 +4480,12 @@ export const ChatTotalsResponseSchema = z.object({
     .array(PausedSpanSchema)
     .describe(
       'on a TEAM run, where it waited on the user — an approval or question card open with no background shell or sub-agent running. The header clock stands still through them, the open one included. Always empty for a chat',
+    ),
+  workingSince: z
+    .number()
+    .nullable()
+    .describe(
+      'on a TEAM run, since when (epoch ms) some turn or call of it has been open without a break, the wait of an open call on a monitor or a command included — what the header clock counts on from past `activeSpans`. Null while none is open, and always for a chat',
     ),
 });
 export type ChatTotalsResponse = z.infer<typeof ChatTotalsResponseSchema>;

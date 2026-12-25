@@ -16,6 +16,7 @@ const NO_TOTALS = {
   cacheTokens: null,
   activeSpans: null,
   pausedSpans: null,
+  workingSince: null,
 } as const;
 
 interface ChatTotalsState {
@@ -31,6 +32,7 @@ interface ChatTotalsState {
   cacheTokens: number | null;
   activeSpans: readonly ActiveSpan[] | null;
   pausedSpans: readonly ActiveSpan[] | null;
+  workingSince: number | null;
 }
 
 /** Two counters that may each be unmeasured: null only when BOTH are. */
@@ -78,7 +80,7 @@ interface SpendMark {
  * Optional, so the harness and the specs that predate it pass nothing.
  *
  * `clockKey` is the THIRD: what the run row says about waiting on the user and
- * the background work it has out, plus how many rows the paused stretches are
+ * the background work it has out, plus how many rows the team's clock is
  * folded from have landed. The flags arrive whatever page is loaded but can
  * announce before their row is written; a landed row proves the daemon has it.
  */
@@ -131,6 +133,8 @@ export function useChatTotals(
    * open ends at `Infinity`. Null until the daemon has answered.
    */
   pausedSpans: readonly ActiveSpan[] | null;
+  /** Since when some turn or call of a TEAM has been open without a break; null while none is. */
+  workingSince: number | null;
 } {
   /**
    * The four figures, STAMPED with the thread they were read from.
@@ -221,6 +225,7 @@ export function useChatTotals(
               startMs: span.startMs,
               endMs: span.endMs ?? Number.POSITIVE_INFINITY,
             })),
+            workingSince: answer.workingSince,
           });
         }
       })
@@ -260,5 +265,6 @@ export function useChatTotals(
     cacheTokens: current.cacheTokens,
     activeSpans: current.activeSpans,
     pausedSpans: current.pausedSpans,
+    workingSince: current.workingSince,
   };
 }

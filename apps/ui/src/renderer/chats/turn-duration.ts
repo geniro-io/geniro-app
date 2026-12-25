@@ -177,6 +177,8 @@ export interface OpenTurn {
    * turns were therefore indistinguishable from one another.
    */
   agentKey: string;
+  /** The call a team member takes this turn under; absent for its own conversation and for a chat. */
+  callId?: string;
   /** When this turn began. */
   startedAt: number;
   /** Parked stretches inside it that have already CLOSED. */
@@ -420,20 +422,26 @@ const CLOCK_ROW_KINDS: ReadonlySet<string> = new Set([
   'shell_open',
   'shell_info',
   'subagent_info',
+  'call_question',
+  'call_answer',
 ]);
 
 /**
- * Whether a row is one the daemon folds a team's paused stretches from: a
- * card or background unit opening or closing, or a turn starting (which ends a
- * card that lost its close).
+ * Whether a row is one the daemon folds a team's clock from: a card or
+ * background unit opening or closing, a callee's question to its caller and the
+ * answer, a turn starting, or a call ending. A turn's own ending is counted
+ * apart (`ArrivalMarks.turnEnds`).
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/active-spans.ts` →
- * `SPAN_ROW_KINDS` / `pausedSpansFrom`.
+ * `SPAN_ROW_KINDS` / `teamClockFrom`.
  */
-export function movesPausedSpans(item: ChatItem): boolean {
+export function movesTeamClock(item: ChatItem): boolean {
   return (
     CLOCK_ROW_KINDS.has(item.kind) ||
-    (item.kind === 'status' && opensNodeTurn(item.payload))
+    (item.kind === 'status' &&
+      (opensNodeTurn(item.payload) ||
+        (endsNodeCall(item.payload) &&
+          payloadString(item.payload, 'callId') !== null)))
   );
 }
 
@@ -453,6 +461,10 @@ export function movesPausedSpans(item: ChatItem): boolean {
  * whatever the settled spans already cover. A hold parks nothing here — the
  * background work it waits on is work.
  *
+ * `workingSince` is the daemon's own reading of that earliest start, over every
+ * row of the run: it holds the turns that began above the loaded window and the
+ * calls waiting between their turns, neither of which `open` can show.
+ *
  * ONE formula whatever the number of open turns: a separate lone-turn reading
  * made the total jump each time a second turn opened or closed.
  */
@@ -461,12 +473,16 @@ export function clockMs(
   open: readonly OpenTurn[],
   now: number,
   paused: readonly Span[] = [],
+  workingSince: number | null = null,
 ): number {
   const settled = spanTotal(spans);
-  if (open.length === 0) {
+  if (open.length === 0 && workingSince === null) {
     return settled;
   }
-  const openStart = Math.min(...open.map((turn) => turn.startedAt));
+  const openStart = Math.min(
+    workingSince ?? Number.POSITIVE_INFINITY,
+    ...open.map((turn) => turn.startedAt),
+  );
   const live = subtractSpans(
     subtractSpans(
       [{ startMs: openStart, endMs: Math.max(openStart, now) }],
@@ -550,8 +566,11 @@ function oneOpenTurnMs(open: OpenTurn, now: number): number {
   return Math.max(0, now - open.startedAt - parked);
 }
 
-/** One thread's clock, mid-scan. */
+/** One conversation's clock, mid-scan. */
 interface TurnState {
+  memberId: string | null;
+  /** The call a team member's conversation answers; null for its own and for a chat. */
+  callId: string | null;
   startedAt: number | null;
   /** The newest row this thread has produced — where an INTERRUPTED turn ends. */
   lastAt: number | null;
@@ -567,8 +586,6 @@ interface TurnState {
   ended: boolean;
   /** When the agent began working on its own after the last ending, with no message of the user's. */
   offTurnSince: number | null;
-  /** The call a team member's open turn was opened under, by its `running` row. */
-  openCallId: string | null;
 }
 
 /**
@@ -637,6 +654,10 @@ function opensNodeTurn(payload: unknown): boolean {
  * node turn landed. The per-row `took 13s` under each `turn_complete` was the
  * same hole seen from the other side: a team node never had one.
  *
+ * A member's turns are keyed by the call they answer as well: parallel calls run
+ * one member in several conversations at once, and one of them ending must not
+ * stop the others' clock.
+ *
  * The two modes also start a turn from different rows, because the transcripts
  * genuinely differ. A chat's turn begins with the USER's message. A team
  * node's begins when the executor spawns it, which it says with a `status`
@@ -657,13 +678,20 @@ export function scanTurns(
   open: readonly OpenTurn[];
 } {
   const durations = new Map<string, TurnDuration>();
-  const threads = new Map<string | null, TurnState>();
-  const stateOf = (key: string | null): TurnState => {
+  const threads = new Map<string, TurnState>();
+  const cardOwners = new Map<string, TurnState>();
+  const stateOf = (
+    memberId: string | null,
+    callId: string | null,
+  ): TurnState => {
+    const key = `${memberId ?? ''}\u0000${callId ?? ''}`;
     const found = threads.get(key);
     if (found !== undefined) {
       return found;
     }
     const fresh: TurnState = {
+      memberId,
+      callId,
       startedAt: null,
       lastAt: null,
       parkedSince: new Map(),
@@ -671,7 +699,6 @@ export function scanTurns(
       continuationMeasured: false,
       ended: false,
       offTurnSince: null,
-      openCallId: null,
     };
     threads.set(key, fresh);
     return fresh;
@@ -682,7 +709,16 @@ export function scanTurns(
     if (nodeScoped !== (item.memberId !== null)) {
       continue;
     }
-    const state = stateOf(item.memberId);
+    const cardKey = `${item.memberId ?? ''}\u0000${approvalId(item.payload) ?? ''}`;
+    // A card's closing row names its card and its member, never its call.
+    const state =
+      (APPROVAL_CLOSING_KINDS.has(item.kind)
+        ? cardOwners.get(cardKey)
+        : undefined) ??
+      stateOf(
+        item.memberId,
+        nodeScoped ? payloadString(item.payload, 'callId') : null,
+      );
     const rowAt = parsedAt(item.createdAt);
     // A turn the daemon closed at BOOT ends where its work last showed, not at
     // the row: that row is written when the daemon next starts, which can be
@@ -698,17 +734,9 @@ export function scanTurns(
     }
     if (nodeScoped) {
       if (item.kind === 'status') {
-        const callId = payloadString(item.payload, 'callId');
         if (opensNodeTurn(item.payload)) {
-          if (state.startedAt === null) {
-            state.startedAt = at;
-            state.openCallId = callId;
-          }
-        } else if (
-          state.startedAt !== null &&
-          state.openCallId === callId &&
-          endsNodeCall(item.payload)
-        ) {
+          state.startedAt ??= at;
+        } else if (state.startedAt !== null && endsNodeCall(item.payload)) {
           // The call ended under an open turn — a stop, or the boot closing a
           // turn its daemon never settled: nothing works on in it, so its
           // clock stops, unmeasured as the daemon's twin leaves it.
@@ -744,6 +772,7 @@ export function scanTurns(
       // subtraction and never invents one.
       if (id !== null) {
         state.parkedSince.set(id, at);
+        cardOwners.set(cardKey, state);
       }
       continue;
     }
@@ -821,14 +850,12 @@ export function scanTurns(
   // A turn with a start and no terminal row yet is one in flight. The scan
   // already carries its parked stretches, so nothing is re-derived.
   const open: OpenTurn[] = [];
-  // `.entries()` rather than `.values()`: the thread key IS the agent, and a
-  // chat's null key is the sentinel rather than an absence — the same mapping
-  // `Chats.tsx` already spells where it folds these by agent.
-  for (const [memberId, state] of threads.entries()) {
+  for (const state of threads.values()) {
     const startedAt = state.startedAt ?? state.offTurnSince;
     if (startedAt !== null) {
       open.push({
-        agentKey: memberId ?? CHAT_AGENT_KEY,
+        agentKey: state.memberId ?? CHAT_AGENT_KEY,
+        ...(state.callId === null ? {} : { callId: state.callId }),
         startedAt,
         parkedMs: state.parkedMs,
         openSince: [...state.parkedSince.values()],

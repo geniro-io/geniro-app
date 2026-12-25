@@ -28,11 +28,7 @@ import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
-import {
-  activeSpansFrom,
-  pausedSpansFrom,
-  SPAN_ROW_KINDS,
-} from '../utils/active-spans';
+import { SPAN_ROW_KINDS, teamClockFrom } from '../utils/active-spans';
 import {
   CALL_RECORDS,
   callConversation,
@@ -746,18 +742,20 @@ export class ChatMetricsService implements OnModuleInit {
 
   /**
    * The merged wall-clock stretches in which some agent of this run worked,
-   * and those in which it waited on the user — the chat header's clock on a
-   * team (`utils/active-spans.ts`).
+   * those in which it waited on the user, and since when it works now — the
+   * chat header's clock on a team (`utils/active-spans.ts`).
    */
   async readClockSpans(
     runId: string,
-  ): Promise<Pick<ChatTotalsResponse, 'activeSpans' | 'pausedSpans'>> {
+  ): Promise<
+    Pick<ChatTotalsResponse, 'activeSpans' | 'pausedSpans' | 'workingSince'>
+  > {
     const rows = await this.kindRows.rowsOf(runId, SPAN_ROW_KINDS, 'fresh');
-    const paused = pausedSpansFrom(rows);
+    const clock = teamClockFrom(rows);
     return {
-      activeSpans: activeSpansFrom(rows, paused),
+      ...clock,
       // JSON has no Infinity: a stretch still running goes out open-ended.
-      pausedSpans: paused.map((span) => ({
+      pausedSpans: clock.pausedSpans.map((span) => ({
         startMs: span.startMs,
         endMs: Number.isFinite(span.endMs) ? span.endMs : null,
       })),
@@ -776,7 +774,7 @@ export class ChatMetricsService implements OnModuleInit {
     const totals = await this.totalsOf(runId, run, em);
     const spans =
       run.teamId === null
-        ? { activeSpans: [], pausedSpans: [] }
+        ? { activeSpans: [], pausedSpans: [], workingSince: null }
         : await this.readClockSpans(runId);
     return { totals, ...spans };
   }

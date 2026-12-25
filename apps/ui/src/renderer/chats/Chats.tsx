@@ -761,6 +761,7 @@ import { useRunState } from './use-run-state';
 import { useRunTeamNotes } from './use-run-team-notes';
 import { useRunWaterfall } from './use-run-waterfall';
 import { useRunWorkFolders } from './use-run-work-folders';
+import { useSettleSeenAt } from './use-settle-seen-at';
 import { useSettlingCost, useSettlingLiveText } from './use-settling-cost';
 import type { SurfaceHost } from './use-surface';
 import { useThreadAnalysis } from './use-thread-analysis';
@@ -10923,7 +10924,7 @@ export function Chats({
    * Re-asked when a turn's end arrives — that is what moves the spend, once
    * per turn rather than on every delta. A team also re-asks on its clock key:
    * the run-row flags announce before the row they are folded from is written,
-   * and only that row's arrival (`movesPausedSpans`, call rows included) proves
+   * and only that row's arrival (`movesTeamClock`, call rows included) proves
    * the daemon has it.
    */
   const threadTotals = useChatTotals(
@@ -10936,7 +10937,7 @@ export function Chats({
           activeRun.awaiting ?? '',
           shellsOut.has(activeRun.id),
           delegatesOut.has(activeRun.id),
-          arrived.pausedSpanRows,
+          arrived.clockRows,
         ].join('|')
       : '',
   );
@@ -11458,8 +11459,8 @@ export function Chats({
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
    * the hold counted as a parked stretch, exactly like an approval card's wait.
-   * A team header reads only the turn starts and the daemon's paused
-   * stretches (`clockMs`).
+   * A team header reads only the turn starts, the daemon's paused stretches
+   * and its `workingSince` (`clockMs`).
    *
    * The header's figure is "how much work is in here", not how long the window
    * has been open, and while a turn is held nobody is working — the agent has
@@ -11517,9 +11518,9 @@ export function Chats({
    * exactly that, and a clock reading off the rows alone ticks for days on a
    * thread nothing is working on.
    */
-  const openTurnsShown = isSettledRunStatus(activeRunStatus)
-    ? undefined
-    : openTurnForHeader;
+  const runSettledShown = isSettledRunStatus(activeRunStatus);
+  const openTurnsShown = runSettledShown ? undefined : openTurnForHeader;
+  const settleSeenAt = useSettleSeenAt(activeRun?.id ?? null, runSettledShown);
   // A 1:1 chat has exactly one agent, so the transcript needs no per-turn
   // identity: avatars and `claude · 18:43` lines only earn their space when
   // several agents share a flow. Keyed on the RUN (a team run always keeps
@@ -12536,7 +12537,11 @@ export function Chats({
     // count only moves when a turn settles.
     const openSince = new Map(
       (openTurnsShown ?? []).map(
-        (turn) => [turn.agentKey, turn.startedAt] as const,
+        (turn) =>
+          [
+            `${turn.agentKey}\u0000${turn.callId ?? ''}`,
+            turn.startedAt,
+          ] as const,
       ),
     );
     const inFlightTools = new Map<string, number>();
@@ -12553,7 +12558,7 @@ export function Chats({
       if (item.kind === 'tool_call') {
         const entry = entryFor(key);
         entry.toolCalls = (entry.toolCalls ?? 0) + 1;
-        const since = openSince.get(key);
+        const since = openSince.get(`${key}\u0000${item.inCall ?? ''}`);
         if (since !== undefined && Date.parse(item.createdAt) >= since) {
           inFlightTools.set(key, (inFlightTools.get(key) ?? 0) + 1);
         }
@@ -15963,6 +15968,12 @@ export function Chats({
                               pausedSpans={
                                 threadTotals.pausedSpans ?? undefined
                               }
+                              workingSince={
+                                runSettledShown && settleSeenAt === null
+                                  ? null
+                                  : threadTotals.workingSince
+                              }
+                              workingUntil={settleSeenAt}
                               members={agents.map((agent, index) => ({
                                 id: agent.id,
                                 name: agent.name,

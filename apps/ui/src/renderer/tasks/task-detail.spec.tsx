@@ -2015,6 +2015,7 @@ describe('TaskDetail — the run’s own figures', () => {
       },
       activeSpans: [],
       pausedSpans: [],
+      workingSince: null,
     }));
 
   it('shows the run’s worked time and spend once the daemon has read them', async () => {

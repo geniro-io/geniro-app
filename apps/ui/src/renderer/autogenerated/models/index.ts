@@ -4743,6 +4743,12 @@ export interface ChatTotalsDto {
      * @memberof ChatTotalsDto
      */
     pausedSpans: Array<PausedSpan>;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatTotalsDto
+     */
+    workingSince: number | null;
 }
 /**
  * 
@@ -29057,6 +29063,12 @@ export interface ThreadOverviewDtoTotals {
      * @memberof ThreadOverviewDtoTotals
      */
     pausedSpans: Array<PausedSpan>;
+    /**
+     * 
+     * @type {number}
+     * @memberof ThreadOverviewDtoTotals
+     */
+    workingSince: number | null;
 }
 /**
  * 

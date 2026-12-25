@@ -573,10 +573,11 @@ describe('scanTurns over a TEAM run', () => {
     memberId: string,
     iso: string,
     durationMs: number,
+    inCall = {},
   ): ChatItem =>
     item('turn_complete', iso, {
       memberId,
-      payload: { usage: { durationMs } },
+      payload: { usage: { durationMs }, ...inCall },
     });
 
   it('measures the turn a NODE has in flight', () => {
@@ -655,7 +656,7 @@ describe('scanTurns over a TEAM run', () => {
           memberId: 'engineer',
           payload: { nodeId: 'engineer', status: 'running', ...inCall },
         }),
-        nodeDone('engineer', '2026-08-14T10:01:00.000Z', 60_000),
+        nodeDone('engineer', '2026-08-14T10:01:00.000Z', 60_000, inCall),
         item('status', '2026-08-14T10:05:00.000Z', {
           memberId: 'engineer',
           payload: {
@@ -693,7 +694,9 @@ describe('scanTurns over a TEAM run', () => {
     const { open } = scanTurns(
       [
         item('status', '2026-08-14T10:00:00.000Z', inCall('running')),
-        nodeDone('engineer', '2026-08-14T10:01:00.000Z', 60_000),
+        nodeDone('engineer', '2026-08-14T10:01:00.000Z', 60_000, {
+          callId: 'call-1',
+        }),
         item(
           'status',
           '2026-08-14T10:05:00.000Z',
@@ -731,6 +734,68 @@ describe('scanTurns over a TEAM run', () => {
     );
 
     expect(open.map((turn) => turn.agentKey)).toEqual(['engineer']);
+  });
+
+  describe('two parallel calls of one member', () => {
+    const inCall = (
+      kind: ChatItem['kind'],
+      callId: string,
+      iso: string,
+      payload: Record<string, unknown>,
+    ): ChatItem =>
+      item(kind, iso, {
+        memberId: 'engineer',
+        payload: { ...payload, callId },
+      });
+    const both = [
+      inCall('status', 'call-1', '2026-08-14T10:00:00.000Z', {
+        status: 'running',
+      }),
+      inCall('status', 'call-2', '2026-08-14T10:00:20.000Z', {
+        status: 'running',
+      }),
+    ];
+    const firstEnds = [
+      inCall('turn_complete', 'call-1', '2026-08-14T10:01:00.000Z', {
+        usage: null,
+      }),
+      inCall('status', 'call-1', '2026-08-14T10:01:00.000Z', {
+        status: 'completed',
+      }),
+    ];
+
+    it('keeps the other call’s turn open, from its own start, when one ends', () => {
+      const { open } = scanTurns([...both, ...firstEnds], { nodeScoped: true });
+
+      expect(open).toMatchObject([
+        {
+          agentKey: 'engineer',
+          callId: 'call-2',
+          startedAt: at('2026-08-14T10:00:20.000Z'),
+        },
+      ]);
+    });
+
+    it('parks only the call whose card is open, and reads its verdict, which names no call', () => {
+      const asked = inCall(
+        'approval_request',
+        'call-2',
+        '2026-08-14T10:00:30.000Z',
+        { id: 'n:0' },
+      );
+      const verdict = item('approval_verdict', '2026-08-14T10:00:50.000Z', {
+        memberId: 'engineer',
+        payload: { id: 'n:0', allow: true },
+      });
+      const now = at('2026-08-14T10:01:00.000Z');
+      const worked = (rows: ChatItem[]): number[] =>
+        scanTurns(rows, { nodeScoped: true }).open.map((turn) =>
+          openTurnWorkedMs([turn], now),
+        );
+
+      expect(worked([...both, asked])).toEqual([60_000, 10_000]);
+      expect(worked([...both, asked, verdict])).toEqual([60_000, 20_000]);
+    });
   });
 });
 
@@ -830,6 +895,13 @@ describe('clockMs — a team header’s clock', () => {
 
     expect(clockMs([], turns, T + 20_000, paused)).toBe(20_000);
     expect(clockMs([], turns, T + 3_600_000, paused)).toBe(20_000);
+  });
+
+  it('counts on from the daemon’s start while no turn is open in the window', () => {
+    const spans = [{ startMs: T, endMs: T + 40_000 }];
+
+    expect(clockMs(spans, [], T + 100_000, [], T + 40_000)).toBe(100_000);
+    expect(clockMs(spans, [], T + 100_000, [], null)).toBe(40_000);
   });
 
   it('does not jump when the second open turn lands', () => {

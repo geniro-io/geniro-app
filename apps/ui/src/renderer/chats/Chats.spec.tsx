@@ -1510,6 +1510,7 @@ beforeEach(() => {
     },
     activeSpans: [],
     pausedSpans: [],
+    workingSince: null,
   });
   agentsApi.listAgentSkills.mockReset().mockResolvedValue([]);
   mcpRegistryApi.listMcpRegistryServers
@@ -5148,6 +5149,7 @@ describe('Chats transcript auto-scroll', () => {
       },
       activeSpans: [],
       pausedSpans: [],
+      workingSince: null,
     });
 
     const { client } = makeClient();
@@ -9756,6 +9758,7 @@ describe('Chats team runs', () => {
         },
         activeSpans: [],
         pausedSpans: [{ startMs: T - 30_000, endMs: null }],
+        workingSince: T - 60_000,
       });
       const { client } = makeClient();
       const container = await mount(client);
@@ -9772,6 +9775,146 @@ describe('Chats team runs', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('the header clock while the lead waits between its turns', () => {
+    const T = Date.parse('2026-12-25T10:00:00.000Z');
+    const inCall = (
+      seq: number,
+      callId: string,
+      secondsAgo: number,
+      kind: ChatItem['kind'],
+      payload: Record<string, unknown>,
+    ): ChatItem => ({
+      ...wfItem(seq, kind, 'helper'),
+      payload: { ...payload, callId },
+      createdAt: new Date(T - secondsAgo * 1000).toISOString(),
+    });
+    const clockReading = (over: {
+      endMs: number;
+      workingSince: number | null;
+    }) => ({
+      totals: {
+        turns: 1,
+        costedTurns: 0,
+        costUsd: null,
+        estimatedCostUsd: null,
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        ownerKey: null,
+        thinkingTokens: null,
+        workedMs: 40_000,
+      },
+      activeSpans: [{ startMs: T - 100_000, endMs: over.endMs }],
+      pausedSpans: [],
+      workingSince: over.workingSince,
+    });
+    const parallel = [
+      inCall(1, 'c1', 100, 'status', { status: 'running' }),
+      inCall(2, 'c2', 90, 'status', { status: 'running' }),
+      inCall(3, 'c1', 60, 'turn_complete', { usage: { durationMs: 40_000 } }),
+      inCall(4, 'c1', 60, 'status', { status: 'completed' }),
+    ];
+
+    it.each([
+      {
+        name: 'counts on for a member’s second call once its first one ended',
+        status: 'running' as const,
+        rows: parallel,
+        workingSince: null,
+        shown: ['1m 40s', '2m 10s'],
+      },
+      {
+        name: 'counts on for a call the loaded rows do not show working',
+        status: 'running' as const,
+        rows: [],
+        workingSince: T - 60_000,
+        shown: ['1m 40s', '2m 10s'],
+      },
+      {
+        name: 'stands once the run has ended',
+        status: 'completed' as const,
+        rows: parallel,
+        workingSince: T - 60_000,
+        shown: ['40s', '40s'],
+      },
+    ])('$name', async ({ status, rows, workingSince, shown }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.setSystemTime(T);
+        teamApi.listTeamRuns.mockResolvedValue([{ ...wfRun, status }]);
+        api.listRunItems.mockResolvedValue(rows);
+        api.readChatTotals.mockResolvedValue(
+          clockReading({ endMs: T - 60_000, workingSince }),
+        );
+        const { client } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'Review team');
+        const clock = (): string =>
+          container.querySelector('[data-slot="thread-metrics"]')
+            ?.textContent ?? '';
+
+        expect(clock()).toBe(shown[0]);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000);
+        });
+        expect(clock()).toBe(shown[1]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the time it showed until the daemon’s reading of the ended call lands', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.setSystemTime(T);
+        teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+        api.listRunItems.mockResolvedValue(parallel);
+        api.readChatTotals.mockResolvedValue(
+          clockReading({ endMs: T - 60_000, workingSince: T - 90_000 }),
+        );
+        const { client, emitItem, emitRunStatus } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'Review team');
+        const clock = (): string =>
+          container.querySelector('[data-slot="thread-metrics"]')
+            ?.textContent ?? '';
+        expect(clock()).toBe('1m 40s');
+
+        let land = (_: ReturnType<typeof clockReading>): void => undefined;
+        api.readChatTotals.mockReturnValue(
+          new Promise((resolve) => {
+            land = resolve;
+          }),
+        );
+        await act(async () => {
+          emitItem(inCall(5, 'c2', 0, 'turn_complete', { usage: null }));
+          emitItem(inCall(6, 'c2', 0, 'status', { status: 'completed' }));
+          emitItem({
+            ...wfItem(7, 'turn_complete', null),
+            createdAt: new Date(T).toISOString(),
+          });
+          emitRunStatus({ runId: 'w1', status: 'completed' });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(
+          container.querySelector('[data-slot="thread-status"]')?.textContent,
+        ).toContain('Done');
+        expect(clock()).toBe('1m 40s');
+
+        await act(async () => {
+          land(clockReading({ endMs: T + 1_000, workingSince: null }));
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(clock()).toBe('1m 41s');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('gives a CALLEE node’s card the context of the call it is running', async () => {

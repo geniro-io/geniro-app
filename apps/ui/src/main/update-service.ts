@@ -1104,9 +1104,10 @@ export function createUpdateService(
       // The quit is what puts the staged release in place (`will-quit` in
       // `index.ts`), and Electron spawns the replacement only after this
       // instance has exited — so the single-instance lock is released and
-      // `process.execPath` resolves to the new binary at the same path.
+      // `process.execPath` resolves to the new binary at the same path. The
+      // relaunch itself is asked for once that quit goes through (`index.ts`):
+      // a cancelled one must not bring the app back up at the next ⌘Q.
       beforeRelaunch();
-      app.relaunch();
       app.quit();
     },
     broadcast: (state) => {

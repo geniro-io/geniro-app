@@ -126,7 +126,6 @@ describe('the 40px phone press of a small icon in its own component', () => {
     const el = render(
       <FastActionsPane
         actions={[{ id: 'fa-1', name: 'Review', description: 'Review it.' }]}
-        loaded
         onSave={vi.fn()}
         onDelete={vi.fn()}
       />,

@@ -1,5 +1,5 @@
 import { Play } from 'lucide-react';
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
 import type { TaskStartPlace } from '../../shared/contracts';
 import { AgentIdentityContext } from '../agent-identity';
@@ -14,6 +14,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
 import { Spinner } from '../components/ui/spinner';
+import { cn } from '../components/ui/utils';
 import { checkoutNeedsConfirm, CheckoutNotes } from './checkout-notes';
 import { runTargetOf } from './task-fields';
 import { taskIdentifier } from './task-identifier';
@@ -48,6 +49,7 @@ export function RunTaskDialog({
   starting = false,
   onClose,
   onRun,
+  refusal = null,
   teams = [],
 }: {
   open: boolean;
@@ -67,9 +69,12 @@ export function RunTaskDialog({
   /**
    * Run it, with whatever the user added — the empty string for nothing.
    * `confirmed` when they were shown that the checkout it works in is in use or
-   * holds uncommitted changes.
+   * holds uncommitted changes. Answers false when the run was refused; the
+   * owner closes the dialog once it started.
    */
-  onRun: (prompt: string, confirmed: boolean) => void;
+  onRun: (prompt: string, confirmed: boolean) => Promise<boolean> | void;
+  /** Why this card's last action was refused, shown once a Run pressed here was. */
+  refusal?: string | null;
   /** The team library, so a team reads by its name rather than its slug. */
   teams?: readonly TargetTeam[];
 }): React.JSX.Element {
@@ -77,14 +82,22 @@ export function RunTaskDialog({
   const identities = useContext(AgentIdentityContext);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
+  /** What was typed for a run that was refused, by card. */
+  const refusedPrompts = useRef(new Map<string, string>());
+  const [refused, setRefused] = useState(false);
+  const shownTaskId = open ? (task?.id ?? null) : null;
+  const shownTaskIdRef = useRef(shownTaskId);
+  shownTaskIdRef.current = shownTaskId;
+
   // Cleared on OPEN rather than on close, the new-task dialog's own rule: the
   // ✕, Escape and the backdrop are exits too, and a draft abandoned through
   // any of them would still be sitting there for the next card.
   useEffect(() => {
-    if (open) {
-      prompt.set('');
+    if (shownTaskId !== null) {
+      prompt.set(refusedPrompts.current.get(shownTaskId) ?? '');
+      setRefused(false);
     }
-  }, [open, task?.id, prompt]);
+  }, [shownTaskId, prompt]);
 
   const identifier = taskIdentifier(taskKey, task?.number ?? null);
   /**
@@ -101,16 +114,40 @@ export function RunTaskDialog({
       ? null
       : targetLabel(runTargetOf(task, projectTarget), teams, identities);
   const where = task?.folder ?? projectFolder;
-  const { place, error, retry } = useTaskStartPlace(
-    open && task !== null ? task.id : null,
-  );
+  const {
+    place,
+    error,
+    checking: reading,
+    retry,
+  } = useTaskStartPlace(open && task !== null ? task.id : null);
   const expectsCheckout =
     task !== null &&
     !task.runAttached &&
     !getsWorktree(task, { createWorktree: projectCreatesWorktree });
-  const checking =
-    task !== null && !task.runAttached && place === null && error === null;
-  const needsConfirm = place !== null && checkoutNeedsConfirm(place);
+  const checking = task !== null && !task.runAttached && reading;
+  const uncheckedWhy =
+    task !== null && !task.runAttached && place === null ? error : null;
+  /** What the folder's latest read found; a failed one leaves nothing to vouch for. */
+  const found = error === null ? place : null;
+  const needsConfirm = found !== null && checkoutNeedsConfirm(found);
+
+  const run = async (): Promise<void> => {
+    if (task === null) {
+      return;
+    }
+    const typed = prompt.get();
+    refusedPrompts.current.delete(task.id);
+    setRefused(false);
+    if ((await onRun(typed.trim(), needsConfirm)) !== false) {
+      return;
+    }
+    refusedPrompts.current.set(task.id, typed);
+    if (shownTaskIdRef.current === task.id) {
+      setRefused(true);
+      // The folder may be what refused it: the next press answers its present state.
+      retry();
+    }
+  };
 
   return (
     <Dialog
@@ -139,44 +176,24 @@ export function RunTaskDialog({
                 </>
               )}
             </p>
-            <p
-              data-slot="run-task-place"
-              role="status"
-              className="flex min-w-0 items-center gap-[6px] text-[13px] text-muted-foreground">
-              {checking ? <Spinner className="size-3 shrink-0" /> : null}
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {placeWords(task, place, expectsCheckout)}
-                {checking ? ' · checking the folder…' : null}
-              </span>
-            </p>
-            {place?.place === 'worktree' && expectsCheckout ? (
-              <p className="text-[12px] text-muted-foreground">
-                This task already has a worktree, so its agent keeps working
-                there.
-              </p>
-            ) : null}
             {continues ? (
               <p className="text-[12px] text-muted-foreground">
                 Continues this task’s existing thread, so the agent still has
                 everything said there.
               </p>
             ) : null}
+            <p
+              data-slot="run-task-place"
+              role="status"
+              className="flex h-[40px] shrink-0 items-start gap-[6px] overflow-y-auto text-[13px] leading-5 text-muted-foreground">
+              {checking ? <Spinner className="mt-1 size-3 shrink-0" /> : null}
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {placeWords(task, place, expectsCheckout)}
+                {checking ? ' · checking the folder…' : null}
+              </span>
+            </p>
           </div>
         )}
-
-        {place === null ? null : <CheckoutNotes place={place} />}
-        {task !== null && !task.runAttached && error !== null ? (
-          <div
-            data-slot="run-task-place-error"
-            className="flex flex-wrap items-center gap-x-[10px] gap-y-[6px]">
-            <ErrorText className="min-w-0 flex-1">
-              {`Couldn’t check the folder: ${error}`}
-            </ErrorText>
-            <Button variant="outline" size="sm" onClick={retry}>
-              Check again
-            </Button>
-          </div>
-        ) : null}
 
         <div className="flex flex-col gap-1.5">
           <Label
@@ -202,23 +219,61 @@ export function RunTaskDialog({
         </div>
 
         <div
+          data-slot="run-task-notice"
+          className={cn(
+            'flex shrink-0 flex-col gap-[6px] overflow-y-auto text-[12px] leading-[17px] *:shrink-0',
+            expectsCheckout ? 'h-[108px] max-sm:h-[125px]' : 'h-[51px]',
+          )}>
+          {refused && (refusal === null || refusal !== uncheckedWhy) ? (
+            <NoticeError>{refusal ?? error}</NoticeError>
+          ) : null}
+          {uncheckedWhy === null ? null : (
+            <div
+              data-slot="run-task-place-error"
+              className="flex items-start gap-[10px]">
+              <NoticeError>{`Couldn’t check the folder: ${uncheckedWhy}`}</NoticeError>
+              <Button
+                variant="outline"
+                size="sm"
+                className="sticky top-0"
+                busy={checking}
+                onClick={retry}>
+                Check again
+              </Button>
+            </div>
+          )}
+          {found === null ? null : <CheckoutNotes place={found} />}
+        </div>
+
+        <div
           data-keyboard-actions=""
           className="flex justify-end gap-[8px] border-t border-border pt-[11px]">
           <Button ref={cancelRef} variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button
+            className="min-w-[116px]"
             busy={starting}
             disabled={task === null || checking}
-            onClick={() => {
-              onRun(prompt.get().trim(), needsConfirm);
-            }}>
+            onClick={() => void run()}>
             <Play className="size-[14px]" aria-hidden />
             {needsConfirm ? 'Run anyway' : 'Run task'}
           </Button>
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function NoticeError({
+  children,
+}: {
+  children: string | null;
+}): React.JSX.Element | null {
+  return children === null ? null : (
+    <ErrorText className="min-w-0 flex-1 text-[12px] leading-[17px]">
+      {children}
+    </ErrorText>
   );
 }
 
@@ -235,6 +290,9 @@ function placeWords(
   }
   if (place.place === 'thread') {
     return 'in its attached thread';
+  }
+  if (place.place === 'worktree' && expectsCheckout) {
+    return `${WORKPLACE_META.worktree.label}: this task already has one, so its agent keeps working there`;
   }
   if (place.place === 'checkout' && !place.repository) {
     return `${WORKPLACE_META.folder.label}, which is not a git repository`;

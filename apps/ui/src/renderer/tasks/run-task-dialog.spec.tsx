@@ -55,6 +55,54 @@ describe('RunTaskDialog over the on-screen keyboard', () => {
   });
 });
 
+describe('RunTaskDialog after a refused run', () => {
+  it('opens on the words again when the dialog was closed before the refusal came, and for that card alone', async () => {
+    let answer: (started: boolean) => void = () => {};
+    root = openRoot().root;
+    const show = async (task: TaskDto | null): Promise<void> => {
+      await act(async () => {
+        root!.render(
+          <RunTaskDialog
+            open={task !== null}
+            task={task}
+            onClose={() => {}}
+            onRun={() =>
+              new Promise((resolve) => {
+                answer = resolve;
+              })
+            }
+          />,
+        );
+      });
+    };
+    const prompt = (): HTMLTextAreaElement =>
+      document.querySelector<HTMLTextAreaElement>('#run-task-prompt')!;
+    await show(aTask());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(prompt(), 'The tests still fail');
+      prompt().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      [...document.querySelectorAll('button')]
+        .find((node) => node.textContent?.trim() === 'Run task')!
+        .click();
+    });
+    await show(null);
+    await act(async () => {
+      answer(false);
+    });
+
+    await show(aTask({ id: 't2' }));
+    expect(prompt().value).toBe('');
+    await show(null);
+    await show(aTask());
+    expect(prompt().value).toBe('The tests still fail');
+  });
+});
+
 describe('RunTaskDialog when the folder check fails', () => {
   const openWith = async (
     answer: () => Promise<TaskStartPlaceResult>,
@@ -191,6 +239,118 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
       pressRun('Run anyway');
 
       expect(onRun).toHaveBeenCalledWith('', true);
+    },
+  );
+
+  it('reads the folder again after a refusal, so the next press answers who works there now', async () => {
+    const answers: TaskStartPlace[] = [
+      free,
+      {
+        ...free,
+        workingThreads: [
+          { runId: 'r2', title: 'Fix login', taskIdentifier: 'ACME-2' },
+        ],
+      },
+    ];
+    const { onRun } = await openOn(async () => ({
+      ok: true,
+      place: answers.shift()!,
+    }));
+    onRun.mockResolvedValue(false);
+
+    await act(async () => {
+      button('Run task')!.click();
+    });
+    await act(async () => {
+      button('Run anyway')!.click();
+    });
+
+    expect(onRun).toHaveBeenLastCalledWith('', true);
+  });
+
+  it('says a folder that vanished under a refused run in the room kept for it, and moves nothing above', async () => {
+    const answers: TaskStartPlaceResult[] = [
+      { ok: true, place: { ...free, changedFiles: 2 } },
+      { ok: false, error: 'task folder does not exist: /Users/dev/acme' },
+    ];
+    const { onRun } = await openOn(async () => answers.shift()!);
+    onRun.mockResolvedValue(false);
+    const placeLine = (): string | null | undefined =>
+      dialog().querySelector('[data-slot="run-task-place"]')?.textContent;
+    const placeBefore = placeLine();
+
+    await act(async () => {
+      button('Run anyway')!.click();
+    });
+
+    expect(
+      dialog().querySelector('[data-slot="run-task-notice"]')?.textContent,
+    ).toContain('task folder does not exist');
+    expect(
+      dialog().querySelector('[data-slot="run-task-place-error"]'),
+    ).toBeNull();
+    expect(placeLine()).toBe(placeBefore);
+    expect(dialog().textContent).not.toContain('2 files');
+    expect(button('Run task')).toBeDefined();
+  });
+
+  it.each([true, false])(
+    'keeps one block of one height through a failed check, a second one and what it finds (worktree: %s)',
+    async (createWorktree) => {
+      let answer: (result: TaskStartPlaceResult) => void = () => {};
+      await openOn(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+        aTask({ createWorktree }),
+      );
+      const notice = (): HTMLElement =>
+        dialog().querySelector<HTMLElement>('[data-slot="run-task-notice"]')!;
+      const heights = (node: Element): string[] =>
+        node.className.split(' ').filter((name) => /(^|:)h-/.test(name));
+      const layout = (): unknown => ({
+        notice: heights(notice()),
+        place: heights(dialog().querySelector('[data-slot="run-task-place"]')!),
+        parts: [
+          ...dialog().children,
+          ...dialog().firstElementChild!.children,
+        ].map((node) => node.tagName),
+      });
+      const checking = layout();
+      expect(checking).toMatchObject({
+        notice: expect.arrayContaining([expect.stringMatching(/^h-\[/)]),
+        place: [expect.stringMatching(/^h-\[/)],
+      });
+
+      await act(async () => {
+        answer({ ok: false, error: 'task folder does not exist: /w/atlas' });
+      });
+      expect(notice().textContent).toContain('task folder does not exist');
+      expect(layout()).toEqual(checking);
+
+      await act(async () => {
+        button('Check again')!.click();
+      });
+      expect(layout()).toEqual(checking);
+
+      await act(async () => {
+        answer({
+          ok: true,
+          place: {
+            ...free,
+            mainBranch: true,
+            branch: 'main',
+            changedFiles: 2,
+            workingThreads: [
+              { runId: 'r2', title: 'Fix login', taskIdentifier: 'ACME-2' },
+            ],
+          },
+        });
+      });
+      expect(notice().textContent).toContain('Fix login');
+      expect(notice().textContent).toContain('2 files');
+      expect(layout()).toEqual(checking);
     },
   );
 

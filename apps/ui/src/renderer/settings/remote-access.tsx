@@ -472,6 +472,7 @@ export function RemoteAccess({
       setState((prev) => (prev ? { ...prev, enabled: next } : prev));
       void save
         .track(
+          ['remoteAccessEnabled'],
           () => window.geniro.updateSettings({ remoteAccessEnabled: next }),
           () => onToggle(next),
         )

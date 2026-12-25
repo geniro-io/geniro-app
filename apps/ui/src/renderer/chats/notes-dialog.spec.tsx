@@ -53,21 +53,26 @@ const NOTES = [
 
 let root: Root | null = null;
 
+const stored: ThreadNotesHandle['onSave'] = async (text) => ({
+  saved: true,
+  notes: text,
+});
+
 function draw({
   open = true,
   onJump = vi.fn(),
-  initialSelected = null,
+  pressed = null,
   threadNotes = {
     runId: 'run-1',
     value: 'mine',
-    onSave: vi.fn(async () => {}),
+    onSave: vi.fn(stored),
   },
   teamNotes = NOTES,
   teamNotesSheet = [],
 }: {
   open?: boolean;
   onJump?: (seq: number) => void;
-  initialSelected?: number | null;
+  pressed?: { seq: number } | null;
   threadNotes?: ThreadNotesHandle | null;
   teamNotes?: TeamNote[];
   teamNotesSheet?: TeamNotesSheetLine[];
@@ -84,8 +89,8 @@ function draw({
             teamNotes={teamNotes}
             teamNotesSheet={teamNotesSheet}
             agentName={agentName}
-            initialSelected={initialSelected}
-            autoFocusNotes={initialSelected === null}
+            pressed={pressed}
+            autoFocusNotes={pressed === null}
             onJump={onJump}
           />
         ) : null}
@@ -95,7 +100,10 @@ function draw({
 }
 
 function mount(onJump = vi.fn(), initialSelected: number | null = null) {
-  draw({ onJump, initialSelected });
+  draw({
+    onJump,
+    pressed: initialSelected === null ? null : { seq: initialSelected },
+  });
   return { onJump };
 }
 
@@ -240,11 +248,31 @@ describe('NotesBody — team notes', () => {
   });
 });
 
+describe('NotesBody — a note pressed while the tab is open', () => {
+  const picked = (): string[] =>
+    NOTES.map((note) => note.seq)
+      .filter((seq) => card(seq)?.dataset.selected === 'true')
+      .map(String);
+
+  it('goes to every note pressed in the transcript, the same one again too', () => {
+    const [first, second] = NOTES.map((note) => note.seq) as [number, number];
+    draw({ pressed: { seq: first } });
+    expect(picked()).toEqual([String(first)]);
+
+    draw({ pressed: { seq: second } });
+    expect(picked()).toEqual([String(second)]);
+
+    act(() => card(second).querySelector('button')!.click());
+    draw({ pressed: { seq: second } });
+    expect(picked()).toEqual([String(second)]);
+  });
+});
+
 describe('NotesBody — the user’s own notes', () => {
   it('saves the owed text when the field is unmounted before the pause ends', () => {
     vi.useFakeTimers();
     try {
-      const onSave = vi.fn(async () => {});
+      const onSave = vi.fn(stored);
       const threadNotes = { runId: 'run-1', value: null, onSave };
       draw({ threadNotes });
       type('typed then closed');
@@ -253,7 +281,7 @@ describe('NotesBody — the user’s own notes', () => {
       draw({ threadNotes, open: false });
 
       expect(notesField()).toBeNull();
-      expect(onSave).toHaveBeenCalledWith('typed then closed');
+      expect(onSave).toHaveBeenCalledWith('typed then closed', '');
     } finally {
       vi.useRealTimers();
     }
@@ -262,8 +290,8 @@ describe('NotesBody — the user’s own notes', () => {
   it('saves a pending draft to the run it was typed in when the body moves to another run', async () => {
     vi.useFakeTimers();
     try {
-      const saveA = vi.fn(async () => {});
-      const saveB = vi.fn(async () => {});
+      const saveA = vi.fn(stored);
+      const saveB = vi.fn(stored);
       draw({ threadNotes: { runId: 'a', value: null, onSave: saveA } });
       type('typed in a');
 
@@ -272,7 +300,7 @@ describe('NotesBody — the user’s own notes', () => {
         await vi.advanceTimersByTimeAsync(700);
       });
 
-      expect(saveA).toHaveBeenCalledWith('typed in a');
+      expect(saveA).toHaveBeenCalledWith('typed in a', '');
       expect(saveB).not.toHaveBeenCalled();
       expect(notesField()?.value).toBe('');
     } finally {

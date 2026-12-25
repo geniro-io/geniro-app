@@ -28,6 +28,7 @@ import type {
 } from '../daemon-client';
 import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
 import type { PracticeProjectPreset } from '../practice/use-practice';
+import { projectTextDrafts } from './project-instructions-form';
 
 const SAMPLE_PRESET = {
   name: 'Shop website (sample)',
@@ -194,6 +195,7 @@ let container: HTMLDivElement | null = null;
 let guards: BeforeSendGuards = createBeforeSendGuards();
 
 beforeEach(() => {
+  projectTextDrafts.clear();
   guards = createBeforeSendGuards();
   knowledgeApi.knowledgeCounts.mockResolvedValue({
     places: [],
@@ -734,6 +736,124 @@ describe('Projects page', () => {
     expect(
       updates().at(-1)?.updateProjectDto.expectedInstructionsRevision,
     ).toBe(7);
+  });
+
+  it.each([
+    [
+      'the gallery',
+      async (): Promise<void> => {
+        await act(async () => {
+          buttonReading('Projects').click();
+        });
+        await settle();
+        await act(async () => {
+          rows(container!)[0]!
+            .querySelector<HTMLButtonElement>('button')!
+            .click();
+        });
+        await settle();
+      },
+    ],
+    [
+      'another screen',
+      async (): Promise<void> => {
+        await act(async () => {
+          root!.unmount();
+        });
+        await settle();
+        await mountOpen();
+      },
+    ],
+  ])(
+    'keeps instructions the daemon refused over a trip to %s, and sends them again against the revision they were typed over',
+    async (_place, leaveAndReturn) => {
+      vi.useFakeTimers();
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ instructions: 'Old text' }),
+      ]);
+      projectsApi.updateProject.mockRejectedValue(new Error('daemon down'));
+      await mountSection('instructions');
+      await openBlock('b1');
+      type(field('block-b1-text'), 'A long new instruction');
+      await afterDebounce();
+      expect(container!.textContent).toContain('daemon down');
+
+      await leaveAndReturn();
+      projectsApi.updateProject.mockClear();
+      projectsApi.updateProject.mockResolvedValue(
+        aProject({
+          instructions: 'A long new instruction',
+          instructionsRevision: 5,
+        }),
+      );
+      await act(async () => {
+        document.body
+          .querySelector<HTMLElement>('[data-section-row="instructions"]')!
+          .click();
+      });
+      await openBlock('b1');
+
+      expect(field('block-b1-text').value).toBe('A long new instruction');
+      await act(async () => {
+        buttonReading('Retry').click();
+      });
+      await afterDebounce();
+      expect(updates().at(-1)?.updateProjectDto).toMatchObject({
+        instructionBlocks: [
+          expect.objectContaining({ text: 'A long new instruction' }),
+        ],
+        expectedInstructionsRevision: aProject().instructionsRevision,
+      });
+      expect(saveStateOf(container!)).toBe('saved');
+      expect(container!.textContent).not.toContain('daemon down');
+      expect(projectTextDrafts.size).toBe(0);
+    },
+  );
+
+  it('shows a refused save outside the scrolling page, so its fields stay where they are', async () => {
+    vi.useFakeTimers();
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ instructions: 'Old text' }),
+    ]);
+    projectsApi.updateProject.mockRejectedValue(new Error('daemon down'));
+    await mountSection('instructions');
+    await openBlock('b1');
+    const page = container!.querySelector('[data-slot="project-page"]')!;
+    const column = page.firstElementChild!;
+    const before = [...column.children];
+    type(field('block-b1-text'), 'A long new instruction');
+    await afterDebounce();
+
+    expect(container!.textContent).toContain('daemon down');
+    expect(page.textContent).not.toContain('daemon down');
+    expect([...column.children]).toEqual(before);
+  });
+
+  it('keeps a refused save’s reason off the page of another project', async () => {
+    vi.useFakeTimers();
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ instructions: 'Old text' }),
+      aProject({ id: 'p2', name: 'Beta', folder: '/w/beta' }),
+    ]);
+    projectsApi.updateProject.mockRejectedValue(new Error('daemon down'));
+    await mountSection('instructions');
+    await openBlock('b1');
+    type(field('block-b1-text'), 'A long new instruction');
+    await afterDebounce();
+
+    await act(async () => {
+      buttonReading('Projects').click();
+    });
+    await settle();
+    expect(container!.textContent).toContain('daemon down');
+    await act(async () => {
+      rows(container!)
+        .find((row) => row.textContent?.includes('Beta'))!
+        .querySelector<HTMLButtonElement>('button')!
+        .click();
+    });
+    await settle();
+    expect(container!.textContent).not.toContain('daemon down');
   });
 
   it('does not let a list re-read overwrite an instruction being typed in', async () => {
@@ -2048,6 +2168,30 @@ describe('Projects page', () => {
       }) as unknown,
     });
     expect(pageTitle(el)).toBe('Mobile');
+  });
+
+  it('keeps the typed project, with the reason, when the daemon refuses it', async () => {
+    projectsApi.createProject.mockRejectedValue(
+      new Error('Atlas already uses that folder'),
+    );
+    await mount();
+    await act(async () => {
+      buttonReading('New project').click();
+    });
+    const typed = (id: string): HTMLInputElement =>
+      document.getElementById(id) as HTMLInputElement;
+    type(typed('new-project-name'), 'Atlas two');
+    type(typed('new-project-folder'), '/w/atlas');
+    await act(async () => {
+      buttonReading('Create project').click();
+    });
+    await settle();
+
+    expect(typed('new-project-name').value).toBe('Atlas two');
+    expect(typed('new-project-folder').value).toBe('/w/atlas');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'already uses that folder',
+    );
   });
 
   it('says the list could not be read instead of loading, on the gallery and on a page, after the banner is dismissed too', async () => {

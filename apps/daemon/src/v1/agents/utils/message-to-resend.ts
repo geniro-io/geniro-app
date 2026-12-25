@@ -4,6 +4,7 @@ import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
+import { literalAnswer } from './literal-answer';
 
 /**
  * The user message a retry re-sends, with its attachments read back as bytes.
@@ -32,6 +33,8 @@ export async function messageToResend(
   em: EntityManager,
 ): Promise<{
   text: string;
+  /** The row's own words, when `text` is not them ({@link literalAnswer}). */
+  storedText?: string;
   images: SendMessageImage[];
   /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
   resends?: string[];
@@ -58,7 +61,7 @@ export async function messageToResend(
   }
   const deliveryId = asString(payload?.['deliveryId']);
   return {
-    text,
+    ...(payload?.['literal'] === true ? literalAnswer(text) : { text }),
     images,
     ...(deliveryId === null ? {} : { resends: [deliveryId] }),
   };

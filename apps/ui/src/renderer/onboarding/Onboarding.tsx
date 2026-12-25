@@ -38,6 +38,7 @@ import { AgentConfigList } from '../components/agent-config-list';
 import { AgentGlyph } from '../components/agent-glyph';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorBanner } from '../components/error-banner';
+import { ErrorText } from '../components/error-text';
 import { ipcErrorText } from '../components/ipc-error-text';
 import { LiveTextarea } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
@@ -56,10 +57,13 @@ import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { PRACTICE_TIME } from '../practice/practice-content';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { rewriteSetting } from '../rewrite-setting';
 import {
   addConfigProfile,
+  type ConfigProfileEdit,
   ConfigProfileList,
   hasCliProgram,
+  withAgentProfiles,
 } from '../settings/config-profiles';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { SIGN_INS_ONLY_MAX_AGE_MS } from '../teams/use-sign-in-health';
@@ -424,6 +428,19 @@ export function Onboarding({
       await login.start(result.kind, null);
     }
   });
+  const signInKind =
+    login.starting?.kind ?? ownLogin?.kind ?? login.errorTarget?.kind ?? null;
+  const signInId = ownLogin?.session.id ?? null;
+  useEffect(() => {
+    if (signInKind !== null) {
+      setOpen((prev) => ({ ...prev, [signInKind]: true }));
+    }
+  }, [signInKind, signInId]);
+  const signInError =
+    login.errorTarget === null || login.error === null
+      ? null
+      : { kind: login.errorTarget.kind, message: login.error };
+  const progressError = signInError === null ? login.error : null;
   const settingUp =
     cliInstall.installing.size > 0 ||
     login.starting !== null ||
@@ -476,15 +493,16 @@ export function Onboarding({
       setError(String(err));
     }
   };
-  const changeProfiles = (kind: CliKind, next: ConfigProfile[]): void => {
-    const merged = [
-      ...profiles.filter((profile) => profile.agent !== kind),
-      ...next,
-    ];
+  const changeProfiles = (kind: CliKind, edit: ConfigProfileEdit): void => {
+    const editAll = (current: readonly ConfigProfile[]): ConfigProfile[] =>
+      withAgentProfiles(current, kind, edit);
     const before = profiles;
-    setProfiles(merged);
-    void save({ configProfiles: merged })
-      .then(() => refreshClis())
+    setProfiles(editAll(before));
+    void queue(() => rewriteSetting('configProfiles', editAll))
+      .then((written) => {
+        setProfiles(written);
+        return refreshClis();
+      })
       .catch((err: unknown) => {
         setProfiles(before);
         setError(String(err));
@@ -642,7 +660,7 @@ export function Onboarding({
                   />
                 ))}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint">
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint max-md:invisible">
                 {current.name}
               </span>
               {onClose ? (
@@ -717,13 +735,14 @@ export function Onboarding({
                           : undefined
                       }
                       signingIn={login.starting?.kind ?? null}
+                      signInError={signInError}
                       profileScopedKinds={profileScopedKinds}
                       login={
                         ownLogin
                           ? {
                               kind: ownLogin.kind,
                               session: ownLogin.session,
-                              error: login.error,
+                              error: progressError,
                               onSubmitCode: (code) =>
                                 void login.submitCode(code),
                               onCancel: () => void login.cancel(),
@@ -764,7 +783,7 @@ export function Onboarding({
                             agent={kind}
                             installed={hasCliProgram(clis, kind)}
                             profiles={own}
-                            onChange={(next) => changeProfiles(kind, next)}
+                            onChange={(_id, edit) => changeProfiles(kind, edit)}
                             onPickDirectory={() =>
                               window.geniro.pickProjectFolder()
                             }
@@ -833,7 +852,7 @@ export function Onboarding({
                                     kind,
                                     own,
                                     () => window.geniro.pickProjectFolder(),
-                                    (next) => changeProfiles(kind, next),
+                                    (_id, edit) => changeProfiles(kind, edit),
                                   )
                                 }>
                                 <Plus />
@@ -849,7 +868,7 @@ export function Onboarding({
                               <CliLoginProgress
                                 variant="inline"
                                 session={ownLogin.session}
-                                error={login.error}
+                                error={progressError}
                                 onSubmitCode={(code) =>
                                   void login.submitCode(code)
                                 }
@@ -857,6 +876,11 @@ export function Onboarding({
                                 onDismiss={login.dismiss}
                               />
                             </div>
+                          ) : null}
+                          {signInError?.kind === kind ? (
+                            <ErrorText className="mt-[10px] pl-[40px] text-[12.5px]">
+                              {signInError.message}
+                            </ErrorText>
                           ) : null}
                         </div>
                       );

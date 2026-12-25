@@ -23,6 +23,7 @@ import { trapTab } from './focus-trap';
 import { useReturnFocus } from './return-focus';
 import { Row, RowText } from './row';
 import { showInTopLayer } from './top-layer';
+import { useBackdropPress } from './use-backdrop-press';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
 import { useSheetDrag } from './use-sheet-drag';
 import { cn } from './utils';
@@ -76,6 +77,7 @@ export function BottomSheet({
   useReturnFocus(mounted, undefined, () => rootRef.current);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const scrimRef = React.useRef<HTMLDivElement | null>(null);
+  const scrimPress = useBackdropPress(panelRef, close);
   const titleId = React.useId();
   useSheetDrag({
     panel: panelRef,
@@ -132,7 +134,7 @@ export function BottomSheet({
         tabBarShown && ['max-sm:h-auto', aboveTabBarClass(heldTabBar)],
         !tabBarShown && VISIBLE_VIEWPORT_BOX,
       )}
-      onClick={close}
+      {...scrimPress}
       onKeyDown={(event) => {
         if (panelRef.current !== null) {
           trapTab(panelRef.current, event);

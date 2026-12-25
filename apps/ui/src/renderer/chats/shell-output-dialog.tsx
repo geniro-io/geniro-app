@@ -155,7 +155,9 @@ export function ShellOutputDialog({
         ...(shell.background ? ['detached'] : []),
       ]
     : [
-        RUN_STATUS_META[RUN_STATUS_OF_SHELL[shell.status]].label,
+        shell.status === 'ended'
+          ? 'ended'
+          : RUN_STATUS_META[RUN_STATUS_OF_SHELL[shell.status]].label,
         ...(shell.background ? ['detached'] : []),
         ...(shell.exitCode === null ? [] : [`exit ${shell.exitCode}`]),
         startedLabel(shell.startedAt, now),

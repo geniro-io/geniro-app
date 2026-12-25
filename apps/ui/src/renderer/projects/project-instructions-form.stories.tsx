@@ -43,6 +43,7 @@ const meta = {
     onBlocksToFix: () => {},
     onHeld: () => {},
     onError: () => {},
+    onErrorCleared: () => {},
   },
   decorators: [
     (story) => (

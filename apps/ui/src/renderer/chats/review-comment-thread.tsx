@@ -175,12 +175,15 @@ const AGENT_BADGE: Record<NonNullable<ReviewComment['agentStatus']>, string> = {
 export function ReviewCommentThread({
   comment,
   outdated,
+  outsideDiff = false,
   onEdit,
   onDelete,
   onStatus,
 }: {
   comment: ReviewComment;
   outdated: boolean;
+  /** Its lines are in no hunk, so nothing beside it says which they are. */
+  outsideDiff?: boolean;
   onEdit: (body: string) => Promise<void>;
   onDelete: () => Promise<void>;
   onStatus: (status: 'resolved' | 'sent') => Promise<void>;
@@ -245,7 +248,11 @@ export function ReviewCommentThread({
         <span className="tabular-nums text-foreground">#{comment.number}</span>
         <span>You</span>
         <Tag>{draft ? 'Draft' : resolved ? 'Resolved' : 'Sent'}</Tag>
-        {outdated ? <Tag>Outdated</Tag> : null}
+        {outdated ? (
+          <Tag>Outdated</Tag>
+        ) : outsideDiff ? (
+          <Tag>Outside the diff</Tag>
+        ) : null}
         {comment.agentStatus === null ? null : (
           <Tag
             className={cn(
@@ -254,13 +261,13 @@ export function ReviewCommentThread({
             {AGENT_BADGE[comment.agentStatus]}
           </Tag>
         )}
-        {outdated || comment.side === 'file' ? (
+        {outdated || outsideDiff || comment.side === 'file' ? (
           <span>
             {reviewLineLabel(comment.side, comment.startLine, comment.endLine)}
           </span>
         ) : null}
       </div>
-      {outdated && comment.quote !== '' ? (
+      {(outdated || outsideDiff) && comment.quote !== '' ? (
         <ReviewQuote quote={comment.quote} />
       ) : null}
       <p className="break-words whitespace-pre-wrap text-foreground">

@@ -18,6 +18,8 @@ import type { FolderReading } from './use-changes-source';
  * without a floor a busy thread would spend most of its life running one. An
  * explicit refresh (opening the dialog) ignores the floor, which is the whole
  * difference between "keep this roughly current" and "I am looking at it now".
+ * A read the floor held back is taken when the floor ends: the turn that asked
+ * for it may be the thread's last.
  */
 const CHANGES_FRESHNESS_MS = 15_000;
 
@@ -131,15 +133,33 @@ export function useChatChanges(
   const generation = useRef(0);
   const lastReadAt = useRef(0);
 
+  /** The read a turn asked for inside the floor, taken when the floor ends. */
+  const owedRead = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dropOwedRead = (): void => {
+    if (owedRead.current !== null) {
+      clearTimeout(owedRead.current);
+      owedRead.current = null;
+    }
+  };
+  useEffect(() => dropOwedRead, []);
+
   const refresh = useLatestCallback(
     (force = false): void => {
       if (cwd === null || startSha === null) {
         return;
       }
       const now = Date.now();
-      if (!force && now - lastReadAt.current < CHANGES_FRESHNESS_MS) {
+      const wait = lastReadAt.current + CHANGES_FRESHNESS_MS - now;
+      if (!force && wait > 0) {
+        if (owedRead.current === null) {
+          owedRead.current = setTimeout(() => {
+            owedRead.current = null;
+            refresh(true);
+          }, wait);
+        }
         return;
       }
+      dropOwedRead();
       lastReadAt.current = now;
       const mine = (generation.current += 1);
       setLoading(true);
@@ -211,6 +231,7 @@ export function useChatChanges(
     // — without clearing it the incoming thread would state the previous one's
     // totals until its own read landed.
     generation.current += 1;
+    dropOwedRead();
     setChanges([]);
     setElsewhere([]);
     setTruncated(false);

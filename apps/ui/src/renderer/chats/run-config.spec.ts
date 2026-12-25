@@ -222,6 +222,17 @@ describe('upsertRunConfig', () => {
     expect(appended[2]?.name).toBe('Fresh');
     expect(['a', 'b']).not.toContain(appended[2]?.id);
   });
+
+  it('puts back an entry deleted elsewhere while it was edited here', () => {
+    const { id, ...draft } = config({ id: 'gone', name: 'Typed' });
+
+    const saved = upsertRunConfig([config({ id: 'a' })], draft, id);
+
+    expect(saved.map((c) => [c.id, c.name])).toEqual([
+      ['a', 'Geniro app'],
+      ['gone', 'Typed'],
+    ]);
+  });
 });
 
 describe('moveRunConfig', () => {
@@ -291,6 +302,24 @@ describe('groupRunConfigsByProject', () => {
 });
 
 describe('withSubsetOrder', () => {
+  it('orders the stored entries by id: one deleted elsewhere stays gone, one renamed there keeps its name', () => {
+    const stored = [
+      config({ id: 'a', name: 'Renamed elsewhere' }),
+      config({ id: 'new' }),
+      config({ id: 'c' }),
+    ];
+    const dragged = [
+      config({ id: 'c' }),
+      config({ id: 'gone' }),
+      config({ id: 'a', name: 'Old name' }),
+    ];
+
+    const next = withSubsetOrder(stored, dragged);
+
+    expect(idsOf(next)).toEqual(['c', 'new', 'a']);
+    expect(next[2]?.name).toBe('Renamed elsewhere');
+  });
+
   it('reorders one project’s entries inside the slots they held', () => {
     const all = [
       config({ id: 'a' }),
@@ -304,5 +333,20 @@ describe('withSubsetOrder', () => {
       config({ id: 'b' }),
     ];
     expect(idsOf(withSubsetOrder(all, subset))).toEqual(['c', 'x', 'a', 'b']);
+  });
+
+  it('takes only the order from a copy older than the list', () => {
+    const list = [
+      config({ id: 'a', name: 'Renamed elsewhere' }),
+      config({ id: 'c' }),
+    ];
+    const copy = [
+      config({ id: 'c' }),
+      config({ id: 'deleted elsewhere' }),
+      config({ id: 'a', name: 'Old name' }),
+    ];
+    const next = withSubsetOrder(list, copy);
+    expect(idsOf(next)).toEqual(['c', 'a']);
+    expect(next[1]!.name).toBe('Renamed elsewhere');
   });
 });

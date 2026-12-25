@@ -111,6 +111,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import type { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import type { ArtifactStoreService } from '../../agents/services/artifact-store.service';
@@ -129,6 +130,7 @@ import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { HeldWorkService } from '../../agents/services/held-work.service';
+import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
@@ -215,6 +217,7 @@ import {
   ApprovalModeSchema,
   type HealthProblem,
   type InstructionBlock,
+  type MemberQuestionCards,
   type Team,
   type TeamMember,
 } from '../teams.types';
@@ -457,6 +460,22 @@ class FakeItemDao {
           JSON.parse(item.payload).clientMessageId === clientMessageId,
       ) ?? null
     );
+  }
+
+  async isLiteralAnswer(
+    runId: string,
+    deliveryIds: readonly string[],
+    text: string,
+  ): Promise<boolean> {
+    return this.items.some((item) => {
+      const payload = JSON.parse(item.payload) as Record<string, unknown>;
+      return (
+        item.runId === runId &&
+        payload.literal === true &&
+        payload.text === text &&
+        deliveryIds.includes(String(payload.deliveryId))
+      );
+    });
   }
 
   async userMessageResending(
@@ -791,6 +810,10 @@ interface FakeNodeRow {
 }
 
 class FakeNodeStateDao {
+  recordedTurnKinds(): Promise<Map<number, string>> {
+    return Promise.resolve(new Map<number, string>());
+  }
+
   readonly rows = new Map<string, FakeNodeRow>();
   async runIdsWithRunningMembers(): Promise<string[]> {
     return [
@@ -1551,6 +1574,8 @@ function setup(
   opts: {
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
+    hostCallWaits?: HostCallWaits;
+    answerOutbox?: AnswerOutbox;
     /** The monitors a run reads as still running, when a test needs one. */
     monitors?: Pick<
       MonitorRegistry,
@@ -2215,6 +2240,8 @@ function setup(
     undefined,
     undefined,
     opts.commitAttribution,
+    opts.hostCallWaits,
+    opts.answerOutbox,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -9456,6 +9483,51 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  it('sends a "/compact" answer marked not sent again as the user’s words', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'w',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await itemDao.create({
+      runId: run.id,
+      seq: 90,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({
+        text: '/compact',
+        literal: true,
+        deliveryId: 'dropped-answer',
+      }),
+    });
+
+    const sent = await service.sendMessage(
+      run.id,
+      '/compact',
+      [],
+      'mac-1',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      ['dropped-answer'],
+    );
+    await drain();
+
+    expect(claude.starts[1]!.input.prompt).toContain(
+      'The user responded: /compact',
+    );
+    expect(sent.payload).toMatchObject({ text: '/compact', literal: true });
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it('hands an answer’s pictures to no agent once they are taken back, live or settled', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
@@ -15400,6 +15472,38 @@ describe('TeamExecutorService — agent calls', () => {
       completeTurn(claude.starts[0]!, 'done');
       await drain();
     });
+  });
+
+  it('names each conversation’s turn to the calls geniro’s own tools hold open', async () => {
+    const hostCallWaits = new HostCallWaits();
+    const started = vi.spyOn(hostCallWaits, 'turnStarted');
+    const { service, claude, callBroker } = setup(4870, { hostCallWaits });
+    const run = await service.startRun({
+      slug: 'pair',
+      team: teamOf([member('lead'), member('res')], { name: 'pair' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'lead', {
+      title: 'research',
+      agent: 'res',
+      message: 'look it up',
+      mode: 'async',
+    });
+    await drain();
+
+    const callers = started.mock.calls.map(([runId, caller]) => [
+      runId,
+      caller,
+    ]);
+    expect(callers).toEqual([
+      [run.id, 'lead'],
+      [run.id, callerKey('res', 'call-1')],
+    ]);
+    completeTurn(claude.starts[1]!, 'done');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
   });
 
   it('wakes a member’s OWN conversation for its result though a call to that member is still running', async () => {
@@ -23570,7 +23674,10 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       rows
         .filter((i) => i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
-    ).toEqual([{ nodeId: 'a' }, { nodeId: 'callee', callId: 'call-1' }]);
+    ).toEqual([
+      { nodeId: 'a', turnAgentKind: 'claude' },
+      { nodeId: 'callee', callId: 'call-1', turnAgentKind: 'claude' },
+    ]);
     expect(
       rows
         .filter((i) => i.kind === 'status')
@@ -23624,6 +23731,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             continues: true,
             nodeId: 'callee',
             callId: 'call-1',
+            turnAgentKind: 'claude',
           },
         },
         {
@@ -23632,6 +23740,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             usage: { ...NO_USAGE, costUsd: 0.24 },
             continues: true,
             nodeId: 'a',
+            turnAgentKind: 'claude',
           },
         },
       ]);
@@ -23665,7 +23774,13 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       itemDao.items
         .filter((i) => i.runId === run.id && i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
-    ).toEqual([{ usage: { ...NO_USAGE, costUsd: 0.24 }, nodeId: 'a' }]);
+    ).toEqual([
+      {
+        usage: { ...NO_USAGE, costUsd: 0.24 },
+        nodeId: 'a',
+        turnAgentKind: 'claude',
+      },
+    ]);
   });
 
   it("records the session id a callee is assigned at spawn for its call, and not for a member's own turn", async () => {
@@ -30364,9 +30479,9 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     { question: 'Which database?', options: [{ label: 'Postgres' }] },
   ];
 
-  function questionSetup() {
+  function questionSetup(answerOutbox?: AnswerOutbox) {
     const userQuestions = new UserQuestionBroker();
-    const harness = setup(4870, { userQuestions });
+    const harness = setup(4870, { userQuestions, answerOutbox });
     const deferred: {
       memberId: string;
       title: string | null;
@@ -30377,6 +30492,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     const deferredArtifacts: (readonly string[])[] = [];
     const deferredOrigins: unknown[] = [];
     const deferredStops: ((() => boolean) | undefined)[] = [];
+    const tell = vi.fn<MemberQuestionCards['tell']>();
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -30402,9 +30518,11 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         retired.push(runId);
       },
       raisingQuestion: () => raising.card,
+      tell,
     });
     return {
       ...harness,
+      tell,
       userQuestions,
       deferred,
       retired,
@@ -31882,6 +32000,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       ask,
       retireForUserMessage: async () => {},
       raisingQuestion: () => false,
+      tell: () => {},
     });
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -32005,6 +32124,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         ask,
         retireForUserMessage: async () => {},
         raisingQuestion: () => false,
+        tell: () => {},
       });
       cursor.holdsQuestionCallsOpen = true;
       const run = await service.startRun({
@@ -32236,6 +32356,61 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     completeTurn(cursor.starts[0]!, 'done');
     await drain();
   });
+
+  it.each([
+    ['the turn completes', 'completed'],
+    ['the user stops the run', 'stopped'],
+  ])(
+    'hands an answer no ask took to the member, or shows it as not sent, when %s',
+    async (_, how) => {
+      const outbox = {
+        accept: vi.fn(async () => {}),
+        handedOver: vi.fn(async () => {}),
+        notSent: vi.fn(async () => {}),
+      };
+      const { service, cursor, userQuestions, approvals, itemDao, tell } =
+        questionSetup(outbox as unknown as AnswerOutbox);
+      cursor.holdsQuestionCallsOpen = true;
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const gaveUp = new AbortController();
+      const asked = userQuestions.ask(
+        run.id,
+        'a',
+        QUESTIONS,
+        null,
+        gaveUp.signal,
+      );
+      await drain();
+      gaveUp.abort();
+      await asked;
+      const { id } = JSON.parse(
+        itemDao.items.find((i) => i.kind === 'approval_request')!.payload,
+      ) as { id: string };
+      approvals.resolve(run.id, id, true, 'Postgres');
+      await drain();
+      expect(outbox.accept).toHaveBeenCalledWith(run.id, id, 'Postgres');
+
+      if (how === 'completed') {
+        completeTurn(cursor.starts[0]!, 'I never got an answer.');
+        await drain();
+        expect(tell.mock.calls.map((call) => call.slice(0, 4))).toEqual([
+          [run.id, 'a', id, { status: 'answered', answer: 'Postgres' }],
+        ]);
+        expect(outbox.notSent).not.toHaveBeenCalled();
+      } else {
+        await service.cancel(run.id);
+        await drain();
+        expect(tell).not.toHaveBeenCalled();
+        expect(outbox.notSent).toHaveBeenCalledWith(run.id, [id]);
+      }
+    },
+  );
 
   it('on a CLI that holds the call open, answers a callee’s question with its caller’s answer_agent', async () => {
     const { service, cursor, userQuestions, callBroker } = questionSetup();
@@ -32738,6 +32913,58 @@ describe('TeamExecutorService — chat teams', () => {
       expect(resumed.input.resumeSessionId).toBe('sess-1');
       expect(resumed.input.configDir).toBe(realpathSync(work));
       expect(resumed.input.prompt).not.toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+    });
+
+    it('keeps on each usage row the CLI that ran it, and the member’s cost with it, after a move to cursor', async () => {
+      const { service, claude, itemDao, nodeDao, run, moveLead } =
+        await settledLead();
+      await service.sendMessage(run.id, 'and price it');
+      await drain();
+      const priced = claude.starts.at(-1)!;
+      priced.emit({
+        type: 'turn_complete',
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadTokens: null,
+          cacheCreationTokens: null,
+          thinkingTokens: null,
+          contextTokens: null,
+          contextWindowTokens: null,
+          contextModel: null,
+          costUsd: 178,
+          durationMs: null,
+          apiMs: null,
+          ttftMs: null,
+          timeToRequestMs: null,
+          numTurns: null,
+        },
+        stopReason: 'end_turn',
+        finalText: 'priced',
+      });
+      priced.finish();
+      await drain();
+      const costOf = async () =>
+        (await service.getNodeStates(run.id)).find(
+          (state) => state.memberId === 'lead',
+        )?.totals.costUsd;
+      expect(await costOf()).toBe(178);
+
+      await moveLead({ agent: 'cursor-agent' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const first = itemDao.items.find(
+        (item) => item.kind === 'turn_complete' && item.memberId === 'lead',
+      )!;
+      expect(JSON.parse(first.payload)).toMatchObject({
+        turnAgentKind: 'claude',
+      });
+      expect(
+        [...nodeDao.rows.values()].find((row) => row.memberId === 'lead')
+          ?.agentKind,
+      ).toBe('cursor-agent');
+      expect(await costOf()).toBe(178);
     });
 
     it('starts a new session from the transcript when the CLI cannot move the conversation', async () => {

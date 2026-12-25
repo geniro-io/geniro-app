@@ -7206,6 +7206,12 @@ export const ReviewCommentWireSchema = z
         'The folder the comment was made in: the chat folder or one of its agent worktrees',
       ),
     path: z.string().describe('The file, relative to its repository root'),
+    pullRequest: z
+      .string()
+      .nullable()
+      .describe(
+        'The pull request the comment was made on, as owner/repo#n or host/path!n; null outside one',
+      ),
     side: ReviewCommentSideSchema.describe(
       'new: lines of the file as it is now; old: removed lines; file: the whole file',
     ),
@@ -7257,6 +7263,7 @@ const ReviewCommentPlaceSchema = z
 export const ReviewCommentCreateSchema = z.object({
   folder: ReviewCommentPlaceSchema,
   path: ReviewCommentPlaceSchema,
+  pullRequest: ReviewCommentPlaceSchema.nullable().optional(),
   side: ReviewCommentSideSchema,
   startLine: z.number().int().min(1).nullable().optional(),
   endLine: z.number().int().min(1).nullable().optional(),
@@ -7314,6 +7321,8 @@ export interface ReviewSnapshot {
   number: number;
   folder: string;
   path: string;
+  /** Absent on a review sent before comments kept it. */
+  pullRequest?: string | null;
   side: ReviewCommentSide;
   startLine: number | null;
   endLine: number | null;
@@ -7329,6 +7338,7 @@ export interface ReviewPayload {
 export interface ReviewCommentDraft {
   folder: string;
   path: string;
+  pullRequest?: string | null;
   side: ReviewCommentSide;
   startLine?: number | null;
   endLine?: number | null;
@@ -11304,6 +11314,13 @@ export const RunSeenWireSchema = z.object({
   seenAt: z.string(),
 });
 export type RunSeenWire = z.infer<typeof RunSeenWireSchema>;
+
+/** What a notes write came to: `saved` is false when another device had changed the notes since `base`, and `notes` then are theirs. */
+export const RunNotesWireSchema = z.object({
+  saved: z.boolean(),
+  notes: z.string().nullable(),
+});
+export type RunNotesWire = z.infer<typeof RunNotesWireSchema>;
 
 /** Where a run's read position stands after a device reported reading it. */
 export const RunReadWireSchema = z.object({

@@ -1637,6 +1637,8 @@ type AgentEventBody =
       toolCallId: string | null;
       /** The CLI's own id for the unit (claude's `task_id`, e.g. `bash_1`). */
       workId: string;
+      /** How it ended, when the CLI said. */
+      outcome?: Exclude<BackgroundUnitOutcome, 'untracked'>;
       /** How it ended, for a command the daemon itself found ended. */
       ending?: CommandEnding;
       /** The daemon's shutdown ended it, with the process it ran in. */
@@ -4442,6 +4444,11 @@ export interface AgentTurnHandle {
   sendUserMessage(message: FollowUpMessage): boolean;
   /** {@link TurnDriver.subagentsAFollowUpCancels}, for this turn. */
   subagentsAFollowUpCancels?(): number;
+  /**
+   * Suspend this turn's silence deadline while the CLI waits on geniro itself,
+   * until the returned function is called; a full window starts then.
+   */
+  pauseSilence?(): () => void;
   /**
    * The delegate a render card drawn RIGHT NOW can be credited to, or null.
    *

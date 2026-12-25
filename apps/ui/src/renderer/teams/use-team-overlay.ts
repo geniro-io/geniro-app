@@ -18,6 +18,7 @@ import {
   describeDaemonError,
   describeSaveFailure,
 } from '../daemon-api';
+import { useUnsavedEdits } from '../unsaved-edits';
 import { withoutBlankBlocks } from './team-overlay-doc';
 import { announceOverlaySaved } from './team-write-signals';
 import {
@@ -258,6 +259,12 @@ export function useTeamOverlay(
     return autosave.flush();
   }, [autosave.flush]);
   const pendingTexts = usePendingTexts(() => void flush(), AUTOSAVE_DELAY_MS);
+  useUnsavedEdits({
+    name: 'a project’s changes to its team',
+    commit: pendingTexts.commitNow,
+    unsaved: autosave.unsaved,
+    flush,
+  });
 
   const refresh = useLatestCallback(async (): Promise<void> => {
     pendingTexts.commitNow();

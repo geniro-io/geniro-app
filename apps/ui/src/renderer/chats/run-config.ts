@@ -230,7 +230,8 @@ export function applyRunConfig(config: RunConfig): AppliedRunConfig | null {
 
 /**
  * The list with `draft` saved: replacing the entry `id` names in place, or
- * appended under a new id when `id` is null. The name is stored trimmed.
+ * appended when `id` is null or its entry was deleted elsewhere meanwhile. The
+ * name is stored trimmed.
  */
 export function upsertRunConfig(
   configs: readonly RunConfig[],
@@ -238,9 +239,9 @@ export function upsertRunConfig(
   id: string | null,
 ): RunConfig[] {
   const named = { ...draft, name: draft.name.trim() };
-  return id === null
-    ? [...configs, { ...named, id: newRunConfigId() }]
-    : replaceRunConfig(configs, { ...named, id });
+  return id !== null && configs.some((config) => config.id === id)
+    ? replaceRunConfig(configs, { ...named, id })
+    : [...configs, { ...named, id: id ?? newRunConfigId() }];
 }
 
 /**
@@ -322,13 +323,17 @@ export function groupRunConfigsByProject<P extends { id: string }>(
 /**
  * The whole list with the entries of `reordered` laid back into the places
  * those entries held, in their new order; every other entry stays put.
+ *
+ * Only the ORDER is read off `reordered`: it is a screen's copy, and an entry
+ * edited or deleted elsewhere meanwhile stays as `configs` has it.
  */
 export function withSubsetOrder(
   configs: readonly RunConfig[],
   reordered: readonly RunConfig[],
 ): RunConfig[] {
-  const ids = new Set(reordered.map((config) => config.id));
-  const queue = [...reordered];
+  const held = new Map(configs.map((config) => [config.id, config]));
+  const queue = reordered.flatMap((config) => held.get(config.id) ?? []);
+  const ids = new Set(queue.map((config) => config.id));
   return configs.map((config) =>
     ids.has(config.id) ? (queue.shift() ?? config) : config,
   );

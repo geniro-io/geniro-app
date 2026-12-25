@@ -38,8 +38,10 @@ import type * as personCardModule from '../components/person-card';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
+import { answerSaveEdits } from '../unsaved-edits';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
 import type * as teamPageModule from './team-page';
+import { announceTeamsChanged } from './team-write-signals';
 import { Teams } from './Teams';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
@@ -3561,6 +3563,356 @@ describe('Teams — a save over a file changed outside the builder', () => {
     await wait(900);
 
     expect(savedRequests().at(-1)!.saveTeamDto.baseHash).toBe('reread-2');
+  });
+});
+
+/** The team's file as the daemon keeps it: every write moves its hash, and one quoting another hash is refused. */
+function teamFile(initial: Team = EMPTY): {
+  write: (team: Team) => void;
+  read: () => { slug: string; team: Team; hash: string };
+} {
+  let version = 1;
+  let team = initial;
+  const read = () => ({ slug: 'dev-team', team, hash: `disk-${version}` });
+  const write = (next: Team): void => {
+    version += 1;
+    team = next;
+  };
+  getTeam.mockImplementation(async () => read());
+  saveTeam.mockImplementation(async (request: SaveRequest) => {
+    if (request.saveTeamDto.baseHash !== read().hash) {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    }
+    write(request.saveTeamDto.team);
+    return read();
+  });
+  return { write, read };
+}
+
+const WITH_QA = teamOf({
+  members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }],
+});
+
+const notice = (): string | null =>
+  container.querySelector('[data-slot="team-notice"]')?.textContent ?? null;
+
+const announceWrite = (): Promise<void> =>
+  act(async () => {
+    announceTeamsChanged();
+  });
+
+describe('Teams — an open team changed on another device', () => {
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('keeps refused edits through a trip to another screen, until Reload', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+
+    await paint(false);
+    await paint(true);
+
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+
+    await press('Reload');
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('saved');
+    expect(file.read().team.members).toHaveLength(3);
+  });
+
+  it('on a phone, says the whole of it beside Reload, under the header and in the member’s sheet', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await edit();
+    await wait(900);
+
+    const lines = [
+      ...document.querySelectorAll('[data-slot="changed-elsewhere-notice"]'),
+    ];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.textContent).toBe(
+        'Changed elsewhere — your edits are not savedReload',
+      );
+      expect(line.querySelector('.truncate')).toBeNull();
+      expect(
+        line.closest('[data-slot="floating-status"]')?.previousElementSibling
+          ?.className,
+      ).toContain('scroll-pb-[var(--floating-status-room,0px)]');
+    }
+    await act(async () => lines[0]!.querySelector('button')!.click());
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(
+      document.querySelector('[data-slot="changed-elsewhere-notice"]'),
+    ).toBeNull();
+  });
+
+  it('scrolls a member’s sheet too tall for the screen instead of cutting its rows', async () => {
+    await openBuilder();
+    await edit();
+    expect(
+      document.querySelector('[data-slot="side-sheet-body"]')?.className,
+    ).toContain('*:shrink-0');
+  });
+
+  it('keeps refused edits when a builder turn ends', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await edit();
+    await wait(900);
+
+    await startTurn();
+    await endTurn();
+
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+  });
+
+  it('follows the change when nothing is unsaved, and keeps the next edit', async () => {
+    const file = teamFile();
+    await openBuilder();
+
+    file.write(WITH_QA);
+    await announceWrite();
+
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(notice()).toBe('Reloaded — this team was changed elsewhere');
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('saved');
+    expect(file.read().team.members.map((member) => member.id)).toContain('qa');
+  });
+
+  it('says Changed elsewhere at once over unsaved edits, and writes nothing', async () => {
+    const file = teamFile();
+    await openBuilder();
+    await edit();
+
+    file.write(WITH_QA);
+    await announceWrite();
+
+    expect(saveStateOf()).toBe('changed-elsewhere');
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    await wait(900);
+    expect(saveTeam).not.toHaveBeenCalled();
+  });
+
+  it('takes its own save’s announce for no change', async () => {
+    teamFile();
+    await openBuilder();
+    const answer = deferred<void>();
+    const save = saveTeam.getMockImplementation()!;
+    saveTeam.mockImplementationOnce(async (request: SaveRequest) => {
+      const saved = (await save(request)) as unknown;
+      await answer.promise;
+      return saved;
+    });
+    await edit();
+    await wait(900);
+    await edit();
+    await announceWrite();
+    await act(async () => answer.resolve());
+    await wait(900);
+
+    expect(notice()).toBeNull();
+    expect(memberNames()).toEqual(['Lead', 'Member 2', 'Member 3']);
+    expect(saveStateOf()).toBe('saved');
+  });
+
+  it('does not let Done in the Stages dialog write over it', async () => {
+    const plan = { id: 'plan', title: 'Plan', goal: 'Agreed' };
+    const file = teamFile(teamOf({ stages: [plan] }));
+    await openBuilder();
+    await openFirstStage();
+
+    const elsewhere = teamOf({
+      stages: [
+        { ...plan, next: ['review'] },
+        { id: 'review', title: 'Review', goal: 'Reviewed' },
+      ],
+    });
+    file.write(elsewhere);
+    await announceWrite();
+    const goal = [...document.querySelectorAll('label')].find(
+      (label) => label.textContent === 'How to work',
+    );
+    await type(
+      document.getElementById(goal!.htmlFor) as HTMLTextAreaElement,
+      'Ask first.',
+    );
+    await press('Done');
+    await wait(900);
+
+    expect(file.read().team).toEqual(elsewhere);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+  });
+
+  it('reads again when a save landed before a slow read answered', async () => {
+    const file = teamFile();
+    await openBuilder();
+    await paint(false);
+    const stale = file.read();
+    const answer = deferred<ReturnType<typeof file.read>>();
+    getTeam.mockImplementationOnce(() => answer.promise);
+    await paint(true);
+    await edit();
+    await wait(900);
+
+    await act(async () => answer.resolve(stale));
+
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    expect(notice()).toBeNull();
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('saved');
+  });
+});
+
+describe('Teams — Edit team while the team cannot be written', () => {
+  const nameField = (): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>('#team-name')!;
+  const saveButton = (): HTMLButtonElement =>
+    [...document.querySelectorAll<HTMLButtonElement>('form button')].find(
+      (button) => button.textContent?.trim() === 'Save',
+    )!;
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('holds Save and says why while the builder chat works', async () => {
+    teamFile();
+    await openBuilder();
+    await startTurn();
+    await menuRow('Edit name and description');
+    await type(nameField(), 'Renamed');
+
+    expect(saveButton().disabled).toBe(true);
+    expect(nameField().form!.textContent).toContain(
+      'The chat’s agent is working on this team.',
+    );
+    await act(async () => nameField().form!.requestSubmit());
+    expect(saveTeam).not.toHaveBeenCalled();
+
+    await endTurn();
+    await press('Save');
+    expect(lastSaved().name).toBe('Renamed');
+    expect(document.querySelector('#team-name')).toBeNull();
+  });
+
+  it('says a refused Save met a newer file, and Cancel drops the new name', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await menuRow('Edit name and description');
+    await type(nameField(), 'Renamed');
+    await press('Save');
+
+    expect(nameField().value).toBe('Renamed');
+    expect(nameField().form!.textContent).toContain(
+      'This copy of the team is out of date — reload it first.',
+    );
+
+    await press('Cancel');
+
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(saveStateOf()).toBe('saved');
+    await wait(900);
+    expect(file.read().team.name).toBe('Dev Team');
+  });
+});
+
+describe('Teams — a window that goes away over edits', () => {
+  const leave = async (): Promise<boolean> => {
+    const leaving = new Event('beforeunload', { cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(leaving);
+    });
+    return leaving.defaultPrevented;
+  };
+  const typeInstructions = async (text: string): Promise<void> => {
+    await selectMember('Lead');
+    await openView('instructions');
+    await type(document.querySelector('#member-instructions'), text);
+  };
+  const quit = async (): Promise<string[]> => {
+    const answers: string[][] = [];
+    window.geniro.editsSaved = async (_id, unsaved) => {
+      answers.push(unsaved);
+    };
+    await act(async () => {
+      answerSaveEdits('quit-1');
+    });
+    return answers[0]!;
+  };
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('writes text typed just before a quit, and names nothing', async () => {
+    teamFile();
+    await openBuilder();
+    await typeInstructions('Typed just before quitting');
+
+    expect(await quit()).toEqual([]);
+    expect(lastSaved().members[0]!.instructions).toBe(
+      'Typed just before quitting',
+    );
+  });
+
+  it('names the team a quit could not write', async () => {
+    teamFile();
+    await openBuilder();
+    await startTurn();
+    await edit();
+
+    expect(await quit()).toEqual(['the team “Dev Team”']);
+    expect(saveTeam).not.toHaveBeenCalled();
+  });
+
+  it('writes typed text as a browser tab closes, and asks until it is on disk', async () => {
+    teamFile();
+    await openBuilder();
+    expect(await leave()).toBe(false);
+
+    await typeInstructions('Typed on the phone');
+
+    expect(await leave()).toBe(true);
+    expect(lastSaved().members[0]!.instructions).toBe('Typed on the phone');
+    expect(await leave()).toBe(false);
+  });
+
+  it('writes typed text once the page is hidden', async () => {
+    teamFile();
+    await openBuilder();
+    await typeInstructions('Typed before switching apps');
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    expect(lastSaved().members[0]!.instructions).toBe(
+      'Typed before switching apps',
+    );
   });
 });
 

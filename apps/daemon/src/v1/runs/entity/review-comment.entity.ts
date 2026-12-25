@@ -39,6 +39,9 @@ export class ReviewComment extends TimestampsEntity {
   @Property({ type: 'text' })
   path!: string;
 
+  @Property({ type: 'text', nullable: true })
+  pullRequest: string | null = null;
+
   @Property({ type: 'string' })
   side!: ReviewCommentSide;
 

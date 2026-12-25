@@ -44,6 +44,17 @@ describe('settledShell', () => {
     ).toBe('killed');
   });
 
+  it('says of a command that ended by itself what the transcript says of it', () => {
+    const settled = (told: readonly ShellRun[]): ShellRun | null =>
+      settledShell(shell(), none, none, none, told);
+
+    expect(settled([shell({ status: 'failed', exitCode: 1 })])).toMatchObject({
+      status: 'failed',
+      exitCode: 1,
+    });
+    expect(settled([shell()])?.status).toBe('ended');
+  });
+
   it('keeps a command running while its Stop is out, whatever the list says meanwhile', () => {
     expect(settledShell(shell(), none, none, new Set(['c1']))?.status).toBe(
       'running',
@@ -71,14 +82,14 @@ describe('useOpenShell', () => {
     return { get: () => latest, show };
   }
 
-  it('follows the live list: running while listed, completed once it leaves', () => {
+  it('follows the live list: running while listed, only ended once it leaves', () => {
     const view = mount(new Set(['c1']));
     act(() => view.get().open(shell()));
     expect(view.get().shell?.status).toBe('running');
 
     view.show(new Set());
 
-    expect(view.get().shell?.status).toBe('completed');
+    expect(view.get().shell?.status).toBe('ended');
     expect(view.get().shell?.command).toBe('pnpm dev');
   });
 
@@ -130,6 +141,6 @@ describe('useOpenShell', () => {
     expect(view.get().shell?.status).toBe('running');
 
     view.show(new Set());
-    expect(view.get().shell?.status).toBe('completed');
+    expect(view.get().shell?.status).toBe('ended');
   });
 });

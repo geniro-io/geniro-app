@@ -2094,6 +2094,12 @@ export interface AnswerWithImagesDto {
      * @memberof AnswerWithImagesDto
      */
     images: Array<SendMessageDtoImagesInner>;
+    /**
+     * The same answer as one message with its pictures reads: what the thread keeps when it was not sent
+     * @type {string}
+     * @memberof AnswerWithImagesDto
+     */
+    unsentAnswer?: string;
 }
 /**
  * 
@@ -6521,6 +6527,12 @@ export interface CreateReviewCommentDto {
      * @memberof CreateReviewCommentDto
      */
     path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateReviewCommentDto
+     */
+    pullRequest?: string | null;
     /**
      * 
      * @type {ReviewCommentSide}
@@ -16174,6 +16186,12 @@ export interface MemoryReviewSummaryDto {
      * @type {number}
      * @memberof MemoryReviewSummaryDto
      */
+    indexed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof MemoryReviewSummaryDto
+     */
     pending: number;
     /**
      * 
@@ -19234,6 +19252,12 @@ export interface ReviewComment {
      */
     path: string;
     /**
+     * 
+     * @type {string}
+     * @memberof ReviewComment
+     */
+    pullRequest: string | null;
+    /**
      * new: lines of the file as it is now; old: removed lines; file: the whole file
      * @type {ReviewCommentSide}
      * @memberof ReviewComment
@@ -20484,6 +20508,25 @@ export interface RunMonitor {
      * @memberof RunMonitor
      */
     rssBytes: number;
+}
+/**
+ * 
+ * @export
+ * @interface RunNotesDto
+ */
+export interface RunNotesDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunNotesDto
+     */
+    saved: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunNotesDto
+     */
+    notes: string | null;
 }
 
 /**
@@ -23035,6 +23078,12 @@ export interface SetRunNotesDto {
      * @memberof SetRunNotesDto
      */
     notes: string;
+    /**
+     * The notes this edit began from, blank for none; a thread whose notes no longer read so keeps them and answers saved: false
+     * @type {string}
+     * @memberof SetRunNotesDto
+     */
+    base: string;
 }
 /**
  * 
@@ -30017,6 +30066,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     description?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    expectedDescription?: string | null;
     /**
      * 
      * @type {Array<string>}

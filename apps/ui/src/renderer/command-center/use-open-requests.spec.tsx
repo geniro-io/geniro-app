@@ -243,7 +243,7 @@ describe('useOpenRequests', () => {
   it.each([true, false])(
     'keeps the card with what went wrong when a verdict (allow: %s) is lost',
     async (allow) => {
-      const { apis, client, sendCardVerdict } = fakes();
+      const { apis, client, readRunState, sendCardVerdict } = fakes();
       sendCardVerdict.mockRejectedValue(
         new FetchError(new TypeError('Failed to fetch'), 'lost'),
       );
@@ -265,6 +265,10 @@ describe('useOpenRequests', () => {
         reason: expect.stringContaining('may not have been sent'),
       });
       expect(onAnswered).not.toHaveBeenCalled();
+
+      readRunState.mockResolvedValue({ openRequests: [] });
+      await act(async () => state.current.retry());
+      expect(state.current.requests).toEqual([]);
     },
   );
 

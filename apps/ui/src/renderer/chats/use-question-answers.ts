@@ -61,6 +61,8 @@ export interface UnsentAnswer<Card> {
   refusal: AnswerRefusal | null;
   /** How many pictures went with it: with none, a verdict recorded elsewhere leaves nothing to keep. */
   pictures: number;
+  /** Words the user wrote; a yes or a no holds none, so it goes with its request. */
+  worded: boolean;
 }
 
 export interface QuestionAnswers<Card> {
@@ -117,7 +119,12 @@ export function useQuestionAnswers<Card>(
       const key = requestKeyOf(runId, requestId);
       const hold = (refusal: AnswerRefusal | null): void =>
         setUnsent((held) =>
-          new Map(held).set(key, { card, pictures, refusal }),
+          new Map(held).set(key, {
+            card,
+            pictures,
+            worded: place === 'card',
+            refusal,
+          }),
         );
       hold(null);
       try {

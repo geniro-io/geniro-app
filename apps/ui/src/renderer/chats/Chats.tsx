@@ -7647,7 +7647,7 @@ export function Chats({
       closedOnDaemon,
     ],
   );
-  /** A worded answer the thread has since recorded a verdict for holds nothing to keep. */
+  /** An answer the thread has since recorded a verdict for holds nothing to keep, nor does a yes or a no its turn did not wait for. */
   const unsentAnswerOf = useLatestCallback(
     (item: ChatItem): UnsentAnswer<ChatItem> | undefined => {
       const id =
@@ -7658,9 +7658,12 @@ export function Chats({
         return undefined;
       }
       const unsent = questionAnswers.unsent.get(requestKeyOf(item.runId, id));
-      return unsent?.pictures === 0 && verdicts.has(id) ? undefined : unsent;
+      const ended =
+        (unsent?.pictures === 0 && verdicts.has(id)) ||
+        (unsent?.worded === false && unanswerableIds.has(id));
+      return ended ? undefined : unsent;
     },
-    [questionAnswers.unsent, verdicts],
+    [questionAnswers.unsent, verdicts, unanswerableIds],
   );
   const refusedAsClosed = useLatestCallback(
     (item: ChatItem): boolean => unsentAnswerOf(item)?.refusal?.closed === true,

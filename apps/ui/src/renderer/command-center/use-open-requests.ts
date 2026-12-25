@@ -224,8 +224,10 @@ export function useOpenRequests(
       (request) => !settled.has(keyOf(request)) && !closed.has(keyOf(request)),
     );
     const listed = new Set(open.map(keyOf));
-    const kept = [...unsent].flatMap(([key, { card }]) =>
-      listed.has(key) ? [] : [card],
+    // A yes or a no whose reply was lost goes with its request: the thread
+    // has the answer, or takes none any more.
+    const kept = [...unsent].flatMap(([key, { card, worded, refusal }]) =>
+      listed.has(key) || (!worded && refusal?.closed === false) ? [] : [card],
     );
     return [...open, ...kept].map((request) => {
       const refusal = unsent.get(keyOf(request))?.refusal ?? null;

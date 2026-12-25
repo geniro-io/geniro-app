@@ -8913,6 +8913,26 @@ describe('Chats — a verdict on a dead connection', () => {
     expect(container.textContent).toContain('You approved');
   });
 
+  it('expires a card whose lost Allow its turn did not wait for', async () => {
+    api.sendCardVerdict.mockRejectedValue(lost());
+    const { container, emitItem } = await open(permission());
+    await press(container, 'Approve');
+    expect(dock(container)?.textContent).toContain('may not have been sent');
+
+    await act(async () => {
+      emitItem({
+        ...permission(),
+        id: 'r1-unanswerable',
+        seq: 2,
+        kind: 'unanswerable',
+        payload: { id: 'req-1', toolName: 'Bash' },
+      });
+    });
+
+    expect(dock(container)).toBeNull();
+    expect(container.textContent).toContain('the turn ended before an answer');
+  });
+
   it('closes a refused card on Dismiss', async () => {
     api.sendCardVerdict.mockRejectedValue(closedCard);
     const { container } = await open(permission());

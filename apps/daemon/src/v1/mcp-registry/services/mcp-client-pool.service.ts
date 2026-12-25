@@ -571,7 +571,7 @@ function placeOfLaunch(launch: McpServerLaunch): string {
   if (launch.remote !== undefined) {
     return new URL(launch.remote.url).host;
   }
-  return launch.command?.command ?? 'the server';
+  return launch.command?.shownAs ?? launch.command?.command ?? 'the server';
 }
 
 /** The Streamable HTTP request was refused as one the endpoint does not take. */

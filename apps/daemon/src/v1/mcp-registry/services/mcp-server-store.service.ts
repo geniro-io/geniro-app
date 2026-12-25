@@ -39,7 +39,7 @@ export type StoredMcpServer = StoredApprovedFile<McpServerFile>;
 @Injectable()
 export class McpServerStoreService {
   readonly root: string;
-  /** Where npm resolves the global npx servers, whatever folder they work in. */
+  /** Where npx, pnpm, yarn and bun find the packages of the global servers, whatever folder those work in. */
   readonly npxDir: string;
   private readonly stores = new Map<string, ApprovedFileStore<McpServerFile>>();
 

@@ -698,6 +698,18 @@ describe('Memory', () => {
     expect(rowOf('m3')).toBeDefined();
   });
 
+  it('does not call the picked filter empty while it is read, though the one left was', async () => {
+    const api = await render({ api: fakeApi([ACTIVE]) });
+    await press(tab(document.body, 'Forgotten', '3'));
+    expect(entriesGroup().textContent).toContain('Nothing is forgotten.');
+    api.listMemories.mockReturnValue(new Promise(() => {}));
+
+    await press(tab(document.body, 'Search only'));
+
+    expect(entriesGroup().textContent).not.toContain('No entry is search only');
+    expect(entriesGroup().textContent).toContain('Loading memory entries');
+  });
+
   it('keeps every entry shown past the daemon’s page limit when the memory changes', async () => {
     const all = Array.from({ length: 230 }, (_, n) =>
       memoryEntry({ id: `x${n}`, handle: `m${1000 + n}`, title: `Note ${n}` }),

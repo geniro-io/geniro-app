@@ -377,6 +377,8 @@ export function Memory({
   } | null>(null);
   const filter = JSON.stringify([filters, focus]);
   const listStale = answered !== null && answered.filter !== filter;
+  const listRows =
+    answered === null || (listStale && entries.length === 0) ? null : entries;
   const pendingShow = useShowAll(pending, PENDING_SHOWN);
   /** Why a press did nothing; {@link readError} is the lists' own. */
   const [error, setError] = useState<string | null>(null);
@@ -1025,9 +1027,9 @@ export function Memory({
       <DataState
         what="memory entries"
         data={
-          answered !== null || listEdited !== null
-            ? withEdited(answered === null ? [] : entries, listEdited)
-            : null
+          listRows === null && listEdited === null
+            ? null
+            : withEdited(listRows ?? [], listEdited)
         }
         error={readError}
         loading={

@@ -299,8 +299,9 @@ export function KnowledgeList({
   onNew: () => void;
 }): React.JSX.Element {
   const searching = query.trim().length > 0;
-  const documents = placesSettled ? list.documents : null;
-  const figures = documents === null || list.error !== null ? null : totals;
+  const held = placesSettled ? list.documents : null;
+  const figures = held === null || list.error !== null ? null : totals;
+  const documents = list.stale && held?.length === 0 ? null : held;
   const countOf = (filter: KnowledgeStatusFilter): number | null =>
     figures === null || figures.shown[filter] === 0
       ? null
@@ -455,7 +456,10 @@ export function KnowledgeList({
                 key={group.key}
                 group={group}
                 count={
-                  figures?.byPlace.get(group.key)?.[status] ?? group.rows.length
+                  (list.stale
+                    ? undefined
+                    : figures?.byPlace.get(group.key)?.[status]) ??
+                  group.rows.length
                 }
                 holdsRevealed={group.rows.some(
                   (row) => row.document.id === revealId,

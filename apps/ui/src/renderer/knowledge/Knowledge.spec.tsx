@@ -1835,6 +1835,19 @@ describe('Knowledge — the list read again', () => {
     expect(el.textContent).toContain('no answer');
   });
 
+  it('does not call the picked filter empty while it is read, though the one left was', async () => {
+    knowledgeApi.listKnowledge.mockResolvedValue(page([]));
+    const el = await mount();
+    await press(el, 'Archived');
+    expect(el.textContent).toContain('Nothing archived');
+    knowledgeApi.listKnowledge.mockReturnValue(new Promise(() => {}));
+
+    await press(el, 'All');
+
+    expect(el.textContent).not.toContain('No documents yet');
+    expect(el.querySelector('[data-slot="knowledge-skeleton"]')).not.toBeNull();
+  });
+
   it('keeps every page loaded when a document is written somewhere', async () => {
     knowledgeApi.listKnowledge.mockImplementation(
       async ({ status, cursor }: { status: string; cursor?: string }) =>

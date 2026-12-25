@@ -191,7 +191,7 @@ export function useKnowledgeList(
     meaningNote,
     error,
     stale,
-    hasMore: next !== null,
+    hasMore: held !== null && next !== null,
     loadMore: () => read(next),
     reload,
     adoptRead,

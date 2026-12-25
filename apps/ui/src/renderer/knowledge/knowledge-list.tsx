@@ -120,7 +120,7 @@ function PlaceGroup({
   children,
 }: {
   group: KnowledgeGroupRows;
-  count: number;
+  count: number | null;
   holdsRevealed: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -144,11 +144,13 @@ function PlaceGroup({
           <FoldChevron open={open} className="size-[14px] text-hint" />
           <KnowledgePlaceGlyph placeKey={group.key} place={group.place} />
           <span className="min-w-0 truncate">{group.name}</span>
-          <span
-            data-slot="knowledge-group-count"
-            className="ml-auto shrink-0 font-normal text-hint tabular-nums">
-            {count}
-          </span>
+          {count === null ? null : (
+            <span
+              data-slot="knowledge-group-count"
+              className="ml-auto shrink-0 font-normal text-hint tabular-nums">
+              {count}
+            </span>
+          )}
         </button>
       </div>
       {open ? (
@@ -456,10 +458,10 @@ export function KnowledgeList({
                 key={group.key}
                 group={group}
                 count={
-                  (list.stale
-                    ? undefined
-                    : figures?.byPlace.get(group.key)?.[status]) ??
-                  group.rows.length
+                  list.stale
+                    ? null
+                    : (figures?.byPlace.get(group.key)?.[status] ??
+                      group.rows.length)
                 }
                 holdsRevealed={group.rows.some(
                   (row) => row.document.id === revealId,

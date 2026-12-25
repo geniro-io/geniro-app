@@ -1829,6 +1829,7 @@ describe('Knowledge — the list read again', () => {
 
     await press(el, 'Archived');
     expect(rows(el)[0]?.closest('[inert]')).not.toBeNull();
+    expect(el.querySelector('[data-slot="knowledge-group-count"]')).toBeNull();
     await act(async () => refuse(new Error('no answer')));
 
     expect(rows(el)).toHaveLength(0);

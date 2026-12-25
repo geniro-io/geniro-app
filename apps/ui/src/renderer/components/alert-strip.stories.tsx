@@ -151,6 +151,14 @@ export const WithError: Story = {
   args: {
     alerts: [growth],
     error: 'Could not stop the command: the process already exited.',
+    onDismissError: () => undefined,
+  },
+};
+
+export const ErrorWithoutAlert: Story = {
+  args: {
+    error: 'Could not stop the command: the process already exited.',
+    onDismissError: () => undefined,
   },
 };
 

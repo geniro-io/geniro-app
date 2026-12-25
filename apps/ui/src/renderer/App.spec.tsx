@@ -283,6 +283,7 @@ import {
 } from '../shared/contracts';
 import type { MenuCommand } from '../shared/shortcuts';
 import { createPreloadStub } from './__fixtures__/preload-stub';
+import { aProject } from './__fixtures__/projects';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
 import { App } from './App';
@@ -300,6 +301,7 @@ import {
 import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
+import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
 import { teamLibraryWrites } from './teams/team-write-signals';
 
@@ -2451,6 +2453,156 @@ describe('App — the phone’s navigation', () => {
   });
 });
 
+describe('App — a dialog on a phone', () => {
+  const answers: Record<string, unknown> = {
+    '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+    '/v1/tasks/reconcile': [aTask({ title: 'Fix the date picker' })],
+  };
+  const named = (label: string): HTMLButtonElement | undefined =>
+    [...document.body.querySelectorAll('button')].find(
+      (node) =>
+        node.textContent?.trim() === label ||
+        node.getAttribute('aria-label')?.startsWith(label),
+    );
+  const dialog = (): Element | null =>
+    document.body.querySelector('[role="dialog"]');
+  const press = async (label: string): Promise<void> => {
+    await waitUntil(() => named(label) !== undefined);
+    await act(async () => {
+      named(label)!.click();
+    });
+    await flush();
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('closes on the first Back, leaving its card on the board it was opened from', async () => {
+    stubMatchMedia(true);
+    history.replaceState(null, '', '#/chats');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = answers[new URL(url).pathname];
+        return body === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(body);
+      }),
+    );
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await act(async () => {
+      location.hash = '#/tasks';
+    });
+    await press('Fix the date picker');
+    await press('Run task');
+    await waitUntil(() => dialog() !== null);
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await flush();
+
+    expect(dialog()).toBeNull();
+    expect(location.hash).toBe('#/tasks');
+    expect(named('Run task')).toBeDefined();
+  });
+
+  it('reads no route from Backs that land under a held dialog, so its screen stays', async () => {
+    stubMatchMedia(true);
+    history.replaceState(null, '', '#/chats');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = answers[new URL(url).pathname];
+        return body === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(body);
+      }),
+    );
+    // jsdom has no Navigation API: one that counts the entries over the first.
+    const push = vi.spyOn(history, 'pushState');
+    let position: number | null = null;
+    const top = (): number => push.mock.calls.length + 1;
+    const here = (): number => position ?? top();
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: {
+        get currentEntry() {
+          return { index: here(), key: `${here()}` };
+        },
+        entries: () =>
+          Array.from({ length: top() + 1 }, (_, i) => ({ key: `${i}` })),
+        // The current entry moves only once a traversal lands, as in a browser.
+        traverseTo: (key: string) => {
+          window.addEventListener(
+            'popstate',
+            () => {
+              position = Number(key) === top() ? null : Number(key);
+            },
+            { once: true, capture: true },
+          );
+          history.go(Number(key) - here());
+          return {};
+        },
+      },
+    });
+    try {
+      await act(async () => {
+        root.render(<App />);
+      });
+      await flush();
+      await act(async () => {
+        location.hash = '#/tasks';
+      });
+      await press('Fix the date picker');
+      await press('More actions');
+      await press('Delete task');
+      await waitUntil(() => dialog() !== null);
+      await press('Delete task');
+      await waitUntil(() => named('Deleting…') !== undefined);
+
+      const tabs = new Set<string | null | undefined>();
+      const watch = new MutationObserver(() => {
+        tabs.add(
+          document.body
+            .querySelector('[data-tab][aria-current="page"]')
+            ?.getAttribute('data-tab'),
+        );
+      });
+      watch.observe(document.body, { subtree: true, attributes: true });
+
+      // Presses that queued while the page was busy arrive as one long step.
+      const jump = top();
+      position = 0;
+      await afterPopstate(() => history.go(-jump), 'the queued platform backs');
+      await act(async () => {
+        await vi.waitFor(() => expect(position).toBeNull());
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 30);
+        });
+      });
+
+      watch.disconnect();
+
+      expect(tabs).not.toContain('chats');
+      expect(location.hash).toBe('#/tasks');
+      expect(dialog()?.textContent).toContain('Delete this task?');
+      expect(named('Deleting…')).toBeDefined();
+    } finally {
+      Reflect.deleteProperty(window, 'navigation');
+      push.mockRestore();
+    }
+  });
+});
+
 describe('App — phone pages and the tab bar', () => {
   const press = async (label: string): Promise<void> => {
     const button = [...container.querySelectorAll('button')].find(
@@ -2993,6 +3145,18 @@ describe('App — phone pages and the tab bar', () => {
     expect(sectionOpen()).toBe(true);
     expect(currentSection()).toBe('fast-actions');
     expect(location.hash).toBe('#/settings/fast-actions');
+  });
+
+  it('goes to the phone’s list of sections when a link names Settings alone', async () => {
+    await openSettingsFromMore();
+    await waitForSettings();
+    await press('Fast actions');
+    expect(sectionOpen()).toBe(true);
+
+    await followLink('#/settings');
+
+    expect(sectionOpen()).toBe(false);
+    expect(location.hash).toBe('#/settings');
   });
 
   it('leaves the view as it is for a Settings section a link names that does not exist', async () => {

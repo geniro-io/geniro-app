@@ -13,6 +13,7 @@ import { AgentGlyph } from '../components/agent-glyph';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import type { LiveValue } from '../components/live-value';
+import { LoadFailed } from '../components/load-state';
 import {
   SearchField,
   SearchResultList,
@@ -66,6 +67,7 @@ export function SessionPicker({
   loading,
   error,
   busyId,
+  onRetry,
   onClose,
   onResume,
 }: {
@@ -82,12 +84,16 @@ export function SessionPicker({
   error: string | null;
   /** The row being imported right now — the dialog stays up while it runs. */
   busyId: string | null;
+  /** Ask for the list again, after no profile answered. */
+  onRetry: () => void;
   onClose: () => void;
   onResume: (row: ProfiledSession) => void;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const agentName = agentShortName(identities, agent);
   const rows = listing?.sessions ?? [];
+  // With no row to press, the error is the list's own and never a failed import's.
+  const listFailed = error !== null && rows.length === 0;
 
   return (
     <Dialog
@@ -179,7 +185,9 @@ export function SessionPicker({
           </p>
         )}
 
-        {error ? <ErrorText className="shrink-0">{error}</ErrorText> : null}
+        {error !== null && !listFailed ? (
+          <ErrorText className="shrink-0">{error}</ErrorText>
+        ) : null}
 
         {/*
           The LIST scrolls, and it is the ONLY thing here that does: hundreds of
@@ -203,7 +211,16 @@ export function SessionPicker({
               ? `Asking ${agentName} what it has…`
               : `Searching ${agentName}’s conversations…`
           }
-          unavailableReason={listing?.unavailableReason}
+          unavailableReason={listFailed ? null : listing?.unavailableReason}
+          failed={
+            listFailed ? (
+              <LoadFailed
+                what="your sessions"
+                message={error}
+                onRetry={onRetry}
+              />
+            ) : null
+          }
           partialReason={listing?.partialReason}
           isEmpty={rows.length === 0}
           empty={

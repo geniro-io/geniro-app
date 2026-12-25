@@ -28,6 +28,7 @@ import {
   displayTargetOf,
   keyInDefinitionOf,
   literalSecretsOf,
+  numberedRegistryName,
   readCliMcpDefinition,
   registryNameOf,
 } from '../utils/mcp-cli-definition';
@@ -475,9 +476,10 @@ function renameClashes(
       const slot = slotOf(list, name);
       return !claimed.has(slot) && !held.has(slot);
     };
-    let renamed = registryNameOf(`${candidate.name}-${label}`);
+    const wanted = registryNameOf(`${candidate.name}-${label}`);
+    let renamed = wanted;
     for (let n = 2; !free(renamed); n += 1) {
-      renamed = registryNameOf(`${candidate.name}-${label}-${n}`);
+      renamed = numberedRegistryName(wanted, n);
     }
     claimed.add(slotOf(list, renamed));
     candidate.renamedFrom = candidate.name;

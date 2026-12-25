@@ -199,6 +199,8 @@ export interface TeamsApiListTeamRunsRequest {
     scope?: ListTeamRunsScopeEnum;
     limit?: number;
     beforeCreatedAt?: string;
+    order?: ListTeamRunsOrderEnum;
+    beforeActivityAt?: string;
     beforeId?: string;
     runId?: string;
     includeSystem?: ListTeamRunsIncludeSystemEnum;
@@ -1658,6 +1660,14 @@ export class TeamsApi extends runtime.BaseAPI {
 
         if (requestParameters['beforeCreatedAt'] != null) {
             queryParameters['beforeCreatedAt'] = requestParameters['beforeCreatedAt'];
+        }
+
+        if (requestParameters['order'] != null) {
+            queryParameters['order'] = requestParameters['order'];
+        }
+
+        if (requestParameters['beforeActivityAt'] != null) {
+            queryParameters['beforeActivityAt'] = requestParameters['beforeActivityAt'];
         }
 
         if (requestParameters['beforeId'] != null) {
@@ -3164,6 +3174,14 @@ export const ListTeamRunsScopeEnum = {
     Archived: 'archived'
 } as const;
 export type ListTeamRunsScopeEnum = typeof ListTeamRunsScopeEnum[keyof typeof ListTeamRunsScopeEnum];
+/**
+ * @export
+ */
+export const ListTeamRunsOrderEnum = {
+    Created: 'created',
+    Activity: 'activity'
+} as const;
+export type ListTeamRunsOrderEnum = typeof ListTeamRunsOrderEnum[keyof typeof ListTeamRunsOrderEnum];
 /**
  * @export
  */

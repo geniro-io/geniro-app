@@ -420,6 +420,7 @@ function makeClient(): {
 const chatApi = vi.hoisted(() => ({
   listChats: vi.fn(),
   listRunItems: vi.fn(),
+  markRunSeen: vi.fn(),
 }));
 const teamApi = vi.hoisted(() => ({ listTeamRuns: vi.fn() }));
 /** The route answers pages; the spies above stay what each case configures. */
@@ -430,6 +431,7 @@ let root: Root | null = null;
 beforeEach(() => {
   chatApi.listChats.mockReset().mockResolvedValue([run1, run2]);
   chatApi.listRunItems.mockReset().mockResolvedValue([]);
+  chatApi.markRunSeen.mockReset().mockResolvedValue({});
   teamApi.listTeamRuns.mockReset().mockResolvedValue([]);
 });
 
@@ -444,6 +446,8 @@ interface Harness {
   drain: ReturnType<typeof vi.fn>;
   /** What the hook reported of "not sent" rows arriving live. */
   liveUnsent: ReturnType<typeof vi.fn>;
+  /** What the hook reported of rows a reconnect found gone or filed away. */
+  missed: ReturnType<typeof vi.fn>;
   /** Which runs the composer is holding follow-ups for. */
   queued: Set<string>;
   /** Which of them were written after a Stop the run has not finished yet. */
@@ -471,6 +475,8 @@ async function mount(
   const drainQueueRef = { current: drain };
   const liveUnsent = vi.fn();
   const onLiveUnsentRef = { current: liveUnsent };
+  const missed = vi.fn();
+  const onRunMissedRef = { current: missed };
   let currentClient = client;
   function Probe(): null {
     latest = useChatRun({
@@ -485,6 +491,7 @@ async function mount(
       queueOwedAfterStop: (runId) => owedAfterStop.has(runId),
       drainQueueRef,
       onLiveUnsentRef,
+      onRunMissedRef,
       historyPageSize,
       pageCap,
       pinned,
@@ -509,6 +516,7 @@ async function mount(
     resetSteerStatus,
     drain,
     liveUnsent,
+    missed,
     queued,
     owedAfterStop,
     rerender: async (next: DaemonClient) => {
@@ -846,6 +854,7 @@ describe('useChatRun', () => {
       [
         {
           scope: 'archived',
+          order: 'activity',
           limit: RUN_LIST_PAGE + 1,
           includeSystem: 'true',
         },
@@ -1288,6 +1297,7 @@ describe('useChatRun', () => {
         id,
         archivedAt: '2026-12-31T00:00:00.000Z',
         createdAt: new Date(Date.UTC(2026, 0, day)).toISOString(),
+        lastActivityAt: new Date(Date.UTC(2026, 0, day)).toISOString(),
         ...extra,
       };
     }
@@ -1320,11 +1330,40 @@ describe('useChatRun', () => {
         scope: 'archived',
         limit: RUN_LIST_PAGE + 1,
         includeSystem: 'true',
-        beforeCreatedAt: oldest.createdAt,
+        order: 'activity',
+        beforeActivityAt: oldest.lastActivityAt,
         beforeId: oldest.id,
       });
       expect(harness.state().runs.at(-1)?.id).toBe('c100');
       expect(harness.state().hasOlderRuns).toBe(false);
+    });
+
+    it('puts a long-lived thread that was last active today on the first page, where the list draws it', async () => {
+      const { client } = makeClient();
+      const harness = await mount(client);
+      const longLived = runOn('long-lived', 1, {
+        lastActivityAt: new Date(Date.UTC(2026, 0, 250)).toISOString(),
+      });
+      const shelf = [...fullChatPage(200), longLived];
+      chatApi.listChats.mockImplementation(
+        (query?: { order?: string; limit?: number }) =>
+          Promise.resolve(
+            [...shelf]
+              .sort((a, b) =>
+                query?.order === 'activity'
+                  ? b.lastActivityAt!.localeCompare(a.lastActivityAt!)
+                  : b.createdAt.localeCompare(a.createdAt),
+              )
+              .slice(0, query?.limit),
+          ),
+      );
+
+      await act(async () => {
+        harness.state().showScope('archived');
+      });
+
+      expect(harness.state().runs.map((run) => run.id)).toContain('long-lived');
+      expect(harness.state().hasOlderRuns).toBe(true);
     });
 
     it('holds back rows of the deeper half until the other half reaches them', async () => {
@@ -1443,6 +1482,7 @@ describe('useChatRun', () => {
 
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
+        order: 'activity',
         limit: RUN_LIST_MAX,
         includeSystem: 'true',
       });
@@ -3160,6 +3200,553 @@ describe('useChatRun', () => {
     });
   });
 
+  describe('a reconnect’s listing and the window’s own copy', () => {
+    const at = '2026-09-27T10:00:00.000Z';
+    const attentionAt = '2026-09-27T09:59:00.000Z';
+    const held: ChatRun = {
+      ...run1,
+      title: 'Old name',
+      updatedAt: at,
+      attentionAt,
+    };
+    const rowOf = (harness: Harness): ChatRun | undefined =>
+      harness.state().runs.find((r) => r.id === 'r1');
+
+    /** A window listing `held`, with the listing after its reconnect held back. */
+    async function reconnecting() {
+      chatApi.listChats.mockResolvedValue([held, run2]);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      let land: (runs: ChatRun[]) => void = () => undefined;
+      chatApi.listChats.mockReturnValue(
+        new Promise<ChatRun[]>((resolve) => {
+          land = resolve;
+        }),
+      );
+      const drop = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+        });
+      const landWith = (row: ChatRun): Promise<void> =>
+        act(async () => {
+          land([row, run2]);
+          await Promise.resolve();
+        });
+      return { harness, socket, drop, landWith };
+    }
+
+    it('takes a rename, notes, a read and a flag made elsewhere even when its own copy is dated later', async () => {
+      const { harness, socket, drop, landWith } = await reconnecting();
+      await act(async () => {
+        socket.emitRunStatus({
+          runId: 'r1',
+          status: 'completed',
+          at: '2026-09-27T10:00:00.001Z',
+        });
+      });
+      await drop();
+      await landWith({
+        ...held,
+        status: 'completed',
+        title: 'New name',
+        notes: 'written on the phone',
+        seenAt: '2026-09-27T10:00:01.000Z',
+        flag: {
+          message: 'Look',
+          seq: 3,
+          at: '2026-09-27T10:00:00.500Z',
+          memberId: null,
+        },
+      });
+
+      expect(rowOf(harness)).toMatchObject({
+        title: 'New name',
+        notes: 'written on the phone',
+        seenAt: '2026-09-27T10:00:01.000Z',
+        flag: { message: 'Look' },
+      });
+    });
+
+    it('keeps what was announced while the listing was in flight over a row dated the same', async () => {
+      const { harness, socket, drop, landWith } = await reconnecting();
+      await drop();
+      await act(async () => {
+        socket.emitRunStatus({
+          runId: 'r1',
+          status: null,
+          awaiting: 'question',
+          title: 'Named meanwhile',
+        });
+      });
+      await landWith(held);
+
+      expect(rowOf(harness)).toMatchObject({
+        awaiting: 'question',
+        title: 'Named meanwhile',
+      });
+    });
+
+    it('keeps a rename and notes another device made while the listing was in flight', async () => {
+      const { harness, drop, landWith } = await reconnecting();
+      await drop();
+      await act(async () => {
+        harness
+          .state()
+          .refileChangedRuns(
+            [{ ...held, title: 'Renamed', notes: 'fresh' }],
+            vi.fn(),
+          );
+      });
+      await landWith(held);
+
+      expect(rowOf(harness)).toMatchObject({
+        title: 'Renamed',
+        notes: 'fresh',
+      });
+    });
+
+    it('keeps its own look over a listing that has not heard of it', async () => {
+      const { harness, drop, landWith } = await reconnecting();
+      await act(async () => {
+        harness.state().markRunSeen('r1');
+      });
+      await drop();
+      await landWith(held);
+
+      expect(rowOf(harness)?.seenAt).toBe(attentionAt);
+    });
+  });
+
+  describe('a reconnect’s listing silent about a thread the window holds', () => {
+    const at = '2026-09-27T10:00:00.000Z';
+    const before = '2026-09-26T10:00:00.000Z';
+    const r1: ChatRun = {
+      ...run1,
+      createdAt: at,
+      updatedAt: at,
+      lastActivityAt: at,
+    };
+    const r2: ChatRun = {
+      ...run2,
+      createdAt: before,
+      updatedAt: at,
+      lastActivityAt: before,
+      awaiting: 'question',
+    };
+
+    /** The daemon's answers: the desk as listed, and each id asked by itself. */
+    function daemon(state: {
+      desk: ChatRun[];
+      byId: Record<string, ChatRun | Error | undefined>;
+    }): void {
+      chatApi.listChats.mockImplementation((query: { runId?: string }) => {
+        if (query.runId === undefined) {
+          return Promise.resolve(state.desk);
+        }
+        const answer = state.byId[query.runId];
+        return answer instanceof Error
+          ? Promise.reject(answer)
+          : Promise.resolve(answer === undefined ? [] : [answer]);
+      });
+    }
+
+    async function dropped(open?: string) {
+      const state = {
+        desk: [r1, r2],
+        byId: { r1, r2 } as Record<string, ChatRun | Error | undefined>,
+      };
+      daemon(state);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      if (open !== undefined) {
+        await act(async () => {
+          await harness.state().activateRun(open);
+        });
+      }
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      return { harness, state, reconnect };
+    }
+
+    const everyRow = (harness: Harness): ChatRun[] => [
+      ...harness.state().runs,
+      ...harness.state().offScopeRuns,
+    ];
+
+    it('lets go of a thread deleted while it was away', async () => {
+      const { harness, state, reconnect } = await dropped();
+      state.desk = [r1];
+      state.byId.r2 = undefined;
+
+      await reconnect();
+
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1']);
+      expect(harness.missed.mock.calls).toEqual([['r2', 'deleted']]);
+    });
+
+    it('files a thread archived while it was away, and says the open one left', async () => {
+      const { harness, state, reconnect } = await dropped('r2');
+      state.desk = [r1];
+      state.byId.r2 = { ...r2, archivedAt: at, awaiting: null };
+
+      await reconnect();
+
+      expect(harness.state().runs.map((row) => row.id)).toEqual(['r1']);
+      expect(harness.state().offScopeRuns).toEqual([
+        expect.objectContaining({ id: 'r2', archivedAt: at, awaiting: null }),
+      ]);
+      expect(harness.missed.mock.calls).toEqual([['r2', 'filed-away']]);
+    });
+
+    async function onTheArchive(
+      desk: ChatRun[],
+      archive: ChatRun[],
+      open: ChatRun,
+    ) {
+      const state = {
+        desk,
+        archive,
+        byId: { [open.id]: open } as Record<string, ChatRun | undefined>,
+      };
+      chatApi.listChats.mockImplementation(
+        (query: { runId?: string; scope?: string }) => {
+          if (query.runId !== undefined) {
+            const answer = state.byId[query.runId];
+            return Promise.resolve(answer === undefined ? [] : [answer]);
+          }
+          return Promise.resolve(
+            query.scope === 'archived' ? state.archive : state.desk,
+          );
+        },
+      );
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().showScope('archived');
+      });
+      await act(async () => {
+        await harness.state().activateRun(open.id);
+      });
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      return { harness, state, reconnect };
+    }
+
+    it('leaves open a thread the filter never held', async () => {
+      const { harness, reconnect } = await onTheArchive([r1, r2], [], r2);
+
+      await reconnect();
+
+      expect(harness.missed).not.toHaveBeenCalled();
+    });
+
+    it('leaves open a thread whose work ran past the end of the period while away', async () => {
+      const inside = { ...r2, lastActivityAt: at, updatedAt: at };
+      const state = {
+        filtered: [inside],
+        byId: { r2: inside } as Record<string, ChatRun>,
+      };
+      chatApi.listChats.mockImplementation(
+        (query: { runId?: string; activeSince?: string }) => {
+          if (query.runId !== undefined) {
+            const answer = state.byId[query.runId];
+            return Promise.resolve(answer === undefined ? [] : [answer]);
+          }
+          return Promise.resolve(
+            query.activeSince === undefined
+              ? [r1, ...Object.values(state.byId)]
+              : state.filtered,
+          );
+        },
+      );
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().showActivityWindow({
+          since: before,
+          until: '2026-09-27T23:00:00.000Z',
+        });
+      });
+      await act(async () => {
+        await harness.state().activateRun('r2');
+      });
+      const later = '2026-09-28T10:00:00.000Z';
+      state.filtered = [];
+      state.byId.r2 = { ...inside, lastActivityAt: later, updatedAt: later };
+
+      await act(async () => {
+        socket.fireDisconnect();
+        socket.fireReconnect();
+        await Promise.resolve();
+      });
+
+      expect(harness.missed).not.toHaveBeenCalled();
+    });
+
+    it('says the open one left the filter when it was unarchived while away', async () => {
+      const shelved = { ...r2, archivedAt: at, awaiting: null };
+      const { harness, state, reconnect } = await onTheArchive(
+        [r1],
+        [shelved],
+        shelved,
+      );
+      state.desk = [r1, r2];
+      state.archive = [];
+      state.byId.r2 = r2;
+
+      await reconnect();
+
+      expect(harness.missed.mock.calls).toEqual([['r2', 'filed-away']]);
+    });
+
+    it('keeps a thread it could not read and asks again on the next reconnect', async () => {
+      const { harness, state, reconnect } = await dropped();
+      state.desk = [r1];
+      state.byId.r2 = new Error('offline');
+
+      await reconnect();
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1', 'r2']);
+
+      state.byId.r2 = undefined;
+      await reconnect();
+
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1']);
+    });
+
+    it('asks about nothing when the listing names every thread', async () => {
+      const { harness, reconnect } = await dropped();
+
+      await reconnect();
+
+      expect(
+        chatApi.listChats.mock.calls.filter(([query]) => query.runId),
+      ).toEqual([]);
+      expect(harness.missed).not.toHaveBeenCalled();
+    });
+
+    it('checks a date-filtered view against the whole desk rather than each row outside it', async () => {
+      const state = {
+        desk: [r1, r2],
+        byId: { r1, r2 } as Record<string, ChatRun | Error | undefined>,
+      };
+      daemon(state);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      chatApi.listChats.mockImplementation(
+        (query: { runId?: string; activeSince?: string }) => {
+          if (query.runId !== undefined) {
+            return Promise.resolve([]);
+          }
+          return Promise.resolve(
+            query.activeSince === undefined ? state.desk : [r1],
+          );
+        },
+      );
+      await act(async () => {
+        harness.state().showActivityWindow({ since: at, until: null });
+      });
+
+      await act(async () => {
+        socket.fireDisconnect();
+        socket.fireReconnect();
+        await Promise.resolve();
+      });
+
+      expect(
+        chatApi.listChats.mock.calls.filter(([query]) => query.runId),
+      ).toEqual([]);
+      expect(harness.state().offScopeRuns.map((row) => row.id)).toEqual(['r2']);
+    });
+
+    it('checks after the listing asked for since the reconnect, not one already in flight', async () => {
+      const state = {
+        desk: [r1, r2],
+        byId: { r1, r2 } as Record<string, ChatRun | Error | undefined>,
+      };
+      daemon(state);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      let land: (runs: ChatRun[]) => void = () => undefined;
+      chatApi.listChats.mockImplementationOnce(
+        () =>
+          new Promise<ChatRun[]>((resolve) => {
+            land = resolve;
+          }),
+      );
+      await act(async () => {
+        harness.state().refreshRuns();
+      });
+      await act(async () => {
+        socket.fireDisconnect();
+        socket.fireReconnect();
+      });
+      state.desk = [r1];
+      state.byId.r2 = undefined;
+
+      await act(async () => {
+        land([r1, r2]);
+        await Promise.resolve();
+      });
+
+      expect(everyRow(harness).map((row) => row.id)).toEqual(['r1']);
+    });
+  });
+
+  describe('a look taken while the daemon could not be told', () => {
+    const at = '2026-09-27T10:00:00.000Z';
+    const attentionAt = '2026-09-27T09:59:00.000Z';
+    const unread: ChatRun = { ...run1, updatedAt: at, attentionAt };
+
+    async function looked(refusal: Error = new Error('offline')) {
+      chatApi.listChats.mockResolvedValue([unread, run2]);
+      chatApi.markRunSeen.mockRejectedValueOnce(refusal);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().markRunSeen('r1');
+      });
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      return { harness, reconnect };
+    }
+
+    const told = (): unknown[][] => chatApi.markRunSeen.mock.calls;
+
+    const look = [{ runId: 'r1', attentionAt }];
+
+    it('tells the daemon again after a reconnect, naming the finish it saw', async () => {
+      const { harness, reconnect } = await looked();
+
+      await reconnect();
+
+      expect(told()).toEqual([look, look]);
+      expect(harness.state().runs[0]?.seenAt).toBe(attentionAt);
+    });
+
+    it('leaves a newer finish unread when it tells of an old look', async () => {
+      const { harness, reconnect } = await looked();
+      const newer = '2026-09-27T10:05:00.000Z';
+      chatApi.listChats.mockResolvedValue([
+        { ...unread, attentionAt: newer },
+        run2,
+      ]);
+
+      await reconnect();
+
+      expect(told()).toEqual([look, look]);
+      expect(harness.state().runs[0]).toMatchObject({
+        attentionAt: newer,
+        seenAt: attentionAt,
+      });
+    });
+
+    it('tells the daemon without waiting for a list', async () => {
+      const { reconnect } = await looked();
+      chatApi.listChats.mockRejectedValue(new Error('offline'));
+
+      await reconnect();
+
+      expect(told()).toEqual([look, look]);
+    });
+
+    it('says nothing of a thread with nothing to see', async () => {
+      chatApi.listChats.mockResolvedValue([unread, run2]);
+      const harness = await mount(makeClient().client);
+
+      await act(async () => {
+        harness.state().markRunSeen('r2');
+      });
+
+      expect(told()).toEqual([]);
+    });
+
+    async function stillPending() {
+      chatApi.listChats.mockResolvedValue([unread, run2]);
+      let fail: () => void = () => undefined;
+      chatApi.markRunSeen.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = () =>
+              reject(new DOMException('signal timed out', 'TimeoutError'));
+          }),
+      );
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await act(async () => {
+        harness.state().markRunSeen('r1');
+      });
+      const reconnect = (): Promise<void> =>
+        act(async () => {
+          socket.fireDisconnect();
+          socket.fireReconnect();
+          await Promise.resolve();
+        });
+      const timeOut = (): Promise<void> =>
+        act(async () => {
+          fail();
+          await Promise.resolve();
+        });
+      return { reconnect, timeOut };
+    }
+
+    it('tells again when the first look times out only after the reconnect', async () => {
+      const { reconnect, timeOut } = await stillPending();
+      await reconnect();
+      expect(told()).toEqual([look]);
+
+      await timeOut();
+
+      expect(told()).toEqual([look, look]);
+    });
+
+    it('leaves that retry to the next reconnect once it fails too', async () => {
+      const { reconnect, timeOut } = await stillPending();
+      await reconnect();
+      chatApi.markRunSeen.mockRejectedValueOnce(new Error('offline'));
+
+      await timeOut();
+      expect(told()).toHaveLength(2);
+
+      await reconnect();
+      expect(told()).toHaveLength(3);
+    });
+
+    it('keeps the look through a second refusal', async () => {
+      const { reconnect } = await looked();
+      chatApi.markRunSeen.mockRejectedValueOnce(new Error('offline'));
+
+      await reconnect();
+      await reconnect();
+
+      expect(told()).toHaveLength(3);
+    });
+
+    it('forgets a look at a thread that no longer exists', async () => {
+      const { reconnect } = await looked(
+        new Error(
+          'daemon POST /v1/chats/r1/seen failed (404): {"statusCode":404,"code":"RUN_NOT_FOUND","message":"run r1 not found"}',
+        ),
+      );
+
+      await reconnect();
+
+      expect(told()).toHaveLength(1);
+    });
+  });
+
   // REPORTED from a phone behind a tunnel: `timed out joining run` over a
   // thread whose history was never read, because the open awaited the join
   // and gave up on everything when it rejected.
@@ -3911,6 +4498,145 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
     });
     expect(harness.state().awayFromTail).toBe(false);
     expect(seqs(harness).at(-1)).toBe(2999);
+  });
+
+  it('drops the page below one jump once another jump replaced the window', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(8000);
+    });
+    const below = holdRead(rows, (args) => args.take === 'oldest');
+    let newer = Promise.resolve(false);
+    await act(async () => {
+      newer = harness.state().loadNewer();
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await below.land();
+      await newer;
+    });
+
+    expect(below.asked()).toBe(true);
+    expect(seqs(harness)).toEqual(jumped);
+    await expect(newer).resolves.toBe(false);
+  });
+
+  it('keeps the later jump on screen when the earlier one answers last', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const first = holdRead(rows, () => true);
+    let earlier = Promise.resolve(false);
+    await act(async () => {
+      earlier = harness.state().loadAround(8000);
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await first.land();
+      await earlier;
+    });
+
+    expect(seqs(harness)).toEqual(jumped);
+    await expect(earlier).resolves.toBe(false);
+  });
+
+  it('drops a jump read once the reader has gone somewhere else', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const tail = seqs(harness);
+    const held = holdRead(rows, () => true);
+    let jump = Promise.resolve(true);
+    await act(async () => {
+      jump = harness.state().loadAround(2000);
+    });
+    act(() => harness.state().dropAround());
+
+    await act(async () => {
+      await held.land();
+      await jump;
+    });
+
+    expect(seqs(harness)).toEqual(tail);
+    await expect(jump).resolves.toBe(false);
+  });
+
+  it('leaves a later jump on screen when the newest page arrives after it', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(8000);
+    });
+    const held = holdRead(rows, () => true);
+    let back = Promise.resolve(false);
+    await act(async () => {
+      back = harness.state().returnToTail();
+    });
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    const jumped = seqs(harness);
+
+    await act(async () => {
+      await held.land();
+      await back;
+    });
+
+    expect(seqs(harness)).toEqual(jumped);
+    expect(harness.state().awayFromTail).toBe(true);
+    await expect(back).resolves.toBe(true);
+  });
+
+  it('drops a jump read once its thread was left and opened again', async () => {
+    const { client } = makeClient();
+    const rows = range(0, 9999).map((seq) =>
+      msg('r1', seq, 'assistant', `row ${seq}`),
+    );
+    serveRows(rows);
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    const held = holdRead(rows, () => true);
+    let jump = Promise.resolve(true);
+    await act(async () => {
+      jump = harness.state().loadAround(2000);
+    });
+    await open(harness, 'r2');
+    await open(harness, 'r1');
+    const reopened = seqs(harness);
+
+    await act(async () => {
+      await held.land();
+      await jump;
+    });
+
+    expect(seqs(harness)).toEqual(reopened);
   });
 
   it('stays away from the tail when the way back FAILS', async () => {
@@ -5863,5 +6589,149 @@ describe('the newest messages after a drop', () => {
     expect(chatApi.listRunItems).toHaveBeenLastCalledWith(
       expect.objectContaining({ afterSeq: 3009 }),
     );
+  });
+});
+
+describe('useChatRun — a thread the list on show does not hold', () => {
+  const DAY = '2026-12-24';
+  const on = (date: string, time = '09:00'): string =>
+    `${date}T${time}:00.000Z`;
+  const today = { since: on(DAY, '00:00'), until: null };
+  const old: ChatRun = {
+    ...run1,
+    status: 'completed',
+    createdAt: on('2026-12-01'),
+    updatedAt: on('2026-12-23'),
+    lastActivityAt: on('2026-12-23'),
+  };
+  const fresh: ChatRun = { ...old, id: 'r2', lastActivityAt: on(DAY) };
+  const idsOf = (rows: readonly ChatRun[]): string[] => rows.map((r) => r.id);
+
+  /** The desk lists `old` and `fresh`; the archive is empty and today holds `fresh`. */
+  async function mountDesk(rows: readonly ChatRun[] = [old, fresh]) {
+    chatApi.listChats.mockImplementation(
+      (query?: { scope?: string; activeSince?: string; runId?: string }) =>
+        Promise.resolve(
+          rows.filter((row) =>
+            query?.runId !== undefined
+              ? row.id === query.runId
+              : query?.scope !== 'archived' &&
+                (query?.activeSince === undefined ||
+                  (row.lastActivityAt ?? '') >= query.activeSince),
+          ),
+        ),
+    );
+    const made = makeClient();
+    return { ...made, harness: await mount(made.client) };
+  }
+
+  it('keeps what a working thread waits on while the list shows the archive, so a message to it is still sent at once', async () => {
+    const held: ChatRun = {
+      ...run1,
+      holdingFor: 2,
+      shellsOpen: 1,
+      subagentsOut: 2,
+    };
+    const team: ChatRun = {
+      ...run2,
+      teamId: 'dev',
+      rootsWorking: 0,
+      awaitingCalls: 1,
+    };
+    const { harness } = await mountDesk([held, team]);
+
+    await act(async () => {
+      harness.state().showScope('archived');
+    });
+
+    const state = harness.state();
+    expect(idsOf(state.runs)).toEqual([]);
+    expect([...state.holding.keys()]).toEqual(['r1']);
+    expect([...state.shellsOut]).toEqual(['r1']);
+    expect([...state.delegatesOut]).toEqual(['r1']);
+    expect([...state.rootsIdle]).toEqual(['r2']);
+    expect([...state.awaitingCalls]).toEqual(['r2']);
+    expect(state.runsOnDaemon('r2')).toBe(true);
+  });
+
+  it('puts a thread that starts working today on the list of today', async () => {
+    const { harness, emitRunStatus } = await mountDesk();
+    await act(async () => {
+      harness.state().showActivityWindow(today);
+    });
+    expect(idsOf(harness.state().runs)).toEqual(['r2']);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', at: on(DAY, '12:00') });
+    });
+
+    expect(idsOf(harness.state().runs).sort()).toEqual(['r1', 'r2']);
+    expect(findRunRow(harness.state().runs, [], 'r1')?.status).toBe('running');
+    expect(harness.state().offScopeRuns).toEqual([]);
+  });
+
+  it('shows a rename, notes and a colour given to it on another device, and leaves it open', async () => {
+    const { harness } = await mountDesk();
+    await open(harness, 'r1');
+    await act(async () => {
+      harness.state().showScope('archived');
+    });
+    const closeOpen = vi.fn();
+
+    await act(async () => {
+      harness
+        .state()
+        .refileChangedRuns(
+          [{ ...old, title: 'New name', notes: 'my note', color: 'red' }],
+          closeOpen,
+        );
+    });
+
+    expect(harness.state().runRowOf('r1')).toMatchObject({
+      title: 'New name',
+      notes: 'my note',
+      color: 'red',
+    });
+    expect(closeOpen).not.toHaveBeenCalled();
+  });
+
+  it('closes it when another device archives it, as a listed one is', async () => {
+    const { harness } = await mountDesk();
+    await act(async () => {
+      harness.state().showActivityWindow(today);
+    });
+    await open(harness, 'r1');
+    const closeOpen = vi.fn();
+
+    await act(async () => {
+      harness
+        .state()
+        .refileChangedRuns([{ ...old, archivedAt: on(DAY) }], closeOpen);
+    });
+
+    expect(closeOpen).toHaveBeenCalledTimes(1);
+    expect(harness.state().runRowOf('r1')?.archivedAt).toBe(on(DAY));
+  });
+
+  it('never closes the open thread for a rename because of the dates on show', async () => {
+    const { harness } = await mountDesk([]);
+    await act(async () => {
+      harness.state().showActivityWindow(today);
+    });
+    const made: ChatRun = { ...old, id: 'n1', lastActivityAt: null };
+    await act(async () => {
+      harness.state().addRun(made);
+    });
+    await open(harness, 'n1');
+    const closeOpen = vi.fn();
+
+    await act(async () => {
+      harness
+        .state()
+        .refileChangedRuns([{ ...made, title: 'Named' }], closeOpen);
+    });
+
+    expect(closeOpen).not.toHaveBeenCalled();
+    expect(harness.state().runs.map((run) => run.title)).toEqual(['Named']);
   });
 });

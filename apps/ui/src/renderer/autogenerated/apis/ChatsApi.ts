@@ -203,6 +203,8 @@ export interface ChatsApiListChatsRequest {
     scope?: ListChatsScopeEnum;
     limit?: number;
     beforeCreatedAt?: string;
+    order?: ListChatsOrderEnum;
+    beforeActivityAt?: string;
     beforeId?: string;
     runId?: string;
     includeSystem?: ListChatsIncludeSystemEnum;
@@ -241,6 +243,7 @@ export interface ChatsApiMarkRunReadRequest {
 
 export interface ChatsApiMarkRunSeenRequest {
     runId: string;
+    attentionAt?: string;
 }
 
 export interface ChatsApiPressChatActionRequest {
@@ -1652,6 +1655,14 @@ export class ChatsApi extends runtime.BaseAPI {
             queryParameters['beforeCreatedAt'] = requestParameters['beforeCreatedAt'];
         }
 
+        if (requestParameters['order'] != null) {
+            queryParameters['order'] = requestParameters['order'];
+        }
+
+        if (requestParameters['beforeActivityAt'] != null) {
+            queryParameters['beforeActivityAt'] = requestParameters['beforeActivityAt'];
+        }
+
         if (requestParameters['beforeId'] != null) {
             queryParameters['beforeId'] = requestParameters['beforeId'];
         }
@@ -2019,6 +2030,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['attentionAt'] != null) {
+            queryParameters['attentionAt'] = requestParameters['attentionAt'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 
@@ -4447,6 +4462,14 @@ export const ListChatsScopeEnum = {
     Archived: 'archived'
 } as const;
 export type ListChatsScopeEnum = typeof ListChatsScopeEnum[keyof typeof ListChatsScopeEnum];
+/**
+ * @export
+ */
+export const ListChatsOrderEnum = {
+    Created: 'created',
+    Activity: 'activity'
+} as const;
+export type ListChatsOrderEnum = typeof ListChatsOrderEnum[keyof typeof ListChatsOrderEnum];
 /**
  * @export
  */

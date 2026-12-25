@@ -147,6 +147,48 @@ describe('useOpenRequests', () => {
     ]);
   });
 
+  it('shows the other threads’ questions while one thread cannot be read, and reads it again on Retry', async () => {
+    const { apis, client, readRunState } = fakes();
+    const answer = readRunState.getMockImplementation()!;
+    let down = true;
+    readRunState.mockImplementation((request) =>
+      down && request.runId === 'run-2'
+        ? Promise.reject(new Error('database is locked'))
+        : answer(request),
+    );
+    const state = await mount(apis, client, THREADS);
+    const listed = () => state.current.requests.map(({ runId }) => runId);
+
+    expect(state.current.loaded).toBe(true);
+    expect(listed()).toEqual(['run-1']);
+    expect(state.current.error).toBe('database is locked');
+
+    down = false;
+    await act(async () => {
+      state.current.retry();
+    });
+
+    expect(listed()).toEqual(['run-1', 'run-2']);
+    expect(state.current.error).toBeNull();
+  });
+
+  it('keeps an unreadable thread’s last question, and never brings back one answered from here', async () => {
+    const { apis, client, readRunState } = fakes();
+    const state = await mount(apis, client, THREADS);
+    await act(async () => {
+      void state.current.answer(state.current.requests[0]!, true, 'Red');
+    });
+    readRunState.mockImplementation(() =>
+      Promise.reject(new Error('database is locked')),
+    );
+
+    await act(async () => {
+      state.current.retry();
+    });
+
+    expect(state.current.requests.map(({ runId }) => runId)).toEqual(['run-2']);
+  });
+
   it('answers through the thread’s own verdict channel and drops the card at once', async () => {
     const { apis, client, sendVerdict } = fakes();
     const state = await mount(apis, client, THREADS);

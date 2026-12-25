@@ -56,7 +56,10 @@ const WAIT_ANSWER_MS = 3_000;
 /** How long a load the page began under a wait may hold its answer, inside `WAIT_ANSWER_MS`. */
 const WAIT_LOAD_MS = 1_500;
 const WAIT_OBJECT_GROUP = 'geniro-wait';
-const WAIT_QUOTE_MAX = 120;
+const QUOTE_MAX = 120;
+/** How long the commands that put a page back may take: one that a page's dialog stopped answers none. */
+const END_COMMANDS_MS = 1_000;
+const DIALOGS_NAMED = 3;
 
 export const SCREENSHOT_TOO_LARGE =
   'The screenshot is too large to send — take one without fullPage, or scroll and take several.';
@@ -132,6 +135,7 @@ interface Done {
 interface TabState {
   bound: boolean;
   enabled: boolean;
+  hearsDialogs: boolean;
   documents: PageDocuments;
 }
 
@@ -195,6 +199,7 @@ function stateOf(tab: BrowserTab): TabState {
     state = {
       bound: false,
       enabled: false,
+      hearsDialogs: false,
       documents: new PageDocuments((method, params) =>
         tab.view.webContents.debugger.sendCommand(method, params),
       ),
@@ -204,7 +209,34 @@ function stateOf(tab: BrowserTab): TabState {
   return state;
 }
 
-async function ensureAttached(tab: BrowserTab): Promise<void> {
+/**
+ * Closes a dialog the page opened while an agent drives the tab: until it is
+ * answered the page runs nothing, so neither the operation nor Stop could end.
+ * One that opens at any other time, or under an operation that only watches,
+ * is the user's, and leaving a page has its own guard (`will-prevent-unload`).
+ */
+function closeDialog(tab: BrowserTab, params: Record<string, unknown>): void {
+  const { op } = tab;
+  const type = String(params.type);
+  if (op === null || op.observes || type === 'beforeunload') {
+    return;
+  }
+  // The text is the page's own: an agent may read it only where it may read the page.
+  const message = op.approves(webHostOf(String(params.url ?? '')))
+    ? String(params.message ?? '')
+    : null;
+  op.dialogs.push({ type, message });
+  const contents = tab.view.webContents;
+  contents.debugger
+    .sendCommand('Page.handleJavaScriptDialog', { accept: false })
+    .then(() => {
+      // Electron leaves its own box for the answered dialog open until told; only it listens to this event.
+      setImmediate(() => contents.emit('-cancel-dialogs'));
+    })
+    .catch(() => undefined);
+}
+
+function attach(tab: BrowserTab): TabState {
   const contents = tab.view.webContents;
   if (contents.isDevToolsOpened()) {
     throw new AgentError(
@@ -217,14 +249,19 @@ async function ensureAttached(tab: BrowserTab): Promise<void> {
     state.bound = true;
     dbg.on('message', (_event, method, params: Record<string, unknown>) => {
       state.documents.hear(method, params);
+      if (method === 'Page.javascriptDialogOpening') {
+        closeDialog(tab, params);
+      }
     });
     dbg.on('detach', () => {
       state.enabled = false;
+      state.hearsDialogs = false;
       state.documents.forget();
     });
   }
   if (!dbg.isAttached()) {
     state.enabled = false;
+    state.hearsDialogs = false;
     state.documents.forget();
     try {
       dbg.attach('1.3');
@@ -235,9 +272,64 @@ async function ensureAttached(tab: BrowserTab): Promise<void> {
       }
     }
   }
+  if (!state.hearsDialogs) {
+    state.hearsDialogs = true;
+    // Not awaited: it takes effect at once, and a page not loaded yet answers late.
+    dbg.sendCommand('Page.enable').catch(() => {
+      state.hearsDialogs = false;
+    });
+  }
+  return state;
+}
+
+async function ensureAttached(tab: BrowserTab): Promise<void> {
+  const state = attach(tab);
   if (!state.enabled) {
-    await dbg.sendCommand('Runtime.enable');
+    await tab.view.webContents.debugger.sendCommand('Runtime.enable');
     state.enabled = true;
+  }
+}
+
+/** Before a load, which needs no debugger: with DevTools open the page still loads, its dialogs left to the user. */
+function hearDialogs(tab: BrowserTab): void {
+  try {
+    attach(tab);
+  } catch {
+    return;
+  }
+}
+
+/** What the agent is told of the dialogs closed under its operation. */
+function dialogNotes({ dialogs }: AgentOp): string {
+  const named = dialogs
+    .slice(0, DIALOGS_NAMED)
+    .map(({ type, message }) =>
+      message === null
+        ? `${type} from a page of a site this chat has not approved`
+        : `${type} ${quoted(message)}`,
+    )
+    .join(', ');
+  const more = dialogs.length - DIALOGS_NAMED;
+  return dialogs.length === 0
+    ? ''
+    : `The page opened a dialog, which was dismissed (a confirm answers Cancel): ${named}${more > 0 ? ` and ${more} more` : ''}.`;
+}
+
+/** Runs an operation's work and adds to its answer, a refusal included, what the page asked meanwhile. */
+async function tellingDialogs(
+  op: AgentOp,
+  work: () => Promise<Done>,
+): Promise<Done> {
+  try {
+    const done = await work();
+    return op.dialogs.length === 0
+      ? done
+      : { ...done, text: `${done.text}\n${dialogNotes(op)}` };
+  } catch (error) {
+    if (error instanceof AgentError && op.dialogs.length > 0) {
+      error.message = `${error.message}\n${dialogNotes(op)}`;
+    }
+    throw error;
   }
 }
 
@@ -341,7 +433,8 @@ function watchNavigation(
     isMainFrame: boolean,
   ): void => {
     if (isMainFrame && code !== NAVIGATION_ABORTED) {
-      failure = description;
+      // The tab's own error, set first, may know the cause Chromium does not say.
+      failure = tab.error?.description ?? description;
     }
   };
   contents.on('did-navigate', onNavigate);
@@ -369,6 +462,7 @@ async function navigateTab(
   ctx.op.leavesGuardedPage = force;
   const commit = watchNavigation(ctx.tab, !reload);
   const deadline = Date.now() + LOAD_WAIT_MS;
+  hearDialogs(ctx.tab);
   try {
     const loaded = waitForLoad(ctx.tab, LOAD_WAIT_MS);
     if (reload) {
@@ -513,7 +607,12 @@ const TWO_FRAMES =
  */
 async function drawn(ctx: Ctx): Promise<void> {
   const step = 'waiting for the page to draw';
-  ctx.atEnd('Emulation.setFocusEmulationEnabled', { enabled: false });
+  // Told it is out of view, a page off every window never draws again: it stays told until its tab is shown.
+  if (ctx.tab.attachedTo === null) {
+    ctx.tab.toldInView = true;
+  } else {
+    ctx.atEnd('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
   await ctx.send('Emulation.setFocusEmulationEnabled', { enabled: true }, step);
   await ctx.send(
     'Runtime.evaluate',
@@ -528,9 +627,23 @@ interface KeySpec {
   keyCode: number;
   text?: string;
   modifiers?: number;
+  /** Editing commands the page carries out with the key. */
+  commands?: string[];
 }
 
 const SHIFT_MODIFIER = 8;
+
+/** The modifier keys a chord may hold, as DevTools counts them. */
+const MODIFIERS: ReadonlyMap<string, number> = new Map([
+  ['Alt', 1],
+  ['Option', 1],
+  ['Control', 2],
+  ['Ctrl', 2],
+  ['Meta', 4],
+  ['Command', 4],
+  ['Cmd', 4],
+  ['Shift', SHIFT_MODIFIER],
+]);
 
 /** A US keyboard's punctuation keys: the physical key, its Windows virtual key code, what it types bare and with Shift. */
 const PUNCTUATION_KEYS: readonly (readonly [string, number, string])[] = [
@@ -602,6 +715,48 @@ function characterSpec(key: string): KeySpec {
   };
 }
 
+/** What the key types with Shift held, so `Shift+1` is the `!` a keyboard gives. */
+function shifted(key: string): string {
+  if (/^\d$/.test(key)) {
+    return SHIFTED_DIGITS[Number(key)] ?? key;
+  }
+  const both = PUNCTUATION_KEYS.find(([, , pair]) => pair[0] === key)?.[2];
+  return both?.[1] ?? key.toUpperCase();
+}
+
+function chordSpec(chord: string): KeySpec {
+  const [, held, key] = /^((?:[A-Za-z]+\+)+)(.+)$/.exec(chord) ?? [];
+  if (held === undefined || key === undefined) {
+    return keySpec(chord);
+  }
+  const names = held.split('+').slice(0, -1);
+  let modifiers = 0;
+  for (const name of names) {
+    const modifier = MODIFIERS.get(name);
+    if (modifier === undefined) {
+      throw new AgentError(
+        `Unsupported key "${name}" in "${chord}" — hold Control, Shift, Alt or Meta`,
+      );
+    }
+    modifiers |= modifier;
+  }
+  const withShift = (modifiers & SHIFT_MODIFIER) !== 0;
+  const single = [...key].length === 1;
+  const { text, ...spec } = keySpec(
+    single ? (withShift ? shifted(key) : key.toLowerCase()) : key,
+  );
+  const typesNothing = (modifiers & ~SHIFT_MODIFIER) !== 0;
+  return {
+    ...spec,
+    modifiers: modifiers | (spec.modifiers ?? 0),
+    ...(typesNothing || text === undefined ? {} : { text }),
+    // A key sent from here reaches no menu, where macOS keeps Select All.
+    ...(spec.code === 'KeyA' && (modifiers === 2 || modifiers === 4)
+      ? { commands: ['selectAll'] }
+      : {}),
+  };
+}
+
 function keySpec(key: string): KeySpec {
   const named = NAMED_KEYS[key];
   if (named !== undefined) {
@@ -611,12 +766,12 @@ function keySpec(key: string): KeySpec {
     return characterSpec(key);
   }
   throw new AgentError(
-    `Unsupported key "${key}" — use Enter, Tab, Escape, Backspace, Delete, an arrow, Home, End, PageUp, PageDown, Space or a single character`,
+    `Unsupported key "${key}" — use Enter, Tab, Escape, Backspace, Delete, an arrow, Home, End, PageUp, PageDown, Space or a single character, with Control+, Shift+, Alt+ or Meta+ before it for a chord`,
   );
 }
 
 async function pressKey(ctx: Ctx, key: string): Promise<void> {
-  const spec = keySpec(key);
+  const spec = chordSpec(key);
   await drawn(ctx);
   const base = {
     key: spec.key,
@@ -629,6 +784,7 @@ async function pressKey(ctx: Ctx, key: string): Promise<void> {
     type: 'keyDown',
     ...base,
     ...(spec.text === undefined ? {} : { text: spec.text }),
+    ...(spec.commands === undefined ? {} : { commands: spec.commands }),
   });
   await ctx.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
 }
@@ -705,14 +861,18 @@ const TITLE_MAX = 200;
 const shortTitle = (title: string): string =>
   title.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX);
 
-const describeTab = (tab: BrowserTab): string => {
-  const contents = tab.view.webContents;
+function describeTab(tab: BrowserTab, reader: AgentOp): string {
+  const { url, title, host } = shownPage(tab);
   const label = [
     tab.name === null ? null : `"${tab.name}"`,
     tab.color === null ? null : `[${tab.color}]`,
   ].filter((part) => part !== null);
-  return `${tab.id}${label.length === 0 ? '' : ` ${label.join(' ')}`} — ${contents.getTitle() || '(untitled)'} — ${contents.getURL() || '(blank)'}`;
-};
+  const page =
+    host === null || reader.approves(host)
+      ? `${title || '(untitled)'} — ${url || '(blank)'}`
+      : `on ${host}, so its title and address are left out. ${navigationNeedsApproval(host)}`;
+  return `${tab.id}${label.length === 0 ? '' : ` ${label.join(' ')}`} — ${page}`;
+}
 
 function labelReply(
   tabId: string,
@@ -761,58 +921,61 @@ async function openOp(
   };
   agentOp.step = 'opening the tab';
   try {
-    return await guarded(
-      agentOp,
-      async () => {
-        const id = await host.openTab(req.runId, null, {
-          openedBy: req.memberName,
-          agentOp,
-          ...(op.name === undefined ? {} : { name: op.name }),
-          ...(op.color === undefined ? {} : { color: op.color }),
-          ...(op.ownCookies === undefined
-            ? {}
-            : {
-                ownCookiesLabel: op.ownCookies.label,
-                beforeLoad: (session: Session) =>
-                  putCookies(session, op.ownCookies?.cookies ?? []),
-              }),
-        });
-        const tab = host.getTab(req.runId, id);
-        if (tab === undefined) {
-          throw new AgentError('The tab was closed before it loaded');
-        }
-        const giveUpIfAborted = async (): Promise<void> => {
-          if (!agentOp.signal.aborted) {
-            return;
+    return await tellingDialogs(agentOp, () =>
+      guarded(
+        agentOp,
+        async () => {
+          const id = await host.openTab(req.runId, null, {
+            openedBy: req.memberName,
+            agentOp,
+            ...(op.name === undefined ? {} : { name: op.name }),
+            ...(op.color === undefined ? {} : { color: op.color }),
+            ...(op.ownCookies === undefined
+              ? {}
+              : {
+                  ownCookiesLabel: op.ownCookies.label,
+                  beforeLoad: (session: Session) =>
+                    putCookies(session, op.ownCookies?.cookies ?? []),
+                }),
+          });
+          const tab = host.getTab(req.runId, id);
+          if (tab === undefined) {
+            throw new AgentError('The tab was closed before it loaded');
           }
-          if (kept === undefined) {
-            await host.closeTab(req.runId, id);
+          const giveUpIfAborted = async (): Promise<void> => {
+            if (!agentOp.signal.aborted) {
+              return;
+            }
+            if (kept === undefined) {
+              await host.closeTab(req.runId, id);
+            }
+            throw new AgentError(AGENT_STOP_SENTENCE);
+          };
+          await giveUpIfAborted();
+          const deadline = Date.now() + LOAD_WAIT_MS;
+          const loaded = waitForLoad(tab, LOAD_WAIT_MS);
+          agentOp.step = LOADING_STEP;
+          hearDialogs(tab);
+          host.loadUrl(tab, url);
+          await loaded;
+          await loadsEnd(popupsOf(host, tab), deadline - Date.now());
+          await giveUpIfAborted();
+          checkOp(agentOp);
+          const contents = tab.view.webContents;
+          const title = shortTitle(contents.getTitle());
+          if (tab.error !== null) {
+            return {
+              text: `Opened ${url} as tab ${id}, but it did not load: ${tab.error.description}`,
+              tab: id,
+            };
           }
-          throw new AgentError(AGENT_STOP_SENTENCE);
-        };
-        await giveUpIfAborted();
-        const deadline = Date.now() + LOAD_WAIT_MS;
-        const loaded = waitForLoad(tab, LOAD_WAIT_MS);
-        agentOp.step = LOADING_STEP;
-        host.loadUrl(tab, url);
-        await loaded;
-        await loadsEnd(popupsOf(host, tab), deadline - Date.now());
-        await giveUpIfAborted();
-        checkOp(agentOp);
-        const contents = tab.view.webContents;
-        const title = shortTitle(contents.getTitle());
-        if (tab.error !== null) {
           return {
-            text: `Opened ${url} as tab ${id}, but it did not load: ${tab.error.description}`,
+            text: `Opened ${contents.getURL() || url} as tab ${id}${title === '' ? '' : ` — ${title}`}`,
             tab: id,
           };
-        }
-        return {
-          text: `Opened ${contents.getURL() || url} as tab ${id}${title === '' ? '' : ` — ${title}`}`,
-          tab: id,
-        };
-      },
-      timeoutDetail,
+        },
+        timeoutDetail,
+      ),
     );
   } finally {
     kept?.view.webContents.stop();
@@ -867,6 +1030,21 @@ async function tabOp(
   let attached: Promise<void> | null = null;
   const endCommands: { method: string; params?: Record<string, unknown> }[] =
     [];
+  const effect = (): string[] =>
+    action === undefined
+      ? []
+      : [
+          op.sent
+            ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
+            : 'Nothing was sent to the page, so repeating is safe.',
+        ];
+  /** A load begun before the operation can still bring a host nobody approved. A wait judges each document itself. */
+  const refuseUnread = (): void => {
+    const unread = waits ? null : unreadableHost(ctx);
+    if (unread !== null) {
+      throw new AgentError([onUnreadHost(tab, unread), ...effect()].join(' '));
+    }
+  };
   const ctx: Ctx = {
     host,
     runId: req.runId,
@@ -883,45 +1061,47 @@ async function tabOp(
       if (op.signal.aborted) {
         throw new AgentError(AGENT_STOP_SENTENCE);
       }
+      refuseUnread();
       op.step = step ?? stepOf(method);
       op.sent ||= method.startsWith('Input.');
-      return (await tab.view.webContents.debugger.sendCommand(
-        method,
-        params,
-      )) as T;
+      try {
+        return (await tab.view.webContents.debugger.sendCommand(
+          method,
+          params,
+        )) as T;
+      } finally {
+        refuseUnread();
+      }
     },
     atEnd: (method, params) => {
       endCommands.push(params === undefined ? { method } : { method, params });
     },
   };
   const timeoutDetail = (): string => {
-    const effect =
-      action === undefined
-        ? []
-        : [
-            op.sent
-              ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
-              : 'Nothing was sent to the page, so repeating is safe.',
-          ];
     const unread = unreadableHost(ctx);
     return [
       `while ${op.step}.`,
-      ...effect,
+      ...effect(),
       unread === null ? pageState(tab) : onUnreadHost(tab, unread),
     ].join(' ');
   };
   try {
-    const done = await guarded(op, () => work(ctx), timeoutDetail, limitMs);
+    const done = await tellingDialogs(op, () =>
+      guarded(op, () => work(ctx), timeoutDetail, limitMs),
+    );
     return { ...done, tab: done.tab ?? tab.id };
   } finally {
     operations.delete(req.id);
     const contents = tab.view.webContents;
-    if (!contents.isDestroyed()) {
-      for (const { method, params } of endCommands.splice(0)) {
-        await contents.debugger
-          .sendCommand(method, params)
-          .catch(() => undefined);
-      }
+    if (!contents.isDestroyed() && endCommands.length > 0) {
+      const ended = Promise.allSettled(
+        endCommands
+          .splice(0)
+          .map(({ method, params }) =>
+            contents.debugger.sendCommand(method, params),
+          ),
+      );
+      await Promise.race([ended, sleep(END_COMMANDS_MS)]);
     }
     if (op.stopsLoad && op.signal.aborted && !contents.isDestroyed()) {
       contents.stop();
@@ -961,11 +1141,11 @@ async function snapshot(
     pageText =
       typeof evaluated.result?.value === 'string' ? evaluated.result.value : '';
   }
-  const contents = ctx.tab.view.webContents;
+  const { url, title } = shownPage(ctx.tab);
   return {
     text: composeSnapshot({
-      url: contents.getURL(),
-      title: contents.getTitle(),
+      url,
+      title,
       tree,
       pageText,
     }),
@@ -973,15 +1153,25 @@ async function snapshot(
 }
 
 async function evaluate(ctx: Ctx, expression: string): Promise<Done> {
-  const response = await ctx.send<{
-    exceptionDetails?: { text?: string; exception?: RemoteObject };
-    result?: RemoteObject & { type?: string };
-  }>('Runtime.evaluate', {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-    userGesture: true,
-  });
+  const document = await shownDocument(ctx);
+  const response = await ctx
+    .send<{
+      exceptionDetails?: { text?: string; exception?: RemoteObject };
+      result?: RemoteObject & { type?: string };
+    }>('Runtime.evaluate', {
+      expression,
+      ...(document === null ? {} : { uniqueContextId: document.uniqueId }),
+      returnByValue: true,
+      awaitPromise: true,
+      userGesture: true,
+    })
+    .catch((error: unknown) => {
+      throw error instanceof Error && /uniqueContextId/.test(error.message)
+        ? new AgentError(
+            'The page changed before the expression ran, so nothing was run — call it again',
+          )
+        : error;
+    });
   if (response.exceptionDetails !== undefined) {
     const details = response.exceptionDetails;
     throw new AgentError(
@@ -1010,7 +1200,7 @@ const comparable = (text: string): string =>
   text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 const quoted = (text: string): string =>
-  `"${text.length > WAIT_QUOTE_MAX ? `${text.slice(0, WAIT_QUOTE_MAX)}…` : text}"`;
+  `"${text.length > QUOTE_MAX ? `${text.slice(0, QUOTE_MAX)}…` : text}"`;
 
 const TEXT_IS_AS_WANTED = 'met';
 
@@ -1116,7 +1306,9 @@ function shownPage(tab: BrowserTab): {
 } {
   const contents = tab.view.webContents;
   try {
-    const { url, origin } = contents.mainFrame;
+    const { url: shown, origin } = contents.mainFrame;
+    // A page that failed to load goes by the address it was asked for.
+    const url = isWebUrl(shown) ? shown : (tab.error?.url ?? shown);
     return {
       url,
       title: contents.getTitle(),
@@ -1139,16 +1331,21 @@ function unreadableHost(ctx: Ctx): string | null {
   return host === null || mayRead(ctx, host) ? null : host;
 }
 
+/** The document the tab shows, or null while it has none that runs scripts. */
+async function shownDocument(ctx: Ctx): Promise<PageDocument | null> {
+  const { frameTree } = await ctx.send<{
+    frameTree: { frame: { id: string } };
+  }>('Page.getFrameTree', undefined, LOCATING_STEP);
+  return stateOf(ctx.tab).documents.inFrame(frameTree.frame.id);
+}
+
 /** The document the tab shows, when the chat may read it, else why it cannot be read now. */
 async function readableDocument(ctx: Ctx): Promise<PageDocument | string> {
   const unread = unreadableHost(ctx);
   if (unread !== null) {
     return `the tab was on ${unread}`;
   }
-  const { frameTree } = await ctx.send<{
-    frameTree: { frame: { id: string } };
-  }>('Page.getFrameTree', undefined, LOCATING_STEP);
-  const document = await stateOf(ctx.tab).documents.inFrame(frameTree.frame.id);
+  const document = await shownDocument(ctx);
   if (document === null) {
     return 'the page was still loading';
   }
@@ -1365,13 +1562,12 @@ async function screenshot(ctx: Ctx, options: ScreenshotOptions): Promise<Done> {
   ) {
     throw new AgentError(SCREENSHOT_TOO_LARGE);
   }
-  const contents = ctx.tab.view.webContents;
   const size =
     area === null
       ? ''
       : ` (${Math.round(area.width)}×${Math.round(area.height)} CSS px)`;
   return {
-    text: `Screenshot of tab ${ctx.tab.id}${size} — ${contents.getURL()}`,
+    text: `Screenshot of tab ${ctx.tab.id}${size} — ${shownPage(ctx.tab).url}`,
     png: full,
     ...(viewPng === undefined ? {} : { viewPng }),
   };
@@ -1555,11 +1751,60 @@ async function typeInto(
   return { text: `Typed ${text.length} character(s) into ${ref}` };
 }
 
+/** Scrolls the element, or the nearest thing around it that scrolls: a snapshot names a list's rows more often than the list. */
+async function scrollElement(ctx: Ctx, ref: string, dy: number): Promise<Done> {
+  const backendNodeId = backendIdOf(ctx.tab, ref);
+  let moved: unknown;
+  try {
+    const { object } = await ctx.send<{ object: { objectId?: string } }>(
+      'DOM.resolveNode',
+      { backendNodeId },
+    );
+    const answer = await ctx.send<{ result?: RemoteObject }>(
+      'Runtime.callFunctionOn',
+      {
+        objectId: object.objectId,
+        functionDeclaration: `function (dy) {
+          const page = document.scrollingElement;
+          let box = this.nodeType === Node.ELEMENT_NODE ? this : this.parentElement;
+          while (box && box !== page && !(box.scrollHeight > box.clientHeight && /auto|scroll|overlay/.test(getComputedStyle(box).overflowY))) {
+            box = box.parentElement;
+          }
+          box ??= page;
+          if (!box) { return null; }
+          const before = box.scrollTop;
+          box.scrollBy({ top: dy, behavior: 'instant' });
+          return { by: box.scrollTop - before, page: box === page };
+        }`,
+        arguments: [{ value: dy }],
+        returnByValue: true,
+      },
+    );
+    moved = answer.result?.value;
+  } catch (error) {
+    throw nodeError(error, ref);
+  }
+  await settle(ctx);
+  if (typeof moved !== 'object' || moved === null || !('by' in moved)) {
+    throw new AgentError(`Nothing around ${ref} scrolls`);
+  }
+  const what =
+    'page' in moved && moved.page === true
+      ? `the page, since nothing around ${ref} scrolls by itself,`
+      : ref;
+  return {
+    text: `Scrolled ${what} by ${String(moved.by)} px (asked for ${dy})`,
+  };
+}
+
 async function scroll(
   ctx: Ctx,
   ref: string | undefined,
   dy: number | undefined,
 ): Promise<Done> {
+  if (ref !== undefined && dy !== undefined) {
+    return scrollElement(ctx, ref, dy);
+  }
   if (ref !== undefined) {
     await centreOf(ctx, backendIdOf(ctx.tab, ref), ref);
     await settle(ctx);
@@ -1732,6 +1977,11 @@ async function execute(
         return { text: 'No tabs are open in this chat.' };
       }
       const active = host.activeTabId(req.runId);
+      const reader = new AgentOp({
+        memberName: req.memberName,
+        allowedHosts: req.allowedHosts,
+        vettedHosts: host.userHosts(req.runId),
+      });
       return {
         text: tabs
           .map((tab) => {
@@ -1742,7 +1992,7 @@ async function execute(
                 ? null
                 : `own cookies: ${tab.ownCookiesLabel}`,
             ].filter((note) => note !== null);
-            return `${describeTab(tab)}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`;
+            return `${describeTab(tab, reader)}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`;
           })
           .join('\n'),
       };

@@ -122,7 +122,7 @@ export class TerminalSessions {
     if (this.sessions.has(input.id)) {
       throw new Error(`terminal ${input.id} already exists`);
     }
-    if (this.ownedBy(owner).length >= MAX_SESSIONS_PER_OWNER) {
+    if (this.countOwnedBy(owner.id) >= MAX_SESSIONS_PER_OWNER) {
       throw new Error(
         `at most ${MAX_SESSIONS_PER_OWNER} terminals can be open at once`,
       );
@@ -257,8 +257,9 @@ export class TerminalSessions {
     return session && session.owner.id === owner.id ? session : undefined;
   }
 
-  private ownedBy(owner: TerminalOwner): Session[] {
-    return [...this.sessions.values()].filter((s) => s.owner.id === owner.id);
+  countOwnedBy(ownerId: number): number {
+    return [...this.sessions.values()].filter((s) => s.owner.id === ownerId)
+      .length;
   }
 
   private terminate(session: Session, escalate: boolean): void {

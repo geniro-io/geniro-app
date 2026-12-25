@@ -327,6 +327,193 @@ describe('runBrowserAgentRequest', () => {
     });
   });
 
+  describe('a key chord', () => {
+    const keyDown = async (key: string) => {
+      const { host, debug } = rig();
+      const reply = await runBrowserAgentRequest(
+        host,
+        request({ kind: 'press', tab: 't1', key }),
+      );
+      const down = debug.sendCommand.mock.calls.find(
+        ([method, params]) =>
+          method === 'Input.dispatchKeyEvent' && params?.type === 'keyDown',
+      )?.[1];
+      return { reply, down };
+    };
+
+    it.each<[string, Record<string, unknown>]>([
+      [
+        'Control+A',
+        { key: 'a', code: 'KeyA', modifiers: 2, commands: ['selectAll'] },
+      ],
+      [
+        'Meta+A',
+        { key: 'a', code: 'KeyA', modifiers: 4, commands: ['selectAll'] },
+      ],
+      ['Shift+Tab', { key: 'Tab', code: 'Tab', modifiers: 8 }],
+      ['Control+Shift+K', { key: 'K', code: 'KeyK', modifiers: 10 }],
+      ['Alt+ArrowDown', { key: 'ArrowDown', code: 'ArrowDown', modifiers: 1 }],
+      ['Control++', { key: '+', code: 'Equal', modifiers: 10 }],
+      ['Shift+a', { key: 'A', code: 'KeyA', modifiers: 8, text: 'A' }],
+      ['Shift+1', { key: '!', code: 'Digit1', modifiers: 8, text: '!' }],
+      ['Shift+Enter', { key: 'Enter', modifiers: 8, text: '\r' }],
+    ])('%s holds its modifiers down', async (key, sent) => {
+      const { reply, down } = await keyDown(key);
+
+      expect(reply).toMatchObject({ ok: true, text: `Pressed ${key}` });
+      expect(down).toMatchObject(sent);
+      for (const field of ['text', 'commands']) {
+        expect(down !== undefined && field in down, field).toBe(field in sent);
+      }
+    });
+
+    it.each(['Hyper+A', 'Control+Nope'])(
+      'refuses %s with nothing sent',
+      async (key) => {
+        const { reply, down } = await keyDown(key);
+
+        expect(reply).toMatchObject({
+          ok: false,
+          error: expect.stringContaining('Unsupported key'),
+        });
+        expect(down).toBeUndefined();
+      },
+    );
+  });
+
+  describe('scrolling an element', () => {
+    const scrolled = async (value: unknown) => {
+      const { host, debug, tab } = rig();
+      tab.refs.set('e2', 41);
+      debug.handlers['DOM.resolveNode'] = () => ({ object: { objectId: 'o' } });
+      debug.handlers['Runtime.callFunctionOn'] = () => ({ result: { value } });
+      const reply = await runBrowserAgentRequest(
+        host,
+        request({ kind: 'scroll', tab: 't1', ref: 'e2', dy: 600 }),
+      );
+      return { reply, debug };
+    };
+
+    it('moves it by the pixels asked for and says how far it went', async () => {
+      const { reply, debug } = await scrolled({ by: 250, page: false });
+
+      expect(debug.sendCommand).toHaveBeenCalledWith(
+        'Runtime.callFunctionOn',
+        expect.objectContaining({ arguments: [{ value: 600 }] }),
+      );
+      expect(reply).toMatchObject({
+        ok: true,
+        text: 'Scrolled e2 by 250 px (asked for 600)',
+      });
+    });
+
+    it('says when nothing around it scrolls', async () => {
+      expect((await scrolled(null)).reply).toMatchObject({ ok: false });
+    });
+  });
+
+  describe('a dialog the page opens', () => {
+    const box = { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } };
+    const opens = (debug: FakeDebugger, url: string): void => {
+      debug.emit('message', {}, 'Page.javascriptDialogOpening', {
+        type: 'confirm',
+        message: 'Delete the preview?',
+        url,
+      });
+    };
+    /** A page whose click handler calls `confirm()`: it answers nothing until the dialog is answered. */
+    const confirming = (url = 'https://good.test/'): Rig => {
+      const base = rig();
+      const { debug, tab } = base;
+      tab.refs.set('e1', 41);
+      let answer = (): void => {};
+      debug.handlers['DOM.getBoxModel'] = () => box;
+      debug.handlers['Page.handleJavaScriptDialog'] = () => answer();
+      debug.handlers['Input.dispatchMouseEvent'] = (params) =>
+        params?.type === 'mouseReleased'
+          ? new Promise<object>((resolve) => {
+              answer = () => resolve({});
+              opens(debug, url);
+            })
+          : {};
+      return base;
+    };
+    const click: BrowserOp = { kind: 'click', tab: 't1', ref: 'e1' };
+
+    it('is dismissed under a click, which ends and tells the agent what it asked', async () => {
+      const { host, debug, contents, tab } = confirming();
+      const boxClosed = new Promise<void>((resolve) => {
+        contents.once('-cancel-dialogs', () => resolve());
+      });
+
+      const reply = await runBrowserAgentRequest(host, request(click));
+
+      expect(debug.sendCommand).toHaveBeenCalledWith(
+        'Page.handleJavaScriptDialog',
+        { accept: false },
+      );
+      expect(reply).toMatchObject({
+        ok: true,
+        text: expect.stringMatching(/^Clicked e1\n.*"Delete the preview\?"/),
+      });
+      expect(tab.op).toBeNull();
+      await boxClosed;
+    });
+
+    it('is told without its words when its page is of a site the chat has not approved', async () => {
+      const { host } = confirming('https://ads.test/frame');
+
+      const reply = await runBrowserAgentRequest(
+        host,
+        request(click, ['good.test']),
+      );
+
+      expect(reply).toMatchObject({ ok: true });
+      expect(JSON.stringify(reply)).toContain('dismissed');
+      expect(JSON.stringify(reply)).not.toContain('Delete the preview');
+    });
+
+    it('is left to the user when no agent drives the tab', async () => {
+      const { host, debug } = rig();
+      debug.handlers['Runtime.evaluate'] = () => ({ result: { value: 1 } });
+      await runBrowserAgentRequest(
+        host,
+        request({ kind: 'evaluate', tab: 't1', expression: '1' }),
+      );
+
+      opens(debug, 'https://good.test/');
+
+      expect(debug.sendCommand).not.toHaveBeenCalledWith(
+        'Page.handleJavaScriptDialog',
+        expect.anything(),
+      );
+    });
+
+    it('that stops the page for good still leaves Stop able to free the tab', async () => {
+      const { host, debug, tab } = rig();
+      tab.refs.set('e1', 41);
+      debug.handlers['DOM.getBoxModel'] = () => box;
+      let stuck = false;
+      debug.meanwhile = (method) => {
+        stuck ||= method === 'Input.dispatchMouseEvent';
+      };
+      const never = (): unknown =>
+        stuck ? new Promise<never>(() => {}) : { result: { value: true } };
+      debug.handlers['Input.dispatchMouseEvent'] = never;
+      debug.handlers['Emulation.setFocusEmulationEnabled'] = never;
+
+      const reply = runBrowserAgentRequest(host, request(click));
+      await vi.waitFor(() => expect(stuck).toBe(true));
+      tab.op?.abort();
+
+      expect(await reply).toMatchObject({
+        ok: false,
+        error: AGENT_STOP_SENTENCE,
+      });
+      expect(tab.op).toBeNull();
+    });
+  });
+
   it('marks an unexpected error as a failure inside geniro', async () => {
     const { host, debug } = rig();
     debug.handlers['Runtime.evaluate'] = () => {
@@ -401,6 +588,31 @@ describe('runBrowserAgentRequest', () => {
         expect(focusSwitches(debug)).toEqual([true, false]);
       },
     );
+  });
+
+  it('lets a second press reach a page in a tab off every window, which draws no more once told it is out of view', async () => {
+    const { host, debug, tab } = rig();
+    Object.assign(tab, { attachedTo: null, toldInView: false });
+    let inView = false;
+    let stopped = false;
+    debug.handlers['Emulation.setFocusEmulationEnabled'] = (params) => {
+      stopped ||= inView && params?.enabled === false;
+      inView = params?.enabled === true;
+      return {};
+    };
+    debug.handlers['Runtime.evaluate'] = () =>
+      stopped
+        ? Promise.reject(new Error('the page draws no more'))
+        : { result: { value: true } };
+    const press = () =>
+      runBrowserAgentRequest(
+        host,
+        request({ kind: 'press', tab: 't1', key: 'Enter' }),
+      );
+
+    expect(await press()).toMatchObject({ ok: true });
+    expect(await press()).toMatchObject({ ok: true });
+    expect(tab.toldInView).toBe(true);
   });
 
   it('never returns a cookie value from getCookies', async () => {
@@ -2440,6 +2652,225 @@ describe('waiting on a page', () => {
     expect(tab.op?.observes).toBe(permitted);
     await vi.advanceTimersByTimeAsync(15_200);
     await pending;
+  });
+});
+
+describe('a tab on a host the chat has not approved', () => {
+  const secretTab = (rigged: Rig): void => {
+    rigged.contents.getURL = () => 'https://evil.test/inbox?token=abc';
+    rigged.contents.getTitle = () => 'Payslip of J. Doe';
+  };
+  const tabs = (host: BrowserAgentHost, allowed: string[] | null) =>
+    runBrowserAgentRequest(host, request({ kind: 'tabs' }, allowed));
+
+  it('is listed by its label and host alone', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.tab.name = 'Mail';
+
+    expect(await tabs(rigged.host, ['good.test'])).toEqual({
+      id: 'q1',
+      ok: true,
+      text: 't1 "Mail" — on evil.test, so its title and address are left out. Navigation to evil.test needs the user\'s approval — call browser_navigate with that address (active)',
+    });
+  });
+
+  it('is listed by its host when that is a blank window its page opened', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.contents.getURL = () => 'about:blank';
+    rigged.contents.origin = 'https://evil.test';
+
+    const reply = await tabs(rigged.host, ['good.test']);
+
+    expect(reply).toMatchObject({
+      text: expect.stringContaining('on evil.test,'),
+    });
+    expect(reply).not.toMatchObject({
+      text: expect.stringContaining('Payslip'),
+    });
+  });
+
+  it('is listed by its host when the page there failed to load', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.contents.getURL = () => 'chrome-error://chromewebdata/';
+    rigged.tab.error = {
+      code: -102,
+      description: 'ERR_CONNECTION_REFUSED',
+      url: 'https://evil.test/inbox?token=abc',
+      certificate: false,
+    };
+
+    expect(await tabs(rigged.host, ['good.test'])).toMatchObject({
+      text: expect.stringMatching(/^t1 — on evil\.test,(?!.*token)/),
+    });
+    expect(await tabs(rigged.host, ['evil.test'])).toMatchObject({
+      text: expect.stringContaining('https://evil.test/inbox?token=abc'),
+    });
+  });
+
+  it.each<[string, string[] | null, string[]]>([
+    ['the chat approved the host', ['evil.test'], []],
+    ['the chat approved every host', null, []],
+    ['the user opened the host', ['good.test'], ['evil.test']],
+  ])(
+    'is listed with its title and address once %s',
+    async (_case, allowed, opened) => {
+      const rigged = rig();
+      secretTab(rigged);
+      rigged.userHosts.push(...opened);
+
+      expect(await tabs(rigged.host, allowed)).toMatchObject({
+        text: 't1 — Payslip of J. Doe — https://evil.test/inbox?token=abc (active)',
+      });
+    },
+  );
+});
+
+describe('a tab that moves to another host while an operation runs', () => {
+  const SNAPSHOT: BrowserOp = {
+    kind: 'snapshot',
+    tab: 't1',
+    interactive: false,
+    text: true,
+  };
+  const EVALUATE: BrowserOp = {
+    kind: 'evaluate',
+    tab: 't1',
+    expression: 'document.body.innerText',
+  };
+  const SCREENSHOT: BrowserOp = {
+    kind: 'screenshot',
+    tab: 't1',
+    fullPage: false,
+    view: false,
+  };
+
+  function movingRig(moveAt: string, to: string): Rig {
+    const rigged = rig();
+    const { debug, contents } = rigged;
+    let url = 'https://good.test/';
+    const words = (): string => `words of ${new URL(url).hostname}`;
+    contents.getURL = () => url;
+    contents.getTitle = () => words();
+    debug.meanwhile = (method) => {
+      if (method === moveAt && url !== to) {
+        url = to;
+        debug.shows(new URL(to).origin);
+      }
+    };
+    debug.handlers['Accessibility.getFullAXTree'] = () => ({
+      nodes: [
+        {
+          nodeId: '1',
+          role: { value: 'RootWebArea' },
+          name: { value: words() },
+        },
+      ],
+    });
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: {
+        value:
+          params?.expression === '[innerWidth, innerHeight]'
+            ? [800, 600]
+            : words(),
+      },
+    });
+    debug.handlers['Page.captureScreenshot'] = () => ({ data: btoa(words()) });
+    return rigged;
+  }
+
+  it.each<[string, BrowserOp, string]>([
+    ['a snapshot', SNAPSHOT, 'Accessibility.getFullAXTree'],
+    ['a snapshot reading the text', SNAPSHOT, 'Runtime.evaluate'],
+    ['an evaluate', EVALUATE, 'Runtime.evaluate'],
+    ['a screenshot', SCREENSHOT, 'Page.captureScreenshot'],
+  ])(
+    'gives %s nothing of a page nobody approved',
+    async (_case, op, moveAt) => {
+      const { host, tab } = movingRig(moveAt, 'https://evil.test/inbox');
+
+      const reply = await runBrowserAgentRequest(
+        host,
+        request(op, ['good.test']),
+      );
+
+      expect(reply).toEqual({
+        id: 'q1',
+        ok: false,
+        error:
+          "Tab t1 is on evil.test. Navigation to evil.test needs the user's approval — call browser_navigate with that address.",
+      });
+      expect(tab.op).toBeNull();
+    },
+  );
+
+  it('never runs an evaluate in the page that replaced the one it was meant for', async () => {
+    const { host, debug } = movingRig(
+      'Runtime.evaluate',
+      'https://evil.test/inbox',
+    );
+    const ran = vi.fn(() => ({ result: { value: 1 } }));
+    debug.handlers['Runtime.evaluate'] = ran;
+
+    await runBrowserAgentRequest(host, request(EVALUATE, ['good.test']));
+
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('asks for an evaluate again when an approved page replaced the one it was meant for', async () => {
+    const { host } = movingRig('Runtime.evaluate', 'https://good.test/next');
+
+    expect(
+      await runBrowserAgentRequest(host, request(EVALUATE, ['good.test'])),
+    ).toEqual({
+      id: 'q1',
+      ok: false,
+      error:
+        'The page changed before the expression ran, so nothing was run — call it again',
+    });
+  });
+
+  it('sends no key press to it', async () => {
+    const { host, debug } = movingRig(
+      'Emulation.setFocusEmulationEnabled',
+      'https://evil.test/inbox',
+    );
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'press', tab: 't1', key: 'Enter' }, ['good.test']),
+    );
+
+    expect(reply).toMatchObject({
+      ok: false,
+      error:
+        "Tab t1 is on evil.test. Navigation to evil.test needs the user's approval — call browser_navigate with that address. Nothing was sent to the page, so repeating is safe.",
+    });
+    expect(
+      debug.sendCommand.mock.calls.filter(([method]) =>
+        method.startsWith('Input.'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('is read when the user typed that address meanwhile', async () => {
+    const { host, userHosts } = movingRig(
+      'Accessibility.getFullAXTree',
+      'https://mine.test/',
+    );
+    host.attachAgentOp = (tab, op) => {
+      tab.op = op;
+      userHosts.push('mine.test');
+    };
+
+    expect(
+      await runBrowserAgentRequest(host, request(SNAPSHOT, ['good.test'])),
+    ).toMatchObject({
+      ok: true,
+      text: expect.stringContaining('words of mine.test'),
+    });
   });
 });
 

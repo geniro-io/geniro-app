@@ -44,6 +44,7 @@ import type {
   ArchiveChatLessonsEnum,
   CallStartReading,
   ChatApprovalMode,
+  ChatSearchThread,
   CloseRunGoalDtoGoalClosingStatus,
   GlobalChatSearchHit,
   HandoffTargetDto,
@@ -140,7 +141,12 @@ import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { readSurfaceRow } from './a2ui-payload';
 import { ChatActionChips } from './action-chip';
-import { type ActivityPreset, type ActivityWindow } from './activity-window';
+import {
+  type ActivityPreset,
+  type ActivityWindow,
+  inWindow,
+  windowOfPreset,
+} from './activity-window';
 import {
   type AgentActivity,
   type AgentDisplay,
@@ -316,7 +322,7 @@ import {
   requestsClosedOnDaemon,
   withAnchors,
 } from './history-anchors';
-import type { HostedThread } from './hosted-thread';
+import type { HostedThread, ThreadMessage } from './hosted-thread';
 import { startChangeChat } from './improvement-chat-setup';
 import { foldsHolding } from './jump-folds';
 import { jumpAnchorProps } from './jump-target';
@@ -430,7 +436,7 @@ import {
   runGroupSummary,
   splitPinnedRuns,
 } from './run-group';
-import { inScope } from './run-list-pages';
+import { inScope, sameWindow } from './run-list-pages';
 import { RunMemberChip } from './run-member-chip';
 import {
   type MemberCliSettings,
@@ -671,6 +677,7 @@ import { useChatChanges } from './use-chat-changes';
 import {
   type ChatListScope,
   findRunRow,
+  type MissedRun,
   REMOTE_HISTORY_PAGE,
   useChatRun,
 } from './use-chat-run';
@@ -683,6 +690,7 @@ import {
   useFileAttach,
 } from './use-file-attach';
 import { type GitNotice, useGitInfo } from './use-git-info';
+import { useLandingClear } from './use-landing-clear';
 import type { TaskReader } from './use-live-task';
 import {
   type QueueSendTerms,
@@ -1220,6 +1228,9 @@ const EMPTY_RECENT_CONFIG_DIRS: readonly string[] = [];
 const NO_HELD_RUNS: ReadonlySet<string> = new Set();
 const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 const NO_WAIT_READINGS: readonly WaitReading[] = [];
+const NO_SECTIONS: ReadonlySet<string> = new Set();
+/** How often a list of today's chats checks that it is still today. */
+const DAY_CHECK_MS = 60_000;
 
 /** How long a link's ask to open a call card waits for the card to be drawn. */
 const OPEN_CALL_WAIT_MS = 10_000;
@@ -1229,6 +1240,33 @@ interface RunTrigger {
   id: string;
   name: string;
   agent: CliKind;
+}
+
+/** Why the chat list shows no chat, and the press that takes the narrowing off. */
+function EmptyChatList({
+  message,
+  reset,
+}: {
+  message: string;
+  reset: { label: string; onPress: () => void } | null;
+}): React.JSX.Element {
+  return (
+    <li
+      data-slot="empty-chat-list"
+      className="flex flex-col items-start gap-[6px] px-[16px] py-[8px] text-[13px] text-muted-foreground">
+      <span>{message}</span>
+      {reset === null ? null : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={PHONE_TOUCH_REACH_TALL_CLASS}
+          onClick={reset.onPress}>
+          {reset.label}
+        </Button>
+      )}
+    </li>
+  );
 }
 
 function runTriggersOf(team: Team): RunTrigger[] {
@@ -1265,6 +1303,7 @@ export function Chats({
   onOpenKnowledge,
   onOpenTeam,
   onOpenProject,
+  onOpenManagerMessage,
   onOpenTerminal,
   onOpenAgentTerminal,
   terminalOpen = false,
@@ -1327,6 +1366,11 @@ export function Chats({
    * own. Absent, the menu opens the configurations dialog instead.
    */
   onOpenProject?: (projectId: string | null) => void;
+  /**
+   * Take the app to the command center with this message of the manager's chat
+   * on show — a search hit in the one conversation no chat list holds.
+   */
+  onOpenManagerMessage?: (message: ThreadMessage) => void;
   /**
    * A thread another screen has asked to have opened, or null.
    *
@@ -1489,7 +1533,12 @@ export function Chats({
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
   const [listHiddenByUser, setListHiddenByUser] = useState(false);
-  const [listRenameRequest, setListRenameRequest] = useState(0);
+  const [renameTarget, setRenameTarget] = useState<{
+    runId: string;
+    seq: number;
+  } | null>(null);
+  const renameSeq = useRef(0);
+  const renameTaken = useLatestCallback((): void => setRenameTarget(null), []);
   const [composerSettingsRequest, setComposerSettingsRequest] = useState(0);
   /**
    * Whether a phone shows the new-chat COMPOSER page rather than the chat
@@ -1560,11 +1609,8 @@ export function Chats({
   // The paperclip. Images join the stage above; anything else becomes a path
   // in the text — its own on the Mac, an uploaded copy's on a phone — written
   // into whichever draft it was picked for. See `useFileAttach`.
-  const fileAttach = useFileAttach({
-    remote: isRemoteRuntime(),
-    stageImages: attachments.addFiles,
-    resolvePath: (file) => window.geniro.filePath(file),
-    upload: async (file) =>
+  const uploadFile = useLatestCallback(
+    async (file: File): Promise<string> =>
       (
         await chatApi.uploadChatFile(
           {
@@ -1576,6 +1622,13 @@ export function Chats({
           { signal: AbortSignal.timeout(CHAT_UPLOAD_TIMEOUT_MS) },
         )
       ).path,
+    [],
+  );
+  const fileAttach = useFileAttach({
+    remote: isRemoteRuntime(),
+    stageImages: attachments.addFiles,
+    resolvePath: (file) => window.geniro.filePath(file),
+    upload: uploadFile,
     currentOwner: () => composerOwnerRef.current,
     deliver: (owner, paths) => {
       if (owner === composerOwnerRef.current) {
@@ -1664,6 +1717,7 @@ export function Chats({
   );
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [sessionsAsk, setSessionsAsk] = useState(0);
   /** The strip's plain sentence for a send that failed, with its technical text and whether Retry can resend the composer. */
   const [sendFailure, setSendFailure] = useState<
     (SendFailure & { box: string; retry: boolean }) | null
@@ -1892,6 +1946,9 @@ export function Chats({
     (runId: string, deliveryIds: string[], rowId: string) => void
   >(() => {});
   const onRowRef = useRef<(row: ChatItem, live: boolean) => void>(() => {});
+  const onRunMissedRef = useRef<(runId: string, outcome: MissedRun) => void>(
+    () => {},
+  );
   /** A turn's ending already reported to the hosting surface, since the turn started. */
   const turnEndReportedRef = useRef(false);
   const onTurnEndRef = useRef<(runId: string) => void>(() => {
@@ -2096,6 +2153,7 @@ export function Chats({
     arrivalsBase,
     loadOlder,
     loadAround,
+    dropAround,
     loadNewer,
     returnToTail,
     awayFromTail,
@@ -2137,6 +2195,7 @@ export function Chats({
     showActivityWindow,
     addRun,
     placeRun,
+    patchRuns,
     currentAnswer,
     dropRun,
     refileChangedRuns,
@@ -2164,6 +2223,7 @@ export function Chats({
     onLiveUnsentRef,
     onRowRef,
     onTurnEndRef,
+    onRunMissedRef,
     pinned: hosted === null ? null : { open: hosted.open },
   });
 
@@ -2334,6 +2394,24 @@ export function Chats({
   ]);
 
   const [activityPreset, setActivityPreset] = useState<ActivityPreset>('any');
+  useEffect(() => {
+    if (activityPreset === 'any' || activityPreset === 'custom') {
+      return;
+    }
+    const moveWithTheDay = (): void => {
+      const now = windowOfPreset(activityPreset, new Date());
+      if (!sameWindow(now, activityWindow)) {
+        showActivityWindow(now);
+      }
+    };
+    moveWithTheDay();
+    const timer = setInterval(moveWithTheDay, DAY_CHECK_MS);
+    window.addEventListener('focus', moveWithTheDay);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', moveWithTheDay);
+    };
+  }, [activityPreset, activityWindow, showActivityWindow]);
 
   const beforeSendGuards = useBeforeSendGuards();
   /**
@@ -2675,13 +2753,11 @@ export function Chats({
       markRenamed(runId);
       // Patch only the title — a concurrent WS item may have fresher
       // status/preview in state than this response's snapshot.
-      setRuns((prev) =>
-        prev.map((run) =>
-          run.id === updated.id ? { ...run, title: updated.title } : run,
-        ),
+      patchRuns((run) =>
+        run.id === updated.id ? { ...run, title: updated.title } : run,
       );
     },
-    [chatApi, markRenamed],
+    [chatApi, markRenamed, patchRuns],
   );
 
   // Rejects on failure so the notes field can keep its text and say so. Patches
@@ -2700,13 +2776,11 @@ export function Chats({
       if (notesWriteSeq.current.get(runId) !== seq) {
         return;
       }
-      setRuns((prev) =>
-        prev.map((run) =>
-          run.id === updated.id ? { ...run, notes: updated.notes } : run,
-        ),
+      patchRuns((run) =>
+        run.id === updated.id ? { ...run, notes: updated.notes } : run,
       );
     },
-    [chatApi],
+    [chatApi, patchRuns],
   );
 
   /**
@@ -2971,12 +3045,10 @@ export function Chats({
           const seated = new Map(
             band.map((row) => [row.id, row.pinnedPosition]),
           );
-          setRuns((prev) =>
-            prev.map((row) =>
-              seated.has(row.id)
-                ? { ...row, pinnedPosition: seated.get(row.id) ?? null }
-                : row,
-            ),
+          patchRuns((row) =>
+            seated.has(row.id)
+              ? { ...row, pinnedPosition: seated.get(row.id) ?? null }
+              : row,
           );
         })
         .catch((err: unknown) =>
@@ -3130,10 +3202,8 @@ export function Chats({
     try {
       await groupApi.deleteRunGroup({ groupId: group.id });
       setGroups((prev) => prev.filter((row) => row.id !== group.id));
-      setRuns((prev) =>
-        prev.map((run) =>
-          run.groupId === group.id ? { ...run, groupId: null } : run,
-        ),
+      patchRuns((run) =>
+        run.groupId === group.id ? { ...run, groupId: null } : run,
       );
       setDeletingGroup(null);
     } catch (err) {
@@ -3153,12 +3223,8 @@ export function Chats({
         // already holds.
         .setRunGroup({ runId, setRunGroupDto: { groupId } })
         .then((updated) =>
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === updated.id
-                ? { ...run, groupId: updated.groupId }
-                : run,
-            ),
+          patchRuns((run) =>
+            run.id === updated.id ? { ...run, groupId: updated.groupId } : run,
           ),
         )
         .catch((err: unknown) =>
@@ -3183,12 +3249,10 @@ export function Chats({
           const seated = new Map(
             affected.map((run) => [run.id, run.pinnedPosition]),
           );
-          setRuns((prev) =>
-            prev.map((run) =>
-              seated.has(run.id)
-                ? { ...run, pinnedPosition: seated.get(run.id) ?? null }
-                : run,
-            ),
+          patchRuns((run) =>
+            seated.has(run.id)
+              ? { ...run, pinnedPosition: seated.get(run.id) ?? null }
+              : run,
           );
         })
         .catch((err: unknown) =>
@@ -3206,10 +3270,8 @@ export function Chats({
       void chatApi
         .setRunColor({ runId, setRunColorDto: { color } })
         .then((updated) => {
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === updated.id ? { ...run, color: updated.color } : run,
-            ),
+          patchRuns((run) =>
+            run.id === updated.id ? { ...run, color: updated.color } : run,
           );
         })
         .catch((err: unknown) =>
@@ -4531,7 +4593,7 @@ export function Chats({
   // The hit waiting for its thread to load. Any other thread opened before it
   // lands — including going back to the one it was picked from — drops it.
   const [globalSearchTarget, setGlobalSearchTarget] = useState<{
-    hit: GlobalChatSearchHit;
+    hit: ThreadMessage;
     from: string | null;
     arrived: boolean;
   } | null>(null);
@@ -4659,9 +4721,17 @@ export function Chats({
     followingRef,
     setAboveTail,
     loadAround,
+    dropAround,
     returnToTail,
     calls: callJumps,
     foldsHolding: foldsOfRow,
+  });
+  const transcriptFloatsRef = useRef<HTMLDivElement | null>(null);
+  const latestCoversLanding = useLandingClear({
+    threadId: activeRunId,
+    mark,
+    endRef: transcriptEndRef,
+    floatsRef: transcriptFloatsRef,
   });
   const jumpToSeq = useLatestCallback(
     (
@@ -4720,8 +4790,15 @@ export function Chats({
   }, [chatSearchSignal, isHosted]);
 
   const openGlobalSearchHit = useLatestCallback(
-    (hit: GlobalChatSearchHit): void => {
+    (hit: GlobalChatSearchHit, thread?: ChatSearchThread): void => {
       setGlobalSearchOpen(false);
+      if (
+        thread?.commandCenter === true &&
+        onOpenManagerMessage !== undefined
+      ) {
+        onOpenManagerMessage({ runId: hit.runId, seq: hit.seq });
+        return;
+      }
       setGlobalSearchTarget({
         hit,
         from: activeRunIdRef.current,
@@ -4752,8 +4829,23 @@ export function Chats({
       activityWindow,
       showActivityWindow,
       runsRef,
+      onOpenManagerMessage,
     ],
   );
+  const hostedMessage = hosted?.showMessage ?? null;
+  const onHostedMessageTaken = hosted?.onMessageTaken;
+  useEffect(() => {
+    if (hostedMessage === null || !active) {
+      return;
+    }
+    const from = activeRunIdRef.current;
+    setGlobalSearchTarget({
+      hit: hostedMessage,
+      from,
+      arrived: hostedMessage.runId === from,
+    });
+    onHostedMessageTaken?.();
+  }, [hostedMessage, active, onHostedMessageTaken, activeRunIdRef]);
 
   const openChatSearch = useLatestCallback((): void => setSearchOpen(true), []);
   const loadTeamPreview = useLatestCallback(
@@ -5141,9 +5233,7 @@ export function Chats({
           runId,
           updateChatSettingsDto: patch,
         });
-        setRuns((prev) =>
-          prev.map((run) => (run.id === updated.id ? updated : run)),
-        );
+        patchRuns((run) => (run.id === updated.id ? updated : run));
         void rememberSystemChatSetup(updated);
         settleSettingsChange(runId, CHAT_SETTINGS_SOURCE, null);
       } catch (err) {
@@ -5448,6 +5538,7 @@ export function Chats({
     sessionAgent,
     sessionProfileDirs,
     sessionQueryAsked,
+    sessionsAsk,
     agentsApi,
   ]);
 
@@ -5834,23 +5925,33 @@ export function Chats({
    * `closeOpenThread` resets the composer as well as leaving the room, and the hook
    * holds neither.
    */
-  useEffect(
-    () =>
-      client.onRunDeleted((runId) => {
-        forgetContextReading(runId);
-        forgetThread(runId);
-        forgetReadMark(runId);
-        dropRun(runId, closeOpenThread);
-        // A deleted thread's analysis went with it (the daemon's cascade), so
-        // its setup dialog has no subject left.
-        setAnalysisSetup((open) =>
-          open?.subject.kind === 'thread' && open.subject.run.id === runId
-            ? null
-            : open,
-        );
-      }),
-    [client, dropRun, closeOpenThread, forgetContextReading],
+  const forgetDeletedRun = useLatestCallback(
+    (runId: string): void => {
+      forgetContextReading(runId);
+      forgetThread(runId);
+      forgetReadMark(runId);
+      dropRun(runId, closeOpenThread);
+      // A deleted thread's analysis went with it (the daemon's cascade), so
+      // its setup dialog has no subject left.
+      setAnalysisSetup((open) =>
+        open?.subject.kind === 'thread' && open.subject.run.id === runId
+          ? null
+          : open,
+      );
+    },
+    [dropRun, closeOpenThread, forgetContextReading],
   );
+  useEffect(
+    () => client.onRunDeleted(forgetDeletedRun),
+    [client, forgetDeletedRun],
+  );
+  onRunMissedRef.current = (runId, outcome): void => {
+    if (outcome === 'deleted') {
+      forgetDeletedRun(runId);
+    } else if (activeRunIdRef.current === runId) {
+      closeOpenThread();
+    }
+  };
 
   /**
    * A run re-filed somewhere else — archived, unarchived, renamed, pinned or
@@ -5880,6 +5981,10 @@ export function Chats({
   useEffect(
     () => client.onGroupsChanged(refreshGroups),
     [client, refreshGroups],
+  );
+  useEffect(
+    () => (isHosted ? undefined : client.onReconnect(() => refreshGroups())),
+    [client, isHosted, refreshGroups],
   );
 
   /**
@@ -7595,8 +7700,15 @@ export function Chats({
         }
         return capabilities.followUps.find((f) => f.agent === agent) ?? null;
       },
+      upload: uploadFile,
     };
-  }, [activeTeamRunId, callQueues, settleStalledCall, capabilities]);
+  }, [
+    activeTeamRunId,
+    callQueues,
+    settleStalledCall,
+    capabilities,
+    uploadFile,
+  ]);
   // User messages a turn accepted and then dropped because it ended before
   // the agent took them, each drawn "not sent" with a Resend.
   const notSentIds = useMemo(
@@ -10224,10 +10336,11 @@ export function Chats({
         );
   const review = useReviewComments({
     api: chatApi,
-    teamApi: activeTeamId === null ? null : teamApi,
+    teamApi,
     client,
     replyTo,
     runId: activeRunId,
+    isTeam: activeTeamId !== null,
     agentWorking:
       activeTeamId === null
         ? runState.turnStartedAt !== null
@@ -10248,12 +10361,18 @@ export function Chats({
       setRosterReview({ group, result }),
     [],
   );
+  const rosterReviewStatus = hosted?.shelfRoster?.pullRequests.find(
+    (group) => group.id === rosterReview?.group.id,
+  )?.status;
   const rosterReviewComments = useReviewComments({
     api: chatApi,
-    teamApi: rosterReview?.group.teamRun === true ? teamApi : null,
+    teamApi,
     client,
     runId: rosterReview?.group.id ?? null,
-    agentWorking: rosterReview?.group.status?.status === 'running',
+    isTeam: rosterReview?.group.teamRun === true,
+    agentWorking: rosterReviewStatus
+      ? rosterReviewStatus.status === 'running'
+      : null,
   });
   const rosterReviewPlan = useMemo(
     () =>
@@ -12732,6 +12851,23 @@ export function Chats({
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
+  // A filter opens every section for the rows it found; what is folded while it
+  // is on lasts as long as the filter and leaves the saved folding alone.
+  const [filterFolded, setFilterFolded] =
+    useState<ReadonlySet<string>>(NO_SECTIONS);
+  const pickListFilter = (filter: ChatListFilter): void => {
+    setListFilter(filter);
+    setFilterFolded(NO_SECTIONS);
+  };
+  const toggleFiltered = useLatestCallback((sectionKey: string): void => {
+    setFilterFolded((current) => {
+      const next = new Set(current);
+      if (!next.delete(sectionKey)) {
+        next.add(sectionKey);
+      }
+      return next;
+    });
+  }, []);
   // Waiting reads the same readings as the title bar and the tab bar's
   // badge, system chats included, so the three counts are one number;
   // Working counts every section the filter shows, System included.
@@ -12773,7 +12909,7 @@ export function Chats({
     const { pinned, rest } = splitPinnedRuns(section.runs);
     const folded = previewSectionRuns(rest, {
       keep: (run) => {
-        if (run.id === activeRunId) {
+        if (run.id === activeRunId || listFilter !== 'all') {
           return true;
         }
         const status = sidebarRunStatus(run);
@@ -12786,12 +12922,17 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
-    // A filter opens the System section, whose chats it counts.
-    const sectionCollapsed = section.system
-      ? !systemOpen && listFilter === 'all'
-      : ungroupedLabel && !ungroupedOpen;
+    const savedCollapsed =
+      section.group?.collapsed ??
+      (section.system ? !systemOpen : ungroupedLabel && !ungroupedOpen);
+    const sectionCollapsed =
+      listFilter === 'all' ? savedCollapsed : filterFolded.has(sectionKey);
     return {
       ...section,
+      group:
+        section.group === null || section.group.collapsed === sectionCollapsed
+          ? section.group
+          : { ...section.group, collapsed: sectionCollapsed },
       sectionKey,
       drawn: [...pinned, ...(showingAll ? rest : folded.visible)],
       folded,
@@ -12801,10 +12942,41 @@ export function Chats({
     };
   });
   const drawnRunIds = sectionLayouts.flatMap((layout) =>
-    (layout.group?.collapsed ?? layout.sectionCollapsed)
-      ? []
-      : layout.drawn.map((run) => run.id),
+    layout.sectionCollapsed ? [] : layout.drawn.map((run) => run.id),
   );
+
+  useEffect(() => setRenameTarget(null), [activeRunId]);
+  /** The thread is named in its row, so whatever hides that row gives way first. */
+  const renameOpenThread = (): void => {
+    if (activeRun === null) {
+      return;
+    }
+    showList();
+    if (!inScope(activeRun, chatScope, null)) {
+      showScope('all');
+    }
+    if (
+      !runs.some((run) => run.id === activeRun.id) &&
+      !inWindow(activeRun, activityWindow)
+    ) {
+      setActivityPreset('any');
+      showActivityWindow(null);
+    }
+    if (listFilter !== 'all' && !listFilterMatches(activeRun, listFilter)) {
+      pickListFilter('all');
+    }
+    const group = groups.find((entry) => entry.id === activeRun.groupId);
+    if (isSystemChat(activeRun)) {
+      setSystemOpen(true);
+    } else if (group === undefined) {
+      setUngroupedOpen(true);
+    } else if (group.collapsed) {
+      handleToggleGroup(group.id, false);
+    }
+    setFilterFolded(NO_SECTIONS);
+    renameSeq.current += 1;
+    setRenameTarget({ runId: activeRun.id, seq: renameSeq.current });
+  };
 
   const runCommand = useLatestCallback(
     (kind: ChatCommand['kind']): void => {
@@ -12862,8 +13034,7 @@ export function Chats({
         if (activeRunId === null || narrowViewport) {
           return false;
         }
-        showList();
-        setListRenameRequest((count) => count + 1);
+        renameOpenThread();
       },
       browser: () => {
         if (!browserEnabled || activeRunId === null) {
@@ -13315,6 +13486,7 @@ export function Chats({
       <FolderChangesChip
         reading={changesReading}
         comments={reviewCounts}
+        reviewWaiting={review.sending === 'waiting'}
         onOpen={openChatChanges}
       />
       <ThreadPullRequestChips
@@ -13701,7 +13873,7 @@ export function Chats({
                                 ),
                             }}
                             filter={listFilter}
-                            onFilter={setListFilter}
+                            onFilter={pickListFilter}
                             waitingCount={listCounts.waiting}
                             workingCount={listCounts.working}
                             newChat={
@@ -13775,10 +13947,11 @@ export function Chats({
                                         deciding={decidingRuns.has(run.id)}
                                         naming={namingRunIds.has(run.id)}
                                         renameRequest={
-                                          run.id === activeRunId
-                                            ? listRenameRequest
+                                          run.id === renameTarget?.runId
+                                            ? renameTarget.seq
                                             : 0
                                         }
+                                        onRenameTaken={renameTaken}
                                         label={runLabel(
                                           run,
                                           teamNames,
@@ -13988,7 +14161,11 @@ export function Chats({
                                               namingGroupId === group.id
                                             }
                                             onNameFocused={clearNamingGroup}
-                                            onToggle={handleToggleGroup}
+                                            onToggle={
+                                              listFilter === 'all'
+                                                ? handleToggleGroup
+                                                : toggleFiltered
+                                            }
                                             onRename={handleRenameGroup}
                                             onCommand={handleGroupCommand}
                                             teams={teams}
@@ -13998,9 +14175,11 @@ export function Chats({
                                         ) : system ? (
                                           <SectionToggle
                                             slot="system-label"
-                                            open={systemOpen}
+                                            open={!sectionCollapsed}
                                             onToggle={() =>
-                                              setSystemOpen((open) => !open)
+                                              listFilter === 'all'
+                                                ? setSystemOpen((open) => !open)
+                                                : toggleFiltered(sectionKey)
                                             }
                                             icon={
                                               <ScanSearch
@@ -14019,9 +14198,13 @@ export function Chats({
                                           // moment anything sits above them.
                                           <SectionToggle
                                             slot="ungrouped-label"
-                                            open={ungroupedOpen}
+                                            open={!sectionCollapsed}
                                             onToggle={() =>
-                                              setUngroupedOpen((open) => !open)
+                                              listFilter === 'all'
+                                                ? setUngroupedOpen(
+                                                    (open) => !open,
+                                                  )
+                                                : toggleFiltered(sectionKey)
                                             }
                                             label="Ungrouped"
                                             count={sectionRuns.length}
@@ -14038,7 +14221,7 @@ export function Chats({
                                         // as a 4px orphan tick under the header. The
                                         // section is the drop target either way, so an
                                         // empty group can still be dropped into.
-                                        group.collapsed ||
+                                        sectionCollapsed ||
                                           rows.length === 0 ? null : (
                                           // The group's chats are ENCLOSED: indented, and
                                           // hung off a rail in the group's own colour, so
@@ -14069,12 +14252,41 @@ export function Chats({
                                       />
                                     </li>
                                   ) : (
-                                    <li className="px-[16px] py-[8px] text-[13px] text-muted-foreground">
-                                      {chatScope === 'archived'
-                                        ? 'Nothing archived yet'
-                                        : 'No chats yet'}
-                                    </li>
+                                    <EmptyChatList
+                                      message={
+                                        activityWindow === null
+                                          ? chatScope === 'archived'
+                                            ? 'Nothing archived yet'
+                                            : 'No chats yet'
+                                          : chatScope === 'archived'
+                                            ? 'No archived chats active in these dates'
+                                            : 'No chats active in these dates'
+                                      }
+                                      reset={
+                                        activityWindow === null
+                                          ? null
+                                          : {
+                                              label: 'Show any time',
+                                              onPress: () => {
+                                                setActivityPreset('any');
+                                                showActivityWindow(null);
+                                              },
+                                            }
+                                      }
+                                    />
                                   )
+                                ) : sectionLayouts.length === 0 ? (
+                                  <EmptyChatList
+                                    message={
+                                      listFilter === 'waiting'
+                                        ? 'No chats are waiting on you'
+                                        : 'No chats are working'
+                                    }
+                                    reset={{
+                                      label: 'Show all',
+                                      onPress: () => pickListFilter('all'),
+                                    }}
+                                  />
                                 ) : null}
                                 {hasOlderRuns ? (
                                   <li>
@@ -14567,6 +14779,7 @@ export function Chats({
                                 changesReading?.partial === true
                               }
                               unsentComments={unsentComments}
+                              reviewWaiting={review.sending === 'waiting'}
                               onOpenChanges={openChatChanges}
                               inspectorOpen={inspectorOpen}
                               onTogglePanel={() =>
@@ -14639,14 +14852,7 @@ export function Chats({
                               branch={null}
                               workplace={activeRun.workplace}
                               onRename={
-                                narrowViewport
-                                  ? undefined
-                                  : () => {
-                                      showList();
-                                      setListRenameRequest(
-                                        (count) => count + 1,
-                                      );
-                                    }
+                                narrowViewport ? undefined : renameOpenThread
                               }
                               onShowList={listCollapsed ? showList : undefined}
                               terminalOpen={terminalOpen}
@@ -15023,11 +15229,15 @@ export function Chats({
                     middle of the conversation — there the button is the only way
                     back, and it has to FETCH rather than scroll. */}
                               <div
+                                ref={transcriptFloatsRef}
                                 data-slot="transcript-floats"
                                 style={FLOAT_COLUMN_GUTTER}
                                 className="pointer-events-none relative z-10 h-0">
                                 <JumpToLatest
-                                  visible={aboveTail || awayFromTail}
+                                  visible={
+                                    (aboveTail || awayFromTail) &&
+                                    !latestCoversLanding
+                                  }
                                   count={arrivedBelowCount}
                                   catchUp={shownCatchUp}
                                   onRetry={retryCatchUp}
@@ -15859,6 +16069,7 @@ export function Chats({
                         loading={sessionsLoading}
                         error={sessionsError}
                         busyId={resumingSessionId}
+                        onRetry={() => setSessionsAsk((count) => count + 1)}
                         onClose={() => setSessionPickerOpen(false)}
                         onResume={(row) => void resumeSession(row)}
                       />

@@ -232,6 +232,12 @@ export function registryNameOf(name: string): string {
   return cleaned.length > 0 ? cleaned : 'server';
 }
 
+/** A registry name with a number after it, the name cut so the number always fits: each number gives another name. */
+export function numberedRegistryName(name: string, number: number): string {
+  const tail = `-${number}`;
+  return `${name.slice(0, MCP_SERVER_NAME_MAX - tail.length).replace(/[-_]+$/, '')}${tail}`;
+}
+
 /** A key written into a server's address or command line. */
 export function keyInDefinitionOf(definition: CliMcpDefinition): boolean {
   if (definition.kind === 'command') {

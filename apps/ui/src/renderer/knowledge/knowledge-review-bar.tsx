@@ -132,7 +132,6 @@ export function ReviewActions({
         />
       ) : null}
       <ConfirmActionButton
-        key={`reject ${revision.id}`}
         variant={touch ? 'secondary' : 'ghost'}
         className={size}
         question={`Reject this ${isNew ? 'document' : 'change'}?`}
@@ -144,6 +143,7 @@ export function ReviewActions({
         confirmLabel="Reject"
         busyLabel="Rejecting…"
         confirmVariant="destructive"
+        subject={revision.id}
         onConfirm={onReject}>
         Reject
       </ConfirmActionButton>
@@ -157,7 +157,6 @@ export function ReviewActions({
         </Button>
       ) : (
         <ConfirmActionButton
-          key={`approve ${revision.id}`}
           variant="default"
           className={size}
           question={approve.question}
@@ -165,6 +164,7 @@ export function ReviewActions({
           confirmLabel={approve.label}
           busyLabel="Approving…"
           confirmVariant="default"
+          subject={revision.id}
           onConfirm={onApprove}>
           {approve.label}
         </ConfirmActionButton>

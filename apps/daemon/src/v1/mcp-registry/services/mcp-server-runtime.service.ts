@@ -10,6 +10,8 @@ import {
 import { BadRequestException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { buildChildEnv } from '../../agents/utils/child-env';
+import { registerSecret } from '../../diagnostics/utils/redact';
 import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
 import {
@@ -19,8 +21,10 @@ import {
   type McpServerFile,
   type McpServerStatus,
 } from '../mcp-registry.types';
+import { fillEnvReferences } from '../utils/env-references';
 import { gatewayDropsOf } from '../utils/gateway-drops';
 import { secretNamesOf } from '../utils/mcp-server-file';
+import { looksSecret } from '../utils/secret-like';
 import { SilentServerRetries } from '../utils/silent-server-retries';
 import {
   McpClientPool,
@@ -138,6 +142,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     { at: number; read: Promise<StoredSecrets> }
   >();
   private readonly settling = new Map<string, Promise<void>>();
+  /** The question each refused connection led to: its outcome and the check that made it both want the answer. */
+  private readonly offerAsks = new WeakMap<
+    McpConnectionOutcome,
+    Promise<boolean>
+  >();
   /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
   private readonly launchRevisions = new Map<string, string>();
   private readonly folderLists = new McpFolderLists();
@@ -225,6 +234,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         null,
         null,
       );
+    }
+    const unset = unsetVariablesOf(server);
+    if (unset.length > 0) {
+      return this.state('failed', variablesNotSet(unset), [], null, null);
     }
     const signIn =
       server.auth === 'oauth'
@@ -365,6 +378,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(
         'MCP_SERVER_NOT_READY',
         `${name} is not ready: ${KEYCHAIN_NOT_ANSWERING}`,
+      );
+    }
+    const unset = unsetVariablesOf(server);
+    if (unset.length > 0) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_READY',
+        `${name} is not ready: ${variablesNotSet(unset)}`,
       );
     }
     const revision = revisionOf(id, stored, bundle);
@@ -687,10 +707,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * A server set to keys or none that answered 401: ask it whether it offers its own
    * sign-in, so its row offers Sign in instead of a key. True once asked.
    */
-  private async askSignInOfferIfRefused(id: string): Promise<boolean> {
-    if (this.pool.lastOutcome(id)?.unauthorized !== true) {
-      return false;
+  private askSignInOfferIfRefused(id: string): Promise<boolean> {
+    const outcome = this.pool.lastOutcome(id);
+    if (outcome?.unauthorized !== true) {
+      return Promise.resolve(false);
     }
+    const asked = this.offerAsks.get(outcome) ?? this.askSignInOffer(id);
+    this.offerAsks.set(outcome, asked);
+    return asked;
+  }
+
+  private async askSignInOffer(id: string): Promise<boolean> {
     const { projectId, name } = partsOfId(id);
     const server = (await this.store.files(projectId).get(name))?.value;
     if (
@@ -913,19 +940,49 @@ function missingSecrets(
   ];
 }
 
-/** The plain values of the file and the secret ones of the Keychain, merged. */
+/** The plain values of the file, their references filled, and the secret ones of the Keychain, merged. */
 function valuesOf(
   values: McpServerFile['env'],
   secrets: Record<string, string> | undefined,
 ): Record<string, string> {
   const out: Record<string, string> = {};
+  const env = buildChildEnv();
   for (const [key, value] of Object.entries(values ?? {})) {
-    const resolved = typeof value === 'string' ? value : secrets?.[key];
-    if (resolved !== undefined) {
-      out[key] = resolved;
+    if (typeof value === 'string') {
+      const filled = fillEnvReferences(value, env);
+      for (const found of filled.used) {
+        if (looksSecret(key, found)) {
+          registerSecret(found, 'MCP server secret');
+        }
+      }
+      out[key] = filled.value;
+    } else if (secrets?.[key] !== undefined) {
+      out[key] = secrets[key];
     }
   }
   return out;
+}
+
+/** The variables the file's plain values name and a child of the daemon would not have. */
+function unsetVariablesOf(server: McpServerFile): string[] {
+  const plain = [
+    ...Object.values(server.env ?? {}),
+    ...Object.values(server.headers ?? {}),
+  ].filter(
+    (value): value is string =>
+      typeof value === 'string' && value.includes('${'),
+  );
+  if (plain.length === 0) {
+    return [];
+  }
+  const env = buildChildEnv();
+  return [
+    ...new Set(plain.flatMap((value) => fillEnvReferences(value, env).unset)),
+  ];
+}
+
+function variablesNotSet(names: readonly string[]): string {
+  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not set in Geniro’s environment — edit the server and write ${names.length === 1 ? 'its value' : 'their values'}`;
 }
 
 /** Changes with the file's text and its secret values; never holds a value itself. */

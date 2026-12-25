@@ -366,6 +366,28 @@ describe('startCardPress', () => {
     expect(d.discardWorktree).not.toHaveBeenCalled();
   });
 
+  it('keeps the worktree when the daemon has not answered the start in time, though the card is nobody’s yet', async () => {
+    daemon({ card: card(), projectFolder: '/repo', start: { status: 201 } });
+    const answered = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        throw new DOMException('The operation timed out', 'TimeoutError');
+      }
+      return answered(url, init);
+    });
+    const d = deps();
+
+    const result = await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(d.discardWorktree).not.toHaveBeenCalled();
+  });
+
   it('logs a worktree it could not give back, and still answers the refusal', async () => {
     daemon({
       card: card(),

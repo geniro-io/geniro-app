@@ -436,8 +436,22 @@ async function cardToRun(
   };
 }
 
+/**
+ * A refusal that will not change by waiting: a 4xx other than a 409, which
+ * another start's work explains. A 5xx or a dropped connection is the daemon's
+ * trouble, not the start's.
+ */
+export function isRefusedForGood(error: unknown): boolean {
+  return (
+    error instanceof DaemonRefusal &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 409
+  );
+}
+
 /** The daemon's own sentence for a refusal, the words for no answer, else the error's text. */
-function sentenceOf(error: unknown): string {
+export function sentenceOf(error: unknown): string {
   if (error instanceof DaemonSilence) {
     return error.said;
   }
@@ -472,7 +486,7 @@ export async function reportFailure(
   handle: DaemonHandle,
   path: string,
   line: string,
-  cause?: 'checkout',
+  cause?: 'checkout' | 'start',
 ): Promise<void> {
   await daemonPost(
     handle,
@@ -498,7 +512,10 @@ export async function reportFailure(
  * have moved the card yet. Otherwise the card is read, and one now in
  * `in_progress` is being worked. A card that is GONE holds nothing; any
  * other failure to read it keeps the worktree — a stray costs disk, a wrong
- * guess costs an agent its working directory.
+ * guess costs an agent its working directory. A start the daemon never
+ * answered keeps it too: starts of one project wait in line there, so this one
+ * may still begin, and the card reads as nobody's until it does. The next start
+ * of the card reuses the worktree.
  *
  * TWIN: `renderer/tasks/use-board.ts` asks the same question after a refused
  * press — main and the renderer share no code for it.
@@ -509,6 +526,9 @@ export async function mayGiveBack(
   taskId: string,
   refusal: unknown,
 ): Promise<boolean> {
+  if (refusal instanceof DaemonSilence) {
+    return false;
+  }
   if (
     refusal instanceof DaemonRefusal &&
     refusal.code !== null &&

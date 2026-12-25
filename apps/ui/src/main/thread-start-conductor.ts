@@ -4,6 +4,7 @@ import {
   daemonRead,
   DaemonRefusal,
   isCheckoutNotFree,
+  isRefusedForGood,
   mayGiveBack,
   messageOf,
   prepareRunWorktree,
@@ -219,7 +220,7 @@ export class ThreadStartConductor {
       }
       if (!(await mayGiveBack(this.deps, handle, start.taskId, error))) {
         this.deps.log(
-          `thread start left the worktree for "${start.title}" in place: another start of the card is using it`,
+          `thread start left the worktree for "${start.title}" in place: a start of the card may be using it`,
         );
         return;
       }
@@ -328,19 +329,5 @@ function isTakenByAnotherDrain(error: unknown): boolean {
     error instanceof DaemonRefusal &&
     error.status === 409 &&
     error.code === 'START_TAKEN'
-  );
-}
-
-/**
- * A refusal that will not change by waiting: a 4xx other than the 409 that
- * means another start already holds the card. A 409 is left for the next
- * tick; a 5xx or a dropped connection is the daemon's trouble, not the start's.
- */
-function isRefusedForGood(error: unknown): boolean {
-  return (
-    error instanceof DaemonRefusal &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 409
   );
 }

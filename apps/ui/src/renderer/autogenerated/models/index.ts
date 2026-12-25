@@ -3157,7 +3157,7 @@ export interface BlockedTask {
      */
     detail?: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), or the checkout it works in getting free of other threads and uncommitted changes (checkout)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -3184,7 +3184,8 @@ export const BlockedTaskKind = {
     Worktree: 'worktree',
     Overlay: 'overlay',
     Dependency: 'dependency',
-    Checkout: 'checkout'
+    Checkout: 'checkout',
+    Start: 'start'
 } as const;
 export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKind];
 
@@ -6521,10 +6522,10 @@ export interface CreateProjectDto {
     autopilotEnabled?: boolean;
     /**
      * 
-     * @type {TaskStatus}
+     * @type {CreateProjectDtoAutopilotIntakeStatus}
      * @memberof CreateProjectDto
      */
-    autopilotIntakeStatus?: TaskStatus;
+    autopilotIntakeStatus?: CreateProjectDtoAutopilotIntakeStatus;
     /**
      * 
      * @type {number}
@@ -6533,6 +6534,20 @@ export interface CreateProjectDto {
     autopilotMaxConcurrent?: number;
 }
 
+
+
+/**
+ * 
+ * @export
+ */
+export const CreateProjectDtoAutopilotIntakeStatus = {
+    Backlog: 'backlog',
+    Todo: 'todo',
+    InProgress: 'in_progress',
+    InReview: 'in_review',
+    Failed: 'failed'
+} as const;
+export type CreateProjectDtoAutopilotIntakeStatus = typeof CreateProjectDtoAutopilotIntakeStatus[keyof typeof CreateProjectDtoAutopilotIntakeStatus];
 
 /**
  * 
@@ -18788,7 +18803,7 @@ export interface ReorderTasksDto {
  */
 export interface ReportPrepareFailureDto {
     /**
-     * git's own line for why the worktree could not be made, or what is uncommitted in the checkout, shown on the board as the reason the card is held
+     * git's own line for why the worktree could not be made, what is uncommitted in the checkout, or the refusal of the start, shown on the board as the reason the card is held
      * @type {string}
      * @memberof ReportPrepareFailureDto
      */
@@ -18809,7 +18824,8 @@ export interface ReportPrepareFailureDto {
  */
 export const ReportPrepareFailureDtoTaskPrepareCause = {
     Worktree: 'worktree',
-    Checkout: 'checkout'
+    Checkout: 'checkout',
+    Start: 'start'
 } as const;
 export type ReportPrepareFailureDtoTaskPrepareCause = typeof ReportPrepareFailureDtoTaskPrepareCause[keyof typeof ReportPrepareFailureDtoTaskPrepareCause];
 
@@ -30049,10 +30065,10 @@ export interface UpdateProjectDto {
     autopilotEnabled?: boolean;
     /**
      * 
-     * @type {TaskStatus}
+     * @type {UpdateProjectDtoAutopilotIntakeStatus}
      * @memberof UpdateProjectDto
      */
-    autopilotIntakeStatus?: TaskStatus;
+    autopilotIntakeStatus?: UpdateProjectDtoAutopilotIntakeStatus;
     /**
      * 
      * @type {number}
@@ -30067,6 +30083,20 @@ export interface UpdateProjectDto {
     expectedInstructionsRevision?: number;
 }
 
+
+
+/**
+ * 
+ * @export
+ */
+export const UpdateProjectDtoAutopilotIntakeStatus = {
+    Backlog: 'backlog',
+    Todo: 'todo',
+    InProgress: 'in_progress',
+    InReview: 'in_review',
+    Failed: 'failed'
+} as const;
+export type UpdateProjectDtoAutopilotIntakeStatus = typeof UpdateProjectDtoAutopilotIntakeStatus[keyof typeof UpdateProjectDtoAutopilotIntakeStatus];
 
 /**
  * 

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { shareCoveredConnection } from './alert-strip';
 import { SideSheet } from './side-sheet';
 import { pushEscapeLayer } from './ui/escape-layers';
@@ -183,6 +184,59 @@ describe('SideSheet', () => {
         .click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the keyboard on Back when it opens as a phone page, and gives focus back when it closes', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    function Harness({ open }: { open: boolean }): React.JSX.Element {
+      return (
+        <>
+          <button type="button">Ada</button>
+          <SideSheet
+            open={open}
+            onClose={() => {}}
+            title="Ada"
+            phoneBar={{ title: 'Board' }}>
+            <p>body</p>
+          </SideSheet>
+        </>
+      );
+    }
+    const host = render(<Harness open={false} />);
+    const opener = host.querySelector('button')!;
+    opener.focus();
+
+    act(() => {
+      root!.render(<Harness open />);
+    });
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Back');
+
+    act(() => {
+      root!.render(<Harness open={false} />);
+    });
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('leaves focus on what opened it beside a desktop page', () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    onTestFinished(() => opener.remove());
+    opener.focus();
+
+    render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Ada"
+        phoneBar={{ title: 'Board' }}>
+        <p>body</p>
+      </SideSheet>,
+    );
+
+    expect(document.activeElement).toBe(opener);
   });
 
   it('stops a phone page above the tab bar while the keyboard is down', () => {

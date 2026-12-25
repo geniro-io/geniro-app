@@ -66,6 +66,7 @@ import {
   landsInArmedIntake,
   quietColumn,
   restartsFinishedCard,
+  takesCardsFrom,
 } from '../utils/armed-intake';
 import {
   BOARD_TOOL_CALLS,
@@ -284,7 +285,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         : `Autopilot ARMED on: ${armed
             .map(
               (project) =>
-                `${projectLabel(project)} (starts an agent on cards in \`${project.autopilotIntakeStatus}\`${
+                `${projectLabel(project)} (${takesCardsFrom(project.autopilotIntakeStatus) ? 'starts an agent on cards in' : 'starts nothing until a person picks an intake column other than'} \`${project.autopilotIntakeStatus}\`${
                   isBreakerOpen(project)
                     ? ' — currently paused by its failure breaker'
                     : limitHoldUntil(project) !== null
@@ -843,6 +844,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const armed =
       write.project.autopilotEnabled &&
+      takesCardsFrom(write.project.autopilotIntakeStatus) &&
       (write.changesCard ||
         (write.landing !== null &&
           landsInArmedIntake(write.project, write.landing)));

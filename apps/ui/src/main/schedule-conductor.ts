@@ -3,6 +3,7 @@ import {
   daemonPost,
   daemonPostRead,
   DaemonRefusal,
+  isRefusedForGood,
   messageOf,
   refusalLineOf,
   reportFailure,
@@ -254,15 +255,5 @@ function isTaken(error: unknown): boolean {
     error instanceof DaemonRefusal &&
     error.status === 409 &&
     error.code === 'SCHEDULE_FIRE_TAKEN'
-  );
-}
-
-/** A 4xx other than a 409 will not change by waiting; a 5xx or a dropped connection is the daemon's trouble. */
-function isRefusedForGood(error: unknown): boolean {
-  return (
-    error instanceof DaemonRefusal &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 409
   );
 }

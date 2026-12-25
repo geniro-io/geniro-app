@@ -5641,11 +5641,15 @@ export function Chats({
    * both, and its Send waits until the user picks who and what it is for.
    */
   const recipientGone = targetTeamGone || chosenProjectGone;
-  const settleGoneRecipient = useLatestCallback((): void => {
-    const empty =
+  const newChatBoxEmpty = useLatestCallback(
+    (): boolean =>
       composerOwnerRef.current === NEW_CHAT_DRAFT
         ? composerText.get() === '' && attachmentsRef.current.length === 0
-        : !draftsRef.current.has(NEW_CHAT_DRAFT);
+        : !draftsRef.current.has(NEW_CHAT_DRAFT),
+    [composerText],
+  );
+  const settleGoneRecipient = useLatestCallback((): void => {
+    const empty = newChatBoxEmpty();
     if (targetTeamGone && empty) {
       setTarget(CLI_KINDS[0]!);
     }
@@ -6249,15 +6253,17 @@ export function Chats({
    *  row filed away or deleted re-files itself, and a re-list would move and
    *  re-mark every other row in the same frame. */
   const closeOpenThread = useLatestCallback((): void => {
+    const unsent = !newChatBoxEmpty();
     deactivateRun();
     if (chosenProjectGone) {
       settleGoneRecipient();
       return;
     }
+    // A message still in the new-chat box keeps the project it was written for.
     setComposerProject((current) =>
-      current.source === 'folder' ? current : FOLDER_PROJECT,
+      unsent || current.source === 'folder' ? current : FOLDER_PROJECT,
     );
-  }, [deactivateRun, settleGoneRecipient]);
+  }, [deactivateRun, newChatBoxEmpty, settleGoneRecipient]);
 
   /** The sidebar's + : back to the new-run composer. Nothing is created —
    *  the run (chat or team) is only seeded when the composer sends. The

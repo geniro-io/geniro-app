@@ -230,13 +230,6 @@ const BLOCK_NOUN: Readonly<Record<RemovalBlockId, string>> = {
   folder: 'The sample folder was',
 };
 
-const LEFT_NOUN: Readonly<Record<RemovalBlockId, string>> = {
-  project: 'Only the project is left.',
-  team: 'Only the team is left.',
-  threads: 'Only some threads are left.',
-  folder: 'Only the folder is left.',
-};
-
 function BlockStatus({
   state,
   staysWhy,
@@ -284,14 +277,12 @@ function RemovalBlock({
   view,
   state,
   changed,
-  error,
   open,
   onToggle,
 }: {
   view: RemovalBlockView;
   state: RemovalBlockState;
   changed: boolean;
-  error: string | null;
   open: boolean;
   onToggle: () => void;
 }): React.JSX.Element {
@@ -369,18 +360,6 @@ function RemovalBlock({
       ) : (
         <div className={headClass}>{head}</div>
       )}
-      {error === null ? null : (
-        <p
-          role="alert"
-          data-slot="practice-removal-error"
-          className="mr-[10px] mb-[10px] ml-[52px] flex items-start gap-[6px] text-[12px] leading-[17px] text-destructive">
-          <TriangleAlert
-            aria-hidden="true"
-            className="mt-[2px] size-[13px] shrink-0"
-          />
-          <span>{error}</span>
-        </p>
-      )}
       {hasDetails ? (
         <Expand open={open}>
           <ul
@@ -419,6 +398,9 @@ function RemovalBlock({
   );
 }
 
+/** Two lines above the list in every phase: a longer message scrolls there, so the list and the buttons never move. */
+const LEAD_ROOM = 'mb-[12px] h-[39px] overflow-y-auto';
+
 const RESTART_LEAD =
   'Your last practice left these. Removing them can’t be undone.';
 
@@ -428,24 +410,11 @@ const RESTART_LEAD_WITH_PROJECT =
 function leadLine(
   phase: Phase,
   plan: RemovalPlan,
-  steps: StepStates,
   blocks: readonly RemovalBlockView[],
   restarting: boolean,
 ): string {
   if (phase === 'done') {
     return 'All done. Your own threads, projects and teams are untouched.';
-  }
-  if (phase === 'failed') {
-    const failed = removalSteps(plan).find((step) => steps[step] === 'failed');
-    const rest = removalSteps(plan).filter((step) => step !== failed);
-    if (
-      !rest.every((step) => steps[step] === 'done' || steps[step] === 'kept')
-    ) {
-      return 'What is ticked is removed. The rest is still there.';
-    }
-    return failed === undefined
-      ? 'Everything else is removed.'
-      : `Everything else is removed. ${LEFT_NOUN[REMOVAL_BLOCK_OF[failed]]}`;
   }
   if (removalSteps(plan).length === 0) {
     return blocks.length === 0
@@ -458,6 +427,8 @@ function leadLine(
   return 'Only what the practice made goes. Your own threads, projects and teams stay.';
 }
 
+const NOT_CONNECTED = 'Geniro is not connected to its background service.';
+
 /** Whether the last practice left anything a new one would find besides its folder. */
 function leavesItems(plan: RemovalPlan): boolean {
   return removalSteps(plan).some((step) => step !== 'folder');
@@ -467,7 +438,8 @@ function leavesItems(plan: RemovalPlan): boolean {
  * Remove sample items: reads the exact list, asks, then removes it block by
  * block. With `onRestart` it is asked before a new practice: the items may
  * also be kept, and either answer calls `onRestart`, as does a list with
- * nothing to remove or one that cannot be read.
+ * nothing to remove. A list that cannot be read starts nothing: it says so and
+ * offers to read it again.
  */
 export function useSampleRemoval(
   controller: PracticeController,
@@ -489,6 +461,8 @@ export function useSampleRemoval(
   const [changed, setChanged] = useState<readonly RemovalBlockId[]>([]);
   const [open, setOpen] = useState<ReadonlySet<RemovalBlockId>>(new Set());
   const [lastError, setLastError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const [restartDue, setRestartDue] = useState(false);
   const restarting = onRestart !== undefined;
 
@@ -511,17 +485,25 @@ export function useSampleRemoval(
 
   const ask = (): void => {
     setLastError(null);
+    setReading(true);
     void controller.planRemoval().then(
       (read) => {
-        if (restarting && (read === null || !leavesItems(read))) {
+        setReading(false);
+        if (restarting && read === null) {
+          setUnread(NOT_CONNECTED);
+          return;
+        }
+        setUnread(null);
+        if (restarting && read !== null && !leavesItems(read)) {
           setRestartDue(true);
         } else if (read !== null) {
           reset(read);
         }
       },
       (err: unknown) => {
+        setReading(false);
         if (restarting) {
-          setRestartDue(true);
+          setUnread(describeDaemonError(err));
         } else {
           setLastError(describeDaemonError(err));
         }
@@ -603,120 +585,136 @@ export function useSampleRemoval(
     ask,
     error: plan === null ? lastError : null,
     dialog: (
-      <ConfirmDialog
-        open={plan !== null}
-        busy={busy}
-        title={title}
-        className="max-w-[440px]"
-        confirmLabel={phase === 'failed' ? 'Try again' : removeLabel}
-        asks={JSON.stringify(retryPlan ?? plan)}
-        confirmVariant={phase === 'failed' ? 'default' : 'destructive'}
-        busyLabel="Removing…"
-        cancelLabel={phase === 'failed' ? 'Close' : 'Cancel'}
-        confirmDisabled={nothing && phase !== 'failed'}
-        actions={phase !== 'done'}
-        alternative={
-          restarting
-            ? {
-                label: 'Keep them and start',
-                busyLabel: 'Starting…',
-                busy: false,
-                onPress: () => {
-                  reset(null);
-                  setRestartDue(true);
-                },
-              }
-            : undefined
-        }
-        note={
-          !restarting &&
-          (phase === 'confirm' || phase === 'changed') &&
-          !nothing ? (
-            <>
-              <Info aria-hidden="true" className="size-[13px] shrink-0" />
-              Can’t be undone
-            </>
-          ) : null
-        }
-        onCancel={close}
-        onConfirm={confirm}>
-        {shown === null ? null : (
-          <div data-slot="practice-removal">
-            {phase === 'changed' ? (
-              <p
-                role="alert"
-                data-slot="practice-removal-changed"
-                className="mb-[10px] flex items-start gap-[8px] rounded-lg bg-attention-soft px-[10px] py-[8px] text-[12.5px] leading-[18px] text-foreground">
-                <TriangleAlert
-                  aria-hidden="true"
-                  className="mt-[2px] size-[14px] shrink-0 text-attention"
-                />
-                <span>
-                  The list changed while it was open. Check it and press{' '}
-                  {removeLabel} again.
-                </span>
-              </p>
-            ) : null}
-            <p
-              data-slot="practice-removal-lead"
-              className={cn('mb-[12px]', blocks.length > 0 && 'min-h-[39px]')}>
-              {leadLine(phase, shown, steps, blocks, restarting)}
-            </p>
-            {blocks.length === 0 ? null : (
-              <ul
-                data-slot="practice-removal-list"
-                aria-label="What the practice made"
-                className="flex flex-col gap-[8px]">
-                {blocks.map((view) => {
-                  const state = blockState(view.id, shown, steps);
-                  const keptNow =
-                    state === 'stays' && !view.stays && view.id === 'team';
-                  return (
-                    <RemovalBlock
-                      key={view.id}
-                      view={
-                        keptNow
-                          ? {
-                              ...view,
-                              line: 'One of your projects uses it',
+      <>
+        <ConfirmDialog
+          open={unread !== null}
+          busy={reading}
+          title="The old sample items could not be checked"
+          confirmLabel="Try again"
+          confirmVariant="default"
+          busyLabel="Checking…"
+          onCancel={() => setUnread(null)}
+          onConfirm={ask}>
+          <p data-slot="practice-restart-unread">
+            The new practice was not started, and nothing was removed.
+          </p>
+          <p className="mt-[8px] h-[39px] overflow-y-auto wrap-anywhere text-destructive">
+            {unread}
+          </p>
+        </ConfirmDialog>
+        <ConfirmDialog
+          open={plan !== null}
+          busy={busy}
+          title={title}
+          className="max-w-[440px]"
+          confirmLabel={phase === 'failed' ? 'Try again' : removeLabel}
+          asks={JSON.stringify(retryPlan ?? plan)}
+          confirmVariant={phase === 'failed' ? 'default' : 'destructive'}
+          busyLabel="Removing…"
+          cancelLabel={phase === 'failed' ? 'Close' : 'Cancel'}
+          confirmDisabled={nothing && phase !== 'failed'}
+          actions={phase !== 'done'}
+          alternative={
+            restarting
+              ? {
+                  label: 'Keep them and start',
+                  busyLabel: 'Starting…',
+                  busy: false,
+                  onPress: () => {
+                    reset(null);
+                    setRestartDue(true);
+                  },
+                }
+              : undefined
+          }
+          note={
+            !restarting &&
+            (phase === 'confirm' || phase === 'changed') &&
+            !nothing ? (
+              <>
+                <Info aria-hidden="true" className="size-[13px] shrink-0" />
+                Can’t be undone
+              </>
+            ) : null
+          }
+          onCancel={close}
+          onConfirm={confirm}>
+          {shown === null ? null : (
+            <div data-slot="practice-removal">
+              {phase === 'changed' ? (
+                <p
+                  role="alert"
+                  data-slot="practice-removal-changed"
+                  className={cn(
+                    LEAD_ROOM,
+                    'flex items-start gap-[8px] text-foreground',
+                  )}>
+                  <TriangleAlert
+                    aria-hidden="true"
+                    className="mt-[3px] size-[14px] shrink-0 text-attention"
+                  />
+                  <span>
+                    The list changed while it was open. Check it and press{' '}
+                    {removeLabel} again.
+                  </span>
+                </p>
+              ) : phase === 'failed' ? (
+                <p
+                  role="alert"
+                  data-slot="practice-removal-error"
+                  className={cn(LEAD_ROOM, 'wrap-anywhere text-destructive')}>
+                  {failure?.error}
+                </p>
+              ) : (
+                <p
+                  data-slot="practice-removal-lead"
+                  className={blocks.length > 0 ? LEAD_ROOM : 'mb-[12px]'}>
+                  {leadLine(phase, shown, blocks, restarting)}
+                </p>
+              )}
+              {blocks.length === 0 ? null : (
+                <ul
+                  data-slot="practice-removal-list"
+                  aria-label="What the practice made"
+                  className="flex flex-col gap-[8px]">
+                  {blocks.map((view) => {
+                    const state = blockState(view.id, shown, steps);
+                    const keptNow =
+                      state === 'stays' && !view.stays && view.id === 'team';
+                    return (
+                      <RemovalBlock
+                        key={view.id}
+                        view={
+                          keptNow
+                            ? {
+                                ...view,
+                                line: 'One of your projects uses it',
+                              }
+                            : view
+                        }
+                        state={state}
+                        changed={changed.includes(view.id)}
+                        open={open.has(view.id)}
+                        onToggle={() =>
+                          setOpen((current) => {
+                            const next = new Set(current);
+                            if (next.has(view.id)) {
+                              next.delete(view.id);
+                            } else {
+                              next.add(view.id);
                             }
-                          : view
-                      }
-                      state={state}
-                      changed={changed.includes(view.id)}
-                      error={
-                        failedBlock === view.id
-                          ? (failure?.error ?? null)
-                          : null
-                      }
-                      open={open.has(view.id)}
-                      onToggle={() =>
-                        setOpen((current) => {
-                          const next = new Set(current);
-                          if (next.has(view.id)) {
-                            next.delete(view.id);
-                          } else {
-                            next.add(view.id);
-                          }
-                          return next;
-                        })
-                      }
-                    />
-                  );
-                })}
-              </ul>
-            )}
-            {failure !== null &&
-            !blocks.some((view) => view.id === failedBlock) ? (
-              <p
-                role="alert"
-                className="mt-[10px] text-[12px] text-destructive">
-                {failure.error}
-              </p>
-            ) : null}
-          </div>
-        )}
-      </ConfirmDialog>
+                            return next;
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </ConfirmDialog>
+      </>
     ),
   };
 }

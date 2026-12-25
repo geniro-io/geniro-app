@@ -243,7 +243,7 @@ describe('useSampleRemoval', () => {
     expect(document.querySelector('[data-slot="practice-removal"]')).toBeNull();
   });
 
-  it('shows a failure once, on the block that failed, says the rest is removed and tries again with what is left', async () => {
+  it('shows a failure once, in the place of the lead line, marks the block that failed and tries again with what is left', async () => {
     const controller = controllerWith(FULL, async (_plan, progress) => {
       for (const step of [
         'configs',
@@ -264,25 +264,31 @@ describe('useSampleRemoval', () => {
       };
     });
     const container = await open(controller);
+    const above = (): Element[] => [
+      ...document.querySelectorAll('[data-slot="practice-removal"] > :not(ul)'),
+    ];
+    expect(above()).toHaveLength(1);
+    const room = /(?:^| )h-\[\d+px\]/;
+    expect(above()[0]?.className).toMatch(room);
 
     await click(button(document.body, 'Remove sample items'));
 
     expect(title()).toBe('The sample folder was not removed');
+    expect(above()).toHaveLength(1);
+    expect(above()[0]?.className).toMatch(room);
     expect(states()).toEqual({
       project: 'done',
       team: 'done',
       threads: 'done',
       folder: 'failed',
     });
-    expect(
-      document.querySelector('[data-slot="practice-removal-lead"]')
-        ?.textContent,
-    ).toBe('Everything else is removed. Only the folder is left.');
     const errors = document.querySelectorAll('[role="alert"]');
     expect(errors).toHaveLength(1);
-    expect(block('folder').textContent).toContain(
+    expect(errors[0]).toBe(above()[0]);
+    expect(errors[0]?.textContent).toBe(
       'The sample folder could not be removed.',
     );
+    expect(block('folder').textContent).toContain('Not removed');
     expect(
       container.querySelector('[data-testid="caller-error"]')?.textContent,
     ).toBe('');
@@ -391,20 +397,45 @@ describe('useSampleRemoval before a new practice', () => {
     expect(title()).toBeUndefined();
   });
 
-  it('starts at once when only the sample folder is left, or the list cannot be read', async () => {
+  it('starts at once when only the sample folder is left', async () => {
     const onlyFolder = vi.fn();
     await open(
       controllerWith(LEFT, async () => ({ kind: 'removed' })),
       onlyFolder,
     );
     expect(onlyFolder).toHaveBeenCalledOnce();
+  });
 
-    const unread = vi.fn();
+  it('starts nothing when the list cannot be read, says so and reads it again on Try again', async () => {
+    const onRestart = vi.fn();
     const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
     controller.planRemoval.mockRejectedValueOnce(new Error('daemon busy'));
-    await open(controller, unread);
-    expect(unread).toHaveBeenCalledOnce();
+    await open(controller, onRestart);
+
+    expect(title()).toBe('The old sample items could not be checked');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'daemon busy',
+    );
+    expect(onRestart).not.toHaveBeenCalled();
+
+    await click(button(document.body, 'Try again'));
+
+    expect(title()).toBe('Remove the old sample items first?');
+    expect(onRestart).not.toHaveBeenCalled();
+    expect(controller.remove).not.toHaveBeenCalled();
+  });
+
+  it('leaves the last practice as it was when the unread list is cancelled', async () => {
+    const onRestart = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    controller.planRemoval.mockRejectedValueOnce(new Error('daemon busy'));
+    await open(controller, onRestart);
+
+    await click(button(document.body, 'Cancel'));
+
     expect(title()).toBeUndefined();
+    expect(onRestart).not.toHaveBeenCalled();
+    expect(controller.planRemoval).toHaveBeenCalledOnce();
   });
 });
 

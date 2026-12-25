@@ -98,6 +98,33 @@ async function click(target: HTMLElement): Promise<void> {
   });
 }
 
+const SAMPLE_PROJECT = {
+  id: 'p1',
+  name: 'Shop website (sample)',
+  folder: '/practice',
+  agentKind: null,
+  model: null,
+  teamSlug: null,
+  instructionBlocks: [],
+};
+
+function exampleHidden(step: Element): boolean {
+  return (
+    step
+      .querySelector('[data-slot="practice-step-example"]')
+      ?.getAttribute('aria-hidden') === 'true'
+  );
+}
+
+/** What a button reads as, without the name it only keeps room for. */
+function shownName(target: Element): string {
+  const copy = target.cloneNode(true) as Element;
+  copy
+    .querySelectorAll('[aria-hidden="true"]')
+    .forEach((node) => node.remove());
+  return copy.textContent?.trim() ?? '';
+}
+
 describe('PracticeColumn', () => {
   it('asks for a model once the sample project exists without one', async () => {
     const container = await mount(
@@ -106,15 +133,7 @@ describe('PracticeColumn', () => {
           { pin: 'done', color: 'done', group: 'done' },
           null,
           PLAN,
-          {
-            id: 'p1',
-            name: 'Shop website (sample)',
-            folder: '/practice',
-            agentKind: null,
-            model: null,
-            teamSlug: null,
-            instructionBlocks: [],
-          },
+          SAMPLE_PROJECT,
         )}
         onShowMe={vi.fn()}
       />,
@@ -122,10 +141,9 @@ describe('PracticeColumn', () => {
 
     const current = container.querySelector('[aria-current="step"]')!;
     expect(
-      current.querySelector('[data-slot="practice-step-sentence"]')
-        ?.textContent,
+      current.querySelector('[data-slot="practice-step-instead"]')?.textContent,
     ).toBe('Project made. Now pick a model in Runs with.');
-    expect(current.textContent).not.toContain('Example ·');
+    expect(exampleHidden(current)).toBe(true);
   });
 
   it('says steps 5 to 7 need the sample project while there is none, and offers to create it', async () => {
@@ -148,13 +166,54 @@ describe('PracticeColumn', () => {
       )!;
       expect(current.dataset.step).toBe(id);
       expect(
-        current.querySelector('[data-slot="practice-step-sentence"]')
+        current.querySelector('[data-slot="practice-step-instead"]')
           ?.textContent,
       ).toBe('This step works in the sample project. Create it first.');
-      expect(current.textContent).not.toContain('Example ·');
-      await click(button(current, 'Create the sample project'));
+      expect(exampleHidden(current)).toBe(true);
+      const action = current.querySelector('button')!;
+      expect(shownName(action)).toBe('Create the sample project');
+      await click(action);
       expect(onShowMe).toHaveBeenCalledExactlyOnceWith(id);
       expect(button(current, 'Skip')).toBeDefined();
+    }
+  });
+
+  it('keeps the room of the example, the warning and both button names while the projects are read, made or missing', async () => {
+    for (const steps of [
+      { pin: 'done', color: 'done', group: 'done' },
+      { pin: 'done', color: 'done', group: 'done', project: 'done' },
+      {
+        pin: 'done',
+        color: 'done',
+        group: 'done',
+        project: 'done',
+        config: 'done',
+      },
+    ] as const) {
+      const laidOut = async (
+        sampleProjectMissing: boolean,
+        sampleProject: PracticeController['sampleProject'],
+      ): Promise<string[]> => {
+        const container = await mount(
+          <PracticeColumn
+            controller={{
+              ...controllerOf(steps, null, PLAN, sampleProject),
+              sampleProjectMissing,
+            }}
+            onShowMe={vi.fn()}
+          />,
+        );
+        const current = container.querySelector('[aria-current="step"]')!;
+        return [
+          ...current.querySelectorAll(
+            '[data-slot="practice-step-sentence"], [data-slot="practice-step-example"], [data-slot="practice-step-warning"], button',
+          ),
+        ].map((node) => node.textContent ?? '');
+      };
+      const unread = await laidOut(false, null);
+
+      expect(await laidOut(true, null)).toEqual(unread);
+      expect(await laidOut(false, SAMPLE_PROJECT)).toEqual(unread);
     }
   });
 

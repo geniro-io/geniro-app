@@ -146,6 +146,7 @@ import {
   readPullRequestsByRef,
 } from './pull-requests';
 import { readFileLines } from './read-file-lines';
+import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import { isExecutable } from './resolve-binary';
 import { revealPath } from './reveal-path';
@@ -700,7 +701,11 @@ export function registerIpc(
       // reason `getRemoteAccess` above throws instead of no-op-ing — every
       // existing caller of `registerIpc` omits it and never sends this key.
       if (parsed.remoteAccessEnabled !== undefined && remoteAccess) {
-        await remoteAccess().sync();
+        const apply = (): Promise<void> => remoteAccess().sync();
+        // Off closes the connection a paired device's answer rides on.
+        if (parsed.remoteAccessEnabled || !afterRemoteAnswer(apply)) {
+          await apply();
+        }
       }
       // Applied on the spot, and applied HERE rather than in the renderer: this
       // one write themes the OS chrome the app does not paint AND, through

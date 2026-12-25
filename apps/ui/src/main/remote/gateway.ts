@@ -18,6 +18,7 @@ import {
   type RemoteGatewayState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
+import { answerRemotely } from './after-answer';
 import { isArtifactMediaRequest } from './artifact-media-request';
 import {
   createCompressor,
@@ -590,7 +591,11 @@ export class RemoteGateway {
       return;
     }
     if (url.pathname === REMOTE_ROUTE_BRIDGE && req.method === 'POST') {
-      this.writeResult(res, await this.routes.bridge(routeReq));
+      const { answer, runLeft } = await answerRemotely(() =>
+        this.routes.bridge(routeReq),
+      );
+      this.writeResult(res, answer);
+      runLeft();
       return;
     }
     if (url.pathname === REMOTE_ROUTE_EVENTS && req.method === 'GET') {

@@ -1395,8 +1395,11 @@ describe('App — the Geniro guide', () => {
           '[data-slot="practice-panel"] button',
         ),
       ].find(
-        (button) => button.textContent?.trim() === 'Create the sample project',
+        (button) =>
+          button.querySelector('span > span:not([aria-hidden])')
+            ?.textContent === 'Create the sample project',
       );
+      expect(create).toBeDefined();
       await act(async () => {
         create?.click();
       });

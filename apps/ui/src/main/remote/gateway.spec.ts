@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   REMOTE_CSRF_HEADER,
@@ -16,6 +16,7 @@ import {
   REMOTE_SESSION_COOKIE,
 } from '../../shared/remote';
 import { ALLOW_REMOTELY, IpcRegistry } from '../ipc-registry';
+import { afterRemoteAnswer } from './after-answer';
 import { DeviceRegistry } from './device-registry';
 import { type GatewayOptions, RemoteGateway } from './gateway';
 import { Pairing } from './pairing';
@@ -1354,6 +1355,49 @@ describe('RemoteGateway: a proxied /ws that stays open', () => {
       stolenSocket.socket.destroy();
       keptSocket.socket.destroy();
     }
+  });
+});
+
+describe('RemoteGateway: a call that closes the gateway', () => {
+  it('answers the device that asked before it stops listening', async () => {
+    const pairing = new Pairing();
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(
+        mkdtempSync(join(tmpdir(), 'geniro-gateway-registry-')),
+        'remote-devices.json',
+      ),
+    });
+    const token = pairing.mintSessionToken();
+    deviceRegistry.add({ token, label: 'Phone' });
+    const ipcRegistry = new IpcRegistry();
+    const gateway = new RemoteGateway(
+      makeGatewayOptions(tmpdir(), { pairing, deviceRegistry, ipcRegistry }),
+    );
+    gateways.push(gateway);
+    ipcRegistry.register('turn-off', ALLOW_REMOTELY, () => {
+      expect(afterRemoteAnswer(() => gateway.stop())).toBe(true);
+      return 'saved';
+    });
+    await gateway.start();
+    const port = gateway.port();
+
+    const response = await fetch(
+      `http://127.0.0.1:${port}${REMOTE_ROUTE_BRIDGE}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `${REMOTE_SESSION_COOKIE}=${token}`,
+          [REMOTE_CSRF_HEADER]: '1',
+        },
+        body: JSON.stringify({ channel: 'turn-off', args: [] }),
+      },
+    );
+
+    expect(await response.json()).toEqual({ value: 'saved' });
+    await vi.waitFor(() => expect(gateway.port()).toBeNull(), {
+      timeout: 5_000,
+    });
   });
 });
 

@@ -327,6 +327,10 @@ describe('RemoteAccess — turning it off', () => {
       target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
   const noAnswer = (): Error => new Error('Failed to fetch');
+  const error = (): string | null | undefined =>
+    container.querySelector('[data-slot="remote-access-error"]')?.textContent;
+  const UNCONFIRMED =
+    'Your Mac isn’t answering, so remote access may still be on. Geniro checks again when it answers.';
 
   beforeEach(() => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
@@ -355,14 +359,23 @@ describe('RemoteAccess — turning it off', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
 
-  it('counts the lost connection as off, says where to turn it on and shows no error', async () => {
+  it('shows off once the Mac confirms it, and stays off without an error when the Mac is then gone', async () => {
     const onTurnedOff = vi.fn();
     await mount({ remote: true, onTurnedOff });
-    geniro.updateSettings.mockRejectedValue(noAnswer());
+    let confirm: (settings: object) => void = () => undefined;
+    geniro.updateSettings.mockReturnValue(
+      new Promise((resolve) => {
+        confirm = resolve;
+      }),
+    );
     geniro.getRemoteAccess.mockRejectedValue(noAnswer());
 
     await press(toggle());
     await press(inDialog('Turn off'));
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    expect(toggle().disabled).toBe(true);
+
+    await act(async () => confirm({}));
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
@@ -383,22 +396,55 @@ describe('RemoteAccess — turning it off', () => {
     expect(toggle().disabled).toBe(false);
   });
 
-  it('counts a Mac that never answers as off', async () => {
+  it('never calls it off when no answer came, and says how it stands once the Mac answers', async () => {
+    const onTurnedOff = vi.fn();
+    await mount({ remote: true, onTurnedOff });
+    geniro.updateSettings.mockRejectedValue(noAnswer());
+    geniro.getRemoteAccess.mockRejectedValue(noAnswer());
+
+    await press(toggle());
+    await press(inDialog('Turn off'));
+
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    expect(error()).toBe(UNCONFIRMED);
+    expect(onTurnedOff).not.toHaveBeenCalled();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(error()).toBe(UNCONFIRMED);
+
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    expect(error()).toBe('Your Mac answers again: remote access is on.');
+  });
+
+  it('stops waiting for a Mac that never answers, and keeps asking past the ordinary poll', async () => {
     vi.useFakeTimers();
     try {
       await mount({ remote: true });
-      geniro.updateSettings.mockRejectedValue(noAnswer());
+      geniro.updateSettings.mockReturnValue(new Promise(() => {}));
       geniro.getRemoteAccess.mockReturnValue(new Promise(() => {}));
       await press(toggle());
       await press(inDialog('Turn off'));
-      expect(toggle().disabled).toBe(true);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_ANSWER_MS);
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_ANSWER_MS);
       });
+      expect(toggle().getAttribute('aria-checked')).toBe('true');
+      expect(error()).toBe(UNCONFIRMED);
 
-      expect(container.textContent).toContain(
-        'Off. Turn it on again in Geniro on your Mac.',
-      );
+      geniro.getRemoteAccess.mockRejectedValue(noAnswer());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_WINDOW_MS);
+      });
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
+      });
+      expect(error()).toBe('Your Mac answers again: remote access is on.');
     } finally {
       vi.useRealTimers();
     }
@@ -414,10 +460,12 @@ describe('RemoteAccess — turning it off', () => {
 
     expect(toggle().getAttribute('aria-checked')).toBe('true');
     expect(toggle().disabled).toBe(false);
-    expect(
-      container.querySelector('[data-slot="settings-panel-error"]')
-        ?.textContent,
-    ).toBe('refused');
+    expect(error()).toBe('refused');
+    const place = container.querySelector('[data-slot="remote-access-error"]');
+    expect(place?.className).toContain('absolute');
+    expect(place?.previousElementSibling?.textContent).toContain(
+      'This Mac listens for devices on your network.',
+    );
     expect(onTurnedOff).not.toHaveBeenCalled();
   });
 });

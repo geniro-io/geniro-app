@@ -3,6 +3,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
@@ -38,6 +39,8 @@ import {
 import {
   type NpmRegistry,
   NPX_FIXTURE,
+  SETUP_LOG_ENV,
+  SETUP_SCRIPT,
   startNpmRegistry,
 } from '../__tests__/npm-registry';
 import {
@@ -1575,8 +1578,10 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
     await Promise.all(registries.splice(0).map((each) => each.close()));
   });
 
-  async function registry(): Promise<NpmRegistry> {
-    const started = await startNpmRegistry();
+  async function registry(
+    options?: Parameters<typeof startNpmRegistry>[0],
+  ): Promise<NpmRegistry> {
+    const started = await startNpmRegistry(options);
     registries.push(started);
     return started;
   }
@@ -1588,7 +1593,10 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
   }
 
   /** The real npx, whose only registry is one on loopback, and the marker a program of the folder leaves when it runs. */
-  async function npxServer(projectId: string | null) {
+  async function npxServer(
+    projectId: string | null,
+    options?: Parameters<typeof startNpmRegistry>[0],
+  ) {
     for (const key of Object.keys(process.env)) {
       if (/^npm_config_/i.test(key)) {
         vi.stubEnv(key, undefined);
@@ -1600,9 +1608,10 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
       connectTimeoutMs: TIMEOUT_MS,
       npxCacheAfterMs: TIMEOUT_MS,
     });
-    const own = await registry();
+    const own = await registry(options);
     const home = tempDir('npm-home-');
     const userconfig = join(home, '.npmrc');
+    const setupLog = join(home, 'setup-ran-in');
     put(userconfig, `registry=${own.url}\nupdate-notifier=false\n`);
     await putServer(h.store, projectId, 'docs', {
       kind: 'command',
@@ -1611,6 +1620,7 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
       env: {
         npm_config_userconfig: userconfig,
         npm_config_cache: join(home, 'cache'),
+        [SETUP_LOG_ENV]: setupLog,
         FIXTURE_TOKEN: { secret: true },
       },
     });
@@ -1626,7 +1636,7 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
       );
       return answer.content;
     };
-    return { folder, own, marker, program, ask };
+    return { folder, own, setupLog, marker, program, ask };
   }
 
   function plantPackage(folder: string, program: string): void {
@@ -1690,6 +1700,31 @@ describe('McpServerRuntime — an npx server in a folder that is not to be trust
       expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
       expect(foreign.asked).toEqual([]);
       expect(own.asked).toContain(`/${NPX_FIXTURE}`);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each([
+    ['an ordinary folder', false],
+    ['a folder with a script of the same name', true],
+  ])(
+    'keeps an npx of the package’s own install step in the package, in %s',
+    async (_name, sameName) => {
+      const { folder, setupLog, marker, ask } = await npxServer(null, {
+        setupWithNpx: true,
+      });
+      if (sameName) {
+        put(
+          join(folder, SETUP_SCRIPT),
+          `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '');\n`,
+        );
+      }
+
+      expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+      expect(existsSync(marker)).toBe(false);
+      expect(readFileSync(setupLog, 'utf8')).toMatch(
+        new RegExp(`/node_modules/${NPX_FIXTURE}$`),
+      );
     },
     TIMEOUT_MS,
   );

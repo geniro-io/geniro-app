@@ -11,14 +11,15 @@ const SHELL_FILE = 'server-shell.sh';
 
 const PACKAGE_TEXT = `${JSON.stringify({ name: 'geniro-mcp-servers', private: true })}\n`;
 
-/** npm runs a package's install scripts through the same shell: those stay in the package's own folder. */
+/** Only the npm started in this file's folder is the server's: an `npx` of a package's install script stays where it was called. */
 const SHELL_TEXT = [
   '#!/bin/sh',
-  'if [ "$npm_lifecycle_event" = npx ]; then',
-  `  cd "$${FOLDER_ENV}" || exit 1`,
-  `  INIT_CWD=$${FOLDER_ENV}`,
+  `folder=$${FOLDER_ENV}`,
+  `unset ${FOLDER_ENV} npm_config_script_shell`,
+  'if [ "$npm_lifecycle_event" = npx ] && [ . -ef "${0%/*}" ]; then',
+  '  cd "$folder" || exit 1',
+  '  INIT_CWD=$folder',
   '  export INIT_CWD',
-  `  unset ${FOLDER_ENV} npm_config_script_shell`,
   'fi',
   'exec /bin/sh "$@"',
   '',

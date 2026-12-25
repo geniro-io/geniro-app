@@ -2,7 +2,7 @@ import { basename } from 'node:path';
 
 import type { McpServerCommand } from '../services/mcp-server-processes.service';
 
-/** Whether npm finds the program: `npx`, or `npm exec` with any flags before it. */
+/** Whether npm finds the program: `npx`, or `npm exec` after flags that take no value of their own. */
 export function resolvedByNpm(command: McpServerCommand): boolean {
   const name = basename(command.command);
   const verb = command.args.find((arg) => !arg.startsWith('-')) ?? '';

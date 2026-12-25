@@ -9,8 +9,10 @@ import type { StagedAttachment } from './use-attachments';
 /** A card's Reply pressed and not yet in its thread, kept on this device so a reload loses neither it nor why. */
 export interface UnsentReply {
   clientMessageId: string;
-  /** What went out: the same content goes again under the same id. */
+  /** What the box holds for this reply; its pictures are `pictures`. */
   text: string;
+  /** What went out under the id: only the same content goes again under it. */
+  sentText: string;
   pictureKeys: readonly string[];
   /** Why its card lists it; null while a first send is out, and once dismissed. */
   reason: string | null;
@@ -54,6 +56,7 @@ function isStoredReply(value: unknown): value is StoredReply {
   return (
     typeof reply.clientMessageId === 'string' &&
     typeof reply.text === 'string' &&
+    typeof reply.sentText === 'string' &&
     Array.isArray(reply.pictureKeys) &&
     (reply.reason === null || typeof reply.reason === 'string') &&
     typeof reply.out === 'boolean' &&
@@ -271,34 +274,35 @@ export function unsentReplyOf(runId: string): UnsentReply | null {
   return shown.get(runId) ?? null;
 }
 
+/** The reply a thread's box shows: the listed one, or this tab's own on its way. */
+export function unsentAttemptOf(runId: string): UnsentReply | null {
+  const reply = shown.get(runId);
+  return reply !== undefined && (listed(reply) || reply.out) ? reply : null;
+}
+
 /** Every thread this device keeps a reply of, listed or not. */
 export function unsentRunIds(): string[] {
   return [...shown.keys()];
 }
 
-/**
- * Record a press, under the last one's id when it sends the same thing again.
- * `held` is the id of the reply whose text the box was filled with, which this
- * press rewrites.
- */
+/** Record a press, under the last one's id when it sends the same thing again. */
 export function pressUnsentReply(
   runId: string,
   text: string,
   pictures: StagedAttachment[],
-  held: string | null = null,
 ): string {
   const last = shown.get(runId);
   const pictureKeys = pictures.map(({ key }) => key);
   // The daemon answers a repeated id with the row it already has, so pictures a reload lost never make a second message.
   const again =
-    last?.text === text &&
+    last?.sentText === text &&
     (last.picturesNotKept > 0 ||
       (last.pictureKeys.length === pictureKeys.length &&
         pictureKeys.every((key) => last.pictureKeys.includes(key))));
   const clientMessageId = again ? last.clientMessageId : randomId();
-  // A reply still on another tab's way is never taken for rewritten.
-  const rewrites = last?.clientMessageId === held && !last?.out;
-  // This tab's own record is overwritten; another's goes only if this is the same message, or the box held it.
+  // A listed reply is what the box showed, so this press rewrites it; one still on another tab's way never is.
+  const rewrites = last !== undefined && listed(last) && !last.out;
+  // This tab's own record is overwritten; another's goes only if this is the same message or a rewrite of it.
   const superseded = [own.get(runId), again || rewrites ? last : undefined];
   const replaces = superseded
     .flatMap((reply) => (reply === undefined ? [] : [...messagesOf(reply)]))
@@ -306,6 +310,7 @@ export function pressUnsentReply(
   save(runId, {
     clientMessageId,
     text,
+    sentText: text,
     pictureKeys,
     reason: last?.reason ?? null,
     out: true,
@@ -355,13 +360,18 @@ export function dismissUnsentReply(runId: string): void {
   });
 }
 
-/** The box's staged pictures changed while its reply is still unsent. */
-export function keepUnsentPictures(
+/** The box changed while it shows a reply: kept in this tab's record, a copy when another tab made it. */
+export function keepUnsentContent(
   runId: string,
-  pictures: StagedAttachment[],
+  content: { text?: string; pictures?: StagedAttachment[] },
 ): void {
-  const reply = own.get(runId);
-  if (reply !== undefined && (reply.out || listed(reply))) {
-    save(runId, { ...reply, pictures, picturesNotKept: 0 });
+  const reply = unsentAttemptOf(runId);
+  if (reply !== null) {
+    save(runId, {
+      ...reply,
+      ...content,
+      picturesNotKept:
+        content.pictures === undefined ? reply.picturesNotKept : 0,
+    });
   }
 }

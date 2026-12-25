@@ -58,27 +58,13 @@ describe('replies of two tabs', () => {
     });
   });
 
-  it('keeps it when the second sends something else to the same thread', async () => {
-    const first = await renderer();
-    const second = await renderer();
-    const id = stopped(first, 'alpha', 'keep A');
-
-    second.pressUnsentReply('alpha', 'send B', []);
-    second.forgetUnsentReply('alpha');
-
-    expect((await renderer()).unsentReplyOf('alpha')).toMatchObject({
-      clientMessageId: id,
-      text: 'keep A',
-    });
-  });
-
   it('lets go of a reply the other tab sent', async () => {
     const first = await renderer();
     const id = stopped(first, 'alpha', 'keep A');
     const second = await renderer();
     const before = { ...localStorage };
 
-    expect(second.pressUnsentReply('alpha', 'keep A', [], id)).toBe(id);
+    expect(second.pressUnsentReply('alpha', 'keep A', [])).toBe(id);
     second.forgetUnsentReply('alpha');
     removedByAnotherTab(before);
 
@@ -86,12 +72,12 @@ describe('replies of two tabs', () => {
     expect((await renderer()).unsentReplyOf('alpha')).toBeNull();
   });
 
-  it('drops a reply that was rewritten in the box holding it, once the rewrite is sent', async () => {
+  it('drops a reply that was rewritten where it was shown, once the rewrite is sent', async () => {
     const first = await renderer();
-    const id = stopped(first, 'alpha', 'keep A');
+    stopped(first, 'alpha', 'keep A');
     const second = await renderer();
 
-    second.pressUnsentReply('alpha', 'keep A, reworded', [], id);
+    second.pressUnsentReply('alpha', 'keep A, reworded', []);
     second.forgetUnsentReply('alpha');
 
     expect((await renderer()).unsentReplyOf('alpha')).toBeNull();
@@ -102,7 +88,7 @@ describe('replies of two tabs', () => {
     const id = first.pressUnsentReply('alpha', 'on its way', []);
     const second = await renderer();
 
-    second.pressUnsentReply('alpha', 'other words', [], id);
+    second.pressUnsentReply('alpha', 'other words', []);
     second.forgetUnsentReply('alpha');
 
     expect((await renderer()).unsentReplyOf('alpha')).toMatchObject({

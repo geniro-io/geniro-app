@@ -35,9 +35,10 @@ import {
   failUnsentReply,
   forgetThreadUnsentReplies,
   forgetUnsentReply,
-  keepUnsentPictures,
+  keepUnsentContent,
   onUnsentReplies,
   pressUnsentReply,
+  unsentAttemptOf,
   unsentReasons,
   type UnsentReply,
   unsentReplyOf,
@@ -64,14 +65,21 @@ const DRAFTS_KEPT = 50;
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
+/** The words kept for a thread that were never sent. */
+const storedDraft = (runId: string): string =>
+  readRunRecords(DRAFTS_KEY, isText)[runId] ?? '';
+
+/**
+ * The words a thread's Reply box holds. A reply still unsent is their only
+ * source, with its pictures; the stored draft is for what was never sent.
+ */
 export function readReplyDraft(runId: string): string {
-  return readRunRecords(DRAFTS_KEY, isText)[runId] ?? '';
+  return unsentAttemptOf(runId)?.text ?? storedDraft(runId);
 }
 
 const draftListeners = new Map<string, Set<(text: string) => void>>();
 
-/** Store a thread's draft and tell every Reply box of that thread, so two boxes never hold two versions. */
-export function writeReplyDraft(runId: string, text: string): void {
+function storeDraft(runId: string, text: string): void {
   const records = readRunRecords(DRAFTS_KEY, isText);
   if (text === '') {
     if (runId in records) {
@@ -88,9 +96,25 @@ export function writeReplyDraft(runId: string, text: string): void {
       withRunRecord(records, runId, text, DRAFTS_KEPT),
     );
   }
+}
+
+function tellReplyBoxes(
+  runId: string,
+  text: string = readReplyDraft(runId),
+): void {
   for (const listener of [...(draftListeners.get(runId) ?? [])]) {
     listener(text);
   }
+}
+
+/** Keep a box's words and tell every Reply box of that thread, so two boxes never hold two versions. */
+export function writeReplyDraft(runId: string, text: string): void {
+  if (unsentAttemptOf(runId) === null) {
+    storeDraft(runId, text);
+  } else {
+    keepUnsentContent(runId, { text });
+  }
+  tellReplyBoxes(runId, text);
 }
 
 function onReplyDraft(
@@ -111,8 +135,12 @@ function onReplyDraft(
 /** Threads whose Reply is on its way — held across a card closing and opening again, so the same text is not sent twice. */
 const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
-/** Each thread's staged pictures, held beside its draft, so a box drawn again sends what was staged. */
+/** Each thread's pictures as its box shows them, so a box drawn again sends what was staged. */
 const stagedReplies = new Map<string, LiveValue<StagedAttachment[]>>();
+/** The never-sent pictures set aside while a thread's box shows an unsent reply. */
+const draftPictures = new Map<string, StagedAttachment[]>();
+/** The unsent reply each box shows, null while it shows the draft. */
+const shownInBox = new Map<string, string | null>();
 
 function setPendingSend(runId: string, pending: boolean): void {
   if (pending) {
@@ -132,8 +160,13 @@ function subscribePendingSends(listener: () => void): () => void {
   };
 }
 
-/** Stop saying a thread's Reply did not go out; its text and pictures stay in the box. */
+/** Stop saying a thread's Reply did not go out; its text and pictures stay in the box, as the draft. */
 export function dismissFailedReply(runId: string): void {
+  const reply = unsentAttemptOf(runId);
+  if (reply !== null) {
+    storeDraft(runId, reply.text);
+    draftPictures.set(runId, reply.pictures);
+  }
   dismissUnsentReply(runId);
 }
 
@@ -154,9 +187,12 @@ export function storedReplyRunIds(): string[] {
 
 /** The thread is gone: keep nothing of its Reply. */
 export function forgetThreadReply(runId: string): void {
+  draftPictures.delete(runId);
+  storeDraft(runId, '');
   forgetThreadUnsentReplies(runId);
-  writeReplyDraft(runId, '');
   stagedReplies.delete(runId);
+  shownInBox.delete(runId);
+  tellReplyBoxes(runId);
 }
 
 function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
@@ -164,11 +200,48 @@ function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
   if (held !== undefined) {
     return held;
   }
-  const staged = createLiveValue(unsentReplyOf(runId)?.pictures ?? []);
-  staged.subscribe(() => keepUnsentPictures(runId, staged.get()));
+  const reply = unsentAttemptOf(runId);
+  shownInBox.set(runId, reply?.clientMessageId ?? null);
+  const staged = createLiveValue(
+    reply?.pictures ?? draftPictures.get(runId) ?? [],
+  );
+  staged.subscribe(() => {
+    const shown = unsentAttemptOf(runId);
+    if (shown !== null && !samePictures(shown.pictures, staged.get())) {
+      keepUnsentContent(runId, { pictures: staged.get() });
+    }
+  });
   stagedReplies.set(runId, staged);
   return staged;
 }
+
+const samePictures = (a: StagedAttachment[], b: StagedAttachment[]): boolean =>
+  a.length === b.length && a.every(({ key }, at) => b[at]?.key === key);
+
+/** Turn a thread's boxes to the unsent reply now shown for it, words and pictures together, or back to the draft. */
+function followUnsentReply(
+  runId: string,
+  staged: LiveValue<StagedAttachment[]>,
+): void {
+  const reply = unsentAttemptOf(runId);
+  const next = reply?.clientMessageId ?? null;
+  const last = shownInBox.get(runId) ?? null;
+  if (next === last) {
+    return;
+  }
+  if (last === null) {
+    draftPictures.set(runId, staged.get());
+  }
+  shownInBox.set(runId, next);
+  staged.set(reply?.pictures ?? draftPictures.get(runId) ?? []);
+  tellReplyBoxes(runId);
+}
+
+onUnsentReplies(() => {
+  for (const [runId, staged] of stagedReplies) {
+    followUnsentReply(runId, staged);
+  }
+});
 
 function usePendingSend(runId: string): boolean {
   return useSyncExternalStore(subscribePendingSends, () =>
@@ -420,26 +493,6 @@ export function ThreadReplyComposer({
     },
     [],
   );
-  /** The listed reply this box was last filled with, which a send from it rewrites. */
-  const held = useRef<{ id: string; text: string } | null>(null);
-  const listedId =
-    reply !== null && reply.reason !== null ? reply.clientMessageId : null;
-  useEffect(() => {
-    const listed = unsentReplyOf(runId);
-    if (listedId === null || listed === null || pendingSends.has(runId)) {
-      return;
-    }
-    const now = text.get();
-    if (now === '' || now === held.current?.text) {
-      text.set(listed.text);
-      if (listed.pictures.length > 0) {
-        stagedReplyOf(runId).set(() => listed.pictures);
-      }
-    }
-    if (text.get() === listed.text) {
-      held.current = { id: listed.clientMessageId, text: listed.text };
-    }
-  }, [listedId, runId, text]);
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const busy = attachments.reading || fileAttach.uploading;
   const hasContent = hasText || attachments.attachments.length > 0;
@@ -452,26 +505,36 @@ export function ThreadReplyComposer({
     const keys = attachments.attachments.map((staged) => staged.key);
     const pictures = attachments.attachments;
     setPendingSend(runId, true);
-    const clientMessageId = pressUnsentReply(
-      runId,
-      sent,
-      pictures,
-      held.current?.id ?? null,
-    );
+    // What the box holds becomes the reply, and is the draft no longer.
+    draftPictures.delete(runId);
+    shownInBox.set(runId, '');
+    const clientMessageId = pressUnsentReply(runId, sent, pictures);
+    if (
+      unsentReplyOf(runId)?.unsaved !== 'reply' &&
+      storedDraft(runId) === sent
+    ) {
+      storeDraft(runId, '');
+    }
     try {
       await sender.send(runId, {
         text: sent,
         clientMessageId,
         ...(images.length === 0 ? {} : { images }),
       });
-      forgetUnsentReply(runId);
-      stagedReplyOf(runId).set((staged) =>
-        staged.filter((picture) => !keys.includes(picture.key)),
-      );
-      // The draft as stored, not this box's copy: a send waiting on a busy thread can outlive the card, and a reopened card holds the draft now.
-      if (readReplyDraft(runId) === sent) {
-        writeReplyDraft(runId, '');
+      // What was typed or attached while it was on its way stays, as the draft. Read from its record, not this box: the send can outlive the card.
+      const landed = unsentReplyOf(runId);
+      if (landed?.clientMessageId === clientMessageId) {
+        draftPictures.set(
+          runId,
+          landed.pictures.filter((picture) => !keys.includes(picture.key)),
+        );
+        if (landed.text !== sent) {
+          storeDraft(runId, landed.text);
+        } else if (storedDraft(runId) === sent) {
+          storeDraft(runId, '');
+        }
       }
+      forgetUnsentReply(runId);
       if (mounted.current) {
         attachments.clearError();
         onSent();

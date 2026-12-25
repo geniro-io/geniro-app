@@ -19,6 +19,7 @@ import {
 import { ThreadEventCard } from './thread-event-card';
 import {
   dismissFailedReply,
+  forgetThreadReply,
   readReplyDraft,
   ThreadReplyContext,
   type ThreadReplySender,
@@ -58,7 +59,7 @@ let root: Root;
 
 beforeEach(() => {
   localStorage.clear();
-  dismissFailedReply('r-otter');
+  forgetThreadReply('r-otter');
   ({ root, container } = openRoot());
 });
 
@@ -960,15 +961,33 @@ describe('a reply that did not go out, after the page is reloaded', () => {
     expect(store.unsentReplyOf('r-restart-reworded')).toBeNull();
   });
 
+  /** An unsent reply another tab left for a thread, as storage holds it. */
+  const attemptOfAnotherTab = (
+    runId: string,
+    tab: string,
+    text: string,
+    at = 1,
+  ): void => {
+    localStorage.setItem(
+      `geniro.threadUnsentReply:${runId}:${tab}`,
+      JSON.stringify({
+        clientMessageId: `${tab}-tab`,
+        text,
+        sentText: text,
+        pictureKeys: [],
+        reason: 'the thread was stopped',
+        out: false,
+        pictures: [],
+        picturesNotKept: 0,
+        at,
+        replaces: [],
+      }),
+    );
+  };
+
   it('brings the other unsent reply of a thread back into the box once one is sent', async () => {
-    const stop = async (text: string): Promise<void> => {
-      await reload({ restarted: true });
-      const store = await import('./unsent-replies');
-      store.pressUnsentReply('r-two', text, []);
-      store.failUnsentReply('r-two', 'the thread was stopped');
-    };
-    await stop('the older one');
-    await stop('the newer one');
+    attemptOfAnotherTab('r-two', 'older', 'the older one', 1);
+    attemptOfAnotherTab('r-two', 'newer', 'the newer one', 2);
 
     const modules = await reload({ restarted: true });
     const sender = fakeSender();
@@ -984,5 +1003,100 @@ describe('a reply that did not go out, after the page is reloaded', () => {
     expect(sender.send.mock.calls[0]![1]).toMatchObject({
       text: 'the newer one',
     });
+  });
+
+  /** A second tab's unsent reply to the same thread, which also typed last into the shared draft. */
+  const otherTabAttempt = (runId: string, text: string): void => {
+    attemptOfAnotherTab(runId, 'other', text);
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ [runId]: text }));
+  };
+
+  it("sends each attempt's words with that attempt's pictures, whatever another tab typed last", async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-two-mix')));
+    openReply();
+    type('A words');
+    await attach('png');
+    await send();
+    otherTabAttempt('r-two-mix', 'B words');
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-two-mix')));
+
+    expect(field()?.value).toBe('A words');
+    expect(pictures()).toBe(1);
+    await retry();
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+
+    expect(field()?.value).toBe('B words');
+    expect(pictures()).toBe(0);
+    await retry();
+    expect(after.send.mock.calls[1]![1]).toEqual({
+      text: 'B words',
+      clientMessageId: 'other-tab',
+    });
+    expect(field()).toBeNull();
+  });
+
+  it('keeps what was reworded after a failure, with its pictures, through a reload', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reworded-shot')));
+    openReply();
+    type('First');
+    await attach('png');
+    await send();
+    type('First, reworded');
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reworded-shot')));
+
+    expect(field()?.value).toBe('First, reworded');
+    expect(pictures()).toBe(1);
+    await retry();
+    const sent = after.send.mock.calls[0]![1];
+    expect(sent).toMatchObject({ text: 'First, reworded' });
+    expect(sent.images).toEqual(before.send.mock.calls[0]![1].images);
+    expect(sent.clientMessageId).not.toBe(
+      before.send.mock.calls[0]![1].clientMessageId,
+    );
+  });
+
+  it('keeps the words typed while a reply was on its way once it lands', async () => {
+    let land = (): void => undefined;
+    const sender = fakeSender(
+      () =>
+        new Promise<void>((resolve) => {
+          land = resolve;
+        }),
+    );
+    act(() => root.render(card(sender, null, 'r-typed-meanwhile')));
+    openReply();
+    type('Sent');
+    await send();
+    type('And one more thing');
+
+    await act(async () => {
+      land();
+    });
+    await flush();
+
+    expect(field()?.value).toBe('And one more thing');
+    expect(sender.send.mock.calls[0]![1]).toMatchObject({ text: 'Sent' });
+  });
+
+  it('leaves the words and pictures in the box once the reply is dismissed', async () => {
+    act(() => root.render(card(fakeSender(refused), null, 'r-dismissed')));
+    openReply();
+    type('Look');
+    await attach('png');
+    await send();
+
+    act(() => dismissFailedReply('r-dismissed'));
+
+    expect(field()?.value).toBe('Look');
+    expect(pictures()).toBe(1);
+    expect(slot('thread-event-reply-error')).toBeNull();
   });
 });

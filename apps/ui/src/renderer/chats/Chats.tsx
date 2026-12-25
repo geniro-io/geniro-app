@@ -115,7 +115,6 @@ import {
   daemonErrorStatus,
   describeDaemonError,
   isRunBusyError,
-  readableDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
@@ -386,6 +385,7 @@ import { NewMessagesMark } from './new-messages-divider';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
+  hidesCardValue,
   notSentDeliveryIds,
   type ResendState,
   resentDeliveryIds,
@@ -444,6 +444,7 @@ import {
   SETTINGS_APPLY_ANSWER,
   settingsApplyOfRow,
 } from './resource-change-card';
+import { triedRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
@@ -8357,8 +8358,40 @@ export function Chats({
     (item: ChatItem) => unsentMessageContent(item, loadAttachment),
     [loadAttachment],
   );
+  /** Asked at once, past the queue, for the daemon's reason it cannot be sent again. */
+  const refuseHiddenResend = useLatestCallback(
+    async (item: ChatItem): Promise<void> => {
+      const { runId } = item;
+      const deliveryId = userDeliveryId(item);
+      if (deliveryId === null) {
+        return;
+      }
+      const request = {
+        runId,
+        sendMessageDto: {
+          text: payloadString(item.payload, 'text') ?? '',
+          clientMessageId: randomId(),
+          resends: [deliveryId],
+        },
+      };
+      try {
+        await ((runRowOf(runId)?.teamId ?? null) === null
+          ? chatApi.sendChatMessage(request)
+          : teamApi.sendTeamRunMessage(request));
+      } catch (err) {
+        if (activeRunIdRef.current === runId) {
+          setError(stripFailureOf(err, { action: 'send the message again' }));
+        }
+      }
+    },
+    [chatApi, teamApi],
+  );
   const resendNotSent = useLatestCallback(
     (item: ChatItem): void => {
+      if (hidesCardValue(item)) {
+        void refuseHiddenResend(item);
+        return;
+      }
       const runId = item.runId;
       void unsentContent(item)
         .then(({ text, images }) => {
@@ -8394,7 +8427,7 @@ export function Chats({
           }
         });
     },
-    [unsentContent, callQueues, sendThroughQueue],
+    [unsentContent, callQueues, sendThroughQueue, refuseHiddenResend],
   );
   const queuedHere = activeRunId === null ? undefined : queues[activeRunId];
   const notSent = useMemo(
@@ -8453,17 +8486,18 @@ export function Chats({
       }
       resolved.push(entry.rowId);
       const { runId } = entry;
-      void Promise.all(dropped.map(unsentContent))
+      const restorable = dropped.filter((row) => !hidesCardValue(row));
+      void Promise.all(restorable.map(unsentContent))
         .then((contents) => {
           restoreUnsent(
             runId,
             contents.map((content) => content.text).join('\n\n'),
             contents.flatMap((content, index) =>
               content.images.map((image) =>
-                stagedFrom(image, runId, userDeliveryId(dropped[index]!)),
+                stagedFrom(image, runId, userDeliveryId(restorable[index]!)),
               ),
             ),
-            dropped.flatMap((row) => userDeliveryId(row) ?? []),
+            restorable.flatMap((row) => userDeliveryId(row) ?? []),
           );
         })
         .catch((err: unknown) => {
@@ -13243,11 +13277,11 @@ export function Chats({
     if (runId === undefined || !chatApi || activeRun?.teamId) {
       return null;
     }
-    return () => {
+    return (seq: number) => {
       void (async () => {
         const raised = await startHostedTurn(runId);
         try {
-          await chatApi.retryChat({ runId });
+          await chatApi.retryChat({ runId, retryChatDto: { seq } });
         } catch (err) {
           if (raised) {
             refuseHostedTurn();
@@ -13257,6 +13291,20 @@ export function Chats({
       })();
     };
   }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn]);
+  const triedKey = useMemo(
+    () => JSON.stringify(triedRows(transcriptRows)),
+    [transcriptRows],
+  );
+  const retryOffer = useMemo(
+    () =>
+      retryActiveRun === null
+        ? null
+        : {
+            retry: retryActiveRun,
+            tried: new Set(JSON.parse(triedKey) as number[]),
+          },
+    [retryActiveRun, triedKey],
+  );
 
   // Keyed by what is open rather than by the rows, so a row arriving never
   // redraws every row that reads this.
@@ -13268,11 +13316,13 @@ export function Chats({
     async (target: FolderTrustTarget): Promise<void> => {
       const runId = activeRun?.id;
       if (runId === undefined || !chatApi || !teamApi) {
-        throw new Error('Geniro is not connected to its daemon yet.');
+        setError('Geniro is not connected to its daemon yet.');
+        return;
       }
-      const raised =
-        target.kind === 'turn' ? await startHostedTurn(runId) : false;
+      setError(null);
+      let raised = false;
       try {
+        raised = target.kind === 'turn' && (await startHostedTurn(runId));
         if (target.kind === 'call') {
           await teamApi.trustTeamCallFolder({
             runId,
@@ -13294,10 +13344,9 @@ export function Chats({
         if (raised) {
           refuseHostedTurn();
         }
-        throw new Error(
-          readableDaemonError(err instanceof Error ? err.message : String(err)),
-          { cause: err },
-        );
+        if (activeRunIdRef.current === runId) {
+          setError(stripFailureOf(err, { action: 'trust the folder' }));
+        }
       }
     },
     [
@@ -14603,7 +14652,7 @@ export function Chats({
           jumpMark={mark}
           queuedMessages={openQueued}
           signIn={resolveSignIn}
-          retry={retryActiveRun}
+          retry={retryOffer}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}
           memberSettings={memberSettingsOffer}
           callContext={resolveCallReading}

@@ -537,6 +537,7 @@ describe('SurfaceService.press', () => {
     expect(message?.text).toContain('hunter2-secret');
     expect(message?.storedText).not.toContain('hunter2-secret');
     expect(message?.storedText).toContain(UI_OBSCURED_MASK);
+    expect(message?.withheld).toBe(true);
     expect((await dao.find(runId, 'form'))?.drafts ?? '').not.toContain(
       'hunter2-secret',
     );
@@ -555,6 +556,8 @@ describe('SurfaceService.press', () => {
       deliver,
     );
     expect(first.oneShotPressed).toEqual(['once']);
+    // Another open window rereads a card only for a newer version.
+    expect(first.version).toBe(2);
 
     await expect(
       service.press(
@@ -726,8 +729,72 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(message?.text).toContain('hunter2-secret');
     expect(message?.storedText).not.toContain('hunter2-secret');
     expect(message?.storedText).toContain(UI_OBSCURED_MASK);
+    expect(message?.withheld).toBe(true);
     expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
   });
+
+  const HIDDEN_PIN = {
+    id: 'pin',
+    component: 'TextField',
+    label: 'PIN',
+    variant: 'obscured',
+    value: { '@path': '/pin:confirm' },
+  };
+  const PIN_IN_WORDS = {
+    userMessage: {
+      '@call': 'formatString',
+      args: { value: 'Use ${/pin:confirm}' },
+    },
+  };
+  const WHO_AS_DATA = { context: { who: { '@path': '/who' } } };
+  it.each([
+    ['its hidden field in the words', [HIDDEN_PIN], PIN_IN_WORDS, true],
+    ['its open field alone', [HIDDEN_PIN], WHO_AS_DATA, true],
+    ['the open field of a card that hides none', [], WHO_AS_DATA, false],
+  ])(
+    'marks a press by the card it came from when it sends %s',
+    async (_sent, hidden, event, withheld) => {
+      await draw(
+        [
+          createSurface('both', [
+            {
+              id: 'root',
+              component: 'Column',
+              children: [...hidden.map(({ id }) => id), 'who', 'go'],
+            },
+            ...hidden,
+            WHO_COMPONENTS[1]!,
+            {
+              id: 'go',
+              component: 'Button',
+              child: 'go_label',
+              action: { event: { name: 'go', ...event } },
+            },
+            TEXT('go_label', 'Go'),
+          ]),
+        ],
+        countingSink(),
+      );
+      const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+
+      await service.press(
+        runId,
+        'both',
+        pressBody({
+          sourceComponentId: 'go',
+          changes: {
+            ...(hidden.length > 0 ? { '/pin:confirm': UI_OBSCURED_MASK } : {}),
+            '/who': UI_OBSCURED_MASK,
+          },
+          userMessage: `Go ${UI_OBSCURED_MASK}`,
+          clientMessageId: 'a4',
+        }),
+        deliver,
+      );
+
+      expect(deliver.mock.calls[0]?.[0].withheld).toBe(withheld);
+    },
+  );
 
   it('keeps a value a button sends as context from a field that is not obscured in the stored copy', async () => {
     await draw([createSurface('who', WHO_COMPONENTS)], countingSink());

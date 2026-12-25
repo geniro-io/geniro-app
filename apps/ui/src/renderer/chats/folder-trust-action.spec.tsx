@@ -152,7 +152,8 @@ function draw(
 ): void {
   act(() =>
     root.render(
-      <RetryContext.Provider value={() => undefined}>
+      <RetryContext.Provider
+        value={{ retry: () => undefined, tried: new Set() }}>
         <FolderTrustContext.Provider
           value={{ ...readOpenRefusals(rows, null), trust }}>
           {node}
@@ -230,13 +231,10 @@ describe('Trust this folder', () => {
     expect(buttons('Trust this folder')).toHaveLength(0);
   });
 
-  it('says why a press was refused, and can be pressed again', async () => {
-    draw(SURFACES[0]![1], () =>
-      Promise.reject(new Error('this chat is still working')),
-    );
+  it('can be pressed again once the press was answered', async () => {
+    draw(SURFACES[0]![1]);
     await act(async () => buttons('Trust this folder')[0]!.click());
 
-    expect(container.textContent).toContain('this chat is still working');
     expect(buttons('Trust this folder')[0]!.disabled).toBe(false);
   });
 });

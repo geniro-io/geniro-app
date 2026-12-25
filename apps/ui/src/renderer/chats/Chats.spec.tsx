@@ -9382,7 +9382,7 @@ describe('Chats team runs', () => {
       ]);
       api.trustChatFolder.mockRejectedValue(
         new Error(
-          'daemon POST /v1/chats/r1/trust-folder failed (409): RUN_BUSY: this chat is still working',
+          'daemon POST /v1/chats/r1/trust-folder failed (409): {"code":"RUN_BUSY","message":"this chat is still working"}',
         ),
       );
       const { client } = makeClient();
@@ -9394,11 +9394,14 @@ describe('Chats team runs', () => {
       expect(api.trustChatFolder.mock.calls).toEqual([
         [{ runId: run1.id, trustFolderDto: { seq: 1 } }],
       ]);
-      const said = container.querySelector(
-        '[data-slot="folder-trust"]',
-      )?.textContent;
-      expect(said).toContain('this chat is still working');
-      expect(said).not.toContain('/v1/chats');
+      // Above the message box, where nothing floats over it.
+      const said = container.querySelector('[role="alert"]')!;
+      expect(said.textContent).toContain('this chat is still working');
+      expect(said.closest('[data-slot="folder-trust"]')).toBeNull();
+
+      api.trustChatFolder.mockReset().mockResolvedValue({ retried: true });
+      await press(container);
+      expect(container.querySelector('[role="alert"]')).toBeNull();
     });
 
     it('starts a team lead’s refused turn again', async () => {
@@ -15339,6 +15342,52 @@ describe('Chats queued messages', () => {
     await settled();
 
     expect(sentTexts()).toEqual(['do X instead', 'next one']);
+  });
+
+  describe('a card press that hid what was typed', () => {
+    const MASKED =
+      'Log in\n<card-action-1>\n{"action":{"context":{"pass":"••••"}}}\n</card-action-1>';
+    const openWithDroppedPress = async () => {
+      const made = makeClient();
+      const container = await mount(made.client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        made.emitRunStatus({ runId: 'r1', status: 'running' });
+        made.emitItem({
+          ...sentIntoTurn(6),
+          payload: { text: MASKED, deliveryId: 'd-1', withheld: true },
+        });
+        made.emitItem(notSentMarker(7));
+      });
+      await settled();
+      return container;
+    };
+
+    it('stays out of the composer once it is dropped', async () => {
+      expect(composer(await openWithDroppedPress())).toBe('');
+    });
+
+    it('says at once on Resend why it cannot go again, queueing nothing while the agent works', async () => {
+      const detail = 'ask the agent to show the card again';
+      api.sendChatMessage.mockRejectedValueOnce(
+        new Error(
+          `daemon POST /v1/chats/r1/messages failed (409): {"code":"RETRY_NEEDS_SECRET","message":"${detail}"}`,
+        ),
+      );
+      const container = await openWithDroppedPress();
+
+      await act(async () => resendButton(container)!.click());
+      await settled();
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(api.sendChatMessage).toHaveBeenCalledWith({
+        runId: 'r1',
+        sendMessageDto: expect.objectContaining({ resends: ['d-1'] }),
+      });
+      expect(container.textContent).toContain(detail);
+      expect(resendButton(container)).toBeDefined();
+      expect(container.querySelector('[aria-label="Send now"]')).toBeNull();
+    });
   });
 
   it('queues a Resend behind the turn the agent is working on, and sends it when that turn ends', async () => {
@@ -31694,7 +31743,10 @@ describe('Chats — system chats', () => {
       expect(guard).toHaveBeenCalledTimes(1);
       expect(api.retryChat).not.toHaveBeenCalled();
       await savePage();
-      expect(api.retryChat).toHaveBeenCalledWith({ runId: 'builder-1' });
+      expect(api.retryChat).toHaveBeenCalledWith({
+        runId: 'builder-1',
+        retryChatDto: { seq: 1 },
+      });
     });
 
     it('starts an ordinary chat’s turn with no page to wait for', async () => {

@@ -52,6 +52,8 @@ export type SurfaceRowSink = (payload: SurfaceRowPayload) => Promise<number>;
 export interface SurfacePressMessage {
   text: string;
   storedText: string;
+  /** Whether the card has a hidden field, whatever this press sent of it. */
+  withheld: boolean;
   clientMessageId: string;
   title: string | null;
   publisher: SurfacePublisher;
@@ -92,16 +94,13 @@ function messagesOf(raw: unknown): unknown {
   }
 }
 
+function isHiddenField({ component, variant }: A2uiComponent): boolean {
+  return component === 'TextField' && variant === 'obscured';
+}
+
 /** The obscured TextFields' bindings: absolute pointers, and relative paths a List template resolves per item. */
 function obscuredBindings(components: readonly A2uiComponent[]): string[] {
-  return components.flatMap((component) => {
-    if (
-      component.component !== 'TextField' ||
-      component.variant !== 'obscured'
-    ) {
-      return [];
-    }
-    const value = component.value;
+  return components.filter(isHiddenField).flatMap(({ value }) => {
     return isRecord(value) && typeof value['@path'] === 'string'
       ? [value['@path']]
       : [];
@@ -545,6 +544,7 @@ export class SurfaceService {
       await deliver({
         text,
         storedText: maskSecrets(text, secrets),
+        withheld: snapshot.components.some(isHiddenField),
         clientMessageId: body.clientMessageId,
         title: surface.title,
         publisher: {
@@ -557,6 +557,9 @@ export class SurfaceService {
       surface.drafts = JSON.stringify(drafts);
       if (isOneShot(button) && !pressed.includes(button.id)) {
         surface.oneShotPressed = JSON.stringify([...pressed, button.id]);
+        // Another open window rereads the card for a newer version alone, and
+        // the turn this press starts is what makes it ask.
+        surface.version += 1;
       }
       await this.surfaces.save(surface, em);
       return this.wireOf(surface);

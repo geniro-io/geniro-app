@@ -96,6 +96,7 @@ import {
   PressSurfaceDto,
   RenameRunDto,
   RetriedDto,
+  RetryChatDto,
   RunArtifactsDto,
   RunDto,
   RunNotesDto,
@@ -624,6 +625,7 @@ export class ChatController {
       await this.chatService.sendMessage(runId, message.text, [], {
         clientMessageId: message.clientMessageId,
         storedText: message.storedText,
+        withheld: message.withheld,
       });
     });
   }
@@ -931,18 +933,19 @@ export class ChatController {
   }
 
   /**
-   * Reopen a failed turn's conversation without replaying its prompt.
-   *
-   * Its own route rather than a flag on `sendChatMessage`: the guarantee that
-   * matters here is that NO prompt goes out, and a route whose name promises a
-   * message would bury that in a branch. 200 rather than 201 for the same
-   * reason `cancel` is — nothing is created that the caller did not have.
+   * Carry a failed turn on: what that turn was sent goes out again, or, when it
+   * was sent nothing and the CLI can, its conversation is reopened. 200 rather
+   * than 201 for the same reason `cancel` is — nothing is created that the
+   * caller did not have. 409 `RETRY_STALE` once the turn finished or was tried.
    */
   @Post(':runId/retry')
   @ApiOperation({ operationId: 'retryChat' })
   @ZodResponse({ status: 200, type: RetriedDto })
-  retry(@Param('runId') runId: string): Promise<{ retried: boolean }> {
-    return this.chatService.retry(runId);
+  retry(
+    @Param('runId') runId: string,
+    @Body() dto: RetryChatDto,
+  ): Promise<{ retried: boolean }> {
+    return this.chatService.retry(runId, dto.seq ?? null);
   }
 
   /**

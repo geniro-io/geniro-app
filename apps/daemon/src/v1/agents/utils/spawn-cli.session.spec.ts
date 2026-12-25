@@ -1918,6 +1918,64 @@ describe('cancelling a session turn', () => {
       );
     });
 
+    describe('when the turn failed and the process lives on', () => {
+      const failedWithUntaken = () => {
+        const offTurn: AgentEvent[] = [];
+        const { session, child } = openSession(undefined, undefined, (event) =>
+          offTurn.push(event),
+        );
+        const events: AgentEvent[] = [];
+        const handle = session.startTurn(consuming(events));
+        for (const [text, deliveryId] of [
+          ['taken', 'delivery-1'],
+          ['also the docs', 'delivery-2'],
+        ] as const) {
+          handle?.sendUserMessage({ text, images: undefined, deliveryId });
+        }
+        line(child, { taken: 'taken' });
+        line(child, { failed: true });
+        const drops = () =>
+          [...events, ...offTurn].filter(
+            (event) => event.type === 'follow_up_dropped',
+          );
+        return { session, child, events, drops };
+      };
+
+      it('names it on the error, and reports it once the process ends without taking it', () => {
+        const { session, child, events, drops } = failedWithUntaken();
+        expect(events).toEqual([
+          {
+            type: 'error',
+            message: 'result: is_error',
+            untakenFollowUps: ['delivery-2'],
+          },
+        ]);
+
+        session.close();
+        child.emit('close', null, 'SIGTERM');
+
+        expect(drops()).toEqual([
+          { type: 'follow_up_dropped', deliveryIds: ['delivery-2'] },
+        ]);
+      });
+
+      it.each([
+        ['by itself', false],
+        ['in the next turn', true],
+      ])('reports nothing when the CLI takes it %s', (_when, nextTurn) => {
+        const { session, child, events, drops } = failedWithUntaken();
+        if (nextTurn) {
+          session.startTurn(consuming(events));
+        }
+        line(child, { taken: 'also the docs' });
+
+        session.close();
+        child.emit('close', null, 'SIGTERM');
+
+        expect(drops()).toEqual([]);
+      });
+    });
+
     it('is not reported once the CLI echoed it as taken', () => {
       const { session, child } = openSession();
       const events: AgentEvent[] = [];

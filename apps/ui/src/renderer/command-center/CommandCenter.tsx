@@ -1245,7 +1245,7 @@ export function CommandCenter({
       setRetryError(null);
       inAppNotice.dismiss(`thread-retry:${runId}`);
       try {
-        await apis.chats.retryChat({ runId });
+        await apis.chats.retryChat({ runId, retryChatDto: {} });
         board.reload();
       } catch (err) {
         onRefused(describeDaemonError(err));

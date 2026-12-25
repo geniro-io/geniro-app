@@ -1789,6 +1789,12 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
   let processExited = false;
   let stdinEnded = false;
   /**
+   * The follow-ups a failed turn left untaken in a process that lives on: the
+   * CLI may still take them by itself. One left when the process ends is
+   * reported `follow_up_dropped`.
+   */
+  const outlivedFollowUps: TurnState['unconsumedFollowUps'] = [];
+  /**
    * A stopped turn was ended FOR the CLI rather than by it, so this process may
    * still print the rest of it.
    *
@@ -2419,6 +2425,10 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     if (processLeaving || turn.heldFollowUps.length > 0) {
       emitUntakenFollowUps(turn);
     }
+    const untaken =
+      event.type === 'error' ? turn.unconsumedFollowUps.splice(0) : [];
+    outlivedFollowUps.push(...untaken);
+    const untakenIds = deliveryIdsOf(untaken);
     if (opts.stdinLifetime === 'turn') {
       endStdin();
       // Closing stdin only ASKS a one-turn CLI to finish; one that ignores EOF
@@ -2426,7 +2436,11 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       // for good. See {@link TURN_END_EXIT_GRACE_MS}.
       armTurnExitDeadline();
     }
-    turn.options.onEvent(event);
+    turn.options.onEvent(
+      untakenIds.length > 0 && event.type === 'error'
+        ? { ...event, untakenFollowUps: untakenIds }
+        : event,
+    );
     if (settlesOnTerminalEvent) {
       settleTurn(turn, `terminal event '${event.type}'`);
     }
@@ -3562,6 +3576,9 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     }
     const turn = current;
     if (!turn) {
+      if (event.type === 'user_message_consumed') {
+        crossOff(outlivedFollowUps, event.text);
+      }
       handleOrphanEvent(event);
       return;
     }
@@ -3598,11 +3615,10 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         turn.options.onPromptTaken?.();
         return;
       }
-      const index = turn.unconsumedFollowUps.findIndex(
-        (followUp) => followUp.text === event.text,
-      );
-      if (index !== -1) {
-        turn.unconsumedFollowUps.splice(index, 1);
+      if (
+        crossOff(outlivedFollowUps, event.text) ||
+        crossOff(turn.unconsumedFollowUps, event.text)
+      ) {
         armSilenceDeadline(turn);
       }
       return;
@@ -3856,9 +3872,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
   /** Report the follow-ups `turn` wrote that the CLI never took, once. */
   function emitUntakenFollowUps(turn: TurnState): void {
     const dropped = [
-      ...turn.unconsumedFollowUps.flatMap((followUp) =>
-        followUp.deliveryId === null ? [] : [followUp.deliveryId],
-      ),
+      ...deliveryIdsOf(turn.unconsumedFollowUps),
       ...turn.heldFollowUps.flatMap((message) =>
         message.deliveryId === undefined ? [] : [message.deliveryId],
       ),
@@ -3980,6 +3994,13 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         terminator.disarm();
       }
       resolveClosed();
+    }
+    const dropped = deliveryIdsOf(outlivedFollowUps.splice(0));
+    if (dropped.length > 0) {
+      opts.onBetweenTurnEvent?.({
+        type: 'follow_up_dropped',
+        deliveryIds: dropped,
+      });
     }
     // Every background command this process was still running ends with it:
     // the CLI stops them on its own shutdown, and what a CLI that died without
@@ -5062,6 +5083,23 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     },
     closed,
   };
+}
+
+type WrittenFollowUps = TurnState['unconsumedFollowUps'];
+
+function deliveryIdsOf(followUps: WrittenFollowUps): string[] {
+  return followUps.flatMap(({ deliveryId }) =>
+    deliveryId === null ? [] : [deliveryId],
+  );
+}
+
+/** Drop the oldest of these the CLI says it took; false when none matches. */
+function crossOff(followUps: WrittenFollowUps, text: string): boolean {
+  const index = followUps.findIndex((followUp) => followUp.text === text);
+  if (index !== -1) {
+    followUps.splice(index, 1);
+  }
+  return index !== -1;
 }
 
 /**

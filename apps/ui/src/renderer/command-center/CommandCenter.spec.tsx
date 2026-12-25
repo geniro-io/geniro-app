@@ -868,7 +868,10 @@ describe('CommandCenter — the Inbox gallery', () => {
     clickOn(retry());
     await settle();
 
-    expect(retryChat).toHaveBeenCalledWith({ runId: 'run-f' });
+    expect(retryChat).toHaveBeenCalledWith({
+      runId: 'run-f',
+      retryChatDto: {},
+    });
     expect(gallery()!.textContent).toContain('the chat is busy');
 
     clickOn(retry());

@@ -482,6 +482,7 @@ describe('merging a pull request on GitHub', () => {
     expect(await instance.merge(pressed())).toMatchObject({
       status: 'unknown',
     });
+    expect(await instance.read(GITHUB)).toHaveProperty('unavailable');
     expect(writes).toHaveLength(1);
     expect(onMerged).not.toHaveBeenCalled();
 

@@ -76,6 +76,17 @@ describe('what a press of Merge leaves on the row', () => {
     expect(shown).toBeUndefined();
   });
 
+  it('forgets a press the Mac did not answer once the host reads the pull request as open', () => {
+    const before = Date.now();
+    later(10);
+    act(() => notePullRequestMerge(URL, { phase: 'unanswered' }));
+
+    reads(info, before);
+    expect(shown).toBe('unanswered');
+    reads(info);
+    expect(shown).toBeUndefined();
+  });
+
   it('is over the moment a host says the pull request is', () => {
     act(() => notePullRequestMerge(URL, { phase: 'merging' }));
     reads(info);

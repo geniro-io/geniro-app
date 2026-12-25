@@ -81,6 +81,10 @@ export class PullRequestMerger {
 
   async read(ref: PullRequestRef): Promise<PullRequestMergeReading> {
     const parsed = pullRequestRefOf(ref);
+    const key = pullRequestOutcomeKey(parsed);
+    if (this.running.has(key) || this.awaited.has(key)) {
+      return { unavailable: 'Geniro is already merging it.' };
+    }
     const cli = (this.deps.cli ?? mergeCliOf)(parsed.kind);
     if ('missing' in cli) {
       return { unavailable: `${cli.missing} is not installed on this Mac.` };

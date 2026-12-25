@@ -251,6 +251,14 @@ export function pullRequestLineOf(
         strong: `${host} refused:`,
         text: local.merge.text,
       };
+    case 'unanswered':
+      return {
+        ...standing,
+        glyph: 'unknown',
+        tone: 'attention',
+        strong: 'Your Mac did not answer',
+        text: 'this may not be merged',
+      };
   }
 }
 

@@ -11,7 +11,9 @@ const UNCONFIRMED_MS = 10 * 60_000;
 export type PullRequestMerge =
   | { phase: 'merging' }
   | { phase: 'refused'; text: string }
-  | { phase: 'unconfirmed' };
+  | { phase: 'unconfirmed' }
+  /** The Mac did not answer the press: it may never have heard it. */
+  | { phase: 'unanswered' };
 
 interface Held {
   merge: PullRequestMerge;
@@ -76,7 +78,10 @@ export function notePullRequestReading(
       return;
     }
     const says = JSON.stringify([info.headRefOid, info.isDraft, info.landing]);
-    if (entry.seen === null || entry.seen === says) {
+    if (
+      entry.merge.phase !== 'unanswered' &&
+      (entry.seen === null || entry.seen === says)
+    ) {
       entry.seen = says;
       return;
     }

@@ -149,6 +149,7 @@ const STATES: [string, Sample][] = [
     },
   ],
   ['The host did not confirm', { merge: { phase: 'unconfirmed' } }],
+  ['The Mac did not answer a phone', { merge: { phase: 'unanswered' } }],
   ['Reading', { pullRequest: null, unread: 'pending' }],
   ['No answer from the host', { unread: 'failed' }],
   ['Sent, the agent works', { landing: failed, follow: told }],

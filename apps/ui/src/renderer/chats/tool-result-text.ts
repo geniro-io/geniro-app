@@ -25,6 +25,23 @@ export function resultTextOf(result: unknown): string | null {
 }
 
 /**
+ * Whether a call's result row says the call never went out: its script stopped
+ * first, so nothing of it ran.
+ *
+ * TWIN PARSER: `NOT_SENT` in
+ * `apps/daemon/src/v1/mcp/code-mode/code-mode.service.ts`.
+ */
+export function saysNotSent(payload: unknown): boolean {
+  const record = recordOf(payload);
+  return (
+    record?.isError === true &&
+    (resultTextOf(record.result) ?? '').startsWith(
+      'not sent: the script stopped',
+    )
+  );
+}
+
+/**
  * A tool call's arguments. A CLI may wrap an MCP call's as
  * `{toolName, args}`, keeping the tool's own one level down.
  */

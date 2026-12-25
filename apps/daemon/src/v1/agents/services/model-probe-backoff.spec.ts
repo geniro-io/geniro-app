@@ -76,6 +76,7 @@ function scriptedCli(kind: AgentKind, answer: string) {
       `if [ "$1" = "--version" ]; then cat '${file('version')}'; exit 0; fi`,
       `echo start >> '${file('starts')}'`,
       `reply=$(cat '${file('reply')}' 2>/dev/null)`,
+      'read -r _ || true',
       `while [ -f '${file('hold')}' ]; do sleep 0.05; done`,
       `if [ -n "$reply" ]; then printf '%s\\n' "$reply"; fi`,
       '',

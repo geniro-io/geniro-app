@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
+import { TOUCH_REACH_CORNER_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { StagedAttachment } from './use-attachments';
 
@@ -23,12 +24,16 @@ export function AttachmentStrip({
     return null;
   }
   return (
-    <div className={cn('flex flex-wrap gap-2 px-3 pt-3', className)}>
+    <div
+      className={cn(
+        'flex flex-wrap gap-2 px-3 pt-3 pointer-coarse:gap-[12px]',
+        className,
+      )}>
       {attachments.map((attachment) => (
         <div
           key={attachment.key}
           data-slot="staged-attachment"
-          className="group relative size-16 overflow-hidden rounded-lg border border-border bg-muted">
+          className="group relative size-16">
           {/* Checking WHICH screenshot got pasted is the reason to look, and a
               16px-tall crop cannot answer it — least of all after two pastes
               in a row, where the strip's two squares can look identical. */}
@@ -36,7 +41,7 @@ export function AttachmentStrip({
             src={attachment.preview}
             alt={attachment.name}
             title={attachment.name}
-            className="block size-full"
+            className="block size-full overflow-hidden rounded-lg border border-border bg-muted"
             imgClassName="size-full object-cover"
           />
           {onRemove === undefined ? null : (
@@ -44,7 +49,10 @@ export function AttachmentStrip({
               type="button"
               aria-label={`Remove ${attachment.name}`}
               onClick={() => onRemove(attachment.key)}
-              className="absolute right-0.5 top-0.5 rounded-md bg-background/80 p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100">
+              className={cn(
+                'absolute top-[3px] right-[3px] rounded-md bg-background/80 p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100 is-hover:text-foreground',
+                TOUCH_REACH_CORNER_CLASS,
+              )}>
               <X className="size-3.5" />
             </button>
           )}

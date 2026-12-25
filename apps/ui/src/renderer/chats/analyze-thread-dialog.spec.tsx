@@ -261,7 +261,7 @@ describe('AnalyzeThreadDialog', () => {
       document.querySelectorAll('[data-slot="staged-attachment"]'),
     ).toHaveLength(1);
     expect(document.body.textContent).toContain(
-      'notes.pdf — only PNG, JPEG, GIF or WebP images up to 5MB can be attached',
+      'notes.pdf — only PNG, JPEG, GIF or WebP images up to 50MB can be attached (a GIF up to 5MB)',
     );
   });
 

@@ -27,9 +27,23 @@ import {
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 8;
 
+/** The heaviest picture taken in to be shrunk: past this, decoding it can exhaust a phone. */
+export const MAX_SOURCE_IMAGE_BYTES = 50 * 1024 * 1024;
+
 const ACCEPTED: string[] = Object.values(AttachmentMediaType);
 
 export const ACCEPTED_IMAGE_TYPES = ACCEPTED.join(',');
+
+/** Shrinking draws one still frame, so a GIF is taken only at a size it can travel at. */
+function sourceLimitOf(file: File): number {
+  return file.type === AttachmentMediaType.ImageGif
+    ? MAX_ATTACHMENT_BYTES
+    : MAX_SOURCE_IMAGE_BYTES;
+}
+
+function tooLarge(file: File, limit: number, shrunk = false): string {
+  return `${file.name || 'image'} is larger than ${limit / 1024 / 1024}MB${shrunk ? ' even after shrinking' : ''}`;
+}
 
 /** One image staged in the composer, not yet sent. */
 export interface StagedAttachment {
@@ -120,20 +134,19 @@ async function readNormalized(
   mediaType: AttachmentMediaType,
   codec: ImageCodec,
 ): Promise<{ mediaType: AttachmentMediaType; data: string }> {
-  try {
-    const normalized = await normalizeImage(
-      file,
-      mediaType,
-      MAX_ATTACHMENT_BYTES,
-      codec,
-    );
-    return {
-      mediaType: normalized.mediaType,
-      data: await readAsBase64(normalized.blob),
-    };
-  } catch {
-    return { mediaType, data: await readAsBase64(file) };
+  const image = await normalizeImage(
+    file,
+    mediaType,
+    MAX_ATTACHMENT_BYTES,
+    codec,
+  ).catch(() => ({ mediaType, blob: file }));
+  if (image.blob.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error(tooLarge(file, MAX_ATTACHMENT_BYTES, image.blob !== file));
   }
+  return {
+    mediaType: image.mediaType,
+    data: await readAsBase64(image.blob),
+  };
 }
 
 /**
@@ -187,9 +200,11 @@ export function useAttachments(
    * bytes, and hand back the rest — a document, a type the model refuses, or a
    * picture over the size cap — for the caller to attach some other way (its
    * path, or an upload). Unlike a paste, nothing here is refused: a picked file
-   * always has somewhere to go.
+   * always has somewhere to go, so a picture over the cap travels whole.
+   * `shrink` is for a field with no such other way: it takes that picture in as
+   * a paste does.
    */
-  addFiles: (files: readonly File[]) => File[];
+  addFiles: (files: readonly File[], options?: { shrink?: boolean }) => File[];
   remove: (key: string) => void;
   /**
    * Take images off the stage — only the ones named when `keys` is given.
@@ -244,10 +259,9 @@ export function useAttachments(
           setError(`${file.type} images are not supported`);
           continue;
         }
-        if (file.size > MAX_ATTACHMENT_BYTES) {
-          setError(
-            `${file.name || 'image'} is larger than ${Math.floor(MAX_ATTACHMENT_BYTES / 1024 / 1024)}MB`,
-          );
+        const limit = sourceLimitOf(file);
+        if (file.size > limit) {
+          setError(tooLarge(file, limit));
           continue;
         }
         const id = nextReadRef.current++;
@@ -322,10 +336,14 @@ export function useAttachments(
   );
 
   const addFiles = useLatestCallback(
-    (files: readonly File[]): File[] => {
+    (
+      files: readonly File[],
+      { shrink = false }: { shrink?: boolean } = {},
+    ): File[] => {
       const images = files.filter(
         (file) =>
-          ACCEPTED.includes(file.type) && file.size <= MAX_ATTACHMENT_BYTES,
+          ACCEPTED.includes(file.type) &&
+          file.size <= (shrink ? sourceLimitOf(file) : MAX_ATTACHMENT_BYTES),
       );
       if (images.length > 0) {
         stage(images);

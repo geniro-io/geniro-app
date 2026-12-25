@@ -35,7 +35,13 @@ export const Superseded: Story = {
 };
 
 export const WithAnswers: Story = {
-  args: { updatedAt: '2026-11-30T15:12:00', answersSaved: 2 },
+  args: {
+    artifact: {
+      ...meta.args.artifact,
+      updatedAt: '2026-11-30T15:12:00',
+    },
+    answersSaved: 2,
+  },
 };
 
 export const SharedCompact: Story = {

@@ -74,6 +74,24 @@ describe('scaleToFit', () => {
 });
 
 describe('normalizeImage', () => {
+  it('re-encodes an image inside the ceiling that is too heavy to send', async () => {
+    const codec = fakeCodec(1900, 1900, {
+      'image/png@': MAX_BYTES + 1,
+      'image/jpeg@0.8': 900,
+    });
+    const result = await normalizeImage(
+      blobOf(MAX_BYTES + 1, 'image/png'),
+      AttachmentMediaType.ImagePng,
+      MAX_BYTES,
+      codec,
+    );
+    expect(codec.calls).toEqual([
+      'image/png@ 1900x1900',
+      'image/jpeg@0.8 1900x1900',
+    ]);
+    expect(result.blob.size).toBe(900);
+  });
+
   it('leaves an image inside the ceiling BYTE-IDENTICAL', async () => {
     const original = blobOf(400, 'image/jpeg');
     const codec = fakeCodec(1200, 900, {});

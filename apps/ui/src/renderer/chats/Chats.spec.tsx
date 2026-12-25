@@ -8462,7 +8462,61 @@ describe('Chats — what the transcript says the agent is doing', () => {
     );
     expect(image?.getAttribute('width')).toBe('300');
     expect(image?.getAttribute('height')).toBe('200');
+    expect(image?.closest('[data-slot="picture-frame"]')).toBeNull();
     expect(api.readLocalImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a picture that lands in an open thread in one frame, and draws it at its own size once the thread is opened again', async () => {
+    api.readLocalImage.mockResolvedValue({
+      mediaType: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=',
+    });
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    const asked = msg(1, 'user', 'show me');
+    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/shot.png)');
+    api.listRunItems.mockResolvedValue([asked]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const framed = (): boolean =>
+      container
+        .querySelector('img[data-slot="markdown-image"]')!
+        .closest('[data-slot="picture-frame"]') !== null;
+
+    await act(async () => emitItem(shown));
+    expect(framed()).toBe(true);
+
+    api.listRunItems.mockResolvedValue([asked, shown]);
+    await clickRun(container, 'Second chat');
+    await clickRun(container, 'My chat');
+    expect(framed()).toBe(false);
+  });
+
+  it('says in one line which pictures of an opened thread are gone, and offers Retry for one the daemon did not answer', async () => {
+    api.readLocalImage.mockImplementation(({ path }: { path: string }) =>
+      Promise.reject(
+        new Error(
+          path === '/tmp/gone.png'
+            ? 'daemon GET /v1/chats/r1/image failed (404): {"code":"IMAGE_NOT_FOUND"}'
+            : 'daemon GET /v1/chats/r1/image failed: network',
+        ),
+      ),
+    );
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'show me'),
+      msg(2, 'assistant', '![a](/tmp/gone.png) and ![b](/tmp/later.png)'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const [gone, later] = container.querySelectorAll(
+      '[data-slot="markdown-image-unavailable"]',
+    );
+    expect(gone?.textContent).toBe('a — file not found (/tmp/gone.png)');
+    expect(later?.textContent).toContain('Could not read /tmp/later.png');
+    expect(later?.querySelector('button')).not.toBeNull();
   });
 
   it('opens a busy thread once its pictures had their time, however many rows land meanwhile', async () => {
@@ -21583,39 +21637,30 @@ describe('Chats sidebar list', () => {
     expect(container.textContent).not.toContain('What are we building?');
   });
 
-  it.each([
-    [
-      'closes a thread last active before the window',
-      '2020-01-01T00:00:00.000Z',
-      true,
-    ],
-    ['keeps a thread active inside the window', null, false],
-  ] as const)(
-    'narrowing to Today %s',
-    async (_label, lastActivityAt, closes) => {
-      const row = {
-        ...run1,
-        status: 'completed' as const,
-        lastActivityAt: lastActivityAt ?? new Date().toISOString(),
-      };
-      api.listChats.mockResolvedValue([row]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
+  it('narrowing to Today keeps an older open thread on screen, off the list', async () => {
+    const row = {
+      ...run1,
+      status: 'completed' as const,
+      lastActivityAt: '2020-01-01T00:00:00.000Z',
+    };
+    api.listChats.mockImplementation((query?: { activeSince?: string }) =>
+      Promise.resolve(query?.activeSince === undefined ? [row] : []),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
 
-      await pickScope(container, 'Today');
+    await pickScope(container, 'Today');
 
-      expect(api.listChats).toHaveBeenLastCalledWith(
-        expect.objectContaining({ activeSince: expect.any(String) }),
-      );
-      if (closes) {
-        expect(client.leaveRun).toHaveBeenCalledWith('r1');
-        expect(container.textContent).toContain('What are we building?');
-      } else {
-        expect(client.leaveRun).not.toHaveBeenCalledWith('r1');
-      }
-    },
-  );
+    expect(api.listChats).toHaveBeenLastCalledWith(
+      expect.objectContaining({ activeSince: expect.any(String) }),
+    );
+    expect(client.leaveRun).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="chat-header"]')?.textContent,
+    ).toContain('My chat');
+    expect(container.querySelector('aside li[draggable="true"]')).toBeNull();
+  });
 
   it('a failed archive keeps the confirm up with the reason, and the row alive', async () => {
     // Mirrors the delete failure test. `run1` is running, so this goes through

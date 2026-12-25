@@ -34,7 +34,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 **Loading, empty, errors**
 
-- First answer: `load-state` (`DataState`): never a loader text of its own, an empty state before the answer, or a blank pane. Stand-in: `ui/skeleton.tsx`. Nothing here: `empty-state`.
+- First answer: `load-state` (`DataState`): never a loader text of its own, an empty state before the answer, or a blank pane. Stand-in: `ui/skeleton.tsx`. Nothing here: `empty-state`. One read that comes back after a failure: `use-retried-read`; a picture that failed: `unread-picture`.
 - Dismissible error: `error-banner`; `error-text` only for a form field. Technical text (a path, a parser line) goes behind `error-details`, never into the sentence; the daemon sends it in `fields[detail]` (`shared/error-detail.ts`).
 
 **Input**

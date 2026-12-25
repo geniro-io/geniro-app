@@ -87,7 +87,7 @@ The renderer decides when (`renderer/notifications/run-notifications.ts`); `main
 - What waits on the user is `chats/waiting.ts` over `boardWaitsOf`, one reading for every count, badge and ⇧⌘J. It never moves a row by itself (user decision). A `decision` wait carries its words, and the strip above the composer draws those, never the run row's, so the label cannot stand without them.
 - A flag never replaces or changes the thread's live state (user decision 2026-12-11): state and flag stand side by side.
 - An unknown run is adopted by fetching that one row, never by re-listing, and only on an announce of it doing something. `placeRun` re-files a row; `dropRun` is for permanent delete only; neither re-lists.
-- A scope switch never closes the open thread, and neither do the dates on show when the thread is changed: only the archive takes it away. A change to a row goes through `patchRuns` or `placeRun`, which reach the rows kept off the list too. Row actions read `run.archivedAt`, never the scope.
+- Neither a scope switch nor the dates on show (**Today** and the rest, user decision 2026-12-25) ever close the open thread: only the archive takes it away. A change to a row goes through `patchRuns` or `placeRun`, which reach the rows kept off the list too. Row actions read `run.archivedAt`, never the scope.
 - The archive and Show all are paged by last activity (`order: 'activity'`), the order the list draws; the desk never is paged.
 - Archive is the row action; permanent delete exists only inside the archive. Archiving a running chat asks first, because it cancels the turn. Deleting a group releases its chats.
 - Auto-file matches the longest `autoCwd` segment-wise, and a team claim outranks a folder's; adding a rule does not sweep existing chats.

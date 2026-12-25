@@ -3,7 +3,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { stubReconnects } from '../__tests__/reconnects';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { ReconnectContext } from '../components/use-retried-read';
 import { GalleryCard } from './gallery-block';
 import type { GallerySpec } from './gallery-payload';
 import { LocalImageLoaderContext } from './local-image-loader';
@@ -163,8 +165,11 @@ describe('a gallery an agent handed over', () => {
       container.querySelectorAll('[data-slot="gallery-image"]'),
     ).toHaveLength(2);
     // And the dead one cannot be opened onto nothing.
-    expect(tiles()[1]!.disabled).toBe(true);
-    expect(tiles()[0]!.disabled).toBe(false);
+    expect(tiles()[1]!.getAttribute('aria-label')).toBe(
+      '/tmp/b.png could not be read. Retry',
+    );
+    press(tiles()[1]!);
+    expect(viewer()).toBeNull();
   });
 
   it('releases the pictures it holds once the card is folded away', async () => {
@@ -277,5 +282,79 @@ describe('a gallery an agent handed over', () => {
 
     // The first load settled, and the walk did NOT go on to the second.
     expect(asked).toEqual(['/tmp/a.png']);
+  });
+});
+
+describe('a gallery whose pictures could not be read', () => {
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => {});
+    }
+  };
+
+  it('reads only the failed ones again, by Retry and once the daemon is back', async () => {
+    const reconnects = stubReconnects();
+    let down = new Set(['/tmp/a.png', '/tmp/b.png']);
+    const asked: string[] = [];
+    const load = async (path: string): Promise<string> => {
+      asked.push(path);
+      if (down.has(path)) {
+        throw new Error('offline');
+      }
+      return `data:image/png;base64,${path}`;
+    };
+    await act(async () => {
+      root.render(
+        <ReconnectContext.Provider value={reconnects}>
+          <LocalImageLoaderContext.Provider value={load}>
+            <GalleryCard gallery={GALLERY} />
+          </LocalImageLoaderContext.Provider>
+        </ReconnectContext.Provider>,
+      );
+    });
+    await settle();
+    expect(
+      container.querySelectorAll('[data-slot="gallery-failure"]'),
+    ).toHaveLength(2);
+
+    asked.length = 0;
+    down = new Set(['/tmp/b.png']);
+    press(tiles()[0]!);
+    await settle();
+    expect(asked).toEqual(['/tmp/a.png', '/tmp/b.png']);
+    expect(
+      container.querySelectorAll('[data-slot="gallery-failure"]'),
+    ).toHaveLength(1);
+
+    asked.length = 0;
+    down = new Set();
+    act(() => reconnects.back());
+    await settle();
+    expect(asked).toEqual(['/tmp/b.png']);
+    expect(
+      container.querySelectorAll('[data-slot="gallery-image"]'),
+    ).toHaveLength(3);
+  });
+
+  it('says so inside the tile and leaves the words under it alone', async () => {
+    const gallery: GallerySpec = {
+      title: null,
+      images: [
+        {
+          path: '/tmp/a.png',
+          caption: 'Header',
+          description: 'Before the change',
+          source: null,
+        },
+      ],
+    };
+    await render(gallery, () => Promise.reject(new Error('offline')));
+
+    expect(
+      tiles()[0]!.querySelector('[data-slot="gallery-failure"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="gallery-description"]')?.textContent,
+    ).toBe('Before the change');
   });
 });

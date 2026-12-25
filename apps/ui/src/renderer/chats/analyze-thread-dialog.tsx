@@ -41,6 +41,7 @@ import { formatDuration } from './turn-duration';
 import {
   ACCEPTED_IMAGE_TYPES,
   MAX_ATTACHMENT_BYTES,
+  MAX_SOURCE_IMAGE_BYTES,
   useAttachments,
 } from './use-attachments';
 import { AGENT_BLANK, useSetupModelSettings } from './use-setup-model-settings';
@@ -554,11 +555,13 @@ export function AnalyzeThreadDialog({
               label="Attach images"
               disabled={starting}
               onFiles={(files) => {
-                const refused = attachments.addFiles(files);
+                const refused = attachments.addFiles(files, {
+                  shrink: true,
+                });
                 setRefusedFiles(
                   refused.length === 0
                     ? null
-                    : `${refused.map((file) => file.name).join(', ')} — only PNG, JPEG, GIF or WebP images up to ${Math.floor(MAX_ATTACHMENT_BYTES / 1024 / 1024)}MB can be attached`,
+                    : `${refused.map((file) => file.name).join(', ')} — only PNG, JPEG, GIF or WebP images up to ${MAX_SOURCE_IMAGE_BYTES / 1024 / 1024}MB can be attached (a GIF up to ${MAX_ATTACHMENT_BYTES / 1024 / 1024}MB)`,
                 );
               }}
             />

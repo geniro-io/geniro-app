@@ -185,12 +185,15 @@ describe('ArtifactDialog — the footer', () => {
     };
   }
 
-  async function mountWith(store: ArtifactAnswersStore): Promise<void> {
+  async function mountWith(
+    store: ArtifactAnswersStore,
+    artifact: PublishedArtifact = ARTIFACT,
+  ): Promise<void> {
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => PAGE_URL}>
           <ArtifactAnswersContext.Provider value={store}>
-            <ArtifactDialog artifact={ARTIFACT} open onClose={vi.fn()} />
+            <ArtifactDialog artifact={artifact} open onClose={vi.fn()} />
           </ArtifactAnswersContext.Provider>
         </ArtifactUrlContext.Provider>,
       );
@@ -211,6 +214,18 @@ describe('ArtifactDialog — the footer', () => {
 
     expect(footer()).toContain('2 answers saved on the page');
     expect(footer()).toContain('Updated time is not recorded');
+  });
+
+  it('says when the version on screen was published', async () => {
+    const at = new Date();
+    at.setHours(15, 12);
+    await mountWith(storeHolding({}), {
+      ...ARTIFACT,
+      updatedAt: at.toISOString(),
+    });
+
+    expect(footer()).toContain('Updated 15:12');
+    expect(footer()).not.toContain('not recorded');
   });
 });
 

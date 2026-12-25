@@ -1,7 +1,9 @@
 import { PanelsTopLeft } from 'lucide-react';
-import { useContext } from 'react';
+import { useContext, useRef } from 'react';
 
+import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
+import { useFocusHandOff } from '../components/ui/return-focus';
 import { PressStatus, SurfaceBody } from './a2ui-components';
 import type { SurfaceRow } from './a2ui-payload';
 import {
@@ -51,12 +53,17 @@ function LiveSurface({
   title: string;
 }): React.JSX.Element {
   const state = useSurface(host, surfaceId);
-  const { surface, error } = state;
+  const { surface, error, reading, retry } = state;
   if (surface === null) {
     return error === null ? (
       <div className="h-16 animate-pulse rounded-lg bg-muted" />
     ) : (
-      <p className="m-0 text-xs text-destructive">{error}</p>
+      <UnreadSurface
+        title={title}
+        error={error}
+        reading={reading}
+        onRetry={retry}
+      />
     );
   }
   const removed = surface.removed;
@@ -64,7 +71,7 @@ function LiveSurface({
     <Card
       data-slot="surface-body"
       data-removed={removed ? 'true' : undefined}
-      className="gap-0 p-3">
+      className="relative gap-0 p-3">
       <SurfaceTitle title={title} />
       <div inert={removed} className={removed ? 'opacity-60' : undefined}>
         <SurfaceBody surface={surface} state={state} inert={removed} />
@@ -76,8 +83,71 @@ function LiveSurface({
         </p>
       ) : null}
       {error === null ? null : (
-        <p className="m-0 mt-2 text-xs text-destructive">{error}</p>
+        // Over the title line, so the card under a finger keeps its height.
+        <div
+          role="status"
+          data-slot="surface-stale"
+          title={error}
+          className="absolute top-[6px] right-[6px] flex items-center rounded-control bg-popover pl-[8px] text-[12px] text-foreground shadow-panel-md">
+          Not up to date
+          <RetryRead reading={reading} onRetry={retry} />
+        </div>
       )}
     </Card>
+  );
+}
+
+function RetryRead({
+  reading,
+  onRetry,
+}: {
+  reading: boolean;
+  onRetry: () => void;
+}): React.JSX.Element {
+  const ref = useRef<HTMLButtonElement | null>(null);
+  useFocusHandOff(ref);
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant="link"
+      size="sm"
+      className="shrink-0 px-[8px] text-[12px] underline"
+      busy={reading}
+      onClick={onRetry}>
+      Retry
+    </Button>
+  );
+}
+
+/** A card that could not be read, in the box its loading state holds. */
+function UnreadSurface({
+  title,
+  error,
+  reading,
+  onRetry,
+}: {
+  title: string;
+  error: string;
+  reading: boolean;
+  onRetry: () => void;
+}): React.JSX.Element {
+  return (
+    <div
+      role="alert"
+      data-slot="surface-unread"
+      className="flex h-16 items-center gap-[4px] rounded-lg bg-muted pr-[4px] pl-[12px]">
+      <div className="min-w-0 flex-1">
+        <p className="m-0 truncate text-[13px] text-foreground" title={title}>
+          Couldn’t load “{title}”
+        </p>
+        <p
+          className="m-0 truncate text-[12px] text-muted-foreground"
+          title={error}>
+          {error}
+        </p>
+      </div>
+      <RetryRead reading={reading} onRetry={onRetry} />
+    </div>
   );
 }

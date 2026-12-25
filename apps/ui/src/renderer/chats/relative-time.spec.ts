@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { formatAgo, formatRelativeTime, runDatesTitle } from './relative-time';
+import {
+  formatAgo,
+  formatDayAndClock,
+  formatRelativeTime,
+  runDatesTitle,
+} from './relative-time';
 
 // The short-date fallback renders in the LOCAL zone; pin it so the expected
 // strings hold on any machine. Must be set before the first Date formatting.
@@ -42,6 +47,16 @@ describe('formatAgo', () => {
     expect(formatAgo(ago(10_000), NOW)).toBe('just now');
     expect(formatAgo('2026-07-01T12:00:00Z', NOW)).toBe('Jul 1');
     expect(formatAgo('not-a-date', NOW)).toBe('');
+  });
+});
+
+describe('formatDayAndClock', () => {
+  it('names the day only when it is not today', () => {
+    expect(formatDayAndClock('2026-07-18T09:05:00Z', NOW)).toBe('09:05');
+    expect(formatDayAndClock('2026-07-17T23:59:00Z', NOW)).toBe(
+      'Jul 17, 23:59',
+    );
+    expect(formatDayAndClock('', NOW)).toBe('');
   });
 });
 

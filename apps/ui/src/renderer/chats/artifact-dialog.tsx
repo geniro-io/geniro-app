@@ -11,6 +11,7 @@ import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
   ArtifactAnswersContext,
   type PublishedArtifact,
+  updatedText,
 } from './published-artifact';
 
 /**
@@ -24,9 +25,8 @@ import {
  * The header holds the page's title, its version, Share and Save (the card's
  * saver, so a press here and on the card is one act), each in the corner ✕'s
  * size; a failed save is said under the header, with Try again. Under the page a footer
- * states what the page holds: the answers saved on it, read from the same
- * store the frame writes to. The row a page arrives on keeps no update time,
- * so the footer says that rather than showing one.
+ * states what the page holds, the answers saved on it, read from the same
+ * store the frame writes to, and when this version was published.
  *
  * It takes the dialog's scrolling-content escape hatch, which that component
  * documents: the ROOT goes `h-full` and the part that should move owns its own
@@ -80,6 +80,7 @@ export function ArtifactDialog({
     return null;
   }
 
+  const updated = updatedText(artifact);
   const savedText =
     saved === 0
       ? 'No answers saved'
@@ -165,8 +166,8 @@ export function ArtifactDialog({
           data-slot="artifact-footer">
           <FooterNote full={answersText[0]} short={answersText[1]} />
           <FooterNote
-            full="Updated time is not recorded for this page"
-            short="Update time not recorded"
+            full={updated ?? 'Updated time is not recorded for this page'}
+            short={updated ?? 'Update time not recorded'}
           />
         </footer>
       </div>

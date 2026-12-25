@@ -7,7 +7,9 @@ import {
   STUB_PICTURE_DATA_URL,
   stubThreadContextReader,
 } from '../__fixtures__/thread-context-reader';
+import { stubReconnects } from '../__tests__/reconnects';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { ReconnectContext } from '../components/use-retried-read';
 import type { PublishedArtifact } from './published-artifact';
 import {
   PAGE_UNAVAILABLE_TEXT,
@@ -222,4 +224,49 @@ describe('QuestionAttachments compact variant', () => {
 
     expect(container.innerHTML).toBe('');
   });
+});
+
+describe('QuestionAttachments when the listing could not be read', () => {
+  it.each(['compact', 'preview'] as const)(
+    'never calls the page deleted (%s), and reads it by a press or with the connection',
+    async (variant) => {
+      const reconnects = stubReconnects();
+      let down = true;
+      const reader = stubThreadContextReader(() => Promise.resolve([]), {
+        artifacts: () =>
+          down ? Promise.reject(new Error('offline')) : Promise.resolve([PLAN]),
+      });
+      const set = (threadRunId: string): React.JSX.Element => (
+        <ReconnectContext.Provider value={reconnects}>
+          <QuestionAttachments
+            threadRunId={threadRunId}
+            set={PLAN_SET}
+            variant={variant}
+          />
+        </ReconnectContext.Provider>
+      );
+      const unread = (): HTMLButtonElement | null =>
+        container.querySelector('[data-slot="artifact-compact-unread"]');
+
+      await draw(set('thread-1'), reader);
+      expect(container.textContent).not.toContain(PAGE_UNAVAILABLE_TEXT);
+      expect(unread()?.getAttribute('aria-label')).toBe(
+        'Plan for the cache, version 2, couldn’t be loaded. Retry',
+      );
+      down = false;
+      await act(async () => unread()!.click());
+      expect(
+        container.querySelector('[data-slot="artifact-card"]'),
+      ).not.toBeNull();
+
+      down = true;
+      await draw(set('thread-2'), reader);
+      expect(unread()).not.toBeNull();
+      down = false;
+      await act(async () => reconnects.back());
+      expect(
+        container.querySelector('[data-slot="artifact-card"]'),
+      ).not.toBeNull();
+    },
+  );
 });

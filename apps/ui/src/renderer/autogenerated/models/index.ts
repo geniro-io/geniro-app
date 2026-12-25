@@ -16186,6 +16186,12 @@ export interface MemoryReviewSummaryDto {
      * @type {number}
      * @memberof MemoryReviewSummaryDto
      */
+    indexed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof MemoryReviewSummaryDto
+     */
     pending: number;
     /**
      * 

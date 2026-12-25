@@ -486,9 +486,10 @@ export class MemoryDao extends BaseDao<Memory> {
     };
   }
 
-  /** Live rows per status, and how many active ones an agent ever read. */
+  /** Live rows per status, and how many active ones an index may list and an agent ever read. */
   async reviewTotals(em: EntityManager = this.em): Promise<{
     active: number;
+    indexed: number;
     pending: number;
     forgotten: number;
     kept: number;
@@ -509,6 +510,12 @@ export class MemoryDao extends BaseDao<Memory> {
       .where('deleted_at', 'is', null)
       .where('status', 'in', ['active', 'pending'])
       .where('kept_at', 'is not', null)
+      .executeTakeFirst();
+    const indexed = await this.scoped(
+      { statuses: ['active'], places: { any: true }, reach: 'index' },
+      em,
+    )
+      .select((eb) => eb.fn.countAll<number>().as('n'))
       .executeTakeFirst();
     const read = await db
       .selectFrom('memories as m')
@@ -532,6 +539,7 @@ export class MemoryDao extends BaseDao<Memory> {
       .executeTakeFirst();
     return {
       active: count('active'),
+      indexed: Number(indexed?.n ?? 0),
       pending: count('pending'),
       forgotten: count('forgotten'),
       kept: Number(kept?.n ?? 0),

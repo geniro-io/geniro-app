@@ -29,7 +29,7 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 
 - Lists are the daemon's, re-read on their announce and after a reconnect. The board reads one at a time (`useBoard`): an announce during a read is served by one more after it, never by dropping the running one, which would stop the board under a steady stream of changes; only an answer sent before the window's own write is dropped. Cards and queue are drawn only for the project they were read for. Pickers read `useProjectRefs`, so an autosave of a project's texts never re-renders Chats.
 - Instruction edits quote `instructionsRevision`; a `409 PROJECT_INSTRUCTIONS_DRIFT` keeps the typed text and offers a reload.
-- The new-chat composer holds its project as `{projectId, source}`: a chosen one outlives a folder change, `folder` sends nothing (the daemon resolves it the same way), a cleared chip sends an explicit null.
+- The new-chat composer holds its project as `{projectId, source}`: picking one by hand moves the folder to that project's, a later folder change keeps the project and the pill names both, `folder` sends nothing (the daemon resolves it the same way), a cleared chip sends an explicit null.
 - Queue figures are the daemon's queue read, one per project, never per card; an unread queue draws no figure and a failed re-read keeps the last one. Nothing announces a hold or a usage limit lapsing, so the board re-reads at the soonest one.
 - Card edits are optimistic (`useBoard.updateTask`): in-flight edits are re-applied over reloads, an answer older than a newer edit is ignored, a refused edit is undone only in fields that still hold it. Never build the panel's fields from the saved card alone.
 - Typed text is let go only once the daemon has it: a create or Run dialog closes on acceptance, a refused description stays in `descriptionDrafts`, a refused project text in `projectTextDrafts`, so leaving the card or page never loses it. A description is sent with the text it was typed over (`expectedDescription`): the daemon decides a conflict, never the board's copy alone.
@@ -67,7 +67,7 @@ Rules: `renderer-design-system.md`, `renderer-components.md`. Not covered there:
 - `archiveRetentionDays` (null by default) and `toolCallLogRetentionDays` arm permanent deletions. `memoryAutoForgetAfterDays` only forgets, never purges. `sharing.autoRevokeAfterDays` is null by default.
 - `voiceInput.mode` is main's: `offer` (the button is there, its press offers the model), `on`, `off` (no button). It changes only through `setVoiceInputEnabled`, `downloadSpeechModel` and their undoing; a renderer's settings write keeps the stored one.
 - `semanticSearch` is off by default; turning it on downloads the model, turning it off keeps the files. Word search is untouched.
-- `onboardingProgress` names its step, never numbers it. A re-run of onboarding writes nothing while stepping through but a path the user pins.
+- `onboardingProgress` names its step, never numbers it. A re-run of onboarding writes nothing while stepping through but a path the user pins, and is drawn over the shell: unmounting the shell ends every open terminal.
 - `practice`: a step is done only from what the daemon reports about a sample item, never from a press. Removal deletes only the recorded sample ids, and only while they are still the practice's own (`sample-items.ts`).
 - `lastSeenChangelogVersion` is written only by the renderer in a packaged build (`changelog.md`).
 

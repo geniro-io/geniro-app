@@ -38,9 +38,19 @@ paths:
 
 ## What only the Mac can do
 
-- A control that opens one of the Mac's own dialogs is greyed on a paired phone, never left live, through `remote/on-your-mac` (`macDialogRow()`, `BROWSE_ON_YOUR_MAC`, `ON_YOUR_MAC`); a path only a dialog could change is text there. A field whose write the gateway refuses (`REMOTE_REFUSED_SETTINGS_KEYS`) is read-only. Reuse these, never a copy.
+- A control that opens one of the Mac's own dialogs, or switches the branch of the user's folder, is greyed on a paired phone, never left live, through `remote/on-your-mac` (`macDialogRow()`, `BROWSE_ON_YOUR_MAC`, `ON_YOUR_MAC`); a path only a dialog could change is text there. A field whose write the gateway refuses (`REMOTE_REFUSED_SETTINGS_KEYS`) is read-only. Reuse these, never a copy.
 - A refusal reads "that can only be done on your Mac" (`failureCause`, `describeDaemonError`), never the channel's name.
 - The new chat's folder, recents and saved configurations follow every settings write; a read that began before a pick here, or lands while its write is in flight, is dropped.
+
+## The new chat's branch
+
+- A git answer belongs to the folder it was asked about (`use-git-info.ts`): one that lands after a folder change is dropped with its offers.
+- Send waits for a branch change under way in its folder (`trackBranchMove`); a refused one keeps the message in its box, under the strip that says why.
+- A chat takes a while to create: it opens only while the user stays on the new chat it was sent from, else it is only listed. Leaving that page (another thread, another section, a phone's list) or pressing New chat on it begins another: at that moment the message on its way moves, with its pending mark and its attempt, to a box of its own (`leaveNewChat`), so no late answer touches the next draft. Never tell the two apart by comparing texts. Turning the page to another folder, project, agent, team or branch under a message on its way begins another too.
+- A message that was not taken belongs to the place it was written for (`NewChatPlace`: folder, project, agent or team with its settings, branch) and never enters a box by itself. It stays in the new-chat box only while the user is on that same chat; after that it is a row above the page (`UnsentMessages`) whose Open restores the place first and the text second, setting aside what the box holds, and whose Delete is the only thing that drops it. A folder picked on another device moves it to a row as well.
+- A deleted team or project is never replaced under a message, sent before or not (`recipientGone`): the box keeps the old target and its name, and Send waits under a strip that says so until the user picks who answers, or a project or folder. Only an empty box falls back to the default agent and the folder's own project.
+- The branch pill is read again after every attempt to switch, refused ones included. A refused message keeps the branch it was written for until the user picks another.
+- Pressing New chat reads the branch again, on the new-chat page too.
 
 ## Fast actions (`Settings.fastActions`)
 
@@ -50,6 +60,7 @@ paths:
 
 ## Run configurations (`Settings.runConfigs`)
 
+- An edit rewrites the list as settings.json holds it at that moment (`rewriteSetting`), never a screen's copy: that erases what another device saved.
 - Named new-chat setups: applying one seeds the new-chat screen and switches the branch; it sends nothing. Never fold them together with fast actions: doing so once deleted users' saved configurations.
 - Every configuration belongs to a project and is kept on its page, through the one `RunConfigPicker`. The editor refuses a draft with no listed project (`runConfigRefusal`).
 - One with no project is never deleted for it: it is bound to its folder's project by the daemon's rule, else listed under the gallery (`UnboundRunConfigs`). Deleting a project keeps its configurations and clears the id.

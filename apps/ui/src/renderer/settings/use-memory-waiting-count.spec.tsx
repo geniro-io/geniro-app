@@ -18,6 +18,7 @@ function summaryOf(pending: number): MemoryReviewSummaryDto {
     pending,
     read: 0,
     neverRead: 0,
+    indexed: 0,
     proposed: 0,
     proposedWithWarning: 0,
     younger: 0,

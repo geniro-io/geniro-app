@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +23,7 @@ import type { AgentThread } from './agent-activity';
 import type { ChangesSummary } from './changes-tree';
 import {
   ActiveWorkflowChips,
+  ChangesAndPullRequests,
   ComposerShelf,
   FolderChangesChip,
   ResetWakeChip,
@@ -184,6 +185,30 @@ const monitor = (over: Partial<OpenMonitor> = {}): OpenMonitor => ({
   startedAt: new Date(Date.now() - 65_000).toISOString(),
   endsAt: new Date(Date.now() + 535_000).toISOString(),
   ...over,
+});
+
+describe('ChangesAndPullRequests', () => {
+  it('offers no press until the changes are read, then keeps both chips through later reads', () => {
+    let read: (value: boolean) => void = () => undefined;
+    function Shelf(): React.JSX.Element {
+      const [changesRead, setChangesRead] = useState(false);
+      read = setChangesRead;
+      return (
+        <ChangesAndPullRequests pullRequests changesRead={changesRead}>
+          <button type="button">#87</button>
+        </ChangesAndPullRequests>
+      );
+    }
+    const el = mount(<Shelf />);
+    expect(el.querySelector('button')).toBeNull();
+    expect(el.textContent).toBe('Reading pull requests…');
+
+    act(() => read(true));
+    const chip = el.querySelector('button');
+    expect(chip).not.toBeNull();
+    act(() => read(false));
+    expect(el.querySelector('button')).toBe(chip);
+  });
 });
 
 describe('FolderChangesChip', () => {

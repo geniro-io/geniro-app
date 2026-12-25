@@ -31,6 +31,7 @@ import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
 import { pointerWasLastInput } from '../components/ui/last-input';
+import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -726,6 +727,38 @@ function PullRequestListChip({
         </div>
       )}
     </HoverPopover>
+  );
+}
+
+/**
+ * The thread's changes and pull request chips, drawn together once both can be:
+ * the changes lead, so a pull request chip drawn before their figures would move
+ * from under a finger and leave the changes in its place. Until then one still
+ * block stands for both. Drawn once, they stay through later reads; the caller
+ * keys it by thread.
+ */
+export function ChangesAndPullRequests({
+  pullRequests,
+  changesRead,
+  children,
+}: {
+  /** Whether the thread has any. */
+  pullRequests: boolean;
+  changesRead: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [drawn, setDrawn] = useState(false);
+  if (pullRequests && changesRead && !drawn) {
+    setDrawn(true);
+  }
+  if (!pullRequests || changesRead || drawn) {
+    return <>{children}</>;
+  }
+  return (
+    <span data-slot="pull-requests-reading" className="min-w-0">
+      <span className="sr-only">Reading pull requests…</span>
+      <Skeleton className="h-[24px] w-[200px] max-w-full rounded-md" />
+    </span>
   );
 }
 

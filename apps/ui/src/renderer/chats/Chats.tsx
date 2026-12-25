@@ -285,6 +285,7 @@ import {
 } from './composer-placeholder';
 import {
   ActiveWorkflowChips,
+  ChangesAndPullRequests,
   ComposerShelf,
   FolderChangesChip,
   type PullRequestGroup,
@@ -14655,24 +14656,32 @@ export function Chats({
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
             "since" to answer about, so only their pull requests can. */}
-      <FolderChangesChip
-        reading={changesReading}
-        comments={reviewCounts}
-        reviewWaiting={review.sending === 'waiting'}
-        onOpen={openChatChanges}
-      />
-      <ThreadPullRequestChips
-        results={openedByActiveThread}
-        outcomes={activeRunOutcomes.newest}
-        groups={shelfPullRequestGroups}
-        fixing={
-          shelfPullRequestGroups === undefined ? pullRequestFixing : undefined
+      <ChangesAndPullRequests
+        key={activeRunId ?? NEW_CHAT_DRAFT}
+        pullRequests={
+          openedByActiveThread.length > 0 &&
+          shelfPullRequestGroups === undefined
         }
-        onOpen={openShelfPullRequests}
-        onReview={
-          shelfPullRequestGroups === undefined ? undefined : openRosterReview
-        }
-      />
+        changesRead={changesReading !== null}>
+        <FolderChangesChip
+          reading={changesReading}
+          comments={reviewCounts}
+          reviewWaiting={review.sending === 'waiting'}
+          onOpen={openChatChanges}
+        />
+        <ThreadPullRequestChips
+          results={openedByActiveThread}
+          outcomes={activeRunOutcomes.newest}
+          groups={shelfPullRequestGroups}
+          fixing={
+            shelfPullRequestGroups === undefined ? pullRequestFixing : undefined
+          }
+          onOpen={openShelfPullRequests}
+          onReview={
+            shelfPullRequestGroups === undefined ? undefined : openRosterReview
+          }
+        />
+      </ChangesAndPullRequests>
       {/* After the pull requests: on a phone the row shows few chips, and the
           project is the one a reader needs least. */}
       <ThreadProjectChip project={activeRun?.project} />

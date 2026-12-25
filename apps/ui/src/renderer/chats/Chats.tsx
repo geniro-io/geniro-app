@@ -421,7 +421,7 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { addToHeldAnswer } from './question-draft';
-import { goesByItself } from './queued-message-store';
+import { goesByItself, type QueuedMessage } from './queued-message-store';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
@@ -2190,6 +2190,41 @@ export function Chats({
       draftsRef.current.set(runId, {
         text: next.text,
         images: [...next.staged],
+      });
+    },
+    [attachments],
+  );
+
+  /**
+   * Add a refused resend's words and pictures to its thread's box, after what
+   * the box holds. Sent from there it is a new message, except where the
+   * daemon only asked to be told first whether the team goes on.
+   */
+  const giveBackRefused = useLatestCallback(
+    (
+      runId: string,
+      { text, images, resends = [] }: QueuedMessage,
+      err: unknown,
+    ): void => {
+      if (daemonErrorCode(err) === 'RUN_HELD') {
+        restoredUnsentRef.current.set(runId, {
+          text: text.trim(),
+          deliveryIds: resends,
+        });
+      }
+      const added = (current: string): string =>
+        text === '' ? current : appendDraft(current, text);
+      const staged = images.map((image) => stagedFrom(image, runId, null));
+      if (mountedRef.current && composerOwnerRef.current === runId) {
+        attachmentsRef.current = [...attachmentsRef.current, ...staged];
+        attachments.restore(attachmentsRef.current);
+        setInput(added);
+        return;
+      }
+      const draft = draftsRef.current.get(runId);
+      draftsRef.current.set(runId, {
+        text: added(draft?.text ?? ''),
+        images: [...(draft?.images ?? []), ...staged],
       });
     },
     [attachments],
@@ -7055,6 +7090,7 @@ export function Chats({
           () => null,
         ),
       whenShown,
+      giveBack: giveBackRefused,
       releaseHeld: releaseHeldRows,
       isWorking: () => streamingRef.current,
       onHeldForAnswer: (runId) => {
@@ -7448,6 +7484,7 @@ export function Chats({
         images: SendMessageDtoImagesInner[];
         clientMessageId: string;
         resends?: string[];
+        resentText?: string;
       },
     ): void => {
       enqueueMessage(runId, message);
@@ -8486,7 +8523,9 @@ export function Chats({
             text,
             images,
             clientMessageId: randomId(),
-            ...(deliveryId === undefined ? {} : { resends: [deliveryId] }),
+            ...(deliveryId === undefined
+              ? {}
+              : { resends: [deliveryId], resentText: text }),
           });
           if (deliveryId !== undefined) {
             takeRestoredCopy(runId, deliveryId);

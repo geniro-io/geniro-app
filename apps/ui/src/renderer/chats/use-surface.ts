@@ -202,6 +202,7 @@ export function useSurface(host: SurfaceHost, surfaceId: string): SurfaceState {
       const hidden = Object.fromEntries(
         Object.entries(edits).filter(([pointer]) => secrets.has(pointer)),
       );
+      const hiddenPointers = Object.keys(hidden);
       let changes = edits;
       pressedHere.current.add(componentId);
       void sendPress({
@@ -217,6 +218,7 @@ export function useSurface(host: SurfaceHost, surfaceId: string): SurfaceState {
               changes,
               userMessage,
               context,
+              ...(hiddenPointers.length > 0 ? { hidden: hiddenPointers } : {}),
               clientMessageId,
             },
           };

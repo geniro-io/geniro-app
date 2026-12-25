@@ -39,6 +39,7 @@ const DRAFT: ReviewComment = {
   startLine: 4,
   endLine: 4,
   quote: 'const a = 1;',
+  context: null,
   body: 'Extract this.',
   status: 'draft',
   sentSeq: null,

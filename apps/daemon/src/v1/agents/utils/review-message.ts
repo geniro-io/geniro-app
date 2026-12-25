@@ -123,7 +123,7 @@ export function composeReviewText(
     lines.push(headingOf(first, primaryFolder));
     for (const comment of [...file].sort((a, b) => a.number - b.number)) {
       lines.push(
-        `  #${comment.number} · ${lineLabel(comment)}${outdated.has(comment.number) ? ' · outdated, no longer in the diff' : ''}:`,
+        `  #${comment.number} · ${lineLabel(comment)}${outdated.has(comment.number) ? ' · outdated, these lines changed or can no longer be told from a copy' : ''}:`,
       );
       if (comment.side !== 'file' && comment.quote !== '') {
         lines.push(...indented(comment.quote, 6));

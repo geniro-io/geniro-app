@@ -184,8 +184,7 @@ function eventCardOf(
 
 /**
  * A row telling an agent what became of its calls, one card per call — one line
- * for a call whose ending an earlier card already shows, nothing for one whose
- * own row says it.
+ * for a call whose ending an earlier card already shows.
  */
 export function AgentCallEventRow({
   events,
@@ -201,19 +200,11 @@ export function AgentCallEventRow({
   /** The id of the `system` row that carries the events. */
   rowId: string;
   memoryKey: string;
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const pairs = useContext(CallAnswerPairsContext);
-  const onItsCall = (event: AgentCallEvent): boolean =>
-    pairs.shownOnCall.has(callEventKey(rowId, event.callId));
-  if (events.every(onItsCall)) {
-    return null;
-  }
   return (
     <AgentEventStack>
       {events.map((event, index) => {
-        if (onItsCall(event)) {
-          return null;
-        }
         const memberId = memberIdOfEvent(event, nodes);
         const meta = memberId === null ? undefined : nodes?.get(memberId);
         const name = meta?.name ?? event.callee;

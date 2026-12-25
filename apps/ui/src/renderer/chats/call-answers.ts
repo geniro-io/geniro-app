@@ -5,7 +5,6 @@ import {
   type AgentCallEvent,
   readAgentCallEvents,
 } from './agent-event-payload';
-import { wasCutOffAgain } from './call-error';
 import { geniroToolOf } from './geniro-tool';
 import { payloadString } from './transcript-payload';
 
@@ -40,11 +39,6 @@ export interface CallAnswerPairs {
    * row already shows in full.
    */
   repeatedEndings: ReadonlySet<string>;
-  /**
-   * The 'finished' events (by `callEventKey`) of a call a restart cut off
-   * again, not drawn at all: the call's own row says it.
-   */
-  shownOnCall: ReadonlySet<string>;
 }
 
 export const NO_CALL_ANSWER_PAIRS: CallAnswerPairs = {
@@ -52,12 +46,11 @@ export const NO_CALL_ANSWER_PAIRS: CallAnswerPairs = {
   shownOnQuestion: new Set(),
   passedOn: new Set(),
   repeatedEndings: new Set(),
-  shownOnCall: new Set(),
 };
 
 /**
- * The key of a told or woken event in `byQuestion`, `passedOn`,
- * `repeatedEndings` and `shownOnCall`: the id of the `system` row carrying it, and the call's id,
+ * The key of a told or woken event in `byQuestion`, `passedOn` and
+ * `repeatedEndings`: the id of the `system` row carrying it, and the call's id,
  * so a row naming several calls keys each one apart.
  */
 export function callEventKey(rowId: string, callId: string): string {
@@ -168,8 +161,7 @@ function markOrphaned(
  * in the same conversation.
  *
  * A caller told mid-turn that a call finished is woken for it too when it ends
- * its turn without collecting: that wake is marked as repeating the ending. A
- * wake for a call a restart cut off again is marked as shown on the call.
+ * its turn without collecting: that wake is marked as repeating the ending.
  */
 export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   const open = new Map<string, OpenQuestion>();
@@ -181,8 +173,6 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   const passedOn = new Set<string>();
   const shownEndings = new Set<string>();
   const repeatedEndings = new Set<string>();
-  const shownOnCall = new Set<string>();
-  const cutOffAgain = new Set<string>();
   for (const item of [...rows].sort((a, b) => a.seq - b.seq)) {
     if (item.kind === 'system') {
       const orphan = orphanOf(item);
@@ -198,10 +188,6 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
         }
       }
       for (const event of finishedEventsOf(item)) {
-        if (event.status === 'failed' && cutOffAgain.has(event.callId)) {
-          shownOnCall.add(callEventKey(item.id, event.callId));
-          continue;
-        }
         const ending = endingOf(event);
         if (event.delivery === 'woke' && shownEndings.has(ending)) {
           repeatedEndings.add(callEventKey(item.id, event.callId));
@@ -250,12 +236,6 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
     if (callId === null) {
       continue;
     }
-    if (item.kind === 'call_result') {
-      if (wasCutOffAgain(payloadString(item.payload, 'error'))) {
-        cutOffAgain.add(callId);
-      }
-      continue;
-    }
     if (item.kind === 'call_question') {
       const callerNodeId = payloadString(item.payload, 'callerNodeId');
       open.set(callId, {
@@ -291,10 +271,9 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   }
   return byQuestion.size === 0 &&
     passedOn.size === 0 &&
-    repeatedEndings.size === 0 &&
-    shownOnCall.size === 0
+    repeatedEndings.size === 0
     ? NO_CALL_ANSWER_PAIRS
-    : { byQuestion, shownOnQuestion, passedOn, repeatedEndings, shownOnCall };
+    : { byQuestion, shownOnQuestion, passedOn, repeatedEndings };
 }
 
 export const CallAnswerPairsContext =

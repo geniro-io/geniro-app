@@ -2888,12 +2888,12 @@ describe('a call updates cut off twice, and once more before its caller read of 
     lead('running'),
     lead('cancelled', { continues: true }),
     continuing('Orchestrator'),
-    lead('running'),
     item(
       'system',
       { severity: 'info', message: 'Picked back up — Poet finished.', wake },
       'orch',
     ),
+    lead('running'),
     item('message', { text: 'Taking it over.' }, 'orch'),
   ];
   const draw = (rows: ChatItem[]): void => {
@@ -2937,6 +2937,12 @@ describe('a call updates cut off twice, and once more before its caller read of 
     expect(
       container.querySelector('[data-slot="agent-event-stack"]'),
     ).toBeNull();
+    expect(
+      [...container.querySelectorAll('[data-role="turn-block"]')].filter(
+        (block) =>
+          block.querySelector('[data-transcript-row]:not(:empty)') === null,
+      ),
+    ).toEqual([]);
     expect(container.textContent.split('Cut off again')).toHaveLength(2);
     expect(container.textContent).toContain('Taking it over.');
   });

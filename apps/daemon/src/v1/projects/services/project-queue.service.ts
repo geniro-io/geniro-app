@@ -12,6 +12,7 @@ import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
 import { TASK_STATUSES, type TaskStatus } from '../../tasks/tasks.types';
+import { takesCardsFrom } from '../../tasks/utils/armed-intake';
 import { isRunAttached } from '../../tasks/utils/run-attached';
 import { ProjectDao } from '../dao/project.dao';
 import { Project } from '../entity/project.entity';
@@ -131,9 +132,9 @@ export class ProjectQueueService {
       heldUntil === null &&
       freeSlots > 0;
 
-    const waitingTasks = tasks.filter(
-      (task) => task.status === project.autopilotIntakeStatus,
-    );
+    const waitingTasks = takesCardsFrom(project.autopilotIntakeStatus)
+      ? tasks.filter((task) => task.status === project.autopilotIntakeStatus)
+      : [];
 
     return {
       projectId: project.id,

@@ -9,7 +9,7 @@ const names = {
 
 const next = (approval: string | null) => ({
   autopilotEnabled: false,
-  autopilotIntakeStatus: 'todo',
+  autopilotIntakeStatus: 'todo' as const,
   autopilotMaxConcurrent: 1,
   approval,
 });
@@ -74,6 +74,19 @@ describe('noticesOf', () => {
     expect(noticesOf(next('auto'), new Set(['approval']))).toEqual([
       'Runs without asking: the agent runs every tool without a question.',
     ]);
+  });
+
+  it('never says cards start from done, for a project saved with that intake', () => {
+    const [notice] = noticesOf(
+      {
+        ...next(null),
+        autopilotEnabled: true,
+        autopilotIntakeStatus: 'done',
+      },
+      new Set(['autopilotEnabled']),
+    );
+
+    expect(notice).toContain('starts nothing');
   });
 
   it('stays quiet for autoReview, which can still ask', () => {

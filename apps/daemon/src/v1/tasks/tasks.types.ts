@@ -173,9 +173,17 @@ export const TASK_RUN_CONFIG_FIELDS = [
   'createWorktree',
 ] as const;
 
-/** Why the autopilot could not get a card's folder ready: its worktree, or uncommitted changes in the checkout it works in. */
+/**
+ * The columns the autopilot can take cards from: every one but `done`, whose
+ * cards are closed work. A project saved with `done` keeps it and starts nothing.
+ */
+export const AutopilotIntakeStatusSchema = TaskStatusSchema.exclude([
+  'done',
+]).meta({ id: 'AutopilotIntakeStatus' });
+
+/** Why the autopilot could not start a card: its worktree could not be made, the checkout it works in holds uncommitted changes, or the daemon refused the start. */
 export const TaskPrepareCauseSchema = z
-  .enum(['worktree', 'checkout'])
+  .enum(['worktree', 'checkout', 'start'])
   .meta({ id: 'TaskPrepareCause' });
 export type TaskPrepareCause = z.infer<typeof TaskPrepareCauseSchema>;
 

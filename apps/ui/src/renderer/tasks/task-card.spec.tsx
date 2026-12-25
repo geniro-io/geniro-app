@@ -275,6 +275,20 @@ describe('TaskCard — the team and its age', () => {
   });
 });
 
+describe('TaskCard — a due day that has passed', () => {
+  it('is called overdue while the card is open, and only shown once it is done', () => {
+    const dueDate = '2020-01-05';
+    expect(
+      card({ status: 'in_review', dueDate }).getAttribute('aria-label'),
+    ).toContain('overdue');
+
+    const done = card({ status: 'done', dueDate });
+    expect(done.getAttribute('aria-label')).not.toContain('overdue');
+    expect(done.textContent).toContain('Jan 5, 2020');
+    expect(done.querySelector('[title^="Overdue"]')).toBeNull();
+  });
+});
+
 describe('TaskCard — the state mark', () => {
   it('shows a question as an attention tag beside an attention bar', () => {
     const el = card({}, { wait: 'asking' });

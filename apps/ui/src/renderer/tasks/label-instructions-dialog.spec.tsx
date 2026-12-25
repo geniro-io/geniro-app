@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   LabelInstructionDto,
@@ -89,6 +90,12 @@ const button = (text: string): HTMLButtonElement =>
       (node.textContent ?? '').trim() === text ||
       node.getAttribute('aria-label') === text,
   ) as HTMLButtonElement;
+
+async function pressConfirm(label: string): Promise<void> {
+  await act(async () => {
+    confirmInDialog(label).click();
+  });
+}
 
 /** Opens a row's ⋯ menu and presses one of its actions. */
 async function menuAction(label: string, action: string): Promise<void> {
@@ -210,8 +217,111 @@ describe('LabelInstructionsDialog', () => {
     await render(api, null, onChanged);
 
     await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
 
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('LabelInstructionsDialog — what would be lost', () => {
+  const text = (): HTMLTextAreaElement =>
+    document.body.querySelector('#label-instructions-text')!;
+  const type = (value: string): Promise<void> =>
+    act(async () => {
+      setValue(text(), value);
+    });
+
+  it('deletes nothing until the delete is confirmed', async () => {
+    const { api, remove } = stubApi([row()]);
+    await render(api);
+
+    await menuAction('bug', 'Delete instructions');
+    expect(remove).not.toHaveBeenCalled();
+    await pressConfirm('Cancel');
+    expect(remove).not.toHaveBeenCalled();
+    expect(text().value).toBe('Write a failing test first.');
+
+    await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
+    expect(remove).toHaveBeenCalledWith({ instructionId: 'li1' });
+  });
+
+  it('keeps the question open with the reason when the delete is refused', async () => {
+    const { api, remove } = stubApi([row()]);
+    remove.mockRejectedValue(new Error('the disk is full'));
+    await render(api);
+
+    await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
+
+    expect(document.body.textContent).toContain('the disk is full');
+    expect(confirmInDialog('Delete').disabled).toBe(false);
+  });
+
+  it('closes on Done after the row in the editor was deleted', async () => {
+    const { api, update } = stubApi([row(), row({ id: 'li2', label: 'docs' })]);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
+    await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
+    expect(document.activeElement).toBe(button('Add instructions'));
+
+    await act(async () => {
+      button('Done').click();
+    });
+
+    expect(update).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another row', () => menuAction('docs', 'Edit instructions')],
+    [
+      'Add instructions',
+      () =>
+        act(async () => {
+          button('Add instructions').click();
+        }),
+    ],
+    [
+      'the close button',
+      () =>
+        act(async () => {
+          button('Close').click();
+        }),
+    ],
+  ])('asks before %s drops typed text', async (_, leave) => {
+    const { api } = stubApi([
+      row(),
+      row({ id: 'li2', label: 'docs', instructions: 'Update the docs.' }),
+    ]);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
+    await type('A long new text');
+
+    await leave();
+    expect(document.body.textContent).toContain('Discard your changes?');
+    await pressConfirm('Cancel');
+    expect(text().value).toBe('A long new text');
+    expect(onClose).not.toHaveBeenCalled();
+
+    await leave();
+    await pressConfirm('Discard');
+    expect(
+      onClose.mock.calls.length === 1 || text().value !== 'A long new text',
+    ).toBe(true);
+  });
+
+  it('goes to another row at once when nothing was typed', async () => {
+    const { api } = stubApi([
+      row(),
+      row({ id: 'li2', label: 'docs', instructions: 'Update the docs.' }),
+    ]);
+    await render(api);
+
+    await menuAction('docs', 'Edit instructions');
+
+    expect(text().value).toBe('Update the docs.');
   });
 });
 

@@ -164,6 +164,56 @@ describe('AutopilotControl', () => {
     expect(onUpdate).toHaveBeenCalledWith({ autopilotMaxConcurrent: 4 });
   });
 
+  it('states the consequences, the column and the cap before it is switched on, in the words it keeps after', () => {
+    openPanel(control({ autopilotEnabled: false }, { waiting: 2 }));
+    const off = panelText();
+    expect(off).toContain('approve their own commands');
+    expect(off).toContain('2 waiting');
+    expect(byLabel('Intake column')).not.toBeNull();
+    expect(byLabel('Runs at once')).not.toBeNull();
+    act(() => root!.unmount());
+
+    openPanel(control({ autopilotEnabled: true }, { waiting: 2 }));
+    expect(panelText().replace('Autopilot · To do', 'Autopilot off')).toBe(off);
+  });
+
+  it('offers every column but Done to take tasks from', () => {
+    openPanel(control());
+    act(() => {
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[data-menu-trigger][aria-label="Intake column"]',
+        )
+        ?.click();
+    });
+
+    expect(
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].map(
+        (option) => option.textContent?.trim(),
+      ),
+    ).toEqual(['Backlog', 'To do', 'In progress', 'In review', 'Failed']);
+  });
+
+  it.each([
+    [true, 'Autopilot needs a column'],
+    [false, 'Autopilot off'],
+  ])(
+    'shows a saved Done as it is and asks for another column (on: %s)',
+    (autopilotEnabled, chip) => {
+      const el = control({
+        autopilotEnabled,
+        autopilotIntakeStatus: TaskStatus.Done,
+      });
+      expect(trigger(el).textContent).toContain(chip);
+
+      openPanel(el);
+
+      expect(byLabel('Intake column')?.textContent).toContain('Done');
+      expect(panelText()).toContain('Autopilot takes no tasks from Done');
+      expect(panelText()).toContain('Pick another intake column');
+    },
+  );
+
   // The whole point of the rewrite: the first wording said only "Stopped after
   // 3 failed runs in a row", which names no subject and was reported as an
   // error the reader could not account for.

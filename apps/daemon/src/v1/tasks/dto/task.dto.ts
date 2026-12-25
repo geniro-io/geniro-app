@@ -249,8 +249,8 @@ export class ReportPullRequestMergedDto extends createZodDto(
 ) {}
 
 /**
- * The autopilot could not prepare this card's worktree — see
- * `Task.prepareFailedAt`.
+ * The autopilot could not prepare this card's worktree, or its start was
+ * refused — see `Task.prepareFailedAt`.
  *
  * TWIN PARSER: sent by `reportPrepareFailure` in
  * `apps/ui/src/main/autopilot-conductor.ts`, which cuts `reason` to the same
@@ -264,7 +264,7 @@ export const reportPrepareFailureSchema = z.object({
     .min(1)
     .max(1000)
     .describe(
-      "git's own line for why the worktree could not be made, or what is uncommitted in the checkout, shown on the board as the reason the card is held",
+      "git's own line for why the worktree could not be made, what is uncommitted in the checkout, or the refusal of the start, shown on the board as the reason the card is held",
     ),
   cause: TaskPrepareCauseSchema.optional().describe(
     'What was not ready; absent is the worktree',

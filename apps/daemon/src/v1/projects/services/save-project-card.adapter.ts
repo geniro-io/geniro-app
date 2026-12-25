@@ -11,6 +11,7 @@ import type {
   ResourceCardPrepared,
 } from '../../agents/services/resource-card.service';
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
+import type { TaskStatus } from '../../tasks/tasks.types';
 import { CONFIG_DIR_TOKEN_PREFIX } from '../../teams/utils/config-dir-redaction';
 import {
   type ExpectableProjectField,
@@ -321,7 +322,7 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
       notices: noticesOf(
         {
           autopilotEnabled: merged('autopilotEnabled') === true,
-          autopilotIntakeStatus: String(merged('autopilotIntakeStatus')),
+          autopilotIntakeStatus: merged('autopilotIntakeStatus') as TaskStatus,
           autopilotMaxConcurrent: Number(merged('autopilotMaxConcurrent')),
           approval: (merged('approval') as string | null) ?? null,
         },

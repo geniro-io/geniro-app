@@ -1651,6 +1651,21 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     });
   });
 
+  it('says a project saved with Done as its intake starts nothing, and lets an `ask` chat file there', async () => {
+    await arm('done');
+
+    expect((await call('list_projects', {})).text).toContain(
+      'GEN (Geniro) (starts nothing until a person picks an intake column other than `done`)',
+    );
+    const filed = await call(
+      'create_task',
+      { project: 'GEN', title: 'already closed', status: 'done' },
+      'ask-chat',
+    );
+    expect(filed.isError).toBeFalsy();
+    expect(filed.text).not.toContain('AUTOPILOT');
+  });
+
   it('lists the projects with their armed autopilot and card counts', async () => {
     await arm();
     await call('create_task', { project: 'GEN', title: 'x' });

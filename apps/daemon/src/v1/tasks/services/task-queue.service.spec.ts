@@ -257,6 +257,50 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toEqual([]);
   });
 
+  it('starts nothing from a project saved with Done as its intake column, and keeps the setting', async () => {
+    await arm({ autopilotIntakeStatus: 'done' });
+    await addTask('closed by hand', 'done', 0);
+
+    const queue = await service.read(projectId);
+
+    expect(queue.eligible).toEqual([]);
+    expect(queue.waiting).toBe(0);
+    expect(queue.intakeStatus).toBe('done');
+  });
+
+  it.each([
+    ['a card with a worktree of its own', true],
+    ['a card that works in the checkout', false],
+  ])(
+    'holds %s whose start was refused, names the refusal, and hands out the card behind it',
+    async (_, createWorktree) => {
+      await arm({ autopilotMaxConcurrent: 1, createWorktree });
+      const head = await addTask('head', 'todo', 0);
+      await addTask('behind', 'todo', 1);
+      await taskDao.setPrepareFailure(
+        head.id,
+        {
+          at: new Date(Date.now() - 1_000),
+          reason: 'claude is not installed.',
+          cause: 'start',
+        },
+        em,
+      );
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.map((task) => task.title)).toEqual(['behind']);
+      expect(queue.blocked).toEqual([
+        expect.objectContaining({
+          id: head.id,
+          kind: 'start',
+          reason:
+            'its agent could not be started: claude is not installed — the autopilot tries again in a few minutes, or open the task and press Run task once that is fixed',
+        }),
+      ]);
+    },
+  );
+
   describe('a card whose worktree main could not prepare', () => {
     const GIT_LINE =
       "fatal: 'geniro/task-x' is already used by worktree at '/tmp/x'";

@@ -17,7 +17,7 @@ import { taskIdentifier } from '../../projects/utils/project-key';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
-import type { WorkingThread } from '../tasks.types';
+import type { TaskPrepareCause, WorkingThread } from '../tasks.types';
 import { leavesFinishedCardsAlone } from '../utils/armed-intake';
 import {
   isRunTargetProblem,
@@ -87,6 +87,15 @@ export function worktreeUnpreparedReason(
   return `its worktree could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
 }
 
+/** Why a card is held after the daemon refused its start for a reason waiting does not change. */
+export function startRefusedReason(
+  refusal: string | null,
+  step: string,
+): string {
+  const cause = refusal === null ? '' : `: ${refusal.replace(/\.$/, '')}`;
+  return `its agent could not be started${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
+}
+
 /** How soon a card whose checkout was not free is looked at again; nothing announces a commit or a chat ending to the board. */
 export const CHECKOUT_RETRY_MS = 60_000;
 
@@ -105,6 +114,34 @@ export function checkoutNotCleanReason(
 ): string {
   return `${found ?? 'its folder has uncommitted changes'} — the autopilot starts this task once they are committed or cleared, or ${step} to start it anyway`;
 }
+
+/** How a card is held for each thing that kept it from starting. */
+const PREPARE_HOLDS: Readonly<
+  Record<
+    TaskPrepareCause,
+    {
+      kind: BlockedTask['kind'];
+      reasonOf: (found: string | null, step: string) => string;
+      retryMs: number;
+    }
+  >
+> = {
+  worktree: {
+    kind: 'worktree',
+    reasonOf: worktreeUnpreparedReason,
+    retryMs: PREPARE_FAILURE_RETRY_MS,
+  },
+  checkout: {
+    kind: 'checkout',
+    reasonOf: checkoutNotCleanReason,
+    retryMs: CHECKOUT_RETRY_MS,
+  },
+  start: {
+    kind: 'start',
+    reasonOf: startRefusedReason,
+    retryMs: PREPARE_FAILURE_RETRY_MS,
+  },
+};
 
 /**
  * Splits a project's waiting cards into what the autopilot may start now and
@@ -352,20 +389,20 @@ export class TaskQueueService {
           continue;
         }
       }
-      // Main could not make this card's worktree on an earlier tick — see
-      // `Task.prepareFailedAt`. Asked LAST, so a card that also has a problem
+      // Main could not make this card's worktree on an earlier tick, or its
+      // start was refused for good — see `Task.prepareFailedAt`. Asked LAST, so a card that also has a problem
       // the run settings answer is reported as that, not as a timed hold. A
       // stamp in the future (the clock was set back) counts as expired, or it
       // would hold the card until the clock caught up.
       const failedAt = task.prepareFailedAt?.getTime() ?? null;
+      const overStart = task.prepareFailedCause === 'start';
       const overCheckout = task.prepareFailedCause === 'checkout';
-      const retryMs = overCheckout
-        ? CHECKOUT_RETRY_MS
-        : PREPARE_FAILURE_RETRY_MS;
+      const { kind, reasonOf, retryMs } =
+        PREPARE_HOLDS[task.prepareFailedCause ?? 'worktree'];
       if (
         raw.enabled &&
         failedAt !== null &&
-        overCheckout === inCheckout &&
+        (overStart || overCheckout === inCheckout) &&
         now >= failedAt &&
         now - failedAt < retryMs
       ) {
@@ -373,16 +410,8 @@ export class TaskQueueService {
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: overCheckout
-            ? checkoutNotCleanReason(
-                task.prepareFailedReason,
-                runTaskStep(task),
-              )
-            : worktreeUnpreparedReason(
-                task.prepareFailedReason,
-                runTaskStep(task),
-              ),
-          kind: overCheckout ? 'checkout' : 'worktree',
+          reason: reasonOf(task.prepareFailedReason, runTaskStep(task)),
+          kind,
           retryInMs: retryMs - (now - failedAt),
         });
         continue;

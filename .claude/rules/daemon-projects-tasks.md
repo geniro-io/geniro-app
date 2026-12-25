@@ -60,8 +60,9 @@ paths:
 - The queue is read on every tick, so read each run through `RunDao.queueFactsOf`, never a whole run row, and a board card only of a thread whose own row asks the user for something (`CommandCenterSlotHolds`): a card per finished thread took 12 s after a start on a 10 GB history.
 - `refuseUnattended`: a chat not in `auto` may not put a card in an armed intake, change any card on an armed board (except the working run moving its own out of intake), set `approval: 'auto'`, or change a card's run configuration. The armed-intake rule is one util (`tasks/utils/armed-intake.ts`).
 - A working run, in any approval mode, may move its own card to every column except a waiting one its project's armed autopilot starts from (`restartsFinishedCard`), where it would re-run itself. A paused autopilot (failure breaker, usage limit) still counts as armed.
-- A cancelled card is marked `Task.stoppedAt` and never auto-restarted; only a Run press clears it. A worktree that could not be prepared is held for a while BEFORE the cap, then retried. Every `blocked` entry carries a `kind` (where the answer lies).
+- A cancelled card is marked `Task.stoppedAt` and never auto-restarted; only a Run press clears it. A worktree that could not be prepared, and a start the daemon refused for good, is held for a while BEFORE the cap, then retried. Every `blocked` entry carries a `kind` (where the answer lies).
 - A run ended by a spent usage limit never counts toward the failure breaker; it holds the project until the limit reopens (`Project.autopilotLimitUntil`). A person's press is not held.
+- It takes no card from `done` (user decision): `AutopilotIntakeStatusSchema` refuses that intake on every write, and a project saved with it keeps the value and starts nothing (`takesCardsFrom`) while its screens ask for another column.
 - On a stand it hands out nothing (`AUTOPILOT_OFF_ON_STAND`); a Run press still starts.
 
 ## Settling

@@ -484,7 +484,7 @@ export function TaskDetail({
     <button
       type="button"
       aria-label="Edit title"
-      className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[16px] leading-snug font-semibold whitespace-normal break-words max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
+      className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[16px] leading-snug font-semibold whitespace-normal wrap-anywhere max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
       onClick={() => {
         titleBefore.current = task.title;
         title.set(task.title);

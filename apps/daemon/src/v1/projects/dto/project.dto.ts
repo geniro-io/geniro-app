@@ -6,7 +6,10 @@ import {
   hasControlCharacters,
 } from '../../agents/chat.types';
 import { AgentKindSchema } from '../../runs/runs.types';
-import { TaskSourceSchema, TaskStatusSchema } from '../../tasks/tasks.types';
+import {
+  AutopilotIntakeStatusSchema,
+  TaskSourceSchema,
+} from '../../tasks/tasks.types';
 import {
   CommitAttributionModeSchema,
   KNOWLEDGE_FATES,
@@ -64,7 +67,7 @@ const projectInstructionBlocksSchema = z
  */
 const autopilotPolicy = {
   autopilotEnabled: z.boolean(),
-  autopilotIntakeStatus: TaskStatusSchema,
+  autopilotIntakeStatus: AutopilotIntakeStatusSchema,
   /**
    * Bounded at the SCHEMA rather than clamped in the service: each concurrent
    * task takes its own git worktree, so a client asking for fifty is refused

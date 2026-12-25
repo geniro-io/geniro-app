@@ -1,5 +1,9 @@
 import { useRef } from 'react';
 
+import {
+  FLOATING_STATUS_SCROLLER,
+  FloatingStatus,
+} from '../components/floating-status';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
@@ -35,6 +39,7 @@ export function TeamPage({
   onBack,
   onCloseSection,
   headerActions,
+  statuses,
   banner,
   sheet,
   children,
@@ -48,6 +53,8 @@ export function TeamPage({
   /** From a section to the team. */
   onCloseSection?: () => void;
   headerActions: React.ReactNode;
+  /** Statuses that come and go, each a `FloatingStatusCard` over the page's end. */
+  statuses?: React.ReactNode;
   banner?: React.ReactNode;
   sheet?: React.ReactNode;
   children: React.ReactNode;
@@ -85,16 +92,21 @@ export function TeamPage({
           tabIndex={-1}
           data-slot="team-page-scroll"
           data-section={section ?? undefined}
-          className={cn(PAGE_BODY_SCROLL, 'outline-none')}>
+          className={cn(
+            PAGE_BODY_SCROLL,
+            FLOATING_STATUS_SCROLLER,
+            'outline-none',
+          )}>
           <div
             className={cn(
-              'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
+              'flex flex-col gap-[28px] pt-[24px] pb-[max(96px,var(--floating-status-room,0px))] max-sm:gap-[24px] max-sm:pt-[16px]',
               PEOPLE_PAGE_COLUMN,
             )}>
             {banner}
             {children}
           </div>
         </div>
+        <FloatingStatus>{statuses}</FloatingStatus>
       </div>
       {sheet}
     </section>

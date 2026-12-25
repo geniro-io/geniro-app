@@ -51,6 +51,7 @@ import {
   dismissBoardFinish,
 } from '../command-center/command-center-shared';
 import { BOARD_CHANGES_GATHER_MS } from '../command-center/use-command-center-board';
+import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
@@ -86,6 +87,7 @@ import { forgetReadingPlaces } from './reading-places';
 import { forgetReviewSends } from './review-sends';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
+import { forgetHeldNotes, holdNotes } from './thread-notes-held';
 import { writeReplyDraft } from './thread-reply';
 import {
   forgetThread,
@@ -853,6 +855,30 @@ async function mount(
   });
   return container;
 }
+
+async function mountWithNotices(client: DaemonClient): Promise<HTMLElement> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => {
+    root.render(
+      <NoticeHostProvider>
+        <Chats client={client} handle={handle} />
+        <NoticeHost />
+      </NoticeHostProvider>,
+    );
+  });
+  return container;
+}
+
+const HELD_AGAINST_PHONE = {
+  mine: 'from the mac',
+  theirs: 'from the phone',
+  refused: true,
+  sent: [],
+  adopted: null,
+};
 
 async function clickRun(container: HTMLElement, title: string): Promise<void> {
   // `li[draggable]` is the ROW. Every section — a group, or the loose list — is
@@ -18220,9 +18246,8 @@ describe('Chats sidebar list', () => {
         run1,
         { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
       ]);
-      api.setRunNotes.mockImplementation(async ({ runId, setRunNotesDto }) => ({
-        ...run1,
-        id: runId,
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
         notes: setRunNotesDto.notes,
       }));
       const { client } = makeClient();
@@ -18243,7 +18268,7 @@ describe('Chats sidebar list', () => {
       expect(api.setRunNotes).toHaveBeenCalledTimes(1);
       expect(api.setRunNotes).toHaveBeenCalledWith({
         runId: 'r1',
-        setRunNotesDto: { notes: 'belongs to the first chat' },
+        setRunNotesDto: { notes: 'belongs to the first chat', base: '' },
       });
     } finally {
       vi.useRealTimers();
@@ -18256,15 +18281,14 @@ describe('Chats sidebar list', () => {
       let answerFirst: () => void = () => {};
       api.setRunNotes
         .mockImplementationOnce(
-          ({ runId, setRunNotesDto }) =>
+          ({ setRunNotesDto }) =>
             new Promise((resolve) => {
               answerFirst = () =>
-                resolve({ ...run1, id: runId, notes: setRunNotesDto.notes });
+                resolve({ saved: true, notes: setRunNotesDto.notes });
             }),
         )
-        .mockImplementation(async ({ runId, setRunNotesDto }) => ({
-          ...run1,
-          id: runId,
+        .mockImplementation(async ({ setRunNotesDto }) => ({
+          saved: true,
           notes: setRunNotesDto.notes,
         }));
       const { client } = makeClient();
@@ -18302,12 +18326,238 @@ describe('Chats sidebar list', () => {
     }
   });
 
+  it('puts the notes that stand on the row when a save is refused, and shows them by the field', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.setRunNotes.mockImplementation(async () => ({
+        saved: false,
+        notes: 'from the phone',
+      }));
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'from the mac');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+
+      const marker = [
+        ...container.querySelectorAll<HTMLElement>(
+          'aside li[draggable="true"]',
+        ),
+      ]
+        .find((el) => el.textContent?.includes('My chat'))
+        ?.querySelector('[data-slot="thread-notes-marker"] button');
+      expect(marker?.getAttribute('aria-label')).toBe('Notes: from the phone');
+      expect(field.value).toBe('from the mac');
+      expect(
+        document.querySelector('[data-slot="thread-notes-theirs"]')
+          ?.textContent,
+      ).toBe('from the phone');
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('says notes left behind are not saved, and stops saying so once they are', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.setRunNotes.mockRejectedValue(new Error('daemon gone'));
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'written offline');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      await clickEl(
+        container.querySelector('button[aria-label="Close thread inspector"]')!,
+      );
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
+        notes: setRunNotesDto.notes,
+      }));
+      const back = await openThreadNotes(container);
+      expect(back.value).toBe('written offline');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      // The notice fades out.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops saying the notes are not saved once the user takes the newer ones', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      holdNotes('r1', HELD_AGAINST_PHONE);
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+      await openThreadNotes(container);
+      await clickEl(
+        container.querySelector('button[aria-label="Close thread inspector"]')!,
+      );
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      await openThreadNotes(container);
+      await clickEl(
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            '[data-slot="thread-notes-conflict"] button',
+          ),
+        ].find((button) => button.textContent === 'Use the newer')!,
+      );
+      // The notice fades out.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('says so when a thread opens on a text a reload cut off, until its notes are open', async () => {
+    holdNotes('r1', HELD_AGAINST_PHONE);
+    try {
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+      await clickRun(container, 'My chat');
+      expect(document.body.textContent).toContain('Your notes are not saved');
+    } finally {
+      forgetHeldNotes('r1');
+    }
+  });
+
+  it('stops saying so once another tab has its text stored, and not while one is left', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const keyOf = (tab: string): string => `geniro.threadNotesHeld:r1:${tab}`;
+    const dropped = (key: string): Promise<void> =>
+      act(async () => {
+        localStorage.removeItem(key);
+        window.dispatchEvent(
+          new StorageEvent('storage', { key, newValue: null }),
+        );
+      });
+    try {
+      for (const tab of ['a', 'b']) {
+        localStorage.setItem(
+          keyOf(tab),
+          JSON.stringify({ ...HELD_AGAINST_PHONE, mine: `from ${tab}` }),
+        );
+      }
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+
+      await dropped(keyOf('a'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      await dropped(keyOf('b'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps Open notes on the open thread when a save of the one left before it fails late', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const refusals: (() => void)[] = [];
+    try {
+      api.listChats.mockResolvedValue([
+        run1,
+        { ...run1, id: 'r2', title: 'Second chat' },
+      ]);
+      api.setRunNotes.mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            refusals.push(() => reject(new Error('daemon gone')));
+          }),
+      );
+      holdNotes('r2', { ...HELD_AGAINST_PHONE, mine: 'kept in the second' });
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'written in the first');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await clickRun(container, 'Second chat');
+      expect(document.body.textContent).toContain('Your notes are not saved');
+      expect(refusals).toHaveLength(1);
+      await act(async () => {
+        refusals[0]!();
+      });
+
+      await clickEl(
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            '[data-slot="action-notice"] button',
+          ),
+        ].find((button) => button.textContent === 'Open notes')!,
+      );
+      expect(
+        document.querySelector<HTMLTextAreaElement>(
+          'textarea[aria-label="Thread notes"]',
+        )?.value,
+      ).toBe('kept in the second');
+    } finally {
+      forgetHeldNotes('r1');
+      forgetHeldNotes('r2');
+      vi.useRealTimers();
+    }
+  });
+
   it("saves notes typed into the open thread's notes popup to THAT run", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      api.setRunNotes.mockImplementation(async ({ runId, setRunNotesDto }) => ({
-        ...run1,
-        id: runId,
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
         notes: setRunNotesDto.notes,
       }));
       const { client } = makeClient();
@@ -18328,7 +18578,7 @@ describe('Chats sidebar list', () => {
 
       expect(api.setRunNotes).toHaveBeenCalledWith({
         runId: 'r1',
-        setRunNotesDto: { notes: 'check the migration' },
+        setRunNotesDto: { notes: 'check the migration', base: '' },
       });
     } finally {
       vi.useRealTimers();

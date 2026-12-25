@@ -35,7 +35,8 @@ const labelOfParent = (parent: PageHeaderParent): string =>
 /**
  * The sheet's page header: a 46px band with a hairline under it. The title is
  * the page's one heading; breadcrumb parents, a count and a save state sit
- * beside it, and the actions sit at the right. The band spans the page; its
+ * beside it, and the actions sit at the right. When the row is short the names
+ * give way first, then the save state's words; its button and the actions never. The band spans the page; its
  * row takes `column`, the page's own content column (width and side padding),
  * so the title starts where the page's content does. On a phone the band is
  * the page's 52px title row: a 22px title and no hairline. Given `onBack`,
@@ -84,7 +85,7 @@ export function PageHeader({
   const heading = (
     <h2
       className={cn(
-        'min-w-0 truncate text-foreground',
+        'min-w-[24px] shrink-[9999] truncate text-foreground',
         stacked
           ? 'text-[17px] leading-[22px] font-semibold'
           : 'type-page-header max-sm:type-phone-title',
@@ -99,7 +100,7 @@ export function PageHeader({
       <div
         data-slot="page-header-title-line"
         className={cn(
-          'flex min-w-0 flex-wrap content-start items-center gap-x-[10px] overflow-hidden',
+          'flex min-w-0 shrink-[9999] flex-wrap content-start items-center gap-x-[10px] overflow-hidden',
           lineHeight,
         )}>
         <span className={cn('flex min-w-0 items-center', lineHeight)}>
@@ -226,7 +227,9 @@ export function PageHeader({
                   onClick={press}
                   className={cn(
                     'cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden',
-                    index === 0 ? 'shrink-0' : 'min-w-[48px] truncate',
+                    index === 0
+                      ? 'shrink-0'
+                      : 'min-w-[48px] shrink-[9999] truncate',
                   )}>
                   {label}
                 </button>

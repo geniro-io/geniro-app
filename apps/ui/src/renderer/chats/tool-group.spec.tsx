@@ -613,6 +613,46 @@ describe('ToolGroup — in-app browser calls', () => {
   });
 });
 
+describe('ToolGroup — a call its script stopped before it went out', () => {
+  const NOT_SENT = 'not sent: the script stopped before this call went out';
+  const unsent = (id: string, name: string, input: unknown): ChatItem[] => [
+    toolItem('tool_call', { id, name, input }),
+    toolItem('tool_result', { id, name, result: NOT_SENT, isError: true }),
+  ];
+
+  it.each([
+    ['a command', 'Bash', { command: 'touch x' }],
+    ['a file write', 'Write', { file_path: '/a.ts', content: 'x' }],
+    ['a browser click', 'mcp__geniro__browser_click', { tab: 't1', ref: 'e1' }],
+    ['a memory save', 'mcp__geniro__memory_save', { title: 'x', body: 'y' }],
+  ])('says not sent on the row and the group of %s', (_, name, input) => {
+    render(makeGroup(unsent('t1', name, input)));
+
+    const header = container.querySelector('button[aria-expanded]');
+    expect(header?.textContent).toBe('1 call not sent');
+    expect(container.querySelector(HEADER_OPERATIONS)).toBeNull();
+    click(header);
+    const row = container.querySelector('[data-slot="tool-row"]');
+    expect(
+      row?.querySelector('[data-slot="tool-row-result"]')?.textContent,
+    ).toBe('not sent');
+    expect(row?.textContent).not.toContain('failed');
+  });
+
+  it('counts only what ran beside it', () => {
+    render(
+      makeGroup([
+        toolItem('tool_call', { id: 't1', name: 'Bash', input: {} }),
+        toolItem('tool_result', { id: 't1', name: null, result: 'ok' }),
+        ...unsent('t2', 'Bash', { command: 'touch x' }),
+      ]),
+    );
+    expect(container.querySelector('button[aria-expanded]')?.textContent).toBe(
+      'Ran 1 command · 1 not sent',
+    );
+  });
+});
+
 it('counts a lifted edit by the lines it added and removed', () => {
   const group = makeGroup([
     toolItem('tool_call', {

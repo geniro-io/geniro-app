@@ -25,6 +25,7 @@ import {
   toolResultBody,
 } from './tool-render';
 import {
+  isNotSent,
   showsFileChange,
   toolCallSummary,
   type ToolGroupEntry,
@@ -104,12 +105,18 @@ function ToolName({ name }: { name: string }): React.JSX.Element {
 
 /** A tool row's result, as far as the call itself states it; null when it does not. */
 type ToolRowResult =
-  { kind: 'failed' } | { kind: 'changed'; added: number; removed: number };
+  | { kind: 'failed' }
+  | { kind: 'notSent' }
+  | { kind: 'changed'; added: number; removed: number };
 
 function toolRowResultOf(
+  pair: ToolPair,
   status: BlockStatus,
   change: ToolBody | null,
 ): ToolRowResult | null {
+  if (isNotSent(pair)) {
+    return { kind: 'notSent' };
+  }
   if (status === 'error') {
     return { kind: 'failed' };
   }
@@ -232,7 +239,7 @@ function ToolRow({
       : resultBody.kind === 'diff'
         ? resultBody
         : null;
-  const outcome = toolRowResultOf(status, change);
+  const outcome = toolRowResultOf(pair, status, change);
   return (
     // A place a jump can land — for the call, and for its result, which is
     // drawn once the row is open (`jump-folds.ts` opens it).
@@ -278,7 +285,13 @@ function ToolRow({
             ×{repeats}
           </span>
         ) : null}
-        {outcome === null ? null : outcome.kind === 'failed' ? (
+        {outcome === null ? null : outcome.kind === 'notSent' ? (
+          <span
+            data-slot="tool-row-result"
+            className="ml-auto shrink-0 pl-2 text-muted-foreground">
+            not sent
+          </span>
+        ) : outcome.kind === 'failed' ? (
           <span
             data-slot="tool-row-result"
             className="ml-auto shrink-0 pl-2 text-destructive">
@@ -366,7 +379,7 @@ function FileChangeBlock({
   // fallback for the edit that renders as something other than a diff.
   const pathTitle = change?.caption ?? toolCallSummary(pair.call);
   const beside = titleSays(name, pathTitle) ? '' : pathTitle;
-  const outcome = toolRowResultOf(status, change);
+  const outcome = toolRowResultOf(pair, status, change);
   return (
     <div className="flex w-full flex-col gap-1.5 text-sm">
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -529,7 +542,8 @@ const GroupedTools = memo(function GroupedTools({
       {open ? (
         <div className="ml-[21px] flex flex-col gap-px text-muted-foreground">
           {toolRowRuns(group.pairs).map(({ first, last, count }) => {
-            const browser = count === 1 ? browserToolEntryOf(last) : null;
+            const browser =
+              count === 1 && !isNotSent(last) ? browserToolEntryOf(last) : null;
             const pair = last;
             return browser === null ? (
               <ToolRow
@@ -562,7 +576,9 @@ export const ToolGroup = memo(function ToolGroup({
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element {
   const settled = useTurnOver(group.closed);
-  const lifted = group.pairs.map(liftedToolElementOf);
+  const lifted = group.pairs.map((pair) =>
+    isNotSent(pair) ? null : liftedToolElementOf(pair),
+  );
   if (lifted.every((element) => element === null)) {
     return <GroupedTools group={group} />;
   }

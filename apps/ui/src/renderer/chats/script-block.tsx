@@ -274,12 +274,13 @@ type ScriptRow =
 /**
  * Each call drawn as it would be outside a script: what Geniro drew for it,
  * else a line to the card it left in the flow, else the element its own pair
- * draws, else the plain call row. A call the user denied keeps its plain row.
+ * draws, else the plain call row. A call the user denied, or one that never went
+ * out, keeps its plain row.
  */
 function scriptRowsOf(view: ScriptView): ScriptRow[] {
   return view.calls.map((call): ScriptRow => {
     const inner = call.pair;
-    if (call.state === 'denied') {
+    if (call.state === 'denied' || call.state === 'notSent') {
       return { kind: 'plain', call };
     }
     if (inner.scriptElements !== undefined && inner.scriptElements.length > 0) {
@@ -527,6 +528,7 @@ const CALL_STATE_WORD: Record<ScriptCallState, string> = {
   failed: 'failed',
   denied: 'denied',
   unknown: 'unknown',
+  notSent: 'not sent',
 };
 
 const CALL_STATE_TONE: Record<ScriptCallState, string> = {
@@ -535,6 +537,7 @@ const CALL_STATE_TONE: Record<ScriptCallState, string> = {
   failed: 'text-destructive',
   denied: 'text-warning',
   unknown: 'text-warning',
+  notSent: 'text-muted-foreground',
 };
 
 function ScriptCallRow({

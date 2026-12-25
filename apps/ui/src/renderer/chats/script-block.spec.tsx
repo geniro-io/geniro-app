@@ -159,6 +159,29 @@ describe('ScriptBlock', () => {
     expect(row?.textContent).not.toContain('failed');
   });
 
+  it.each(['mcp__geniro__goals', 'mcp__geniro__browser_click', 'Write'])(
+    'reads %s the script stopped before sending as not sent, not as failed',
+    (name) => {
+      const unsent: ToolPair = {
+        call: callCall('x1#1', name),
+        result: item('tool_result', {
+          id: 'x1#1',
+          name,
+          result: 'not sent: the script stopped before this call went out',
+          isError: true,
+        }),
+      };
+      const container = render(
+        <ScriptBlock pair={scriptPair(null, [unsent])} closed defaultOpen />,
+      );
+
+      const row = container.querySelector('[data-slot="script-call"]');
+      expect(row?.getAttribute('data-state')).toBe('notSent');
+      expect(row?.textContent).toContain('not sent');
+      expect(row?.textContent).not.toContain('failed');
+    },
+  );
+
   it('reads a command Stop cut off as unknown, with why in words', () => {
     const cut: ToolPair = {
       call: item('tool_call', {

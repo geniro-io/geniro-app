@@ -362,7 +362,9 @@ function unmadeFile(
         ? 'failed'
         : state === 'unknown'
           ? 'unconfirmed'
-          : null;
+          : state === 'notSent'
+            ? 'not sent'
+            : null;
   if (verdict === null) {
     return null;
   }

@@ -71,6 +71,7 @@ export type LessonSegmentStatus = (typeof LESSON_SEGMENT_STATUSES)[number];
 
 /** How many reflections one stretch gets before it is left `failed`. */
 export const LESSON_SEGMENT_MAX_ATTEMPTS = 3;
+export const LESSON_LIMIT_WAITS_MS = [60 * 60_000, 5 * 60 * 60_000] as const;
 /** How long one reflection or check may hold its stretch before the runner takes it back. */
 export const LESSON_SEGMENT_LEASE_MS = 30 * 60_000;
 
@@ -736,7 +737,7 @@ export const LessonHistoryCountsSchema = z
       .int()
       .min(0)
       .describe(
-        "Waiting for the user's review: proposed, or left by a check that failed",
+        "Waiting for the user's review: proposed, left by a check that failed, or saved to memory pending review",
       ),
     checking: z
       .number()

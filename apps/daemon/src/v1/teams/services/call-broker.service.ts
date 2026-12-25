@@ -35,6 +35,7 @@ import {
 import { callTitleFromMessage } from '../../agents/utils/call-title';
 import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
+import { callEndStatus } from '../../agents/utils/run-state-folds';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
 import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
@@ -574,6 +575,8 @@ interface RunCallState {
   pendingReports: Set<CallReport>;
   /** Wakes whose results went unread in a row, by conversation — see {@link UNREAD_WAKES_MAX}. */
   unreadWakes: Map<string, number>;
+  /** The failed calls a conversation's next prompt names ({@link CallBroker.nameFailedCalls}). */
+  namedFailures: Map<string, WakeResults>;
   /**
    * Waits on a COLLECTED call whose callee works on by itself, keyed by call
    * id: each resolves when that call's later report lands
@@ -1186,6 +1189,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // map is what lands that wake here too. The calls it names come back as
     // threads through the seed, so the wake needs nothing else of the old state.
     const previous = this.runs.get(runId);
+    for (const named of previous?.namedFailures.values() ?? []) {
+      named.returned();
+    }
     // A call from the previous pass may still be writing its final receipt.
     const messageFailures =
       previous?.messageFailures ?? new Map<string, MessageDeliveryFailure>();
@@ -1220,6 +1226,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       pendingReports:
         previous?.pendingReports ?? restoredReports(seed?.records ?? []),
       unreadWakes: new Map(),
+      namedFailures: new Map(),
       collectedCalls:
         previous?.collectedCalls ?? collectedResults(seed?.records ?? []),
       laterReportWaiters:
@@ -3668,7 +3675,39 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (call?.failReason === null && call.wakingResults?.taken() === true) {
       call.wakingResults = null;
     }
+    if (state?.namedFailures.get(caller)?.taken() === true) {
+      state.namedFailures.delete(caller);
+    }
     state?.unreadWakes.delete(caller);
+  }
+
+  /**
+   * The prompt `caller`'s next turn opens with names `callIds` and why each
+   * failed: read, it hands their reports over as a wake does.
+   */
+  nameFailedCalls(
+    runId: string,
+    caller: string,
+    callIds: readonly string[],
+  ): void {
+    const state = this.runs.get(runId);
+    if (!state) {
+      return;
+    }
+    const { finished } = this.wakeItems(state, caller, [], callIds);
+    const named = this.wakeResults(state, caller, [], finished);
+    if (named === null) {
+      return;
+    }
+    carryReports(finished);
+    state.namedFailures.set(caller, named);
+  }
+
+  /** `caller`'s turn ended: failures its prompt named and it never read are owed again. */
+  returnNamedFailures(runId: string, caller: string): void {
+    const state = this.runs.get(runId);
+    state?.namedFailures.get(caller)?.returned();
+    state?.namedFailures.delete(caller);
   }
 
   /**
@@ -5265,10 +5304,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       // a question first seen through await_agent.
       this.rearmQuestionTtl(runId, item.callId);
     }
-    for (const report of finished.flatMap((item) => item.reports)) {
-      report.told = true;
-      report.inFlight = true;
-    }
+    carryReports(finished);
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
       ...wakeNotice(asked, finished),
@@ -7556,6 +7592,13 @@ function collectableReportsOf(
   return pendingReportsOf(state, callId).filter((report) => !report.inFlight);
 }
 
+function carryReports(finished: readonly WakeFinished[]): void {
+  for (const report of finished.flatMap((item) => item.reports)) {
+    report.told = true;
+    report.inFlight = true;
+  }
+}
+
 function markReportsTold(state: RunCallState, callId: string): void {
   for (const report of pendingReportsOf(state, callId)) {
     report.told = true;
@@ -7607,7 +7650,14 @@ function settledReport(
             status: 'completed',
             result: cappedRowText(answersOf(envelope.result) ?? ''),
           }
-        : { status: 'failed', result: null },
+        : {
+            status:
+              callEndStatus(envelope) === 'cancelled' ? 'cancelled' : 'failed',
+            result: null,
+            ...(envelope.status === 'error'
+              ? { error: cappedRowText(envelope.error) }
+              : {}),
+          },
   };
 }
 

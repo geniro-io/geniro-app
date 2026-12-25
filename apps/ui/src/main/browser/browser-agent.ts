@@ -2,11 +2,7 @@ import type { Session, WebContents } from 'electron';
 
 import type { BrowserTabLabel } from '../../shared/contracts';
 import { ArtifactPreviewTimeoutError } from '../artifact-preview';
-import {
-  AGENT_STOP_SENTENCE,
-  AgentOp,
-  navigationNeedsApproval,
-} from './browser-agent-op';
+import { AgentOp, navigationNeedsApproval } from './browser-agent-op';
 import {
   type ArtifactPreviewPages,
   BROWSER_SCREENSHOT_MAX_BASE64,
@@ -21,6 +17,7 @@ import {
   type BrowserTab,
   type BrowserTabLabelField,
   isWebUrl,
+  liveContentsOf,
   NAVIGATION_ABORTED,
   type OpenTabOptions,
   webHostOf,
@@ -342,7 +339,7 @@ async function guarded<T>(
   let timer: NodeJS.Timeout | undefined;
   let onAbort: (() => void) | undefined;
   const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(new AgentError(AGENT_STOP_SENTENCE));
+    onAbort = () => reject(new AgentError(op.stopSentence));
     if (op.signal.aborted) {
       onAbort();
     }
@@ -949,7 +946,7 @@ async function openOp(
             if (kept === undefined) {
               await host.closeTab(req.runId, id);
             }
-            throw new AgentError(AGENT_STOP_SENTENCE);
+            throw new AgentError(agentOp.stopSentence);
           };
           await giveUpIfAborted();
           const deadline = Date.now() + LOAD_WAIT_MS;
@@ -978,7 +975,9 @@ async function openOp(
       ),
     );
   } finally {
-    kept?.view.webContents.stop();
+    if (kept !== undefined) {
+      liveContentsOf(kept.view)?.stop();
+    }
     agentOp.end();
   }
 }
@@ -1059,7 +1058,7 @@ async function tabOp(
       attached ??= ensureAttached(tab);
       await attached;
       if (op.signal.aborted) {
-        throw new AgentError(AGENT_STOP_SENTENCE);
+        throw new AgentError(op.stopSentence);
       }
       refuseUnread();
       op.step = step ?? stepOf(method);
@@ -1092,8 +1091,8 @@ async function tabOp(
     return { ...done, tab: done.tab ?? tab.id };
   } finally {
     operations.delete(req.id);
-    const contents = tab.view.webContents;
-    if (!contents.isDestroyed() && endCommands.length > 0) {
+    const contents = liveContentsOf(tab.view);
+    if (contents !== null && endCommands.length > 0) {
       const ended = Promise.allSettled(
         endCommands
           .splice(0)
@@ -1103,8 +1102,8 @@ async function tabOp(
       );
       await Promise.race([ended, sleep(END_COMMANDS_MS)]);
     }
-    if (op.stopsLoad && op.signal.aborted && !contents.isDestroyed()) {
-      contents.stop();
+    if (op.stopsLoad && op.signal.aborted) {
+      liveContentsOf(tab.view)?.stop();
     }
     op.end();
   }
@@ -1475,7 +1474,7 @@ async function waitFor(ctx: Ctx, wait: WaitOp): Promise<Done> {
       }
       await sleep(Math.min(WAIT_POLL_MS, left));
       if (ctx.op.signal.aborted) {
-        throw new AgentError(AGENT_STOP_SENTENCE);
+        throw new AgentError(ctx.op.stopSentence);
       }
     }
   } finally {

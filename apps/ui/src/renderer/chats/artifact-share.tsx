@@ -78,10 +78,15 @@ export function ArtifactShareButton({
           label: `${artifact.title} is shared — manage its link`,
           tone: 'text-primary',
         }
-      : {
-          label: `Share ${artifact.title} as a link`,
-          tone: 'text-muted-foreground',
-        };
+      : sharing.listUnread !== null
+        ? {
+            label: `Share ${artifact.title} — could not check whether it is shared`,
+            tone: 'text-warning',
+          }
+        : {
+            label: `Share ${artifact.title} as a link`,
+            tone: 'text-muted-foreground',
+          };
   return (
     <span className="relative inline-flex">
       <Button
@@ -281,7 +286,22 @@ function SharePanel({
         </ErrorText>
       )}
       {!hasLink(share) && url === null ? (
-        awaitsSignIn(share) ? null : (
+        awaitsSignIn(share) ? null : sharing.listUnread !== null ? (
+          <div className="flex flex-col items-start gap-2">
+            <ErrorText className="text-xs">
+              Could not check whether this page is shared.
+            </ErrorText>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="max-sm:h-touch"
+              busy={sharing.listUnread.busy}
+              onClick={refresh}>
+              Retry
+            </Button>
+          </div>
+        ) : (
           <Button
             type="button"
             size="sm"

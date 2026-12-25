@@ -148,7 +148,10 @@ export class LessonBackgroundJobSource
         model: sample?.model ?? null,
         costUsd: sample?.usd ?? null,
         durationMs: sample?.durationMs ?? null,
-        error: status === 'failed' ? segment.failReason : null,
+        error:
+          status === 'failed' || waitsToRetry(segment)
+            ? segment.failReason
+            : null,
         lessons:
           status === 'done'
             ? lessonsOf(bySegment.get(segment.id) ?? [], pending)
@@ -156,6 +159,14 @@ export class LessonBackgroundJobSource
       };
     });
   }
+}
+
+function waitsToRetry(segment: LessonSegment): boolean {
+  return (
+    segment.status === 'queued' &&
+    segment.leaseUntil !== null &&
+    segment.leaseUntil.getTime() > Date.now()
+  );
 }
 
 function jobStatusOf(status: LessonSegmentStatus): BackgroundJobStatus {
@@ -176,7 +187,7 @@ function lessonsOf(
   rows: readonly LessonProposal[],
   pending: ReadonlySet<string>,
 ): BackgroundJobLessons {
-  const counts = { saved: 0, waiting: 0, dropped: 0 };
+  const counts = { saved: 0, waiting: 0, dropped: 0, notSaved: 0 };
   for (const row of rows) {
     if (row.status === 'saved') {
       counts[pending.has(row.id) ? 'waiting' : 'saved'] += 1;
@@ -191,6 +202,8 @@ function lessonsOf(
       row.status === 'skipped_duplicate'
     ) {
       counts.dropped += 1;
+    } else {
+      counts.notSaved += 1;
     }
   }
   return counts;

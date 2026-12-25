@@ -19,12 +19,14 @@ import { byLine } from './knowledge-text';
  */
 export function KnowledgeReview({
   revision,
+  nameOf,
   onBack,
   onApprove,
   onReject,
   onOpenDocument,
 }: {
   revision: KnowledgeRevisionDetailDto;
+  nameOf: (placeKey: string) => string;
   onBack: () => void;
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
@@ -33,7 +35,7 @@ export function KnowledgeReview({
   const identities = useContext(AgentIdentityContext);
   const isNew = revision.baseRev === 0;
   const unseenBase = !isNew && revision.document.approvedAt === null;
-  const approve = approveWords(revision);
+  const approve = approveWords(revision, nameOf);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div>

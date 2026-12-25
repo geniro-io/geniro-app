@@ -392,6 +392,7 @@ export function installRemoteBridge(): void {
     onOpenGuide: () => noSubscription(),
     onOpenPractice: () => noSubscription(),
     onMenuCommand: () => noSubscription(),
+    onMenuChord: () => noSubscription(),
     onFlushLineMeasurements: () => noSubscription(),
     onSaveEdits: () => noSubscription(),
     onSettingsChanged: onRemoteSettingsChanged,

@@ -8,6 +8,7 @@ const meta: Meta<typeof KnowledgeReview> = {
   component: KnowledgeReview,
   args: {
     revision: aKnowledgeRevision(),
+    nameOf: () => 'Global',
     onBack: () => {},
     onApprove: async () => {},
     onReject: async () => {},

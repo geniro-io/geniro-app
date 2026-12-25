@@ -59,6 +59,7 @@ import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { LessonsChangeClient } from '../components/use-lessons-changes';
 import {
@@ -74,6 +75,7 @@ import {
 } from '../components/use-memory-editor';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import { readPagesTo } from '../read-pages';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { LessonsSettingsPanel } from './lessons-settings';
@@ -179,6 +181,11 @@ function typeOf(value: string): MemoryEntryTypeEnum | undefined {
 
 function sameFilters(a: Filters, b: Filters): boolean {
   return a.status === b.status && a.scope === b.scope && a.type === b.type;
+}
+
+interface MemoryCursor {
+  beforeUpdatedAt: string;
+  beforeId: string;
 }
 
 interface Filters {
@@ -341,10 +348,7 @@ export function Memory({
   const [tracks, setTracks] = useState<ReadonlyMap<string, MemoryTrackRecord>>(
     () => new Map(),
   );
-  const [next, setNext] = useState<{
-    beforeUpdatedAt: string;
-    beforeId: string;
-  } | null>(null);
+  const [next, setNext] = useState<MemoryCursor | null>(null);
   const [pending, setPending] = useState<MemoryEntry[]>([]);
   const [pendingCut, setPendingCut] = useState(false);
   const [indexPreview, setIndexPreview] =
@@ -366,7 +370,13 @@ export function Memory({
   const entriesRef = useRef<HTMLDivElement | null>(null);
   const readDocuments = documentsReaderOf(knowledgeApi);
   const [approvingAll, setApprovingAll] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [answered, setAnswered] = useState<{
+    filter: string;
+    search: string;
+  } | null>(null);
+  const filter = JSON.stringify([filters, focus]);
+  const listStale = answered !== null && answered.filter !== filter;
+  const listRows = answered === null || listStale ? null : entries;
   const pendingShow = useShowAll(pending, PENDING_SHOWN);
   /** Why a press did nothing; {@link readError} is the lists' own. */
   const [error, setError] = useState<string | null>(null);
@@ -377,6 +387,7 @@ export function Memory({
   });
   const { editing, formError, saving, busy, setStatus, setIndexed } = editor;
   const edited = editing?.kind === 'edit' ? editing.entry : null;
+  const listEdited = edited?.status === 'pending' ? null : edited;
   const [note, setNote] = useState<string | null>(null);
   const memoryImport = useMemoryImport({
     api,
@@ -536,17 +547,27 @@ export function Memory({
       return;
     }
     const mine = ++generation.current;
-    const limit = Math.min(
-      Math.max(depth.current, MEMORY_PAGE),
-      MEMORY_PAGE_MAX,
-    );
+    const search = query.get();
+    const request = listRequest(filters, focus, search);
     const fit =
       focus === null
         ? api.previewMemoryIndex({}).catch(() => null)
         : Promise.resolve(null);
     const place = previewPlace(filters.scope);
     const lists = Promise.all([
-      api.listMemories({ ...listRequest(filters, focus, query.get()), limit }),
+      readPagesTo(
+        depth.current,
+        (at: MemoryCursor | null) =>
+          api.listMemories({
+            ...request,
+            ...at,
+            limit: Math.min(
+              Math.max(depth.current, MEMORY_PAGE),
+              MEMORY_PAGE_MAX,
+            ),
+          }),
+        (page) => ({ rows: page.memories, next: page.next }),
+      ),
       focus === null
         ? api.listMemories({ status: 'pending', limit: PENDING_LIMIT })
         : Promise.resolve(null),
@@ -562,22 +583,30 @@ export function Memory({
         if (mine !== generation.current) {
           return;
         }
-        setEntries(page.memories);
-        depth.current = page.memories.length;
+        setEntries(page.rows);
+        depth.current = page.rows.length;
         cursorGeneration.current = mine;
         setNext(page.next);
-        setTracks(tracksOf(page.tracks, waiting?.tracks ?? []));
+        setTracks(
+          tracksOf(
+            ...page.pages.map(({ tracks }) => tracks),
+            waiting?.tracks ?? [],
+          ),
+        );
         setPending(waiting?.memories ?? []);
         setPendingCut(waiting !== null && waiting.next !== null);
         setIndexPreview(preview);
         if (everyChat !== null) {
           setIndexFit(everyChat);
         }
-        setLoaded(true);
+        setAnswered({ filter, search });
         setReadError(null);
       })
       .catch((err: unknown) => {
         if (mine === generation.current) {
+          setAnswered((held) =>
+            held?.filter === filter && held.search === search ? held : null,
+          );
           setReadError(describeDaemonError(err));
         }
       });
@@ -996,13 +1025,14 @@ export function Memory({
       <DataState
         what="memory entries"
         data={
-          loaded
-            ? withEdited(entries, edited?.status === 'pending' ? null : edited)
-            : null
+          listRows === null && listEdited === null
+            ? null
+            : withEdited(listRows ?? [], listEdited)
         }
         error={readError}
         loading={
-          <LoadingState className="h-auto py-8">
+          <LoadingState
+            className={cn('h-auto py-8', listStale && 'min-h-svh items-start')}>
             Loading memory entries…
           </LoadingState>
         }
@@ -1028,7 +1058,7 @@ export function Memory({
           </SettingsList>
         )}
       </DataState>
-      {next !== null ? (
+      {answered !== null && !listStale && next !== null ? (
         <Button
           type="button"
           size="sm"
@@ -1068,9 +1098,15 @@ export function Memory({
                 className="rounded-control"
                 busy={approvingAll}
                 disabled={api === null}
-                title="Approve every note waiting here, so agents can use them all."
+                title={
+                  pendingCut
+                    ? `Approve the ${pending.length} notes read so far; the rest show after them.`
+                    : 'Approve every note waiting here, so agents can use them all.'
+                }
                 onClick={() => void approveAll()}>
-                Approve all
+                {pendingCut
+                  ? `Approve first ${pending.length.toLocaleString('en-US')}`
+                  : 'Approve all'}
               </Button>
             ) : null
           }>
@@ -1328,7 +1364,8 @@ export function Memory({
       {error === null ? null : (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
-      {readError === null || !loaded ? null : (
+      {readError === null ||
+      (answered === null && listEdited === null) ? null : (
         <LoadFailed
           layout="inline"
           what="the newest entries"
@@ -1342,6 +1379,22 @@ export function Memory({
           what="the memory settings"
           message={memorySetting.readError}
           onRetry={memorySetting.retry}
+        />
+      )}
+      {waitingLessons.error === null ? null : (
+        <LoadFailed
+          layout="inline"
+          what="the lessons waiting for review"
+          message={waitingLessons.error}
+          onRetry={waitingLessons.reload}
+        />
+      )}
+      {savedLessons.error === null ? null : (
+        <LoadFailed
+          layout="inline"
+          what="the lessons saved to memory"
+          message={savedLessons.error}
+          onRetry={savedLessons.reload}
         />
       )}
       {note !== null && (
@@ -1386,6 +1439,7 @@ export function Memory({
         undoing={cleanup.undoing}
         selected={cleanup.selected}
         tickSkipped={cleanup.tickSkipped}
+        tickCut={cleanup.tickCut}
         ticking={cleanup.ticking}
         forgetting={cleanup.forgetting}
         onToggle={cleanup.toggle}

@@ -22,7 +22,12 @@ import {
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import { KnowledgeReview } from '../knowledge/knowledge-review';
 import { approvalOf } from '../knowledge/knowledge-review-bar';
-import { byLine } from '../knowledge/knowledge-text';
+import {
+  byLine,
+  placeLabel,
+  projectPlace,
+  teamPlace,
+} from '../knowledge/knowledge-text';
 import { LessonProposalRow } from '../settings/waiting-lessons';
 import { KnowledgeOpenContext } from './knowledge-tool-row';
 import { documentsReaderOf } from './lessons-api-context';
@@ -474,6 +479,20 @@ function KnowledgeReviewDialog({
         <div className="flex min-w-0 flex-col gap-3">
           <KnowledgeReview
             revision={detail}
+            nameOf={(key) =>
+              placeLabel(key, [
+                ...(store.projects ?? []).map(({ id, name }) => ({
+                  key: projectPlace(id),
+                  label: name,
+                  kind: 'project' as const,
+                })),
+                ...store.teams.map(({ slug, name }) => ({
+                  key: teamPlace(slug),
+                  label: name,
+                  kind: 'team' as const,
+                })),
+              ])
+            }
             onBack={onClose}
             onApprove={() => decide('approve')}
             onReject={() => decide('reject')}

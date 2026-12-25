@@ -257,7 +257,11 @@ export function useMemoryEditor(
       return;
     }
     await write(entry, (memoryId) =>
-      api.updateMemory({ memoryId, updateMemoryDto: { status } }),
+      api.updateMemory({
+        memoryId,
+        updateMemoryDto:
+          status === 'active' ? { status, from: entry.status } : { status },
+      }),
     );
   };
 

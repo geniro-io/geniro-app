@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunNotification } from '../../shared/contracts';
 import { type PresentedWindow, setHeadless } from '../headless';
-import { NotificationService } from './notifications.service';
+import {
+  DOWNLOAD_NOTICE_MS,
+  NotificationService,
+} from './notifications.service';
 import type { Notifier } from './notifier';
 
 const notification: RunNotification = {
@@ -384,5 +387,70 @@ describe('NotificationService: search model failure', () => {
       section: 'search',
     });
     expect(win.calls).toEqual(['show', 'focus']);
+  });
+});
+
+describe('NotificationService: a browser download', () => {
+  const finished = () => {
+    let end: (state: 'completed' | 'cancelled' | 'interrupted') => void = () =>
+      undefined;
+    const done = new Promise<'completed' | 'cancelled' | 'interrupted'>(
+      (resolve) => {
+        end = resolve;
+      },
+    );
+    return {
+      download: { name: 'report.pdf', path: '/downloads/report.pdf', done },
+      end: async (state: 'completed' | 'cancelled' | 'interrupted') => {
+        end(state);
+        await done;
+        await Promise.resolve();
+      },
+    };
+  };
+  const service = (notifier: Notifier) =>
+    new NotificationService(() => ({ notificationsEnabled: true }), notifier);
+
+  afterEach(() => vi.useRealTimers());
+
+  it('says a slow download is running, then that it was saved', async () => {
+    vi.useFakeTimers();
+    const notifier = fakeNotifier();
+    const reveal = vi.fn();
+    const { download, end } = finished();
+
+    service(notifier).announceDownload(download, reveal);
+    vi.advanceTimersByTime(DOWNLOAD_NOTICE_MS);
+    await end('completed');
+    notifier.click();
+
+    expect(notifier.posted).toEqual([
+      { title: 'Downloading', body: 'report.pdf' },
+      { title: 'Downloaded', body: 'report.pdf' },
+    ]);
+    expect(notifier.closed).toEqual(['Downloading']);
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('says only how a quick download failed', async () => {
+    const notifier = fakeNotifier();
+    const { download, end } = finished();
+
+    service(notifier).announceDownload(download, vi.fn());
+    await end('interrupted');
+
+    expect(notifier.posted).toEqual([
+      { title: 'Download failed', body: 'report.pdf' },
+    ]);
+  });
+
+  it('says nothing of a download that was cancelled', async () => {
+    const notifier = fakeNotifier();
+    const { download, end } = finished();
+
+    service(notifier).announceDownload(download, vi.fn());
+    await end('cancelled');
+
+    expect(notifier.posted).toEqual([]);
   });
 });

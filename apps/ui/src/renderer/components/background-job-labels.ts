@@ -35,7 +35,9 @@ function lessons(count: number): string {
 export function backgroundJobResult(job: BackgroundJob): string {
   switch (job.status) {
     case 'queued':
-      return 'Waiting to start';
+      return job.error === null
+        ? 'Waiting to start'
+        : `Waiting to try again: ${job.error}`;
     case 'running':
       return (job.phase === null ? null : PHASE_WORDS[job.phase]) ?? 'Working…';
     case 'failed':
@@ -46,11 +48,12 @@ export function backgroundJobResult(job: BackgroundJob): string {
   if (job.lessons === null) {
     return 'Done';
   }
-  const { saved, waiting, dropped } = job.lessons;
+  const { saved, waiting, dropped, notSaved } = job.lessons;
   const parts = [
     saved > 0 ? `${lessons(saved)} saved` : null,
     waiting > 0 ? `${lessons(waiting)} waiting for review` : null,
     dropped > 0 ? `${lessons(dropped)} dropped` : null,
+    notSaved > 0 ? `${lessons(notSaved)} not saved` : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? 'No lessons found' : parts.join(' · ');
 }

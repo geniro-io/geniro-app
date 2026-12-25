@@ -197,6 +197,39 @@ view:
     });
   });
 
+  it('refuses a second plugin of one name in folders where the first shows, naming its slug', async () => {
+    await storePlugin('prod-deploys', STORED_WITH_COMMENT);
+    const proposals = proposalsIn(chatFolder);
+
+    expect(
+      refused(
+        await proposals.prepare('run-1', {
+          ...SAVE,
+          name: 'prod DEPLOYS',
+          folders: ['/srv/deploys/eu'],
+        }),
+      ),
+    ).toContain('slug "prod-deploys"');
+    expect(
+      refused(await proposals.prepare('run-1', { ...SAVE, folders: [] })),
+    ).toContain('slug "prod-deploys"');
+  });
+
+  it.each(['Image', 'Video', 'AudioPlayer'])(
+    'refuses a %s, which a plugin block cannot show, at its view index',
+    async (kind) => {
+      const read = await proposalsIn(chatFolder).prepare('run-1', {
+        ...SAVE,
+        view: [
+          { id: 'root', component: 'Column', children: ['shot'] },
+          { id: 'shot', component: kind, url: 'https://a.test/shot' },
+        ],
+      });
+
+      expect(refused(read)).toContain('/view/1/component');
+    },
+  );
+
   it('never lets a second new plugin whose name has no Latin letters replace the first', async () => {
     const proposals = proposalsIn(chatFolder);
     const first = await proposals.prepare('run-1', { ...SAVE, name: 'Деплои' });

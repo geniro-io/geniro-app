@@ -81,12 +81,16 @@ export function PluginsSettings({
   const [askError, setAskError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const finder = useShowInFinder();
+  const editingNow =
+    editing === null
+      ? null
+      : (plugins?.find((row) => row.slug === editing.slug) ?? editing);
 
-  const read = useLatestCallback((): void => {
+  const readList = useLatestCallback(async (): Promise<void> => {
     if (api === null) {
       return;
     }
-    void api
+    await api
       .listPlugins()
       .then(({ plugins: next }) => {
         setPlugins(next);
@@ -99,6 +103,8 @@ export function PluginsSettings({
         setReadError(message);
       });
   }, [api]);
+
+  const read = useLatestCallback((): void => void readList(), []);
 
   useEffect(() => {
     const readRecents = (): void => {
@@ -148,8 +154,8 @@ export function PluginsSettings({
         );
         return null;
       })
-      .catch((err: unknown) => {
-        read();
+      .catch(async (err: unknown) => {
+        await readList();
         return describeDaemonError(err);
       });
   };
@@ -231,11 +237,11 @@ export function PluginsSettings({
         </DataState>
       </SettingsGroup>
 
-      {editing === null ? null : (
+      {editingNow === null ? null : (
         <FoldersDialog
-          plugin={editing}
+          plugin={editingNow}
           recentFolders={recentFolders}
-          onSave={(folders) => apply(editing, { folders })}
+          onSave={(folders) => apply(editingNow, { folders })}
           onClose={() => setEditing(null)}
         />
       )}
@@ -475,6 +481,16 @@ function PluginRow({
   );
 }
 
+/** A file edited by hand may name one folder twice. */
+function distinct(folders: readonly string[]): string[] {
+  return [...new Set(folders)];
+}
+
+function sameFolders(a: readonly string[], b: readonly string[]): boolean {
+  const [left, right] = [new Set(a), new Set(b)];
+  return left.size === right.size && [...left].every((item) => right.has(item));
+}
+
 function FoldersDialog({
   plugin,
   recentFolders,
@@ -486,9 +502,25 @@ function FoldersDialog({
   onSave: (folders: string[]) => Promise<string | null>;
   onClose: () => void;
 }): React.JSX.Element {
-  const [folders, setFolders] = useState(plugin.folders);
+  const [folders, setFolders] = useState(() => distinct(plugin.folders));
+  const [editedFrom, setEditedFrom] = useState(plugin.folders);
+  const [choosing, setChoosing] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const moved =
+    plugin.state !== 'invalid' && !sameFolders(plugin.folders, editedFrom);
+  const conflict = moved && !sameFolders(folders, plugin.folders);
+  if (moved && !conflict) {
+    setEditedFrom(plugin.folders);
+  }
+
+  const settleOn = (chosen: string[], over: string[]): void => {
+    setEditedFrom(over);
+    setFolders(chosen);
+    setError(null);
+    setChoosing(null);
+  };
 
   const addFolder = (folder: string): void => {
     setFolders((held) => (held.includes(folder) ? held : [...held, folder]));
@@ -516,70 +548,127 @@ function FoldersDialog({
   };
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      closeHeld={saving}
-      title={`Folders for ${plugin.name ?? plugin.slug}`}>
-      <div className="flex flex-col gap-4">
-        {folders.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Every folder: the block shows in every chat.
-          </p>
-        ) : (
-          <SettingsList>
-            {folders.map((folder) => (
-              <li
-                key={folder}
-                className="flex min-h-row items-center justify-between gap-[8px] px-[14px] py-[6px]">
-                <span className="type-mono min-w-0 truncate" title={folder}>
-                  {shortenPath(folder)}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Remove ${folder}`}
-                  title="Remove this folder"
-                  onClick={() =>
-                    setFolders((held) => held.filter((item) => item !== folder))
-                  }>
-                  <X aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
-          </SettingsList>
-        )}
-        <DirectorySelect
-          value={null}
-          recents={recentFolders.filter((folder) => !folders.includes(folder))}
-          placeholder="Add folder"
-          searchPlaceholder="Search folders"
-          browseLabel="Choose a folder…"
-          icon={<FolderOpen />}
-          onChange={(directory) => {
-            if (directory !== null) {
-              addFolder(directory);
-            }
-          }}
-          onBrowse={browse}
-          aria-label="Add folder"
-          title="Add a folder this plugin shows in"
-        />
-        {error === null ? null : <ErrorText>{error}</ErrorText>}
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={saving}
-            onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" busy={saving} onClick={save}>
-            Save
-          </Button>
+    <>
+      <Dialog
+        open
+        onClose={onClose}
+        closeHeld={saving}
+        title={`Folders for ${plugin.name ?? plugin.slug}`}>
+        <div className="flex flex-col gap-4">
+          {folders.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Every folder: the block shows in every chat.
+            </p>
+          ) : (
+            <SettingsList>
+              {folders.map((folder) => (
+                <li
+                  key={folder}
+                  className="flex min-h-row items-center justify-between gap-[8px] px-[14px] py-[6px]">
+                  <span className="type-mono min-w-0 truncate" title={folder}>
+                    {shortenPath(folder)}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Remove ${folder}`}
+                    title="Remove this folder"
+                    onClick={() =>
+                      setFolders((held) =>
+                        held.filter((item) => item !== folder),
+                      )
+                    }>
+                    <X aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </SettingsList>
+          )}
+          <DirectorySelect
+            value={null}
+            recents={recentFolders.filter(
+              (folder) => !folders.includes(folder),
+            )}
+            placeholder="Add folder"
+            searchPlaceholder="Search folders"
+            browseLabel="Choose a folder…"
+            icon={<FolderOpen />}
+            onChange={(directory) => {
+              if (directory !== null) {
+                addFolder(directory);
+              }
+            }}
+            onBrowse={browse}
+            aria-label="Add folder"
+            title="Add a folder this plugin shows in"
+          />
+          {error === null || conflict ? null : <ErrorText>{error}</ErrorText>}
+          <div className="flex items-center justify-end gap-2">
+            {conflict ? (
+              <span role="alert" className="mr-auto flex min-w-0">
+                <WarnPill
+                  asButton
+                  data-slot="folders-changed"
+                  title="Another device or an edit of the file changed these folders. See the new list before you save."
+                  onClick={() => setChoosing(distinct(plugin.folders))}>
+                  Changed elsewhere…
+                </WarnPill>
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              busy={saving}
+              disabled={conflict}
+              onClick={save}>
+              Save
+            </Button>
+          </div>
         </div>
-      </div>
-    </Dialog>
+      </Dialog>
+      {choosing === null ? null : (
+        <Dialog
+          open
+          onClose={() => setChoosing(null)}
+          title="Folders changed elsewhere">
+          <div className="flex flex-col gap-4">
+            {choosing.length === 0 ? (
+              <p className="text-sm">The plugin now shows in every folder.</p>
+            ) : (
+              <>
+                <p className="text-sm">The plugin now shows in:</p>
+                <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                  {choosing.map((folder) => (
+                    <li key={folder} className="type-mono break-all">
+                      {shortenPath(folder)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => settleOn(folders, choosing)}>
+                Keep my list
+              </Button>
+              <Button
+                type="button"
+                onClick={() => settleOn(choosing, choosing)}>
+                Use those folders
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }

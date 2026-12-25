@@ -234,7 +234,7 @@ describe('FileViewerDialog — what is not shown at once', () => {
     );
 
     expect(slot('file-viewer-binary')?.textContent).toContain(
-      'Not a text file',
+      'Not readable as text',
     );
   });
 });
@@ -297,7 +297,7 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     const technical = slot('file-viewer-picture-details')?.className.split(' ');
     expect(technical).toContain('wrap-anywhere');
     expect(technical).not.toContain('break-all');
-    expect(document.body.textContent).not.toContain('Not a text file');
+    expect(document.body.textContent).not.toContain('Not readable as text');
     expect(button('Show in Finder')).toBeDefined();
     expect(read).not.toHaveBeenCalled();
   });

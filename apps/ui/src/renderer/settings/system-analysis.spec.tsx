@@ -262,7 +262,7 @@ async function renderPage(
           cliDetections={null}
           capabilities={null}
           capabilitiesLoading={false}
-          onOpenReport={vi.fn()}
+          onOpenReport={async () => undefined}
           remote={false}
           {...props}
         />
@@ -488,7 +488,7 @@ describe('SystemAnalysisPage', () => {
 
   it('starts with the remembered agent and model for the period picked, saves them, and opens the report it returns', async () => {
     const api = fakeApi();
-    const onOpenReport = vi.fn();
+    const onOpenReport = vi.fn(async () => undefined);
     await renderPage({ api: asApi(api), onOpenReport });
 
     await choose('Period of the threads to analyse', 'Last 3 days');
@@ -540,7 +540,7 @@ describe('SystemAnalysisPage', () => {
         started = resolve;
       }),
     );
-    const onOpenReport = vi.fn();
+    const onOpenReport = vi.fn(async () => undefined);
     await renderPage({ api: asApi(api), onOpenReport });
     await press(button(container, 'Start analysis'));
 
@@ -728,7 +728,7 @@ describe('SystemAnalysisPage', () => {
   });
 
   it('opens the report of the past analysis whose row is pressed', async () => {
-    const onOpenReport = vi.fn();
+    const onOpenReport = vi.fn(async () => undefined);
     await renderPage({ api: asApi(fakeApi()), onOpenReport });
 
     await press(container.querySelector<HTMLElement>('[data-run-id="b"]')!);
@@ -736,6 +736,96 @@ describe('SystemAnalysisPage', () => {
     expect(onOpenReport).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'b' }),
     );
+  });
+
+  it.each([
+    [1, 'An analysis of the last day is working.'],
+    [7, 'An analysis of the last 7 days is working.'],
+  ])('names a period of %i days in words', async (days, words) => {
+    const api = fakeApi();
+    api.listSystemAnalyses.mockResolvedValue({
+      analyses: [
+        analysisRow('r', '2026-11-22T09:00:00.000Z', {
+          status: 'running',
+          period: { ...PERIOD, days },
+        }),
+      ],
+      next: null,
+    });
+
+    await renderPage({ api: asApi(api) });
+
+    expect(container.textContent).toContain(words);
+  });
+
+  it('says why an archived report did not open', async () => {
+    await renderPage({
+      onOpenReport: () => Promise.reject(new Error('no answer')),
+    });
+
+    await press(container.querySelector<HTMLElement>('[data-run-id="b"]')!);
+
+    expect(container.textContent).toContain(
+      'Couldn’t open the report: no answer',
+    );
+  });
+
+  it('reads more loaded analyses than one page holds in pages the daemon takes', async () => {
+    const all = Array.from({ length: 60 }, (_, n) =>
+      analysisRow(`r${n}`, '2026-11-22T09:00:00.000Z'),
+    );
+    const api = fakeApi();
+    api.listSystemAnalyses.mockImplementation(({ limit = 3, before } = {}) => {
+      if (limit > 50) {
+        return Promise.reject(new Error('limit too big'));
+      }
+      const from = Number(before ?? 0);
+      const size = before === undefined ? limit : Math.max(limit, 50);
+      return Promise.resolve({
+        analyses: all.slice(from, from + size),
+        next: from + size < all.length ? String(from + size) : null,
+      });
+    });
+    let reconnected = (): void => undefined;
+    await renderPage({
+      api: asApi(api),
+      client: {
+        onSystemAnalysesChanged: () => () => undefined,
+        onReconnect: (listener: () => void) => {
+          reconnected = listener;
+          return () => undefined;
+        },
+      },
+    });
+    await press(button(container, 'Show all'));
+    await press(button(container, 'Show all'));
+    expect(pastRowIds()).toHaveLength(60);
+
+    await act(async () => reconnected());
+    await settle();
+
+    expect(pastRowIds()).toHaveLength(60);
+    expect(container.textContent).not.toContain('limit too big');
+  });
+
+  it('goes on showing the period picked while a start for the one before it is under way', async () => {
+    const api = fakeApi();
+    await renderPage({ api: asApi(api) });
+    let read: (answer: SystemAnalysisScopeAnswerDto) => void = () => undefined;
+    api.readSystemAnalysisScope.mockReturnValueOnce(
+      new Promise((resolve) => {
+        read = resolve;
+      }),
+    );
+    await press(button(container, 'Start analysis'));
+    await choose('Period of the threads to analyse', 'Last 3 days');
+    const shown = totalsText();
+
+    await act(async () => read(answerOf(scopeOf(7, 2))));
+    await settle();
+
+    expect(shown).toContain('5 threads with signals');
+    expect(totalsText()).toBe(shown);
   });
 
   it('gives the scope read and the start the system-analysis budget, not the 30 s default', async () => {
@@ -771,7 +861,7 @@ describe('SystemAnalysisPage', () => {
         'The request failed and the interceptors did not return an alternative response',
       ),
     );
-    const onOpenReport = vi.fn();
+    const onOpenReport = vi.fn(async () => undefined);
     await renderPage({ api: asApi(api), onOpenReport });
 
     await press(button(container, 'Start analysis'));
@@ -790,7 +880,7 @@ describe('SystemAnalysisPage', () => {
         'daemon POST /v1/system-analyses failed (409): {"code":"SYSTEM_ANALYSIS_NOTHING","message":"Nothing to analyse."}',
       ),
     );
-    const onOpenReport = vi.fn();
+    const onOpenReport = vi.fn(async () => undefined);
     await renderPage({ api: asApi(api), onOpenReport });
 
     await press(button(container, 'Start analysis'));

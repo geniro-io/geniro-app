@@ -6617,6 +6617,7 @@ describe('TeamExecutorService', () => {
             callerConversationId: null,
             calleeMemberId: 'poet',
             again: true,
+            resumable: true,
           },
         ]);
         expect(
@@ -25323,6 +25324,140 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await drain();
     });
 
+    describe('a call an update cut off for the second time', () => {
+      async function cutOffTwice() {
+        const first = await cutOffByUpdate(false);
+        await first.service.continueAfterRestart(first.run.id, first.record);
+        await drain();
+        await stopForUpdate(first);
+        return bootUpdated(first, first.run.id);
+      }
+
+      async function stopForUpdate(
+        ctx: ReturnType<typeof setup>,
+      ): Promise<void> {
+        stopCause.peek.mockReturnValueOnce('self-update');
+        ctx.service.beforeApplicationShutdown();
+        await ctx.registry.onApplicationShutdown();
+        await drain();
+      }
+
+      async function bootUpdated(
+        before: ReturnType<typeof setup>,
+        runId: string,
+      ) {
+        const next = setup();
+        next.itemDao.items = [...before.itemDao.items];
+        next.runDao.runs.set(runId, before.runDao.runs.get(runId)!);
+        for (const [key, row] of before.nodeDao.rows) {
+          next.nodeDao.rows.set(key, row);
+        }
+        next.callContextDao.sessions.set('call-1', ['sess-callee']);
+        await next.service.reconcileOrphanedRuns('self-update');
+        const booted = await next.itemDao.maxSeq(runId);
+        const record = readRestartContinuation(
+          next.runDao.runs.get(runId)!.restartContinuation,
+        )!;
+        await next.runDao.setRestartContinuation(runId, null);
+        await next.service.continueAfterRestart(runId, record);
+        await drain();
+        return { ...next, runId, booted };
+      }
+
+      const rowsOf = (
+        { itemDao, runId, booted }: Awaited<ReturnType<typeof cutOffTwice>>,
+        kind: string,
+      ) =>
+        itemDao.items
+          .filter((i) => i.runId === runId && i.kind === kind && i.seq > booted)
+          .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+      const wakesOf = (ctx: Awaited<ReturnType<typeof cutOffTwice>>) =>
+        rowsOf(ctx, 'system').filter((payload) => 'wake' in payload);
+
+      it('is told to its caller once, in the message that continues it', async () => {
+        const ctx = await cutOffTwice();
+        expect(ctx.claude.starts).toHaveLength(1);
+        expect(ctx.claude.starts[0]!.input.prompt).toContain(
+          'Failed and not continued: call-1 (callee)',
+        );
+
+        completeTurn(ctx.claude.starts[0]!, 'handed the work to another call');
+        await drain();
+
+        expect(ctx.claude.starts).toHaveLength(1);
+        expect(wakesOf(ctx)).toEqual([]);
+        expect(rowsOf(ctx, 'await_collected')).toEqual([
+          { callId: 'call-1', callerNodeId: 'a', reports: ['call-1'] },
+        ]);
+        expect(ctx.runDao.runs.get(ctx.runId)?.status).toBe('completed');
+      });
+
+      it('names the conversation that can be continued, and it can', async () => {
+        const ctx = await cutOffTwice();
+        expect(ctx.claude.starts[0]!.input.prompt).toContain(
+          "after an earlier restart, and thread: 'call-1' goes on with its conversation",
+        );
+
+        const again = await ctx.callBroker.callAgent(ctx.runId, 'a', {
+          title: 'go on',
+          agent: 'callee',
+          message: 'go on',
+          thread: 'call-1',
+          mode: 'async',
+        });
+        await drain();
+
+        expect(again).toMatchObject({ status: 'ok' });
+        expect(ctx.claude.starts[1]!.input.resumeSessionId).toBe('sess-callee');
+        completeTurn(ctx.claude.starts[1]!, 'done');
+        completeTurn(ctx.claude.starts[0]!, 'done');
+        await drain();
+      });
+
+      it('wakes its caller for it, with the reason, when that message was never read', async () => {
+        const ctx = await cutOffTwice();
+        ctx.claude.starts[0]!.emit({ type: 'error', message: 'the CLI died' });
+        ctx.claude.starts[0]!.finish();
+        await drain();
+
+        expect(ctx.claude.starts).toHaveLength(2);
+        expect(ctx.claude.starts[1]!.input.prompt).toContain('call-1');
+        expect(wakesOf(ctx)).toMatchObject([
+          {
+            wake: [
+              {
+                callId: 'call-1',
+                status: 'failed',
+                error: expect.stringContaining('the daemon stopped again'),
+              },
+            ],
+          },
+        ]);
+        completeTurn(ctx.claude.starts[1]!, 'taking it over');
+        await drain();
+        expect(ctx.claude.starts).toHaveLength(2);
+      });
+
+      it('is given to its caller once more after an update cut off the turn that was to read of it', async () => {
+        const unread = await cutOffTwice();
+        expect(unread.claude.starts).toHaveLength(1);
+        await stopForUpdate(unread);
+
+        const ctx = await bootUpdated(unread, unread.runId);
+        const collect = () =>
+          ctx.callBroker.awaitAgent(ctx.runId, 'a', { call_id: 'call-1' });
+        expect(await collect()).toMatchObject({
+          status: 'error',
+          error: expect.stringContaining('the daemon stopped again'),
+        });
+        expect(await collect()).toMatchObject({ status: 'already_collected' });
+        for (const turn of ctx.claude.starts) {
+          completeTurn(turn, 'taking it over');
+        }
+        await drain();
+      });
+    });
+
     it('wakes the caller of a call the boot failed and names the failure', async () => {
       const ctx = setup();
       const run = await ctx.service.startRun({
@@ -25349,6 +25484,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
               callerConversationId: null,
               calleeMemberId: 'callee',
               again: true,
+              resumable: false,
             },
           ],
           monitors: [],
@@ -25391,6 +25527,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             callerConversationId: 'call-9',
             calleeMemberId: 'a',
             again: false,
+            resumable: false,
           },
         ],
         monitors: [],

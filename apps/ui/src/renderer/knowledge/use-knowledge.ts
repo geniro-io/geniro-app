@@ -8,6 +8,7 @@ import type {
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { readPagesTo } from '../read-pages';
 
 export type KnowledgeStatusFilter = ListKnowledgeStatusEnum;
 
@@ -24,6 +25,7 @@ export interface KnowledgeListState {
   /** What the daemon says a search left to words while search by meaning is on. */
   meaningNote: string | null;
   error: string | null;
+  stale: boolean;
   hasMore: boolean;
   loadMore: () => void;
   /** Reads as many documents again as are held. */
@@ -32,6 +34,12 @@ export interface KnowledgeListState {
 
 /** TWIN: `KNOWLEDGE_LIST_LIMIT_MAX` in `apps/daemon/src/v1/knowledge/knowledge.types.ts`. */
 export const LIST_LIMIT = 200;
+
+interface HeldRows {
+  filter: string;
+  search: string;
+  rows: KnowledgeHead[];
+}
 
 /** The "All" list: the active documents, then the new ones waiting for review. */
 export function withProposed(
@@ -54,12 +62,16 @@ export function useKnowledgeList(
   /** Takes the last read of a document just read into its row. */
   adoptRead: (document: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) => void;
 } {
-  const [documents, setDocuments] = useState<KnowledgeHead[] | null>(null);
+  const filter = `${place ?? ''}\n${status}`;
+  const search = q.trim();
+  const [held, setHeld] = useState<HeldRows | null>(null);
   const [proposed, setProposed] = useState<KnowledgeHead[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [meaningNote, setMeaningNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const documents = held?.rows ?? null;
+  const stale = held !== null && held.filter !== filter;
 
   const read = useLatestCallback(
     (cursor: string | null, atLeast = 0) => {
@@ -67,7 +79,7 @@ export function useKnowledgeList(
         return;
       }
       const mine = ++generation.current;
-      const query = q.trim().length > 0 ? q.trim() : undefined;
+      const query = search.length > 0 ? search : undefined;
       const waiting =
         cursor === null && status === 'active'
           ? apis.knowledge
@@ -90,18 +102,12 @@ export function useKnowledgeList(
           limit: LIST_LIMIT,
           cursor: at ?? undefined,
         });
-      const pages = async () => {
-        const first = await pageAt(cursor);
-        const rows = [...first.documents];
-        let after = first.next;
-        while (after !== null && rows.length < atLeast) {
-          const more = await pageAt(after);
-          rows.push(...more.documents);
-          after = more.next;
-        }
-        return { ...first, documents: rows, next: after };
-      };
-      void Promise.all([pages(), waiting])
+      const pages = readPagesTo(
+        atLeast,
+        (at: string | null) => pageAt(at ?? cursor),
+        (page) => ({ rows: page.documents, next: page.next }),
+      );
+      void Promise.all([pages, waiting])
         .then(([page, proposedRows]) => {
           if (mine !== generation.current) {
             return;
@@ -109,19 +115,27 @@ export function useKnowledgeList(
           if (cursor === null) {
             setProposed(proposedRows ?? []);
           }
-          setDocuments((held) =>
-            cursor === null
-              ? page.documents
-              : [...(held ?? []), ...page.documents],
-          );
+          setHeld((before) => ({
+            filter,
+            search,
+            rows:
+              cursor === null
+                ? page.rows
+                : [...(before?.rows ?? []), ...page.rows],
+          }));
           setNext(page.next);
           if (cursor === null) {
-            setMeaningNote(page.meaningNote);
+            setMeaningNote(page.pages[0]?.meaningNote ?? null);
           }
           setError(null);
         })
         .catch((err: unknown) => {
           if (mine === generation.current) {
+            setHeld((before) =>
+              before?.filter === filter && before.search === search
+                ? before
+                : null,
+            );
             setError(describeDaemonError(err));
           }
         });
@@ -130,28 +144,37 @@ export function useKnowledgeList(
   );
 
   useEffect(() => {
+    setError(null);
     read(null);
   }, [read, apis, place, status, q]);
+
+  const reload = useLatestCallback(
+    () => read(null, stale ? 0 : documents?.length),
+    [read],
+  );
 
   useEffect(() => {
     if (client === null) {
       return;
     }
-    const offChanged = client.onKnowledgeChanged(() => read(null));
-    const offConnected = client.onReconnect(() => read(null));
+    const offChanged = client.onKnowledgeChanged(reload);
+    const offConnected = client.onReconnect(reload);
     return () => {
       offChanged();
       offConnected();
     };
-  }, [client, read]);
+  }, [client, reload]);
 
-  const reload = useLatestCallback(() => read(null, documents?.length), [read]);
   const adoptRead = useLatestCallback(
     ({ id, lastReadAt }: Pick<KnowledgeHead, 'id' | 'lastReadAt'>) =>
-      setDocuments(
-        (held) =>
-          held?.map((row) => (row.id === id ? { ...row, lastReadAt } : row)) ??
-          null,
+      setHeld(
+        (before) =>
+          before && {
+            ...before,
+            rows: before.rows.map((row) =>
+              row.id === id ? { ...row, lastReadAt } : row,
+            ),
+          },
       ),
     [],
   );
@@ -168,7 +191,8 @@ export function useKnowledgeList(
     documents: shown,
     meaningNote,
     error,
-    hasMore: next !== null,
+    stale,
+    hasMore: held !== null && !stale && next !== null,
     loadMore: () => read(next),
     reload,
     adoptRead,

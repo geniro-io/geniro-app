@@ -107,6 +107,7 @@ function setUp(options: {
       checkAbandoned.push(segment.id);
       rows.get(segment.id)!.status = 'failed';
     },
+    releaseDeleted: async () => undefined,
   } as unknown as LessonCheckService;
   const events = new LessonsEventBus();
   events.allChanges().subscribe(({ runId }) => published.push(runId));
@@ -178,6 +179,29 @@ describe('LessonAutoRunner', () => {
     await look();
 
     expect(started).toEqual([{ runId: 'run-oldest', closer: 'manual' }]);
+  });
+
+  it('passes over a queued stretch until its wait is over, and starts another meanwhile', async () => {
+    const { look, started, rows } = setUp({
+      segments: [
+        {
+          id: 'limited',
+          closedAt: new Date(NOW.getTime() - 90_000),
+          leaseUntil: new Date(NOW.getTime() + 60_000),
+        },
+        { id: 'other' },
+      ],
+    });
+
+    await look();
+    rows.get('other')!.status = 'reflected';
+    vi.setSystemTime(NOW.getTime() + 60_001);
+    await look();
+
+    expect(started.map(({ runId }) => runId)).toEqual([
+      'run-other',
+      'run-limited',
+    ]);
   });
 
   it('starts an archive stretch the moment it is queued', async () => {

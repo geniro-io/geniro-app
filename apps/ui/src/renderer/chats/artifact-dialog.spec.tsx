@@ -209,6 +209,28 @@ describe('ArtifactDialog — the footer', () => {
     );
   }
 
+  it('reads no answers while it is closed', async () => {
+    const read = vi.fn(() => Promise.resolve({}));
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactAnswersContext.Provider
+            value={{ ...storeHolding({}), read }}>
+            <ArtifactDialog
+              artifact={ARTIFACT}
+              open={false}
+              onClose={vi.fn()}
+            />
+          </ArtifactAnswersContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+
+    expect(read).not.toHaveBeenCalled();
+    await mountWith({ ...storeHolding({}), read });
+    expect(read).toHaveBeenCalled();
+  });
+
   it('counts the answers the page holds, and says the update time is not recorded', async () => {
     await mountWith(storeHolding({ choice: 'second', note: 'keep it' }));
 

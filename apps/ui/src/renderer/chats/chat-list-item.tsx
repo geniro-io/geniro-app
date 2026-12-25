@@ -356,7 +356,7 @@ export const ChatListItem = memo(function ChatListItem({
    * {@link onDragStartRun} already documents for where a chat LANDS.
    */
   onDragOverRun?: (runId: string) => void;
-  onDragEndRun?: () => void;
+  onDragEndRun?: (cancelled: boolean) => void;
 }): React.JSX.Element {
   const flagBeside = deciding && isWorkingFilterStatus(rowStatus);
   const flagAlone = deciding && !flagBeside;
@@ -724,7 +724,9 @@ export const ChatListItem = memo(function ChatListItem({
         event.preventDefault();
         onDragOverRun?.(runId);
       }}
-      onDragEnd={() => onDragEndRun?.()}
+      onDragEnd={(event) =>
+        onDragEndRun?.(event.dataTransfer?.dropEffect === 'none')
+      }
       // Nothing to offer while the name is being edited: the row's actions all
       // act on a row the field currently owns, and the platform's own
       // cut/copy/paste is what a right-click in a text field should raise —

@@ -52,6 +52,25 @@ const cells = (el: HTMLElement): HTMLElement[] => [
 ];
 
 describe('ComparisonCard', () => {
+  it('asks for a wider table when a column holds a longer word', () => {
+    const widthAsked = (name: string): number =>
+      parseFloat(
+        render(
+          <ComparisonCard
+            comparison={{
+              ...SPEC,
+              options: [{ name, note: null }, SPEC.options[1]!],
+              criteria: [{ ...SPEC.criteria[2]!, label: 'Cost' }],
+            }}
+          />,
+        ).querySelector('table')!.style.minWidth,
+      );
+
+    expect(widthAsked('Internationalisation')).toBeGreaterThan(
+      widthAsked('SQLite'),
+    );
+  });
+
   it('draws options as columns and criteria as rows', () => {
     const el = render(<ComparisonCard comparison={SPEC} />);
     expect(el.querySelectorAll('[data-slot="comparison-option"]')).toHaveLength(

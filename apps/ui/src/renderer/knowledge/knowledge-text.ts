@@ -51,6 +51,8 @@ export interface KnowledgePlace {
 /** What a deleted place's name ends in. */
 export const DELETED_MARK = ' (deleted)';
 
+export const UNAVAILABLE_PLACE = 'Unavailable place';
+
 /** A new document's place until the user picks who can read it. */
 export const NO_PLACE = '';
 
@@ -65,7 +67,9 @@ export function placeLabel(
   if (key === GLOBAL_PLACE) {
     return 'Global';
   }
-  return key.slice(key.indexOf(':') + 1);
+  return key.startsWith('project:')
+    ? UNAVAILABLE_PLACE
+    : key.slice(key.indexOf(':') + 1);
 }
 
 const TITLE_SEPARATOR = /^(?:\s*[—–:]\s*|\s+-\s+)(?=\S)/;

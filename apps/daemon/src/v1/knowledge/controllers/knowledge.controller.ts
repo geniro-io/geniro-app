@@ -28,6 +28,7 @@ import {
   KnowledgeMovePreviewQueryDto,
   KnowledgeRemovedDto,
   KnowledgeRevisionDetailDto,
+  KnowledgeRevisionFiguresDto,
   KnowledgeRevisionListDto,
   KnowledgeRunSearchDto,
   KnowledgeRunSearchQueryDto,
@@ -43,6 +44,7 @@ import type {
   KnowledgeList,
   KnowledgeMovePreview,
   KnowledgeRevisionDetail,
+  KnowledgeRevisionFigures,
   KnowledgeRevisionList,
   KnowledgeRunSearch,
 } from '../knowledge.types';
@@ -290,6 +292,13 @@ export class KnowledgeController {
   @ZodResponse({ status: 200, type: KnowledgeRevisionListDto })
   revisions(@Param('id') id: string): Promise<KnowledgeRevisionList> {
     return this.knowledge.revisions(id);
+  }
+
+  @Get(':id/revisions/figures')
+  @ApiOperation({ operationId: 'readKnowledgeRevisionFigures' })
+  @ZodResponse({ status: 200, type: KnowledgeRevisionFiguresDto })
+  revisionFigures(@Param('id') id: string): Promise<KnowledgeRevisionFigures> {
+    return this.knowledge.revisionFigures(id);
   }
 
   private async indexedOrThrow(

@@ -77,8 +77,8 @@ export const MCP_ROUTE_TIMEOUT_MS = 60_000;
  */
 export const BULK_REVOKE_TIMEOUT_MS = 10 * 60_000;
 
-/** A plugin's data run: past the longest command timeout a plugin may set (120 s). */
-export const PLUGIN_RUN_TIMEOUT_MS = 150_000;
+/** A plugin's data run: past two of the longest command a plugin may set (120 s), the one a press outdated and its own. */
+export const PLUGIN_RUN_TIMEOUT_MS = 270_000;
 
 /** A plugin button's press: past the longest button timeout (60 min). */
 export const PLUGIN_PRESS_TIMEOUT_MS = 61 * 60_000;
@@ -191,7 +191,7 @@ export function daemonErrorCode(err: unknown): string | null {
  * refusal that explained itself.
  */
 export function daemonErrorDetail(err: unknown): string | null {
-  const detail = errorEnvelopeField(err, 'message');
+  const detail = refusedFieldText(err) ?? errorEnvelopeField(err, 'message');
   // Present but blank is still nothing to show the user.
   return detail !== null && detail.trim() !== '' ? detail : null;
 }
@@ -314,6 +314,30 @@ function saveFailureReason(err: unknown): string {
 function errorEnvelopeField(err: unknown, field: string): string | null {
   const value = errorEnvelope(err)?.[field];
   return typeof value === 'string' ? value : null;
+}
+
+function refusedFieldText(err: unknown): string | null {
+  if (errorEnvelopeField(err, 'code') !== 'VALIDATION_ERROR') {
+    return null;
+  }
+  const fields = errorEnvelope(err)?.fields;
+  const first: unknown = Array.isArray(fields) ? fields[0] : null;
+  if (typeof first !== 'object' || first === null) {
+    return null;
+  }
+  const { name, message } = first as Record<string, unknown>;
+  if (typeof message !== 'string' || message.trim() === '') {
+    return null;
+  }
+  const limit = /^Too big: expected string to have <=(\d+) characters$/.exec(
+    message,
+  )?.[1];
+  if (limit !== undefined) {
+    return `The text is too long: ${Number(limit).toLocaleString('en-US')} characters at most.`;
+  }
+  return typeof name === 'string' && name !== ''
+    ? `The daemon refused ${name}: ${message}`
+    : `The daemon refused this: ${message}`;
 }
 
 function errorEnvelope(err: unknown): Record<string, unknown> | null {

@@ -99,6 +99,29 @@ describe('ChartCard plot', () => {
     }
   });
 
+  it('scales a stacked chart to the tallest sum, not the tallest series', () => {
+    const restore = measureElementsAs(480);
+    try {
+      const midOf = (series: ChartSpec['series']): number => {
+        const card = draw(chart({ kind: 'area', labels: ['a', 'b'], series }));
+        return Number(
+          card
+            .querySelector('.recharts-cartesian-grid-horizontal line')
+            ?.getAttribute('y1'),
+        );
+      };
+      const single = midOf([{ name: 'all', values: [8, 8] }]);
+      expect(
+        midOf([
+          { name: 'unit', values: [4, 4] },
+          { name: 'integration', values: [4, 4] },
+        ]),
+      ).toBe(single);
+    } finally {
+      restore();
+    }
+  });
+
   it('draws the last bar of a single series in the emphasis colour, the others in the series colour', () => {
     const restore = measureElementsAs(480);
     // Recharts grows its bars on animation frames; a reader who asks for less

@@ -494,8 +494,15 @@ export function MemoryImportDialog({
   const [filter, setFilter] = useState<Filter>('all');
   if (seenPreview !== preview) {
     setSeenPreview(preview);
-    setOverrides(new Map());
-    setChoices({});
+    const imported = new Set(
+      preview?.rows.filter((row) => row.alreadyImported).map((row) => row.key),
+    );
+    setOverrides(
+      (before) =>
+        new Map(
+          [...before].filter(([key, tick]) => !(tick && imported.has(key))),
+        ),
+    );
   }
 
   const rows = useMemo(() => preview?.rows ?? [], [preview]);

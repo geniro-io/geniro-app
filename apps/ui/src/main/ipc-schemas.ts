@@ -35,6 +35,7 @@ import {
   ONBOARDING_STEP_IDS,
   PRACTICE_STEP_IDS,
   PROFILE_COLORS,
+  type RememberedPickKey,
   SEMANTIC_SEARCH_WINDOW_MAX_DAYS,
   SEMANTIC_SEARCH_WINDOW_MIN_DAYS,
   TERMINAL_MAX_COLS,
@@ -730,10 +731,24 @@ export const appSettingsPatchSchema = settingsPatchSchema
   .pick(APP_SETTINGS_MASK)
   .strict();
 
-/** A settings card's change as its Apply hands it to main: the patch and the values the card showed. */
+const conditionalPatchSchema = appSettingsPatchSchema.extend(
+  settingsPatchSchema.pick({
+    configDirs: true,
+    recentConfigDirs: true,
+    lastModels: true,
+    lastEfforts: true,
+    lastContextWindows: true,
+    lastModelParameters: true,
+  } satisfies Record<RememberedPickKey, true>).shape,
+);
+
+/**
+ * A write main makes only while the patched fields still hold `expected`: a
+ * settings card's Apply, or the app's own edit of a list or a remembered pick.
+ */
 export const settingsChangeSchema = z.strictObject({
-  patch: appSettingsPatchSchema,
-  expected: appSettingsPatchSchema,
+  patch: conditionalPatchSchema,
+  expected: conditionalPatchSchema,
 });
 
 /**

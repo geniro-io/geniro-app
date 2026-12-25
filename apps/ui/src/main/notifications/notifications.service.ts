@@ -8,6 +8,7 @@ import {
   SEARCH_MODEL_FAILURE_SENTENCES,
   type SearchModelFailureReason,
 } from '../../shared/search-model';
+import type { BrowserDownload } from '../browser/browser-sessions';
 import { type PresentedWindow, raiseWindow } from '../headless';
 import { electronNotifier, type Notifier, type PostedBanner } from './notifier';
 
@@ -27,7 +28,8 @@ import { electronNotifier, type Notifier, type PostedBanner } from './notifier';
  *   construction rather than by every caller remembering.
  *
  * Nothing outside this directory imports a notification API; `ipc.ts` owns one
- * instance and hands it the sender's window.
+ * instance and hands it the sender's window, and `index.ts` one for the
+ * in-app browser's downloads.
  */
 
 /**
@@ -38,6 +40,7 @@ import { electronNotifier, type Notifier, type PostedBanner } from './notifier';
  * on: macOS answers within a frame or two when it answers at all.
  */
 const OUTCOME_WAIT_MS = 2_000;
+export const DOWNLOAD_NOTICE_MS = 1_000;
 const OUTCOME_POLL_MS = 50;
 
 /** Where a clicked banner leads: a window to raise and a renderer to tell. */
@@ -86,15 +89,37 @@ export class NotificationService {
    * the platform refused.
    */
   post(notification: RunNotification, target: NotificationTarget): boolean {
-    return this.show(
-      notification.title,
-      notification.body,
+    const activation: NotificationActivation =
       notification.scheduleId === undefined
         ? { kind: 'run', runId: notification.runId }
-        : { kind: 'schedule', scheduleId: notification.scheduleId },
-      target,
-      notification.retractable ? notification.runId : null,
+        : { kind: 'schedule', scheduleId: notification.scheduleId };
+    return (
+      this.show(
+        notification.title,
+        notification.body,
+        () => this.activate(activation, target),
+        notification.retractable ? notification.runId : null,
+      ) !== null
     );
+  }
+
+  announceDownload(download: BrowserDownload, onReveal: () => void): void {
+    let running: PostedBanner | null = null;
+    const slow = setTimeout(() => {
+      running = this.show('Downloading', download.name, onReveal, null);
+    }, DOWNLOAD_NOTICE_MS);
+    void download.done.then((state) => {
+      clearTimeout(slow);
+      running?.close();
+      if (state !== 'cancelled') {
+        this.show(
+          state === 'completed' ? 'Downloaded' : 'Download failed',
+          download.name,
+          onReveal,
+          null,
+        );
+      }
+    });
   }
 
   /**
@@ -106,12 +131,13 @@ export class NotificationService {
     reason: SearchModelFailureReason,
     target: NotificationTarget,
   ): boolean {
-    return this.show(
-      SEARCH_MODEL_FAILED_TITLE,
-      SEARCH_MODEL_FAILURE_SENTENCES[reason],
-      SEARCH_MODEL_ACTIVATION,
-      target,
-      null,
+    return (
+      this.show(
+        SEARCH_MODEL_FAILED_TITLE,
+        SEARCH_MODEL_FAILURE_SENTENCES[reason],
+        () => this.activate(SEARCH_MODEL_ACTIVATION, target),
+        null,
+      ) !== null
     );
   }
 
@@ -119,15 +145,14 @@ export class NotificationService {
   private show(
     title: string,
     body: string,
-    activation: NotificationActivation,
-    target: NotificationTarget,
+    onClick: () => void,
     retractKey: string | null,
-  ): boolean {
+  ): PostedBanner | null {
     if (!this.readSettings().notificationsEnabled) {
-      return false;
+      return null;
     }
     if (!this.notifier.isSupported()) {
-      return false;
+      return null;
     }
     try {
       const banner = this.notifier.post(
@@ -140,7 +165,7 @@ export class NotificationService {
           ) {
             this.retractable.delete(retractKey);
           }
-          this.activate(activation, target);
+          onClick();
         },
         (outcome) => {
           this.lastOutcome = outcome;
@@ -158,12 +183,12 @@ export class NotificationService {
       if (retractKey !== null) {
         this.retractable.set(retractKey, banner);
       }
-      return true;
+      return banner;
     } catch (err) {
       // The renderer awaits the IPC call behind this; a throw would surface as
       // a failed request in the middle of a chat, over a banner.
       console.error('[ui] notification failed:', err);
-      return false;
+      return null;
     }
   }
 

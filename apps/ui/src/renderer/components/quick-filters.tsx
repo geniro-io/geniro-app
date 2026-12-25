@@ -39,7 +39,7 @@ export function QuickFilters<T extends string>({
       aria-label={label}
       data-slot="quick-filters"
       className={cn(
-        'flex min-w-0 items-center gap-[6px] overflow-x-auto [scrollbar-width:none] max-sm:-my-[5px] max-sm:py-[5px]',
+        'flex max-w-full min-w-0 items-center gap-[6px] overflow-x-auto [scrollbar-width:none] max-sm:-my-[5px] max-sm:py-[5px]',
         className,
       )}>
       {filters.map((filter) => {

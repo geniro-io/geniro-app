@@ -175,6 +175,15 @@ describe('LocalFileService.read — size', () => {
     expect(textOf(bytes.subarray(0, 2), true)).toBe('a');
     expect(textOf(bytes.subarray(0, 2), false)).toBeNull();
   });
+
+  it('reads UTF-16 by its byte order mark, and leaves UTF-32 unread', () => {
+    const little = Buffer.from('\ufeffhi é', 'utf16le');
+    expect(textOf(little, false)).toBe('hi é');
+    expect(textOf(Buffer.from(little).swap16(), false)).toBe('hi é');
+    expect(
+      textOf(Buffer.from([0xff, 0xfe, 0, 0, 0x68, 0, 0, 0]), false),
+    ).toBeNull();
+  });
 });
 
 describe('LocalFileService.read — confirmation', () => {

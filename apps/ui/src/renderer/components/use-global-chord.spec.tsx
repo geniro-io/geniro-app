@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
+  replayChord,
   type ShortcutHandlers,
   typingAt,
   useShortcuts,
@@ -119,5 +120,30 @@ describe('typingAt', () => {
       true,
     );
     expect(typingAt(document.body)).toBe(false);
+  });
+});
+
+describe('replayChord', () => {
+  it('reaches the window’s shortcut handlers as the key the menu heard', async () => {
+    const next = vi.fn();
+    await mount({ 'next-thread': next });
+
+    act(() => {
+      replayChord({ code: 'BracketRight', meta: true, shift: true });
+    });
+
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays blocked while a name is typed in place', async () => {
+    const next = vi.fn();
+    const view = await mount({ 'next-thread': next });
+    view.querySelector<HTMLInputElement>('[aria-label="Rename"]')!.focus();
+
+    act(() => {
+      replayChord({ code: 'BracketRight', meta: true, shift: true });
+    });
+
+    expect(next).not.toHaveBeenCalled();
   });
 });

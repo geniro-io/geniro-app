@@ -166,6 +166,21 @@ describe('useThreadLessons', () => {
     expect(h.getThreadLessonsState).toHaveBeenCalledTimes(3);
   });
 
+  it('goes on following a working reflection past a read that failed', async () => {
+    const h = harness([
+      () => Promise.resolve(REFLECTING),
+      () => Promise.reject(new Error('daemon restarting')),
+      () => Promise.resolve(READY),
+    ]);
+    await h.render('source');
+
+    await h.elapse(LESSONS_POLL_MS);
+    expect(h.mark()).toBe('reflecting');
+    await h.elapse(LESSONS_POLL_MS);
+
+    expect(h.mark()).toBe('ready');
+  });
+
   it('reads again when the thread’s own turn ends, and not for another thread or a turn starting', async () => {
     const h = harness([
       () => Promise.resolve(NOTHING_NEW),

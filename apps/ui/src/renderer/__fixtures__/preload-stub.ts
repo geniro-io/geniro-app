@@ -169,6 +169,7 @@ export function createPreloadStub(
     onOpenGuide: () => noSubscription('onOpenGuide'),
     onOpenPractice: () => noSubscription('onOpenPractice'),
     onMenuCommand: () => noSubscription('onMenuCommand'),
+    onMenuChord: () => noSubscription('onMenuChord'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
     onSaveEdits: () => noSubscription('onSaveEdits'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),

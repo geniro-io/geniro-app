@@ -30,6 +30,7 @@ vi.mock('electron', () => ({
 }));
 
 import {
+  type BrowserDownload,
   chatPartition,
   configureBrowserSession,
   ownCookiePartition,
@@ -170,6 +171,22 @@ describe('configureBrowserSession', () => {
     expect(third.setSavePath).toHaveBeenCalledWith(
       join(mocks.downloads, 'a.zip'),
     );
+  });
+
+  it('reports every download with its saved name and how it ended', async () => {
+    const fake = new FakeSession();
+    const onDownload = vi.fn<(download: BrowserDownload) => void>();
+    await configureBrowserSession(asSession(fake), 1, onDownload);
+    writeFileSync(join(mocks.downloads, 'report.pdf'), 'x');
+
+    const item = startDownload(fake, 'report.pdf');
+
+    const download = onDownload.mock.calls[0]![0];
+    expect(download.name).toBe('report (1).pdf');
+    expect(download.path).toBe(join(mocks.downloads, 'report (1).pdf'));
+
+    item.emit('done', {}, 'interrupted');
+    await expect(download.done).resolves.toBe('interrupted');
   });
 
   it('keeps a download whose name carries a path inside Downloads', async () => {

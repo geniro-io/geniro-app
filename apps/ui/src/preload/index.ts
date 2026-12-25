@@ -73,6 +73,13 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onMenuCommand, handler);
     return () => ipcRenderer.removeListener(IPC.onMenuCommand, handler);
   },
+  onMenuChord: (listener) => {
+    const handler = (_event: IpcRendererEvent, chord: unknown): void => {
+      listener(chord as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IPC.onMenuChord, handler);
+    return () => ipcRenderer.removeListener(IPC.onMenuChord, handler);
+  },
   onSettingsChanged: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IPC.onSettingsChanged, handler);

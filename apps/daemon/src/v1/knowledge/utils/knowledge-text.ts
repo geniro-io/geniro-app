@@ -114,7 +114,7 @@ export function freeHandle(handle: string, taken: ReadonlySet<string>): string {
   }
   for (let suffix = 2; ; suffix += 1) {
     const tail = `-${suffix}`;
-    const candidate = `${handle.slice(0, KNOWLEDGE_HANDLE_MAX_CHARS - tail.length)}${tail}`;
+    const candidate = `${handle.slice(0, KNOWLEDGE_HANDLE_MAX_CHARS - tail.length).replace(/-+$/, '')}${tail}`;
     if (!taken.has(candidate)) {
       return candidate;
     }

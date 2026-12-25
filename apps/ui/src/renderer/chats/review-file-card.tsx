@@ -28,6 +28,7 @@ import { languageForPath } from '../components/ui/code-language';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { DIFF_ROW_LIMIT } from './diff-view';
 import { foldOnPress } from './fold-press';
 import { markHiddenChars } from './hidden-char-marks';
@@ -493,25 +494,27 @@ function FileBody({
   useEffect(() => {
     latestDiff.current = diffHash;
   }, [diffHash]);
+  const diskKey = useLatestCallback(
+    (comment: ReviewComment) => `${comment.id}:${comment.quote}:${diffHash}`,
+    [diffHash],
+  );
   useEffect(() => {
     if (readFileLines === undefined) {
       return;
     }
     for (const comment of unanchored) {
-      const key = `${comment.id}:${comment.quote}:${diffHash}`;
+      const key = diskKey(comment);
       if (asked.current.has(key)) {
         continue;
       }
       asked.current.add(key);
       void standingOnDisk(comment, folder, change.path, readFileLines).then(
         (standing) => {
-          if (latestDiff.current === diffHash) {
-            setOnDisk((current) => new Map(current).set(comment.id, standing));
-          }
+          setOnDisk((current) => new Map(current).set(key, standing));
         },
       );
     }
-  }, [unanchored, readFileLines, folder, change.path, diffHash]);
+  }, [unanchored, readFileLines, folder, change.path, diskKey]);
   const expandable =
     readFileLines !== undefined &&
     parsed.hunks.length > 0 &&
@@ -819,7 +822,7 @@ function FileBody({
   const standingOf = (comment: ReviewComment): Standing => {
     const inDiff = standingInDiff(comment, change, parsed);
     return inDiff === 'unchecked'
-      ? (onDisk.get(comment.id) ?? 'unchecked')
+      ? (onDisk.get(diskKey(comment)) ?? 'unchecked')
       : inDiff;
   };
   const standsAt = (

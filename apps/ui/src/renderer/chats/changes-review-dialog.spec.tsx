@@ -2941,6 +2941,73 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     expect(text()).toContain('Outdated');
   });
 
+  it('answers from the disk for the diff on screen when an earlier diff comes back', async () => {
+    const before = numbered(60);
+    const disk = { lines: before };
+    const props = screen({
+      review: review({
+        comments: [sent({ startLine: 40, endLine: 40, quote: 'disk40' })],
+      }),
+      readFileLines: diskReader(disk),
+      plan: localPlan([FILE_A]),
+    });
+    await mount(props);
+    await settle();
+    expect(text()).not.toContain('Outdated');
+
+    disk.lines = before.map((line, index) =>
+      index === 39 ? 'renamed40' : line,
+    );
+    await update({ ...props, plan: localPlan([FILE_A_EDITED]) });
+    await settle();
+    expect(text()).toContain('Outdated');
+
+    disk.lines = before;
+    await update({ ...props, plan: localPlan([FILE_A]) });
+    await settle();
+    expect(text()).not.toContain('Outdated');
+  });
+
+  it('keeps a disk answer that arrives after its diff has left the screen', async () => {
+    const changed = numbered(60).map((line, index) =>
+      index === 39 ? 'renamed40' : line,
+    );
+    let answerFirst: (() => void) | null = null;
+    const slice = (
+      lines: string[],
+      request: ReadFileLinesRequest,
+    ): FileLines => ({
+      lines: lines.slice(request.from - 1, request.to),
+      total: lines.length,
+      unavailableReason: null,
+    });
+    const readFileLines = vi.fn(
+      (request: ReadFileLinesRequest): Promise<FileLines> => {
+        if (request.from === 40 && answerFirst === null) {
+          return new Promise((resolve) => {
+            answerFirst = () => resolve(slice(changed, request));
+          });
+        }
+        return Promise.resolve(slice(numbered(60), request));
+      },
+    );
+    const props = screen({
+      review: review({
+        comments: [sent({ startLine: 40, endLine: 40, quote: 'disk40' })],
+      }),
+      readFileLines,
+      plan: localPlan([FILE_A]),
+    });
+    await mount(props);
+    await update({ ...props, plan: localPlan([FILE_A_EDITED]) });
+    await settle();
+    await act(async () => answerFirst!());
+    await update({ ...props, plan: localPlan([FILE_A]) });
+    await settle();
+
+    expect(text()).toContain('Outdated');
+  });
+
   it('keeps a comment with its pull request once the folder is on another one', async () => {
     const add = vi.fn(async () => undefined);
     await mount(screen({ plan: localPlan([FILE_A]), review: review({ add }) }));

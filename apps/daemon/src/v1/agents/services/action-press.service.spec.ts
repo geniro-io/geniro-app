@@ -135,6 +135,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
 
     expect(sendMessage).toHaveBeenCalledWith('run-a', 'continue', [], {
       clientMessageId: 'client-1',
+      byPerson: true,
     });
     expect(result.outcome).toEqual({
       actionSeq: seq,
@@ -235,6 +236,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
     await presses.pressChat('run-a', seq, 'c1', 'desktop');
     expect(sendMessage).toHaveBeenLastCalledWith('run-a', 'go', [], {
       clientMessageId: 'c1',
+      byPerson: true,
     });
     expect(await actions.live('run-a')).toEqual([]);
   });
@@ -707,6 +709,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         {
           clientMessageId: (first![3] as { clientMessageId: string })
             .clientMessageId,
+          byPerson: false,
         },
       ]);
       expect(await lastOutcome('check')).toMatchObject({ state: 'succeeded' });

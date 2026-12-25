@@ -240,23 +240,27 @@ export class NotifyBroker
     runId: string,
     messageIds: readonly string[],
   ): Promise<void> {
-    await this.lower(runId, async (flag) => {
-      if (flag === null) {
-        return false;
-      }
-      const em = this.em.fork();
-      const raisedAt = Date.parse(flag.at);
-      for (const message of await this.messages.listByIds(messageIds, em)) {
-        const sender = await this.runDao.getById(message.fromRunId, em);
-        if (
-          sender?.commandCenter === true &&
-          message.createdAt.getTime() >= raisedAt
-        ) {
-          return true;
+    await this.lower(
+      runId,
+      async (flag) => {
+        if (flag === null) {
+          return false;
         }
-      }
-      return false;
-    }, 'message');
+        const em = this.em.fork();
+        const raisedAt = Date.parse(flag.at);
+        for (const message of await this.messages.listByIds(messageIds, em)) {
+          const sender = await this.runDao.getById(message.fromRunId, em);
+          if (
+            sender?.commandCenter === true &&
+            message.createdAt.getTime() >= raisedAt
+          ) {
+            return true;
+          }
+        }
+        return false;
+      },
+      'message',
+    );
   }
 
   private async lower(

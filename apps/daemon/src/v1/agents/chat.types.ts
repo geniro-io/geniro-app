@@ -6370,13 +6370,18 @@ export const PullRequestReadingSchema = z.object({
       .describe("nothing runs on this commit, by the host's own status"),
     complete: z
       .boolean()
-      .describe('false when the list was cut short: failures count, health does not'),
+      .describe(
+        'false when the list was cut short: failures count, health does not',
+      ),
     run: z.string().nullable().describe("a GitLab pipeline's id"),
     list: z.array(PullRequestReadCheckSchema).max(5_000),
     waitsForPress: z.boolean(),
     cancelled: z.boolean(),
   }),
-  conflict: z.boolean().nullable().describe('null while the host does not know'),
+  conflict: z
+    .boolean()
+    .nullable()
+    .describe('null while the host does not know'),
 });
 export type PullRequestReading = z.infer<typeof PullRequestReadingSchema>;
 
@@ -6478,7 +6483,10 @@ export type RunPullRequestFix = z.infer<typeof RunPullRequestFixSchema>;
  */
 export const PullRequestFollowViewSchema = z
   .object({
-    id: z.string().nullable().describe('null while geniro keeps no record of it'),
+    id: z
+      .string()
+      .nullable()
+      .describe('null while geniro keeps no record of it'),
     url: z.string(),
     headSha: z
       .string()

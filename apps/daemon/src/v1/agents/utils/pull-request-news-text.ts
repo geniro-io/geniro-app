@@ -1,7 +1,7 @@
+import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { HostRowWire, PullRequestChecksRow } from '../chat.types';
 import { randomFenceTag } from './fence-tag';
 import { hiddenTextAsSpaces } from './hidden-text';
-import { redactSecrets } from '../../diagnostics/utils/redact';
 
 /** Failed checks named to the agent; the rest are a number. */
 export const PULL_REQUEST_NEWS_MAX_CHECKS = 20;

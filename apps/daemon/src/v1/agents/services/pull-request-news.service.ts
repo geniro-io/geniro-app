@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 
 import { fixStateOf } from '../../pull-requests/utils/fix-state';
 import type { PullRequestFollow } from '../../runs/entity/pull-request-follow.entity';

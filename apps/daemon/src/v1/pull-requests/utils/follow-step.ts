@@ -196,7 +196,12 @@ export function followStep(
     return call('start_failed');
   }
   if (follow.sendNow) {
-    return step('send', { phase: 'owed', waitsFor: null, needsUser: null, problem });
+    return step('send', {
+      phase: 'owed',
+      waitsFor: null,
+      needsUser: null,
+      problem,
+    });
   }
   if (told) {
     const doneAt = (facts.freeSince ?? now) + NO_PUSH_AFTER_MS;

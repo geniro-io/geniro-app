@@ -32,7 +32,6 @@ import type {
   TeamAnalysesWire,
   ThreadAnalysisWire,
 } from '../../agents/chat.types';
-import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import {
   ActionPressDto,
   AnalyzeTeamDto,
@@ -53,6 +52,7 @@ import {
   ThreadAnalysisDto,
   TrustFolderDto,
 } from '../../agents/dto/chat.dto';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { runListPageOf } from '../../agents/utils/run-list-page';
 import type { KnowledgeRenamed } from '../../projects/projects.types';
 import { ProjectCliProfilesDto } from '../dto/project-cli-profiles.dto';

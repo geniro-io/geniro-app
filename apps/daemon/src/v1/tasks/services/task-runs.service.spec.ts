@@ -112,6 +112,10 @@ const usageBus = new AgentEventBus();
 const usageSignals: UsageSignal[] = [];
 usageBus.allUsageSignals().subscribe((signal) => usageSignals.push(signal));
 
+/** Which thread was sent what, whoever it was sent for. */
+const saidBy = (send: { mock: { calls: unknown[][] } }): unknown[][] =>
+  send.mock.calls.map((call) => call.slice(0, 2));
+
 describe('TaskRunsService (in-memory sqlite)', () => {
   let orm: MikroORM;
   let service: TaskRunsService;
@@ -232,7 +236,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     goals: [],
     outcome: null,
     flag: null,
-  pullRequestFix: { on: true, from: 'app' },
+    pullRequestFix: { on: true, from: 'app' },
   });
 
   const start = (over: Partial<StartTaskRun> = {}): StartTaskRun => ({
@@ -961,7 +965,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     const [passed] = createChat.mock.calls[0] as [{ firstMessage?: string }];
     expect(passed.firstMessage).toBe('Fix the cap\n\nIt is off by one.');
-    expect(sendMessage).toHaveBeenCalledWith('run-1', passed.firstMessage);
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', passed.firstMessage]);
   });
 
   it('hands the chat a press creates the user’s reply language', async () => {
@@ -1085,7 +1089,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       runId: 'run-1',
     });
     expect(createChat).not.toHaveBeenCalled();
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
   });
 
   it('continues an interrupted chat with the note, not the card’s brief', async () => {
@@ -1117,10 +1121,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       start({ prompt: 'Carry on with the migration.' }),
     );
 
-    expect(sendMessage).toHaveBeenCalledWith(
+    expect(saidBy(sendMessage)).toContainEqual([
       'run-1',
       'Carry on with the migration.',
-    );
+    ]);
   });
 
   it('continues an interrupted chat with the note when the press also moves it back into its worktree', async () => {
@@ -1191,7 +1195,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start({ prompt: 'The tests still fail.' }));
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'The tests still fail.');
+    expect(saidBy(sendMessage)).toContainEqual([
+      'run-1',
+      'The tests still fail.',
+    ]);
   });
 
   it('refreshes a continued thread’s task instructions from the CURRENT label rows before sending', async () => {
@@ -1324,7 +1331,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(createChat.mock.calls[0]?.[0]).toMatchObject({
       agentKind: 'cursor-agent',
     });
-    expect(sendMessage).not.toHaveBeenCalledWith('run-1', expect.anything());
+    expect(saidBy(sendMessage)).not.toContainEqual([
+      'run-1',
+      expect.anything(),
+    ]);
   });
 
   it('starts a chat with only the approval its CLI offers', async () => {
@@ -1353,7 +1363,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, { ...start(), startedBy: 'autopilot' });
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     // EXACTLY that key and no other — not `objectContaining`, which is what let
     // the defect below through review. `updateSettings` branches on a key being
     // PRESENT, so an unresolved rung carried as an explicit null is an
@@ -1378,7 +1388,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start());
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       taskInstructions: TASK_REPORT_INSTRUCTIONS,
     });
@@ -1446,7 +1456,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start());
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       taskInstructions: TASK_REPORT_INSTRUCTIONS,
     });
@@ -1567,10 +1577,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
 
       expect(sendTeamMessage).toHaveBeenCalledTimes(1);
-      expect(sendTeamMessage).toHaveBeenCalledWith(
+      expect(saidBy(sendTeamMessage)).toContainEqual([
         'wf-run-1',
         'Now add the tests.',
-      );
+      ]);
       expect(startTeamRun).not.toHaveBeenCalled();
       expect(sendMessage).not.toHaveBeenCalled();
       expect(await runDao.count({ taskId: task.id })).toBe(1);
@@ -1697,10 +1707,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       await service.start(task.id, start());
 
-      expect(sendTeamMessage).toHaveBeenCalledWith(
+      expect(saidBy(sendTeamMessage)).toContainEqual([
         'wf-run-1',
         'Fix the cap\n\nOff by one.',
-      );
+      ]);
     });
 
     it.each(['user', 'autopilot'] as const)(
@@ -1714,7 +1724,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
         expect(startTeamRun).not.toHaveBeenCalled();
         expect(putMembersInAuto).toHaveBeenCalledWith('wf-run-1');
-        expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
+        expect(saidBy(sendTeamMessage)).toContainEqual(['wf-run-1', 'ship it']);
+        expect(sendTeamMessage.mock.calls.at(-1)?.at(-1)).toBe(
+          startedBy === 'user',
+        );
         expect(putMembersInAuto.mock.invocationCallOrder[0]!).toBeLessThan(
           sendTeamMessage.mock.invocationCallOrder[0]!,
         );
@@ -1801,7 +1814,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     await service.start(task.id, start());
 
     expect(createChat).toHaveBeenCalledTimes(1);
-    expect(sendMessage).not.toHaveBeenCalledWith('wf-run-1', expect.anything());
+    expect(saidBy(sendMessage)).not.toContainEqual([
+      'wf-run-1',
+      expect.anything(),
+    ]);
   });
 
   it('carries the press’s own words into a NEW thread’s brief', async () => {
@@ -1812,10 +1828,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start({ prompt: 'Start with the parser.' }));
 
-    expect(sendMessage).toHaveBeenCalledWith(
+    expect(saidBy(sendMessage)).toContainEqual([
       'run-1',
       'Fix the cap\n\nOff by one.\n\nStart with the parser.',
-    );
+    ]);
   });
 
   it('returns the card to where it was when the chat cannot be created', async () => {
@@ -2280,7 +2296,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
 
     it('lets the AUTOPILOT continue a finished card that is back in todo, as it always did', async () => {
@@ -2297,7 +2313,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
   });
 
@@ -2327,7 +2343,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
       expect(updateSettings).toHaveBeenCalledWith('run-1', {
         taskInstructions: expect.stringContaining(
           'This thread was attached to the board card',
@@ -2387,7 +2403,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       await service.start(task.id, start());
 
-      expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
+      expect(saidBy(sendTeamMessage)).toContainEqual(['wf-run-1', 'ship it']);
       expect(putMembersInAuto).not.toHaveBeenCalled();
     });
 
@@ -2402,7 +2418,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         }),
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
 
     it('continues an attached thread that has never had a turn instead of calling it already running', async () => {
@@ -2415,7 +2431,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
 
     it('still refuses a Run press while the attached thread is working', async () => {
@@ -2438,7 +2454,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await service.start(task.id, start({ from: 'todo' }));
 
       expect(createChat).toHaveBeenCalledTimes(1);
-      expect(sendMessage).not.toHaveBeenCalledWith('run-1', expect.anything());
+      expect(saidBy(sendMessage)).not.toContainEqual([
+        'run-1',
+        expect.anything(),
+      ]);
       expect(
         (await taskDao.getById(task.id, orm.em.fork()))?.runAttachedAt,
       ).toBeNull();
@@ -2862,7 +2881,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith(runId, 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual([runId, 'ship it']);
     });
 
     it('moves a thread into the worktree once its card is set to get one, and drops the checkout instructions', async () => {
@@ -2931,7 +2950,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       });
       expect(createChat.mock.calls[0]![0].taskId).toBeUndefined();
       expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'list the open PRs');
+      expect(saidBy(sendMessage)).toContainEqual([
+        'run-1',
+        'list the open PRs',
+      ]);
     });
 
     it('starts a team run for the team the request names, and sends it no second message', async () => {

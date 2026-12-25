@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 
 import {
   type CapturedPullRequest,
@@ -65,6 +66,7 @@ import { TeamExecutorService } from '../../teams/services/team-executor.service'
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import { callerNodeOf } from '../../teams/utils/caller-key';
 import { resetInstantFrom } from '../../teams/utils/reset-instant';
+import type { DueFollows } from '../pull-requests.types';
 import {
   type FollowState,
   followStep,
@@ -76,7 +78,6 @@ import {
   type ThreadFacts,
   threadGate,
 } from '../utils/thread-gate';
-import type { DueFollows } from '../pull-requests.types';
 
 const UNREAD_AGAIN_MS = 5 * 60_000;
 const PRESSED_AGAIN_MS = 60_000;

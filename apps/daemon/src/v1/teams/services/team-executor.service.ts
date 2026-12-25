@@ -163,6 +163,7 @@ import { ProfileIdentityService } from '../../agents/services/profile-identity.s
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import { RunGroupsService } from '../../agents/services/run-groups.service';
@@ -177,7 +178,6 @@ import { TaskListCaptureService } from '../../agents/services/task-list-capture.
 import { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
-import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import {

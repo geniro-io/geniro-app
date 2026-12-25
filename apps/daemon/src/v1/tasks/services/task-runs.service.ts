@@ -707,9 +707,7 @@ export class TaskRunsService implements OnModuleInit {
       };
       // Before the send, which reads the run row for the turn.
       await this.chats.updateSettings(run.id, resolved);
-      await this.chats.sendMessage(run.id, message, [], {
-        byPerson: byPersonOf(input),
-      });
+      await this.tell(run, message, input);
       return wire;
     } catch (error) {
       await this.returnCard(task, input);
@@ -783,19 +781,7 @@ export class TaskRunsService implements OnModuleInit {
         );
       }
       await this.executor.putMembersInAuto(run.id);
-      await this.executor.sendMessage(
-        run.id,
-        message,
-        [],
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        byPersonOf(input),
-      );
+      await this.tell(run, message, input);
       return wire;
     } catch (error) {
       await this.returnCard(task, input);
@@ -823,6 +809,32 @@ export class TaskRunsService implements OnModuleInit {
     task.attachedRunEnding = null;
     await em.flush();
     return null;
+  }
+
+  /** Into a thread the card already has; a start the user pressed counts as their own message there. */
+  private async tell(
+    run: Pick<Run, 'id' | 'teamId'>,
+    message: string,
+    input: Pick<StartTaskRun, 'startedBy'>,
+  ): Promise<void> {
+    const byPerson = (input.startedBy ?? 'user') === 'user';
+    if (run.teamId === null) {
+      await this.chats.sendMessage(run.id, message, [], { byPerson });
+      return;
+    }
+    await this.executor.sendMessage(
+      run.id,
+      message,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      byPerson,
+    );
   }
 
   /**
@@ -865,24 +877,10 @@ export class TaskRunsService implements OnModuleInit {
       const message = await this.continuation(task, input, run, em);
       if (kind === 'agent') {
         await this.chats.updateSettings(run.id, { taskInstructions });
-        await this.chats.sendMessage(run.id, message, [], {
-        byPerson: byPersonOf(input),
-      });
+        await this.tell(run, message, input);
       } else {
         await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
-        await this.executor.sendMessage(
-        run.id,
-        message,
-        [],
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        byPersonOf(input),
-      );
+        await this.tell(run, message, input);
       }
       return await this.tasks.get(task.id);
     } catch (error) {
@@ -1330,9 +1328,4 @@ function identifierOf(
 ): { taskIdentifier?: string } {
   const identifier = taskIdentifier(project.taskKey, task.number);
   return identifier === null ? {} : { taskIdentifier: identifier };
-}
-
-/** A start the user pressed, not one the autopilot, a schedule or the command center made. */
-function byPersonOf(input: Pick<StartTaskRun, 'startedBy'>): boolean {
-  return (input.startedBy ?? 'user') === 'user';
 }

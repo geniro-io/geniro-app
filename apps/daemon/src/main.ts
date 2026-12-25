@@ -73,6 +73,7 @@ import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-ba
 import { MIGRATION_FAILED_EXIT_CODE } from './v1/migrations/migrations.types';
 import { MigrationRunnerService } from './v1/migrations/services/migration-runner.service';
 import { MigrationFailedError } from './v1/migrations/utils/migration-failed-error';
+import { PullRequestFollowService } from './v1/pull-requests/services/pull-request-follow.service';
 import { ScheduleSettleService } from './v1/schedules/services/schedule-settle.service';
 import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
@@ -86,7 +87,6 @@ import { RestartContinuationService } from './v1/teams/services/restart-continua
 import { TeamCardsService } from './v1/teams/services/team-cards.service';
 import { TeamExecutorService } from './v1/teams/services/team-executor.service';
 import { TeamProposalService } from './v1/teams/services/team-proposal.service';
-import { PullRequestFollowService } from './v1/pull-requests/services/pull-request-follow.service';
 import { ThreadDeliveryService } from './v1/teams/services/thread-delivery.service';
 
 /**

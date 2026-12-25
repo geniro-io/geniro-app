@@ -417,6 +417,7 @@ import { ProjectChatBroker } from './project-chat.broker';
 import { ProjectInstructionsBroker } from './project-instructions.broker';
 import { ProjectInstructionsChangeService } from './project-instructions-change.service';
 import { PullRequestCaptureService } from './pull-request-capture.service';
+import { PullRequestNewsService } from './pull-request-news.service';
 import { QuestionAttachmentsService } from './question-attachments.service';
 import { ResourceCardBroker } from './resource-card.broker';
 import { ResourceCardService } from './resource-card.service';
@@ -433,7 +434,6 @@ import { SurfaceService } from './surface.service';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
 import { ThreadAnswerService } from './thread-answer.service';
-import { PullRequestNewsService } from './pull-request-news.service';
 import { ThreadInboxService } from './thread-inbox.service';
 import { TurnFolderService } from './turn-folder.service';
 import {

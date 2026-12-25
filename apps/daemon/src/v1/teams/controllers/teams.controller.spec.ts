@@ -114,7 +114,8 @@ describe('POST /v1/teams/runs/:runId/nodes/:memberId/calls/:callId/resume|stop',
     const controller = Object.create(
       TeamsController.prototype,
     ) as TeamsController;
-    Object.assign(controller, { executor });
+    const personActed = vi.fn(async () => undefined);
+    Object.assign(controller, { executor, pullRequestNews: { personActed } });
 
     await expect(
       controller.resumeStalledCall('run-w', 'builder', 'call-3'),
@@ -137,7 +138,10 @@ describe('POST /v1/teams/runs/:runId/stages', () => {
     const controller = Object.create(
       TeamsController.prototype,
     ) as TeamsController;
-    Object.assign(controller, { stageWakes });
+    Object.assign(controller, {
+      stageWakes,
+      pullRequestNews: { personActed: async () => undefined },
+    });
     const dto = {
       action: 'complete' as const,
       stage: 'build',
@@ -267,6 +271,7 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       pressTrace,
       true,
       ['d-1'],
+      true,
     );
   });
 
@@ -275,7 +280,10 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
     const controller = Object.create(
       TeamsController.prototype,
     ) as TeamsController;
-    Object.assign(controller, { executor });
+    Object.assign(controller, {
+      executor,
+      pullRequestNews: { personActed: async () => undefined },
+    });
 
     await controller.sendCallMessage('run-w', 'poet', 'call-1', {
       text: 'hello',

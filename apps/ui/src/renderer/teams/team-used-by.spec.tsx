@@ -91,6 +91,9 @@ describe('TeamUsedBy', () => {
     expect(container.textContent).toContain(
       'Couldn’t load which projects use this team.',
     );
+    draw({ reading: { scopes: SCOPES, failed: true, loaded: true } });
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.textContent).toContain('Atlas');
     draw({ reading: { scopes: [SCOPES[1]!], failed: false } });
     expect(
       container.querySelector('[data-slot="team-used-by-row"]'),

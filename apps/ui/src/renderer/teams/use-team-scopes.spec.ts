@@ -137,6 +137,31 @@ describe('useTeamScopes', () => {
     expect(latest).toMatchObject({ scopes: [], loaded: false });
   });
 
+  it('says a re-read failed, keeping the projects read before it but never an answer of none', async () => {
+    const listTeamOverlays = vi
+      .fn()
+      .mockResolvedValueOnce({ scopes: [overlayScope('atlas')] })
+      .mockRejectedValueOnce(new Error('daemon unreachable'))
+      .mockResolvedValueOnce({ scopes: [] })
+      .mockRejectedValueOnce(new Error('daemon unreachable'));
+    const api = apiWith(listTeamOverlays);
+    show(api, 'dev', 1);
+    await settle();
+    show(api, 'dev', 2);
+    await settle();
+    expect(latest).toMatchObject({
+      scopes: [overlayScope('atlas')],
+      failed: true,
+    });
+
+    show(api, 'dev', 3);
+    await settle();
+    expect(latest).toMatchObject({ failed: false, loaded: true });
+    show(api, 'dev', 4);
+    await settle();
+    expect(latest).toMatchObject({ scopes: [], failed: true, loaded: false });
+  });
+
   it('ignores the answer to a read started for the team before the switch', async () => {
     const stale = deferred<{ scopes: TeamOverlayScope[] }>();
     const listTeamOverlays = vi

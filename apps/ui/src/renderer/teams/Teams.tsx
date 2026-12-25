@@ -533,6 +533,9 @@ export function Teams({
   const openGeneration = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const refusedNewTeam = useRef<string | null>(null);
+  /** The opened copy whose save as a new team is still unanswered. */
+  const savingAsNew = useRef<number | null>(null);
+  const [newTeamSave, setNewTeamSave] = useState<number | null>(null);
   useEffect(() => {
     setError((shown) => (shown === refusedNewTeam.current ? null : shown));
   }, [team]);
@@ -1019,7 +1022,8 @@ export function Teams({
   );
 
   const saveAsNewTeam = useLatestCallback(async (): Promise<void> => {
-    if (!api) {
+    const generation = openGeneration.current;
+    if (!api || savingAsNew.current === generation) {
       return;
     }
     pendingTexts.commitAll();
@@ -1036,7 +1040,8 @@ export function Teams({
       setError(refusedNewTeam.current);
       return;
     }
-    const generation = openGeneration.current;
+    savingAsNew.current = generation;
+    setNewTeamSave(generation);
     setError(null);
     try {
       const saved = await api.createTeam({
@@ -1052,7 +1057,14 @@ export function Teams({
       markSaved(saved.slug, snapshotOf(current));
       await refreshList();
     } catch (err) {
-      setError(describeDaemonError(err));
+      if (openGeneration.current === generation) {
+        setError(describeDaemonError(err));
+      }
+    } finally {
+      if (savingAsNew.current === generation) {
+        savingAsNew.current = null;
+        setNewTeamSave(null);
+      }
     }
   }, [api, refreshList, pendingTexts]);
 
@@ -2190,6 +2202,7 @@ export function Teams({
       void openTeam(activeSlug);
     }
   };
+  const savingNewTeam = deletedCopy && newTeamSave === openGeneration.current;
   const teamSaveStateProps: React.ComponentProps<typeof TeamSaveState> = {
     status: autosave.status,
     held:
@@ -2207,6 +2220,7 @@ export function Teams({
       ? {}
       : { onOpenChat: () => onOpenThread?.(builderChat.reading!.id) }),
     onReload: deletedCopy ? () => void saveAsNewTeam() : reloadTeam,
+    reloading: savingNewTeam,
     ...(invalid ? {} : { onRetry: () => void flushTeam() }),
   };
 
@@ -2214,6 +2228,7 @@ export function Teams({
   const elsewhereNotice: React.ComponentProps<typeof ChangedElsewhereNotice> = {
     label: teamSaveStateProps.elsewhereLabel ?? ELSEWHERE_LABEL,
     onReload: teamSaveStateProps.onReload ?? reloadTeam,
+    busy: savingNewTeam,
     ...(deletedCopy ? { action: SAVE_AS_NEW } : {}),
   };
   /** The held state in the words a header under 640px has room for. */

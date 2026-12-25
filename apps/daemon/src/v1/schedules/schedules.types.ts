@@ -118,11 +118,17 @@ export const ScheduleWireSchema = z
       .object({
         dueAt: z.string(),
         count: z.number().int(),
+        reason: z
+          .string()
+          .nullable()
+          .describe(
+            'Why the run at `dueAt` was missed; null when no history row says',
+          ),
         notifiedAt: z.string().nullable(),
       })
       .nullable()
       .describe(
-        'Runs that came due while Geniro was closed, coalesced; cleared by the next run or a dismiss',
+        'Runs that came due and were not started, coalesced; cleared by the next run or a dismiss',
       ),
     pausedNotifiedAt: z.string().nullable(),
     lastRun: z

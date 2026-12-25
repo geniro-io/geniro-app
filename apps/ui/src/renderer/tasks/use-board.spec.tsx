@@ -1786,6 +1786,7 @@ describe('creating a card with what the dialog staged', () => {
       taskId: 'new',
       updateTaskDto: {
         description: 'Look:\n![shot.png](/u/task-attachments/new/a.png)',
+        expectedDescription: 'Look:',
       },
     });
     expect(
@@ -1879,6 +1880,105 @@ describe('creating a card with what the dialog staged', () => {
       title: 'Renamed',
       description: 'Look:\n![shot.png](/u/task-attachments/new/a.png)',
     });
+  });
+
+  it('never writes over a description saved while the picture was uploading', async () => {
+    const stub = stagedApis();
+    const onDisk = { title: 'Bug', description: 'Look:' as string | null };
+    let saved: (value: { path: string; name: string }) => void = () =>
+      undefined;
+    stub.addTaskAttachment.mockReturnValue(
+      new Promise((resolve) => {
+        saved = resolve;
+      }),
+    );
+    stub.updateTask.mockImplementation((async ({
+      updateTaskDto: { expectedDescription, ...fields },
+    }: {
+      updateTaskDto: UpdateTaskDto;
+    }) => {
+      if (
+        expectedDescription !== undefined &&
+        expectedDescription !== onDisk.description
+      ) {
+        throw new Error(
+          'daemon PATCH /v1/tasks/new failed (409): {"code":"TASK_DESCRIPTION_CHANGED","message":"changed"}',
+        );
+      }
+      Object.assign(onDisk, fields);
+      return task({ id: 'new', ...onDisk });
+    }) as never);
+    const board = await mount(stub.apis);
+
+    let creating: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      creating = board.current.createTask(
+        {
+          projectId: 'p1',
+          title: 'Bug',
+          description: 'Look:\n![shot.png](staged-image:1)',
+        },
+        { images: [image('staged-image:1')], files: [], uploads: [] },
+      );
+    });
+    await act(async () => {
+      await board.current.updateTask('new', {
+        description: 'Rewritten by hand',
+        expectedDescription: 'Look:',
+      });
+    });
+    await act(async () => {
+      saved({ path: '/u/task-attachments/new/a.png', name: 'shot.png' });
+      await creating;
+    });
+
+    expect(onDisk.description).toBe('Rewritten by hand');
+    expect(
+      board.current.tasks.find((row) => row.id === 'new')?.description,
+    ).toBe('Rewritten by hand');
+    expect(board.current.error).toContain('without the pictures');
+    expect(board.current.errorTaskId).toBe('new');
+  });
+
+  it('keeps an edit confirmed while a later upload was still running and then failed', async () => {
+    const stub = stagedApis();
+    let refuse: () => void = () => undefined;
+    stub.attachTaskFile.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = () => reject(new Error('it is gone'));
+      }),
+    );
+    const board = await mount(stub.apis);
+
+    let creating: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      creating = board.current.createTask(
+        {
+          projectId: 'p1',
+          title: 'Bug',
+          description: 'Look:\n![shot.png](staged-image:1)',
+        },
+        {
+          images: [image('staged-image:1')],
+          files: ['/docs/a.zip'],
+          uploads: [],
+        },
+      );
+    });
+    stub.updateTask.mockResolvedValueOnce(
+      task({ id: 'new', title: 'Renamed' }),
+    );
+    await act(async () => {
+      await board.current.updateTask('new', { title: 'Renamed' });
+    });
+    await act(async () => {
+      refuse();
+      await creating;
+    });
+
+    expect(board.current.tasks.find((row) => row.id === 'new')?.title).toBe(
+      'Renamed',
+    );
   });
 
   it('binds the staged files once the card exists', async () => {

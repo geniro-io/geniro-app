@@ -391,6 +391,7 @@ describe('the Scheduled list', () => {
           missed: {
             dueAt: '2026-03-02T09:00:00.000Z',
             count: 1,
+            reason: 'Geniro was closed',
             notifiedAt: '2026-03-02T09:05:00.000Z',
           },
         }),
@@ -461,6 +462,7 @@ describe('the Scheduled list', () => {
           missed: {
             dueAt: '2026-03-02T09:00:00.000Z',
             count: 1,
+            reason: 'Geniro was closed',
             notifiedAt: null,
           },
         }),
@@ -1000,6 +1002,7 @@ describe('notifications', () => {
   const missed = {
     dueAt: '2026-03-02T09:00:00.000Z',
     count: 1,
+    reason: 'Geniro was closed',
     notifiedAt: null,
   };
 

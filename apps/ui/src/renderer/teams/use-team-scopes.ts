@@ -15,7 +15,11 @@ export interface TeamScopesReading {
 
 const NO_SCOPES: TeamOverlayScope[] = [];
 
-/** The projects a team's overlay list names, read once per team and again when `readKey` moves. */
+/**
+ * The projects a team's overlay list names, read once per team and again when
+ * `readKey` moves. A failed re-read keeps the projects read before it, but
+ * never an answer that no project runs the team.
+ */
 export function useTeamScopes(
   api: TeamsApi | null,
   slug: string | null,
@@ -45,6 +49,9 @@ export function useTeamScopes(
       .catch(() => {
         if (!stale) {
           setFailed(true);
+          setHeld((last) =>
+            last?.scopes.some((scope) => scope.active) ? last : null,
+          );
         }
       });
     return () => {
@@ -55,7 +62,7 @@ export function useTeamScopes(
     held !== null && held.api === api && held.slug === slug ? held : null;
   return {
     scopes: current?.scopes ?? NO_SCOPES,
-    failed: failed && current === null,
+    failed,
     loaded: current !== null,
     retry,
   };

@@ -10,10 +10,12 @@ export function ChangedElsewhereNotice({
   label,
   onReload,
   action = 'Reload',
+  busy = false,
 }: {
   label: string;
   onReload: () => void;
   action?: string;
+  busy?: boolean;
 }): React.JSX.Element {
   return (
     <div
@@ -26,6 +28,7 @@ export function ChangedElsewhereNotice({
         type="button"
         variant="secondary"
         className="shrink-0"
+        busy={busy}
         onClick={onReload}>
         {action}
       </Button>

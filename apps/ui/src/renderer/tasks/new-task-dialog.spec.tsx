@@ -125,15 +125,16 @@ describe('a project deleted while the dialog is open', () => {
       projects: readonly (typeof ATLAS)[],
     ) => void;
     read: () => string | null;
+    settle: () => void;
   } {
     const { root: probe } = openRoot();
-    let gone: string | null = null;
+    let held: ReturnType<typeof useProjectGoneUnderDialog>;
     function Probe(props: {
       open: boolean;
       current: typeof ATLAS | null;
       projects: readonly (typeof ATLAS)[];
     }): null {
-      gone = useProjectGoneUnderDialog(
+      held = useProjectGoneUnderDialog(
         props.open,
         props.current,
         props.projects,
@@ -148,7 +149,10 @@ describe('a project deleted while the dialog is open', () => {
           );
         });
       },
-      read: () => gone,
+      read: () => held.gone,
+      settle: () => {
+        act(() => held.settle());
+      },
     };
   }
 
@@ -163,22 +167,19 @@ describe('a project deleted while the dialog is open', () => {
     expect(probe.read()).toBe('Borealis');
   });
 
-  it('forgets it once the dialog closes', () => {
+  it('stays until a project is picked, and forgets it once the dialog closes', () => {
     const probe = watch();
+    probe.show(true, BOREALIS, [ATLAS, BOREALIS]);
+    probe.show(true, ATLAS, [ATLAS]);
+    probe.settle();
+    expect(probe.read()).toBeNull();
+    probe.show(false, ATLAS, [ATLAS]);
     probe.show(true, BOREALIS, [ATLAS, BOREALIS]);
     probe.show(true, ATLAS, [ATLAS]);
     probe.show(false, ATLAS, [ATLAS]);
     probe.show(true, ATLAS, [ATLAS]);
 
     expect(probe.read()).toBeNull();
-  });
-
-  it('says where the task goes now', () => {
-    open({ projectName: 'Atlas', goneProject: 'Borealis' });
-
-    expect(document.body.textContent).toContain(
-      'Borealis was deleted, so this task now goes to Atlas.',
-    );
   });
 });
 

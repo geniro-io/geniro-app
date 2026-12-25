@@ -106,6 +106,8 @@ export function useAutosave({
   // to wait for it rather than skip.
   const inFlight = useRef<Promise<WriteResult> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Counts the times the daemon was reached anew, by a reconnect or a new client. */
+  const connection = useRef(0);
   // Read AFTER an await and from timers, when the values a render closed over
   // may be stale.
   const latest = useRef({
@@ -154,6 +156,7 @@ export function useAutosave({
   const write = useLatestCallback(
     async (target: string): Promise<WriteResult> => {
       stop();
+      const sentOver = connection.current;
       const job = (async (): Promise<WriteResult> => {
         phase.current = 'saving';
         publish();
@@ -178,7 +181,7 @@ export function useAutosave({
           inFlight.current = null;
         }
         publish();
-        if (landed?.ok === true) {
+        if (landed?.ok === true || connection.current !== sentOver) {
           arm();
         }
       }
@@ -216,15 +219,19 @@ export function useAutosave({
 
   useEffect(() => stop, [stop]);
 
-  useEffect(
-    () =>
-      client?.onReconnect(() => {
-        if (phase.current === 'failed') {
-          arm();
-        }
-      }),
-    [client, arm],
-  );
+  useEffect(() => {
+    if (client === null) {
+      return undefined;
+    }
+    const reached = (): void => {
+      connection.current += 1;
+      if (phase.current === 'failed') {
+        arm();
+      }
+    };
+    reached();
+    return client.onReconnect(reached);
+  }, [client, arm]);
 
   const flush = useLatestCallback(async (): Promise<boolean> => {
     let written: string | null = null;

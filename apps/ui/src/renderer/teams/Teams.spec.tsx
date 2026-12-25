@@ -3730,6 +3730,35 @@ describe('Teams — a team deleted while it is open', () => {
     expect(saveStateOf()).toBe('saved');
   });
 
+  it('saves one new team however often it is pressed before the first answer, and offers it again after a refusal', async () => {
+    const file = teamFile();
+    await openBuilder();
+    saveTeam.mockImplementation(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    });
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => {
+      if (slug === 'dev-team') {
+        throw new Error('daemon GET /v1/teams/dev-team failed (404): gone');
+      }
+      return file.read();
+    });
+    await edit();
+    await wait(900);
+    const refused = deferred<never>();
+    createTeam.mockImplementationOnce(() => refused.promise);
+
+    await press('Save as new team');
+    await press('Save as new team');
+    expect(createTeam).toHaveBeenCalledTimes(1);
+
+    await act(async () => refused.reject(new Error('disk full')));
+    await press('Save as new team');
+    expect(createTeam).toHaveBeenCalledTimes(2);
+    expect(saveStateOf()).toBe('saved');
+  });
+
   it('says what to fix before saving as a new team what the daemon would refuse', async () => {
     const file = teamFile();
     await openBuilder();

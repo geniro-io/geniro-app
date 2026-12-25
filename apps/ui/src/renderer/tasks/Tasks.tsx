@@ -501,7 +501,7 @@ export function Tasks({
     board.projects.find((row) => row.id === newTaskProjectId) ??
     board.projects[0] ??
     null;
-  const goneNewTaskProject = useProjectGoneUnderDialog(
+  const newTaskProjectGone = useProjectGoneUnderDialog(
     newTaskOpen,
     newTaskProject,
     board.projects,
@@ -1157,14 +1157,17 @@ export function Tasks({
           // — a Status row on screen has to state the answer it is creating.
           {...(newTaskStatus === null ? {} : { status: newTaskStatus })}
           projectName={newTaskProject.name}
-          goneProject={goneNewTaskProject}
+          goneProject={newTaskProjectGone.gone}
           knownLabels={newTaskLabels}
           {...(openProject === null
             ? {
                 projectChoice: {
                   projects: board.projects,
                   projectId: newTaskProject.id,
-                  onChange: setNewTaskProjectId,
+                  onChange: (next: string) => {
+                    newTaskProjectGone.settle();
+                    setNewTaskProjectId(next);
+                  },
                 },
               }
             : {})}

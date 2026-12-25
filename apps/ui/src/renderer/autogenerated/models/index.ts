@@ -22470,6 +22470,12 @@ export interface ScheduleMissed {
      * @type {string}
      * @memberof ScheduleMissed
      */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleMissed
+     */
     notifiedAt: string | null;
 }
 /**

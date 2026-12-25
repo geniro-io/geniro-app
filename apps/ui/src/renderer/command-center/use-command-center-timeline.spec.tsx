@@ -235,6 +235,46 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
     expect(state.hasMore).toBe(true);
   });
 
+  it('starts the list again although a read sent before the reconnect answered after it', async () => {
+    const { reads, board } = await open();
+    await act(async () => state.loadOlder());
+    await act(async () => {
+      reads
+        .read(1)
+        .answer(pageOf([event('e1', '2026-11-17T10:00:00.000Z')], null));
+    });
+    await boardChangesAndNewestReadStarts(board);
+    await act(async () => board.reconnect());
+    await act(async () => {
+      reads
+        .read(2)
+        .answer(
+          pageOf(
+            [
+              event('e3', '2026-11-17T12:00:00.000Z'),
+              event('e2', '2026-11-17T11:00:00.000Z'),
+            ],
+            '2026-11-17T11:00:00.000Z',
+          ),
+        );
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+
+    await act(async () => {
+      reads
+        .read(3)
+        .answer(
+          pageOf(
+            [event('e9', '2026-11-17T18:00:00.000Z')],
+            '2026-11-17T18:00:00.000Z',
+          ),
+        );
+    });
+
+    expect(state.events.map((item) => item.id)).toEqual(['e9']);
+    expect(state.hasMore).toBe(true);
+  });
+
   it('keeps what was held after a reconnect when the new page reaches it', async () => {
     const { reads, board } = await open();
     await act(async () => state.loadOlder());
@@ -280,8 +320,9 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
             [
               event('e5', '2026-11-17T14:00:00.000Z'),
               event('e4', '2026-11-17T13:00:00.000Z'),
+              event('e3', '2026-11-17T12:00:00.000Z'),
             ],
-            '2026-11-17T13:00:00.000Z',
+            '2026-11-17T12:00:00.000Z',
           ),
         );
     });

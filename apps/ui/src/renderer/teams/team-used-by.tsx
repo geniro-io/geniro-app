@@ -88,16 +88,16 @@ export function TeamUsedBy({
   const { scopes, failed, loaded, retry } = reading ?? own;
   const active = scopes.filter((scope) => scope.active);
   const counts = useChangedCounts(api, slug, team, scopes);
-  if (failed) {
-    return (
-      <div data-slot="team-used-by">
-        <LoadFailed
-          layout="inline"
-          what="which projects use this team"
-          {...(retry === undefined ? {} : { onRetry: retry })}
-        />
-      </div>
-    );
+  const failure = failed ? (
+    <LoadFailed
+      layout="inline"
+      what="which projects use this team"
+      message={active.length === 0 ? '' : 'These may be out of date.'}
+      {...(retry === undefined ? {} : { onRetry: retry })}
+    />
+  ) : null;
+  if (failure !== null && active.length === 0) {
+    return <div data-slot="team-used-by">{failure}</div>;
   }
   if (loaded === false) {
     return (
@@ -112,7 +112,8 @@ export function TeamUsedBy({
     return <EmptyState>No project runs this team by default.</EmptyState>;
   }
   return (
-    <div data-slot="team-used-by">
+    <div data-slot="team-used-by" className="flex flex-col gap-[8px]">
+      {failure}
       <ValueRows>
         {active.map((scope) => {
           const changed = counts.get(scope.projectId) ?? 0;

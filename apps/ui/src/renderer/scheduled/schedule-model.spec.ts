@@ -44,28 +44,25 @@ describe('lastRunOf', () => {
 });
 
 describe('scheduleNoticesOf', () => {
-  const bodyFor = (last: Schedule['lastRun']): string | undefined =>
+  const bodyFor = (reason: string | null): string | undefined =>
     scheduleNoticesOf(
       [
         scheduleWith({
-          lastRun: last,
-          missed: { dueAt: AT, count: 1, notifiedAt: null },
+          lastRun: lastRun(ScheduleFireState.Failed, 'no worktree'),
+          missed: { dueAt: AT, count: 1, reason, notifiedAt: null },
         }),
       ],
       new Set(),
     ).notices[0]?.body;
 
-  it('says why a run was missed when the newest fire names it', () => {
-    expect(
-      bodyFor(
-        lastRun(ScheduleFireState.Missed, 'Geniro could not start it in time'),
-      ),
-    ).toContain('— Geniro could not start it in time');
+  it('says why the run was missed, not how a later one ended', () => {
+    const body = bodyFor('Geniro could not start it in time');
+
+    expect(body).toContain('— Geniro could not start it in time');
+    expect(body).not.toContain('no worktree');
   });
 
-  it('says Geniro was closed when the newest fire is no missed one', () => {
-    expect(
-      bodyFor(lastRun(ScheduleFireState.Skipped, 'still working')),
-    ).toContain('— Geniro was closed');
+  it('claims no reason when the history holds none', () => {
+    expect(bodyFor(null)).not.toContain('—');
   });
 });

@@ -63,27 +63,22 @@ export function useCommandCenterTimeline(
   const olderLoaded = useRef(false);
   const loadingOlderRef = useRef(false);
   const restarts = useRef(0);
-  const reconnected = useRef(false);
   const heldRef = useRef(events);
   heldRef.current = events;
 
   const readNewest = useLatestCallback(() => {
     const mine = ++generation.current;
-    const afterReconnect = reconnected.current;
     void apis.commandCenter
       .listCommandCenterTimeline({ limit: PAGE_SIZE })
       .then((page) => {
         if (mine !== generation.current) {
           return;
         }
+        const heldIds = new Set(heldRef.current.map((event) => event.id));
         const gap =
-          afterReconnect &&
           page.nextBefore !== null &&
-          heldRef.current.length > 0 &&
-          !page.events.some((event) =>
-            heldRef.current.some((held) => held.id === event.id),
-          );
-        reconnected.current = false;
+          heldIds.size > 0 &&
+          !page.events.some((event) => heldIds.has(event.id));
         if (gap) {
           restarts.current += 1;
           olderLoaded.current = false;
@@ -130,7 +125,9 @@ export function useCommandCenterTimeline(
         setError(null);
       })
       .catch((err: unknown) => {
-        setError(describeDaemonError(err));
+        if (sentFor === restarts.current) {
+          setError(describeDaemonError(err));
+        }
       })
       .finally(() => {
         loadingOlderRef.current = false;
@@ -161,10 +158,7 @@ export function useCommandCenterTimeline(
     };
     const offChanged = client.onCommandCenterChanged(soon);
     const offContact = client.onCommandCenterContact(soon);
-    const offReconnect = client.onReconnect(() => {
-      reconnected.current = true;
-      soon();
-    });
+    const offReconnect = client.onReconnect(soon);
     return () => {
       offChanged();
       offContact();

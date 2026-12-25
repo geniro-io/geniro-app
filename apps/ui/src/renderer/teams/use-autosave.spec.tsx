@@ -359,6 +359,49 @@ describe('useAutosave', () => {
       expect(state()).toBe('saved');
     });
 
+    it('tries a failed write again under the client of a restarted daemon', async () => {
+      const client = () => ({ onReconnect: () => () => undefined });
+      const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+      render({ save, client: client() });
+      await tick();
+      expect(state()).toBe('failed');
+
+      render({ save, client: client() });
+      await tick();
+
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(state()).toBe('saved');
+    });
+
+    it('tries again a write that fails only after the daemon was reached anew', async () => {
+      let reconnect: () => void = () => undefined;
+      const client = {
+        onReconnect: (listener: () => void) => {
+          reconnect = listener;
+          return () => undefined;
+        },
+      };
+      let fail: () => void = () => undefined;
+      const save = vi
+        .fn()
+        .mockReturnValueOnce(
+          new Promise<boolean>((resolve) => {
+            fail = () => resolve(false);
+          }),
+        )
+        .mockResolvedValue(true);
+      render({ save, client });
+      await tick();
+      expect(state()).toBe('saving');
+
+      act(() => reconnect());
+      await act(async () => fail());
+      await tick();
+
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(state()).toBe('saved');
+    });
+
     it('reports a failed write as not saved', async () => {
       const save = vi.fn().mockResolvedValue(false);
       render({ save });

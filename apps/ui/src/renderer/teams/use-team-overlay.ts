@@ -216,6 +216,10 @@ export function useTeamOverlay(
   );
 
   useEffect(() => {
+    const sameOverlay = keyRef.current === `${slug}/${projectId}`;
+    if (api !== null && sameOverlay && unsaved()) {
+      return;
+    }
     void reload();
   }, [slug, projectId, reload]);
 

@@ -103,6 +103,26 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     return this.getRepo(em).findOne({ scheduleId, state: 'claimed' });
   }
 
+  /** Why each named schedule's missed run at `dueAt` was missed, by schedule. */
+  async missedReasonsOf(
+    markers: readonly { scheduleId: string; dueAt: Date }[],
+  ): Promise<Map<string, string | null>> {
+    const rows =
+      markers.length === 0
+        ? []
+        : await this.getRepo(this.em.fork()).find(
+            {
+              state: 'missed',
+              $or: markers.map(({ scheduleId, dueAt }) => ({
+                scheduleId,
+                dueAt,
+              })),
+            },
+            { orderBy: { createdAt: 'asc' }, disableIdentityMap: true },
+          );
+    return new Map(rows.map((row) => [row.scheduleId, row.reason]));
+  }
+
   /** The missed row of the streak that began at `since`. */
   missedSince(
     scheduleId: string,

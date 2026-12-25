@@ -452,6 +452,51 @@ describe('Storage', () => {
     expect(archivedDelete().disabled).toBe(true);
   });
 
+  it('restarts for the compaction already waiting when its question is confirmed again', async () => {
+    const restartDaemon = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('an agent started working'))
+      .mockResolvedValue(undefined);
+    window.geniro = createPreloadStub({
+      getAppStorage,
+      removeStorageWorktree,
+      restartDaemon,
+    });
+    const scheduled: StorageJob = {
+      target: 'compactDatabase',
+      state: 'scheduled',
+      startedAt: '2026-10-31T12:00:00.000Z',
+      finishedAt: null,
+      removed: 0,
+      freedBytes: null,
+      error: null,
+    };
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: scheduled })),
+      cleanStorage: vi
+        .fn<StorageClient['cleanStorage']>()
+        .mockResolvedValueOnce(scheduled)
+        .mockRejectedValue(
+          new Error('a compaction is scheduled for the next start'),
+        ),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+    await act(async () => buttonNamed('Compact').click());
+    await act(async () => dialogButton('Restart & compact').click());
+    await flush();
+    expect(dialogText()).toContain('an agent started working');
+
+    await act(async () => dialogButton('Restart & compact').click());
+    await flush();
+
+    expect(restartDaemon).toHaveBeenCalledTimes(2);
+    expect(api.cleanStorage).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain('Restarting Geniro');
+  });
+
   it('keeps a refused Compact’s reason in its question, adding nothing over the page’s rows', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),

@@ -634,9 +634,13 @@ export function Storage({
     generation.current += 1;
     setLoading(false);
     try {
-      const started = await api.cleanStorage({
-        storageCleanDto: { target, archivedBefore },
-      });
+      // The daemon refuses a second job while one waits for its restart.
+      const started =
+        scheduled && job?.target === target
+          ? job
+          : await api.cleanStorage({
+              storageCleanDto: { target, archivedBefore },
+            });
       keepJob(started);
       setReading((current) =>
         current === null ? current : withJob(current, started),

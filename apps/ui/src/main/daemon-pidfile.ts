@@ -89,7 +89,7 @@ export function writeStopCause(path: string, cause: DaemonStopCause): void {
  * Stage a note next to its target and rename it in, so a reader never sees
  * half of it.
  */
-export function writeNoteFile(path: string, body: string): void {
+function writeNoteFile(path: string, body: string): void {
   const staged = `${path}.${process.pid}.tmp`;
   // Exclusive, so a leftover at the staging name is replaced rather than
   // written through — and 0600 applies to the file actually renamed in.

@@ -14,11 +14,7 @@ import {
   resolveDaemonInspect,
   type Settings,
 } from '../shared/contracts';
-import {
-  DAEMON_FATAL_LOG_NAME,
-  DaemonFatalReport,
-  writeFatalReport,
-} from './daemon-fatal-report';
+import { MemoryFailureListener } from './daemon-memory-failure';
 import {
   bootStepOf,
   consumeCrashMark,
@@ -79,6 +75,9 @@ const TASKPOLICY_REFUSAL = /^(\/usr\/sbin\/)?taskpolicy: .*/m;
  * not stall start() on undici's multi-minute default. */
 const HEALTH_FETCH_TIMEOUT_MS = 2_000;
 const KILL_CONFIRM_MS = 1_000;
+/** How long the next daemon waits for the last words of one that aborted, whose
+ * stderr something else may hold open. */
+const LAST_WORDS_WAIT_MS = 2_000;
 /**
  * Shutdown-timing invariant across the process boundary: UI grace > daemon
  * registry drain (SHUTDOWN_DRAIN_MS = 5s, apps/daemon …/services/process-registry.ts)
@@ -400,8 +399,6 @@ export interface DaemonSupervisorOptions {
   writeStopCause?: (cause: DaemonStopCause) => void;
   /** Leave the record of how an owned daemon exited (`DAEMON_EXIT_NOTE_NAME`). */
   writeExitNote?: (exit: DaemonExitNote) => void;
-  /** Keep what V8 said as it died (`DAEMON_FATAL_LOG_NAME`). */
-  writeFatalReport?: (report: string) => void;
   /** Whether the next start compacts the database first (`DAEMON_COMPACTION_MARK_NAME`). */
   compactionPending?: () => boolean;
   /** The daemon's report of the migration that failed (`DAEMON_MIGRATION_ERROR_NAME`). */
@@ -538,6 +535,8 @@ export class DaemonSupervisor {
   private respawnAttempts = 0;
   private respawnTimer: ReturnType<typeof setTimeout> | null = null;
   private taskpolicyRefused = false;
+  /** Pending while an aborted daemon's last words are still being read. */
+  private lastWords: Promise<void> | null = null;
 
   private readonly platform: NodeJS.Platform;
   private readonly spawn: typeof nodeSpawn;
@@ -558,7 +557,6 @@ export class DaemonSupervisor {
   private readonly consumeCrashMark: (pid: number) => boolean;
   private readonly writeStopCause: (cause: DaemonStopCause) => void;
   private readonly writeExitNote: (exit: DaemonExitNote) => void;
-  private readonly writeFatalReport: (report: string) => void;
   private readonly compactionPending: () => boolean;
   private readonly readMigrationError: () => DaemonMigrationError | null;
   private readonly onMigrating: (
@@ -619,13 +617,6 @@ export class DaemonSupervisor {
         writeExitNote(
           join(app.getPath('userData'), DAEMON_EXIT_NOTE_NAME),
           exit,
-        ));
-    this.writeFatalReport =
-      options.writeFatalReport ??
-      ((report) =>
-        writeFatalReport(
-          join(app.getPath('userData'), 'logs', DAEMON_FATAL_LOG_NAME),
-          report,
         ));
     this.compactionPending =
       options.compactionPending ??
@@ -1141,6 +1132,9 @@ export class DaemonSupervisor {
     args: string[],
     env: NodeJS.ProcessEnv,
   ): Promise<DaemonHandle> {
+    if (this.lastWords !== null) {
+      await this.lastWords;
+    }
     if (this.stopping) {
       throw new Error('daemon supervisor stopped before daemon spawn');
     }
@@ -1167,7 +1161,7 @@ export class DaemonSupervisor {
     // A step heard again, or one already passed, is no sign the start moves.
     let bootReached = -1;
     const heard = { failure: null as Error | null, stdout: false, stderr: '' };
-    const fatal = new DaemonFatalReport();
+    const memory = new MemoryFailureListener();
     const closed = new Promise<void>((resolve) => {
       child.once('close', () => resolve());
     });
@@ -1205,7 +1199,7 @@ export class DaemonSupervisor {
       if (heard.stderr.length < 4_000) {
         heard.stderr += b.toString('utf8');
       }
-      fatal.hear(b.toString('utf8'));
+      memory.hear(b.toString('utf8'));
       process.stderr.write(`[daemon] ${b}`);
     });
     child.on('exit', (code, signal) => {
@@ -1228,34 +1222,27 @@ export class DaemonSupervisor {
       if (crashed && wasServing) {
         this.noteStopCause('crash');
       }
-      if (this.stopping || this.endedOnPurpose.has(child)) {
+      if (!wasServing || this.stopping || this.endedOnPurpose.has(child)) {
         return;
       }
-      const { pid } = child;
-      const at = new Date();
-      const recordDeath = (): void => {
-        this.keepFatalReport(fatal);
-        if (wasServing && pid !== undefined) {
-          const outOfMemory = signal === 'SIGABRT' && fatal.outOfMemory;
-          this.noteExit({
-            pid,
-            code,
-            signal,
-            at,
-            ...(outOfMemory ? { outOfMemory } : {}),
+      if (child.pid !== undefined) {
+        const exit = { pid: child.pid, code, signal, at: new Date() };
+        const aborted = signal === 'SIGABRT';
+        const outOfMemory = { ...exit, outOfMemory: true };
+        const heardAtExit = aborted && memory.ranOut;
+        this.noteExit(heardAtExit ? outOfMemory : exit);
+        if (aborted && !heardAtExit) {
+          // stderr can still be unread when `exit` fires.
+          this.lastWords = Promise.race([
+            closed,
+            delay(LAST_WORDS_WAIT_MS),
+          ]).then(() => {
+            this.lastWords = null;
+            if (memory.ranOut) {
+              this.noteExit(outOfMemory);
+            }
           });
         }
-      };
-      const heardAtExit = fatal.text();
-      recordDeath();
-      // stderr can still be unread when `exit` fires.
-      child.once('close', () => {
-        if (this.child === null && fatal.text() !== heardAtExit) {
-          recordDeath();
-        }
-      });
-      if (!wasServing) {
-        return;
       }
       // A crash SIGTERMs itself so the shutdown hooks still run, and so
       // exits exactly as the idle exit does — its mark is what tells them apart.
@@ -1443,21 +1430,6 @@ export class DaemonSupervisor {
       this.log(
         'warn',
         `could not record how the daemon exited (code ${exit.code ?? 'none'}, signal ${exit.signal ?? 'none'}): ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
-  private keepFatalReport(fatal: DaemonFatalReport): void {
-    const report = fatal.text();
-    if (report === null) {
-      return;
-    }
-    try {
-      this.writeFatalReport(report);
-    } catch (err) {
-      this.log(
-        'warn',
-        `could not keep what the daemon said as it died: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }

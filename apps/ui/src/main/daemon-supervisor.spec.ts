@@ -1629,14 +1629,12 @@ function respawner(
     /** Pids whose daemon left a crash mark on its way out. */
     crashMarks?: Set<number>;
     writeExitNote?: DaemonSupervisorOptions['writeExitNote'];
-    writeFatalReport?: DaemonSupervisorOptions['writeFatalReport'];
   } = {},
 ): {
   supervisor: DaemonSupervisor;
   children: FakeChild[];
   causes: DaemonStopCause[];
   exits: DaemonExitNote[];
-  reports: string[];
   started: unknown[];
   logs: string[];
   die: (child: FakeChild) => void;
@@ -1651,7 +1649,6 @@ function respawner(
   const logs: string[] = [];
   const causes: DaemonStopCause[] = [];
   const exits: DaemonExitNote[] = [];
-  const reports: string[] = [];
   let pidfile: DaemonInfo | null = null;
   // Tracked apart from `exitCode`, which a real child leaves null when a
   // SIGNAL ended it.
@@ -1709,8 +1706,6 @@ function respawner(
     consumeCrashMark: (pid) => opts.crashMarks?.delete(pid) ?? false,
     writeStopCause: (cause) => causes.push(cause),
     writeExitNote: opts.writeExitNote ?? ((exit) => exits.push(exit)),
-    writeFatalReport:
-      opts.writeFatalReport ?? ((report) => reports.push(report)),
     pollIntervalMs: 1,
     shutdownGraceMs: 15,
     respawnDelaysMs: opts.delays ?? [5, 5],
@@ -1721,17 +1716,7 @@ function respawner(
       ? { readMigrationError: opts.readMigrationError }
       : {}),
   });
-  return {
-    supervisor,
-    children,
-    causes,
-    exits,
-    reports,
-    started,
-    logs,
-    die,
-    exit,
-  };
+  return { supervisor, children, causes, exits, started, logs, die, exit };
 }
 
 /** Lets every pending respawn timer run and its start settle. */
@@ -1741,17 +1726,22 @@ const settleRespawns = (): Promise<void> =>
   });
 
 describe('DaemonSupervisor — a daemon that ran out of memory', () => {
-  const HEAP_OOM =
+  const HEAP_LINE =
     'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n';
+  const HEAP_OOM = `${HEAP_LINE}----- Native stack trace -----\n`;
   const says = (child: FakeChild, text: string): void => {
     child.stderr.emit('data', Buffer.from(text));
   };
 
-  it('says so in the exit note, keeps what V8 wrote and respawns', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('says so in the exit note, with none of the words, and respawns', async () => {
     const r = respawner();
     await r.supervisor.start();
 
-    says(r.children[0]!, HEAP_OOM);
+    says(r.children[0]!, `synthetic-secret\n${HEAP_OOM}synthetic-secret\n`);
     r.exit(r.children[0]!, null, 'SIGABRT');
     await settleRespawns();
 
@@ -1765,32 +1755,51 @@ describe('DaemonSupervisor — a daemon that ran out of memory', () => {
         outOfMemory: true,
       },
     ]);
-    expect(r.reports).toEqual([HEAP_OOM]);
   });
 
-  it('reads what V8 wrote when it arrives after the exit', async () => {
-    const r = respawner({ delays: [1_000] });
-    await r.supervisor.start();
+  it.each([
+    ['Retry', (s: DaemonSupervisor) => s.start()],
+    ['a restart', (s: DaemonSupervisor) => s.restart()],
+  ])(
+    'holds the daemon %s starts until the words that came after the exit are on record',
+    async (_case, again) => {
+      vi.useFakeTimers();
+      const r = respawner({ delays: [60_000] });
+      await Promise.all([
+        r.supervisor.start(),
+        vi.advanceTimersByTimeAsync(10),
+      ]);
 
-    r.exit(r.children[0]!, null, 'SIGABRT');
-    says(r.children[0]!, HEAP_OOM);
-    r.children[0]!.emit('close', null, 'SIGABRT');
+      r.exit(r.children[0]!, null, 'SIGABRT');
+      const next = again(r.supervisor);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(r.children).toHaveLength(1);
 
-    expect(r.exits.at(-1)).toMatchObject({ outOfMemory: true });
-    expect(r.reports).toEqual([HEAP_OOM]);
-    await r.supervisor.stop();
-  });
+      says(r.children[0]!, HEAP_OOM);
+      r.children[0]!.emit('close', null, 'SIGABRT');
+      await Promise.all([next, vi.advanceTimersByTimeAsync(10)]);
 
-  it('leaves the next daemon’s start alone when the words come later still', async () => {
+      expect(r.children).toHaveLength(2);
+      expect(r.exits.at(-1)).toMatchObject({
+        pid: r.children[0]!.pid,
+        outOfMemory: true,
+      });
+    },
+  );
+
+  it('starts the next daemon anyway when stderr is never closed, and keeps words later still from its record', async () => {
+    vi.useFakeTimers();
     const r = respawner();
-    await r.supervisor.start();
+    await Promise.all([r.supervisor.start(), vi.advanceTimersByTimeAsync(10)]);
 
     r.exit(r.children[0]!, null, 'SIGABRT');
-    await settleRespawns();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(r.children).toHaveLength(2);
+
     says(r.children[0]!, HEAP_OOM);
     r.children[0]!.emit('close', null, 'SIGABRT');
+    await vi.advanceTimersByTimeAsync(10);
 
-    expect(r.children).toHaveLength(2);
     expect(r.exits).toHaveLength(1);
     expect(r.exits[0]).not.toHaveProperty('outOfMemory');
   });
@@ -1798,6 +1807,11 @@ describe('DaemonSupervisor — a daemon that ran out of memory', () => {
   it.each([
     ['an abort with no word of memory', 'SIGABRT', 'Abort trap\n'],
     ['another fatal error', 'SIGABRT', 'FATAL ERROR: v8::ToLocalChecked\n'],
+    [
+      'an abort after the daemon printed the same line out of a file',
+      'SIGABRT',
+      `${HEAP_LINE}name: my skill\n`,
+    ],
     ['a kill after a child process said so', 'SIGKILL', HEAP_OOM],
   ] as const)('notes %s as before', async (_case, signal, said) => {
     const r = respawner();
@@ -1805,8 +1819,10 @@ describe('DaemonSupervisor — a daemon that ran out of memory', () => {
 
     says(r.children[0]!, said);
     r.exit(r.children[0]!, null, signal);
+    r.children[0]!.emit('close', null, signal);
     await settleRespawns();
 
+    expect(r.children).toHaveLength(2);
     expect(r.exits).toEqual([
       { pid: r.children[0]!.pid, code: null, signal, at: expect.any(Date) },
     ]);
@@ -1820,41 +1836,6 @@ describe('DaemonSupervisor — a daemon that ran out of memory', () => {
     await r.supervisor.stop();
 
     expect(r.exits).toEqual([]);
-    expect(r.reports).toEqual([]);
-  });
-
-  it('keeps what V8 wrote for a daemon that died in its own boot, and notes no exit', async () => {
-    const r = respawner({ bootFails: (index) => index === 0 });
-    const starting = r.supervisor.start();
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-
-    says(r.children[0]!, HEAP_OOM);
-    r.exit(r.children[0]!, null, 'SIGABRT');
-
-    await expect(starting).rejects.toThrow(/exited during startup/);
-    expect(r.reports).toEqual([HEAP_OOM]);
-    expect(r.exits).toEqual([]);
-  });
-
-  it('still respawns, and says so, when what V8 wrote cannot be kept', async () => {
-    const r = respawner({
-      writeFatalReport: () => {
-        throw new Error('ENOSPC');
-      },
-    });
-    await r.supervisor.start();
-
-    says(r.children[0]!, HEAP_OOM);
-    r.exit(r.children[0]!, null, 'SIGABRT');
-    await settleRespawns();
-
-    expect(r.children).toHaveLength(2);
-    expect(r.exits).toHaveLength(1);
-    expect(r.logs.join('\n')).toMatch(
-      /could not keep what the daemon said as it died: ENOSPC/,
-    );
   });
 });
 

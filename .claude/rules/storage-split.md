@@ -53,7 +53,6 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 - **Debug log → `logs/`**, 0600 JSONL, rotated. Redaction is by registration, never by pattern: register a new credential at its mint site, before it can be logged (`v1/diagnostics/utils/redact.ts`). The `agent-stdio` channel records the user's raw CLI conversation, so it stays off unless switched on.
   - **UI freezes → `logs/ui-freezes.jsonl`** (0600, moved to `.1` at 1 MB). At most six a minute are kept from the Mac's window and six from the paired devices together; the gateway's mark says which, never the body. It holds sizes, screen names, request paths without query or ids, and timings, never a title or any text.
   - `logs/update.log` (0600) and `updates/` are the app updater's: versions, steps and paths, never a secret.
-  - `logs/daemon-fatal.log` (0600, Electron main's, replaced each time) is what V8 wrote as the daemon died: fatal, GC and native-frame lines only.
 - **Settings → Storage** lists what the folder holds and cleans it (`v1/storage`, main's `app-storage.ts`). Every delete is a press with a confirm; chats go only through the archive sweep's teardown.
 
 ## Outside the data folder

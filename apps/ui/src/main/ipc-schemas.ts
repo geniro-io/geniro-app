@@ -502,6 +502,13 @@ const practiceSchema = z.strictObject({
   chipRemoved: z.boolean().default(false),
 });
 
+/** `offSince` and `followSince` are main's: `settings.ts` drops what a write says of them. */
+export const pullRequestFixesSchema = z.strictObject({
+  autoFix: z.boolean(),
+  offSince: z.iso.datetime({ offset: true }).nullable(),
+  followSince: z.iso.datetime({ offset: true }).nullable(),
+});
+
 /**
  * A `Partial<Settings>` patch. `strictObject` rejects unknown keys, so the
  * renderer can't write arbitrary fields into settings.json.
@@ -624,6 +631,7 @@ export const settingsPatchSchema = z.strictObject({
   semanticSearch: semanticSearchSchema.optional(),
   voiceInput: voiceInputSchema.optional(),
   resourceAlerts: resourceAlertsSchema.optional(),
+  pullRequests: pullRequestFixesSchema.optional(),
   // The retention window, or null for "keep the archive". Bounded to exactly
   // what the daemon's own schema accepts, so a value this side lets through can
   // never be one that route refuses — and NULLABLE rather than absent, because
@@ -719,6 +727,7 @@ export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   knowledge: knowledgeSchema.partial().optional(),
   lessons: lessonsSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),
+  pullRequests: pullRequestFixesSchema.partial().optional(),
   sharing: sharingSchema.partial().optional(),
   practice: practiceSchema
     .partial()

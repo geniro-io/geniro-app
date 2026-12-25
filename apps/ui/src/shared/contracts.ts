@@ -1179,6 +1179,7 @@ export const NESTED_SETTINGS_KEYS = [
   'resourceAlerts',
   'sharing',
   'practice',
+  'pullRequests',
 ] as const;
 export type NestedSettingsKey = (typeof NESTED_SETTINGS_KEYS)[number];
 
@@ -1212,6 +1213,12 @@ export const REMEMBERED_PICK_KEYS = [
   'lastModelParameters',
 ] as const satisfies readonly (keyof Settings)[];
 export type RememberedPickKey = (typeof REMEMBERED_PICK_KEYS)[number];
+
+export const DEFAULT_PULL_REQUEST_FIXES: PullRequestFixSettings = {
+  autoFix: true,
+  offSince: null,
+  followSince: null,
+};
 
 /** Default settings written on first launch when no settings file exists. */
 export const DEFAULT_SETTINGS: Settings = {
@@ -1262,6 +1269,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSeenChangelogVersion: null,
   keptSessionIdleMinutes: DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   keptSessionLimit: null,
+  pullRequests: DEFAULT_PULL_REQUEST_FIXES,
   preventSleepWhileWorking: true,
   agentOptions: {},
   geniroTools: 'code',

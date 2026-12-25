@@ -243,7 +243,7 @@ export function FileViewerDialog({
           {text === null ? null : (
             <CopyButton
               text={text}
-              label="Copy contents"
+              label={file?.truncated ? 'Copy the beginning' : 'Copy contents'}
               showLabel
               className={PANEL_ACTION_CLASS}
             />
@@ -456,8 +456,8 @@ function FileBody({
       <EmptyState
         data-slot="file-viewer-binary"
         icon={<FileCode className="size-[20px] text-hint" />}
-        heading="Not a text file">
-        Its contents can’t be shown as text.
+        heading="Not readable as text">
+        Geniro shows UTF-8 and UTF-16 text. This file can’t be read as either.
       </EmptyState>
     );
   }

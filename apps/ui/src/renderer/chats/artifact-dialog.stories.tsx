@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { ANNOUNCING_PAGE_URL } from './__fixtures__/announcing-page';
 import { ArtifactDialog } from './artifact-dialog';
 import type { ArtifactSaver } from './artifact-save';
 import {
@@ -43,7 +44,7 @@ const meta = {
   },
   decorators: [
     (story) => (
-      <ArtifactUrlContext.Provider value={() => 'about:blank'}>
+      <ArtifactUrlContext.Provider value={() => ANNOUNCING_PAGE_URL}>
         <ArtifactAnswersContext.Provider value={ANSWERS}>
           <div className="h-[273px]">{story()}</div>
         </ArtifactAnswersContext.Provider>

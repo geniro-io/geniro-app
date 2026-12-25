@@ -241,8 +241,19 @@ beforeEach(() => {
   window.geniro.updateSettings = vi.fn(window.geniro.updateSettings);
 });
 
-afterEach(() => {
+const heldEntry = (): boolean => {
+  const state = history.state as Record<string, unknown> | null;
+  return (
+    state?.geniroPhoneHeld !== undefined ||
+    state?.geniroPhoneHeldUnder !== undefined
+  );
+};
+
+afterEach(async () => {
   vi.useRealTimers();
+  // A dialog closed on its request's answer steps back over its spare history
+  // entries tasks later, which the last test's window would not live to see.
+  await vi.waitFor(() => expect(heldEntry()).toBe(false));
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });

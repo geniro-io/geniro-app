@@ -357,6 +357,23 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(mocks.updateSettingsIfHeld).not.toHaveBeenCalled();
   });
 
+  it('writes a remembered pick of the new chat through the same check', async () => {
+    const change = {
+      patch: { lastModels: { claude: 'opus' }, configDirs: {} },
+      expected: { lastModels: {}, configDirs: { claude: '/profiles/work' } },
+    };
+
+    expect(await handler(IPC.applySettingsChange)(event, change)).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(mocks.updateSettingsIfHeld).toHaveBeenCalledWith(
+      change.patch,
+      change.expected,
+    );
+  });
+
   it('switches search by meaning first, and writes the other fields only after the switch', async () => {
     const search = mocks.readSettings().semanticSearch;
 
@@ -1238,6 +1255,14 @@ describe('registerIpc remote-access channels', () => {
     expect(
       entry.policy.refuseRemoteArgs?.([
         { patch: { theme: 'dark' }, expected: { theme: 'system' } },
+      ]),
+    ).toBeFalsy();
+    expect(
+      entry.policy.refuseRemoteArgs?.([
+        {
+          patch: { lastModels: { claude: 'opus' } },
+          expected: { lastModels: {} },
+        },
       ]),
     ).toBeFalsy();
     expect(entry.policy.refuseRemoteArgs?.(['not a change'])).toBeFalsy();

@@ -19,6 +19,7 @@ import type {
   ReorderRunGroupsDto,
   RunGroupDeletedDto,
   RunGroupDto,
+  RunGroupReleaseDto,
   UpdateRunGroupDto,
 } from '../models/index';
 
@@ -27,6 +28,10 @@ export interface GroupsApiCreateRunGroupRequest {
 }
 
 export interface GroupsApiDeleteRunGroupRequest {
+    groupId: string;
+}
+
+export interface GroupsApiGetRunGroupReleaseRequest {
     groupId: string;
 }
 
@@ -133,6 +138,51 @@ export class GroupsApi extends runtime.BaseAPI {
      */
     async deleteRunGroup(requestParameters: GroupsApiDeleteRunGroupRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunGroupDeletedDto> {
         const response = await this.deleteRunGroupRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async getRunGroupReleaseRaw(requestParameters: GroupsApiGetRunGroupReleaseRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunGroupReleaseDto>> {
+        if (requestParameters['groupId'] == null) {
+            throw new runtime.RequiredError(
+                'groupId',
+                'Required parameter "groupId" was null or undefined when calling getRunGroupRelease().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/groups/{groupId}/release`;
+        urlPath = urlPath.replace(`{${"groupId"}}`, encodeURIComponent(String(requestParameters['groupId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async getRunGroupRelease(requestParameters: GroupsApiGetRunGroupReleaseRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunGroupReleaseDto> {
+        const response = await this.getRunGroupReleaseRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

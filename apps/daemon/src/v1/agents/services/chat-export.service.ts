@@ -14,6 +14,7 @@ import {
   type ChatExportNodeWire,
   type ChatExportRunWire,
   ChatExportWireSchema,
+  type ItemWire,
   type RunWaterfallLane,
 } from '../chat.types';
 import { NodeStateDao } from '../dao/node-state.dao';
@@ -45,8 +46,8 @@ const ExportItemSchema = ChatExportWireSchema.shape.items.element;
  * services follow: the transcript comes from {@link ChatService.historyPages} and
  * the spend from {@link ChatMetricsService.readTotals} and each member's and
  * call's from the waterfall and the conversation fold, so an exported item is
- * byte-for-byte the item the history route serves and an exported total is the
- * figure the header shows. A second projection here is how the file and the
+ * the item the history route serves, without a page's serving key, and an
+ * exported total is the figure the header shows. A second projection here is how the file and the
  * screen would come to disagree about the same conversation.
  *
  * Kind-BLIND, like the history and rename routes it sits beside: a team
@@ -80,7 +81,9 @@ export class ChatExportService {
       if (page.length > 0) {
         yield separator +
           page
-            .map((item) => JSON.stringify(ExportItemSchema.parse(item)))
+            .map((item) =>
+              JSON.stringify(ExportItemSchema.parse(withoutPageKey(item))),
+            )
             .join(',');
         separator = ',';
       }
@@ -134,6 +137,15 @@ export class ChatExportService {
       estimatedCostUsd: totals.estimatedCostUsd,
     }));
   }
+}
+
+function withoutPageKey(item: ItemWire): ItemWire {
+  const { payload } = item;
+  return item.kind === 'show_artifact' &&
+    typeof payload === 'object' &&
+    payload !== null
+    ? { ...item, payload: { ...payload, key: undefined } }
+    : item;
 }
 
 /**

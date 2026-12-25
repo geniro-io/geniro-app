@@ -27,6 +27,7 @@ import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import {
   clearFailureFrom,
+  type StripFailure,
   stripFailureOf,
   type StripMessage,
 } from '../strip-failure';
@@ -189,6 +190,8 @@ const CALL_ROW_PAGES = 8;
  * parameter was needed for any of this.
  */
 const JUMP_CONTEXT_AFTER = 50;
+const JUMP_SOURCE = 'jump';
+const UNREAD_RUN_RETRY_MS = 5_000;
 
 /** A window from the middle of a conversation, as read and not yet shown. */
 interface AroundWindow {
@@ -536,6 +539,7 @@ export interface ChatRunState {
   flushRunReads: () => void;
   /** First list fetch settled (either way) — gates the "No chats yet" claim. */
   runsLoaded: boolean;
+  listFailure: StripFailure | null;
   /**
    * Mirror of {@link ChatRunState.runs}, so the stable `activateRun` can read
    * the active run's current status without being re-created on every list
@@ -811,7 +815,7 @@ export interface ChatRunState {
    * current scope still holds it, take the row off where it does not.
    */
   placeRun: (run: ChatRun, closeOpen: () => void) => void;
-  /** Change rows this window holds, listed or kept off the list, in place. */
+  /** Change rows this window holds, in place: listed, kept off the list, or read and not shown yet. */
   patchRuns: (patch: (run: ChatRun) => ChatRun) => void;
   /**
    * Run an Archive or Unarchive press: the run to place — its answer, or a
@@ -1144,6 +1148,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   // a dozen array-op call sites (map/filter/find/setRuns updaters) that a
   // null union would force to re-guard.
   const [runsLoaded, setRunsLoaded] = useState(false);
+  const [listFailure, setListFailure] = useState<StripFailure | null>(null);
   useEffect(() => {
     runsRef.current = runs;
   }, [runs]);
@@ -2444,6 +2449,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           pages !== null && (pages.chats.hasMore || pages.runs.hasMore),
         );
         setRuns(shown);
+        setListFailure(null);
         // What this listing leaves behind is KEPT rather than forgotten: a
         // thread still exists on the other side of the archive filter, and
         // still owes the user its banner and its unread mark. Only a run this
@@ -2467,9 +2473,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // the side the user has already left must not put its error on screen
         // over a listing that loaded fine.
         if (generation === refreshGenerationRef.current) {
-          setError(
-            stripFailureOf(err, { action: 'load your chats', source: 'runs' }),
-          );
+          const failure = stripFailureOf(err, {
+            action: 'load your chats',
+            source: 'runs',
+          });
+          setListFailure(failure);
+          setError(failure);
         }
       })
       // Either way the first fetch settled — "No chats yet" is reserved for a
@@ -2598,6 +2607,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             source: 'runs',
           }),
         );
+        setTimeout(
+          () => resolvedRunIdsRef.current.delete(runId),
+          UNREAD_RUN_RETRY_MS,
+        );
         return undefined;
       }
     },
@@ -2693,7 +2706,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     [takeInRun],
   );
 
-  /** `patch` applied to a row wherever this window holds it: on the list, or off it. */
+  /** `patch` applied to a row wherever this window holds it: on the list, off it, or read and not shown yet. */
   const patchRuns = useLatestCallback(
     (patch: (run: ChatRun) => ChatRun): void => {
       setRuns((prev) => prev.map(patch));
@@ -2701,6 +2714,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         const next = prev.map(patch);
         return next.some((run, at) => run !== prev[at]) ? next : prev;
       });
+      const pages = pagesRef.current;
+      const held = pages?.held.map(patch) ?? [];
+      if (pages !== null && held.some((run, at) => run !== pages.held[at])) {
+        pagesRef.current = { ...pages, held };
+      }
     },
     [],
   );
@@ -4484,6 +4502,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         return false;
       }
       const move = ++readerMoveRef.current;
+      setError(clearFailureFrom(JUMP_SOURCE));
       try {
         // Asking a little PAST the target is what leaves context on both sides of it.
         const around = await readAround(
@@ -4496,10 +4515,21 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         showAround(runId, around);
         return true;
-      } catch {
+      } catch (err) {
         // A window that will not load leaves the transcript exactly as it was.
         // The press can be repeated; nothing is half-applied, because the state
         // is written only on the success path above.
+        if (
+          activeRunIdRef.current === runId &&
+          readerMoveRef.current === move
+        ) {
+          setError(
+            stripFailureOf(err, {
+              action: 'load that part of the thread',
+              source: JUMP_SOURCE,
+            }),
+          );
+        }
         return false;
       }
     },
@@ -4606,6 +4636,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     }
     const pageSize = pageSizeRef.current;
     const move = readerMoveRef.current;
+    setError(clearFailureFrom(JUMP_SOURCE));
     try {
       const { items: history, anchors: historyAnchors } =
         await chatApi.listRunItems({
@@ -4634,7 +4665,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       readThrough(history.at(-1)?.seq ?? -1);
       catchUpTail(runId, history.at(-1)?.seq ?? -1);
       return true;
-    } catch {
+    } catch (err) {
+      if (activeRunIdRef.current === runId && readerMoveRef.current === move) {
+        setError(
+          stripFailureOf(err, {
+            action: 'load the latest messages',
+            source: JUMP_SOURCE,
+          }),
+        );
+      }
       return false;
     }
   }, [chatApi, catchUpTail]);
@@ -4670,6 +4709,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     markRunRead,
     flushRunReads: readReports.flush,
     runsLoaded,
+    listFailure,
     runsRef,
     activeRunId,
     activeRunIdRef,

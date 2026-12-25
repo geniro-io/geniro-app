@@ -4,11 +4,16 @@ import {
   type GitChange,
   type ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { hashText } from '../../shared/hash-text';
 import {
   anchorComment,
+  draftStartIn,
+  lineHash,
+  linesOfSide,
   type ParsedFileDiff,
   parseFileDiff,
   quoteMatches,
+  quoteStarts,
 } from './review-diff-model';
 import type { ReviewComment } from './use-review-comments';
 
@@ -26,14 +31,52 @@ export type Standing = 'stands' | 'outdated' | 'unchecked';
 /** Starts the folder of a comment made on a file its host sent, whose lines were all in the diff. */
 export const PULL_REQUEST_PLACE = 'pull-request:';
 
-export function standingInDiff(
+export interface Placement {
+  standing: Standing;
+  /** Its first line while the diff can tell it, else null. */
+  start: number | null;
+  /** Whether a hunk shows the lines there. */
+  inHunks: boolean;
+}
+
+/** Whether the file on disk may yet tell the lines: no place has all its neighbours, and the hunks do not show all of the stored one. */
+function diskMayTell(
+  comment: ReviewComment,
+  context: NonNullable<ReviewComment['context']>,
+  starts: readonly number[],
+  lines: ReadonlyMap<number, string>,
+): boolean {
+  if (comment.side !== 'new' || comment.folder.startsWith(PULL_REQUEST_PLACE)) {
+    return false;
+  }
+  const height = comment.quote.split('\n').length;
+  const matches = (hash: number, at: number): boolean => {
+    const line = lines.get(at);
+    return line !== undefined && lineHash(line) === hash;
+  };
+  const whole = starts.some(
+    (start) =>
+      context.above.every((hash, at) => matches(hash, start - 1 - at)) &&
+      context.below.every((hash, at) => matches(hash, start + height + at)),
+  );
+  if (whole || comment.startLine === null) {
+    return false;
+  }
+  const last = comment.startLine + height - 1 + context.below.length;
+  for (let at = comment.startLine - context.above.length; at <= last; at += 1) {
+    if (!lines.has(at)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** What the diff says of a comment whose lines no hunk shows. */
+function standingWithout(
   comment: ReviewComment,
   change: GitChange,
   { hunks, truncatedLines }: ParsedFileDiff,
 ): Standing {
-  if (anchorComment(comment, hunks).kind !== 'outdated') {
-    return 'stands';
-  }
   if (comment.side === 'new' && change.status === 'deleted') {
     return 'outdated';
   }
@@ -61,6 +104,77 @@ export function standingInDiff(
     : 'unchecked';
 }
 
+/**
+ * Where the diff's own hunks put a comment — the one answer the card and the
+ * send both read. A comment that kept its neighbours moves only where they
+ * single out one place; an older one takes the line nearest its old number.
+ */
+export function placeInDiff(
+  comment: ReviewComment,
+  change: GitChange,
+  parsed: ParsedFileDiff,
+): Placement {
+  const { hunks } = parsed;
+  if (comment.side === 'file') {
+    return { standing: 'stands', start: null, inHunks: true };
+  }
+  const { context, side } = comment;
+  if (context === null) {
+    const where = anchorComment(comment, hunks);
+    if (where.kind === 'line') {
+      return { standing: 'stands', start: where.startLine, inHunks: true };
+    }
+  } else {
+    const starts = quoteStarts(comment.quote, side, hunks);
+    if (
+      comment.startLine !== null &&
+      context.diff === hashText(change.diff ?? '')
+    ) {
+      return {
+        standing: 'stands',
+        start: comment.startLine,
+        inHunks: starts.includes(comment.startLine),
+      };
+    }
+    if (starts.length > 0) {
+      const lines = linesOfSide(hunks, side);
+      const start = draftStartIn(
+        {
+          side,
+          quote: comment.quote,
+          above: context.above,
+          below: context.below,
+        },
+        hunks,
+        lines,
+      );
+      if (start !== null) {
+        return { standing: 'stands', start, inHunks: true };
+      }
+      return {
+        standing: diskMayTell(comment, context, starts, lines)
+          ? 'unchecked'
+          : 'outdated',
+        start: null,
+        inHunks: false,
+      };
+    }
+  }
+  return {
+    standing: standingWithout(comment, change, parsed),
+    start: null,
+    inHunks: false,
+  };
+}
+
+export function standingInDiff(
+  comment: ReviewComment,
+  change: GitChange,
+  parsed: ParsedFileDiff,
+): Standing {
+  return placeInDiff(comment, change, parsed).standing;
+}
+
 /** Where the file itself puts a comment {@link standingInDiff} left unchecked. */
 export async function standingOnDisk(
   comment: ReviewComment,
@@ -71,18 +185,47 @@ export async function standingOnDisk(
   if (comment.side !== 'new' || comment.startLine === null) {
     return 'unchecked';
   }
-  const from = comment.startLine;
+  const above = comment.context?.above ?? [];
+  const below = comment.context?.below ?? [];
+  const end = comment.endLine ?? comment.startLine;
+  const height = end - comment.startLine + 1;
+  const from = comment.startLine - above.length;
+  // A window read short of its neighbours could not tell a copy from the lines.
+  if (
+    height <= FILE_LINES_MAX &&
+    height + above.length + below.length > FILE_LINES_MAX
+  ) {
+    return 'unchecked';
+  }
+  if (from < 1) {
+    return 'outdated';
+  }
   const read = await readFileLines({
     dir: folder,
     path,
     at: 'worktree',
     from,
-    to: Math.min(comment.endLine ?? from, from + FILE_LINES_MAX - 1),
+    to: Math.min(end + below.length, from + FILE_LINES_MAX - 1),
   }).catch(() => null);
   if (read === null || read.unavailableReason !== null) {
     return 'unchecked';
   }
-  return quoteMatches(read.lines, comment.quote) ? 'stands' : 'outdated';
+  const quoted = read.lines.slice(above.length, above.length + height);
+  const beside = [
+    ...above.map(
+      (hash, at) => [hash, read.lines[above.length - 1 - at]] as const,
+    ),
+    ...below.map(
+      (hash, at) =>
+        [hash, read.lines[above.length + quoted.length + at]] as const,
+    ),
+  ];
+  return quoteMatches(quoted, comment.quote) &&
+    beside.every(
+      ([hash, line]) => line !== undefined && lineHash(line) === hash,
+    )
+    ? 'stands'
+    : 'outdated';
 }
 
 /** Whether a comment is known to be outdated in a file the review lists, as its card shows it. */

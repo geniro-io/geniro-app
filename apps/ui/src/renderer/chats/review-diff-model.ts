@@ -1,3 +1,4 @@
+import { hashText } from '../../shared/hash-text';
 import {
   changedSpans,
   type DiffLineKind,
@@ -226,6 +227,11 @@ function comparable(line: string): string {
   return withoutHiddenText(line).trimEnd();
 }
 
+/** A neighbouring line as a comment keeps it. */
+export function lineHash(text: string): number {
+  return hashText(comparable(text));
+}
+
 /** Whether `lines`, read from the file, are the lines a comment quoted. */
 export function quoteMatches(lines: readonly string[], quote: string): boolean {
   const wanted = quote.split('\n');
@@ -270,31 +276,41 @@ export function quoteStarts(
   );
 }
 
+/** The lines of `side` the hunks show, by their number. */
+export function linesOfSide(
+  hunks: readonly DiffHunk[],
+  side: 'new' | 'old',
+): ReadonlyMap<number, string> {
+  return new Map(
+    sideRows(hunks, side).map(({ number, text }) => [number, text]),
+  );
+}
+
 /**
- * Where a draft's quoted lines stand in a diff that changed since they were
- * picked; null unless the lines `above` or `below` them then single out one place.
+ * Where quoted lines stand in a diff that changed since they were picked; null
+ * unless the lines `above` or `below` them, hashed, then single out one place.
  */
 export function draftStartIn(
   draft: {
     side: 'new' | 'old';
     quote: string;
-    above: readonly string[];
-    below: readonly string[];
+    above: readonly number[];
+    below: readonly number[];
   },
   hunks: readonly DiffHunk[],
   lines: ReadonlyMap<number, string>,
 ): number | null {
-  const { side, quote, above = [], below = [] } = draft;
+  const { side, quote, above, below } = draft;
   const height = quote.split('\n').length;
   const stillThere = (
-    saved: readonly string[],
+    saved: readonly number[],
     from: number,
     step: 1 | -1,
   ): boolean =>
     saved.length > 0 &&
-    saved.every((text, at) => {
+    saved.every((hash, at) => {
       const now = lines.get(from + at * step);
-      return now !== undefined && comparable(now) === comparable(text);
+      return now !== undefined && lineHash(now) === hash;
     });
   const starts = quoteStarts(quote, side, hunks);
   const vouched = starts.flatMap((start) => {

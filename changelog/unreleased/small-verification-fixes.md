@@ -4,3 +4,4 @@
 - Searching inside a thread marks every word you typed in the results, not only the whole phrase
 - An agent searching threads by title finds `%` and `_` as you wrote them
 - The note you write under **Send review** stays after Geniro is reloaded
+- A review comment no longer moves onto a copy of its line after the code changes; when it cannot tell them apart it says Outdated

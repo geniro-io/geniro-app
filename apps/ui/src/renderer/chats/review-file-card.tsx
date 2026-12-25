@@ -42,12 +42,14 @@ import {
   type DiffHunk,
   type DiffRow,
   draftStartIn,
+  lineHash,
   pairedWordSpans,
   parseFileDiff,
   type WordSpan,
 } from './review-diff-model';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
 import {
+  placeInDiff,
   type ReadFileLines,
   type Standing,
   standingInDiff,
@@ -823,6 +825,18 @@ function FileBody({
   const standsAt = (
     comment: ReviewComment,
   ): { side: Side; end: number } | null => {
+    if (comment.context !== null && comment.side !== 'file') {
+      // Never by the revealed lines: a copy among them would part the card from the send.
+      const start =
+        placeInDiff(comment, change, parsed).start ??
+        (standingOf(comment) === 'stands' ? comment.startLine : null);
+      return start === null
+        ? null
+        : {
+            side: comment.side,
+            end: start + comment.quote.split('\n').length - 1,
+          };
+    }
     const where = anchorComment(comment, anchorHunks);
     if (where.kind === 'line') {
       return { side: where.side, end: where.endLine };
@@ -846,7 +860,7 @@ function FileBody({
     loose.push({
       comment,
       outdated: at === null && standingOf(comment) === 'outdated',
-      outsideDiff: anchorComment(comment, parsed.hunks).kind === 'outdated',
+      outsideDiff: !placeInDiff(comment, change, parsed).inHunks,
     });
   }
 
@@ -857,7 +871,16 @@ function FileBody({
     const start =
       draft.diff === diffHash
         ? draft.start
-        : draftStartIn(draft, anchorHunks, lineText[draft.side]);
+        : draftStartIn(
+            {
+              side: draft.side,
+              quote: draft.quote,
+              above: draft.above.map(lineHash),
+              below: draft.below.map(lineHash),
+            },
+            anchorHunks,
+            lineText[draft.side],
+          );
     return start === null
       ? null
       : { side: draft.side, start, end: start + draft.end - draft.start };
@@ -916,6 +939,16 @@ function FileBody({
   }: (typeof drafts)[number]): ReactNode => {
     const { side, quote } = target;
     const at = standing ?? target;
+    // A moved draft keeps what stands around it now, an outdated one as picked.
+    const contextOf = (): ReviewComment['context'] => {
+      const picked =
+        standing === null ? target : lines(side, standing.start, standing.end);
+      return {
+        diff: picked.diff,
+        above: picked.above.map(lineHash),
+        below: picked.below.map(lineHash),
+      };
+    };
     return (
       <ReviewCommentEditor
         key={`editor:${side}:${target.start}:${target.end}:${target.diff}`}
@@ -924,7 +957,14 @@ function FileBody({
         draftKey={draftKeyOf(fileKey, target)}
         autoFocus={autoFocusOn(target)}
         onSubmit={(body) =>
-          add({ side, startLine: at.start, endLine: at.end, quote, body })
+          add({
+            side,
+            startLine: at.start,
+            endLine: at.end,
+            quote,
+            context: contextOf(),
+            body,
+          })
         }
         onCancel={() => {
           closeTarget(target);
@@ -1111,6 +1151,7 @@ function FileBody({
                   startLine: null,
                   endLine: null,
                   quote: '',
+                  context: null,
                   body,
                 })
               }

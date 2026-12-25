@@ -38,8 +38,10 @@ import type * as personCardModule from '../components/person-card';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
+import { answerSaveEdits } from '../unsaved-edits';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
 import type * as teamPageModule from './team-page';
+import { announceTeamsChanged } from './team-write-signals';
 import { Teams } from './Teams';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
@@ -1288,7 +1290,10 @@ describe('Teams — edits made while the chat agent works', () => {
 
     expect(memberNames()).toEqual(['Lead', 'Member 2']);
     expect(savedRequests()).toHaveLength(1);
-    expect(lastSaved().members.map((m) => m.id)).toEqual(['lead', 'member-1']);
+    expect(lastSaved().members.map((m) => m.name)).toEqual([
+      'Lead',
+      'Member 2',
+    ]);
   });
 
   it('blocks the Versions restore while the builder chat works', async () => {
@@ -1462,10 +1467,10 @@ describe('Teams — leaving the builder', () => {
     await wait(0);
 
     expect(savedRequests()).toHaveLength(2);
-    expect(lastSaved().members.map((m) => m.id)).toEqual([
-      'lead',
-      'member-1',
-      'member-2',
+    expect(lastSaved().members.map((m) => m.name)).toEqual([
+      'Lead',
+      'Member 2',
+      'Member 3',
     ]);
     expect(inBuilder()).toBe(false);
   });
@@ -1586,7 +1591,7 @@ describe('Teams — the members', () => {
     expect(name.value).toBe('Member 3');
     expect(document.activeElement).toBe(name);
     expect(lastSaved().members.at(-1)).toEqual({
-      id: 'member-1',
+      id: expect.any(String),
       name: 'Member 3',
       agent: 'claude',
       approval: 'auto',
@@ -1885,6 +1890,9 @@ describe('Teams — stages and the lead', () => {
   });
 });
 
+const newBlockField = (part: 'title' | 'text'): HTMLTextAreaElement | null =>
+  container.querySelector(`[id^="block-block-"][id$="-${part}"]`);
+
 describe('Teams — instruction blocks', () => {
   beforeEach(() => {
     getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
@@ -1901,12 +1909,12 @@ describe('Teams — instruction blocks', () => {
     await openSection('instructions');
 
     await press('Add instruction');
-    await type(container.querySelector('#block-block-1-title'), 'Checklist');
-    await type(container.querySelector('#block-block-1-text'), 'Run tests.');
+    await type(newBlockField('title'), 'Checklist');
+    await type(newBlockField('text'), 'Run tests.');
     await wait(900);
     expect(lastSaved().instructionBlocks).toEqual([
       {
-        id: 'block-1',
+        id: expect.any(String),
         title: 'Checklist',
         text: 'Run tests.',
         audience: 'everyone',
@@ -1930,10 +1938,7 @@ describe('Teams — instruction blocks', () => {
     await openBuilder();
     await openSection('instructions');
     await press('Add instruction');
-    await type(
-      container.querySelector('#block-block-1-title'),
-      'Release\nchecklist',
-    );
+    await type(newBlockField('title'), 'Release\nchecklist');
     await wait(900);
 
     expect(lastSaved().instructionBlocks[0]!.title).toBe('Release checklist');
@@ -1944,7 +1949,7 @@ describe('Teams — instruction blocks', () => {
     await openSection('instructions');
     await press('Add instruction');
     await wait(900);
-    await type(container.querySelector('#block-block-1-title'), 'Checklist');
+    await type(newBlockField('title'), 'Checklist');
 
     await backToTeams();
     await wait(0);
@@ -2967,11 +2972,19 @@ describe('Teams — the builder header', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });
 });
+
+function menuRowText(label: string): string | null {
+  return (
+    [...document.body.querySelectorAll('[role="option"]')].find((row) =>
+      row.textContent?.includes(label),
+    )?.textContent ?? null
+  );
+}
 
 describe('Teams — deleting a team that keeps memories', () => {
   it('asks what happens to the team’s memories and deletes with the fate picked', async () => {
@@ -2994,6 +3007,118 @@ describe('Teams — deleting a team that keeps memories', () => {
       knowledge: 'global',
     });
   });
+
+  it('opens the question once it is counted, and keeps the memories it could not count', async () => {
+    const count = deferred<never>();
+    listMemories.mockImplementation(() => count.promise);
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(menuRowText('Delete team')).toContain('Checking…');
+
+    await act(async () => count.reject(new Error('daemon failed (500)')));
+    expect(document.body.textContent).toContain('could not be counted');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      memories: 'keep',
+      knowledge: 'global',
+    });
+  });
+
+  it('counts again when the dialog opens again, never deleting on the first count', async () => {
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Cancel');
+
+    const recount = deferred<never>();
+    listMemories.mockImplementation(() => recount.promise);
+    await press('Team actions');
+    await press('Delete team');
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('keeps the question open with the reason when the delete is refused', async () => {
+    deleteTeam.mockRejectedValueOnce(
+      new Error('daemon DELETE /v1/teams/dev-team failed (500): boom'),
+    );
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
+      'boom',
+    );
+    expect(confirmInDialog('Delete').disabled).toBe(false);
+    expect(inBuilder()).toBe(true);
+  });
+
+  it('scrolls a long refusal in the opening words’ box, so Cancel and Delete never move', async () => {
+    deleteTeam.mockRejectedValueOnce(
+      new Error(
+        `daemon DELETE /v1/teams/dev-team failed (503): ${'busy '.repeat(200)}`,
+      ),
+    );
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    const reason = document.body.querySelector(
+      '[role="dialog"] [role="alert"]',
+    )!;
+    expect(reason.classList).toContain('absolute');
+    expect(reason.classList).toContain('overflow-y-auto');
+  });
+
+  it('forgets no memory it did not ask about, saved after the dialog found none', async () => {
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    expect(
+      document.body.querySelector('[data-slot="team-memory-fate"]'),
+    ).toBeNull();
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith(
+      expect.objectContaining({ memories: 'keep' }),
+    );
+  });
+
+  it('forgets the memories it asked about when the first answer stands', async () => {
+    listMemories.mockImplementation(async () => ({
+      memories: [{ id: 'e1' }],
+      next: null,
+    }));
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith(
+      expect.objectContaining({ memories: 'forget' }),
+    );
+  });
+
+  it('asks nothing once the menu was closed while it counted', async () => {
+    const count = deferred<{ memories: never[]; next: null }>();
+    listMemories.mockImplementation(() => count.promise);
+    await openBuilder();
+    await press('Team actions');
+    await press('Delete team');
+    await press('Team actions');
+    expect(menuRowText('Delete team')).toBeNull();
+
+    await act(async () => count.resolve({ memories: [], next: null }));
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
 });
 
 describe('Teams — the knowledge question of a delete', () => {
@@ -3009,17 +3134,7 @@ describe('Teams — the knowledge question of a delete', () => {
     await press('Delete team');
   }
 
-  function deleteConfirm(): HTMLButtonElement {
-    const control = [
-      ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.trim() === 'Delete');
-    if (control === undefined) {
-      throw new Error('no Delete button');
-    }
-    return control;
-  }
-
-  it('holds the builder’s Delete until the count answered', async () => {
+  it('asks from the team’s page once the count answered', async () => {
     let answer: (counts: typeof countOfDev) => void = () => undefined;
     knowledgeCounts.mockReturnValue(
       new Promise((resolve) => {
@@ -3028,16 +3143,16 @@ describe('Teams — the knowledge question of a delete', () => {
     );
     await openDeleteFromBuilder();
 
-    expect(deleteConfirm().disabled).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(menuRowText('Delete team')).toContain('Checking…');
     await act(async () => {
       answer(countOfDev);
     });
 
-    expect(deleteConfirm().disabled).toBe(false);
     expect(document.body.textContent).toContain('Its 2 knowledge documents:');
   });
 
-  it('holds the library’s Delete until the count answered', async () => {
+  it('asks from the library once the count answered', async () => {
     let answer: (counts: typeof countOfDev) => void = () => undefined;
     knowledgeCounts.mockReturnValue(
       new Promise((resolve) => {
@@ -3049,12 +3164,13 @@ describe('Teams — the knowledge question of a delete', () => {
     await press('Actions for Dev Team');
     await press('Delete team');
 
-    expect(deleteConfirm().disabled).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(menuRowText('Delete team')).toContain('Checking…');
     await act(async () => {
       answer(countOfDev);
     });
 
-    expect(deleteConfirm().disabled).toBe(false);
+    expect(document.body.textContent).toContain('Its 2 knowledge documents:');
   });
 
   it('says the count of the team’s documents failed, and deletes on Global', async () => {
@@ -3070,7 +3186,7 @@ describe('Teams — the knowledge question of a delete', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });
@@ -3085,7 +3201,7 @@ describe('Teams — the knowledge question of a delete', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'delete',
     });
   });
@@ -3101,7 +3217,7 @@ describe('Teams — the knowledge question of a delete', () => {
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });
@@ -3130,7 +3246,7 @@ describe('Teams — the knowledge question of a delete from the library', () => 
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'delete',
     });
   });
@@ -3148,7 +3264,7 @@ describe('Teams — the knowledge question of a delete from the library', () => 
 
     expect(deleteTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
-      memories: 'forget',
+      memories: 'keep',
       knowledge: 'global',
     });
   });
@@ -3189,9 +3305,14 @@ describe('first team from onboarding', () => {
         team: {
           name: 'My first team',
           members: [
-            { id: 'member-1', name: 'Lead', agent: 'codex', approval: 'auto' },
+            {
+              id: expect.any(String),
+              name: 'Lead',
+              agent: 'codex',
+              approval: 'auto',
+            },
           ],
-          triggers: [{ kind: 'first-message', member: 'member-1' }],
+          triggers: [{ kind: 'first-message', member: expect.any(String) }],
           instructionBlocks: [],
         },
       },
@@ -3407,7 +3528,10 @@ describe('Teams — a save over a file changed outside the builder', () => {
 
     await wait(900);
     expect(savedRequests()).toHaveLength(2);
-    expect(lastSaved().members.map((m) => m.id)).toEqual(['lead', 'member-1']);
+    expect(lastSaved().members.map((m) => m.name)).toEqual([
+      'Lead',
+      'Member 2',
+    ]);
     expect(saveStateOf()).toBe('saved');
   });
 
@@ -3439,6 +3563,356 @@ describe('Teams — a save over a file changed outside the builder', () => {
     await wait(900);
 
     expect(savedRequests().at(-1)!.saveTeamDto.baseHash).toBe('reread-2');
+  });
+});
+
+/** The team's file as the daemon keeps it: every write moves its hash, and one quoting another hash is refused. */
+function teamFile(initial: Team = EMPTY): {
+  write: (team: Team) => void;
+  read: () => { slug: string; team: Team; hash: string };
+} {
+  let version = 1;
+  let team = initial;
+  const read = () => ({ slug: 'dev-team', team, hash: `disk-${version}` });
+  const write = (next: Team): void => {
+    version += 1;
+    team = next;
+  };
+  getTeam.mockImplementation(async () => read());
+  saveTeam.mockImplementation(async (request: SaveRequest) => {
+    if (request.saveTeamDto.baseHash !== read().hash) {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    }
+    write(request.saveTeamDto.team);
+    return read();
+  });
+  return { write, read };
+}
+
+const WITH_QA = teamOf({
+  members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }],
+});
+
+const notice = (): string | null =>
+  container.querySelector('[data-slot="team-notice"]')?.textContent ?? null;
+
+const announceWrite = (): Promise<void> =>
+  act(async () => {
+    announceTeamsChanged();
+  });
+
+describe('Teams — an open team changed on another device', () => {
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('keeps refused edits through a trip to another screen, until Reload', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+
+    await paint(false);
+    await paint(true);
+
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+
+    await press('Reload');
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('saved');
+    expect(file.read().team.members).toHaveLength(3);
+  });
+
+  it('on a phone, says the whole of it beside Reload, under the header and in the member’s sheet', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await edit();
+    await wait(900);
+
+    const lines = [
+      ...document.querySelectorAll('[data-slot="changed-elsewhere-notice"]'),
+    ];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.textContent).toBe(
+        'Changed elsewhere — your edits are not savedReload',
+      );
+      expect(line.querySelector('.truncate')).toBeNull();
+      expect(
+        line.closest('[data-slot="floating-status"]')?.previousElementSibling
+          ?.className,
+      ).toContain('scroll-pb-[var(--floating-status-room,0px)]');
+    }
+    await act(async () => lines[0]!.querySelector('button')!.click());
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(
+      document.querySelector('[data-slot="changed-elsewhere-notice"]'),
+    ).toBeNull();
+  });
+
+  it('scrolls a member’s sheet too tall for the screen instead of cutting its rows', async () => {
+    await openBuilder();
+    await edit();
+    expect(
+      document.querySelector('[data-slot="side-sheet-body"]')?.className,
+    ).toContain('*:shrink-0');
+  });
+
+  it('keeps refused edits when a builder turn ends', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await edit();
+    await wait(900);
+
+    await startTurn();
+    await endTurn();
+
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+  });
+
+  it('follows the change when nothing is unsaved, and keeps the next edit', async () => {
+    const file = teamFile();
+    await openBuilder();
+
+    file.write(WITH_QA);
+    await announceWrite();
+
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(notice()).toBe('Reloaded — this team was changed elsewhere');
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('saved');
+    expect(file.read().team.members.map((member) => member.id)).toContain('qa');
+  });
+
+  it('says Changed elsewhere at once over unsaved edits, and writes nothing', async () => {
+    const file = teamFile();
+    await openBuilder();
+    await edit();
+
+    file.write(WITH_QA);
+    await announceWrite();
+
+    expect(saveStateOf()).toBe('changed-elsewhere');
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    await wait(900);
+    expect(saveTeam).not.toHaveBeenCalled();
+  });
+
+  it('takes its own save’s announce for no change', async () => {
+    teamFile();
+    await openBuilder();
+    const answer = deferred<void>();
+    const save = saveTeam.getMockImplementation()!;
+    saveTeam.mockImplementationOnce(async (request: SaveRequest) => {
+      const saved = (await save(request)) as unknown;
+      await answer.promise;
+      return saved;
+    });
+    await edit();
+    await wait(900);
+    await edit();
+    await announceWrite();
+    await act(async () => answer.resolve());
+    await wait(900);
+
+    expect(notice()).toBeNull();
+    expect(memberNames()).toEqual(['Lead', 'Member 2', 'Member 3']);
+    expect(saveStateOf()).toBe('saved');
+  });
+
+  it('does not let Done in the Stages dialog write over it', async () => {
+    const plan = { id: 'plan', title: 'Plan', goal: 'Agreed' };
+    const file = teamFile(teamOf({ stages: [plan] }));
+    await openBuilder();
+    await openFirstStage();
+
+    const elsewhere = teamOf({
+      stages: [
+        { ...plan, next: ['review'] },
+        { id: 'review', title: 'Review', goal: 'Reviewed' },
+      ],
+    });
+    file.write(elsewhere);
+    await announceWrite();
+    const goal = [...document.querySelectorAll('label')].find(
+      (label) => label.textContent === 'How to work',
+    );
+    await type(
+      document.getElementById(goal!.htmlFor) as HTMLTextAreaElement,
+      'Ask first.',
+    );
+    await press('Done');
+    await wait(900);
+
+    expect(file.read().team).toEqual(elsewhere);
+    expect(saveStateOf()).toBe('changed-elsewhere');
+  });
+
+  it('reads again when a save landed before a slow read answered', async () => {
+    const file = teamFile();
+    await openBuilder();
+    await paint(false);
+    const stale = file.read();
+    const answer = deferred<ReturnType<typeof file.read>>();
+    getTeam.mockImplementationOnce(() => answer.promise);
+    await paint(true);
+    await edit();
+    await wait(900);
+
+    await act(async () => answer.resolve(stale));
+
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
+    expect(notice()).toBeNull();
+    await edit();
+    await wait(900);
+    expect(saveStateOf()).toBe('saved');
+  });
+});
+
+describe('Teams — Edit team while the team cannot be written', () => {
+  const nameField = (): HTMLInputElement =>
+    document.querySelector<HTMLInputElement>('#team-name')!;
+  const saveButton = (): HTMLButtonElement =>
+    [...document.querySelectorAll<HTMLButtonElement>('form button')].find(
+      (button) => button.textContent?.trim() === 'Save',
+    )!;
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('holds Save and says why while the builder chat works', async () => {
+    teamFile();
+    await openBuilder();
+    await startTurn();
+    await menuRow('Edit name and description');
+    await type(nameField(), 'Renamed');
+
+    expect(saveButton().disabled).toBe(true);
+    expect(nameField().form!.textContent).toContain(
+      'The chat’s agent is working on this team.',
+    );
+    await act(async () => nameField().form!.requestSubmit());
+    expect(saveTeam).not.toHaveBeenCalled();
+
+    await endTurn();
+    await press('Save');
+    expect(lastSaved().name).toBe('Renamed');
+    expect(document.querySelector('#team-name')).toBeNull();
+  });
+
+  it('says a refused Save met a newer file, and Cancel drops the new name', async () => {
+    const file = teamFile();
+    await openBuilder();
+    file.write(WITH_QA);
+    await menuRow('Edit name and description');
+    await type(nameField(), 'Renamed');
+    await press('Save');
+
+    expect(nameField().value).toBe('Renamed');
+    expect(nameField().form!.textContent).toContain(
+      'This copy of the team is out of date — reload it first.',
+    );
+
+    await press('Cancel');
+
+    expect(memberNames()).toEqual(['Lead', 'QA']);
+    expect(saveStateOf()).toBe('saved');
+    await wait(900);
+    expect(file.read().team.name).toBe('Dev Team');
+  });
+});
+
+describe('Teams — a window that goes away over edits', () => {
+  const leave = async (): Promise<boolean> => {
+    const leaving = new Event('beforeunload', { cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(leaving);
+    });
+    return leaving.defaultPrevented;
+  };
+  const typeInstructions = async (text: string): Promise<void> => {
+    await selectMember('Lead');
+    await openView('instructions');
+    await type(document.querySelector('#member-instructions'), text);
+  };
+  const quit = async (): Promise<string[]> => {
+    const answers: string[][] = [];
+    window.geniro.editsSaved = async (_id, unsaved) => {
+      answers.push(unsaved);
+    };
+    await act(async () => {
+      answerSaveEdits('quit-1');
+    });
+    return answers[0]!;
+  };
+
+  beforeEach(() => {
+    client = fakeClient();
+  });
+
+  it('writes text typed just before a quit, and names nothing', async () => {
+    teamFile();
+    await openBuilder();
+    await typeInstructions('Typed just before quitting');
+
+    expect(await quit()).toEqual([]);
+    expect(lastSaved().members[0]!.instructions).toBe(
+      'Typed just before quitting',
+    );
+  });
+
+  it('names the team a quit could not write', async () => {
+    teamFile();
+    await openBuilder();
+    await startTurn();
+    await edit();
+
+    expect(await quit()).toEqual(['the team “Dev Team”']);
+    expect(saveTeam).not.toHaveBeenCalled();
+  });
+
+  it('writes typed text as a browser tab closes, and asks until it is on disk', async () => {
+    teamFile();
+    await openBuilder();
+    expect(await leave()).toBe(false);
+
+    await typeInstructions('Typed on the phone');
+
+    expect(await leave()).toBe(true);
+    expect(lastSaved().members[0]!.instructions).toBe('Typed on the phone');
+    expect(await leave()).toBe(false);
+  });
+
+  it('writes typed text once the page is hidden', async () => {
+    teamFile();
+    await openBuilder();
+    await typeInstructions('Typed before switching apps');
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    expect(lastSaved().members[0]!.instructions).toBe(
+      'Typed before switching apps',
+    );
   });
 });
 

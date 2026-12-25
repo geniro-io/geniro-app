@@ -8,6 +8,7 @@ import { afterPopstate } from '../../__tests__/after-popstate';
 import { mountRoots } from '../../__tests__/mount-into-document';
 import { closeOverlays } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 import { Dialog } from './dialog';
 import { PANEL_EXIT_MS } from './use-presence';
@@ -83,6 +84,32 @@ describe('BottomSheet', () => {
       setTimeout(resolve, 20);
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BottomSheet — a selection dragged out of it', () => {
+  it('keeps the sheet and what was typed in it', () => {
+    const onClose = vi.fn();
+    render(
+      <BottomSheet open onClose={onClose} title="Rename">
+        <input aria-label="Name" defaultValue="typed" />
+      </BottomSheet>,
+    );
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"]',
+    )!;
+
+    act(() => {
+      sheet
+        .querySelector('input')!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      sheet
+        .querySelector('div[aria-hidden="true"]')!
+        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
@@ -165,7 +192,7 @@ describe('BottomSheet — a dialog opened from it', () => {
 });
 
 describe('BottomSheet — the phone tab bar', () => {
-  it('reaches the bottom edge while the keyboard is up', () => {
+  it('keeps its own size and the tab bar’s room at the tap on a field', () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -188,23 +215,24 @@ describe('BottomSheet — the phone tab bar', () => {
           </BottomSheet>,
         );
       });
+      const sheet = document.body.querySelector<HTMLElement>(
+        '[data-slot="bottom-sheet"]',
+      )!;
+      const panel = sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!;
+      const atRest = panel.className;
       act(() => {
         field.focus();
       });
 
-      const sheet = document.body.querySelector<HTMLElement>(
-        '[data-slot="bottom-sheet"]',
-      )!;
+      expect(panel.className).toBe(atRest);
+      expect(panel.classList).toContain(
+        'max-sm:max-h-[min(100%,calc(85dvh+var(--keyboard-taken,0px)))]',
+      );
       expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
-      expect(sheet.classList).toContain(
-        'max-sm:top-[var(--visible-viewport-top,0px)]',
-      );
-      expect(sheet.classList).toContain(
-        'max-sm:h-[var(--visible-viewport-height,100%)]',
-      );
-      expect(
-        sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.classList,
-      ).toContain('max-sm:max-h-full');
+      for (const each of VISIBLE_VIEWPORT_BOX.split(' ')) {
+        expect(sheet.classList).toContain(each);
+      }
+      expect(sheet.style.getPropertyValue('--keyboard-taken')).toBe('0px');
       expect(sheet.hasAttribute('data-visible-viewport')).toBe(true);
       field.remove();
     } finally {

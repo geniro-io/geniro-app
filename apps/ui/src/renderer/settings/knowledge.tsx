@@ -60,6 +60,7 @@ export function Knowledge({
     setError(null);
     save
       .track(
+        Object.keys(patch).map((field) => `knowledge:${field}`),
         () => setting.change(patch),
         () => saveSettings(patch),
       )

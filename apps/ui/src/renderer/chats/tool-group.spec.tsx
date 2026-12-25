@@ -725,6 +725,33 @@ describe('a tool whose name is a whole title, as an ACP agent sends it', () => {
   });
 });
 
+describe('a tool row with a long path', () => {
+  it('keeps the tool name whole and cuts the path instead', () => {
+    const path = `/Users/dev/${'nested-folder/'.repeat(12)}index.ts`;
+    render(
+      makeGroup([
+        toolItem('tool_call', {
+          id: 'r',
+          name: 'Read',
+          input: { file_path: path },
+        }),
+        toolItem('tool_result', { id: 'r', result: 'ok', isError: false }),
+        toolItem('tool_call', {
+          id: 'r2',
+          name: 'Read',
+          input: { file_path: path },
+        }),
+        toolItem('tool_result', { id: 'r2', result: 'ok', isError: false }),
+      ]),
+    );
+    act(() => container.querySelector('button')!.click());
+
+    const name = container.querySelector('[data-slot="tool-row-name"]')!;
+    expect(name.classList).toContain('max-sm:shrink-0');
+    expect(name.nextElementSibling!.classList).toContain('min-w-0');
+  });
+});
+
 describe('a call made again and again in a row', () => {
   function poll(id: string, command: string, output: string): ChatItem[] {
     return [

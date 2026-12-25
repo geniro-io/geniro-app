@@ -1823,6 +1823,31 @@ export class RunDao extends BaseDao<Run> {
     return row?.unrecordedSpend ?? null;
   }
 
+  /** Replace a run's {@link Run.unmeasuredContext}, leaving `updatedAt` alone. */
+  async setUnmeasuredContext(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { unmeasuredContext: value },
+    );
+  }
+
+  async listRunsWithUnmeasuredContext(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'unmeasuredContext'>[]> {
+    const rows = await this.getRepo(txEm).find(
+      { unmeasuredContext: { $ne: null } },
+      { fields: ['id', 'unmeasuredContext'], disableIdentityMap: true },
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      unmeasuredContext: row.unmeasuredContext,
+    }));
+  }
+
   /** Replace a run's {@link Run.delegateSpend}, leaving `updatedAt` alone. */
   async setDelegateSpend(
     runId: string,
@@ -2164,6 +2189,26 @@ export class RunDao extends BaseDao<Run> {
       { lastReadRootSeq: seq },
     );
     return moved > 0;
+  }
+
+  /**
+   * Put `notes` in place of `base` in one statement, so a write begun from
+   * notes another device has since replaced changes nothing. Notes that already
+   * read `notes` count as written: the answer to that write was lost.
+   */
+  async replaceNotes(
+    runId: string,
+    base: string | null,
+    notes: string | null,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const written = await em.nativeUpdate(
+      Run,
+      { id: runId, $or: [{ notes: base }, { notes }] },
+      { notes },
+    );
+    return written > 0;
   }
 
   /** Lower the run's standing flag; whether one stood. */

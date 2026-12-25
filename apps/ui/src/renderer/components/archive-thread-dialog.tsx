@@ -354,6 +354,7 @@ function LinkedTaskState({
  */
 export function ArchiveThreadDialog({
   target,
+  asks,
   workers = null,
   processes = null,
   busy,
@@ -371,6 +372,8 @@ export function ArchiveThreadDialog({
   onConfirm,
 }: {
   target: ArchiveTarget | null;
+  /** Changes when a refusal has the linked tasks read again. */
+  asks?: string;
   /** The members working in a running team run, once read. */
   workers?: readonly string[] | null;
   /** The background processes the thread holds open, once read. */
@@ -407,6 +410,7 @@ export function ArchiveThreadDialog({
       error={error}
       title={copy.title}
       confirmLabel={copy.confirmLabel}
+      asks={asks}
       confirmVariant={
         stops && target?.isTeam === true ? 'destructive' : 'default'
       }
@@ -821,6 +825,7 @@ export function useArchiveThread({
     dialog: (
       <ArchiveThreadDialog
         target={target}
+        asks={String(linkedTasksRead)}
         workers={workers}
         processes={processes}
         busy={busy}

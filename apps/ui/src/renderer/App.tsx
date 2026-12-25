@@ -72,7 +72,7 @@ import { recordUiFreezes } from './debug/ui-freeze-recorder';
 import { DictationHost } from './dictation/dictation-host';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
-import type { KnowledgeRequest } from './knowledge/Knowledge';
+import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
 import { useScheduleNotifications } from './notifications/use-schedule-notifications';
@@ -96,6 +96,7 @@ import {
   newTerminalFolder,
   useTerminalTabs,
 } from './terminal/use-terminal-tabs';
+import { answerSaveEdits } from './unsaved-edits';
 import { footerUpdate } from './updates/update-status';
 import { useUpdateState } from './updates/use-update-state';
 import { useAgentSlots } from './use-agent-slots';
@@ -325,6 +326,7 @@ export function App(): React.JSX.Element {
     initialRoute?.view === 'knowledge' ? initialRoute.documentId : null,
   );
   const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
+  const knowledgeDraft = useRef<KnowledgeDraft | null>(null);
   /** Every thread's wait, ranked, as `Chats` reports it. */
   const [waiting, setWaiting] = useState<readonly WaitReading[]>([]);
   // Teams mounts lazily on first visit, then stays mounted (hidden) like
@@ -772,6 +774,7 @@ export function App(): React.JSX.Element {
   // (`main/line-measurement-flush.ts`). Answered here, in the always-mounted shell, so a window with
   // nothing to post answers at once rather than waiting out main's bound.
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
+  useEffect(() => window.geniro.onSaveEdits(answerSaveEdits), []);
 
   const [startingAfterRetry, setStartingAfterRetry] = useState(false);
   const [startingElsewhere, setStartingElsewhere] = useState(false);
@@ -1871,6 +1874,7 @@ export function App(): React.JSX.Element {
                                       setKnowledgeRequest(null)
                                     }
                                     onDocumentShown={setShownDocumentId}
+                                    draft={knowledgeDraft}
                                     onBack={() => setView('more')}
                                   />
                                 </div>

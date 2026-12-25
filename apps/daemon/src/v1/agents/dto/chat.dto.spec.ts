@@ -17,6 +17,7 @@ import {
   listChatsQuerySchema,
   searchChatQuerySchema,
   setRunNotesSchema,
+  unarchiveRunQuerySchema,
   updateChatSettingsSchema,
 } from './chat.dto';
 
@@ -63,32 +64,54 @@ describe('callMessagesQuerySchema', () => {
   });
 });
 
+describe('unarchiveRunQuerySchema', () => {
+  it('reads the pin slot off the query string, and refuses one that is no slot', () => {
+    expect(unarchiveRunQuerySchema.parse({ pinnedPosition: '2' })).toEqual({
+      pinnedPosition: 2,
+    });
+    expect(unarchiveRunQuerySchema.parse({})).toEqual({});
+    expect(
+      unarchiveRunQuerySchema.safeParse({ pinnedPosition: '-1' }).success,
+    ).toBe(false);
+  });
+});
+
 describe('setRunNotesSchema', () => {
   it('accepts an empty string, which is how notes are cleared', () => {
-    expect(setRunNotesSchema.parse({ notes: '' }).notes).toBe('');
+    expect(setRunNotesSchema.parse({ notes: '', base: 'old' }).notes).toBe('');
   });
 
   it('keeps the text exactly as typed', () => {
-    expect(setRunNotesSchema.parse({ notes: '  a\n b ' }).notes).toBe(
+    expect(setRunNotesSchema.parse({ notes: '  a\n b ', base: '' }).notes).toBe(
       '  a\n b ',
     );
   });
 
   it('refuses notes past the length bound', () => {
     expect(
-      setRunNotesSchema.parse({ notes: 'x'.repeat(MAX_RUN_NOTES_LENGTH) })
-        .notes,
+      setRunNotesSchema.parse({
+        notes: 'x'.repeat(MAX_RUN_NOTES_LENGTH),
+        base: '',
+      }).notes,
     ).toHaveLength(MAX_RUN_NOTES_LENGTH);
     const tooLong = setRunNotesSchema.safeParse({
       notes: 'x'.repeat(MAX_RUN_NOTES_LENGTH + 1),
+      base: '',
     });
     expect(tooLong.error?.issues.map(({ code, path }) => [code, path])).toEqual(
       [['too_big', ['notes']]],
     );
   });
 
+  it('refuses a body that does not say what the edit began from', () => {
+    const missing = setRunNotesSchema.safeParse({ notes: 'text' });
+    expect(missing.error?.issues.map(({ code, path }) => [code, path])).toEqual(
+      [['invalid_type', ['base']]],
+    );
+  });
+
   it('refuses a body with no notes at all', () => {
-    const missing = setRunNotesSchema.safeParse({});
+    const missing = setRunNotesSchema.safeParse({ base: '' });
     expect(missing.error?.issues.map(({ code, path }) => [code, path])).toEqual(
       [['invalid_type', ['notes']]],
     );

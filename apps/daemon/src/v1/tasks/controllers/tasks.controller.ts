@@ -24,6 +24,7 @@ import {
   AddTaskAttachmentDto,
   AttachTaskFileDto,
   CreateTaskDto,
+  DeleteTaskQueryDto,
   ListTasksQueryDto,
   MoveTaskStatusDto,
   ReorderTasksDto,
@@ -227,8 +228,11 @@ export class TasksController {
   @Delete(':taskId')
   @ApiOperation({ operationId: 'deleteTask' })
   @ZodResponse({ status: 200, type: TaskDeletedDto })
-  remove(@Param('taskId') taskId: string): Promise<{ deleted: boolean }> {
-    return this.tasks.remove(taskId);
+  remove(
+    @Param('taskId') taskId: string,
+    @Query() query: DeleteTaskQueryDto,
+  ): Promise<{ deleted: boolean }> {
+    return this.taskRuns.removeCard(taskId, query.stopAgent);
   }
 
   /**

@@ -875,12 +875,12 @@
 }
 
 /*
- * A horizontal scroll region that ADMITS it scrolls.
+ * A scroll region that ADMITS it scrolls, sideways or (`scroll-y-visible`) down.
  *
  * macOS draws overlay scrollbars: they take no layout space and are invisible
  * at rest, so a wide block inside `overflow-x-auto` reads as simply cut off —
  * measured on a 9-column transcript table, 229px hidden with a 0px scrollbar.
- * Declaring a height on `::-webkit-scrollbar` opts that element out of overlay
+ * Declaring a size on `::-webkit-scrollbar` opts that element out of overlay
  * scrollbars entirely, so the track is always there when there is something to
  * scroll, and absent when there is not.
  *
@@ -888,21 +888,28 @@
  */
 @layer components {
   /* Chromium drops ::-webkit-scrollbar styling on an element whose scrollbar-width or -color is not auto. */
-  .scroll-x-visible {
+  .scroll-x-visible,
+  .scroll-y-visible {
     scrollbar-width: auto;
     scrollbar-color: auto;
   }
   .scroll-x-visible::-webkit-scrollbar {
     height: 8px;
   }
-  .scroll-x-visible::-webkit-scrollbar-track {
+  .scroll-y-visible::-webkit-scrollbar {
+    width: 8px;
+  }
+  .scroll-x-visible::-webkit-scrollbar-track,
+  .scroll-y-visible::-webkit-scrollbar-track {
     background: transparent;
   }
-  .scroll-x-visible::-webkit-scrollbar-thumb {
+  .scroll-x-visible::-webkit-scrollbar-thumb,
+  .scroll-y-visible::-webkit-scrollbar-thumb {
     background: var(--border);
     border-radius: 4px;
   }
-  .scroll-x-visible::-webkit-scrollbar-thumb:hover {
+  .scroll-x-visible::-webkit-scrollbar-thumb:hover,
+  .scroll-y-visible::-webkit-scrollbar-thumb:hover {
     background: var(--muted-foreground);
   }
 }

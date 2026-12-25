@@ -3,7 +3,7 @@ import { readSpendBucket } from '../../agents/utils/polled-spend-ledger';
 import { snapshotPoolKinds } from '../../agents/utils/snapshot-config-dirs';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
-import type { AgentKind } from '../../runs/runs.types';
+import { type AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import type { UsageEvent } from '../entity/usage-event.entity';
 import {
   POLLED_SPEND_SEQ,
@@ -293,7 +293,11 @@ export type PolledShare = Pick<
   'memberId' | 'agentKind' | 'polledCostCents'
 >;
 
-/** The CLI a member's polled money belongs to: its own, else a polling pool member's. */
+/**
+ * The CLI a member's polled money belongs to: its own, else a polling pool
+ * member's, else, for a member moved to a CLI that polls nothing, the polling
+ * one it ran on before.
+ */
 function billedKindOf(
   share: PolledShare,
   poolKinds: ReturnType<typeof snapshotPoolKinds>,
@@ -301,5 +305,7 @@ function billedKindOf(
 ): AgentKind | null {
   return share.agentKind !== null && pollsSpend(share.agentKind)
     ? share.agentKind
-    : (poolKinds.get(share.memberId)?.find(pollsSpend) ?? share.agentKind);
+    : (poolKinds.get(share.memberId)?.find(pollsSpend) ??
+        AgentKindSchema.options.find(pollsSpend) ??
+        share.agentKind);
 }

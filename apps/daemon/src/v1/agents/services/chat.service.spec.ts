@@ -140,6 +140,7 @@ import {
 } from '../utils/wall-worked';
 import { FakeContextWindowStore } from './__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from './__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from './__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from './__tests__/fake-unrecorded-spend-store';
 import { UnknownAgentVersion } from './__tests__/unknown-agent-version';
 import { AccountSignIns } from './account-sign-ins.service';
@@ -397,6 +398,19 @@ class FakeRunDao {
     if (run) {
       Object.assign(run, data);
     }
+  }
+  async replaceNotes(
+    id: string,
+    base: string | null,
+    notes: string | null,
+  ): Promise<boolean> {
+    const run = this.runs.get(id);
+    const held = run?.notes ?? null;
+    if (!run || (held !== base && held !== notes)) {
+      return false;
+    }
+    run.notes = notes;
+    return true;
   }
   async advanceReadSeq(id: string, seq: number): Promise<boolean> {
     const run = this.runs.get(id);
@@ -1511,6 +1525,7 @@ function setup(
     new FakeContextWindowStore(opts.contextWindows).asStore(),
     new FakeUnrecordedSpendStore().asStore(),
     new FakeDelegateSpendStore().asStore(),
+    new FakeUnmeasuredContextStore().asStore(),
   );
   const callTokens = new CallTokenRegistry();
   const userQuestions = new UserQuestionBroker();
@@ -2387,6 +2402,46 @@ describe('ChatService', () => {
         ]),
       ).toEqual([[b.id, 0]]);
       expect((await service.unarchive(a.id)).pinnedPosition).toBeNull();
+    });
+
+    it('unarchives a thread back into the pin slot an Undo names, and tells every window the band', async () => {
+      const { service, runDao, changedRuns } = setup();
+      const a = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const b = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const c = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await pinAll(service, [a.id, b.id, c.id]);
+      await service.archive(b.id);
+
+      expect((await service.unarchive(b.id, 1)).pinnedPosition).toBe(1);
+
+      const band = [
+        [a.id, 0],
+        [b.id, 1],
+        [c.id, 2],
+      ];
+      expect(
+        (await runDao.pinnedInScope(null)).map((run) => [
+          run.id,
+          run.pinnedPosition,
+        ]),
+      ).toEqual(band);
+      expect(
+        changedRuns
+          .at(-1)
+          ?.map((run) => [run.id, run.pinnedPosition])
+          .sort((x, y) => Number(x[1]) - Number(y[1])),
+      ).toEqual(band);
+    });
+
+    it('unarchives a thread at the end of a band that has since shrunk', async () => {
+      const { service } = setup();
+      const a = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const b = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await pinAll(service, [a.id, b.id]);
+      await service.archive(b.id);
+      await service.setPinned(a.id, false);
+
+      expect((await service.unarchive(b.id, 1)).pinnedPosition).toBe(0);
     });
 
     it('announces the band an archived pin left, renumbered', async () => {
@@ -7480,6 +7535,175 @@ describe('ChatService', () => {
       });
       expect(
         inputs.find((input) => input.prompt === 'again')?.autoCompact,
+      ).toEqual({ percent: 80, windowTokens: 1_000_000 });
+      await turn(claude, 'ok');
+    });
+
+    function modelSwitchSetup() {
+      return setup({
+        contextWindows: {
+          [FakeContextWindowStore.key('claude', 'claude-sonnet-5-5')]: 200_000,
+          [FakeContextWindowStore.key('claude', 'claude-opus-5-5')]: 1_000_000,
+        },
+        resolutions: { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' },
+      });
+    }
+
+    function usageWithWindow(contextTokens: number, window: number) {
+      return {
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        thinkingTokens: null,
+        contextTokens,
+        contextWindowTokens: window,
+        contextModel: null,
+        costUsd: null,
+        durationMs: null,
+        apiMs: null,
+        ttftMs: null,
+        timeToRequestMs: null,
+        numTurns: null,
+      };
+    }
+
+    function promptsOf(claude: { start: ReturnType<typeof vi.fn> }): string[] {
+      return claude.start.mock.calls.map(
+        (call) => (call[0] as AgentTurnInput).prompt,
+      );
+    }
+
+    it('sizes the auto-compact threshold on the new model’s window after a model change', async () => {
+      const { service, claude } = modelSwitchSetup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        model: 'sonnet',
+        autoCompactPercent: 80,
+      });
+      await service.sendMessage(run.id, 'hello');
+      claude.emit({ type: 'turn_model', model: 'claude-sonnet-5-5' });
+      claude.emit({
+        type: 'context_progress',
+        contextTokens: 150_000,
+        contextWindowTokens: 200_000,
+      });
+      await turn(claude, 'hi');
+
+      await service.updateSettings(run.id, { model: 'opus' });
+      await service.sendMessage(run.id, 'again');
+
+      const next = claude.start.mock.calls
+        .map((call) => call[0] as AgentTurnInput)
+        .find((input) => input.prompt === 'again');
+      expect(next?.model).toBe('opus');
+      expect(next?.autoCompact).toEqual({
+        percent: 80,
+        windowTokens: 1_000_000,
+      });
+      await turn(claude, 'ok');
+    });
+
+    it('lifts the wait for a new model only as a finished turn reports its own window', async () => {
+      const { service, claude, runDao, partials, deltas } = modelSwitchSetup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        model: 'sonnet',
+      });
+      const midTurn: AgentEvent = {
+        type: 'context_progress',
+        contextTokens: 150_000,
+        contextWindowTokens: 200_000,
+      };
+      const awaiting = () =>
+        partials.awaitsMeasurement(run.id, SINGLE_AGENT_NODE);
+      await service.sendMessage(run.id, 'hello');
+      await turn(claude, 'hi', {
+        type: 'turn_complete',
+        usage: usageWithWindow(150_000, 200_000),
+        stopReason: 'end_turn',
+        finalText: 'hi',
+      });
+      await service.updateSettings(run.id, { model: 'opus' });
+
+      await service.sendMessage(run.id, 'again');
+      claude.emit(midTurn);
+      await turn(claude, null, { type: 'error', message: 'boom' });
+
+      expect(runDao.runs.get(run.id)?.contextWindowTokens).toBeNull();
+      expect(awaiting()).toBe(true);
+
+      await service.sendMessage(run.id, 'once more');
+      claude.emit(midTurn);
+      await drain();
+      expect(awaiting()).toBe(true);
+      await turn(claude, 'ok', {
+        type: 'turn_complete',
+        usage: {
+          ...usageWithWindow(150_000, 200_000),
+          contextCarried: true,
+        },
+        stopReason: 'end_turn',
+        finalText: 'ok',
+      });
+      expect(runDao.runs.get(run.id)?.contextWindowTokens).toBeNull();
+      expect(awaiting()).toBe(true);
+
+      await service.sendMessage(run.id, 'and again');
+      await turn(claude, 'ok', {
+        type: 'turn_complete',
+        usage: usageWithWindow(160_000, 600_000),
+        stopReason: 'end_turn',
+        finalText: 'ok',
+      });
+      expect(runDao.runs.get(run.id)?.contextWindowTokens).toBe(600_000);
+      expect(awaiting()).toBe(false);
+      expect(deltas.at(-1)?.contextWindowTokens).toBe(600_000);
+    });
+
+    it('keeps the old model’s window out of the run when the model changes mid-turn', async () => {
+      const { service, claude, runDao, deltas } = modelSwitchSetup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        model: 'sonnet',
+        autoCompactPercent: 80,
+      });
+      await service.sendMessage(run.id, 'hello');
+      claude.emit({ type: 'turn_model', model: 'claude-sonnet-5-5' });
+      claude.emit({ type: 'context_progress', contextTokens: 160_000 });
+      await drain();
+      expect(deltas.at(-1)?.contextWindowTokens).toBe(200_000);
+      const changedAt = deltas.length;
+      await service.updateSettings(run.id, { model: 'opus' });
+      claude.emit({
+        type: 'context_progress',
+        contextTokens: 170_000,
+        contextWindowTokens: 200_000,
+      });
+      await turn(claude, 'hi', {
+        type: 'turn_complete',
+        usage: usageWithWindow(170_000, 200_000),
+        stopReason: 'end_turn',
+        finalText: 'hi',
+      });
+      await drain();
+
+      expect(runDao.runs.get(run.id)?.contextWindowTokens).toBeNull();
+      const after = deltas.slice(changedAt);
+      expect(after.length).toBeGreaterThan(0);
+      expect(after.map((delta) => delta.contextWindowTokens)).toEqual(
+        after.map(() => null),
+      );
+      expect(promptsOf(claude)).not.toContain('/compact');
+
+      await service.sendMessage(run.id, 'again');
+      expect(
+        claude.start.mock.calls
+          .map((call) => call[0] as AgentTurnInput)
+          .find((input) => input.prompt === 'again')?.autoCompact,
       ).toEqual({ percent: 80, windowTokens: 1_000_000 });
       await turn(claude, 'ok');
     });
@@ -13896,23 +14120,52 @@ describe('ChatService', () => {
     const { service, runDao, changedRuns } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
 
-    const wire = await service.setNotes(run.id, '  keep the old API\n');
+    const answer = await service.setNotes(run.id, '  keep the old API\n', '');
 
-    expect(wire.notes).toBe('  keep the old API\n');
+    expect(answer).toEqual({ saved: true, notes: '  keep the old API\n' });
     expect((await runDao.getById(run.id))?.notes).toBe('  keep the old API\n');
     expect(
       changedRuns.at(-1)?.map((changed) => [changed.id, changed.notes]),
     ).toEqual([[run.id, '  keep the old API\n']]);
   });
 
+  it('setNotes refuses a write begun from notes another device replaced, and answers with the ones that stand', async () => {
+    const { service, runDao, changedRuns } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.setNotes(run.id, 'mac line', '');
+    await service.setNotes(run.id, 'mac line / from the phone', 'mac line');
+    const announced = changedRuns.length;
+
+    const answer = await service.setNotes(run.id, 'mac line more', 'mac line');
+
+    expect(answer).toEqual({
+      saved: false,
+      notes: 'mac line / from the phone',
+    });
+    expect((await runDao.getById(run.id))?.notes).toBe(
+      'mac line / from the phone',
+    );
+    expect(changedRuns).toHaveLength(announced);
+  });
+
+  it('setNotes takes a repeat of a write whose answer was lost', async () => {
+    const { service } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.setNotes(run.id, 'typed once', '');
+
+    const again = await service.setNotes(run.id, 'typed once', '');
+
+    expect(again).toEqual({ saved: true, notes: 'typed once' });
+  });
+
   it('setNotes clears the notes when the text is blank', async () => {
     const { service, runDao } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-    await service.setNotes(run.id, 'temporary');
+    await service.setNotes(run.id, 'temporary', '');
 
-    const wire = await service.setNotes(run.id, ' \n\t ');
+    const answer = await service.setNotes(run.id, ' \n\t ', 'temporary');
 
-    expect(wire.notes).toBeNull();
+    expect(answer).toEqual({ saved: true, notes: null });
     expect((await runDao.getById(run.id))?.notes).toBeNull();
   });
 
@@ -13923,7 +14176,7 @@ describe('ChatService', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 60_000);
     try {
-      await service.setNotes(run.id, 'a note');
+      await service.setNotes(run.id, 'a note', '');
     } finally {
       vi.useRealTimers();
     }
@@ -14203,6 +14456,61 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(runDao.runs.get(run.id)?.contextWindowTokens).toBeNull();
     // The COUNT still measures the conversation, which a model change keeps.
     expect(runDao.runs.get(run.id)?.contextTokens).toBe(350_000);
+  });
+
+  it('drops the old model’s stored breakdown when the model changes', async () => {
+    const { service, runDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await runDao.rememberMetricsReading(
+      run.id,
+      '{"atSeq":3,"context":{"maxTokens":200000},"plan":{"windows":[]}}',
+    );
+
+    await service.updateSettings(run.id, { model: 'sonnet' });
+
+    expect(JSON.parse(runDao.runs.get(run.id)!.lastMetricsReading!)).toEqual({
+      atSeq: 3,
+      context: null,
+      plan: { windows: [] },
+    });
+  });
+
+  it('tells every client what a settings change left on the row', async () => {
+    const { service, changedRuns } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    changedRuns.length = 0;
+
+    const updated = await service.updateSettings(run.id, {
+      model: 'opus',
+      approval: 'acceptEdits',
+    });
+
+    expect(updated).toMatchObject({ model: 'opus', approval: 'acceptEdits' });
+    expect(changedRuns).toEqual([[updated]]);
+  });
+
+  it('tells every client about the half of a refused change that stayed applied', async () => {
+    const { service, changedRuns, runDao, registry } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    changedRuns.length = 0;
+    const write = runDao.updateById.bind(runDao);
+    vi.spyOn(runDao, 'updateById').mockImplementationOnce(async (...args) => {
+      const result = await write(...args);
+      expect(registry.tryClaim(run.id)).toBe(true);
+      return result;
+    });
+
+    await expect(
+      service.updateSettings(run.id, {
+        model: 'opus',
+        approval: 'acceptEdits',
+      }),
+    ).rejects.toThrow('a turn started while the approval change was in flight');
+    registry.release(run.id);
+
+    expect(changedRuns).toEqual([
+      [expect.objectContaining({ model: 'opus', approval: run.approval })],
+    ]);
   });
 
   it('updateSettings flips the mode between turns, refuses on a CLAIMED run, and 400s a mode cursor does not offer', async () => {

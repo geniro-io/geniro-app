@@ -76,7 +76,7 @@ const meta = {
     threadNotes: {
       runId: 'run-1',
       value: 'Ask the manager whether the retry policy covers webhooks.',
-      onSave: async () => {},
+      onSave: async (text) => ({ saved: true, notes: text }),
     },
     teamNotes: NOTES,
     agentName: (memberId: string) => NAMES[memberId] ?? memberId,
@@ -151,6 +151,25 @@ export const OnlyTheUsersNotes: Story = {
 export const NothingWrittenYet: Story = {
   args: {
     teamNotes: [],
-    threadNotes: { runId: 'run-1', value: null, onSave: async () => {} },
+    threadNotes: {
+      runId: 'run-1',
+      value: null,
+      onSave: async (text) => ({ saved: true, notes: text }),
+    },
+  },
+};
+
+/** Type in the field: the save is refused, since the notes changed elsewhere. */
+export const ChangedOnAnotherDevice: Story = {
+  args: {
+    teamNotes: [],
+    threadNotes: {
+      runId: 'run-conflict',
+      value: 'Ask about the retry policy.',
+      onSave: async () => ({
+        saved: false,
+        notes: 'Ask about the retry policy.\nWebhooks are covered, checked.',
+      }),
+    },
   },
 };

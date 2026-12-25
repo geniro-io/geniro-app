@@ -24,8 +24,10 @@ paths:
 
 - Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own.
 - A static row's label, hint and description live once, in `settings/catalog/<section>.ts`, and the row spreads `settingRow(entry)`, so search, onboarding and the screen read one text. A row hidden on a paired device is `desktopOnly`.
-- A nested settings object is read and written through `useNestedSetting`: one field a write, read again on `onSettingsChanged`, so a phone and the Mac never put back each other's values.
-- Every settings write goes through `useSettingsSave().track`, so the header reads Saving…, Saved or Not saved with Retry. Free text saves through `useDebouncedPersist`; an unsavable value stays on screen with its error and is never written.
+- Memory, Lessons and Knowledge read and write their nested object through `useNestedSetting`: one field a write, read again on `onSettingsChanged`, so a phone and the Mac never put back each other's values.
+- Every settings write goes through `useSettingsSave().track` under the keys it writes, so the header reads Saving…, Saved or Not saved with Retry, and a refused write keeps its Retry until the same key is written again. Free text saves through `useDebouncedPersist`; an unsavable value stays on screen with its error and is never written.
+- Settings reads settings.json again on every change announce and after a reconnect, and puts it on screen except where a write is under way or refused (`isCurrent`). Until the first read lands its sections draw no control, and a failed one offers Retry: an empty field there would be typed over the stored text.
+- The custom instructions, the command center's and the reply language go through `useStoredText`: a write lands only over the text this page last read. When both sides changed, neither is written until the user picks Reload or Keep mine.
 - Settings are never hidden behind a tab, and what waits on the user shows first (user decision).
 - Lists are the daemon's, re-read on their change announce and after a reconnect, never folded or edited in place. Usage figures are never polled.
 - Never offered on a paired device: Storage, memory import and export, permanent delete, opening Finder, a new configuration, a destination's sign-in, the raw tool log's retention.
@@ -77,6 +79,7 @@ paths:
 ## Knowledge
 
 - A document's text is drawn as Markdown, one the user never reviewed included (user decision 2026-12-23), with Show source beside it. When the view drops something without a trace (`hidesSource`), one plain line says so. What waits for review is drawn raw or as a diff, never as Markdown, and the edit form is a plain text field with no live preview.
+- A form left with typed text is held by the shell (`KnowledgeDraft`) while the page is off screen and opens again as it was. A request from another screen asks before it replaces typed text.
 - The list groups documents by place under headers that fold; a title loses its place's name at the start there, never in the document's head. Every count is the daemon's, never the loaded rows, and a zero is not drawn. A list narrowed to one place says how many documents all places hold. The daemon announces no agent's read, so a row takes the last read of the document opened from it, and the list is read again when a phone or tablet comes back to it.
 - A `409 KNOWLEDGE_STALE` keeps the typed text and offers Reload; a stale proposal offers its text, never Approve.
 - A save quotes the document as the form was opened on it (`editing`), never what was read since. Every way out of a form with typed text asks first; while it asks, the page holds no Back entry.

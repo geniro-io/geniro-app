@@ -94,7 +94,7 @@ export function useNodeDurableReadings(
   reconnectNonce: number,
   settledTurns = 0,
   client: Pick<DaemonClient, 'onRunStatus'> | null = null,
-  refreshNonce = 0,
+  refreshKey: number | string = 0,
 ): ReadonlyMap<string, NodeDurableReading> {
   return useNodeDurableReadingsState(
     runId,
@@ -103,7 +103,7 @@ export function useNodeDurableReadings(
     reconnectNonce,
     settledTurns,
     client,
-    refreshNonce,
+    refreshKey,
   ).readings;
 }
 
@@ -115,7 +115,7 @@ export function useNodeDurableReadingsState(
   reconnectNonce: number,
   settledTurns = 0,
   client: Pick<DaemonClient, 'onRunStatus'> | null = null,
-  refreshNonce = 0,
+  refreshKey: number | string = 0,
 ): NodeDurableReadings {
   const [state, setState] = useState<NodeContextState>(() => ({
     runId,
@@ -222,7 +222,7 @@ export function useNodeDurableReadingsState(
     reconnectNonce,
     settledTurns,
     spendAt,
-    refreshNonce,
+    refreshKey,
   ]);
 
   // The readings belong to the run they were fetched for. The effect clears on

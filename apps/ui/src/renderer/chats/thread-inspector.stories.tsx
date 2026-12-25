@@ -693,7 +693,7 @@ function DeskInspector({
           threadNotes: {
             runId: 'run-notes',
             value: '',
-            onSave: async () => {},
+            onSave: async (text) => ({ saved: true, notes: text }),
           },
           teamNotes: TEAM_NOTES,
           agentName: (memberId) => NAMES[memberId] ?? memberId,
@@ -759,7 +759,7 @@ export const NotesDark: Story = {
           runId: 'run-notes',
           value:
             'Ask Mira to split the migration into its own pull request.\nCheck staging before the release train on Thursday.',
-          onSave: async () => {},
+          onSave: async (text) => ({ saved: true, notes: text }),
         }}
         teamNotes={TEAM_NOTES}
         agentName={(memberId) => NAMES[memberId] ?? memberId}

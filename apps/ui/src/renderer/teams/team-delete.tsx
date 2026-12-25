@@ -29,8 +29,6 @@ import { TeamDeleteProjects } from './team-used-by';
 export interface TeamDeleteQuestion {
   slug: string;
   name: string;
-  /** Its file does not load: the delete keeps a copy of it. */
-  unreadable: boolean;
   /** Null when the count failed. */
   memories: string | null;
   documents: number | null;
@@ -59,28 +57,30 @@ export function useTeamDelete({
     async ({
       slug,
       name,
-      unreadable = false,
+      nameUsable = true,
     }: {
       slug: string;
       name: string;
-      unreadable?: boolean;
+      /** False: nothing can be filed under its file name, so nothing is read. */
+      nameUsable?: boolean;
     }): Promise<void> => {
       if (apis === null) {
         return;
       }
       await askFor(slug, async () => {
-        const [memories, documents, projects] = await Promise.all([
-          countMemories(apis.memories, { scope: 'team', teamSlug: slug }),
-          countKnowledge(apis.knowledge, teamPlace(slug)),
-          apis.teams.listTeamOverlays({ slug }).then(
-            ({ scopes }) => scopes,
-            () => null,
-          ),
-        ]);
+        const [memories, documents, projects] = !nameUsable
+          ? (['0', 0, []] as const)
+          : await Promise.all([
+              countMemories(apis.memories, { scope: 'team', teamSlug: slug }),
+              countKnowledge(apis.knowledge, teamPlace(slug)),
+              apis.teams.listTeamOverlays({ slug }).then(
+                ({ scopes }) => scopes,
+                () => null,
+              ),
+            ]);
         return {
           slug,
           name,
-          unreadable,
           memories,
           documents,
           projects,
@@ -159,10 +159,8 @@ export function TeamDeleteDialog({
           <ConfirmLead error={error}>
             Delete{' '}
             <span className="font-medium text-foreground">{question.name}</span>
-            {question.unreadable
-              ? '? Its file is removed from the library, and a copy of it is kept in the library’s .backups folder.'
-              : ' permanently? Its file is removed from the library.'}{' '}
-            Past runs of it are kept.
+            ? Its file is removed from the library, and a copy of it is kept in
+            the library’s .backups folder. Past runs of it are kept.
           </ConfirmLead>
           <TeamDeleteProjects scopes={question.projects} />
           <ConfirmChoices busy={busy}>

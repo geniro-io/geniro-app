@@ -1184,7 +1184,6 @@ export function Teams({
           slug: question.slug,
           memories: question.memoryFate,
           knowledge: question.knowledgeFate,
-          ...(question.unreadable ? { keepCopy: 'true' as const } : {}),
         });
         await refreshList();
         setError(renamedNotice(knowledgeRenamed));
@@ -1807,7 +1806,9 @@ export function Teams({
               : {
                   path: broken.path,
                   reason: broken.reason,
-                  onFixWithChat: () => void changeChat.open(),
+                  onFixWithChat: broken.nameUsable
+                    ? () => void changeChat.open()
+                    : null,
                   opening: changeChat.opening,
                 }
           }
@@ -1821,7 +1822,7 @@ export function Teams({
                   void teamDelete.ask({
                     slug: broken.slug,
                     name: broken.name,
-                    unreadable: true,
+                    nameUsable: broken.nameUsable,
                   });
                 }}
                 onDropped={teamDelete.drop}
@@ -1856,7 +1857,7 @@ export function Teams({
             void teamDelete.ask({
               slug: entry.slug,
               name: entry.name,
-              unreadable: isUnreadable(entry),
+              nameUsable: !isUnreadable(entry) || entry.nameUsable,
             });
           }}
           deleteAsking={teamDelete.asking}

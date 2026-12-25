@@ -686,22 +686,20 @@ export class TeamsController {
    * Through `TeamChatService` rather than the store, because deleting a
    * team also destroys the builder chat about it — a conversation whose
    * agent still carries a brief naming a file that is gone.
+   *
+   * The slug rides the query: a library file may have a name no path takes.
    */
-  @Delete(':slug')
+  @Delete()
   @ApiOperation({ operationId: 'deleteTeam' })
   @ZodResponse({ status: 200, type: TeamRemovedDto })
-  async delete(
-    @Param('slug') slug: string,
-    @Query() query: DeleteTeamQueryDto,
-  ): Promise<{
+  async delete(@Query() query: DeleteTeamQueryDto): Promise<{
     deleted: boolean;
     knowledgeRenamed: KnowledgeRenamed[];
   }> {
     const knowledgeRenamed = await this.teamChats.deleteTeam(
-      slug,
+      query.slug,
       query.memories ?? 'keep',
       query.knowledge ?? 'global',
-      { keepCopy: query.keepCopy === 'true' },
     );
     return { deleted: true, knowledgeRenamed };
   }

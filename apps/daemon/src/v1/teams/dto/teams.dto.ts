@@ -288,6 +288,11 @@ export const teamHealthQuerySchema = z.object({
 export class TeamHealthQueryDto extends createZodDto(teamHealthQuerySchema) {}
 
 export const deleteTeamQuerySchema = z.object({
+  slug: z
+    .string()
+    .describe(
+      'The library file to delete, by the name the library lists it under',
+    ),
   memories: z
     .enum(TEAM_MEMORY_FATES)
     .optional()
@@ -299,12 +304,6 @@ export const deleteTeamQuerySchema = z.object({
     .optional()
     .describe(
       'What happens to the documents filed under the team: move them to Global, or delete them; default global',
-    ),
-  keepCopy: z
-    .enum(['true', 'false'])
-    .optional()
-    .describe(
-      'true copies the team’s file to the library’s .backups folder before it is removed; default false',
     ),
 });
 export class DeleteTeamQueryDto extends createZodDto(deleteTeamQuerySchema) {}

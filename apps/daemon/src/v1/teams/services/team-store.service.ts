@@ -1,11 +1,4 @@
-import {
-  mkdir,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
@@ -26,13 +19,14 @@ import {
   type Team,
   TEAM_AGENT_KINDS,
   TEAM_PORTRAIT_SIZE,
+  TEAM_SLUG_MAX_LENGTH,
   type TeamLocation,
   type TeamSummary,
   type TeamWire,
   TeamYamlSchema,
   type UnreadableTeam,
 } from '../teams.types';
-import { backUpTeam } from '../utils/team-backup';
+import { moveTeamToBackups } from '../utils/team-backup';
 import { teamFileHash } from '../utils/team-hash';
 import {
   TEAM_SCHEMA_FILE_NAME,
@@ -256,9 +250,16 @@ export class TeamStoreService {
         const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
         let source: string | null = null;
         let updatedAt = new Date(0).toISOString();
+        const nameUsable =
+          SLUG_RE.test(slug) && slug.length <= TEAM_SLUG_MAX_LENGTH;
         try {
           updatedAt = (await stat(path)).mtime.toISOString();
           source = await readFile(path, 'utf8');
+          if (!nameUsable) {
+            throw new Error(
+              `Rename “${slug}${TEAM_SUFFIX}” to use this team: its file name may hold only letters, digits, - and _, ${TEAM_SLUG_MAX_LENGTH} at most.`,
+            );
+          }
           const team = parseTeamYaml(source);
           teams.push({
             slug,
@@ -279,6 +280,7 @@ export class TeamStoreService {
             slug,
             name: (source === null ? null : statedNameOf(source)) ?? slug,
             path,
+            nameUsable,
             reason: err instanceof Error ? err.message : String(err),
             updatedAt,
           });
@@ -421,34 +423,37 @@ export class TeamStoreService {
   }
 
   /**
-   * Remove a team's file. With `keepCopy` its bytes go to `.backups/` first,
-   * and a copy that cannot be made leaves the file where it is.
+   * Delete a team by the name the library lists its file under, whatever that
+   * name holds. The file moves to `.backups/`, and one that cannot be moved
+   * stays where it is. Its pictures stay with it: the copy names them.
    */
-  async delete(
-    slug: string,
-    { keepCopy = false }: { keepCopy?: boolean } = {},
-  ): Promise<void> {
-    const path = this.fileFor(slug);
-    if (!(await this.exists(path))) {
-      throw new NotFoundException(
-        'TEAM_NOT_FOUND',
-        `No team '${slug}' in the library`,
+  async delete(slug: string): Promise<void> {
+    if (!(await this.slugs()).includes(slug)) {
+      throw this.notFound(slug);
+    }
+    try {
+      await moveTeamToBackups(
+        this.dir,
+        slug,
+        join(this.dir, `${slug}${TEAM_SUFFIX}`),
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw this.notFound(slug);
+      }
+      throw new BadRequestException(
+        'TEAM_COPY_FAILED',
+        `Not deleted, because no copy of its file could be kept: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    if (keepCopy) {
-      try {
-        await backUpTeam(this.dir, slug, await readFile(path));
-      } catch (error) {
-        throw new BadRequestException(
-          'TEAM_COPY_FAILED',
-          `Not deleted, because no copy of its file could be kept: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
-    const named = avatarIdsIn(await readFile(path, 'utf8').catch(() => null));
-    await rm(path);
     await this.announce(slug);
-    void this.avatars?.sweep(named);
+  }
+
+  private notFound(slug: string): NotFoundException {
+    return new NotFoundException(
+      'TEAM_NOT_FOUND',
+      `No team '${slug}' in the library`,
+    );
   }
 
   /**
@@ -538,10 +543,7 @@ export class TeamStoreService {
     try {
       return await readFile(path, 'utf8');
     } catch {
-      throw new NotFoundException(
-        'TEAM_NOT_FOUND',
-        `No team '${slug}' in the library`,
-      );
+      throw this.notFound(slug);
     }
   }
 

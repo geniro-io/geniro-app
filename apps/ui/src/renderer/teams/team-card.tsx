@@ -148,7 +148,9 @@ export function UnreadableTeamCard({
       description={team.reason}
       line={
         <span className="truncate text-destructive">
-          Could not read its file
+          {team.nameUsable
+            ? 'Could not read its file'
+            : 'Its file needs another name'}
         </span>
       }
     />

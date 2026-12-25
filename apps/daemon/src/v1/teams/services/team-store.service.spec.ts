@@ -4,6 +4,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   symlink,
   utimes,
   writeFile,
@@ -264,7 +265,7 @@ describe('TeamStoreService', () => {
       expect(sweep).toHaveBeenLastCalledWith(new Set([PICTURE]));
     });
 
-    it('does not sweep for a refused save, and hands it every picture of a deleted team', async () => {
+    it('does not sweep for a refused save, nor for a deleted team, whose copy keeps its pictures', async () => {
       const { swept, sweep } = storeWithSweep();
       await swept.create(withPicture(WF), 'review-team');
 
@@ -274,7 +275,7 @@ describe('TeamStoreService', () => {
       expect(sweep).not.toHaveBeenCalled();
 
       await swept.delete('review-team');
-      expect(sweep).toHaveBeenCalledWith(new Set([PICTURE]));
+      expect(sweep).not.toHaveBeenCalled();
     });
 
     it('does not run when the delete finds no team', async () => {
@@ -548,10 +549,22 @@ describe('TeamStoreService', () => {
     );
   });
 
-  it('keeps no copy of a deleted team unless one is asked for', async () => {
+  it('keeps a deleted team’s file in the backups, and never lists it again', async () => {
     await store.save('team', WF);
+    const source = await readFile(join(dir, 'team.team.yaml'), 'utf8');
+
     await store.delete('team');
-    expect(await readdir(dir)).toEqual([]);
+
+    expect(await readdir(dir)).toEqual(['.backups']);
+    const [copy] = await readdir(join(dir, '.backups'));
+    expect(await readFile(join(dir, '.backups', copy!), 'utf8')).toBe(source);
+
+    const reopened = new TeamStoreService({ teamsDir: dir });
+    expect(await reopened.list()).toEqual([]);
+    expect(await reopened.listUnreadable()).toEqual([]);
+    expect(await reopened.has('team')).toBe(false);
+    await reopened.create(WF, 'team');
+    expect((await reopened.list()).map(({ slug }) => slug)).toEqual(['team']);
   });
 
   it('keeps a broken file byte for byte before removing it, and touches no other', async () => {
@@ -563,7 +576,7 @@ describe('TeamStoreService', () => {
       'broken',
     ]);
 
-    await store.delete('broken', { keepCopy: true });
+    await store.delete('broken');
 
     expect(await store.listUnreadable()).toEqual([]);
     expect((await readdir(dir)).sort()).toEqual(['.backups', 'good.team.yaml']);
@@ -574,14 +587,105 @@ describe('TeamStoreService', () => {
     expect(await readFile(join(dir, 'good.team.yaml'))).toEqual(good);
   });
 
+  it('gives one of two deletes at once the file and the other a 404, with one copy', async () => {
+    await writeFile(join(dir, 'broken.team.yaml'), 'name: [', 'utf8');
+
+    const answers = await Promise.allSettled([
+      store.delete('broken'),
+      store.delete('broken'),
+    ]);
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(answers.find(({ status }) => status === 'rejected')).toMatchObject({
+      reason: { statusCode: 404, errorCode: 'TEAM_NOT_FOUND' },
+    });
+    const copies = await readdir(join(dir, '.backups'));
+    expect(copies).toHaveLength(1);
+    expect(await readFile(join(dir, '.backups', copies[0]!), 'utf8')).toBe(
+      'name: [',
+    );
+  });
+
+  it('keeps the very file that left the library, not a reading of it', async () => {
+    const path = join(dir, 'broken.team.yaml');
+    await writeFile(path, 'name: [', 'utf8');
+    const { ino } = await stat(path);
+
+    await store.delete('broken');
+
+    const [copy] = await readdir(join(dir, '.backups'));
+    expect((await stat(join(dir, '.backups', copy!))).ino).toBe(ino);
+  });
+
+  it.each([
+    ['a space', 'night-shift copy'],
+    ['unicode and signs', 'qa-équipe (★) #100% + [é]'],
+    ['two dots', '..'],
+    ['a long name', 'n'.repeat(156)],
+    ['the longest name a disk takes', 'n'.repeat(245)],
+    ['a long unicode name', 'ё'.repeat(120)],
+  ])(
+    'lists a file named with %s as one to rename, and deletes just that file',
+    async (_what, slug) => {
+      await store.save('good', WF);
+      const source = SOLO_YAML('Night shift');
+      await writeFile(join(dir, `${slug}.team.yaml`), source, 'utf8');
+
+      expect((await store.list()).map((team) => team.slug)).toEqual(['good']);
+      expect(await store.listUnreadable()).toMatchObject([
+        {
+          slug,
+          name: 'Night shift',
+          nameUsable: false,
+          reason: expect.stringContaining(`Rename “${slug}.team.yaml”`),
+        },
+      ]);
+
+      await store.delete(slug);
+
+      expect((await readdir(dir)).sort()).toEqual([
+        '.backups',
+        'good.team.yaml',
+      ]);
+      const copies = await readdir(join(dir, '.backups'));
+      expect(copies).toHaveLength(1);
+      expect(await readFile(join(dir, '.backups', copies[0]!), 'utf8')).toBe(
+        source,
+      );
+    },
+  );
+
+  it.each(['../outside', '..', '/etc/hosts', 'sub/inner', '.backups/kept', ''])(
+    'deletes nothing for %o, which the library does not list',
+    async (slug) => {
+      const library = join(dir, 'library');
+      await mkdir(join(library, 'sub'), { recursive: true });
+      await mkdir(join(library, '.backups'));
+      const others = [
+        join(dir, 'outside.team.yaml'),
+        join(library, 'sub', 'inner.team.yaml'),
+        join(library, '.backups', 'kept.team.yaml'),
+      ];
+      await Promise.all(others.map((path) => writeFile(path, 'x', 'utf8')));
+
+      await expect(
+        new TeamStoreService({ teamsDir: library }).delete(slug),
+      ).rejects.toMatchObject({ errorCode: 'TEAM_NOT_FOUND' });
+      for (const path of others) {
+        expect(await readFile(path, 'utf8')).toBe('x');
+      }
+    },
+  );
+
   it('leaves the file where it is when no copy of it can be kept', async () => {
     const path = join(dir, 'broken.team.yaml');
     await writeFile(path, 'name: [', 'utf8');
     await writeFile(join(dir, '.backups'), 'in the way', 'utf8');
 
-    await expect(
-      store.delete('broken', { keepCopy: true }),
-    ).rejects.toMatchObject({
+    await expect(store.delete('broken')).rejects.toMatchObject({
       statusCode: 400,
       errorCode: 'TEAM_COPY_FAILED',
     });
@@ -619,6 +723,7 @@ describe('TeamStoreService', () => {
         slug: 'broken',
         name: 'broken',
         path: broken,
+        nameUsable: true,
         reason: expect.stringContaining('YAML parse error'),
         updatedAt: written.toISOString(),
       },
@@ -626,6 +731,7 @@ describe('TeamStoreService', () => {
         slug: 'newer',
         name: 'Night shift',
         path: newer,
+        nameUsable: true,
         reason: expect.stringContaining('members.0.approval'),
         updatedAt: expect.any(String),
       },

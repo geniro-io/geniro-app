@@ -120,8 +120,8 @@ export function TeamPage({
 export interface TeamRepair {
   path: string;
   reason: string;
-  /** Opens a chat whose agent repairs the file. */
-  onFixWithChat: () => void;
+  /** Opens a chat whose agent repairs the file; null for one no chat can take. */
+  onFixWithChat: (() => void) | null;
   opening: boolean;
 }
 
@@ -170,16 +170,18 @@ export function TeamOpening({
               className="h-auto w-full p-0"
             />
             <div className="flex w-full max-w-[420px] flex-wrap items-center justify-center gap-[4px] text-center">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="max-sm:h-touch"
-                busy={repair.opening}
-                onClick={repair.onFixWithChat}>
-                <MessagesSquare className="size-3.5" />
-                Fix with chat
-              </Button>
+              {repair.onFixWithChat === null ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="max-sm:h-touch"
+                  busy={repair.opening}
+                  onClick={repair.onFixWithChat}>
+                  <MessagesSquare className="size-3.5" />
+                  Fix with chat
+                </Button>
+              )}
               <FileActions path={repair.path} editable />
             </div>
           </div>

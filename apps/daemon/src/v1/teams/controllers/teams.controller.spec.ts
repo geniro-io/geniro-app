@@ -49,32 +49,6 @@ describe('who may name a file of the Mac for a team', () => {
   });
 });
 
-describe('DELETE /v1/teams/:slug', () => {
-  it.each([
-    [{}, false],
-    [{ keepCopy: 'false' }, false],
-    [{ keepCopy: 'true' }, true],
-  ] as const)(
-    'with %o keeps a copy of the file: %s',
-    async (query, keepCopy) => {
-      const teamChats = { deleteTeam: vi.fn(async () => []) };
-      const controller = Object.create(
-        TeamsController.prototype,
-      ) as TeamsController;
-      Object.assign(controller, { teamChats });
-
-      await controller.delete('night-shift', query);
-
-      expect(teamChats.deleteTeam).toHaveBeenCalledWith(
-        'night-shift',
-        'keep',
-        'global',
-        { keepCopy },
-      );
-    },
-  );
-});
-
 describe('POST /v1/teams/runs/:runId/actions/:seq/press|dismiss', () => {
   function actionController() {
     const actions = {

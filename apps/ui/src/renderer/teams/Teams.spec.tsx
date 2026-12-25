@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { unsavedEditsSchema } from '../../main/ipc-schemas';
 import { type DaemonHandle } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { DEV_TEAM_VERSIONS } from '../__fixtures__/team-versions';
@@ -1012,6 +1013,7 @@ describe('Teams — a team whose file does not load', () => {
     slug: 'night-shift',
     name: 'Night shift',
     path: '/data/teams/night-shift.team.yaml',
+    nameUsable: true,
     reason: 'members.0.approval: Invalid option',
     updatedAt: '2026-09-05T00:00:00.000Z',
   };
@@ -1163,11 +1165,10 @@ describe('Teams — a team whose file does not load', () => {
   describe('deleted', () => {
     const question = (): string =>
       document.querySelector('[role="dialog"]')?.textContent ?? '';
-    const deletedWithCopy = {
+    const deleted = {
       slug: 'night-shift',
       memories: 'keep',
       knowledge: 'global',
-      keepCopy: 'true',
     };
     const gone = async (): Promise<{
       deleted: boolean;
@@ -1189,7 +1190,7 @@ describe('Teams — a team whose file does not load', () => {
 
       deleteTeam.mockImplementationOnce(gone);
       await press('Delete');
-      expect(deleteTeam).toHaveBeenCalledWith(deletedWithCopy);
+      expect(deleteTeam).toHaveBeenCalledWith(deleted);
       expect(container.textContent).not.toContain('Night shift');
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     });
@@ -1203,14 +1204,40 @@ describe('Teams — a team whose file does not load', () => {
       const before = container.textContent;
       await press('Delete');
 
-      const deleted = await gone();
+      const answered = await gone();
       await announceWrite();
       expect(container.textContent).toBe(before);
 
-      await act(async () => answer.resolve(deleted));
-      expect(deleteTeam).toHaveBeenCalledWith(deletedWithCopy);
+      await act(async () => answer.resolve(answered));
+      expect(deleteTeam).toHaveBeenCalledWith(deleted);
       expect(container.querySelector('[data-slot="team-opening"]')).toBeNull();
       expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('asks only about the file when its name can hold nothing else, and offers no chat', async () => {
+      const slug = 'night-shift copy';
+      const reason = 'Rename “night-shift copy.team.yaml” to use this team';
+      listUnreadableTeams.mockImplementation(async () => [
+        { ...BROKEN, slug, nameUsable: false, reason },
+      ]);
+      listMemories.mockClear();
+      listTeamOverlays.mockClear();
+      await paint(true);
+      expect(container.textContent).toContain('Its file needs another name');
+      expect(container.textContent).not.toContain('Could not read its file');
+      await press('Open Night shift');
+      expect(repairPage()?.textContent).toContain(reason);
+      expect(repairPage()?.textContent).not.toContain('Fix with chat');
+
+      await menuRow('Delete team');
+      expect(question()).toContain('Delete Night shift?');
+      expect(question()).not.toMatch(/could not/i);
+      expect(listMemories).not.toHaveBeenCalled();
+      expect(listTeamOverlays).not.toHaveBeenCalled();
+
+      deleteTeam.mockImplementationOnce(gone);
+      await press('Delete');
+      expect(deleteTeam).toHaveBeenCalledWith({ ...deleted, slug });
     });
 
     it('stays on its page with the reason when the delete is refused', async () => {
@@ -3335,7 +3362,9 @@ describe('Teams — the builder header', () => {
     await press('Delete team');
 
     expect(deleteTeam).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('permanently?');
+    expect(document.body.textContent).toContain('Delete Dev Team?');
+    expect(document.body.textContent).toContain('a copy of it is kept');
+    expect(document.body.textContent).not.toContain('permanently');
 
     await press('Delete');
 
@@ -4366,6 +4395,23 @@ describe('Teams — a window that goes away over edits', () => {
     expect(file.read().team.stages).toEqual([
       { id: 'plan', title: 'Plan', goal: 'Agreed by all' },
     ]);
+  });
+
+  it('names a team of any length in words main takes, so the quit still asks', async () => {
+    const team = teamOf({
+      name: 'Long '.repeat(400).trim(),
+      stages: [{ id: 'plan', title: 'Plan', goal: 'Agreed' }],
+    });
+    teamFile(team);
+    await openBuilder();
+    await openFirstStage();
+    await typeGoal('Agreed by all');
+
+    const unsaved = await quit();
+
+    expect(unsaved).toHaveLength(1);
+    expect(unsaved[0]).toMatch(/^the stages of the team “Long Long/);
+    expect(unsavedEditsSchema.safeParse(unsaved).success).toBe(true);
   });
 
   it('asks nothing about a stages draft the user has discarded', async () => {

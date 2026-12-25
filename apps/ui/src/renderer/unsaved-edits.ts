@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 
+import { UNSAVED_EDIT_NAME_MAX } from '../shared/contracts';
 import { reportRendererIssue } from './debug/report-ui-errors';
+import { clipNoticeText } from './notifications/run-notifications';
 
 /** One autosaved document, as whatever is about to take the page down asks about it. */
 export interface EditedDocument {
@@ -60,7 +62,9 @@ export function answerSaveEdits(requestId: string): void {
         requestId,
         edited
           .filter(({ current }) => current.unsaved())
-          .map(({ current }) => current.name),
+          .map(({ current }) =>
+            clipNoticeText(current.name, UNSAVED_EDIT_NAME_MAX),
+          ),
       ),
     )
     .catch((error: unknown) => {

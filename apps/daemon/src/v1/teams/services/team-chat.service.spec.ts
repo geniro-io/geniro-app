@@ -466,13 +466,13 @@ describe('TeamChatService', () => {
     expect(memory.settleDeletedTeam).toHaveBeenCalledWith(slug, 'forget');
   });
 
-  it('deletes a team whose file does not load like any other, keeping a copy of the file', async () => {
+  it('deletes a team whose file does not load like any other, its file kept in the backups', async () => {
     const { slug } = await store.create(WF);
     await overlays.save(slug, 'p1', { members: {} });
     const { directory, path } = store.locate(slug);
     await writeFile(path, 'name: [');
 
-    await service.deleteTeam(slug, 'keep', 'global', { keepCopy: true });
+    await service.deleteTeam(slug, 'keep');
 
     await expect(store.get(slug)).rejects.toThrow(NotFoundException);
     expect(await overlays.listForTeam(slug)).toEqual([]);

@@ -264,7 +264,7 @@ describe('ImportTeamCard autoReview', () => {
 });
 
 describe('DeleteTeamCard consequences', () => {
-  it('names the team file it deletes', async () => {
+  it('names the team file it deletes and the copy it keeps', async () => {
     const card = new DeleteTeamCard(
       { fork: () => ({}) } as unknown as EntityManager,
       store(),
@@ -283,6 +283,11 @@ describe('DeleteTeamCard consequences', () => {
               label: 'Team file',
               detail: 'crew.team.yaml',
               path: true,
+            },
+            {
+              kind: 'kept',
+              label: 'A copy of its file',
+              detail: 'in the library’s .backups folder',
             },
           ]),
         },

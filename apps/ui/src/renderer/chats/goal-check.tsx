@@ -147,8 +147,8 @@ export function GoalCheckApproval({
     <div
       data-slot="goal-check-approval"
       className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
-      <span className="flex min-w-[140px] flex-1 flex-col">
-        <code className="font-mono text-[12px] break-all whitespace-pre-wrap text-foreground">
+      <span className="flex min-w-0 flex-auto flex-col">
+        <code className="font-mono text-[12px] break-words whitespace-pre-wrap text-foreground">
           {check.command}
         </code>
         {elsewhere ? (
@@ -351,7 +351,7 @@ function Fact({
         title={title}
         className={
           mono
-            ? 'm-0 min-w-0 font-mono text-[12px] break-all whitespace-pre-wrap text-foreground'
+            ? 'm-0 min-w-0 font-mono text-[12px] break-words whitespace-pre-wrap text-foreground'
             : 'm-0 min-w-0 break-words text-foreground'
         }>
         {children}

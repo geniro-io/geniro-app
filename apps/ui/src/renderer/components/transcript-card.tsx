@@ -89,10 +89,13 @@ export function TranscriptCardHeader({
   chips,
   meta,
   aside,
+  wrapTitleOnPhone = false,
   className,
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
+  /** For a title the user must read whole before answering: it wraps below `sm`. */
+  wrapTitleOnPhone?: boolean;
   /**
    * Labels drawn after the title on the same line (a thread's pull request,
    * board card and project). In the gallery the title keeps its width up to
@@ -112,6 +115,7 @@ export function TranscriptCardHeader({
       className={cn(
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
         gallery && 'max-sm:flex-wrap max-sm:gap-y-1',
+        wrapTitleOnPhone && 'max-sm:py-[8px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         className,
       )}>
@@ -123,6 +127,7 @@ export function TranscriptCardHeader({
         </span>
       )}
       <RowText
+        wrapOnPhone={wrapTitleOnPhone}
         className={cn(
           'font-medium',
           gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',

@@ -521,15 +521,104 @@ export function GoalsList({
                         className="flex items-start gap-3 px-3 py-2.5">
                         <GoalStateMark state={state} />
                         <div className="flex min-w-0 flex-1 flex-col">
-                          <span
-                            data-slot="goal-text"
-                            className={cn(
-                              'text-sm leading-snug break-words text-foreground',
-                              goal.status === 'dropped' &&
-                                'text-muted-foreground line-through',
-                            )}>
-                            {goal.text}
-                          </span>
+                          <div className="flex min-w-0 items-start gap-2">
+                            <span
+                              data-slot="goal-text"
+                              className={cn(
+                                'min-w-0 flex-1 text-sm leading-snug break-words text-foreground',
+                                goal.status === 'dropped' &&
+                                  'text-muted-foreground line-through',
+                              )}>
+                              {goal.text}
+                            </span>
+                            {actions === undefined ? null : (
+                              <span
+                                data-slot="goal-actions"
+                                className={cn(
+                                  '-my-[5px] -mr-1 flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover:opacity-100 focus-within:opacity-100',
+                                  PHONE_TOUCH_CLUSTER_CLASS,
+                                )}>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className={PHONE_TOUCH_REACH_TALL_CLASS}
+                                  aria-label={`Edit ${goal.id}`}
+                                  title="Edit"
+                                  disabled={busy}
+                                  onClick={() => startEditing(goal)}>
+                                  <Pencil
+                                    aria-hidden="true"
+                                    className="size-3.5"
+                                  />
+                                </Button>
+                                {inProgress ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className={PHONE_TOUCH_REACH_TALL_CLASS}
+                                    aria-label={`Stop the check of ${goal.id}`}
+                                    title="Stop the check"
+                                    busy={running('stop', goal.id)}
+                                    disabled={held('stop')}
+                                    onClick={() => press('stop')}>
+                                    <Square
+                                      aria-hidden="true"
+                                      className="size-3.5"
+                                    />
+                                  </Button>
+                                ) : waiting ? null : runnable ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className={PHONE_TOUCH_REACH_TALL_CLASS}
+                                    aria-label={`Run the check of ${goal.id}`}
+                                    title="Run check"
+                                    busy={running('run', goal.id)}
+                                    disabled={held('run')}
+                                    onClick={() => press('run')}>
+                                    <Play
+                                      aria-hidden="true"
+                                      className="size-3.5"
+                                    />
+                                  </Button>
+                                ) : goal.status === 'open' ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className={PHONE_TOUCH_REACH_TALL_CLASS}
+                                    aria-label={`Close ${goal.id}…`}
+                                    title="Close with evidence…"
+                                    disabled={busy}
+                                    onClick={() => openClose(goal)}>
+                                    <Check
+                                      aria-hidden="true"
+                                      className="size-3.5"
+                                    />
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className={PHONE_TOUCH_REACH_TALL_CLASS}
+                                    aria-label={`Reopen ${goal.id}`}
+                                    title="Reopen"
+                                    busy={running('reopen', goal.id)}
+                                    disabled={held('reopen')}
+                                    onClick={() => press('reopen')}>
+                                    <RotateCcw
+                                      aria-hidden="true"
+                                      className="size-3.5"
+                                    />
+                                  </Button>
+                                )}
+                              </span>
+                            )}
+                          </div>
                           <GoalMeta
                             goal={goal}
                             state={state}
@@ -551,87 +640,6 @@ export function GoalsList({
                             </p>
                           )}
                         </div>
-                        {actions === undefined ? null : (
-                          <span
-                            data-slot="goal-actions"
-                            className={cn(
-                              '-mt-0.5 -mr-1 flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover:opacity-100 focus-within:opacity-100',
-                              PHONE_TOUCH_CLUSTER_CLASS,
-                            )}>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className={PHONE_TOUCH_REACH_TALL_CLASS}
-                              aria-label={`Edit ${goal.id}`}
-                              title="Edit"
-                              disabled={busy}
-                              onClick={() => startEditing(goal)}>
-                              <Pencil aria-hidden="true" className="size-3.5" />
-                            </Button>
-                            {inProgress ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className={PHONE_TOUCH_REACH_TALL_CLASS}
-                                aria-label={`Stop the check of ${goal.id}`}
-                                title="Stop the check"
-                                busy={running('stop', goal.id)}
-                                disabled={held('stop')}
-                                onClick={() => press('stop')}>
-                                <Square
-                                  aria-hidden="true"
-                                  className="size-3.5"
-                                />
-                              </Button>
-                            ) : waiting ? null : runnable ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className={PHONE_TOUCH_REACH_TALL_CLASS}
-                                aria-label={`Run the check of ${goal.id}`}
-                                title="Run check"
-                                busy={running('run', goal.id)}
-                                disabled={held('run')}
-                                onClick={() => press('run')}>
-                                <Play aria-hidden="true" className="size-3.5" />
-                              </Button>
-                            ) : goal.status === 'open' ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className={PHONE_TOUCH_REACH_TALL_CLASS}
-                                aria-label={`Close ${goal.id}…`}
-                                title="Close with evidence…"
-                                disabled={busy}
-                                onClick={() => openClose(goal)}>
-                                <Check
-                                  aria-hidden="true"
-                                  className="size-3.5"
-                                />
-                              </Button>
-                            ) : (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className={PHONE_TOUCH_REACH_TALL_CLASS}
-                                aria-label={`Reopen ${goal.id}`}
-                                title="Reopen"
-                                busy={running('reopen', goal.id)}
-                                disabled={held('reopen')}
-                                onClick={() => press('reopen')}>
-                                <RotateCcw
-                                  aria-hidden="true"
-                                  className="size-3.5"
-                                />
-                              </Button>
-                            )}
-                          </span>
-                        )}
                       </div>
                       {check === undefined ? null : approval !== null ? (
                         <GoalCheckApproval

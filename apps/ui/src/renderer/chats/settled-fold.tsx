@@ -113,8 +113,11 @@ export function SettledCardHeader({
   title,
   meta,
   aside,
+  wrapTitleOnPhone = false,
 }: {
   fold: SettledFold;
+  /** The open card's title wraps below `sm`; folded, it stays one line. */
+  wrapTitleOnPhone?: boolean;
   /** What the card was about and what came of it: "You approved · Dev team · Saved". */
   summary: string;
   /** Whether it went through: the summary's colour. */
@@ -132,6 +135,7 @@ export function SettledCardHeader({
         title={title}
         meta={meta}
         aside={aside}
+        wrapTitleOnPhone={wrapTitleOnPhone}
       />
     );
   }
@@ -145,6 +149,7 @@ export function SettledCardHeader({
       className="block w-full min-w-0 cursor-pointer text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
       <TranscriptCardHeader
         icon={icon}
+        wrapTitleOnPhone={wrapTitleOnPhone && !fold.collapsed}
         title={
           fold.collapsed && fold.askedBy !== null ? (
             <>

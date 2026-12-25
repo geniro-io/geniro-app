@@ -208,6 +208,7 @@ export function GoalCheckCard({
           outcome={verdict === true}
           summary={settledSummary(verb, summary)}
           icon={<ShieldAlert aria-hidden="true" />}
+          wrapTitleOnPhone
           title={`${who} asks Geniro to check ${what}`}
         />
       )}
@@ -218,27 +219,34 @@ export function GoalCheckCard({
             <div key={entry.goalId} className="flex min-w-0 flex-col gap-[6px]">
               <pre
                 data-slot="goal-check-command"
-                className="m-0 rounded-lg bg-muted px-3 py-2 font-mono text-[12.5px] break-all whitespace-pre-wrap">
+                className="m-0 rounded-lg bg-muted px-3 py-2 font-mono text-[12.5px] break-words whitespace-pre-wrap">
                 {entry.command}
               </pre>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-0.5 text-[12px] text-muted-foreground">
-                <span className="flex min-w-0 items-center gap-1">
+              <div className="flex min-w-0 items-start gap-x-[6px] gap-y-0.5 text-[12px] text-muted-foreground max-sm:flex-col">
+                <span className="flex max-w-1/2 min-w-0 shrink-0 items-start gap-1 max-sm:max-w-full">
                   <FolderOpen
                     aria-hidden="true"
-                    className="size-[13px] shrink-0"
+                    className="mt-[2px] size-[13px] shrink-0"
                   />
                   <span title={entry.folder} className="min-w-0 break-all">
                     {folderLabel(entry.folder, chatFolder)}
                   </span>
                 </span>
-                <span aria-hidden="true">·</span>
-                <span className="flex min-w-0 items-center gap-1">
-                  <Target aria-hidden="true" className="size-[13px] shrink-0" />
-                  <span className="min-w-0 break-words">{entry.goalText}</span>
+                <span aria-hidden="true" className="max-sm:hidden">
+                  ·
                 </span>
-                {entry.timeoutMinutes === DEFAULT_TIMEOUT_MINUTES ? null : (
-                  <span>· {entry.timeoutMinutes} min limit</span>
-                )}
+                <span className="flex min-w-0 items-start gap-1">
+                  <Target
+                    aria-hidden="true"
+                    className="mt-[2px] size-[13px] shrink-0"
+                  />
+                  <span className="min-w-0 break-words">
+                    {entry.goalText}
+                    {entry.timeoutMinutes === DEFAULT_TIMEOUT_MINUTES
+                      ? ''
+                      : ` · ${entry.timeoutMinutes} min limit`}
+                  </span>
+                </span>
               </div>
             </div>
           ))}
@@ -350,11 +358,11 @@ function Side({
           </span>
         ) : null
       ) : (
-        <span className="font-mono text-[12px] break-all whitespace-pre-wrap text-muted-foreground">
+        <span className="font-mono text-[12px] break-words whitespace-pre-wrap text-muted-foreground">
           {check.command}
         </span>
       )}
-      {check !== null && (moved || against === null) ? (
+      {check !== null && other !== null && (moved || against === null) ? (
         <span className="text-[12px] break-all text-muted-foreground">
           in {folderLabel(check.folder, chatFolder)}
           {check.timeoutMinutes === DEFAULT_TIMEOUT_MINUTES
@@ -410,6 +418,7 @@ export function GoalChangeCard({
           outcome={verdict === true}
           summary={settledSummary(verb, before.text)}
           icon={<Lock aria-hidden="true" />}
+          wrapTitleOnPhone
           title={goalChangeTitle(who, card)}
         />
       )}

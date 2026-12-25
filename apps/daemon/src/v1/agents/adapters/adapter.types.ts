@@ -207,6 +207,12 @@ export interface AgentUsage {
    * false alike mean the CLI stated it.
    */
   contextEstimated?: boolean;
+  /**
+   * Whether this turn's own request wrote no reading (an unchanged session
+   * store, a count replayed from an earlier turn), so the window here measures
+   * no request of the current model.
+   */
+  contextCarried?: boolean;
   costUsd: number | null;
   /**
    * Of {@link costUsd}, the part geniro PRICED itself — token counts at the

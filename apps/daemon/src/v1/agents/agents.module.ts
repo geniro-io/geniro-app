@@ -239,6 +239,7 @@ import { ThreadOverviewService } from './services/thread-overview.service';
 import { ThreadReaderService } from './services/thread-reader.service';
 import { ThreadTimelineService } from './services/thread-timeline.service';
 import { TurnFolderService } from './services/turn-folder.service';
+import { UnmeasuredContextStore } from './services/unmeasured-context.store';
 import { UnrecordedSpendStore } from './services/unrecorded-spend.store';
 import { UserQuestionBroker } from './services/user-question.broker';
 import { WallWorkService } from './services/wall-work.service';
@@ -618,8 +619,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     // is `@Optional()` and arrives empty here.
     ModelPriceCatalog,
     PartialStreamService,
-    // The live plane's durable halves — `Run.unrecordedSpend` and `Run.delegateSpend`.
+    // The live plane's durable halves — `Run.unrecordedSpend`, `Run.delegateSpend` and `Run.unmeasuredContext`.
     UnrecordedSpendStore,
+    UnmeasuredContextStore,
     InterruptedSpendService,
     DelegateSpendStore,
     PromptCacheKeepAliveService,

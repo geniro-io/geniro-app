@@ -310,6 +310,7 @@ import {
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../utils/standing-questions';
+import { withoutBreakdown } from '../utils/stored-reading';
 import { memberQuestionIds } from '../utils/team-member-questions';
 import {
   teamProjectCardId,
@@ -3453,6 +3454,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         profileMove?.configDir ?? run.configDir,
       );
     }
+    const dropsWindow =
+      (patch.model !== undefined && patch.model !== run.model) ||
+      (patch.contextWindow !== undefined &&
+        patch.contextWindow !== run.contextWindow);
     const changes = {
       ...(patch.approval !== undefined ? { approval: patch.approval } : {}),
       ...(patch.model !== undefined ? { model: patch.model } : {}),
@@ -3473,10 +3478,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // finished a turn on this machine reports none — so the new model's first
       // turn was drawn against the old model's window (`Context 175% full` after
       // moving a 350k conversation from a 1M model to a 200k one).
-      ...((patch.model !== undefined && patch.model !== run.model) ||
-      (patch.contextWindow !== undefined &&
-        patch.contextWindow !== run.contextWindow)
-        ? { contextWindowTokens: null }
+      ...(dropsWindow
+        ? {
+            contextWindowTokens: null,
+            lastMetricsReading: withoutBreakdown(
+              run.lastMetricsReading ?? null,
+            ),
+          }
         : {}),
       ...(patch.autoCompactPercent !== undefined
         ? { autoCompactPercent: patch.autoCompactPercent }
@@ -3542,6 +3550,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // opens, and this is the only record of what to answer it with.
       this.runPosture.set(runId, patch.approval);
     }
+    if (dropsWindow) {
+      this.contexts.forgetWindow(runId);
+      this.partials.dropWindow(runId, SINGLE_AGENT_NODE);
+    }
     await this.runDao.updateById(runId, changes, em);
     // A turn may have claimed the run DURING the write — after the check above
     // but before the flush — and `sendMessage` snapshots the row in its own
@@ -3561,6 +3573,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.registry.has(runId)
     ) {
       await this.runDao.updateById(runId, { approval: previousApproval }, em);
+      this.announceRefiled(await this.wireOf(run, em));
       throw new ConflictException(
         'RUN_BUSY',
         'a turn started while the approval change was in flight — retry once it settles',
@@ -3582,8 +3595,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         { message: profileMove.notice, severity: 'info' },
       );
     }
-    const previews = await this.wireReads([run], em);
-    return this.toRunWire(run, previews.of(runId));
+    return this.announceRefiled(await this.wireOf(run, em));
   }
 
   /**
@@ -5609,10 +5621,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       await this.rememberContext(runId, SINGLE_AGENT_NODE, {
         contextTokens: event.contextTokens,
-        contextWindowTokens: this.partials.isOwnReading(
+        contextWindowTokens: this.partials.acceptsReading(
           runId,
           SINGLE_AGENT_NODE,
           event.contextModel ?? null,
+          true,
         )
           ? (event.contextWindowTokens ?? null)
           : null,
@@ -6020,8 +6033,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // writes rather than between them, for the reason the next comment gives:
     // resolving after the twin would fix the stored row and leave every
     // client's ring undrawn.
-    const window =
-      reading.contextWindowTokens ?? this.partials.windowFor(runId, ownerKey);
+    const window = this.partials.isWindowDropped(runId, ownerKey)
+      ? null
+      : (reading.contextWindowTokens ??
+        this.partials.windowFor(runId, ownerKey));
     // The in-memory twin FIRST, and unconditionally: it is what every status
     // broadcast is stamped from, so a database write that fails must not also
     // cost every client its reading. Same rule the DAO applies — a half of the
@@ -7514,6 +7529,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // reflects exactly the acknowledged settings. Read as one row, not field
       // by field: `committed.model ?? run.model` would resurrect the old model
       // for a PATCH that deliberately cleared it back to the CLI default.
+      this.partials.resumeWindow(runId, SINGLE_AGENT_NODE);
       const settings =
         (await this.runDao.getById(runId, this.em.fork())) ?? run;
       // Every chat row is created with a mode; the column is nullable only for
@@ -7676,7 +7692,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // because the window it is a share of is learned from the turn that just
       // settled. After `configDir`: the profile resolves the model.
       const autoCompact = await this.turnAutoCompact(
-        run,
+        settings,
         agentKind,
         model ?? null,
         configDir ?? null,
@@ -9134,6 +9150,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   event.contextWindowTokens,
                   event.contextModel ?? null,
                   contextWindow,
+                  true,
                 );
               // The live plane is what lets the meter move DURING the turn
               // instead of only when it ends — and it is EPHEMERAL, so the same
@@ -9179,6 +9196,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 event.usage?.contextWindowTokens ?? null,
                 event.usage?.contextModel ?? null,
                 contextWindow,
+                event.usage?.contextCarried,
               );
               // …and the DURABLE copy of the same pair. It is the same write
               // the live readings above make, taken here because this is the

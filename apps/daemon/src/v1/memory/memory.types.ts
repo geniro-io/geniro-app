@@ -970,16 +970,12 @@ export const MemoryFindingListSchema = z.object({
 export type MemoryFindingList = z.infer<typeof MemoryFindingListSchema>;
 
 /** Entries to merge into one new entry of the user's, with its text as the user saved it. */
-export const MemoryMergeRequestSchema = MemoryTextFieldsSchema.omit({
-  notDuplicateOf: true,
-})
-  .extend({
-    sourceIds: z
-      .array(z.string().min(1).max(200))
-      .min(2)
-      .max(MEMORY_MERGE_SOURCES_MAX),
-  })
-  .refine(notBothScopes, NOT_BOTH_SCOPES);
+export const MemoryMergeRequestSchema = MemoryTextFieldsSchema.extend({
+  sourceIds: z
+    .array(z.string().min(1).max(200))
+    .min(2)
+    .max(MEMORY_MERGE_SOURCES_MAX),
+}).refine(notBothScopes, NOT_BOTH_SCOPES);
 export type MemoryMergeRequest = z.infer<typeof MemoryMergeRequestSchema>;
 
 export const MemoryMergeResultSchema = z.object({

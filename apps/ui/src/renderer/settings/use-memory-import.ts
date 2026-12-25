@@ -129,9 +129,8 @@ export function useMemoryImport({
       if (fresh.nativeMemoryOff) {
         return { switched: false, memory: fresh };
       }
-      const flipped = { ...fresh, nativeMemoryOff: true };
-      await window.geniro.updateSettings({ memory: flipped });
-      return { switched: true, memory: flipped };
+      await window.geniro.patchSettings({ memory: { nativeMemoryOff: true } });
+      return { switched: true, memory: { ...fresh, nativeMemoryOff: true } };
     } catch (err: unknown) {
       onError(String(err));
       return { switched: false, memory: null };

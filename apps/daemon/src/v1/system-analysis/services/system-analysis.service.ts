@@ -21,6 +21,7 @@ import {
 import { MemoryService } from '../../memory/services/memory.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { TeamRecommendationDao } from '../../stats/dao/team-recommendation.dao';
+import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import type { TeamRecommendationRow } from '../../stats/stats.types';
 import {
   type StartSystemAnalysis,
@@ -75,6 +76,7 @@ export class SystemAnalysisService {
     private readonly ledger: TeamRecommendationDao,
     private readonly memory: MemoryService,
     private readonly events: SystemAnalysisEventBus,
+    private readonly usage: UsageEventDao,
     /** The analyses' working folder; a test seam. */
     @Optional() private readonly folder?: string,
   ) {}
@@ -237,9 +239,15 @@ export class SystemAnalysisService {
     });
     const shown = listed.slice(0, page.limit);
     const analyses: SystemAnalysisRow[] = [];
+    const costs = await this.costsOf(shown.map(({ run }) => run.id));
     for (const { run, wire } of shown) {
       analyses.push(
-        rowOf(run, wire, await this.ledger.rowsOfChat(run.id, this.em.fork())),
+        rowOf(
+          run,
+          wire,
+          await this.ledger.rowsOfChat(run.id, this.em.fork()),
+          costs.get(run.id) ?? null,
+        ),
       );
     }
     return {
@@ -249,6 +257,21 @@ export class SystemAnalysisService {
           ? (shown.at(-1)?.wire.createdAt ?? null)
           : null,
     };
+  }
+
+  private async costsOf(
+    runIds: readonly string[],
+  ): Promise<Map<string, number>> {
+    const costs = new Map<string, number>();
+    for (const { runId, costUsd } of await this.usage.rowsByRuns(
+      runIds,
+      this.em.fork(),
+    )) {
+      if (costUsd !== null) {
+        costs.set(runId, (costs.get(runId) ?? 0) + costUsd);
+      }
+    }
+    return costs;
   }
 }
 
@@ -271,6 +294,7 @@ function rowOf(
   run: Run,
   wire: RunWire,
   items: readonly TeamRecommendationRow[],
+  costUsd: number | null,
 ): SystemAnalysisRow {
   const digest = systemDigestOf(run);
   const newestCard = items.reduce(
@@ -285,6 +309,9 @@ function rowOf(
       item.applyAction === 'started',
   ).length;
   const started = card.filter((item) => item.applyAction === 'started').length;
+  const applied = card.filter(
+    (item) => item.outcome === 'applied' && item.applyAction === null,
+  ).length;
   const failed = card.filter((item) => item.outcome === 'failed').length;
   return {
     run: wire,
@@ -294,7 +321,9 @@ function rowOf(
     status: statusOf(run, card, { filed, started, failed }),
     filed,
     started,
+    applied,
     failed,
+    costUsd,
   };
 }
 
@@ -318,5 +347,8 @@ function statusOf(
   if (counts.failed > 0 || (card.length === 0 && run.status === 'failed')) {
     return 'failed';
   }
-  return 'waiting';
+  if (card.length === 0) {
+    return run.status === 'cancelled' ? 'stopped' : 'empty';
+  }
+  return card.some((item) => item.selectedAt !== null) ? 'applied' : 'waiting';
 }

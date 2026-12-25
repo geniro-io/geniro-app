@@ -1,5 +1,5 @@
 import { ArrowUpRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import {
   DEFAULT_KNOWLEDGE,
@@ -14,7 +14,6 @@ import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
-import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -24,6 +23,7 @@ import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { KNOWLEDGE_AGENT_WRITES } from './setting-choices';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
+import { useNestedSetting } from './use-nested-setting';
 
 const DOCUMENTS_HINT =
   "Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app.";
@@ -45,7 +45,8 @@ export function Knowledge({
   /** Opens the Knowledge page; the Documents row is left out without it. */
   onOpenKnowledge?: () => void;
 }): React.JSX.Element {
-  const [knowledge, setKnowledge] = useState<KnowledgeSettings | null>(null);
+  const setting = useNestedSetting('knowledge');
+  const knowledge = setting.value;
   const [error, setError] = useState<string | null>(null);
   const save = useSettingsSave();
   const counts = useKnowledgeCounts(apis, client);
@@ -53,38 +54,24 @@ export function Knowledge({
   // A zoomed Mac window is narrow too, and keeps its segments.
   const phone = isRemoteRuntime() && narrow;
 
-  const readSettings = useLatestCallback((): void => {
-    void window.geniro
-      .getSettings()
-      .then((settings) => setKnowledge(settings.knowledge))
-      .catch((err: unknown) => setError(describeDaemonError(err)));
-  }, []);
-
-  useEffect(readSettings, [readSettings]);
-
   const current = knowledge ?? DEFAULT_KNOWLEDGE;
 
-  const saveSettings = (next: KnowledgeSettings): void => {
-    const before = knowledge;
-    setKnowledge(next);
+  const saveSettings = (patch: Partial<KnowledgeSettings>): void => {
     setError(null);
     save
       .track(
-        ['knowledge'],
-        () => window.geniro.updateSettings({ knowledge: next }),
-        () => saveSettings(next),
+        Object.keys(patch).map((field) => `knowledge:${field}`),
+        () => setting.change(patch),
+        () => saveSettings(patch),
       )
-      .catch((err: unknown) => {
-        setKnowledge(before);
-        setError(describeDaemonError(err));
-      });
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   };
 
   const agentWritesLocked = knowledge === null || !current.enabled;
   const pickAgentWrites = (value: string): void => {
     const picked = KNOWLEDGE_AGENT_WRITES.find(({ id }) => id === value);
     if (picked) {
-      saveSettings({ ...current, agentWrites: picked.id });
+      saveSettings({ agentWrites: picked.id });
     }
   };
 
@@ -95,23 +82,20 @@ export function Knowledge({
 
   return (
     <SettingsGroups>
-      {error !== null && knowledge !== null && (
+      {error !== null && (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
       <SettingsGroup title="Agent knowledge">
         <DataState
           what="knowledge settings"
           data={knowledge}
-          error={error}
+          error={setting.readError}
           loading={
             <LoadingState className="h-auto">
               Loading knowledge settings…
             </LoadingState>
           }
-          onRetry={() => {
-            setError(null);
-            readSettings();
-          }}>
+          onRetry={setting.retry}>
           {() => (
             <SettingsPanel>
               <SettingsPanelRow
@@ -122,9 +106,7 @@ export function Knowledge({
                   id="settings-knowledge-enabled"
                   checked={current.enabled}
                   disabled={knowledge === null}
-                  onCheckedChange={(on) =>
-                    saveSettings({ ...current, enabled: on })
-                  }
+                  onCheckedChange={(on) => saveSettings({ enabled: on })}
                 />
               </SettingsPanelRow>
               <SettingsPanelRow

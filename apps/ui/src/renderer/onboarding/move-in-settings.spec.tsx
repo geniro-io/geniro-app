@@ -179,9 +179,10 @@ beforeEach(() => {
       nativeMemoryOff: false,
     },
   };
-  patchSettings = vi.fn((patch: SettingsDeepPatch) =>
-    Promise.resolve(applySettingsDeepPatch(settings, patch)),
-  );
+  patchSettings = vi.fn((patch: SettingsDeepPatch) => {
+    settings = applySettingsDeepPatch(settings, patch);
+    return Promise.resolve(settings);
+  });
   enqueue = vi.fn((write: () => Promise<Settings>) => write());
   onError = vi.fn<(message: string) => void>();
   install({ getSearchModelState: () => Promise.resolve(searchState()) });

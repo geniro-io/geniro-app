@@ -1,10 +1,16 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
+import type { Subscription } from 'rxjs';
 
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -14,7 +20,7 @@ import {
   instructionPlace,
   samePlace,
 } from '../../agents/utils/instruction-policy';
-import { parseJsonColumn } from '../../agents/utils/json-util';
+import { parseJsonColumn, payloadString } from '../../agents/utils/json-util';
 import {
   KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
@@ -25,7 +31,12 @@ import {
   knowledgePlaceWords,
   placeKeyOf,
 } from '../../knowledge/utils/knowledge-text';
+import type {
+  MemoryChangedEvent,
+  MemoryEntry,
+} from '../../memory/memory.types';
 import { MemoryService } from '../../memory/services/memory.service';
+import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { memoryBodyOf } from '../../memory/utils/lesson-body';
 import { savedEntryOrThrow } from '../../memory/utils/memory-outcome';
 import { shownTitle } from '../../memory/utils/memory-text';
@@ -86,11 +97,17 @@ interface Landed {
  * knowledge document — and names the thread and proposal it came from. A
  * lesson a reflection filed on its own is undone (its entry forgotten,
  * restorable), edited (the entry becomes the user's own) or approved (into
- * the index).
+ * the index). One whose waiting entry is approved or forgotten in the memory
+ * itself is settled on its thread's card too.
  */
 @Injectable()
-export class LessonProposalService {
+export class LessonProposalService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(LessonProposalService.name);
   private readonly deciding = new Set<string>();
+  /** Lessons whose entry this service is writing, which files their outcome itself. */
+  private readonly writing = new Set<string>();
+  private memoryChanges: Subscription | null = null;
+  private following: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly em: EntityManager,
@@ -103,7 +120,102 @@ export class LessonProposalService {
     private readonly projects: ProjectsService,
     private readonly teamChange: TeamChangeService,
     private readonly knowledge: KnowledgeService,
+    private readonly memoryEvents: MemoryEventBus,
   ) {}
+
+  onModuleInit(): void {
+    this.memoryChanges = this.memoryEvents.allChanges().subscribe((event) => {
+      if (event.status === 'pending' || event.change === 'findings') {
+        return;
+      }
+      const own = new Set(this.writing);
+      this.following = this.following
+        .then(() => this.settleWaiting(event, own))
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `lessons not settled after a memory change: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.memoryChanges?.unsubscribe();
+  }
+
+  /** Settles once every memory change so far was followed; for specs. */
+  followed(): Promise<void> {
+    return this.following;
+  }
+
+  /**
+   * Lessons whose entry waited for review and was approved or forgotten outside
+   * the lessons card: their threads' cards are told, or they would go on asking.
+   */
+  private async settleWaiting(
+    event: MemoryChangedEvent,
+    own: ReadonlySet<string>,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const changed =
+      event.memoryId === null
+        ? null
+        : await this.memory.entryById(event.memoryId);
+    const rows = (
+      await this.proposals.list({ statuses: ['saved'] }, em)
+    ).filter(
+      (row) =>
+        ownsEntry(row) &&
+        !own.has(row.id) &&
+        (changed === null || row.resultRef === changed.handle),
+    );
+    for (const row of rows) {
+      if (!(await this.shownWaiting(row, em))) {
+        continue;
+      }
+      const entry = changed ?? (await this.entryOf(row));
+      if (entry?.status === 'pending') {
+        continue;
+      }
+      await this.writeOutcome(
+        row,
+        isLive(entry) ? 'saved' : 'undone',
+        row.resultRef,
+        null,
+      );
+    }
+  }
+
+  /** Whether the newest outcome in the lesson's thread still says it waits for review. */
+  private async shownWaiting(
+    row: LessonProposal,
+    em: EntityManager,
+  ): Promise<boolean> {
+    const outcomes = (
+      await this.items.rowsOfKinds(
+        row.sourceRunId,
+        ['lesson_outcome'],
+        undefined,
+        em,
+      )
+    )
+      .map((item) => parseJsonColumn(item.payload))
+      .filter((payload) => payloadString(payload, 'proposalId') === row.id);
+    return payloadString(outcomes.at(-1), 'status') === 'pending';
+  }
+
+  /** Runs a write to a lesson's own entry whose outcome the caller files. */
+  private async writingEntry<T>(
+    id: string,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    this.writing.add(id);
+    try {
+      return await write();
+    } finally {
+      this.writing.delete(id);
+    }
+  }
 
   async list(query: LessonProposalListQuery): Promise<LessonProposalWire[]> {
     const em = this.em.fork();
@@ -160,14 +272,14 @@ export class LessonProposalService {
       em,
     );
     const named = await this.namedEntriesOf(rows);
-    const pending = await this.pendingEntriesOf(rows);
+    const entries = await this.savedEntriesOf(rows);
     const rooms = await this.instructionsRoomsOf(rows);
     return rows.map((row) =>
       toWire(
         row,
         existing.has(row.sourceRunId),
         named.get(row.id) ?? NO_NAMED_ENTRY,
-        pending.has(row.id),
+        entries.get(row.id) ?? null,
         rooms.get(row.id) ?? null,
       ),
     );
@@ -333,7 +445,9 @@ export class LessonProposalService {
     } else {
       const entry = await this.entryOf(row);
       if (entry !== null && entry.status !== 'forgotten') {
-        await this.memory.setStatus({ kind: 'user' }, entry.id, 'forgotten');
+        await this.writingEntry(row.id, () =>
+          this.memory.setStatus({ kind: 'user' }, entry.id, 'forgotten'),
+        );
       }
     }
     Object.assign(row, {
@@ -357,16 +471,24 @@ export class LessonProposalService {
         'the memory entry this lesson wrote is gone or forgotten',
       );
     }
+    if (!holdsLessonText(entry, row)) {
+      throw new ConflictException(
+        'LESSON_ENTRY_CHANGED',
+        `${entry.handle} was changed after this lesson was saved, and saving here would undo that — change it in Settings → Memory instead`,
+      );
+    }
     savedEntryOrThrow(
-      await this.memory.edit(entry.id, {
-        rev: entry.rev,
-        title: input.title,
-        body: memoryBodyOf(row, input.rule),
-        type: entry.type,
-        projectId: entry.projectId,
-        teamSlug: entry.teamSlug,
-        notDuplicateOf: input.notDuplicateOf,
-      }),
+      await this.writingEntry(row.id, () =>
+        this.memory.edit(entry.id, {
+          rev: entry.rev,
+          title: input.title,
+          body: memoryBodyOf(row, input.rule),
+          type: entry.type,
+          projectId: entry.projectId,
+          teamSlug: entry.teamSlug,
+          notDuplicateOf: input.notDuplicateOf,
+        }),
+      ),
     );
     Object.assign(row, { title: input.title, rule: input.rule });
     await em.flush();
@@ -385,7 +507,9 @@ export class LessonProposalService {
         'the memory entry this lesson wrote is gone or forgotten',
       );
     }
-    await this.memory.setStatus({ kind: 'user' }, entry.id, 'active');
+    await this.writingEntry(row.id, () =>
+      this.memory.setStatus({ kind: 'user' }, entry.id, 'active'),
+    );
     await this.writeOutcome(row, 'saved', row.resultRef, null, 'user');
     return this.wireOf(row, em);
   }
@@ -572,21 +696,18 @@ export class LessonProposalService {
     return wire!;
   }
 
-  /** The lessons whose own memory entry still waits for the user's review. */
-  private async pendingEntriesOf(
+  /** The memory entry each lesson saved to memory names, as it stands now. */
+  private async savedEntriesOf(
     rows: readonly LessonProposal[],
-  ): Promise<Set<string>> {
-    const pending = new Set<string>();
+  ): Promise<Map<string, MemoryEntry>> {
+    const entries = new Map<string, MemoryEntry>();
     for (const row of rows) {
-      if (!ownsEntry(row)) {
-        continue;
-      }
-      const entry = await this.entryOf(row);
-      if (entry?.status === 'pending') {
-        pending.add(row.id);
+      const entry = savedToMemory(row) ? await this.entryOf(row) : null;
+      if (entry !== null) {
+        entries.set(row.id, entry);
       }
     }
-    return pending;
+    return entries;
   }
 
   /**
@@ -1075,6 +1196,18 @@ function savedToMemory(row: LessonProposal): boolean {
   );
 }
 
+function isLive(entry: MemoryEntry | null): boolean {
+  return entry !== null && entry.status !== 'forgotten';
+}
+
+/** Whether the entry still reads as this lesson wrote it. */
+function holdsLessonText(entry: MemoryEntry, row: LessonProposal): boolean {
+  return (
+    entry.title === row.title.trim() &&
+    entry.body === memoryBodyOf(row, row.rule).trim()
+  );
+}
+
 function ownsEntry(row: LessonProposal): boolean {
   return savedToMemory(row) && row.resultRef !== dedupOf(row).handle;
 }
@@ -1094,7 +1227,7 @@ function toWire(
   row: LessonProposal,
   sourceExists: boolean,
   named: NamedEntry,
-  memoryPending: boolean,
+  entry: MemoryEntry | null,
   instructionsRoom: LessonInstructionsRoom | null,
 ): LessonProposalWire {
   const target = targetOf(row);
@@ -1122,8 +1255,8 @@ function toWire(
     instructionsRoom,
     moveUp: named.moveUp,
     entryOtherScope: named.otherScope,
-    undoable: ownsEntry(row) || autoAppliedOf(row) !== null,
-    memoryPending,
+    undoable: isLive(entry) && (ownsEntry(row) || autoAppliedOf(row) !== null),
+    memoryPending: ownsEntry(row) && entry?.status === 'pending',
     sourceExists,
     createdAt: row.createdAt.toISOString(),
     decidedAt: row.decidedAt?.toISOString() ?? null,

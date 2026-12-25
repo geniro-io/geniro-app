@@ -10,6 +10,7 @@ alwaysApply: false
 
 - Sections and their order: `settings/settings-sections.ts`; Settings opens on General (user decision). A count stands only where something waits on the user, and every Settings count reads the one `settingsWaitingCounts`. A section draws no title, lead or icon of its own.
 - A static row's label, hint and description live once, in `settings/catalog/<section>.ts`, and the row spreads `settingRow(entry)`, so search, onboarding and the screen read one text. A row hidden on a paired device is `desktopOnly`.
+- Memory, Lessons and Knowledge read and write their nested object through `useNestedSetting`: one field a write, read again on `onSettingsChanged`, so a phone and the Mac never put back each other's values.
 - Every settings write goes through `useSettingsSave().track` under the keys it writes, so the header reads Saving…, Saved or Not saved with Retry, and a refused write keeps its Retry until the same key is written again. Free text saves through `useDebouncedPersist`; an unsavable value stays on screen with its error and is never written.
 - Settings reads settings.json again on every change announce and after a reconnect, and puts it on screen except where a write is under way or refused (`isCurrent`). Until the first read lands its sections draw no control, and a failed one offers Retry: an empty field there would be typed over the stored text.
 - The custom instructions, the command center's and the reply language go through `useStoredText`: a write lands only over the text this page last read. When both sides changed, neither is written until the user picks Reload or Keep mine.
@@ -52,6 +53,8 @@ alwaysApply: false
 
 ## Memory and lessons
 
+- `useMemoryEditor` is the one entry form of Settings, a team's page and the thread's card: every way out of typed text asks first, a list read again never closes it, and a stale save keeps the text and shows the entry as it stands.
+- A refused press says so beside itself: Undo of the last cleanup in its own row, one in the clean-up dialog on a line that stays in sight while the list scrolls. That dialog keeps one height, so its tabs never move as a list loads, fails or comes back, and a form scrolls its buttons back into sight when a refusal is added above them.
 - An agent's entry not yet approved offers Approve; which entries the index may list: `daemon-memory.md` → _What a run carries_.
 - Least used draws no filters; its batch Forget asks nothing, since Undo covers it; a row's own Forget asks (user decisions). Arming automatic forgetting confirms with the daemon's figure first. The sweep is the daemon's.
 - A merge keeps the narrower scope by default, so a project's facts never turn global unasked.

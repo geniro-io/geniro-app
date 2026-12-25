@@ -11302,7 +11302,7 @@ export interface LessonProposal {
      */
     entryOtherScope: boolean;
     /**
-     * Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names
+     * Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names. False once that entry is forgotten or deleted
      * @type {boolean}
      * @memberof LessonProposal
      */
@@ -16383,6 +16383,12 @@ export interface MergeMemoriesDto {
      * @memberof MergeMemoriesDto
      */
     teamSlug?: string | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof MergeMemoriesDto
+     */
+    notDuplicateOf?: Array<string>;
     /**
      * 
      * @type {Array<string>}
@@ -25512,7 +25518,19 @@ export interface SystemAnalysisRow {
      * @type {number}
      * @memberof SystemAnalysisRow
      */
+    applied: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SystemAnalysisRow
+     */
     failed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SystemAnalysisRow
+     */
+    costUsd: number | null;
 }
 
 
@@ -25577,6 +25595,9 @@ export const SystemAnalysisStatus = {
     Filed: 'filed',
     Started: 'started',
     Kept: 'kept',
+    Applied: 'applied',
+    Empty: 'empty',
+    Stopped: 'stopped',
     Failed: 'failed'
 } as const;
 export type SystemAnalysisStatus = typeof SystemAnalysisStatus[keyof typeof SystemAnalysisStatus];

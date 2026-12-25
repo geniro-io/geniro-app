@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, type Mock, vi } from 'vitest';
 
-import { MEMORY_PROJECTS, MEMORY_TEAMS } from '../__fixtures__/memories';
+import {
+  MEMORY_PROJECTS,
+  MEMORY_TEAMS,
+  memoryEntry,
+} from '../__fixtures__/memories';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as fieldModule from './field';
 import { createLiveValue, type LiveValue } from './live-value';
@@ -82,6 +86,27 @@ function render(
     );
   });
   return { el: container, spies };
+}
+
+function answerSave(
+  spies: Spies,
+  props: Partial<ComponentProps<typeof MemoryForm>>,
+): void {
+  act(() => {
+    root!.render(
+      <MemoryForm
+        value={spies.store}
+        projects={MEMORY_PROJECTS}
+        teams={MEMORY_TEAMS}
+        saving={false}
+        error={null}
+        submitLabel="Save note"
+        onSubmit={spies.onSubmit}
+        onCancel={spies.onCancel}
+        {...props}
+      />,
+    );
+  });
 }
 
 function type(
@@ -205,6 +230,21 @@ describe('MemoryForm', () => {
     const blank = render({ ...VALID, title: '' });
     press(titleField(blank.el), 'Enter');
     expect(blank.spies.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an entry changed elsewhere', { changed: memoryEntry({ rev: 2 }) }],
+    ['a refusal', { error: 'Similar entries exist: m33.' }],
+  ])('keeps its buttons on screen when %s is added above them', (_, answer) => {
+    const { el, spies } = render(VALID);
+    const buttons = el.querySelector<HTMLElement>('[data-keyboard-actions]')!;
+    const reveal = vi.fn();
+    buttons.scrollIntoView = reveal;
+    answerSave(spies, {});
+    expect(reveal).not.toHaveBeenCalled();
+
+    answerSave(spies, answer);
+    expect(reveal).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
   });
 
   it('keeps the typed title and note in its store', () => {

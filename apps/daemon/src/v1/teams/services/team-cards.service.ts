@@ -149,10 +149,12 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     /** The answers no agent has been handed yet. Optional for the positional specs. */
     @Optional() private readonly answerOutbox?: AnswerOutbox,
     @Optional() private readonly goalCards?: GoalCardsService,
-  ) {}
+  ) {
+    // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
+    this.goalCards?.useHost('team', this);
+  }
 
   onModuleInit(): void {
-    this.goalCards?.useHost('team', this);
     this.executor.useLeadProjectCards((runId, change, origin) =>
       this.proposeProjectInstructions(runId, change, origin),
     );

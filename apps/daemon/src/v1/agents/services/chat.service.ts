@@ -733,7 +733,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.turnFolders?.onMoved((runId) => {
       void this.announceMovedRun(runId);
     });
-    this.goalCards?.useHost('chat', this);
   }
 
   /** Every client's copy of a run that moved to another folder. */
@@ -1225,7 +1224,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly goalChecks?: GoalCheckService,
     @Optional() private readonly goalCards?: GoalCardsService,
     @Optional() private readonly goals?: GoalsService,
-  ) {}
+  ) {
+    // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
+    this.goalCards?.useHost('chat', this);
+  }
 
   /**
    * One attachment's bytes for the renderer, base64 in JSON — an `<img src>`

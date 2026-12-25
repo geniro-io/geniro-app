@@ -435,6 +435,12 @@ export function AttentionGallery({
   const split = attentionSplitParts(counts);
   // Side by side, seven three-digit counts do not fit a 360px phone.
   const tiled = split.length > 1;
+  // The words need the room of a full-width gallery; below it a kind is its icon and number, named in its tooltip.
+  const wordsClass = !tiled
+    ? undefined
+    : split.length > 7
+      ? 'max-xl:sr-only'
+      : 'max-lg:sr-only';
   const position =
     cards.length === 0 ? 'Nothing waiting' : `${index + 1} of ${cards.length}`;
   return (
@@ -458,7 +464,7 @@ export function AttentionGallery({
           {split.length === 0 ? null : (
             <span
               data-slot="attention-gallery-split"
-              className="flex min-w-0 items-center gap-[6px] overflow-hidden font-normal max-sm:gap-[4px] max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
+              className="flex min-w-0 items-center gap-[6px] overflow-x-auto font-normal [scrollbar-width:none] max-sm:gap-[4px]">
               {split.map((part) => {
                 const { hue, icon: Icon } = ATTENTION_GROUP_LOOK[part.group];
                 return (
@@ -475,10 +481,7 @@ export function AttentionGallery({
                         'max-sm:h-[36px] max-sm:min-w-[28px] max-sm:flex-col max-sm:justify-center max-sm:gap-[2px] max-sm:px-[3px]',
                     )}>
                     {part.count}
-                    <span className={cn(tiled && 'max-sm:sr-only')}>
-                      {' '}
-                      {part.words}
-                    </span>
+                    <span className={wordsClass}> {part.words}</span>
                   </Tag>
                 );
               })}

@@ -9,6 +9,7 @@ import {
   runRowStatus,
   type RunStatusKind,
   threadRowPhrase,
+  scriptWaitPhrase,
   threadStatusPhrase,
   threadWaitsOf,
 } from './run-status';
@@ -400,6 +401,13 @@ describe('a handed-back script call still running', () => {
     );
     expect(runRowStatus({ ...row, shellsOpen: 0, scriptWaits: [] })).toBe(
       'completed',
+    );
+  });
+
+  it('says a thread held by a goal’s check is checking goals, naming no tool', () => {
+    expect(scriptWaitPhrase(['goals'])).toBe('Checking goals');
+    expect(scriptWaitPhrase(['goals', 'call_agent'])).toBe(
+      'Waiting for 2 script results',
     );
   });
 });

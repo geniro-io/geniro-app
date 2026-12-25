@@ -3,12 +3,12 @@ Talk to your agents, change a team's model in the middle of a run, and review wh
 ## Highlights
 
 ### Talk instead of typing
-Press the microphone in the message field or ⌘D, or hold either while you talk, and your words appear as you speak. Nothing is sent until you send it. Speech is turned into text on your Mac by a model you download once (592 MB), so the sound never leaves it. **Settings → Voice** picks the microphone and the language, and keeps the names you want spelled your way. On a paired phone, use the microphone on its keyboard.
+Press the microphone in the message field or ⌘D, or hold either while you talk, and your words appear as you speak. Nothing is sent until you send it. Dictation turns speech into text on your Mac, with a model you download once (592 MB), and never sends the sound anywhere. macOS allows the microphone for Geniro as a whole, so commands your agents run can use it too. **Settings → Voice** picks the microphone and the language, and keeps the names you want spelled your way. On a paired phone, use the microphone on its keyboard.
 
 ![Dictation settings in Settings → Voice](dictation.png)
 
 ### Change a team member's model mid-run
-Press the agent chip under a team chat's message box and pick another agent, model, effort or profile, for the manager too. Any other member's card in the side panel opens the same menu. The change applies from their next turn, and your saved team stays as it is. A different profile of the same agent keeps the conversation; a different agent starts a new session that brings the conversation so far with it. A failed turn offers the same change right under the error.
+Press the agent chip under a team chat's message box and pick another agent, model, effort or profile, for the manager too. Any other member's card in the side panel opens the same menu. The change applies from their next turn, and your saved team stays as it is. A different profile of the same agent usually keeps the conversation. A different agent, or a profile the conversation can't move to, starts a new session with the recent part of it. A failed turn offers the same change right under the error.
 
 ![The agent menu in a team chat](team-model.png)
 
@@ -44,9 +44,10 @@ Agents build pages from Geniro's own tables, figures, cards, steps, tabs and cha
 - The Teams and Projects pages are laid out anew.
 - The **N more** control above the message box is gone: the chips shrink to icons when they don't fit, and a press shows what one holds.
 - Autopilot can no longer take its cards from Done; a project saved that way starts nothing until you pick another column.
-- Knowledge documents you took off the list of new chats count as reviewed again if you wrote their text or approved it as a proposed change. Agent text you approved another way, such as by adding the document to that list or applying a recommendation, still shows as never reviewed.
-- In **Ask** mode, agents no longer ask for approval to record goals or write team notes. Commands and file changes still ask.
-- An agent's scripts now run your Claude hooks and follow your main checkout's local deny and ask rules, as Claude Code does.
+- Deleting a project now asks about its memories and moves them to Global unless you choose to forget them. Before, they stayed under the deleted project.
+- Taking a knowledge document off the list of new chats no longer clears its review. For documents you took off earlier, the update restores the review where it can tell that you wrote or approved the text; the others still show as never reviewed.
+- In **Ask** mode, agents no longer ask for approval to record goals, team notes or how a thread ended.
+- Reading a file from an agent's script now runs your Claude Read hooks. In a worktree or subfolder, a script's commands, file reads and changes also follow the main checkout's local hooks, deny and ask rules.
 - Geniro runs its Claude agents with GitKraken's Claude plugin off, so GitKraken no longer shows them.
 - A paired phone can no longer sign your agents' accounts out.
 - Grok's `/always-approve` is no longer passed to Grok.
@@ -59,11 +60,11 @@ Agents build pages from Geniro's own tables, figures, cards, steps, tabs and cha
 - Autopilot starts the next card within seconds.
 
 ## Fixed
-- What you type or pick is kept through reloads, lost connections and edits on a second device.
-- Messages, answers and approvals are no longer lost or sent twice on a poor connection.
+- Unsent messages and review notes now survive a reload, and settings or notes changed on a second device are no longer silently overwritten.
+- On a poor connection, a message or answer that doesn't get through is no longer lost without a word.
 - Stop, Retry and Resend do what they say, and a waiting question or decision shows up everywhere.
 - Edits to a team or project from two places no longer overwrite each other.
-- A task card is never deleted from under a working agent, and new files in its folder are kept.
+- A task card is never deleted from under a working agent.
 - The in-app browser says why a page failed, ⌘R reloads the page rather than Geniro, and agents can't read tabs on sites you haven't approved.
-- A folder you open can no longer run programs on your Mac through its git settings, or swap in its own program for your global MCP servers.
+- Viewing a folder's branch, changes and commits no longer runs programs from its git settings, and global MCP servers started with npx or another supported package runner now take their package from outside the open folder.
 - On a phone, Back and the keyboard behave, menus open on iPhone, and buttons that only work on your Mac say so.

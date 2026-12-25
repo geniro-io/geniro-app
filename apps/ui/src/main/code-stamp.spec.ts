@@ -275,6 +275,32 @@ describe('readCodeStamp', () => {
     expect(git(repo, 'status', '--porcelain')).toBe(status);
   });
 
+  it('reads this repository and changes nothing in it, whatever git paths the app was started with', async () => {
+    writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');
+    const plain = await readCodeStamp(repo);
+    const other = newRepository(mkdtempSync(join(root, 'case-')), 'other');
+    const folder = join(repo, '.git');
+    const before = [gitDirState(repo), gitDirState(other)];
+
+    for (const env of [
+      { GIT_COMMON_DIR: folder },
+      { GIT_INDEX_FILE: join(folder, 'index') },
+      { GIT_OBJECT_DIRECTORY: join(folder, 'objects') },
+      { GIT_DIR: join(other, '.git'), GIT_WORK_TREE: other },
+    ]) {
+      for (const [name, value] of Object.entries(env)) {
+        vi.stubEnv(name, value);
+      }
+      try {
+        const reading = await readCodeStamp(repo);
+        expect([gitDirState(repo), gitDirState(other)]).toEqual(before);
+        expect(reading).toEqual(plain);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  });
+
   it('leaves no temporary folder behind, and the launch sweep takes only an old one', async () => {
     // A temporary folder of its own: another spec may be reading a stamp now.
     vi.stubEnv('TMPDIR', mkdtempSync(join(root, 'tmp-')));

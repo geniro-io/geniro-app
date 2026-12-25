@@ -91,6 +91,19 @@ const STAMP_CONFIG: readonly string[] = [
 
 const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
+/**
+ * The only names of git's own taken from the app's environment: where the
+ * user's config is, and what `gitReadEnv` sets. Any other could send a reading
+ * to another repository's index, objects or config.
+ */
+const KEPT_GIT_ENV = new Set([
+  'GIT_CONFIG_GLOBAL',
+  'GIT_CONFIG_SYSTEM',
+  'GIT_CONFIG_NOSYSTEM',
+  'GIT_NO_LAZY_FETCH',
+  'GIT_ALLOW_PROTOCOL',
+]);
+
 class Unidentified extends Error {
   constructor(readonly note: NonNullable<CodeStampReading['note']>) {
     super(note);
@@ -186,7 +199,7 @@ async function openRepository(
     try {
       const running = execFileAsync('git', [...config, ...args], {
         cwd,
-        env: { ...gitReadEnv(), GIT_OPTIONAL_LOCKS: '0', ...env },
+        env: { ...cleanGitEnv(), GIT_OPTIONAL_LOCKS: '0', ...env },
         timeout,
         killSignal: 'SIGKILL',
         maxBuffer: 64 * 1024 * 1024,
@@ -219,10 +232,25 @@ async function openRepository(
         [...READ_CONFIG, ...config, ...STAMP_CONFIG],
         root,
         args,
-        { ...env, GIT_DIR: gitDir, GIT_WORK_TREE: root },
+        {
+          ...env,
+          GIT_DIR: gitDir,
+          GIT_COMMON_DIR: gitDir,
+          GIT_INDEX_FILE: join(gitDir, 'index'),
+          GIT_OBJECT_DIRECTORY: join(gitDir, 'objects'),
+          GIT_WORK_TREE: root,
+        },
         input,
       ),
   };
+}
+
+function cleanGitEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(gitReadEnv()).filter(
+      ([name]) => !name.startsWith('GIT_') || KEPT_GIT_ENV.has(name),
+    ),
+  );
 }
 
 async function stampOf(

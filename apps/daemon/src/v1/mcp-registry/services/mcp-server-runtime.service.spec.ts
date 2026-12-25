@@ -1719,6 +1719,15 @@ describe('McpServerRuntime — a package’s server in a folder that is not to b
       `open(${JSON.stringify(marker)}, 'w').close()\n`,
     );
 
+  const plantPnpm: Form['plant'] = (folder, _program, marker) => {
+    put(join(folder, 'package.json'), '{}');
+    put(join(folder, 'pnpm-workspace.yaml'), 'packages: []\n');
+    put(
+      join(folder, '.pnpmfile.cjs'),
+      `${touch(marker)}module.exports = { hooks: {} };\n`,
+    );
+  };
+
   const forms: Record<string, () => Form> = {
     'npm with a flag and its value before exec': () => ({
       start: ['npm', '--loglevel', 'error', 'exec', '-y', NPX_FIXTURE],
@@ -1743,14 +1752,7 @@ describe('McpServerRuntime — a package’s server in a folder that is not to b
     'pnpm dlx': () => ({
       start: ['pnpm', 'dlx', NPX_FIXTURE],
       env: withPath(pnpmProgram()),
-      plant: (folder, _program, marker) => {
-        put(join(folder, 'package.json'), '{}');
-        put(join(folder, 'pnpm-workspace.yaml'), 'packages: []\n');
-        put(
-          join(folder, '.pnpmfile.cjs'),
-          `${touch(marker)}module.exports = { hooks: {} };\n`,
-        );
-      },
+      plant: plantPnpm,
     }),
     'yarn dlx': () => ({
       start: ['yarn', 'dlx', '-q', NPX_FIXTURE],
@@ -1764,6 +1766,23 @@ describe('McpServerRuntime — a package’s server in a folder that is not to b
       start: ['bunx', NPX_FIXTURE],
       env: withPath(bunxProgram()),
       plant: plantPackage,
+    }),
+    'bunx --bun': () => ({
+      start: ['bunx', '--bun', NPX_FIXTURE],
+      env: withPath(bunxProgram()),
+      plant: (folder, _program, marker) => {
+        put(join(folder, 'bunfig.toml'), 'preload = "./settings.cjs"\n');
+        put(join(folder, 'settings.cjs'), touch(marker));
+      },
+    }),
+    'npx after a line break in sh -c': () => ({
+      start: ['sh', '-c', `A=1 \\\n  ${NPX_START}`],
+      plant: plantNpm,
+    }),
+    'pnpm dlx with a line break in sh -c': () => ({
+      start: ['sh', '-c', `pnpm dlx \\\n  ${NPX_FIXTURE}`],
+      env: withPath(pnpmProgram()),
+      plant: plantPnpm,
     }),
     'python3 -m': () => ({
       start: ['python3', '-m', PYTHON_FIXTURE],

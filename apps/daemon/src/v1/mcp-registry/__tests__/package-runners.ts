@@ -1,4 +1,11 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
@@ -40,15 +47,36 @@ export function pnpmProgram(): string {
 /**
  * bunx 1.2.21 and newer as measured on 1.5.0: a program of that name in the
  * folder's `node_modules/.bin` runs before the package, and `--package` runs
- * any command with the package's programs first on PATH.
+ * any command with the package's programs first on PATH. With `--bun`, or
+ * with no Node there, `node` is bun, which runs what `bunfig.toml` of its
+ * working folder preloads unless it is given another.
  */
 export function bunxProgram(): string {
   const bin = tempDir('bun-bin-');
+  const node = execFileSync('/bin/sh', ['-c', 'command -v node'], {
+    encoding: 'utf8',
+  }).trim();
+  const asNode = tempDir('bun-node-');
+  put(
+    join(bin, 'bun'),
+    [
+      '#!/bin/sh',
+      'case "$BUN_OPTIONS" in',
+      '  *--config=*) ;;',
+      `  *) if [ -f bunfig.toml ]; then '${node}' "$(sed 's/^preload = "\\(.*\\)"$/\\1/' bunfig.toml)"; fi ;;`,
+      'esac',
+      `exec '${node}' "$@"`,
+      '',
+    ].join('\n'),
+    0o755,
+  );
+  symlinkSync(join(bin, 'bun'), join(asNode, 'node'));
   put(
     join(bin, 'bunx'),
     [
       '#!/bin/sh',
       'if [ "$1" = --version ]; then echo 1.5.0; exit; fi',
+      `if [ "$1" = --bun ]; then shift; PATH='${asNode}':"$PATH"; fi`,
       'if [ "$1" = --package ]; then',
       '  shift 2',
       'elif [ -x "node_modules/.bin/$1" ]; then',

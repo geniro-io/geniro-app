@@ -18,8 +18,17 @@ describe('shellCommands', () => {
     ],
     ['a\\ b "c\\"d"', [['a b', 'c"d']]],
     ['npx docs "left open', [['npx', 'docs']]],
+    ['A=1 \\\n  npx \\\n  docs', [['A=1', 'npx', 'docs']]],
+    ['npx\\\n do\\\ncs "a\\\nb"', [['npx', 'docs', 'ab']]],
+    ["echo 'a\\\nb'", [['echo', 'a\\\nb']]],
   ])('reads %s', (text, words) => {
     expect(wordsOf(text)).toEqual(words);
+  });
+
+  it('writes a word without the line breaks the shell drops from it', () => {
+    const [words] = shellCommands('pnpx\\\n "do\\\ncs"');
+
+    expect(words?.map((word) => word.raw)).toEqual(['pnpx', '"docs"']);
   });
 
   it('keeps where each word stands and whether the shell fills it', () => {

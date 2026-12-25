@@ -7,6 +7,8 @@ export interface PlacedWord extends Word {
 }
 
 const SEPARATORS = new Set([';', '&', '|', '(', ')', '`', '\n']);
+/** The shell reads the next line as more of this one. */
+const CONTINUATION = '\\\n';
 /** Words a command may follow in the same breath. */
 const LEADING_WORDS = new Set([
   '!',
@@ -45,6 +47,8 @@ export function shellCommands(text: string): PlacedWord[][] {
       at += 1;
     } else if (/\s/.test(char)) {
       at += 1;
+    } else if (text.startsWith(CONTINUATION, at)) {
+      at += CONTINUATION.length;
     } else if (char === '#') {
       const end = text.indexOf('\n', at);
       at = end < 0 ? text.length : end;
@@ -62,17 +66,23 @@ export function shellCommands(text: string): PlacedWord[][] {
 }
 
 function wordAt(text: string, start: number): PlacedWord | null {
+  let raw = '';
+  let rawFrom = start;
   let read = '';
   let quote = '';
   let expands = false;
   let at = start;
   for (; at < text.length; at += 1) {
     const char = text[at]!;
-    if (char === '\\' && quote !== "'") {
+    if (quote !== "'" && text.startsWith(CONTINUATION, at)) {
+      raw += text.slice(rawFrom, at);
+      at += 1;
+      rawFrom = at + 1;
+    } else if (char === '\\' && quote !== "'") {
       at += 1;
       const next = text[at] ?? '';
-      const kept = quote === '"' && !['"', '\\', '$', '`', '\n'].includes(next);
-      read += `${kept ? char : ''}${next === '\n' ? '' : next}`;
+      const kept = quote === '"' && !['"', '\\', '$', '`'].includes(next);
+      read += `${kept ? char : ''}${next}`;
     } else if (char === '$' && text[at + 1] === '(' && quote !== "'") {
       const end = substitutionEnd(text, at + 1);
       if (end < 0) {
@@ -98,7 +108,13 @@ function wordAt(text: string, start: number): PlacedWord | null {
     }
   }
   return quote === '' && at <= text.length
-    ? { raw: text.slice(start, at), text: read, expands, start, end: at }
+    ? {
+        raw: raw + text.slice(rawFrom, at),
+        text: read,
+        expands,
+        start,
+        end: at,
+      }
     : null;
 }
 

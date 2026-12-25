@@ -27,13 +27,37 @@ const NPM_SHELL_FILE = 'server-shell.sh';
 const RUN_FILE = 'server-run.sh';
 const ENTRY_FILE = 'server-entry.sh';
 const YARN_ENTRY_DIR = 'yarn-entry';
+const BUN_CONFIG_FILE = 'bunfig.toml';
+const BUN_PRELOAD_FILE = 'server-bun.js';
+const BUN_OPTIONS_ENV = 'GENIRO_BUN_OPTIONS';
+
+/**
+ * `bun_settings <program>`: a server bun runs reads `bunfig.toml` and `.env`
+ * in its working folder, so it is given Geniro's own. Only such a server:
+ * the bun another one starts for the project keeps the project's.
+ */
+const BUN_SETTINGS = [
+  'bun_settings() {',
+  '  own=$(cd "${0%/*}" && pwd) program=$(command -v "$1")',
+  '  case "$program:$(readlink "$(command -v node)")" in',
+  '    */bun:* | *:*/bun) ;;',
+  '    *)',
+  "      LC_ALL=C sed -n -e '1p' -e '/^ *exec bun /p' \"$program\" 2>/dev/null |",
+  "        LC_ALL=C grep -qE '^(#!.*[/ ]|  *exec )bun( |$)' || return 0 ;;",
+  '  esac',
+  `  if [ -n "$BUN_OPTIONS" ]; then export ${BUN_OPTIONS_ENV}="$BUN_OPTIONS"; fi`,
+  `  export BUN_OPTIONS="\\"--config=$own/${BUN_CONFIG_FILE}\\" \\"--preload=$own/${BUN_PRELOAD_FILE}\\"\${BUN_OPTIONS:+ $BUN_OPTIONS}"`,
+  '}',
+];
 
 /** Only the npm started in this file's folder is the server's: an `npx` of a package's install script stays where it was called. */
 const NPM_SHELL_TEXT = [
   '#!/bin/sh',
   `folder=$${FOLDER_ENV}`,
   `unset ${FOLDER_ENV} ${NPM_SHELL_ENV}`,
+  ...BUN_SETTINGS,
   'if [ "$npm_lifecycle_event" = npx ] && [ . -ef "${0%/*}" ]; then',
+  '  bun_settings "$(echo "${2%% *}" | tr -d "\'\\"")"',
   '  cd "$folder" || exit 1',
   '  INIT_CWD=$folder',
   '  export INIT_CWD',
@@ -42,9 +66,17 @@ const NPM_SHELL_TEXT = [
   '',
 ].join('\n');
 
-/** Starts the program of the package named first, or, after `-`, the command itself, in the server's folder. */
+/**
+ * Starts the program of the package named first, or, after `-`, the command
+ * itself, in the server's folder. `--installed` only answers whether the
+ * package was installed within a day, as long as bunx keeps one itself.
+ */
 const ENTRY_TEXT = [
   '#!/bin/sh',
+  'if [ "$1" = --installed ]; then',
+  '  [ -n "$(find "${PATH%%:*}" -prune -mtime -1 2>/dev/null)" ]',
+  '  exit',
+  'fi',
   'spec=$1',
   'shift',
   'if [ "$spec" != - ]; then',
@@ -69,6 +101,8 @@ const ENTRY_TEXT = [
   '  fi',
   '  set -- "$name" "$@"',
   'fi',
+  ...BUN_SETTINGS,
+  'bun_settings "$1"',
   `if [ -n "$${FOLDER_ENV}" ]; then cd "$${FOLDER_ENV}" || exit 1; fi`,
   `unset ${FOLDER_ENV}`,
   'exec "$@"',
@@ -107,8 +141,19 @@ const YARN_ENTRY_TEXT = [
   '',
 ].join('\n');
 
+/** Runs in the server first and takes Geniro's options away again, so a bun the server starts reads the project's settings. */
+const BUN_PRELOAD_TEXT = [
+  `const { ${BUN_OPTIONS_ENV}: own } = process.env;`,
+  `delete process.env.${BUN_OPTIONS_ENV};`,
+  'if (own === undefined) delete process.env.BUN_OPTIONS;',
+  'else process.env.BUN_OPTIONS = own;',
+  '',
+].join('\n');
+
 /** The first bun whose `bunx` takes `--package`, as major * 1000000 + minor * 1000 + patch. */
 const BUN_WITH_PACKAGE = 1_002_021;
+/** Before this bun, `bunx --package` starts a command it finds at once without installing the package, so one it cannot find is asked for first. */
+const BUN_INSTALLS_FIRST = 1_004_004;
 
 /**
  * `server-run.sh <kind> <chat folder> <n> <n words as written> <m> <m words of Geniro's> …the rest`:
@@ -117,6 +162,19 @@ const BUN_WITH_PACKAGE = 1_002_021;
  */
 const RUN_TEXT = [
   '#!/bin/sh',
+  'install_package() {',
+  `  entry="\${0%/*}/${ENTRY_FILE}" left=$#`,
+  '  while [ "$left" -gt 0 ]; do',
+  '    word=$1',
+  '    shift',
+  '    left=$((left - 1))',
+  '    [ "$word" != "$entry" ] || break',
+  '    set -- "$@" "$word"',
+  '  done',
+  '  shift "$left"',
+  '  "$@" "$entry" --installed </dev/null >/dev/null 2>&1 ||',
+  '    "$@" geniro-mcp-install </dev/null >/dev/null 2>&1',
+  '}',
   'kind=$1 chat=$(cd "$2" && pwd -P)/ here=$(pwd -P)/ written=$3',
   'shift 3',
   'own=no',
@@ -124,7 +182,8 @@ const RUN_TEXT = [
   'case "$chat" in "$here"*) own=yes ;; esac',
   'if [ "$kind$own" = bunyes ]; then',
   '  version=$(cd "${0%/*}" && "$1" --version 2>/dev/null)',
-  `  if ! echo "$version" | awk -F'[.-]' '{ exit !($1 * 1000000 + $2 * 1000 + $3 >= ${BUN_WITH_PACKAGE}) }'; then`,
+  `  number=$(echo "$version" | awk -F'[.-]' '{ print $1 * 1000000 + $2 * 1000 + $3 }')`,
+  `  if [ "$number" -lt ${BUN_WITH_PACKAGE} ]; then`,
   '    [ -z "$version" ] || echo "geniro: bun $version takes the package from the folder it is started in; update bun to 1.2.21 or newer" >&2',
   '    own=no',
   '  fi',
@@ -135,6 +194,7 @@ const RUN_TEXT = [
   `    export ${FOLDER_ENV}="$PWD"`,
   '    cd "${0%/*}" || exit 1',
   `    if [ "$kind" = npm ]; then export ${NPM_SHELL_ENV}="$PWD/${NPM_SHELL_FILE}"; fi`,
+  `    if [ "$kind" = bun ] && [ "$number" -lt ${BUN_INSTALLS_FIRST} ]; then (install_package "$@"); fi`,
   '  fi',
   '  exec "$@"',
   'fi',
@@ -154,6 +214,8 @@ const RUN_TEXT = [
 
 const FILES: Readonly<Record<string, string>> = {
   'package.json': `${JSON.stringify({ name: 'geniro-mcp-servers', private: true })}\n`,
+  [BUN_CONFIG_FILE]: 'env = false\n',
+  [BUN_PRELOAD_FILE]: BUN_PRELOAD_TEXT,
   [NPM_SHELL_FILE]: NPM_SHELL_TEXT,
   [ENTRY_FILE]: ENTRY_TEXT,
   [RUN_FILE]: RUN_TEXT,

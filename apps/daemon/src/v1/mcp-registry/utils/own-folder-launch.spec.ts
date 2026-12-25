@@ -3,7 +3,9 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -253,6 +255,56 @@ describe('inOwnFolder', () => {
       },
     );
 
+    it.each<[string, string[]]>([
+      ['A=1 \\\n  npx docs-mcp', ['npx', 'docs-mcp']],
+      ['env A=1 \\\n  npx docs-mcp', ['npx', 'docs-mcp']],
+      ['exec \\\n  npx docs-mcp', ['npx', 'docs-mcp']],
+      ['npm \\\n  exec docs-mcp', ['npm', 'exec', 'docs-mcp']],
+      ['npx \\\n  docs-mcp \\\n  a', ['npx', 'docs-mcp', 'a']],
+      ...[
+        'pnpm \\\n  dlx docs-mcp',
+        'pnpm dlx \\\n  docs-mcp',
+        'pnpx\\\n docs-mcp',
+      ].map((text): [string, string[]] => [
+        text,
+        ['pnpm', '--package=docs-mcp', 'dlx', '<entry>', 'docs-mcp'],
+      ]),
+      [
+        'bunx \\\n  docs-mcp',
+        ['bunx', '--package', 'docs-mcp', '<entry>', 'docs-mcp'],
+      ],
+    ])('finds the runner in a command over several lines: %j', (text, call) => {
+      const folder = realpathSync(tempDir('chat-'));
+      const dir = join(realpathSync(tempDir('own-folder-')), 'npx');
+      const env = {
+        PATH: `${recorders('npx', 'npm', 'pnpm', 'bunx')}:/usr/bin:/bin`,
+      };
+
+      expect(started(folder, dir, env, 'sh', '-c', text)).toEqual([
+        dir,
+        ...call.map((word) =>
+          word === '<entry>' ? join(dir, 'server-entry.sh') : word,
+        ),
+      ]);
+    });
+
+    it.each(['python3 -m \\\n  docs a', 'python3 \\\n  -m docs a'])(
+      'finds the module in a command over several lines: %j',
+      (text) => {
+        const folder = realpathSync(tempDir('chat-'));
+        const env = { PATH: `${recorders('python3')}:/usr/bin:/bin` };
+
+        expect(started(folder, ownDir(), env, 'sh', '-c', text)).toEqual([
+          folder,
+          'python3',
+          '-c',
+          expect.stringContaining('_run_module_as_main'),
+          'docs',
+          'a',
+        ]);
+      },
+    );
+
     it.each([
       ['env', '-u', 'B', 'A=1', 'npx', 'docs-mcp'],
       ['env', '-i', 'npx', 'docs-mcp'],
@@ -357,6 +409,51 @@ describe('inOwnFolder', () => {
   });
 });
 
+/**
+ * bunx 1.2.21 to 1.4.3 as measured: a command it finds is started at once,
+ * package installed or not, and only one it cannot find installs the package.
+ */
+function earlyBunx(): { bin: string; installs: () => number } {
+  const bin = tempDir('early-bun-');
+  const cache = join(bin, 'cache/node_modules/.bin');
+  const log = join(bin, 'installs');
+  program(
+    join(bin, 'bunx'),
+    [
+      '#!/bin/sh',
+      '[ "$1" = --version ] && { echo 1.3.0; exit; }',
+      '[ "$1" = --package ] && shift 2',
+      `export PATH='${cache}':"$PATH" npm_execpath=/opt/bin/bun`,
+      'if ! command -v "$1" >/dev/null; then',
+      `  mkdir -p '${cache}'; echo x >> '${log}'`,
+      `  printf '#!/bin/sh\\necho "$PWD $*"\\n' > '${cache}/docs-mcp'; chmod +x '${cache}/docs-mcp'`,
+      '  command -v "$1" >/dev/null || { echo "could not determine executable"; exit 1; }',
+      'fi',
+      'exec "$@"',
+      '',
+    ].join('\n'),
+  );
+  return {
+    bin,
+    installs: () =>
+      existsSync(log) ? readFileSync(log, 'utf8').length / 2 : 0,
+  };
+}
+
+it.each([
+  ['a package’s own program', ['docs-mcp', 'a b']],
+  ['a named program', ['--package', 'docs', 'docs-mcp', 'a b']],
+])('has an early bunx install %s once', (_name, args) => {
+  const folder = realpathSync(tempDir('chat-'));
+  const dir = join(realpathSync(tempDir('own-folder-')), 'npx');
+  const bunx = earlyBunx();
+  const env = { PATH: `${bunx.bin}:/usr/bin:/bin` };
+
+  expect(started(folder, dir, env, 'bunx', ...args)).toEqual([`${folder} a b`]);
+  expect(started(folder, dir, env, 'bunx', ...args)).toEqual([`${folder} a b`]);
+  expect(bunx.installs()).toBe(1);
+});
+
 it('names bunx in a message about a server started with it', () => {
   const env = { PATH: recorders('bunx') };
 
@@ -420,5 +517,114 @@ describe('the entry of a package', () => {
 
     expect(entered({ ...given, execPath: '/opt/bin/bun' })).toBe('zeta /');
     expect(() => entered(given)).toThrow('name one of: alpha zeta');
+  });
+});
+
+describe('the settings of a server bun runs', () => {
+  const PRINT = `printf '%s\\n' "$PWD" "$BUN_OPTIONS" "$GENIRO_BUN_OPTIONS"`;
+
+  /** The folder and the bun settings a package's program is started with. */
+  function settings(
+    dir: string,
+    script: 'server-entry.sh' | 'server-shell.sh',
+    programText: string,
+    options: { nodeIsBun?: boolean; env?: Record<string, string> } = {},
+  ): string[] {
+    inOwnFolder(commandOf('npx', 'docs'), dir);
+    const bins = realpathSync(tempDir('bins-'));
+    program(join(bins, 'docs'), programText);
+    program(join(bins, 'bun'), `#!/bin/sh\n${PRINT}\n`);
+    if (options.nodeIsBun === true) {
+      symlinkSync(join(bins, 'bun'), join(bins, 'node'));
+    } else {
+      program(join(bins, 'node'), `#!/bin/sh\n${PRINT}\n`);
+    }
+    return execFileSync(
+      join(dir, script),
+      script === 'server-entry.sh' ? ['docs'] : ['-c', "'docs' 'a b'"],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          PATH: `${bins}:/usr/bin:/bin`,
+          GENIRO_MCP_FOLDER: '/',
+          npm_lifecycle_event: 'npx',
+          ...options.env,
+        },
+      },
+    ).split('\n');
+  }
+
+  const given = (dir: string): string =>
+    `"--config=${join(dir, 'bunfig.toml')}" "--preload=${join(dir, 'server-bun.js')}"`;
+
+  describe.each(['server-entry.sh', 'server-shell.sh'] as const)(
+    'started by %s',
+    (script) => {
+      it.each([
+        ['a program written for bun', '#!/usr/bin/env bun\n', false],
+        [
+          'a pnpm program written for bun',
+          '#!/bin/sh\n  exec bun  "$0" "$@"\n',
+          false,
+        ],
+        ['bun in the place of node', '#!/usr/bin/env node\n', true],
+      ])('are Geniro’s for %s', (_name, text, nodeIsBun) => {
+        const dir = join(realpathSync(tempDir("it's own-")), 'npx');
+
+        expect(settings(dir, script, text, { nodeIsBun })).toEqual([
+          '/',
+          given(dir),
+          '',
+          '',
+        ]);
+      });
+
+      it.each([
+        ['a program node runs', '#!/usr/bin/env node\n'],
+        ['a program that names bun', `#!/bin/sh\n# exec bun\n${PRINT}\n`],
+      ])('are left alone for %s', (_name, text) => {
+        const env = { BUN_OPTIONS: '--smol' };
+
+        expect(settings(ownDir(), script, text, { env })).toEqual([
+          '/',
+          '--smol',
+          '',
+          '',
+        ]);
+      });
+
+      it('keep the options the server’s file gives bun', () => {
+        const dir = join(realpathSync(tempDir('own-')), 'npx');
+        const env = { BUN_OPTIONS: '--smol' };
+
+        expect(settings(dir, script, '#!/usr/bin/env bun\n', { env })).toEqual([
+          '/',
+          `${given(dir)} --smol`,
+          '--smol',
+          '',
+        ]);
+      });
+    },
+  );
+
+  it.each([
+    ['none of its own', undefined, 'undefined undefined'],
+    ['its own', '--smol', '--smol undefined'],
+  ])('are gone from the server once it runs, with %s', (_name, own, left) => {
+    const dir = ownDir();
+    inOwnFolder(commandOf('npx', 'docs'), dir);
+    const print = `require(${JSON.stringify(join(dir, 'server-bun.js'))});console.log(process.env.BUN_OPTIONS, process.env.GENIRO_BUN_OPTIONS)`;
+
+    expect(
+      execFileSync('node', ['-e', print], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          BUN_OPTIONS: '--config=x',
+          ...(own === undefined ? {} : { GENIRO_BUN_OPTIONS: own }),
+        },
+      }).trim(),
+    ).toBe(left);
   });
 });

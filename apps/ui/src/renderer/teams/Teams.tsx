@@ -1023,6 +1023,15 @@ export function Teams({
     if (current === null) {
       return;
     }
+    const problems = problemsOf(current, []);
+    if (problems.count > 0) {
+      const [issue] = [...problems.blocks.values()].flat();
+      setError(
+        issue?.message ??
+          'Fix the problems marked on this page, then save it as a new team.',
+      );
+      return;
+    }
     const generation = openGeneration.current;
     setError(null);
     try {

@@ -299,6 +299,11 @@ export function NewTaskDialog({
   );
   const where = draft.folder ?? context.project.folder;
   const attachedCount = files.length + uploads.length;
+  const problem =
+    overLimit === 0
+      ? failure
+      : `The description is ${overLimit.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit.`;
+
   const submitButton = (
     <Button disabled={!ready} busy={creating} onClick={() => void submit()}>
       {phone ? 'Add' : 'Add task'}
@@ -448,16 +453,15 @@ export function NewTaskDialog({
             <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
           )}
         </div>
-        {goneProject === null ? null : (
-          <p role="status" className="m-0 type-meta text-attention">
+        {goneProject !== null && problem === null ? (
+          <p
+            role="status"
+            className="m-0 h-[34px] shrink-0 overflow-y-auto text-[12px] leading-[17px] text-attention">
             {goneProject} was deleted, so this task now goes to {projectName}.
           </p>
+        ) : (
+          <FormErrorSlot>{problem}</FormErrorSlot>
         )}
-        <FormErrorSlot>
-          {overLimit === 0
-            ? failure
-            : `The description is ${overLimit.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit.`}
-        </FormErrorSlot>
 
         {phone ? null : (
           <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">

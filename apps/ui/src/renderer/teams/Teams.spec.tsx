@@ -3729,6 +3729,37 @@ describe('Teams — a team deleted while it is open', () => {
     expect(container.textContent).not.toContain('Deleted elsewhere');
     expect(saveStateOf()).toBe('saved');
   });
+
+  it('says what to fix before saving as a new team what the daemon would refuse', async () => {
+    const file = teamFile();
+    await openBuilder();
+    saveTeam.mockImplementation(async () => {
+      throw new Error(
+        'daemon PUT /v1/teams/dev-team failed (409): {"code":"TEAM_CHANGED","message":"changed since this copy was read"}',
+      );
+    });
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => {
+      if (slug === 'dev-team') {
+        throw new Error('daemon GET /v1/teams/dev-team failed (404): gone');
+      }
+      return file.read();
+    });
+
+    await edit();
+    await wait(900);
+    await selectMember('Lead');
+    await openView('role');
+    await type(
+      document.body.querySelector<HTMLInputElement>('#member-name'),
+      '',
+    );
+    await press('Save as new team');
+
+    expect(createTeam).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      'Fix the problems marked on this page, then save it as a new team.',
+    );
+  });
 });
 
 describe('Teams — the knowledge question of a delete', () => {

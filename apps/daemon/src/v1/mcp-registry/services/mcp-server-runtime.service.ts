@@ -24,7 +24,7 @@ import {
 import { fillEnvReferences } from '../utils/env-references';
 import { gatewayDropsOf } from '../utils/gateway-drops';
 import { secretNamesOf } from '../utils/mcp-server-file';
-import { npxInOwnFolder } from '../utils/npx-own-folder';
+import { inOwnFolder } from '../utils/own-folder-launch';
 import { looksSecret } from '../utils/secret-like';
 import { SilentServerRetries } from '../utils/silent-server-retries';
 import {
@@ -422,9 +422,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       definition: stored.hash,
       key: `${revision}\u0000${folder}`,
       command:
-        projectId === null
-          ? npxInOwnFolder(command, this.store.npxDir)
-          : command,
+        projectId === null ? inOwnFolder(command, this.store.npxDir) : command,
     };
   }
 

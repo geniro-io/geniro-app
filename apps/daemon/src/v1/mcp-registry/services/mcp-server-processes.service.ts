@@ -13,6 +13,8 @@ export interface McpServerCommand {
   /** The registry id, for log lines. */
   id: string;
   command: string;
+  /** The program of the server's file, where {@link command} is one of Geniro's that starts it. */
+  shownAs?: string;
   args: readonly string[];
   /** The file's plain values and the Keychain's secret ones, merged. */
   env: Readonly<Record<string, string>>;

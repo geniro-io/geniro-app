@@ -6,9 +6,11 @@ import {
   checkoutStateOf,
 } from '../../agents/utils/repository-root';
 import type {
+  ActiveTask,
   BlockedTask,
   ProjectQueue,
   QueuedTask,
+  RawActiveTask,
 } from '../../projects/projects.types';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -411,6 +413,10 @@ export class TaskQueueService {
       taken.add(root);
       return free;
     });
+    const named = ({ teamSlug, ...task }: RawActiveTask): ActiveTask => ({
+      ...task,
+      teamName: teamSlug === null ? null : (teamNames.get(teamSlug) ?? null),
+    });
     return {
       projectId: raw.projectId,
       enabled: raw.enabled,
@@ -426,10 +432,8 @@ export class TaskQueueService {
       // is broken while the project is disarmed too, and a user who switches
       // autopilot on to find out why nothing happens has been told nothing.
       blocked,
-      active: raw.active.map(({ teamSlug, ...active }) => ({
-        ...active,
-        teamName: teamSlug === null ? null : (teamNames.get(teamSlug) ?? null),
-      })),
+      active: raw.active.map(named),
+      working: raw.working.map(named),
       statusCounts: raw.statusCounts,
     };
   }

@@ -5,6 +5,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { daemonErrorCode, daemonErrorDetail } from '../daemon-api';
 import { randomId } from '../random-id';
 import {
+  goesByItself,
   readStoredQueueState,
   type ReturnedMessage,
   writeStoredQueueState,
@@ -151,14 +152,14 @@ function withEntry<T>(
   entries: ReadonlyMap<string, T>,
   key: string,
   value: T | undefined,
-): Record<string, T> {
+): Map<string, T> {
   const next = new Map(entries);
   if (value === undefined) {
     next.delete(key);
   } else {
     next.set(key, value);
   }
-  return Object.fromEntries(next);
+  return next;
 }
 
 /**
@@ -203,7 +204,7 @@ function forgetStoredCalls(runId: string, scope: string): void {
       queues: kept(Object.entries(queues)),
       paused,
       sending: {},
-      returned: kept(returned),
+      returned: new Map([...returned].filter(([key]) => runOf(key) !== runId)),
     },
     scope,
   );
@@ -244,7 +245,15 @@ export function useCallMessageQueues(
       }
       const key = keyOf(target);
       const before = queuesRef.current[key] ?? EMPTY_CALL_QUEUE;
-      const next = { ...queuesRef.current, [key]: change(before) };
+      const changed = change(before);
+      // A pause ends with the queue it was set on.
+      const next = {
+        ...queuesRef.current,
+        [key]:
+          owedBy(changed).length === 0
+            ? { ...changed, paused: false }
+            : changed,
+      };
       queuesRef.current = next;
       // Written before the POST goes out, not after a render: the page can go at
       // any moment from here.
@@ -271,14 +280,17 @@ export function useCallMessageQueues(
           forcedId = forceRequested.current.get(key) ?? forcedId;
           forceRequested.current.delete(key);
           const state = queuesRef.current[key] ?? EMPTY_CALL_QUEUE;
-          const head = state.messages[0];
+          const head = state.messages.find(
+            (m) => m.id === forcedId || goesByItself(m),
+          );
           if (
             head === undefined ||
             ((state.paused || head.held) && head.id !== forcedId)
           ) {
             return;
           }
-          const posting = { ...head, attempted: true, held: false };
+          const { lostImages: _lost, ...message } = head;
+          const posting = { ...message, attempted: true, held: false };
           const without = (messages: readonly QueuedCallMessage[]) =>
             messages.filter((m) => m.id !== head.id);
           update(target, (s) => ({
@@ -372,11 +384,8 @@ export function useCallMessageQueues(
         images,
         ...(resends === undefined ? {} : { resends }),
       };
-      // A pause outlives an emptied queue here, and not in the storage.
-      const { paused } = queuesRef.current[keyOf(target)] ?? EMPTY_CALL_QUEUE;
       update(target, (s) => ({
         ...s,
-        paused: s.paused || paused,
         failed: null,
         messages: [...s.messages, message],
       }));

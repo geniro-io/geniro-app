@@ -13,6 +13,7 @@ import {
 
 import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { pastDoubleTap } from '../__tests__/changed-question';
 import { withHistoryPages } from '../__tests__/history-page';
 import {
   openModelChip,
@@ -42,8 +43,7 @@ const mocks = vi.hoisted(() => ({
   moveTaskStatus: vi.fn(),
   createTask: vi.fn(),
   deleteTask: vi.fn(),
-  cancelChat: vi.fn(),
-  cancelTeamRun: vi.fn(),
+  unarchiveChat: vi.fn(),
   startTaskRun: vi.fn(),
   readTask: vi.fn(),
   reconcileTasks: vi.fn(),
@@ -84,12 +84,11 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     },
     chats: {
       ...withHistoryPages({ listRunItems: mocks.listRunItems }),
-      cancelChat: mocks.cancelChat,
       // Every card's run reads as a live one; the archived state is
       // task-detail.spec's to pin.
       listChats: async ({ runId }: { runId?: string }) =>
         runId === undefined ? [] : [{ id: runId, archivedAt: null }],
-      unarchiveChat: mocks.cancelChat,
+      unarchiveChat: mocks.unarchiveChat,
       readChatTotals: async () => ({
         totals: {
           turns: 0,
@@ -113,7 +112,6 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     teams: {
       listTeamRuns: async () => [],
       listTeams: mocks.listTeams,
-      cancelTeamRun: mocks.cancelTeamRun,
     },
     labelInstructions: { listLabelInstructions: mocks.listLabelInstructions },
     agents: {},
@@ -160,8 +158,7 @@ beforeEach(() => {
     Promise.resolve(card({ status: moveTaskStatusDto.to })),
   );
   mocks.deleteTask.mockResolvedValue(undefined);
-  mocks.cancelChat.mockResolvedValue(undefined);
-  mocks.cancelTeamRun.mockResolvedValue(undefined);
+  mocks.unarchiveChat.mockResolvedValue(undefined);
   mocks.createTask.mockImplementation(({ createTaskDto }) =>
     Promise.resolve(card({ id: 'new', title: createTaskDto.title })),
   );
@@ -818,6 +815,7 @@ const queueWith = (agentKind: 'claude' | null): void => {
     eligible: [],
     blocked: [],
     active: [{ id: 't1', runId: 'run-1', agentKind }],
+    working: [{ id: 't1', runId: 'run-1', agentKind }],
   } as never);
 };
 
@@ -1145,6 +1143,40 @@ describe('the column surface', () => {
       expect(mocks.reconcileTasks).toHaveBeenCalledTimes(2);
       expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
       expect(cardNode(el)).not.toBeNull();
+    });
+
+    it('stands one full-width column in on a phone, under the status tabs without figures', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(max-width: 639px)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      try {
+        mocks.reconcileTasks.mockReturnValue(new Promise(() => {}));
+        const el = await board();
+
+        const tabs = [...el.querySelectorAll('[aria-pressed]')];
+        expect(tabs.map((tab) => tab.textContent)).toEqual([
+          'Backlog0',
+          'To do0',
+          'In progress0',
+          'In review0',
+          'Done0',
+          'Failed0',
+        ]);
+        expect(
+          tabs.every((tab) => tab.querySelector('.invisible') !== null),
+        ).toBe(true);
+        const stands = [
+          ...el.querySelectorAll('[data-slot="board-column-skeleton"]'),
+        ];
+        expect(
+          stands.map((node) => node.classList.contains('max-sm:hidden')),
+        ).toEqual([false, true, true]);
+        expect(stands[0]!.classList.contains('max-sm:w-full')).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('says the same on a phone, without the status tabs and their zero counts', async () => {
@@ -1693,7 +1725,7 @@ describe('deleting a working card from the board', () => {
   const working = (over: Partial<TaskDto> = {}): TaskDto =>
     card({ status: TaskStatus.InProgress, runId: 'run-1', ...over });
 
-  const deleteWithStop = async (): Promise<void> => {
+  const openDeleteConfirm = async (): Promise<void> => {
     const el = await board();
     await act(async () => {
       cardNode(el).click();
@@ -1708,11 +1740,20 @@ describe('deleting a working card from the board', () => {
         .find((node) => (node.textContent ?? '').includes('Delete task'))!
         .click();
     });
+  };
+
+  const pressConfirm = async (label: string): Promise<void> => {
     await act(async () => {
       [...document.body.querySelectorAll('button')]
-        .find((node) => node.textContent === 'Stop the agent and delete')!
+        .filter((node) => node.textContent === label)
+        .at(-1)!
         .click();
     });
+  };
+
+  const deleteWithStop = async (): Promise<void> => {
+    await openDeleteConfirm();
+    await pressConfirm('Stop the agent and delete');
   };
 
   beforeEach(() => {
@@ -1721,36 +1762,102 @@ describe('deleting a working card from the board', () => {
 
   afterEach(queueIdle);
 
-  it('stops a chat run before it deletes the card', async () => {
+  it('has the daemon stop the agent with the delete', async () => {
     queueWith('claude');
     await deleteWithStop();
 
-    expect(mocks.cancelChat).toHaveBeenCalledWith({ runId: 'run-1' });
-    expect(mocks.cancelTeamRun).not.toHaveBeenCalled();
-    expect(mocks.deleteTask).toHaveBeenCalledWith({ taskId: 't1' });
-    expect(mocks.cancelChat.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.deleteTask.mock.invocationCallOrder[0]!,
-    );
+    expect(mocks.deleteTask).toHaveBeenCalledWith({
+      taskId: 't1',
+      stopAgent: 'true',
+    });
+    expect(cardNode(container!)).toBeNull();
   });
 
-  it('stops a team run through the team cancel', async () => {
-    queueWith(null);
-    await deleteWithStop();
-
-    expect(mocks.cancelTeamRun).toHaveBeenCalledWith({ runId: 'run-1' });
-    expect(mocks.cancelChat).not.toHaveBeenCalled();
-    expect(mocks.cancelTeamRun.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.deleteTask.mock.invocationCallOrder[0]!,
+  it('offers the stop when the delete finds an agent the board had not heard of', async () => {
+    mocks.readProjectQueue.mockImplementation(() => new Promise(() => {}));
+    mocks.deleteTask.mockRejectedValueOnce(
+      new Error(
+        'daemon DELETE /v1/tasks/t1 failed (409): {"code":"TASK_AGENT_WORKING","message":"an agent is working this task"}',
+      ),
     );
+    await openDeleteConfirm();
+    await act(async () => {
+      [...document.body.querySelectorAll('button')]
+        .filter((node) => node.textContent === 'Delete task')
+        .at(-1)!
+        .focus();
+    });
+    const confirm = (): HTMLElement =>
+      document.body.querySelector<HTMLElement>('[role="alertdialog"]') ??
+      document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+
+    await pressConfirm('Delete task');
+
+    expect(mocks.deleteTask).toHaveBeenLastCalledWith({ taskId: 't1' });
+    expect(confirm().textContent).toContain('An agent is working this task');
+    expect(cardNode(container!)).not.toBeNull();
+    expect(document.activeElement?.textContent).toBe('Cancel');
+
+    await pressConfirm('Stop the agent and delete');
+    expect(mocks.deleteTask).toHaveBeenCalledTimes(1);
+
+    await pastDoubleTap();
+    await pressConfirm('Stop the agent and delete');
+
+    expect(mocks.deleteTask).toHaveBeenLastCalledWith({
+      taskId: 't1',
+      stopAgent: 'true',
+    });
+    expect(cardNode(container!)).toBeNull();
+  });
+
+  describe('handed in for review, its agent at work again', () => {
+    beforeEach(() => {
+      mocks.reconcileTasks.mockResolvedValue([
+        working({
+          status: TaskStatus.InReview,
+          reportedAt: '2026-12-01T10:00:00.000Z',
+        }),
+      ]);
+      mocks.readProjectQueue.mockResolvedValue({
+        running: 0,
+        waiting: 0,
+        eligible: [],
+        blocked: [],
+        active: [],
+        working: [{ id: 't1', runId: 'run-1', agentKind: 'claude' }],
+      } as never);
+    });
+
+    it('reads as working on the board and in its panel', async () => {
+      const el = await board();
+
+      expect(cardNode(el).textContent).toContain('Working');
+      expect(cardNode(el).textContent).not.toContain('Report ready');
+      await act(async () => {
+        cardNode(el).click();
+      });
+      expect(document.body.textContent).toContain(
+        'An agent is working this task.',
+      );
+    });
+
+    it('has that agent stopped with the delete', async () => {
+      await deleteWithStop();
+
+      expect(mocks.deleteTask).toHaveBeenCalledWith({
+        taskId: 't1',
+        stopAgent: 'true',
+      });
+    });
   });
 
   it('keeps the card when the stop is refused', async () => {
     queueWith('claude');
-    mocks.cancelChat.mockRejectedValue(new Error('cannot stop'));
+    mocks.deleteTask.mockRejectedValueOnce(new Error('cannot stop'));
     await deleteWithStop();
 
-    expect(mocks.cancelChat).toHaveBeenCalled();
-    expect(mocks.deleteTask).not.toHaveBeenCalled();
+    expect(cardNode(container!)).not.toBeNull();
     expect(document.body.textContent).toContain('cannot stop');
   });
 });
@@ -1897,6 +2004,7 @@ describe("the autopilot's skipped cards on the every-project board", () => {
       eligible: [],
       blocked: blockedRows(projectId),
       active: [],
+      working: [],
     })) as never);
   });
 

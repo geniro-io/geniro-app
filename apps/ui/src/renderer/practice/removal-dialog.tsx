@@ -565,6 +565,7 @@ export function useSampleRemoval(controller: PracticeController): {
         title={title}
         className="max-w-[440px]"
         confirmLabel={phase === 'failed' ? 'Try again' : 'Remove sample items'}
+        asks={JSON.stringify(retryPlan ?? plan)}
         confirmVariant={phase === 'failed' ? 'default' : 'destructive'}
         busyLabel="Removing…"
         cancelLabel={phase === 'failed' ? 'Close' : 'Cancel'}

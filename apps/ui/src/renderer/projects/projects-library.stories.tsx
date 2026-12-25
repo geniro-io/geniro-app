@@ -53,6 +53,7 @@ const queue = (
   queued: [],
   blocked: [],
   active: [],
+  working: [],
   statusCounts:
     running + waiting === 0
       ? {}

@@ -574,6 +574,8 @@ export interface AcpContextReading {
   windowTokens: number | null;
   /** Which model that window belongs to, when the source named one. */
   model: string | null;
+  /** The source's own id for the version these figures were read from. */
+  checkpoint: string;
 }
 
 /**
@@ -1434,6 +1436,8 @@ export class AcpTurnDriver {
    * is drawn from between turns.
    */
   private contextReading: AcpContextReading | null = null;
+  /** The source's checkpoint when this turn's prompt went out; undefined until it has. */
+  private checkpointAtPrompt: string | null | undefined;
   /**
    * When the last reading was taken, so the mid-turn re-read is bounded by the
    * clock rather than by how chatty the agent happens to be.
@@ -2144,6 +2148,7 @@ export class AcpTurnDriver {
     // already holds for the whole of this turn instead of only once the turn
     // ends. A fresh session has written nothing yet and reads as no figure,
     // which is the honest answer for a window that holds nothing.
+    this.checkpointAtPrompt = undefined;
     this.emitContextReading(events);
 
     const modeId = this.pickMode(root);
@@ -2244,6 +2249,13 @@ export class AcpTurnDriver {
     }
     this.conversationAtPrompt =
       this.readSavedConversation(Number.MAX_SAFE_INTEGER)?.messages ?? null;
+    if (this.checkpointAtPrompt === undefined) {
+      // A read that fails here falls back to the one this turn opened with.
+      this.checkpointAtPrompt =
+        this.readContextSource()?.checkpoint ??
+        this.contextReading?.checkpoint ??
+        null;
+    }
     const waiting = this.compaction === null ? [] : this.takeCarriedPrompt();
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
@@ -4342,8 +4354,10 @@ export class AcpTurnDriver {
    * an unmoved figure is not re-published. See {@link CONTEXT_REREAD_MS}.
    */
   private emitContextReading(events: AgentEvent[], everyMs = 0): void {
-    const read = this.session.options.readContext;
-    if (read === undefined || this.session.sessionId === null) {
+    if (
+      this.session.options.readContext === undefined ||
+      this.session.sessionId === null
+    ) {
       return;
     }
     const now = Date.now();
@@ -4351,17 +4365,7 @@ export class AcpTurnDriver {
       return;
     }
     this.lastContextReadAt = now;
-    let reading: AcpContextReading | null;
-    try {
-      reading = read(this.session.sessionId);
-    } catch (err) {
-      this.session.options.logger?.warn(
-        `acp context reading failed (the turn is unaffected): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-      return;
-    }
+    const reading = this.readContextSource();
     if (reading === null || reading.usedTokens === null) {
       return;
     }
@@ -4388,6 +4392,31 @@ export class AcpTurnDriver {
       contextWindowTokens: reading.windowTokens,
       contextModel: reading.model,
     });
+  }
+
+  private readContextSource(): AcpContextReading | null {
+    const read = this.session.options.readContext;
+    if (read === undefined || this.session.sessionId === null) {
+      return null;
+    }
+    try {
+      return read(this.session.sessionId);
+    } catch (err) {
+      this.session.options.logger?.warn(
+        `acp context reading failed (the turn is unaffected): ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return null;
+    }
+  }
+
+  /** Whether `reading` comes from no checkpoint this turn's request wrote. */
+  private isCarried(reading: AcpContextReading): boolean {
+    return (
+      this.checkpointAtPrompt === undefined ||
+      reading.checkpoint === this.checkpointAtPrompt
+    );
   }
 
   /**
@@ -4575,6 +4604,9 @@ export class AcpTurnDriver {
       // reading, the consumer shows the count with no denominator rather than
       // this client claiming a window no agent stated.
       contextWindowTokens: this.contextReading?.windowTokens ?? null,
+      ...(this.contextReading !== null && this.isCarried(this.contextReading)
+        ? { contextCarried: true }
+        : {}),
       // From the same reading as the window and never on its own: a model id
       // here is a label ON that denominator, so one without the other names
       // something no figure is being measured against.

@@ -37,6 +37,7 @@ const queue = (
   queued: [],
   blocked: [],
   active: [],
+  working: [],
   statusCounts: {},
   ...over,
 });

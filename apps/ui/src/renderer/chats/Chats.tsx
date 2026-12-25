@@ -250,6 +250,7 @@ import {
   type ContextFigures,
   freshestFigures,
   useContextRing,
+  withoutDroppedWindow,
 } from './chat-context';
 import { chatExportBaseName } from './chat-export-name';
 import { ChatHeader } from './chat-header';
@@ -402,6 +403,7 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { addToHeldAnswer } from './question-draft';
+import { goesByItself } from './queued-message-store';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
@@ -765,6 +767,7 @@ import {
   type WaitingCardEntry,
 } from './waiting-cards';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
+import { connectPresses } from './waiting-presses';
 import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
@@ -3429,13 +3432,12 @@ export function Chats({
         return;
       }
       setError(null);
+      const label = runLabel(run, teamNames, identities);
       void (async () => {
         try {
           const doc = await chatApi.exportChat({ runId });
           await window.geniro.saveChatExport({
-            suggestedName: chatExportBaseName(
-              runLabel(run, teamNames, identities),
-            ),
+            suggestedName: chatExportBaseName(label),
             // Indented rather than compact: this file exists to be read and
             // pasted into a bug report, and two spaces is the difference
             // between a diffable document and one very long line.
@@ -3447,7 +3449,7 @@ export function Chats({
             markdown: chatToMarkdown(doc),
           });
         } catch (err) {
-          setError(stripFailureOf(err, { action: 'export the chat' }));
+          setError(stripFailureOf(err, { action: `export “${label}”` }));
         }
       })();
     },
@@ -6404,6 +6406,10 @@ export function Chats({
       } else if (daemonAnswerLost(err)) {
         answerLost(box);
       }
+      const openRunId = activeRunIdRef.current;
+      if (openRunId !== null && openRunId !== box) {
+        return;
+      }
       const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
       const refused = stripFailureOf(err, { action: 'start the chat' });
       const { message, detail } = lost ?? refused;
@@ -6428,8 +6434,8 @@ export function Chats({
     tracePress,
   ]);
 
-  // What the queue sends through, and what it reports. A drain's failure is
-  // shown only in the chat it happened in — a background drain's banner would
+  // What the queue sends through, and what it reports. A failure is shown only
+  // in the chat it happened in — a banner for a thread left meanwhile would
   // name a failure over a transcript that has nothing to do with it. A Send-now
   // that started the turn itself turns the working state off again.
   useEffect(() => {
@@ -6463,19 +6469,13 @@ export function Chats({
         }
       },
       onFailed: (runId, err, { steer, wasWorking }) => {
-        if (steer) {
-          if (!wasWorking) {
-            setStreaming(false);
-          }
-          const failure = sendFailureOf(err, 'queue');
-          setError(failure.message);
-          setSendFailure({ box: runId, ...failure, retry: false });
+        if (runId !== activeRunIdRef.current) {
           return;
         }
-        if (runId === activeRunIdRef.current) {
-          const failure = sendFailureOf(err, 'queue');
-          setError(failure.message);
-          setSendFailure({ box: runId, ...failure, retry: false });
+        const failure = sendFailureOf(err, 'queue');
+        setError(failure.message);
+        setSendFailure({ box: runId, ...failure, retry: false });
+        if (!steer || !wasWorking) {
           setStreaming(false);
         }
       },
@@ -6786,14 +6786,18 @@ export function Chats({
       // clears the working state. `cancelled: false` means nothing was in flight
       // (the turn already finished), so clear it here rather than stay on Stop.
       if (!cancelled) {
-        setStreaming(false);
+        if (runId === activeRunIdRef.current) {
+          setStreaming(false);
+        }
         if (queueReleasedBy(runId, 'cancelled') && hasQueuedMessages(runId)) {
           drainQueueRef.current(runId);
         }
       }
     } catch (err) {
       stopFailed(runId);
-      setError(stripFailureOf(err, { action: 'stop the turn' }));
+      if (runId === activeRunIdRef.current) {
+        setError(stripFailureOf(err, { action: 'stop the turn' }));
+      }
     }
   }, [
     chatApi,
@@ -7127,14 +7131,12 @@ export function Chats({
   );
   const pressRaisedWorkingRef = useRef(false);
   const beforeHostedPress = useLatestCallback(
-    async (action: LiveAction): Promise<void> => {
+    async (runId: string | null, action: LiveAction): Promise<void> => {
       if (pressStartsTurn(action)) {
-        pressRaisedWorkingRef.current = await startHostedTurn(
-          activeRunIdRef.current,
-        );
+        pressRaisedWorkingRef.current = await startHostedTurn(runId);
         return;
       }
-      await runPageGuard(activeRunIdRef.current);
+      await runPageGuard(runId);
     },
     [startHostedTurn],
   );
@@ -7159,11 +7161,12 @@ export function Chats({
       ),
     [runState.surfaces],
   );
-  const hostedSurfacePress = useLatestCallback(async (): Promise<void> => {
-    pressRaisedWorkingRef.current = await startHostedTurn(
-      activeRunIdRef.current,
-    );
-  }, []);
+  const hostedSurfacePress = useLatestCallback(
+    async (runId: string): Promise<void> => {
+      pressRaisedWorkingRef.current = await startHostedTurn(runId);
+    },
+    [],
+  );
   const hostedSurfaceSettled = useLatestCallback((taken: boolean): void => {
     if (pressRaisedWorkingRef.current && !taken) {
       refuseHostedTurn();
@@ -7185,7 +7188,9 @@ export function Chats({
             teamPress: activeTeamId === null ? null : teamApi,
             versions: surfaceVersions,
             turnOpen: runState.turnStartedAt !== null,
-            beforePress: pressGuarded ? hostedSurfacePress : null,
+            beforePress: pressGuarded
+              ? () => hostedSurfacePress(activeRunId)
+              : null,
             pressSettled: pressGuarded ? hostedSurfaceSettled : null,
           },
     [
@@ -7203,10 +7208,14 @@ export function Chats({
   const pressHooks: PressHooks = pressGuarded
     ? {
         replyTo,
-        beforePress: beforeHostedPress,
+        beforePress: (action) => beforeHostedPress(activeRunId, action),
         onPressSettled: hostedPressSettled,
       }
     : { replyTo };
+  useEffect(
+    () => connectPresses({ chats: chatApi, teams: teamApi }, client),
+    [chatApi, teamApi, client],
+  );
   /** The agents' buttons on this chat, and their press — see `useChatActions`. */
   const pressableActions = useChatActions(
     activeTeamId === null ? chatApi : teamApi,
@@ -7494,7 +7503,8 @@ export function Chats({
       reconnectNonce,
       arrived.turnEnds,
       client,
-      nodeReadingsNonce,
+      // The row's team hash moves with another client's member change too.
+      `${nodeReadingsNonce}:${activeRun?.teamHash ?? ''}`,
     );
   const nodeLiveCosts = useSettlingLiveText(
     liveText,
@@ -10415,7 +10425,10 @@ export function Chats({
     activeRunId === null || activeFacts === null
       ? null
       : followUpButton(
-          followUpDelivery({ ...activeFacts, queued: queued.length > 0 }),
+          followUpDelivery({
+            ...activeFacts,
+            queued: queued.some(goesByItself),
+          }),
           activeParkedReason,
           pausedQueues.has(activeRunId),
         );
@@ -10868,8 +10881,17 @@ export function Chats({
               (live?.contextTokens === null ||
                 live?.contextTokens === undefined) &&
               thread.contextEstimated === true,
-            contextWindowTokens:
-              live?.contextWindowTokens ?? thread.contextWindowTokens ?? null,
+            contextWindowTokens: withoutDroppedWindow(
+              {
+                tokens: null,
+                window:
+                  live?.contextWindowTokens ??
+                  thread.contextWindowTokens ??
+                  null,
+              },
+              nodeReadings.get(memberId),
+              live,
+            ).window,
             spentTokens: spend?.tokens ?? thread.spentTokens ?? null,
             ...(spend?.costUsd !== null && spend?.costUsd !== undefined
               ? spentOf(spend)
@@ -11088,7 +11110,11 @@ export function Chats({
       const row = nodeReadings.get(memberId);
       const own = liveText.get(memberId);
       if ((own?.contextTokens ?? null) !== null) {
-        return freshestFigures([own, row, nodeActivity]);
+        return withoutDroppedWindow(
+          freshestFigures([own, row, nodeActivity]),
+          row,
+          own,
+        );
       }
       // Asked of the live plane DIRECTLY rather than of the thread's own
       // figure, which now falls back to the durable row: without that the two
@@ -11102,7 +11128,11 @@ export function Chats({
               ?.contextTokens ?? null) !== null,
         );
       if (liveThread !== undefined) {
-        return freshestFigures([liveThread]);
+        return withoutDroppedWindow(
+          freshestFigures([liveThread]),
+          row,
+          liveText.get(partialOwnerKey(memberId, liveThread.id)),
+        );
       }
       // Then the newest call thread carrying a DURABLE reading — but only for a
       // node that runs nothing BUT calls. `node_state` is written on every
@@ -11117,7 +11147,11 @@ export function Chats({
             .reverse()
             .find((thread) => (thread.contextTokens ?? null) !== null);
       if (durableThread !== undefined) {
-        return freshestFigures([durableThread]);
+        return withoutDroppedWindow(
+          freshestFigures([durableThread]),
+          row,
+          null,
+        );
       }
       // The daemon's own `node_state` row, which outranks the transcript for
       // the reason the run row outranks it on a chat: it moves with every
@@ -11125,7 +11159,11 @@ export function Chats({
       // per SETTLED turn. This is the source that makes a reloaded window — or
       // a node parked in `await_agent`, which emits nothing for minutes — draw
       // a ring at all.
-      return freshestFigures([row, nodeActivity]);
+      return withoutDroppedWindow(
+        freshestFigures([row, nodeActivity]),
+        row,
+        null,
+      );
     };
     const known = wfNodes.agents.map((node): AgentDisplay => {
       const nodeActivity = activity.get(node.id);
@@ -13435,7 +13473,9 @@ export function Chats({
       paused={activeRun ? pausedQueues.has(activeRun.id) : false}
       advancing={streaming}
       awaitsAnswer={queueAwaitsAnswer}
-      onTogglePause={messageQueue.togglePause}
+      onTogglePause={
+        queueRows.some(goesByItself) ? messageQueue.togglePause : null
+      }
     />
   );
   const renderComposerShelf = (): React.JSX.Element => (

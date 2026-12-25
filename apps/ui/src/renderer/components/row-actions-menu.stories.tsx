@@ -27,6 +27,16 @@ export const Disabled: Story = {
   args: { disabled: true },
 };
 
+/** Held open on a pick the screen is still reading the answer for. */
+export const Held: Story = {
+  args: {
+    held: true,
+    items: [
+      { value: 'remove', label: 'Remove', hint: 'Checking…', busy: true },
+    ],
+  },
+};
+
 export const Empty: Story = {
   args: { items: [] },
 };

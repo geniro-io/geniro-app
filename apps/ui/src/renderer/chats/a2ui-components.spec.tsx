@@ -68,7 +68,7 @@ const STATE: SurfaceState = {
   error: null,
   model: {},
   highlighted: new Set<string>(),
-  phase: { kind: 'idle' },
+  phases: new Map(),
   setValue: vi.fn(),
   press: vi.fn(),
   readMedia: vi.fn(),

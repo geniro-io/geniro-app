@@ -209,6 +209,38 @@ export class TaskRunsService implements OnModuleInit {
   }
 
   /**
+   * Delete a card, never from under an agent. One at work on it is stopped
+   * first when the caller asked for that, and the delete is refused otherwise,
+   * with nothing changed: a board that has not read the queue yet, or another
+   * agent, does not know. Every delete of a card comes through here.
+   */
+  async removeCard(
+    taskId: string,
+    stopAgent = false,
+  ): Promise<{ deleted: boolean }> {
+    if (this.tasks.isStarting(taskId)) {
+      throw new ConflictException(
+        'TASK_RUN_STARTING',
+        'an agent is being started on this task — delete it once it has started',
+      );
+    }
+    const task = await this.taskDao.getById(taskId, this.em.fork());
+    const run = task === null ? null : await this.queue.runAtWorkOn(task);
+    if (run !== null) {
+      if (!stopAgent) {
+        throw new ConflictException(
+          'TASK_AGENT_WORKING',
+          'an agent is working this task, so it was not deleted — stop the agent first, or delete the task on the board, which stops it',
+        );
+      }
+      await (run.teamId === null
+        ? this.chats.cancel(run.id)
+        : this.executor.cancel(run.id));
+    }
+    return this.tasks.remove(taskId);
+  }
+
+  /**
    * Run `fn` after every start already queued for this project.
    *
    * The chain is kept on failures too — a start that threw still finished, and

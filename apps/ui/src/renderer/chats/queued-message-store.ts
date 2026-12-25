@@ -11,6 +11,8 @@ export interface QueuedMessage {
   clientMessageId?: string;
   text: string;
   images: SendMessageDtoImagesInner[];
+  /** How many of its pictures were too large for the device to keep through a reload. */
+  lostImages?: number;
   /** The `deliveryId`s of the "not sent" messages it sends again. */
   resends?: string[];
   pressTrace?: SendMessageDtoPressTrace;
@@ -23,12 +25,21 @@ export interface ReturnedMessage {
   reason: string;
 }
 
+/**
+ * Whether the queue may send this message itself. One that lost its pictures
+ * goes out only when the user presses Send on it, whatever becomes of the rest.
+ */
+export function goesByItself(message: { lostImages?: number }): boolean {
+  return message.lostImages === undefined;
+}
+
 /** What a reload hands back: the queues, and which of them must not drain. */
 export interface RestoredQueueState {
   queues: Record<string, QueuedMessage[]>;
   /**
-   * Runs whose queue comes back PAUSED — the ones the user paused, and any
-   * whose head was mid-send when the page went away. That message may or may
+   * Runs whose queue comes back PAUSED — the ones the user paused, any whose
+   * pictures the device could not keep, and any whose head was mid-send when the
+   * page went away. That last message may or may
    * not have reached the daemon (the reply is what was lost), so re-sending it
    * unasked risks the agent being told twice; held, the user can see it in the
    * strip beside the transcript that says whether it landed, and release it.
@@ -43,7 +54,7 @@ export interface QueueStateToStore {
   paused: ReadonlySet<string>;
   /** The message each run's drain has in flight, by run id. */
   sending: Readonly<Record<string, string>>;
-  returned?: Readonly<Record<string, ReturnedMessage>>;
+  returned?: ReadonlyMap<string, ReturnedMessage>;
 }
 
 const STORAGE_KEY = 'geniro.queuedMessages';
@@ -149,7 +160,8 @@ export function readStoredQueueState(
 /**
  * Save the queues. Images are base64 and can overrun the storage quota, so a
  * write that is refused is retried with the TEXT alone — the words are most of
- * a message, and keeping them beats keeping nothing. A pause is only stored for
+ * a message, and keeping them beats keeping nothing — and with how many
+ * pictures each message lost, so none goes out short of them unasked. A pause is only stored for
  * a run that still has a queue, so it can never outlive the messages it held.
  */
 export function writeStoredQueueState(
@@ -161,13 +173,15 @@ export function writeStoredQueueState(
     Object.entries(state.queues).filter(([, list]) => list.length > 0),
   );
   const paused = [...state.paused].filter((runId) => runId in queues);
+  const losing = Object.keys(queues).filter((runId) =>
+    queues[runId]?.some((message) => message.images.length > 0),
+  );
   const sending = Object.fromEntries(
     Object.entries(state.sending).filter(([runId]) => runId in queues),
   );
-  const returned =
-    state.returned === undefined || Object.keys(state.returned).length === 0
-      ? undefined
-      : state.returned;
+  const returned = state.returned?.size
+    ? Object.fromEntries(state.returned)
+    : undefined;
   try {
     if (Object.keys(queues).length === 0 && returned === undefined) {
       localStorage.removeItem(key);
@@ -182,12 +196,21 @@ export function writeStoredQueueState(
       const textOnly = Object.fromEntries(
         Object.entries(queues).map(([runId, list]) => [
           runId,
-          list.map((message) => ({ ...message, images: [] })),
+          list.map((message) =>
+            message.images.length === 0
+              ? message
+              : { ...message, images: [], lostImages: message.images.length },
+          ),
         ]),
       );
       localStorage.setItem(
         key,
-        JSON.stringify({ queues: textOnly, paused, sending, returned }),
+        JSON.stringify({
+          queues: textOnly,
+          paused: [...paused, ...losing],
+          sending,
+          returned,
+        }),
       );
     } catch {
       // Storage is unavailable: the in-memory queue still works.
@@ -213,6 +236,8 @@ function isQueuedMessage(value: unknown): value is QueuedMessage {
       typeof candidate.clientMessageId === 'string') &&
     typeof candidate.text === 'string' &&
     Array.isArray(candidate.images) &&
+    (candidate.lostImages === undefined ||
+      typeof candidate.lostImages === 'number') &&
     (candidate.resends === undefined || Array.isArray(candidate.resends))
   );
 }

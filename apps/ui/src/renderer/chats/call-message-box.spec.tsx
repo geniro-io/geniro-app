@@ -28,6 +28,7 @@ import {
   type CallMessageChannel,
   CallMessageChannelContext,
 } from './call-message-box';
+import { writeStoredQueueState } from './queued-message-store';
 import { type CallBlockEntry, groupTranscript } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
 import {
@@ -1040,6 +1041,18 @@ describe('two windows writing to callees', () => {
     expect(storedTexts('one')).toEqual([]);
   });
 
+  it('ends a pause with the queue it was set on', () => {
+    const { a } = windows();
+    act(() => a().enqueue(call('one'), 'removed', []));
+    act(() => a().togglePause(call('one')));
+    act(() =>
+      a().remove(call('one'), a().queueOf(call('one')).messages[0]!.id),
+    );
+    act(() => a().enqueue(call('one'), 'next', []));
+
+    expect(a().queueOf(call('one')).paused).toBe(false);
+  });
+
   it('writes nothing for a deleted thread whose send fails afterwards', async () => {
     let fail!: () => void;
     const { a } = windows(
@@ -1263,6 +1276,48 @@ describe('a message to a callee over a reload', () => {
     expect(send.mock.calls.map((call) => call[1])).toEqual(['another']);
     expect(queuedRows().join()).toContain('held');
     expect(retryButton()).toBeDefined();
+  });
+
+  it('sends one that lost its pictures only on its own Send now', async () => {
+    const block = blockOf();
+    const key = JSON.stringify(['run-1', block.id]);
+    writeStoredQueueState(
+      {
+        queues: {
+          [key]: [
+            { id: 'q1', text: 'had a picture', images: [], lostImages: 1 },
+            { id: 'q2', text: 'plain', images: [] },
+          ],
+        },
+        paused: new Set([key]),
+        sending: {},
+      },
+      'calls',
+    );
+    const send = vi.fn<CallMessageSend>(() => Promise.resolve());
+    render(<Harness block={block} send={send} />);
+    openBox();
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="queue-pause"]')!
+        .click(),
+    );
+    await flush();
+    expect(send.mock.calls.map((call) => call[1])).toEqual(['plain']);
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Send queued message 1 now"]',
+        )!
+        .click(),
+    );
+    await flush();
+    expect(send.mock.calls.map((call) => call[1])).toEqual([
+      'plain',
+      'had a picture',
+    ]);
   });
 
   const refusedForGood = (): Promise<void> =>

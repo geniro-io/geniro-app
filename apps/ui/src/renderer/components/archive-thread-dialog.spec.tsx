@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import { expectAskedAnew } from '../__tests__/changed-question';
 import { emptyRunState } from '../__tests__/run-state';
 import {
   type ArchiveChatLessonsEnum,
@@ -1144,7 +1145,7 @@ describe('useArchiveThread — linked board cards', () => {
   });
 
   it('keeps the dialog up naming the card, archives nothing and reads the card again when its move fails', async () => {
-    const { readTask, archive } = renderTaskFlow({
+    const { readTask, archive, move } = renderTaskFlow({
       move: vi.fn(() =>
         Promise.reject(
           new Error(
@@ -1156,9 +1157,12 @@ describe('useArchiveThread — linked board cards', () => {
     await openDialog();
     await settle();
 
+    act(() => button('Archive').focus());
     await press('Archive');
     await settle();
 
+    await expectAskedAnew(button('Archive'));
+    expect(move).toHaveBeenCalledTimes(1);
     expect(archive).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
       'Could not close GEN-12 Fix the login link — The card moved on the board since it was read.',

@@ -5,6 +5,7 @@ import { LiveTextarea } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { goesByItself } from './queued-message-store';
 import {
   SHELF_ACTION_CLASS,
   SHELF_LABEL_CLASS,
@@ -29,6 +30,8 @@ export interface QueuedStripMessage {
   clientMessageId?: string;
   text: string;
   images: readonly unknown[];
+  /** How many of its pictures a reload lost: the row says so, and waits to be sent by hand. */
+  lostImages?: number;
 }
 
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
@@ -224,6 +227,8 @@ export function QueuedStrip({
     setEditingId(null);
   };
 
+  const headId = messages.find(goesByItself)?.id;
+
   return (
     // `role="group"` is what makes the label below stick: ARIA ignores an
     // accessible name on a generic element.
@@ -234,10 +239,23 @@ export function QueuedStrip({
       className="flex min-w-0 flex-col">
       {messages.map((message, index) => {
         const imageCount = message.images.length;
+        const lostCount = message.lostImages ?? 0;
+        const drawnCount = imageCount || lostCount;
         const label =
           message.text ||
-          (imageCount === 1 ? '1 image' : `${imageCount} images`);
+          (drawnCount === 1 ? '1 image' : `${drawnCount} images`);
+        const nothingLeft = message.text === '' && imageCount === 0;
+        const lostNote =
+          lostCount === 0
+            ? null
+            : `${lostCount === 1 ? 'Its picture was' : 'Its pictures were'} too large to keep when the page reloaded. ${
+                nothingLeft
+                  ? 'Remove it and attach the picture again.'
+                  : 'Send it without, or remove it and write it again.'
+              }`;
         const position = index + 1;
+        const isHead = message.id === headId;
+        const rowWaits = waitsForUser || !goesByItself(message);
         // A POST in the air reads exactly as a Send-now in progress does —
         // which it may well be — so it takes that state's word and outranks
         // whatever the press last reported.
@@ -344,7 +362,7 @@ export function QueuedStrip({
                 <span className="flex items-center gap-1.5">
                   <Clock aria-hidden="true" className="size-3 shrink-0" />
                   Editing message {position} —{' '}
-                  {waitsForUser
+                  {rowWaits
                     ? 'it waits for you to send it'
                     : awaitsAnswer
                       ? 'it goes out after you answer the question'
@@ -485,7 +503,7 @@ export function QueuedStrip({
                     one-line box clips, rather than shrinking to an ellipsis
                     that reads as a stray mark (the empty first item is what
                     lets it wrap at all). A stated note stays whole. */}
-                  {stated || !waitsForUser ? (
+                  {stated || !rowWaits ? (
                     <span
                       data-slot="queued-note"
                       className={cn(
@@ -493,10 +511,7 @@ export function QueuedStrip({
                         stated ? 'shrink-0' : 'shrink-[1000]',
                         failed && 'max-sm:mr-auto max-sm:pl-10',
                         // Never fits a phone's row; the shelf's count says it.
-                        !stated &&
-                          awaitsAnswer &&
-                          index === 0 &&
-                          'max-sm:hidden',
+                        !stated && awaitsAnswer && isHead && 'max-sm:hidden',
                       )}>
                       <span aria-hidden="true" className="h-full w-0" />
                       {/* The outcome of a Send-now outranks the standing "sends
@@ -519,7 +534,7 @@ export function QueuedStrip({
                         <span className="whitespace-nowrap">
                           sending failed
                         </span>
-                      ) : !waitsForUser ? (
+                      ) : !rowWaits ? (
                         // The when-note is a PROMISE, and a queue that waits for the
                         // user — paused, or with no turn running whose ending would
                         // send it — does not make it. There this note is gone rather
@@ -529,12 +544,12 @@ export function QueuedStrip({
                         // fact is the queue strip saying it twice on one line.
                         <span
                           data-slot="queued-when"
-                          title={index === 0 ? headNote : 'after the first'}
+                          title={isHead ? headNote : 'after the first'}
                           className={cn(
                             'whitespace-nowrap',
-                            awaitsAnswer && index === 0 && 'text-attention',
+                            awaitsAnswer && isHead && 'text-attention',
                           )}>
-                          {index === 0 ? headNote : 'after the first'}
+                          {isHead ? headNote : 'after the first'}
                         </span>
                       ) : null}
                     </span>
@@ -561,24 +576,33 @@ export function QueuedStrip({
                     // stays hoverable (see above), and a second press would send
                     // the same message twice.
                     aria-disabled={
-                      steerBlocked || steer === 'sending' || refusal !== null
+                      steerBlocked ||
+                      steer === 'sending' ||
+                      refusal !== null ||
+                      nothingLeft
                     }
                     title={
                       refusal !== null
                         ? refusal
-                        : !turnInFlight
-                          ? `${sendWord} — it starts the next turn`
-                          : (steerUnavailableReason ??
-                            (steerInterrupts
-                              ? `${sendWord} — this stops what the agent is doing and answers this instead`
-                              : `${sendWord} — into the turn already running`))
+                        : nothingLeft && lostNote !== null
+                          ? lostNote
+                          : !turnInFlight
+                            ? `${sendWord} — it starts the next turn`
+                            : (steerUnavailableReason ??
+                              (steerInterrupts
+                                ? `${sendWord} — this stops what the agent is doing and answers this instead`
+                                : `${sendWord} — into the turn already running`))
                     }
                     onClick={() => {
                       if (steerBlocked) {
                         setExplainedId(message.id);
                         return;
                       }
-                      if (steer === 'sending' || refusal !== null) {
+                      if (
+                        steer === 'sending' ||
+                        refusal !== null ||
+                        nothingLeft
+                      ) {
                         return;
                       }
                       onSteer(message.id);
@@ -633,11 +657,16 @@ export function QueuedStrip({
                 </div>
                 {/* Below the controls rather than among them, so a row with no
                     reason keeps its one line at every width. */}
-                {(heldReason ?? blockedReason) !== null ? (
+                {(heldReason ?? blockedReason ?? lostNote) !== null ? (
                   <p
                     data-slot="queued-refusal"
-                    className="break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug text-hint">
-                    {heldReason ?? blockedReason}
+                    className={cn(
+                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug',
+                      (heldReason ?? blockedReason) === null
+                        ? 'text-warning'
+                        : 'text-hint',
+                    )}>
+                    {heldReason ?? blockedReason ?? lostNote}
                   </p>
                 ) : null}
               </>
@@ -658,7 +687,7 @@ export function QueuedStrip({
  */
 export function QueueSummary({
   count,
-  paused,
+  paused: pausedByUser,
   onTogglePause,
   flowingNote = 'the next goes out when this turn ends',
   waitingNote = 'nothing is running, so the next waits for you to send it',
@@ -667,8 +696,8 @@ export function QueueSummary({
 }: {
   count: number;
   paused: boolean;
-  /** Hold the queue, or let it flow again. */
-  onTogglePause: () => void;
+  /** Hold the queue, or let it flow again; null where no message of it goes by itself. */
+  onTogglePause: (() => void) | null;
   /** When the next message leaves an unpaused queue, after the count. */
   flowingNote?: string;
   /** Why nothing leaves an unpaused queue by itself, after the count. */
@@ -685,13 +714,17 @@ export function QueueSummary({
   // Both forms spelled out rather than derived with an `s`: this app has
   // shipped `2 categorys` to the screen once already.
   const waiting = count === 1 ? '1 message' : `${count} messages`;
-  const explanation = paused
-    ? `Queue paused — ${waiting} held until you send them`
-    : awaitsAnswer
-      ? `${waiting} queued — the next goes out after you answer the question`
-      : advancing
-        ? `${waiting} queued — ${flowingNote}`
-        : `${waiting} queued — ${waitingNote}`;
+  const paused = pausedByUser || onTogglePause === null;
+  const explanation =
+    onTogglePause === null
+      ? `${waiting} held until you send or remove ${count === 1 ? 'it' : 'them'}`
+      : paused
+        ? `Queue paused — ${waiting} held until you send them`
+        : awaitsAnswer
+          ? `${waiting} queued — the next goes out after you answer the question`
+          : advancing
+            ? `${waiting} queued — ${flowingNote}`
+            : `${waiting} queued — ${waitingNote}`;
   const word = paused
     ? 'held'
     : awaitsAnswer
@@ -735,24 +768,28 @@ export function QueueSummary({
       {/* A toggle button rather than a Switch: a switch belongs to a settings
           row with a label beside it, and this states its own action in the
           word on it. `aria-pressed` makes it a toggle to a screen reader. */}
-      <button
-        type="button"
-        data-slot="queue-pause"
-        aria-pressed={paused}
-        className={cn(SHELF_ACTION_CLASS, 'shrink-0 cursor-pointer')}
-        title={
-          paused
-            ? 'Resume — the queue empties itself again as turns end'
-            : 'Pause — nothing leaves the queue until you send it'
-        }
-        onClick={onTogglePause}>
-        {paused ? (
-          <Play aria-hidden="true" className="shrink-0" />
-        ) : (
-          <Pause aria-hidden="true" className="shrink-0" />
-        )}
-        <span className={SHELF_LABEL_CLASS}>{paused ? 'Resume' : 'Pause'}</span>
-      </button>
+      {onTogglePause === null ? null : (
+        <button
+          type="button"
+          data-slot="queue-pause"
+          aria-pressed={paused}
+          className={cn(SHELF_ACTION_CLASS, 'shrink-0 cursor-pointer')}
+          title={
+            paused
+              ? 'Resume — the queue empties itself again as turns end'
+              : 'Pause — nothing leaves the queue until you send it'
+          }
+          onClick={onTogglePause}>
+          {paused ? (
+            <Play aria-hidden="true" className="shrink-0" />
+          ) : (
+            <Pause aria-hidden="true" className="shrink-0" />
+          )}
+          <span className={SHELF_LABEL_CLASS}>
+            {paused ? 'Resume' : 'Pause'}
+          </span>
+        </button>
+      )}
     </>
   );
 }

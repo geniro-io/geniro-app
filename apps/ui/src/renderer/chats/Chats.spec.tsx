@@ -98,6 +98,7 @@ import { PROCESS_POLL_MS } from './use-run-processes';
 import { REREAD_DELAY_MS } from './use-run-state';
 import { SHELLS_LINGER_MS } from './use-steady-shells';
 import type { WaitReading } from './waiting';
+import { forgetPresses } from './waiting-presses';
 import type { WorkingThread } from './working-threads-card';
 
 // Tell React this is an act()-aware environment (testing-library sets this for
@@ -1620,6 +1621,7 @@ afterEach(async () => {
   });
   roots.length = 0;
   document.body.replaceChildren(); // reset the jsdom document between tests
+  forgetPresses();
   vi.useRealTimers();
 });
 
@@ -5261,6 +5263,60 @@ describe('Chats transcript auto-scroll', () => {
     expect(document.body.textContent).not.toContain('97%');
   });
 
+  it('takes no window from the old model’s turns once another device changes the model', async () => {
+    const haiku: ChatRun = {
+      ...run1,
+      model: 'haiku',
+      contextTokens: 140_000,
+      contextWindowTokens: 200_000,
+    };
+    api.listChats.mockResolvedValue([haiku]);
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      {
+        ...msg(1, 'assistant', ''),
+        id: 'haiku-turn',
+        kind: 'turn_complete',
+        role: null,
+        payload: {
+          usage: { contextTokens: 140_000, contextWindowTokens: 200_000 },
+          stopReason: null,
+        },
+      },
+    ]);
+    const { client, emitRunsChanged, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const ring = (): string | null | undefined =>
+      container
+        .querySelector('[data-slot="context-meter"] button[aria-expanded]')
+        ?.getAttribute('aria-label');
+    expect(ring()).toBe('Context 70% full — 140k of 200k');
+
+    await act(async () => {
+      emitRunsChanged([
+        { ...haiku, model: 'sonnet', contextWindowTokens: null },
+      ]);
+    });
+    expect(ring()).toBe(
+      "140k used — this model's window has not been reported yet",
+    );
+
+    await act(async () => {
+      emitLiveText({
+        runId: 'r1',
+        memberId: null,
+        ownerKey: null,
+        text: '',
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+        contextTokens: 140_000,
+        contextWindowTokens: 1_000_000,
+      });
+    });
+    expect(ring()).toBe('Context 14% full — 140k of 1M');
+  });
+
   it('takes the ring DOWN once a compaction has replaced the conversation', async () => {
     // REPORTED as "после компакта кружочек не обновляется. Он все еще так же
     // заполнен с контекстом". On a CLI whose compaction geniro performs itself,
@@ -8892,6 +8948,81 @@ describe('Chats team runs', () => {
       createdAt: 'now',
     };
   }
+
+  it('takes no window from a member’s old turns once another device changes its model', async () => {
+    const live: ChatRun = { ...wfRun, teamHash: 'before' };
+    teamApi.listTeamRuns.mockResolvedValue([live]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Review team',
+        members: [
+          {
+            id: 'orch',
+            name: 'Orchestrator',
+            agent: 'claude',
+            approval: 'auto',
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    const node = (window: number | null): NodeStateDto => ({
+      promptCacheExpiresAt: null,
+      poolMember: null,
+      poolMemberPinned: false,
+      poolMemberNext: null,
+      runId: 'w1',
+      memberId: 'orch',
+      status: 'completed',
+      contextTokens: 140_000,
+      contextEstimated: false,
+      contextWindowTokens: window,
+      model: null,
+      calls: [],
+      callFigures: [],
+      totals: NO_TOTALS,
+      mainTotals: NO_TOTALS,
+      workedMs: null,
+      toolCalls: null,
+      startedAt: null,
+      endedAt: null,
+      error: null,
+    });
+    teamApi.listTeamRunNodes.mockResolvedValue([node(200_000)]);
+    api.listRunItems.mockResolvedValue([
+      {
+        ...wfItem(1, 'turn_complete', 'orch'),
+        payload: {
+          usage: { contextTokens: 140_000, contextWindowTokens: 200_000 },
+        },
+      },
+    ]);
+    const { client, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('w1', true);
+    await clickRun(container, 'Review team');
+    const rings = (): (string | null)[] =>
+      [
+        ...container.querySelectorAll(
+          '[data-slot="context-meter"] button[aria-expanded]',
+        ),
+      ].map((ring) => ring.getAttribute('aria-label'));
+    expect(rings()).not.toHaveLength(0);
+    expect(new Set(rings())).toEqual(
+      new Set(['Context 70% full — 140k of 200k']),
+    );
+
+    teamApi.listTeamRunNodes.mockResolvedValue([node(null)]);
+    await act(async () => {
+      emitRunsChanged([{ ...live, teamHash: 'after' }]);
+    });
+    await flushChats();
+
+    expect(new Set(rings())).toEqual(
+      new Set(["140k used — this model's window has not been reported yet"]),
+    );
+  });
 
   it('reads a team whose open calls only wait on a monitor as a chat on one: row and header, until a lead works', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
@@ -15474,6 +15605,230 @@ describe('Chats queued messages', () => {
         waitForAnswer: true,
         text: 'second',
       },
+    });
+  });
+
+  it('sends the next message by itself after the last one was removed from a paused queue', async () => {
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'two'));
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'one');
+    await clickButton(container, 'Queue');
+    await clickStripControl(container, 'Pause');
+    await clickButton(container, 'Remove queued message 1');
+    await type(container, 'two');
+    await clickButton(container, 'Queue');
+
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(queueText(container).trim()).toBe('');
+  });
+
+  it.each(['before', 'after'] as const)(
+    'sends a message whose Send now was refused %s the Stop ended the turn, once, and clears its row',
+    async (when) => {
+      let refuse!: () => void;
+      api.sendChatMessage
+        .mockImplementationOnce(
+          () =>
+            new Promise<ChatItem>((_resolve, reject) => {
+              refuse = () => reject(busy());
+            }),
+        )
+        .mockResolvedValue(msg(10, 'user', 'go on'));
+      api.cancelChat.mockResolvedValue({ cancelled: true });
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await type(container, 'go on');
+      await clickButton(container, 'Queue');
+      await clickButton(container, 'Send queued message 1 now');
+      await clickButton(container, 'Stop');
+      if (when === 'before') {
+        await act(async () => refuse());
+      }
+      await act(async () => {
+        emitItem(cancelled(5));
+        emitRunStatus({ runId: 'r1', status: 'cancelled' });
+      });
+      if (when === 'after') {
+        await act(async () => refuse());
+      }
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+      const [first, second] = api.sendChatMessage.mock.calls.map(
+        ([request]) =>
+          (request as { sendMessageDto: { clientMessageId: string } })
+            .sendMessageDto.clientMessageId,
+      );
+      expect(second).toBe(first);
+      expect(queueText(container).trim()).toBe('');
+    },
+  );
+
+  describe('an answer that comes after another thread was opened', () => {
+    const second: ChatRun = {
+      ...run1,
+      id: 'r2',
+      title: 'Second chat',
+      status: 'running',
+    };
+
+    it('keeps the open thread’s Stop, and no error of the other, when a Send now is refused', async () => {
+      let refuse!: (err: Error) => void;
+      api.sendChatMessage.mockImplementation(
+        () =>
+          new Promise<ChatItem>((_resolve, reject) => {
+            refuse = reject;
+          }),
+      );
+      api.listChats.mockResolvedValue([run1, second]);
+      const { client, emitItem, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await type(container, 'later');
+      await clickButton(container, 'Queue');
+      await act(async () => {
+        emitItem(cancelled(5));
+        emitRunStatus({ runId: 'r1', status: 'cancelled' });
+      });
+      await clickButton(container, 'Send queued message 1 now');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+      await clickRun(container, 'Second chat');
+      expect(composerButton(container, 'Stop')).not.toBeNull();
+      await act(async () => {
+        refuse(
+          new Error(
+            `daemon POST failed (500): ${JSON.stringify({ code: 'BOOM', message: 'the first thread failed' })}`,
+          ),
+        );
+      });
+
+      expect(composerButton(container, 'Stop')).not.toBeNull();
+      expect(container.textContent).not.toContain('the first thread failed');
+    });
+
+    it.each([
+      [
+        'finds nothing running',
+        (answer: (value: unknown) => void) => answer({ cancelled: false }),
+      ],
+      [
+        'fails',
+        (_answer: unknown, fail: (err: Error) => void) =>
+          fail(new Error('daemon POST failed (500): no')),
+      ],
+    ])(
+      'keeps the open thread’s Stop, and no error of the other, when a Stop %s',
+      async (_how, settle) => {
+        let answer!: (value: unknown) => void;
+        let fail!: (err: Error) => void;
+        api.cancelChat.mockImplementation(
+          () =>
+            new Promise((resolve, reject) => {
+              answer = resolve;
+              fail = reject;
+            }),
+        );
+        api.listChats.mockResolvedValue([run1, second]);
+        const { client } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'My chat');
+        await clickButton(container, 'Stop');
+        await clickRun(container, 'Second chat');
+
+        await act(async () => settle(answer, fail));
+
+        expect(composerButton(container, 'Stop')).not.toBeNull();
+        expect(container.textContent).not.toContain('stop the turn');
+      },
+    );
+
+    it('says a chat could not start only while no other thread is open', async () => {
+      let fail!: (err: Error) => void;
+      api.createChat.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            fail = reject;
+          }),
+      );
+      api.listChats.mockResolvedValue([second]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await type(container, 'a new task');
+      await clickButton(container, 'Send');
+      expect(api.createChat).toHaveBeenCalledTimes(1);
+      await clickRun(container, 'Second chat');
+
+      await act(async () => fail(new Error('daemon POST failed (500): no')));
+
+      expect(composerButton(container, 'Stop')).not.toBeNull();
+      expect(container.textContent).not.toContain('start the chat');
+    });
+
+    it('sends the button pressed there once its turn ends', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const running = '2026-12-24T12:00:00.000Z';
+      api.readRunState.mockImplementation(
+        async ({ runId }: { runId: string }) =>
+          runId === 'r1'
+            ? {
+                ...emptyRunState(),
+                throughSeq: 5,
+                turnStartedAt: running,
+                actions: [
+                  {
+                    seq: 3,
+                    actionId: 'go',
+                    memberId: null,
+                    conversationId: null,
+                    label: 'Go on',
+                    once: true,
+                    spec: { kind: 'message', text: 'go on' },
+                    publisher: {
+                      nodeId: null,
+                      conversationId: null,
+                      callId: null,
+                      agentLabel: 'Claude',
+                    },
+                    pending: false,
+                  },
+                ],
+              }
+            : { ...emptyRunState(), turnStartedAt: running },
+      );
+      api.pressChatAction.mockReset().mockRejectedValueOnce(busy());
+      api.pressChatAction.mockResolvedValue({});
+      api.listChats.mockResolvedValue([run1, second]);
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="chat-actions"] [data-slot="action-chip"]',
+          )!
+          .click();
+      });
+      expect(api.pressChatAction).toHaveBeenCalledTimes(1);
+
+      await clickRun(container, 'Second chat');
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: 'completed' });
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(api.pressChatAction).toHaveBeenCalledTimes(2);
+      expect(api.pressChatAction.mock.calls[1]).toEqual(
+        api.pressChatAction.mock.calls[0],
+      );
     });
   });
 

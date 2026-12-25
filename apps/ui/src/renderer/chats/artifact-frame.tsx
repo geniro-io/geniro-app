@@ -1,11 +1,13 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 
 import { ErrorBanner } from '../components/error-banner';
+import { LoadFailed } from '../components/load-state';
 import { ViewerCloseContext } from '../components/ui/dialog';
 import { closeTopEscapeLayer } from '../components/ui/escape-layers';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useReadAgain } from '../components/use-retried-read';
 import { useThemeAppearance } from '../theme/apply-theme';
 import {
   keepArtifactAnswer,
@@ -187,6 +189,7 @@ export function ArtifactFrame({
   const frameToken = useRef(Symbol('artifact frame'));
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   const [picture, setPicture] = useState<FramePicture | null>(null);
+  const [unloaded, setUnloaded] = useState(false);
   const finder = useShowInFinder();
   const [saveFailure, setSaveFailure] = useState<string | null>(null);
   // Re-sent on a theme change: the page holds whatever it was last given, so
@@ -284,6 +287,7 @@ export function ArtifactFrame({
         loads.current.readies += 1;
         loads.current.everReady = true;
         loads.current.reloaded = false;
+        setUnloaded(false);
         postTheme();
         restoreAnswers();
         return;
@@ -367,6 +371,9 @@ export function ArtifactFrame({
       loadCheck.current = null;
       const state = loads.current;
       const url = urlFor?.(artifact);
+      if (!state.everReady && state.readies < state.loads) {
+        setUnloaded(true);
+      }
       if (
         state.readies >= state.loads ||
         !state.everReady ||
@@ -398,6 +405,24 @@ export function ArtifactFrame({
   useEffect(() => {
     postTheme();
   }, [appearance, postTheme]);
+
+  const { attempt, retry } = useReadAgain(unloaded);
+  const asked = useRef(attempt);
+  useEffect(() => {
+    const url = urlFor?.(artifact);
+    if (asked.current === attempt || frame.current === null || !url) {
+      return;
+    }
+    asked.current = attempt;
+    setUnloaded(false);
+    loads.current = {
+      loads: 0,
+      readies: 0,
+      everReady: false,
+      reloaded: false,
+    };
+    reloadFrame(frame.current, url);
+  }, [attempt, urlFor, artifact]);
 
   if (urlFor === null) {
     return (
@@ -444,7 +469,10 @@ export function ArtifactFrame({
   );
 
   return (
-    <div className={cn(fill ? 'relative h-full' : 'contents')}>
+    <div
+      className={cn(
+        fill ? 'relative h-full' : unloaded ? 'relative' : 'contents',
+      )}>
       {inlineClip ? (
         <div
           data-slot="artifact-frame-clip"
@@ -459,6 +487,14 @@ export function ArtifactFrame({
         </div>
       ) : (
         iframe
+      )}
+      {unloaded && (
+        <LoadFailed
+          data-slot="artifact-unloaded"
+          className="absolute inset-0 rounded-lg border border-border bg-card"
+          what="the page"
+          onRetry={retry}
+        />
       )}
       {notices.length > 0 && (
         <div

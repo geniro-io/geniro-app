@@ -146,6 +146,7 @@ const api = vi.hoisted(() => ({
   updateChatSettings: vi.fn(),
   setRunGroup: vi.fn(),
   setRunColor: vi.fn(),
+  reorderPinnedRuns: vi.fn(),
   readChatMetrics: vi.fn(),
   listReviewComments: vi.fn(),
   sendChatReview: vi.fn(),
@@ -173,6 +174,7 @@ const api = vi.hoisted(() => ({
   keepRecommendationsAsReport: vi.fn(),
   retryChat: vi.fn(),
   trustChatFolder: vi.fn(),
+  exportChat: vi.fn(),
 }));
 /** `api` answering `listRunItems` with pages, built once like the mock it wraps. */
 const pagedApi = withHistoryPages(api);
@@ -183,6 +185,7 @@ const groupApi = vi.hoisted(() => ({
   updateRunGroup: vi.fn(),
   reorderRunGroups: vi.fn(),
   deleteRunGroup: vi.fn(),
+  getRunGroupRelease: vi.fn(),
 }));
 /**
  * The daemon-run sign-in flow (`/v1/auth`). An MCP server sign-in goes through
@@ -1377,6 +1380,8 @@ beforeEach(() => {
   });
   api.setRunGroup.mockReset();
   api.setRunColor.mockReset();
+  api.reorderPinnedRuns.mockReset().mockResolvedValue([]);
+  api.exportChat.mockReset();
   api.markRunSeen.mockReset().mockResolvedValue({});
   api.markRunRead.mockReset().mockResolvedValue({});
   // No groups by default: the sidebar must look and behave exactly as it did
@@ -1386,6 +1391,9 @@ beforeEach(() => {
   groupApi.updateRunGroup.mockReset();
   groupApi.reorderRunGroups.mockReset();
   groupApi.deleteRunGroup.mockReset();
+  groupApi.getRunGroupRelease
+    .mockReset()
+    .mockResolvedValue({ runs: 1, projects: 0 });
   api.listRunItems.mockReset().mockResolvedValue([]);
   // No thread has an analysis unless a test gives it one.
   api.getThreadAnalysis.mockReset().mockResolvedValue({ analysis: null });
@@ -12496,6 +12504,52 @@ describe('Chats composer memory & suggestions', () => {
     expect(await approvalStands(container)).toContain('auto-approve');
   });
 
+  it('remembers a picked model over what the settings hold now, not this screen’s older copy', async () => {
+    stubSettings({ lastModels: {} });
+    const { client } = makeClient();
+    const container = await mount(client);
+    stubSettings({ lastModels: { codex: 'gpt-5' } });
+
+    await pickSetting(container, 'Model', 'opus');
+    await flushChats();
+
+    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
+      lastModels: { codex: 'gpt-5', claude: 'opus' },
+    });
+  });
+
+  it('keeps a model picked before the settings are read', async () => {
+    let answer!: (value: unknown) => void;
+    const held = new Promise<unknown>((resolve) => {
+      answer = resolve;
+    });
+    (
+      window as unknown as { geniro: { getSettings: ReturnType<typeof vi.fn> } }
+    ).geniro.getSettings = vi.fn(() => held);
+    api.createChat.mockResolvedValue({ ...run1, id: 'w2' });
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await pickSetting(container, 'Model', 'opus');
+    await act(async () => {
+      answer({
+        onboardingComplete: true,
+        projectFolder: '/proj',
+        recentFolders: [],
+        lastChatTarget: null,
+        cliPaths: {},
+        checkForUpdates: true,
+        voiceInput: DEFAULT_VOICE_INPUT,
+        lastModels: { claude: 'haiku' },
+      });
+    });
+    await sendTask(container);
+
+    expect(api.createChat).toHaveBeenLastCalledWith({
+      createChatDto: expect.objectContaining({ model: 'opus' }),
+    });
+  });
+
   it('ignores a stored mode the daemon does not accept', async () => {
     // settings.json is a file the user can edit, and the mode vocabulary is
     // the daemon's — a bad value must not ride into a run's approval setting.
@@ -20015,6 +20069,27 @@ describe('Chats queued messages — a team run', () => {
 });
 
 describe('Chats sidebar list', () => {
+  it('still says the chats did not load after another failure takes the strip', async () => {
+    api.listChats.mockRejectedValue(new Error('daemon gone'));
+    let refuseGroups!: (error: Error) => void;
+    groupApi.listRunGroups.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuseGroups = reject;
+      }),
+    );
+    const container = await mount(makeClient().client);
+
+    await act(async () => {
+      refuseGroups(new Error('groups gone'));
+    });
+
+    expect(container.textContent).toContain('load your chat groups');
+    expect(
+      container.querySelector('[data-slot="load-failed"]')?.textContent,
+    ).toContain('your chats');
+    expect(container.textContent).not.toContain('No chats yet');
+  });
+
   it('shows the board card’s identifier as a label on its sidebar row', async () => {
     // Every run fixture in this file carries `taskIdentifier: null`, which
     // renders the same whether or not the prop is still wired through — this
@@ -29152,7 +29227,9 @@ describe('Chats — the sidebar groups threads into folders', () => {
   });
 
   it('DELETING a group asks first, and says what is NOT deleted', async () => {
-    api.listChats.mockResolvedValue([{ ...run1, groupId: 'g1' }]);
+    api.listChats.mockResolvedValue([
+      { ...run1, groupId: 'g1', pinnedPosition: 0 },
+    ]);
     groupApi.listRunGroups.mockResolvedValue([work]);
     groupApi.deleteRunGroup.mockResolvedValue({ deleted: true, released: 1 });
     const container = await mount(makeClient().client);
@@ -29178,7 +29255,140 @@ describe('Chats — the sidebar groups threads into folders', () => {
     // The chat is STILL THERE. This is the assertion the whole delete
     // behaviour rests on: the group is a folder, not an owner.
     expect(container.textContent).toContain('My chat');
+    expect(container.querySelector('[aria-label="pinned"]')).toBeNull();
     expect(api.deleteChat).not.toHaveBeenCalled();
+  });
+
+  it('unpins the chats of a group another device deleted', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, groupId: 'g1', pinnedPosition: 0 },
+    ]);
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    const { client, fireGroupsChanged } = makeClient();
+    const container = await mount(client);
+    expect(container.querySelector('[aria-label="pinned"]')).not.toBeNull();
+
+    groupApi.listRunGroups.mockResolvedValue([]);
+    await act(async () => {
+      fireGroupsChanged();
+    });
+
+    expect(container.textContent).toContain('My chat');
+    expect(container.querySelector('[aria-label="pinned"]')).toBeNull();
+  });
+
+  it('keeps the newer group list when an older read answers late', async () => {
+    let answerOld!: (groups: RunGroupDto[]) => void;
+    groupApi.listRunGroups
+      .mockReturnValueOnce(
+        new Promise<RunGroupDto[]>((resolve) => {
+          answerOld = resolve;
+        }),
+      )
+      .mockResolvedValue([work]);
+    const { client, fireGroupsChanged } = makeClient();
+    const container = await mount(client);
+    await act(async () => {
+      fireGroupsChanged();
+    });
+
+    await act(async () => {
+      answerOld([]);
+    });
+
+    expect(headerOf(container, 'Work')).not.toBeNull();
+  });
+
+  it('counts the chats a delete releases as the daemon does, not from the rows on show', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, groupId: 'g1' }]);
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    groupApi.getRunGroupRelease.mockResolvedValue({ runs: 3, projects: 0 });
+    const container = await mount(makeClient().client);
+
+    await openMenu(container, 'Group options for Work');
+    await clickText(container, 'Delete group');
+
+    expect(groupApi.getRunGroupRelease).toHaveBeenCalledWith({ groupId: 'g1' });
+    expect(
+      document.body.querySelector('[role="dialog"]')!.textContent,
+    ).toContain('Its 3 chats are kept');
+  });
+
+  describe('a drag that does not end in a drop', () => {
+    const second: RunGroupDto = {
+      ...work,
+      id: 'g2',
+      name: 'Personal',
+      position: 1,
+    };
+    const transfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+    const fire = async (el: HTMLElement, type: string): Promise<void> => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+      await act(async () => {
+        el.dispatchEvent(event);
+      });
+    };
+    const groupOrder = (container: HTMLElement): string[] =>
+      [...container.querySelectorAll<HTMLElement>('[data-group-id]')].map(
+        (el) => el.dataset.groupId ?? '',
+      );
+    const dragPersonalOverWork = async (
+      container: HTMLElement,
+      dropEffect: 'move' | 'none',
+    ): Promise<void> => {
+      await fire(headerOf(container, 'Personal')!, 'dragstart');
+      await fire(headerOf(container, 'Work')!, 'dragover');
+      expect(groupOrder(container)).toEqual(['g2', 'g1']);
+      transfer.dropEffect = dropEffect;
+      await fire(headerOf(container, 'Personal')!, 'dragend');
+    };
+
+    it('writes nothing and puts the groups back when it is cancelled', async () => {
+      groupApi.listRunGroups.mockResolvedValue([work, second]);
+      const container = await mount(makeClient().client);
+
+      await dragPersonalOverWork(container, 'none');
+
+      expect(groupApi.reorderRunGroups).not.toHaveBeenCalled();
+      expect(groupOrder(container)).toEqual(['g1', 'g2']);
+    });
+
+    it('puts the groups back when the daemon refuses the new order', async () => {
+      groupApi.listRunGroups.mockResolvedValue([work, second]);
+      groupApi.reorderRunGroups.mockRejectedValue(new Error('daemon gone'));
+      const container = await mount(makeClient().client);
+
+      await dragPersonalOverWork(container, 'move');
+
+      expect(groupOrder(container)).toEqual(['g1', 'g2']);
+      expect(container.textContent).toContain('reorder your chat groups');
+    });
+
+    it('writes nothing and puts the pinned chats back when it is cancelled', async () => {
+      api.listChats.mockResolvedValue([
+        { ...run1, id: 'p0', title: 'Pinned zero', pinnedPosition: 0 },
+        { ...run1, id: 'p1', title: 'Pinned one', pinnedPosition: 1 },
+      ]);
+      const container = await mount(makeClient().client);
+      const row = (title: string): HTMLElement =>
+        [
+          ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
+        ].find((el) => el.textContent?.includes(title))!;
+      const order = (): number[] =>
+        ['Pinned zero', 'Pinned one']
+          .map((title) => (container.textContent ?? '').indexOf(title))
+          .map((at, _index, all) => all.filter((other) => other < at).length);
+
+      await fire(row('Pinned one'), 'dragstart');
+      await fire(row('Pinned zero'), 'dragover');
+      expect(order()).toEqual([1, 0]);
+      transfer.dropEffect = 'none';
+      await fire(row('Pinned one'), 'dragend');
+
+      expect(order()).toEqual([0, 1]);
+      expect(api.reorderPinnedRuns).not.toHaveBeenCalled();
+    });
   });
 
   it('cancelling the delete leaves the group alone', async () => {
@@ -36328,5 +36538,22 @@ describe('Chats — a Command center card’s thread', () => {
         'left behind',
       );
     });
+  });
+});
+
+describe('Chats — export', () => {
+  it('asks for the file once while it is being built, and says it is under way', async () => {
+    api.exportChat.mockReturnValue(new Promise(() => {}));
+    const { client } = makeClient();
+    const container = await mountWithNotices(client);
+    await clickRun(container, 'My chat');
+
+    await pickHeaderAction(container, 'Export to a file');
+    await pickHeaderAction(container, 'Export to a file');
+
+    expect(api.exportChat.mock.calls).toEqual([
+      [{ runId: 'r1' }, { signal: expect.any(AbortSignal) }],
+    ]);
+    expect(document.body.textContent).toContain('Exporting the thread…');
   });
 });

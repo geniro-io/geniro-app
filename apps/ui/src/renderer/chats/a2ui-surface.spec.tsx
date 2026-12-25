@@ -1221,6 +1221,31 @@ describe('SurfaceCard — the other input kinds', () => {
     );
   });
 
+  it('sends the value an untouched slider shows with the press', async () => {
+    const surface = surfaceOf({
+      components: [
+        { id: 'root', component: 'Column', children: ['level', 'go'] },
+        { ...LEVEL[1], min: 3 },
+        {
+          id: 'go',
+          component: 'Button',
+          child: 'go-label',
+          action: {
+            event: { name: 'go', context: { level: { '@path': '/level' } } },
+          },
+        },
+        { id: 'go-label', component: 'Text', text: 'Go' },
+      ],
+    });
+    const api = fakeApi(surface);
+    await renderCard(hostOf(surface, api));
+
+    act(() => buttonNamed('Go').click());
+
+    await vi.waitFor(() => expect(pressed(api)).toHaveLength(1));
+    expect(pressed(api)[0]!.context).toEqual({ level: 3 });
+  });
+
   it('saves a picked date as its YYYY-MM-DD text', async () => {
     const surface = surfaceOf({ components: DUE });
     const api = fakeApi(surface);

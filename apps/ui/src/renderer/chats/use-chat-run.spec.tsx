@@ -812,6 +812,30 @@ describe('useChatRun', () => {
     expect(chatApi.listChats.mock.calls.length).toBe(before + 1);
   });
 
+  it('asks again for an unknown run whose read failed, after a pause', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      chatApi.listChats.mockRejectedValueOnce(new Error('daemon gone'));
+      await act(async () => {
+        emitRunStatus({ runId: 'r9', status: null, activity: 'Bash' });
+      });
+      chatApi.listChats.mockResolvedValue([{ ...run1, id: 'r9' }]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+
+      await act(async () => {
+        emitRunStatus({ runId: 'r9', status: null, activity: 'Read' });
+      });
+
+      expect(harness.state().runs.map((run) => run.id)).toContain('r9');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never fetches an unknown run for a pull-request-only announce, even while a listing is in flight', async () => {
     // A listing's own pull-request pass announces the threads it captures in
     // (`status: null` + `pullRequests`), and none of them is in the rows still
@@ -4318,6 +4342,32 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
     });
 
     expect(harness.state().hasOlder).toBe(true);
+  });
+
+  it('says why a jump moved nothing when its rows cannot be read', async () => {
+    const { client } = makeClient();
+    serveTranscript(range(0, 2999));
+    const harness = await mount(client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(5);
+    });
+    const said = (): string => {
+      const { error } = harness.state();
+      return error === null || typeof error === 'string' ? '' : error.message;
+    };
+
+    chatApi.listRunItems.mockRejectedValue(new Error('daemon gone'));
+    await act(async () => {
+      await harness.state().loadAround(2000);
+    });
+    expect(said()).toContain('load that part of the thread');
+
+    await act(async () => {
+      await harness.state().returnToTail();
+    });
+    expect(said()).toContain('load the latest messages');
+    expect(harness.state().awayFromTail).toBe(true);
   });
 
   it('replaces the window with the page around the hit, keeping context below it', async () => {

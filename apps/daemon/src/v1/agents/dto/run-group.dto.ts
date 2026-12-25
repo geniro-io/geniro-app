@@ -88,6 +88,16 @@ export class SetRunGroupDto extends createZodDto(setRunGroupSchema) {}
 /** One sidebar group. */
 export class RunGroupDto extends createZodDto(RunGroupWireSchema) {}
 
+export class RunGroupReleaseDto extends createZodDto(
+  z.object({
+    runs: z
+      .number()
+      .int()
+      .describe('Chats and team runs filed under the group'),
+    projects: z.number().int().describe('Projects bound to the group'),
+  }),
+) {}
+
 /**
  * Acknowledgement of a group delete. It reports how many runs were RELEASED
  * rather than how many were removed, because none are: the count is the

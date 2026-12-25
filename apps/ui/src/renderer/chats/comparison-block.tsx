@@ -7,6 +7,35 @@ import {
 import { cn } from '../components/ui/utils';
 import type { ComparisonSpec } from './comparison-payload';
 
+const LABEL_COLUMN_SHARE = 0.27;
+const LONGEST_WHOLE_WORD = 16;
+const LETTER_EM = 0.55;
+const CELL_PADDING_EM = 2;
+
+function wordColumnEm(texts: readonly (string | null)[]): number {
+  const longest = Math.max(
+    0,
+    ...texts.flatMap((text) =>
+      (text ?? '').split(/\s+/).map((word) => word.length),
+    ),
+  );
+  return Math.min(longest, LONGEST_WHOLE_WORD) * LETTER_EM + CELL_PADDING_EM;
+}
+
+function narrowestEm({ options, criteria }: ComparisonSpec): number {
+  const option = wordColumnEm([
+    ...options.flatMap(({ name, note }) => [name, note]),
+    ...criteria.flatMap(({ cells }) => cells.map(({ value }) => value)),
+  ]);
+  const label = wordColumnEm(criteria.map((criterion) => criterion.label));
+  return Math.ceil(
+    Math.max(
+      (options.length * option) / (1 - LABEL_COLUMN_SHARE),
+      label / LABEL_COLUMN_SHARE,
+    ),
+  );
+}
+
 /**
  * A decision table an agent handed over: options across the top, criteria down
  * the side, and the answer with its reason underneath.
@@ -17,9 +46,9 @@ import type { ComparisonSpec } from './comparison-payload';
  * Rules are hairlines, the card carries no inner frame, and the header says
  * which option was picked.
  *
- * The columns share the card's width and the cells wrap: a table that is
- * drawn wider than its card would cut its last column off, which reads as
- * missing data. The wrapper scrolls only for a single word wider than its column.
+ * The columns share the card's width and the cells wrap. Where the card is too
+ * narrow to hold a word whole in its column, the table keeps that width and its
+ * own box scrolls sideways.
  */
 export function ComparisonCard({
   comparison,
@@ -37,7 +66,9 @@ export function ComparisonCard({
         }
       />
       <div className="overflow-x-auto border-t border-border text-[12.5px]">
-        <table className="w-full table-fixed border-collapse">
+        <table
+          className="w-full table-fixed border-collapse"
+          style={{ minWidth: `${narrowestEm(comparison)}em` }}>
           <thead>
             <tr className="border-b border-border">
               <th className="w-[27%] px-[12px] py-[7px]" />

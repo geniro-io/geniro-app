@@ -16,6 +16,7 @@ import {
   ReorderRunGroupsDto,
   RunGroupDeletedDto,
   RunGroupDto,
+  RunGroupReleaseDto,
   UpdateRunGroupDto,
 } from '../dto/run-group.dto';
 import { RunGroupsService } from '../services/run-groups.service';
@@ -68,6 +69,15 @@ export class RunGroupsController {
   @ZodResponse({ status: 200, type: [RunGroupDto] })
   reorder(@Body() dto: ReorderRunGroupsDto): Promise<RunGroupWire[]> {
     return this.groups.reorder(dto.ids);
+  }
+
+  @Get(':groupId/release')
+  @ApiOperation({ operationId: 'getRunGroupRelease' })
+  @ZodResponse({ status: 200, type: RunGroupReleaseDto })
+  release(
+    @Param('groupId') groupId: string,
+  ): Promise<{ runs: number; projects: number }> {
+    return this.groups.releaseCountOf(groupId);
   }
 
   /**

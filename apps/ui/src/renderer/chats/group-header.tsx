@@ -133,7 +133,7 @@ export const GroupHeader = memo(function GroupHeader({
    * bubbles, so a handler here would only ever cover the 26px strip.
    */
   onDragStart?: (groupId: string) => void;
-  onDragEnd?: () => void;
+  onDragEnd?: (cancelled: boolean) => void;
 }): React.JSX.Element {
   const [editing, setEditing] = useState(false);
   const draft = useOwnLiveValue(group.name);
@@ -233,7 +233,9 @@ export const GroupHeader = memo(function GroupHeader({
           event.dataTransfer.effectAllowed = 'move';
           onDragStart?.(group.id);
         }}
-        onDragEnd={() => onDragEnd?.()}
+        onDragEnd={(event) =>
+          onDragEnd?.(event.dataTransfer?.dropEffect === 'none')
+        }
         onClick={() => onToggle(group.id, !group.collapsed)}
         onKeyDown={(event) => {
           // Only a key pressed ON the row folds it. Keys bubble up from every

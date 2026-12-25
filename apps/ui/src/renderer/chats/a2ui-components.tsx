@@ -85,6 +85,7 @@ import { Textarea } from '../components/ui/textarea';
 import { TimeField } from '../components/ui/time-field';
 import { cn } from '../components/ui/utils';
 import { UnreadPicture } from '../components/unread-picture';
+import { useLatestCallback } from '../components/use-latest-callback';
 import {
   type RetriedRead,
   useRetriedRead,
@@ -95,6 +96,7 @@ import {
   checkMessages,
   isOneShot,
   pointerGet,
+  pointerSet,
   resolveText,
   resolveValue,
   type Scope,
@@ -230,6 +232,7 @@ interface SurfaceRender {
   byId: ReadonlyMap<string, A2uiComponent>;
   touched: ReadonlySet<string>;
   touch: (pointers: readonly string[]) => void;
+  shows: (pointer: string, value: unknown) => void;
   inert: boolean;
   opensLink: (url: string) => boolean;
 }
@@ -249,6 +252,21 @@ export function SurfaceBody({
   opensLink?: (url: string) => boolean;
 }): React.JSX.Element {
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [shown, setShown] = useState<Record<string, unknown>>({});
+  const shows = useLatestCallback(
+    (pointer: string, value: unknown): void =>
+      setShown((current) =>
+        current[pointer] === value ? current : { ...current, [pointer]: value },
+      ),
+    [],
+  );
+  const model = Object.entries(shown).reduce<unknown>(
+    (next, [pointer, value]) =>
+      pointerGet(next, pointer) === undefined
+        ? pointerSet(next, pointer, value)
+        : next,
+    state.model,
+  );
   const byId = new Map(
     (surface.components as A2uiComponent[]).map((component) => [
       component.id,
@@ -264,10 +282,11 @@ export function SurfaceBody({
     opensLink,
     touch: (pointers) =>
       setTouched((current) => new Set([...current, ...pointers])),
+    shows,
   };
   return (
     <RenderContext.Provider value={render}>
-      <Node id="root" scope={{ model: state.model, base: '' }} />
+      <Node id="root" scope={{ model, base: '' }} />
     </RenderContext.Provider>
   );
 }
@@ -986,6 +1005,13 @@ function SliderView({
       : null;
   const label =
     component.label === undefined ? '' : resolveText(component.label, scope);
+  const { shows } = render;
+  const unset = value === undefined ? pointer : null;
+  useEffect(() => {
+    if (unset !== null) {
+      shows(unset, min);
+    }
+  }, [unset, min, shows]);
   return (
     <FieldFrame
       label={label}

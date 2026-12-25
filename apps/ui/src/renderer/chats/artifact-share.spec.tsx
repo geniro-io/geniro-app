@@ -273,6 +273,16 @@ describe('ArtifactShareButton', () => {
     expect(fake.calls.readShareLink).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps showing a page as shared when the list cannot be read again', async () => {
+    const fake = fakeApi([share()]);
+    await render(fake.api, 1);
+    fake.calls.listShares.mockRejectedValue(new Error('daemon gone'));
+
+    await render(fake.api, 2);
+
+    expect(trigger()?.getAttribute('aria-label')).toContain('is shared');
+  });
+
   it('revokes after confirming in the dialog', async () => {
     const fake = fakeApi([share()]);
     await render(fake.api);

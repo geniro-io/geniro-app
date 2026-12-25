@@ -20529,6 +20529,25 @@ export interface RunGroupDto {
 /**
  * 
  * @export
+ * @interface RunGroupReleaseDto
+ */
+export interface RunGroupReleaseDto {
+    /**
+     * Chats and team runs filed under the group
+     * @type {number}
+     * @memberof RunGroupReleaseDto
+     */
+    runs: number;
+    /**
+     * Projects bound to the group
+     * @type {number}
+     * @memberof RunGroupReleaseDto
+     */
+    projects: number;
+}
+/**
+ * 
+ * @export
  * @interface RunMonitor
  */
 export interface RunMonitor {

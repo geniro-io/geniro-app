@@ -7,7 +7,7 @@
 ### Fixed
 
 - **Memory:** a note you are typing is no longer lost when you open another entry, press Escape or Cancel, or when the list changes under it: Geniro asks first, and an entry changed elsewhere meanwhile is shown beside your text
-- **Memory:** a clean-up, an undo, a conflict check or a list that failed says so, with Retry where it helps, instead of looking empty or finished
+- **Memory:** a clean-up, an undo, a conflict check or a list that failed says so where you pressed, with Retry where it helps, instead of looking empty or finished, and the clean-up window no longer jumps when its list comes back
 - **Memory:** a list opened after a lost connection, on the Mac, a phone or a team's page, shows what is stored now
 - **Memory:** **Sort with AI** on import sends only the notes you ticked
 - **Memory, Knowledge and Lessons settings:** a switch changed on one device no longer puts back what you changed on another

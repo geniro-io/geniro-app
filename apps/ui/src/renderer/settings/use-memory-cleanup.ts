@@ -142,8 +142,10 @@ export function useMemoryCleanup(
   const [answered, setAnswered] = useState(false);
   /** Why the list could not be read; a good read clears it. */
   const [readError, setReadError] = useState<string | null>(null);
-  /** Why the last press did nothing; the next press clears it. */
+  /** Why the last press in the dialog did nothing; the next press clears it. */
   const [actionError, setActionError] = useState<string | null>(null);
+  /** The same for Undo in the page's own Last cleanup row. */
+  const [undoError, setUndoError] = useState<string | null>(null);
   const [undoing, setUndoing] = useState<readonly string[]>([]);
   const undoingRef = useRef(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -436,7 +438,8 @@ export function useMemoryCleanup(
     }
     undoingRef.current = true;
     setUndoing(batchIds);
-    setActionError(null);
+    const report = open ? setActionError : setUndoError;
+    report(null);
     void Promise.all(
       batchIds.map((batchId) => api.restoreMemoryBatch({ batchId })),
     )
@@ -453,7 +456,7 @@ export function useMemoryCleanup(
           batchId: null,
         });
       })
-      .catch(failed)
+      .catch((err: unknown) => report(describeDaemonError(err)))
       // Held until the figures are read: Last cleanup still names this batch.
       .then(refresh)
       .finally(() => {
@@ -561,7 +564,7 @@ export function useMemoryCleanup(
     answered,
     readError,
     actionError,
-    dismissActionError: () => setActionError(null),
+    undoError,
     selected,
     tickSkipped:
       tickSkipped === null ? null : Math.max(0, tickSkipped - warned.size),

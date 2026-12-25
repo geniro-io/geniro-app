@@ -602,6 +602,8 @@ export function Memory({
 
   const current = memory ?? DEFAULT_MEMORY;
   const lastPass = cleanup.summary?.lastPass ?? [];
+  const undoRefusal =
+    cleanup.undoError === null ? null : `Couldn’t undo: ${cleanup.undoError}`;
 
   const saveAutoForget = async (days: number | null): Promise<void> => {
     setError(null);
@@ -1192,7 +1194,8 @@ export function Memory({
             <SettingsPanelRow
               label="Last cleanup"
               hint="What your most recent clean-up forgot, in one or several batches. Undo brings every one of those entries back as it was."
-              description={<PassSummary batches={lastPass} />}>
+              description={<PassSummary batches={lastPass} />}
+              error={undoRefusal}>
               <Button
                 type="button"
                 size="sm"
@@ -1209,7 +1212,8 @@ export function Memory({
             <SettingsPanelRow
               label="Last cleanup"
               hint="What your most recent clean-up forgot. Undo brings those entries back as they were."
-              description={<BatchSummary batch={summary.lastBatch} />}>
+              description={<BatchSummary batch={summary.lastBatch} />}
+              error={undoRefusal}>
               <Button
                 type="button"
                 size="sm"
@@ -1319,12 +1323,6 @@ export function Memory({
     <div data-slot="memory" className="flex min-w-0 flex-col gap-[16px]">
       {error === null ? null : (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
-      )}
-      {cleanup.open || cleanup.actionError === null ? null : (
-        <ErrorBanner
-          message={cleanup.actionError}
-          onDismiss={cleanup.dismissActionError}
-        />
       )}
       {readError === null || !loaded ? null : (
         <LoadFailed

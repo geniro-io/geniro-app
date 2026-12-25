@@ -2748,7 +2748,14 @@ describe('Memory keeps typed text and says what failed', () => {
     await render({ api });
 
     await press(button(groupNamed('Clean up'), 'Undo'));
-    expect(document.body.textContent).toContain('UNDO REFUSED');
+    const undo = button(groupNamed('Clean up'), 'Undo');
+    expect(
+      undo.closest('[data-slot="settings-panel-row"]')?.textContent,
+    ).toContain('Couldn’t undo: UNDO REFUSED');
+
+    api.restoreMemoryBatch.mockResolvedValue({ restored: 1 });
+    await press(undo);
+    expect(document.body.textContent).not.toContain('UNDO REFUSED');
 
     await press(button(document.body, 'Review…'));
     await pressMemoryRowAction(dialogRow('m21'), 'Keep');
@@ -2758,6 +2765,31 @@ describe('Memory keeps typed text and says what failed', () => {
     expect(inDialog().textContent).not.toContain('KEEP REFUSED');
     await pressMemoryRowAction(dialogRow('m3'), 'Restore');
     expect(inDialog().textContent).toContain('RESTORE REFUSED');
+  });
+
+  it('keeps the clean-up dialog one height and its refusal in view, whatever its list holds', async () => {
+    const api = fakeApi(undefined, () => ({
+      rows: [COLD],
+      total: 1,
+      younger: 0,
+      next: null,
+    }));
+    api.listMemoryReview.mockRejectedValueOnce(new Error('LIST REFUSED'));
+    api.listMemoryReviewIds.mockRejectedValue(new Error('SELECT REFUSED'));
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    expect(inDialog().textContent).toContain('LIST REFUSED');
+    const card = inDialog().closest('.rounded-dialog')!;
+    expect(card.className).toContain('h-[min(640px,100%)]');
+
+    await press(button(inDialog(), 'Retry'));
+    expect(inDialog().textContent).not.toContain('LIST REFUSED');
+    await press(button(inDialog(), 'Select all'));
+    const refusal = inDialog().querySelector(
+      '[data-slot="memory-cleanup-refused"]',
+    );
+    expect(refusal?.textContent).toContain('SELECT REFUSED');
+    expect(refusal?.className).toContain('sticky');
   });
 
   it('takes one Undo at a time, so a double press never says there was nothing to restore', async () => {

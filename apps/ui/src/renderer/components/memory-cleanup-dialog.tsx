@@ -598,7 +598,7 @@ export function MemoryCleanupDialog({
       open={open}
       onClose={() => onOpenChange(false)}
       title="Clean up memory"
-      className="max-w-3xl">
+      className="h-[min(640px,100%)] max-w-3xl">
       <div data-slot="memory-cleanup" className="flex min-w-0 flex-col gap-4">
         <div className="border-b border-border">
           <TabStrip
@@ -637,7 +637,13 @@ export function MemoryCleanupDialog({
               )}
             </div>
           )}
-          {actionError === null ? null : <ErrorText>{actionError}</ErrorText>}
+          {actionError === null ? null : (
+            <ErrorText
+              data-slot="memory-cleanup-refused"
+              className="sticky -top-[12px] z-10 -mx-[16px] bg-background px-[16px] py-[8px]">
+              {actionError}
+            </ErrorText>
+          )}
           {tab === 'cold' ? sortPanel : null}
           {tab === 'cold' && recommendation !== null ? (
             <Suggestions

@@ -68,6 +68,7 @@ paths:
 ## Memory and lessons
 
 - `useMemoryEditor` is the one entry form of Settings, a team's page and the thread's card: every way out of typed text asks first, a list read again never closes it, and a stale save keeps the text and shows the entry as it stands.
+- A refused press says so beside itself: Undo of the last cleanup in its own row, one in the clean-up dialog on a line that stays in sight while the list scrolls. That dialog keeps one height, so its tabs never move as a list loads, fails or comes back, and a form scrolls its buttons back into sight when a refusal is added above them.
 - An agent's entry not yet approved offers Approve; which entries the index may list: `daemon-memory.md` → _What a run carries_.
 - Least used draws no filters; its batch Forget asks nothing, since Undo covers it; a row's own Forget asks (user decisions). Arming automatic forgetting confirms with the daemon's figure first. The sweep is the daemon's.
 - A merge keeps the narrower scope by default, so a project's facts never turn global unasked.

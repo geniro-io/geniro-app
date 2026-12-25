@@ -299,6 +299,38 @@ describe('useSampleRemoval', () => {
     expect(controller.remove).toHaveBeenLastCalledWith(LEFT, expect.anything());
   });
 
+  it('keeps room in both buttons for the names they take before and after a failure', async () => {
+    const names = (text: string): (string | undefined)[] => {
+      const label = button(document.body, text).querySelector<HTMLElement>(
+        '[data-other]',
+      );
+      return [label?.textContent ?? undefined, label?.dataset.other].sort();
+    };
+    await open(
+      controllerWith(FULL, async () => ({
+        kind: 'failed',
+        step: 'project',
+        plan: FULL,
+        error: 'busy',
+      })),
+      vi.fn(),
+    );
+    const cancel = names('Cancel');
+    const confirm = names('Remove and start');
+    const padding = (text: string): string[] =>
+      button(document.body, text).className.match(/(?:^| )px-\S+/g) ?? [];
+    const confirmPadding = padding('Remove and start');
+    expect(cancel).toEqual(['Cancel', 'Close']);
+    expect(confirm).toEqual(['Remove and start', 'Try again']);
+
+    await click(button(document.body, 'Remove and start'));
+
+    expect(names('Close')).toEqual(cancel);
+    expect(names('Try again')).toEqual(confirm);
+    expect(confirmPadding).toHaveLength(1);
+    expect(padding('Try again')).toEqual(confirmPadding);
+  });
+
   it('shows the new list and removes nothing when a project took the team while the dialog was open', async () => {
     const taken: RemovalPlan = {
       ...FULL,

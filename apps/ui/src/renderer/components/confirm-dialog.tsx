@@ -4,6 +4,26 @@ import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Dialog, swallowFollowingTap } from './ui/dialog';
 import { swallowHeldKey } from './ui/held-key';
+import { cn } from './ui/utils';
+
+/** A button's name, as wide as the other name it takes. */
+function SteadyLabel({
+  label,
+  other,
+}: {
+  label: string;
+  other: string | undefined;
+}): React.ReactNode {
+  return other === undefined ? (
+    label
+  ) : (
+    <span
+      data-other={other}
+      className="inline-grid justify-items-center after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-other)]">
+      {label}
+    </span>
+  );
+}
 
 /**
  * The one modal confirmation for a destructive action — a title, what is about
@@ -33,6 +53,7 @@ export function ConfirmDialog({
   busyLabel,
   confirmDisabled = false,
   cancelLabel = 'Cancel',
+  otherLabels,
   note,
   actions = true,
   alternative,
@@ -72,6 +93,11 @@ export function ConfirmDialog({
   confirmDisabled?: boolean;
   /** The safe way out's label, as Close once nothing is left to cancel. */
   cancelLabel?: string;
+  /**
+   * The names these buttons take in the dialog's other state: each keeps the
+   * width of its longer one, so no button moves when the names change.
+   */
+  otherLabels?: { confirm: string; cancel: string };
   /** A short line at the footer's left, beside the buttons (Can't be undone). */
   note?: React.ReactNode;
   /** False once the action is over and the dialog only shows its outcome. */
@@ -193,13 +219,17 @@ export function ConfirmDialog({
                 className="max-sm:h-touch"
                 disabled={working}
                 onClick={onCancel}>
-                {cancelLabel}
+                <SteadyLabel label={cancelLabel} other={otherLabels?.cancel} />
               </Button>
               <Button
                 ref={confirmButton}
                 type="button"
                 variant={confirmVariant}
-                className="max-sm:h-touch"
+                className={cn(
+                  'max-sm:h-touch',
+                  // A danger button is narrower inside than a plain one.
+                  otherLabels !== undefined && 'px-[8px]',
+                )}
                 busy={busy}
                 aria-label={busy ? busyLabel : undefined}
                 disabled={confirmDisabled || alternative?.busy === true}
@@ -211,7 +241,10 @@ export function ConfirmDialog({
                   answered.current = true;
                   onConfirm();
                 }}>
-                {confirmLabel}
+                <SteadyLabel
+                  label={confirmLabel}
+                  other={otherLabels?.confirm}
+                />
               </Button>
             </>
           ) : null}

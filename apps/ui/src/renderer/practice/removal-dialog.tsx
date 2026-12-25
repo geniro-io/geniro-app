@@ -612,6 +612,11 @@ export function useSampleRemoval(
           confirmVariant={phase === 'failed' ? 'default' : 'destructive'}
           busyLabel="Removing…"
           cancelLabel={phase === 'failed' ? 'Close' : 'Cancel'}
+          otherLabels={
+            phase === 'failed'
+              ? { confirm: removeLabel, cancel: 'Cancel' }
+              : { confirm: 'Try again', cancel: 'Close' }
+          }
           confirmDisabled={nothing && phase !== 'failed'}
           actions={phase !== 'done'}
           alternative={

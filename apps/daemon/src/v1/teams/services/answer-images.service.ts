@@ -25,6 +25,7 @@ import {
   HOST_THREAD_QUESTION_CARD,
   SEND_WITHDRAWN,
   type SendMessageImage,
+  SINGLE_AGENT_NODE,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -169,12 +170,12 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   }
 
   private async send(
-    { runId, requestId }: PendingApproval,
+    { runId, requestId, memberId }: PendingApproval,
     images: SendMessageImage[],
     handedOver: Promise<void>,
   ): Promise<void> {
     const claim = new PicturesClaim();
-    const sent = this.sendOrKeep(runId, requestId, handedOver, claim);
+    const sent = this.sendOrKeep(runId, requestId, memberId, handedOver, claim);
     const withdrawn = await firstValueFrom(
       race(
         from(sent).pipe(map(() => false)),
@@ -186,13 +187,14 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       ),
     );
     if (withdrawn) {
-      await this.keepUnsent(runId, images);
+      await this.keepUnsent(runId, memberId, images);
     }
   }
 
   private async sendOrKeep(
     runId: string,
     requestId: string,
+    memberId: string,
     handedOver: Promise<void>,
     claim: PicturesClaim,
   ): Promise<void> {
@@ -220,7 +222,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       }
       const images = this.outbox.takePictures(runId, requestId);
       if (images !== null) {
-        await this.sendUnless(() => stopped, runId, images, claim);
+        await this.sendUnless(() => stopped, runId, memberId, images, claim);
       }
     } finally {
       stops.unsubscribe();
@@ -230,6 +232,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   private async sendUnless(
     stopped: () => boolean,
     runId: string,
+    memberId: string,
     images: SendMessageImage[],
     claim: PicturesClaim,
   ): Promise<void> {
@@ -241,7 +244,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       // The pictures would start the stopped thread again, or a turn the quit cuts off.
       if (stopped()) {
         claim.take();
-        await this.keepUnsent(runId, images);
+        await this.keepUnsent(runId, memberId, images);
         return;
       }
       try {
@@ -251,8 +254,11 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
             beforeHandOff: () => claim.take(),
           });
         } else {
-          await this.executor.sendAnswerImages(runId, images, () =>
-            claim.take(),
+          await this.executor.sendAnswerImages(
+            runId,
+            images,
+            () => claim.take(),
+            memberId,
           );
         }
         return;
@@ -260,7 +266,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
         const code = err instanceof ConflictException ? err.errorCode : null;
         if (code !== 'RUN_BUSY' && code !== 'RUN_AWAITS_ANSWER') {
           claim.take();
-          await this.keepUnsent(runId, images, messageOf(err));
+          await this.keepUnsent(runId, memberId, images, messageOf(err));
           return;
         }
         claim.release();
@@ -299,6 +305,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
 
   private keepUnsent(
     runId: string,
+    memberId: string,
     images: SendMessageImage[],
     reason?: string,
   ): Promise<void> {
@@ -308,6 +315,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
         this.attachments.save(runId, image.mediaType, image.data),
       ),
       reason,
+      ...(memberId === SINGLE_AGENT_NODE ? [] : ['', undefined, memberId]),
     );
   }
 }

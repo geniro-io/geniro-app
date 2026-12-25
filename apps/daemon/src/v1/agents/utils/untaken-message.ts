@@ -5,8 +5,9 @@ import type { AgentAdapter } from '../adapters/agent-adapter';
 import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
+import { cardIdsOf } from './answered-cards';
 import { hidesCardValue } from './failed-turn';
-import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
+import { asRecord, asString, parseJsonColumn } from './json-util';
 import { resendContent } from './message-to-resend';
 
 /** How far back the message a cut-off turn opened with is looked for. */
@@ -54,8 +55,13 @@ export async function untakenMessage(
 ): Promise<UntakenMessage | null> {
   const sent = (
     await itemDao.newestUserMessages(runId, USER_MESSAGES_READ, em)
-  ).map(({ id, seq, payload }) => {
+  ).flatMap(({ id, seq, payload }) => {
     const fields = asRecord(parseJsonColumn(payload));
+    const answerFor = asString(fields?.answerFor);
+    // An answer to another member's question, which only that member was woken with.
+    if (answerFor !== null && memberId !== null && answerFor !== memberId) {
+      return [];
+    }
     return {
       id,
       seq,
@@ -112,13 +118,6 @@ export async function untakenMessage(
     text: hidesCardValue(opening) ? HIDDEN_FIELD : content.text,
     images: content.images,
   };
-}
-
-/** The cards an answer's row names; betas 150 to 153 wrote the only one as `answersCard`. */
-function cardIdsOf(fields: Record<string, unknown> | null): string[] {
-  const named = asArray(fields?.cardIds).flatMap((id) => asString(id) ?? []);
-  const only = asString(fields?.answersCard);
-  return named.length > 0 || only === null ? named : [only];
 }
 
 /**

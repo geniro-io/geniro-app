@@ -76,7 +76,8 @@ export class RunNoticeWriter {
   /**
    * Pictures or an answer of the user's that reached no agent, kept as a
    * message of theirs marked "not sent", which offers to send it again. An
-   * answer names its card, as the row that handed it over does.
+   * answer names its card, as the row that handed it over does, and the team
+   * member that asked, who gets it when it is.
    */
   async notSent(
     runId: string,
@@ -84,6 +85,7 @@ export class RunNoticeWriter {
     reason: string | undefined,
     text = '',
     cardId?: string,
+    memberId?: string,
   ): Promise<void> {
     const deliveryId = randomUUID();
     const mark = mapEventToItem({
@@ -97,6 +99,7 @@ export class RunNoticeWriter {
         ...literalMark(literalAnswer(text)),
         ...(images.length > 0 ? { images } : {}),
         ...(cardId === undefined ? {} : { cardIds: [cardId] }),
+        ...(memberId === undefined ? {} : { answerFor: memberId }),
         deliveryId,
       })
     ) {

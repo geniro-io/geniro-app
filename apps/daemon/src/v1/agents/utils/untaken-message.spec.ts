@@ -19,6 +19,7 @@ const said = (text: string, more: Record<string, unknown> = {}): Row => ({
   role: 'user',
   payload: { text, ...more },
 });
+const forAnother = said('Postgres', { answerFor: 'b' });
 const answered: Row = { kind: 'message', role: 'assistant' };
 const cutOff: Row = {
   kind: 'error',
@@ -115,6 +116,16 @@ describe('untakenMessage', () => {
           data: Buffer.from('pic').toString('base64'),
         },
       ],
+    });
+  });
+
+  it('is never an answer sent to another member, but the lead’s own message before it', async () => {
+    const rows = [said('rename it'), forAnother, cutOff];
+    expect(await read(rows, { memberId: 'a' }).answer).toMatchObject({
+      text: 'rename it',
+    });
+    expect(await read(rows, { memberId: 'b' }).answer).toMatchObject({
+      text: 'Postgres',
     });
   });
 

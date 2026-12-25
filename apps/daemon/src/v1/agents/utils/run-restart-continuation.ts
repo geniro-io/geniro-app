@@ -11,7 +11,14 @@ import type {
   RestartContinuationMonitor,
   RestartContinuationTurn,
 } from '../chat.types';
-import { asArray, asBoolean, asNumber, asRecord, asString } from './json-util';
+import {
+  asArray,
+  asBoolean,
+  asNumber,
+  asRecord,
+  asString,
+  parseJsonColumn,
+} from './json-util';
 import { type StoppedMonitor, stoppedMonitorsText } from './monitor-text';
 import { stoppedCommandsText } from './session-replacement-notes';
 import type { UntakenMessage } from './untaken-message';
@@ -248,6 +255,7 @@ export function restartContinuationPrompt(
     fresh = false,
     brief = null,
     userMessage = null,
+    answers = [],
   }: {
     working: 'turn' | 'call' | 'idle';
     /** Its session could not be resumed: the transcript excerpt follows instead. */
@@ -256,6 +264,8 @@ export function restartContinuationPrompt(
     brief?: string | null;
     /** The user's message nothing proves its session holds (`untakenMessage`): given again. */
     userMessage?: Pick<UntakenMessage, 'text'> | null;
+    /** What its caller answered it in this call, which it may never have read. */
+    answers?: readonly CallerAnswer[];
     calls: readonly { callId: string; callee: string }[];
     failedCalls?: readonly { callId: string; callee: string; again: boolean }[];
     monitors: readonly StoppedMonitor[];
@@ -299,8 +309,47 @@ export function restartContinuationPrompt(
   return [
     parts.join(' '),
     ...(brief === null ? [] : [`This call's brief:\n${brief}`]),
+    ...(answers.length === 0
+      ? []
+      : [
+          `The agent that called you answered these questions of yours; an answer may not have reached you before the stop:\n${answers
+            .map(({ question, answer }) => `Q: ${question}\nA: ${answer}`)
+            .join('\n\n')}`,
+        ]),
     ...(userMessage === null ? [] : [untakenMessageText(userMessage.text)]),
   ].join('\n\n');
+}
+
+export interface CallerAnswer {
+  question: string;
+  answer: string;
+}
+
+/** What each call's callee asked its caller and was answered, by call id, read from the run's `call_question` and `call_answer` rows. */
+export function callerAnswersOf(
+  rows: readonly { kind: string; payload: string }[],
+): Map<string, CallerAnswer[]> {
+  const asked = new Map<string, string>();
+  const answers = new Map<string, CallerAnswer[]>();
+  for (const row of rows) {
+    const fields = asRecord(parseJsonColumn(row.payload));
+    const callId = asString(fields?.callId);
+    if (callId === null) {
+      continue;
+    }
+    if (row.kind === 'call_question') {
+      asked.set(callId, asString(fields?.question) ?? '');
+      continue;
+    }
+    const answer = asString(fields?.answer);
+    if (fields?.outcome === 'answered' && answer !== null) {
+      answers.set(callId, [
+        ...(answers.get(callId) ?? []),
+        { question: asked.get(callId) ?? '', answer },
+      ]);
+    }
+  }
+  return answers;
 }
 
 /** What an agent is told of such a message once a newer turn is already under way. */

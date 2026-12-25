@@ -496,6 +496,18 @@ class FakeItemDao {
     );
   }
 
+  async rowsByPayloadId(
+    runId: string,
+    kinds: readonly ItemKind[],
+    ids: readonly string[],
+  ): Promise<Item[]> {
+    return this.items.filter(
+      (item) =>
+        item.runId === runId &&
+        kinds.includes(item.kind) &&
+        ids.includes((JSON.parse(item.payload) as { id?: string }).id ?? ''),
+    );
+  }
   async userMessagesDelivered(
     runId: string,
     deliveryIds: readonly string[],
@@ -8857,6 +8869,18 @@ describe('TeamExecutorService — a message sent while the lead is starting', ()
 });
 
 describe('TeamExecutorService — agent calls', () => {
+  /** A message the user typed, shown as not sent. */
+  const typedUnsent = (runId: string, deliveryId: string) => ({
+    runId,
+    seq: 90,
+    kind: 'message' as const,
+    role: 'user',
+    payload: JSON.stringify({
+      text: 'again',
+      deliveryId,
+      clientMessageId: `typed-${deliveryId}`,
+    }),
+  });
   const CALL_WF: Team = teamOf(
     [
       member('orch', { instructions: 'You orchestrate.' }),
@@ -9444,7 +9468,7 @@ describe('TeamExecutorService — agent calls', () => {
   });
 
   it('sends a message marked not sent again once, into a live pass and into a call', async () => {
-    const { service, claude, callBroker } = setup();
+    const { service, claude, callBroker, itemDao } = setup();
     const run = await service.startRun({
       slug: 'c',
       team: CALL_WF,
@@ -9452,6 +9476,7 @@ describe('TeamExecutorService — agent calls', () => {
       prompt: 'go',
     });
     await drain();
+    await itemDao.create(typedUnsent(run.id, 'dropped-live'));
     void callBroker.callAgent(run.id, 'orch', {
       title: 'work',
       agent: 'helper',
@@ -9570,7 +9595,7 @@ describe('TeamExecutorService — agent calls', () => {
   });
 
   it('sends a message marked not sent again once as a settled run’s next pass', async () => {
-    const { service, claude } = setup();
+    const { service, claude, itemDao } = setup();
     const run = await service.startRun({
       slug: 'w',
       team: teamOf([member('a')], { name: 'one' }),
@@ -9580,6 +9605,7 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
     completeTurn(claude.starts[0]!, 'done');
     await drain();
+    await itemDao.create(typedUnsent(run.id, 'dropped-idle'));
     const resend = (clientId: string) =>
       service.sendMessage(
         run.id,
@@ -9607,6 +9633,347 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  describe('an unsent answer to a member beside the lead, sent again', () => {
+    const RESENT = 'dropped-answer';
+    const CARD = 'card-b';
+    const settledTeam = async (
+      marks: Record<string, unknown>,
+      rowsBefore: { kind: ItemKind; payload: Record<string, unknown> }[] = [],
+    ) => {
+      const harness = setup();
+      const { service, claude, itemDao } = harness;
+      const told: Parameters<MemberQuestionCards['tell']>[] = [];
+      const retired: string[] = [];
+      service.useMemberQuestionCards({
+        ask: async () => ({ status: 'posted' }),
+        raisingQuestion: () => false,
+        retireForUserMessage: async (runId) => {
+          retired.push(runId);
+        },
+        tell: (...args) => {
+          told.push(args);
+          const [runId, memberId, , said] = args;
+          service.wakeConversation(
+            runId,
+            callerKey(memberId, null),
+            said.status === 'answered' ? said.answer : '',
+            { severity: 'info', message: 'Told', woke: true },
+            () => {},
+            'host',
+          );
+        },
+      });
+      const run = await service.startRun({
+        slug: 'w',
+        team: teamOf([member('a'), member('b')], { name: 'two' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const unsent = { text: 'Postgres', deliveryId: RESENT, ...marks };
+      for (const [index, { kind, payload }] of rowsBefore.entries()) {
+        await itemDao.create({
+          runId: run.id,
+          seq: 80 + index,
+          kind,
+          role: null,
+          payload: JSON.stringify(payload),
+        });
+      }
+      await itemDao.create({
+        runId: run.id,
+        seq: 90,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify(unsent),
+      });
+      const resend = (
+        text = 'Postgres',
+        images: { mediaType: 'image/png'; data: string }[] = [],
+      ) =>
+        service.sendMessage(
+          run.id,
+          text,
+          images,
+          'mac-1',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          [RESENT],
+        );
+      return { service, claude, itemDao, run, told, retired, resend };
+    };
+
+    it.each(['stopped', 'finished', 'working'])(
+      'wakes that member alone, once, when the team is %s',
+      async (state) => {
+        const { service, claude, run, told, retired, resend } =
+          await settledTeam({ answerFor: 'b', cardIds: [CARD] });
+        if (state === 'stopped') {
+          await service.cancel(run.id);
+        }
+        if (state === 'finished') {
+          completeTurn(claude.starts[0]!, 'done');
+        }
+        await drain();
+
+        const [sent, repeat] = await Promise.all([resend(), resend()]);
+        await drain();
+
+        expect(repeat.id).toBe(sent.id);
+        expect(sent.payload).toMatchObject({
+          text: 'Postgres',
+          resends: [RESENT],
+          answerFor: 'b',
+        });
+        expect(told).toEqual([
+          [run.id, 'b', CARD, { status: 'answered', answer: 'Postgres' }],
+        ]);
+        expect(retired).toEqual([]);
+        expect(claude.starts).toHaveLength(2);
+        expect(claude.starts[1]!.input.prompt).toContain('Postgres');
+        for (const start of claude.starts) {
+          completeTurn(start, 'done');
+        }
+        await drain();
+        expect(claude.starts).toHaveLength(2);
+      },
+    );
+
+    it('names its pictures by path', async () => {
+      const { service, claude, run, resend } = await settledTeam({
+        answerFor: 'b',
+      });
+      await service.cancel(run.id);
+      await drain();
+      await resend('Postgres', [{ mediaType: 'image/png', data: 'AAAA' }]);
+      await drain();
+
+      expect(claude.starts[1]!.input.prompt).toMatch(
+        /Postgres\n\nPictures the user sent with the answer:\n\/\S+/,
+      );
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
+
+    it('sends the pictures of an answer to the member that asked, never to the lead', async () => {
+      const { service, claude, run } = await settledTeam({ answerFor: 'b' });
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      const handedOff = vi.fn();
+      await service.sendAnswerImages(
+        run.id,
+        [{ mediaType: 'image/png', data: 'AAAA' }],
+        handedOff,
+        'b',
+      );
+      await drain();
+
+      expect(handedOff).toHaveBeenCalledOnce();
+      expect(claude.starts).toHaveLength(2);
+      expect(claude.starts[1]!.input.prompt).toContain(
+        'Pictures the user sent with the answer:',
+      );
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
+
+    const verdict = (nodeId: string, answer: string) => ({
+      kind: 'approval_verdict' as const,
+      payload: { id: `card-${nodeId}`, nodeId, allow: true, answer },
+    });
+    const asked = (nodeId: string) => ({
+      kind: 'approval_request' as const,
+      payload: { id: `card-${nodeId}`, nodeId, toolName: 'x' },
+    });
+
+    it.each([
+      ['its row names it', { answerFor: 'b' }, []],
+      ['its row names only its card', { cardIds: [CARD] }, [asked('b')]],
+      [
+        'its row names its card as betas did',
+        { answersCard: CARD },
+        [asked('b')],
+      ],
+      [
+        'an old row holds the words of its answer',
+        {},
+        [verdict('a', 'MySQL'), verdict('b', ' Postgres ')],
+      ],
+    ])(
+      'finds the member when %s, also for reworded text',
+      async (_, marks, rows) => {
+        for (const text of ['Postgres', 'Postgres, and add a cache']) {
+          const { service, claude, run, told, resend } = await settledTeam(
+            marks,
+            rows,
+          );
+          await service.cancel(run.id);
+          await drain();
+          await resend(text);
+          await drain();
+
+          expect(told).toMatchObject([[run.id, 'b', {}, { answer: text }]]);
+          expect(claude.starts).toHaveLength(2);
+          completeTurn(claude.starts[1]!, 'done');
+          await drain();
+        }
+      },
+    );
+
+    it.each([
+      ['its row names the lead', { answerFor: 'a' }, []],
+      ['its card is the lead’s', { cardIds: ['card-a'] }, [asked('a')]],
+      [
+        'an old row holds the lead’s answer',
+        {},
+        [verdict('b', 'x'), verdict('a', 'Postgres')],
+      ],
+      ['nobody but the lead ever asked', {}, [asked('a')]],
+      [
+        'the user typed it themselves',
+        { clientMessageId: 'c' },
+        [verdict('b', 'Postgres')],
+      ],
+    ])('goes to the lead when %s', async (_, marks, rows) => {
+      const { service, claude, run, told, resend } = await settledTeam(
+        marks,
+        rows,
+      );
+      await service.cancel(run.id);
+      await drain();
+      await resend();
+      await drain();
+
+      expect(told).toEqual([]);
+      expect(claude.starts).toHaveLength(2);
+      expect(claude.starts[1]!.input.prompt).toContain('Postgres');
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
+
+    it.each([
+      [
+        'an old row matches no answer',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [verdict('b', 'other words')],
+      ],
+      ['nothing says what an old row answers', 'ANSWER_ASKER_UNKNOWN', {}, []],
+      [
+        'the first question answered has no record of its answer',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [asked('b')],
+      ],
+      [
+        'only the lead’s answers are on record and another agent asked too',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [asked('a'), verdict('a', 'other words'), asked('b')],
+      ],
+      [
+        'its words are the lead’s answer and another agent’s question has none on record',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [asked('a'), verdict('a', 'Postgres'), asked('b')],
+      ],
+      [
+        'an old row matches two members',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [verdict('a', 'Postgres'), verdict('b', 'Postgres')],
+      ],
+      ['its card is gone', 'ANSWER_ASKER_UNKNOWN', { cardIds: ['lost'] }, []],
+      [
+        'its member left the team',
+        'ANSWER_ASKER_GONE',
+        { answerFor: 'gone' },
+        [],
+      ],
+    ])(
+      'is refused in words and reaches nobody when %s',
+      async (_, code, marks, rows) => {
+        const { service, claude, run, told, resend } = await settledTeam(
+          marks,
+          rows,
+        );
+        await service.cancel(run.id);
+        await drain();
+
+        await expect(resend()).rejects.toMatchObject({
+          errorCode: code,
+          message: expect.stringContaining('Not sent: '),
+        });
+        await drain();
+        expect(told).toEqual([]);
+        expect(claude.starts).toHaveLength(1);
+      },
+    );
+
+    it('reaches nobody when one of the messages it repeats is not in the thread', async () => {
+      const { service, claude, run, told } = await settledTeam(
+        { answerFor: 'b' },
+        [],
+      );
+      await service.cancel(run.id);
+      await drain();
+
+      await expect(
+        service.sendMessage(
+          run.id,
+          'Postgres',
+          [],
+          'mac-1',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          [RESENT, 'gone'],
+        ),
+      ).rejects.toMatchObject({ errorCode: 'ANSWER_ASKER_UNKNOWN' });
+      expect(told).toEqual([]);
+      expect(claude.starts).toHaveLength(1);
+    });
+
+    it.each([
+      ['a member’s answer', { answerFor: 'b' }, 'RUN_NOT_RESUMABLE'],
+      [
+        'an answer to a member already given',
+        { answerFor: 'b', deliveryId: undefined },
+        'RUN_NOT_RESUMABLE',
+      ],
+      ['an answer to nobody known', {}, 'ANSWER_ASKER_UNKNOWN'],
+    ])(
+      'does not give the lead %s when its folder is trusted',
+      async (_, marks, code) => {
+        const { service, claude, run, itemDao } = await settledTeam(marks);
+        claude.starts[0]!.emit({
+          type: 'error',
+          message: 'not trusted',
+          detail: {
+            untrustedFolder: {
+              path: dir,
+              press: 'Trust this folder',
+              consequence: 'It will be remembered.',
+            },
+          },
+        });
+        claude.starts[0]!.finish();
+        await drain();
+        itemDao.items.find((item) => item.kind === 'error')!.seq = 100;
+
+        await expect(service.trustFolder(run.id, 100)).rejects.toMatchObject({
+          errorCode: code,
+        });
+        expect(claude.starts).toHaveLength(1);
+      },
+    );
+  });
+
   it('sends a "/compact" answer marked not sent again as the user’s words', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
@@ -9618,6 +9985,13 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
     completeTurn(claude.starts[0]!, 'done');
     await drain();
+    await itemDao.create({
+      runId: run.id,
+      seq: 89,
+      kind: 'approval_request',
+      role: null,
+      payload: JSON.stringify({ id: 'card-a', nodeId: 'a', toolName: 'x' }),
+    });
     await itemDao.create({
       runId: run.id,
       seq: 90,
@@ -24038,6 +24412,60 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       return { ...ctx, run, record: record! };
     }
 
+    describe('with the caller’s answer the callee may never have read', () => {
+      const cutOffAnswered = async (cause: InterruptCause) => {
+        const cut = await cutOffByUpdate(false, cause);
+        const rows = [
+          ['call_question', { question: 'Which store?' }],
+          ['call_answer', { answer: 'Postgres', outcome: 'answered' }],
+        ] as const;
+        for (const [kind, payload] of rows) {
+          await cut.itemDao.create({
+            runId: cut.run.id,
+            memberId: 'a',
+            seq: (await cut.itemDao.maxSeq(cut.run.id)) + 1,
+            kind,
+            payload: JSON.stringify({ callId: 'call-1', ...payload }),
+          });
+        }
+        return cut;
+      };
+
+      it('gives it to the callee again as its call goes on', async () => {
+        const { service, claude, run, record } =
+          await cutOffAnswered('self-update');
+        const before = claude.starts.length;
+        await service.continueAfterRestart(run.id, record);
+        await drain();
+
+        const callee = claude.starts
+          .slice(before)
+          .find(({ input }) => input.resumeSessionId === 'sess-callee');
+        expect(callee!.input.prompt).toContain('Q: Which store?\nA: Postgres');
+        for (const start of claude.starts.slice(before)) {
+          completeTurn(start, 'done');
+        }
+        await drain();
+      });
+
+      it('ends the call as interrupted when the team does not go on', async () => {
+        const { service, itemDao, run } = await cutOffAnswered('crash');
+        await service.abandonRestartContinuation(run.id, 'crash', true);
+        await drain();
+
+        const ended = itemDao.items
+          .filter((i) => i.runId === run.id && i.kind === 'call_result')
+          .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+        expect(ended).toMatchObject([
+          {
+            callId: 'call-1',
+            status: 'error',
+            error: expect.stringMatching(/interrupted/i),
+          },
+        ]);
+      });
+    });
+
     /** A second call on call-1's thread, cut off by a quit while its callee worked. */
     async function cutOffOnThread() {
       const ctx = setup();
@@ -32515,6 +32943,121 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     });
   });
 
+  describe('an answer to a callee whose client gave up on the call', () => {
+    const setupAsked = async () => {
+      const harness = questionSetup();
+      const { service, cursor, userQuestions, callBroker, itemDao } = harness;
+      cursor.holdsQuestionCallsOpen = true;
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf(
+          [member('a'), member('callee', { agent: 'cursor-agent' })],
+          { name: 'q' },
+        ),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      void callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'work',
+        mode: 'async',
+      });
+      await drain();
+      const ask = (question: string, signal?: AbortSignal) =>
+        userQuestions.ask(
+          run.id,
+          callerKey('callee', 'call-1'),
+          [{ ...QUESTIONS[0]!, question }],
+          null,
+          signal,
+        );
+      const askAndGiveUp = async (question: string): Promise<void> => {
+        const gaveUp = new AbortController();
+        const asked = ask(question, gaveUp.signal);
+        await drain();
+        gaveUp.abort();
+        expect(await asked).toMatchObject({ status: 'unavailable' });
+      };
+      const answer = (said: string) =>
+        callBroker.answerAgent(run.id, 'a', {
+          call_id: 'call-1',
+          answer: said,
+        });
+      const payloads = (kind: string) =>
+        itemDao.items
+          .filter((i) => i.runId === run.id && i.kind === kind)
+          .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+      return { ...harness, ask, askAndGiveUp, answer, payloads };
+    };
+
+    it('continues the callee with it inside the same call once its turn ends', async () => {
+      const { cursor, askAndGiveUp, answer, payloads } = await setupAsked();
+      await askAndGiveUp('Which store?');
+      expect(answer('Postgres')).toMatchObject({ status: 'ok' });
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+      completeTurn(cursor.starts[0]!, 'Nobody answered me.');
+      await drain();
+
+      expect(payloads('call_result')).toEqual([]);
+      expect(cursor.starts).toHaveLength(2);
+      expect(cursor.starts[1]!.input.prompt).toContain('Postgres');
+      completeTurn(cursor.starts[1]!, 'Done with Postgres.');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      expect(payloads('call_result')).toMatchObject([
+        { status: 'ok', result: { text: 'Done with Postgres.' } },
+      ]);
+    });
+
+    it('hands over both when it gave up on two questions', async () => {
+      const { cursor, askAndGiveUp, answer } = await setupAsked();
+      await askAndGiveUp('Which store?');
+      answer('Postgres');
+      await askAndGiveUp('Which region?');
+      answer('Frankfurt');
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+      completeTurn(cursor.starts[0]!, 'Nobody answered me.');
+      await drain();
+
+      expect(cursor.starts).toHaveLength(2);
+      expect(cursor.starts[1]!.input.prompt).toContain('Postgres');
+      expect(cursor.starts[1]!.input.prompt).toContain('Frankfurt');
+      completeTurn(cursor.starts[1]!, 'Done.');
+      await drain();
+    });
+
+    it('sends it once when the callee asks again and takes it', async () => {
+      const { cursor, ask, askAndGiveUp, answer, payloads } =
+        await setupAsked();
+      await askAndGiveUp('Which store?');
+      answer('Postgres');
+      expect(await ask('Which store?')).toEqual({
+        status: 'answered',
+        answer: 'Postgres',
+      });
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+      completeTurn(cursor.starts[0]!, 'Done with Postgres.');
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(payloads('call_result')).toHaveLength(1);
+    });
+
+    it('ends the call as an error naming it when the callee has no session to continue', async () => {
+      const { cursor, askAndGiveUp, answer, payloads } = await setupAsked();
+      await askAndGiveUp('Which store?');
+      answer('Postgres');
+      completeTurn(cursor.starts[0]!, 'Nobody answered me.');
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(payloads('call_result')).toMatchObject([{ status: 'error' }]);
+      expect(payloads('call_result')[0]!.error).toContain('Which store?');
+    });
+  });
+
   it('on a callee turn with no session to continue, ends the call as an error naming the unanswered question, never ok, and promises the callee no answer', async () => {
     const { service, cursor, userQuestions, callBroker, itemDao } =
       questionSetup();
@@ -32641,7 +33184,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       ) as { id: string };
       approvals.resolve(run.id, id, true, 'Postgres');
       await drain();
-      expect(outbox.accept).toHaveBeenCalledWith(run.id, id, 'Postgres');
+      expect(outbox.accept).toHaveBeenCalledWith(run.id, id, 'Postgres', 'a');
 
       if (how === 'completed') {
         completeTurn(cursor.starts[0]!, 'I never got an answer.');

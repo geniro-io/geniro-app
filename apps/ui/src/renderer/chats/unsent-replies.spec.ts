@@ -97,6 +97,107 @@ describe('replies of two tabs', () => {
     });
   });
 
+  /** The first tab's stopped reply, reworded in a second tab and not sent from there. */
+  const rewordedElsewhere = async (): Promise<{
+    first: Renderer;
+    second: Renderer;
+    id: string;
+  }> => {
+    const first = await renderer();
+    const id = stopped(first, 'alpha', 'keep A');
+    const second = await renderer();
+    second.keepUnsentContent('alpha', { text: 'B edit' });
+    return { first, second, id };
+  };
+
+  it.each<[string, (tab: Renderer) => void]>([
+    [
+      'sent',
+      (tab) => {
+        tab.pressUnsentReply('alpha', 'keep A', []);
+        tab.forgetUnsentReply('alpha');
+      },
+    ],
+    ['dismissed', (tab) => tab.dismissUnsentReply('alpha')],
+  ])(
+    'keeps an edit made in another tab when the original is %s',
+    async (_how, settle) => {
+      const { first, second } = await rewordedElsewhere();
+      const before = { ...localStorage };
+
+      settle(first);
+      removedByAnotherTab(before);
+
+      expect(second.unsentReplyOf('alpha')).toMatchObject({ text: 'B edit' });
+      expect(second.unsentReasons().has('alpha')).toBe(true);
+      expect((await renderer()).unsentReplyOf('alpha')).toMatchObject({
+        text: 'B edit',
+      });
+    },
+  );
+
+  it('keeps a picture change made in another tab when the original is sent', async () => {
+    const first = await renderer();
+    first.pressUnsentReply('alpha', 'with shot', [picture('aaaa')]);
+    first.failUnsentReply('alpha', 'stopped');
+    const second = await renderer();
+    second.keepUnsentContent('alpha', { pictures: [] });
+
+    first.pressUnsentReply('alpha', 'with shot', [picture('aaaa')]);
+    first.forgetUnsentReply('alpha');
+
+    expect((await renderer()).unsentReplyOf('alpha')).toMatchObject({
+      text: 'with shot',
+      pictures: [],
+    });
+  });
+
+  it('lets go of the original once its edit is sent from the other tab', async () => {
+    const { second } = await rewordedElsewhere();
+
+    second.pressUnsentReply('alpha', 'B edit', []);
+    second.forgetUnsentReply('alpha');
+
+    expect((await renderer()).unsentReplyOf('alpha')).toBeNull();
+  });
+
+  it('lets go of another tab’s copy that was reworded back to what was sent', async () => {
+    const { first, second } = await rewordedElsewhere();
+    second.keepUnsentContent('alpha', { text: 'keep A' });
+
+    first.pressUnsentReply('alpha', 'keep A', []);
+    first.forgetUnsentReply('alpha');
+
+    expect((await renderer()).unsentReplyOf('alpha')).toBeNull();
+  });
+
+  it("keeps the first tab's later edit when the second sends its own rewrite", async () => {
+    const { first, second } = await rewordedElsewhere();
+    first.keepUnsentContent('alpha', { text: 'A edit' });
+
+    second.pressUnsentReply('alpha', 'B edit', []);
+    second.forgetUnsentReply('alpha');
+
+    expect((await renderer()).unsentReplyOf('alpha')).toMatchObject({
+      text: 'A edit',
+    });
+  });
+
+  it('keeps an edit of a reply still on its way elsewhere as one not sent', async () => {
+    const first = await renderer();
+    first.pressUnsentReply('alpha', 'on its way', []);
+    const second = await renderer();
+    second.keepUnsentContent('alpha', { text: 'B edit' });
+
+    first.forgetUnsentReply('alpha');
+
+    expect((await renderer()).unsentReplyOf('alpha')).toMatchObject({
+      text: 'B edit',
+      out: false,
+      reason: expect.stringContaining('This edit has not been sent') as string,
+    });
+  });
+
   it("forgets every tab's reply of a deleted thread", async () => {
     const first = await renderer();
     stopped(first, 'alpha', 'from the first');

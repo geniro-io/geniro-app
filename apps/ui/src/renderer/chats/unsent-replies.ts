@@ -21,9 +21,11 @@ export interface UnsentReply {
   pictures: StagedAttachment[];
   /** How many pictures storage had no room for, known only after a reload. */
   picturesNotKept: number;
+  /** The box's picture keys, known even when storage had no room for the pictures. */
+  boxKeys: readonly string[];
   /** When it was pressed: the newest of a thread's replies is listed. */
   at: number;
-  /** Ids of replies this one was rewritten from, which go when it goes. */
+  /** Versions of replies this one was rewritten from, which go when it goes. */
   replaces: readonly string[];
   /** What this device had no room for, so a reload loses it. */
   unsaved: 'pictures' | 'reply' | null;
@@ -33,6 +35,7 @@ export const REPLY_CUT_OFF =
   'The page reloaded before this reply was confirmed. Retry sends it once, even if it already got through.';
 const REPLY_UNCONFIRMED =
   'This reply has not been confirmed as sent. Retry sends it once, even if it already got through.';
+const EDIT_UNSENT = 'This edit has not been sent.';
 
 const STORE_PREFIX = 'geniro.threadUnsentReply:';
 /** Dismissed replies keep only their id, so the oldest of them may go. */
@@ -62,6 +65,7 @@ function isStoredReply(value: unknown): value is StoredReply {
     typeof reply.out === 'boolean' &&
     Array.isArray(reply.pictures) &&
     typeof reply.picturesNotKept === 'number' &&
+    Array.isArray(reply.boxKeys) &&
     typeof reply.at === 'number' &&
     Array.isArray(reply.replaces)
   );
@@ -217,31 +221,38 @@ function save(runId: string, reply: UnsentReply): void {
   publish();
 }
 
-/** Remove a thread's records, of every tab: all of them, or those of these messages. */
-function discard(runId: string, ids?: ReadonlySet<string>): void {
-  const mine = own.get(runId);
-  if (
-    mine !== undefined &&
-    (ids === undefined || ids.has(mine.clientMessageId))
-  ) {
-    own.delete(runId);
-    dropTabRecord(ownRecordKey(STORE_PREFIX, runId));
-  }
+/** A reply as a box held it: its message id, words and pictures. */
+export const versionOf = ({
+  clientMessageId,
+  text,
+  boxKeys,
+}: Pick<UnsentReply, 'clientMessageId' | 'text' | 'boxKeys'>): string =>
+  JSON.stringify([clientMessageId, text, [...boxKeys].sort()]);
+
+const versionsOf = (reply: UnsentReply): string[] => [
+  versionOf(reply),
+  ...reply.replaces,
+];
+
+/**
+ * Remove a thread's records: all of them, or this tab's own and every other
+ * still holding one of these versions, so an unsent edit made elsewhere stays.
+ */
+function discard(runId: string, versions?: ReadonlySet<string>): void {
+  own.delete(runId);
+  dropTabRecord(ownRecordKey(STORE_PREFIX, runId));
   for (const record of tabRecordsOnDevice(STORE_PREFIX, runId)) {
     const reply = parsed(record.raw);
     if (
-      ids === undefined ||
-      (reply !== null && ids.has(reply.clientMessageId))
+      versions === undefined ||
+      (reply !== null && versions.has(versionOf(reply)))
     ) {
       dropTabRecord(record.key);
     }
   }
 }
 
-const messagesOf = (reply: UnsentReply): ReadonlySet<string> =>
-  new Set([reply.clientMessageId, ...reply.replaces]);
-
-// Another tab removes this one's record only once that message is sent or dismissed there, or its thread is deleted.
+// Another tab removes this one's record only once that version is sent or dismissed there, or its thread is deleted.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', ({ key, newValue }) => {
     if (key !== null && !key.startsWith(STORE_PREFIX)) {
@@ -274,6 +285,11 @@ export function unsentReplyOf(runId: string): UnsentReply | null {
   return shown.get(runId) ?? null;
 }
 
+/** This tab's own record of a thread, whatever its card shows. */
+export function ownUnsentReplyOf(runId: string): UnsentReply | null {
+  return own.get(runId) ?? null;
+}
+
 /** The reply a thread's box shows: the listed one, or this tab's own on its way. */
 export function unsentAttemptOf(runId: string): UnsentReply | null {
   const reply = shown.get(runId);
@@ -304,9 +320,9 @@ export function pressUnsentReply(
   const rewrites = last !== undefined && listed(last) && !last.out;
   // This tab's own record is overwritten; another's goes only if this is the same message or a rewrite of it.
   const superseded = [own.get(runId), again || rewrites ? last : undefined];
-  const replaces = superseded
-    .flatMap((reply) => (reply === undefined ? [] : [...messagesOf(reply)]))
-    .filter((id) => id !== clientMessageId);
+  const replaces = superseded.flatMap((reply) =>
+    reply === undefined ? [] : versionsOf(reply),
+  );
   save(runId, {
     clientMessageId,
     text,
@@ -316,6 +332,7 @@ export function pressUnsentReply(
     out: true,
     pictures,
     picturesNotKept: 0,
+    boxKeys: pictureKeys,
     at: Date.now(),
     replaces: [...new Set(replaces)],
     unsaved: null,
@@ -334,7 +351,12 @@ export function failUnsentReply(runId: string, reason: string): void {
 export function forgetUnsentReply(runId: string): void {
   const reply = own.get(runId);
   if (reply !== undefined) {
-    discard(runId, messagesOf(reply));
+    const sent = versionOf({
+      clientMessageId: reply.clientMessageId,
+      text: reply.sentText,
+      boxKeys: reply.pictureKeys,
+    });
+    discard(runId, new Set([sent, ...reply.replaces]));
     publish();
   }
 }
@@ -350,7 +372,7 @@ export function dismissUnsentReply(runId: string): void {
   if (reply === undefined) {
     return;
   }
-  discard(runId, messagesOf(reply));
+  discard(runId, new Set(versionsOf(reply)));
   save(runId, {
     ...reply,
     reason: null,
@@ -360,18 +382,33 @@ export function dismissUnsentReply(runId: string): void {
   });
 }
 
-/** The box changed while it shows a reply: kept in this tab's record, a copy when another tab made it. */
+/**
+ * The box changed while it shows a reply: kept in this tab's record. Another
+ * tab's reply is copied, as a rewrite of the version that was shown.
+ */
 export function keepUnsentContent(
   runId: string,
   content: { text?: string; pictures?: StagedAttachment[] },
 ): void {
   const reply = unsentAttemptOf(runId);
-  if (reply !== null) {
-    save(runId, {
-      ...reply,
-      ...content,
-      picturesNotKept:
-        content.pictures === undefined ? reply.picturesNotKept : 0,
-    });
+  if (reply === null) {
+    return;
   }
+  save(runId, {
+    ...reply,
+    ...content,
+    ...(content.pictures === undefined
+      ? {}
+      : {
+          boxKeys: content.pictures.map(({ key }) => key),
+          picturesNotKept: 0,
+        }),
+    ...(own.get(runId) === reply
+      ? {}
+      : {
+          replaces: versionsOf(reply),
+          out: false,
+          reason: EDIT_UNSENT,
+        }),
+  });
 }

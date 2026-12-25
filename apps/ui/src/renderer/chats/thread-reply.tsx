@@ -37,12 +37,14 @@ import {
   forgetUnsentReply,
   keepUnsentContent,
   onUnsentReplies,
+  ownUnsentReplyOf,
   pressUnsentReply,
   unsentAttemptOf,
   unsentReasons,
   type UnsentReply,
   unsentReplyOf,
   unsentRunIds,
+  versionOf,
 } from './unsent-replies';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
@@ -139,7 +141,7 @@ const pendingListeners = new Set<() => void>();
 const stagedReplies = new Map<string, LiveValue<StagedAttachment[]>>();
 /** The never-sent pictures set aside while a thread's box shows an unsent reply. */
 const draftPictures = new Map<string, StagedAttachment[]>();
-/** The unsent reply each box shows, null while it shows the draft. */
+/** The version of the unsent reply each box shows, null while it shows the draft. */
 const shownInBox = new Map<string, string | null>();
 
 function setPendingSend(runId: string, pending: boolean): void {
@@ -201,7 +203,7 @@ function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
     return held;
   }
   const reply = unsentAttemptOf(runId);
-  shownInBox.set(runId, reply?.clientMessageId ?? null);
+  shownInBox.set(runId, reply === null ? null : versionOf(reply));
   const staged = createLiveValue(
     reply?.pictures ?? draftPictures.get(runId) ?? [],
   );
@@ -224,7 +226,7 @@ function followUnsentReply(
   staged: LiveValue<StagedAttachment[]>,
 ): void {
   const reply = unsentAttemptOf(runId);
-  const next = reply?.clientMessageId ?? null;
+  const next = reply === null ? null : versionOf(reply);
   const last = shownInBox.get(runId) ?? null;
   if (next === last) {
     return;
@@ -522,7 +524,7 @@ export function ThreadReplyComposer({
         ...(images.length === 0 ? {} : { images }),
       });
       // What was typed or attached while it was on its way stays, as the draft. Read from its record, not this box: the send can outlive the card.
-      const landed = unsentReplyOf(runId);
+      const landed = ownUnsentReplyOf(runId);
       if (landed?.clientMessageId === clientMessageId) {
         draftPictures.set(
           runId,

@@ -979,6 +979,7 @@ describe('a reply that did not go out, after the page is reloaded', () => {
         out: false,
         pictures: [],
         picturesNotKept: 0,
+        boxKeys: [],
         at,
         replaces: [],
       }),
@@ -1039,6 +1040,44 @@ describe('a reply that did not go out, after the page is reloaded', () => {
     expect(field()).toBeNull();
   });
 
+  it('brings an edit made in another tab into the box once the original is sent', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-edited-elsewhere')));
+    openReply();
+    type('A words');
+    await attach('png');
+    await send();
+    const own = Object.keys(localStorage).find((key) =>
+      key.startsWith('geniro.threadUnsentReply:r-edited-elsewhere:'),
+    )!;
+    localStorage.setItem(
+      'geniro.threadUnsentReply:r-edited-elsewhere:other',
+      JSON.stringify({
+        ...(JSON.parse(localStorage.getItem(own)!) as object),
+        text: 'B edit',
+      }),
+    );
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-edited-elsewhere')));
+
+    expect(field()?.value).toBe('A words');
+    await retry();
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+
+    expect(field()?.value).toBe('B edit');
+    expect(pictures()).toBe(1);
+    await retry();
+    const edited = after.send.mock.calls[1]![1];
+    expect(edited).toMatchObject({ text: 'B edit' });
+    expect(edited.images).toEqual(before.send.mock.calls[0]![1].images);
+    expect(edited.clientMessageId).not.toBe(
+      before.send.mock.calls[0]![1].clientMessageId,
+    );
+    expect(field()).toBeNull();
+  });
+
   it('keeps what was reworded after a failure, with its pictures, through a reload', async () => {
     const before = fakeSender(refused);
     act(() => root.render(card(before, null, 'r-reworded-shot')));
@@ -1084,6 +1123,46 @@ describe('a reply that did not go out, after the page is reloaded', () => {
 
     expect(field()?.value).toBe('And one more thing');
     expect(sender.send.mock.calls[0]![1]).toMatchObject({ text: 'Sent' });
+  });
+
+  it('does not take another tab’s edit for what was typed while its own reply was on its way', async () => {
+    let land = (): void => undefined;
+    const sender = fakeSender(
+      () =>
+        new Promise<void>((resolve) => {
+          land = resolve;
+        }),
+    );
+    act(() => root.render(card(sender, null, 'r-taken-meanwhile')));
+    openReply();
+    type('Mine');
+    await send();
+    const own = Object.keys(localStorage).find((key) =>
+      key.startsWith('geniro.threadUnsentReply:r-taken-meanwhile:'),
+    )!;
+    localStorage.setItem(
+      'geniro.threadUnsentReply:r-taken-meanwhile:other',
+      JSON.stringify({
+        ...(JSON.parse(localStorage.getItem(own)!) as object),
+        text: 'Their edit',
+        out: false,
+        reason: 'the thread was stopped',
+      }),
+    );
+    localStorage.removeItem(own);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: own, newValue: null }),
+      );
+    });
+
+    await act(async () => {
+      land();
+    });
+    await flush();
+
+    expect(localStorage.getItem(DRAFTS_KEY) ?? '').not.toContain('Their edit');
+    expect(field()?.value).toBe('Their edit');
   });
 
   it('leaves the words and pictures in the box once the reply is dismissed', async () => {

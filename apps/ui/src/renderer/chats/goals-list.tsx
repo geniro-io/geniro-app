@@ -276,15 +276,23 @@ function GoalMeta({
     );
   }
   return (
+    // Each part carries its dot in front; the dot of a part that starts a line
+    // falls left of the clip, so no line begins or ends with one.
     <span
       data-slot="goal-meta"
-      className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
-      {parts.map((part, index) => (
-        <span key={index} className="contents">
-          {index === 0 ? null : <span aria-hidden="true">·</span>}
-          {part}
-        </span>
-      ))}
+      className="mt-1 block overflow-hidden text-[11px] text-muted-foreground">
+      <span className="-ml-[15px] flex flex-wrap items-center">
+        {parts.map((part, index) => (
+          <span key={index} className="relative pl-[15px]">
+            {index === 0 ? null : (
+              <span aria-hidden="true" className="absolute left-[6px]">
+                ·
+              </span>
+            )}
+            {part}
+          </span>
+        ))}
+      </span>
     </span>
   );
 }

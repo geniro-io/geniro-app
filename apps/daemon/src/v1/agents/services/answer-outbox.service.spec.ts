@@ -121,6 +121,15 @@ describe('AnswerOutbox', () => {
     expect(answers.takePictures('run-1', 'card-1')).toEqual(images);
   });
 
+  it('shows a team member’s answer at the next launch as that member’s', async () => {
+    await outbox().accept('run-1', 'card-1', 'Amber', 'worker');
+    await outbox().reportLeftOver();
+
+    expect(notSent.mock.calls).toEqual([
+      ['run-1', [], undefined, 'Amber', 'worker'],
+    ]);
+  });
+
   it('shows at the next launch what the last one left, once, and only in this profile’s runs', async () => {
     const before = outbox();
     await before.accept('run-1', 'card-1', 'Amber');

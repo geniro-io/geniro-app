@@ -446,9 +446,10 @@ interface ActiveCall {
   /**
    * The prompt a DEFERRED question's outcome continues the callee with, kept
    * while its turn is still running and handed over the moment the call is
-   * held — or null when nothing is owed.
+   * held — or null when nothing is owed. `question` is what the caller
+   * answered, for a call that ends before the callee could be continued.
    */
-  answerOwed: string | null;
+  answerOwed: { prompt: string; question: string | null } | null;
   /**
    * The call its OWNER was answering when it made this one, or null for a call
    * made from a member's own conversation. A conversation outlives its calls — a
@@ -5374,7 +5375,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     if (call.answerOwed !== null) {
-      const prompt = call.answerOwed;
+      const { prompt } = call.answerOwed;
       call.answerOwed = null;
       this.releaseHold(state, call, {
         kind: 'wake',
@@ -5486,15 +5487,42 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     callId: string,
     prompt: string,
+    question: string | null = null,
   ): boolean {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
     if (state === undefined || call === undefined) {
       return false;
     }
-    call.answerOwed = prompt;
+    const owed = call.answerOwed;
+    call.answerOwed =
+      owed === null
+        ? { prompt, question }
+        : {
+            prompt: `${owed.prompt}\n\n${prompt}`,
+            question: owed.question ?? question,
+          };
     this.reviewHold(runId, state, callId, call);
     return true;
+  }
+
+  /**
+   * The caller answered `question` after the callee's client gave up on asking
+   * it, and the callee's turn ended without asking again: its call is held and
+   * the answer continues it there.
+   */
+  oweUnheardAnswer(
+    runId: string,
+    callId: string,
+    question: string,
+    answer: string,
+  ): void {
+    this.continueAsked(
+      runId,
+      callId,
+      `Your question was: ${question}\n${deferredQuestionPrompt(answer)}`,
+      question,
+    );
   }
 
   /**
@@ -5528,11 +5556,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return true;
   }
 
-  /** The question `callId`'s callee asked its caller and nobody has answered yet, or null. */
+  /** The question `callId`'s callee asked its caller and has no answer to yet, or null. */
   unansweredQuestionOf(runId: string, callId: string): string | null {
-    return (
-      this.runs.get(runId)?.activeCalls.get(callId)?.parked?.question ?? null
-    );
+    const call = this.runs.get(runId)?.activeCalls.get(callId);
+    return call?.parked?.question ?? call?.answerOwed?.question ?? null;
   }
 
   /** A held callee's monitor or off-turn stretch ended: settle the call if nothing else is owed. */

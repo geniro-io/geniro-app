@@ -900,7 +900,7 @@ interface RestartPass {
    * call surface is registered and before its lead is scheduled, so the pass
    * counts them live before it could find itself settled.
    */
-  afterRegister?: () => void;
+  afterRegister?: (seedImages: readonly TurnImage[]) => void;
   /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
   trustedFolder?: string;
 }
@@ -3306,6 +3306,21 @@ export class TeamExecutorService
         ) {
           throw awaitsAnswer();
         }
+        const asker =
+          resends?.length === 1
+            ? await this.otherMemberAsking(em, run, text, resends)
+            : null;
+        if (asker !== null) {
+          if (held) {
+            throw new ConflictException(
+              'RUN_HELD',
+              'choose whether this team continues first, then send the answer again',
+            );
+          }
+          return this.answerOtherMember(em, run, asker, said, images, {
+            resends,
+          });
+        }
         // Not awaited: the message must reach the run in this same tick, ahead
         // of any wake already scheduled for it.
         void this.memberQuestionCards?.retireForUserMessage(runId);
@@ -3344,10 +3359,20 @@ export class TeamExecutorService
     runId: string,
     images: SendMessageImage[],
     beforeHandOff?: () => void,
+    /** The member whose question they answer. */
+    memberId?: string,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, '', images);
     this.profiles?.assertOwns(run);
+    if (
+      memberId !== undefined &&
+      (await this.isOtherMember(em, run, memberId))
+    ) {
+      return this.answerOtherMember(em, run, memberId, { text: '' }, images, {
+        beforeHandOff,
+      });
+    }
     return this.deliverOrWalk(
       em,
       run,
@@ -3358,6 +3383,97 @@ export class TeamExecutorService
       undefined,
       { beforeHandOff },
     );
+  }
+
+  /** Whether `memberId` is a member of the run's team that its trigger does not feed. */
+  private async isOtherMember(
+    em: EntityManager,
+    run: TeamRun,
+    memberId: string,
+  ): Promise<boolean> {
+    const team = await this.runTeams.teamOf(run, em);
+    return (
+      memberId !== triggerMemberId(team) &&
+      team.members.some((member) => member.id === memberId)
+    );
+  }
+
+  /**
+   * The member a message goes to when it sends again, unchanged, an answer to a
+   * question a member beside the lead asked; null when it is the lead's.
+   */
+  private async otherMemberAsking(
+    em: EntityManager,
+    run: TeamRun,
+    text: string,
+    resends: readonly string[],
+  ): Promise<string | null> {
+    const [row] = await this.itemDao.userMessagesDelivered(run.id, resends);
+    const unsent = asRecord(parseJsonColumn(row?.payload ?? null));
+    const memberId = asString(unsent?.['answerFor']);
+    return memberId !== null &&
+      unsent?.['text'] === text &&
+      (await this.isOtherMember(em, run, memberId))
+      ? memberId
+      : null;
+  }
+
+  /**
+   * The user's answer to a member beside the lead: its row in the thread, then
+   * a wake of that member alone. A run no pass drives gets one that starts no
+   * lead turn. Pictures go as paths, since a wake carries words only.
+   */
+  private async answerOtherMember(
+    em: EntityManager,
+    run: TeamRun,
+    memberId: string,
+    words: SentWords,
+    images: SendMessageImage[],
+    extras: SendExtras,
+  ): Promise<ItemWire> {
+    const text = words.storedText ?? words.text;
+    const wake = (pictures: readonly TurnImage[]): void => {
+      const requestId = extras.resends?.[0] ?? randomUUID();
+      const paths = pictures.map(({ path }) => path).join('\n');
+      const answer = [
+        text,
+        paths === '' ? '' : `Pictures the user sent with the answer:\n${paths}`,
+      ]
+        .filter((part) => part !== '')
+        .join('\n\n');
+      void this.answerOutbox?.accept(run.id, requestId, answer, memberId);
+      this.memberQuestionCards?.tell(run.id, memberId, requestId, {
+        status: 'answered',
+        answer,
+      });
+    };
+    await this.drivesStarting.get(run.id)?.ready;
+    if (!this.canWake(run.id)) {
+      return this.walkAgain(
+        em,
+        run,
+        words.text,
+        images,
+        null,
+        { leadTurn: false, afterRegister: wake },
+        words.storedText,
+        undefined,
+        extras,
+      );
+    }
+    extras.beforeHandOff?.();
+    const { stored, turnImages } = this.storeImages(run.id, images);
+    const item = await this.persist(
+      em,
+      run.id,
+      null,
+      await this.seqs.reserve(run.id),
+      'message',
+      'user',
+      messagePayload(words, stored, undefined, extras.resends),
+    );
+    wake(turnImages);
+    return item;
   }
 
   private async deliverOrWalk(
@@ -8708,6 +8824,11 @@ export class TeamExecutorService
        * `answer_agent`.
        */
       let parkedAsk: { key: string; callId: string } | null = null;
+      /** What the caller answered with no ask of the callee on the line, by card key. */
+      const unheardAnswers = new Map<
+        string,
+        { question: string; answer: string }
+      >();
       const askCaller = async (
         callId: string,
         questions: HostQuestion[],
@@ -8756,10 +8877,13 @@ export class TeamExecutorService
                   if (parkedCard === null || parkedCard.closed) {
                     return false;
                   }
-                  standingQuestions.deliver(key, parkedCard, {
+                  const heard = standingQuestions.deliver(key, parkedCard, {
                     status: 'answered',
                     answer,
                   });
+                  if (!heard) {
+                    unheardAnswers.set(key, { question: asked.text, answer });
+                  }
                   return true;
                 },
                 fail: () => {
@@ -8892,6 +9016,7 @@ export class TeamExecutorService
                     runId,
                     cardId,
                     deferredAnswerMessage(allow, answer),
+                    node.id,
                   );
                 }
                 const handedOver = heard
@@ -10699,6 +10824,22 @@ export class TeamExecutorService
           }
         }
       };
+      /** The caller's answers no ask of a completed callee turn came back for continue it inside its call. */
+      const oweUnheardAnswers = (): void => {
+        if (callContext === undefined || outcome !== 'completed') {
+          return;
+        }
+        for (const [key, { question, answer }] of unheardAnswers) {
+          if (standingQuestions.collectHeld(key) !== null) {
+            this.callBroker.oweUnheardAnswer(
+              runId,
+              callContext.callId,
+              question,
+              answer,
+            );
+          }
+        }
+      };
       /**
        * A completed callee turn whose question to its caller is still
        * unanswered leaves the question standing and its call open: the call is
@@ -10736,6 +10877,7 @@ export class TeamExecutorService
           if (callContext === undefined) {
             this.keepMemberAsker(runId, node.id);
           }
+          oweUnheardAnswers();
           sendHeldAnswers();
           handOverQuestion();
           keepAskedCaller();
@@ -14186,7 +14328,7 @@ export class TeamExecutorService
         }),
     };
     this.liveRuns.set(runId, liveControl);
-    run.restart?.afterRegister?.();
+    run.restart?.afterRegister?.(run.seedImages);
     schedule();
   }
 

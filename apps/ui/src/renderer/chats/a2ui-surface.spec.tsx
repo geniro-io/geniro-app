@@ -150,6 +150,7 @@ type PressArgs = {
     changes: Record<string, unknown>;
     userMessage: string | null;
     context: Record<string, unknown>;
+    hidden?: string[];
     clientMessageId: string;
   };
 };
@@ -456,6 +457,42 @@ describe('SurfaceCard', () => {
       ([args]) => args.pressSurfaceDto.clientMessageId,
     );
     expect(ids[1]).toBe(ids[0]);
+  });
+
+  it('says which value was typed hidden when a waiting press goes out after the agent opened the field', async () => {
+    const surface = surfaceOf({ components: TWO_FIELDS });
+    const api = fakeApi(surface);
+    api.pressChatSurface.mockRejectedValueOnce(daemonError(409, 'RUN_BUSY'));
+    await renderCard(hostOf(surface, api, { turnOpen: true }));
+    typeInto(fieldInput('Password'), 'hunter2-secret');
+    await act(async () => buttonNamed('Save').click());
+
+    const opened = {
+      ...surface,
+      version: 2,
+      components: surface.components.map((component) =>
+        component.id === 'pw'
+          ? { ...component, variant: 'shortText' }
+          : component,
+      ),
+    };
+    api.readSurface.mockResolvedValue(opened);
+    await renderCard(
+      hostOf(opened, api, {
+        turnOpen: false,
+        versions: new Map([['form', 2]]),
+      }),
+    );
+
+    await vi.waitFor(() =>
+      expect(api.pressChatSurface).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      api.pressChatSurface.mock.calls[1]![0].pressSurfaceDto,
+    ).toMatchObject({
+      changes: { '/password': 'hunter2-secret' },
+      hidden: ['/password'],
+    });
   });
 
   it('sends a press that waits though the card is off the screen, and shows it sent on return', async () => {

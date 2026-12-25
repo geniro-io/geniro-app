@@ -169,6 +169,7 @@ describe('AnswerImagesService', () => {
       'run-1',
       IMAGES,
       expect.any(Function),
+      'agent',
     );
     expect(h.sendChat).not.toHaveBeenCalled();
   });

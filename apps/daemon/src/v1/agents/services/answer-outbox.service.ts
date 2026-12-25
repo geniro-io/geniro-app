@@ -22,6 +22,8 @@ interface WaitingAnswer {
   text: string;
   /** Its pictures, once stored for the next launch. */
   images: AttachmentWire[];
+  /** The team member that asked. */
+  memberId?: string;
 }
 
 interface HeldPictures {
@@ -54,9 +56,14 @@ export class AnswerOutbox {
     @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
-  async accept(runId: string, cardId: string, text: string): Promise<void> {
+  async accept(
+    runId: string,
+    cardId: string,
+    text: string,
+    memberId?: string,
+  ): Promise<void> {
     const answers = this.waiting.get(runId) ?? new Map<string, WaitingAnswer>();
-    answers.set(cardId, { text, images: [] });
+    answers.set(cardId, { text, images: [], memberId });
     this.waiting.set(runId, answers);
     await this.save(runId);
   }
@@ -132,10 +139,16 @@ export class AnswerOutbox {
 
   private show(
     runId: string,
-    { text, images }: WaitingAnswer,
+    { text, images, memberId }: WaitingAnswer,
     reason?: string,
   ): Promise<void> {
-    return this.notices.notSent(runId, images, reason, text);
+    return this.notices.notSent(
+      runId,
+      images,
+      reason,
+      text,
+      ...(memberId === undefined ? [] : [memberId]),
+    );
   }
 
   private takeHeld(runId: string, cardId: string): HeldPictures | null {
@@ -154,6 +167,7 @@ export class AnswerOutbox {
     return held === null
       ? answer
       : {
+          ...answer,
           text: held.text ?? answer.text,
           images: held.images.map((image) =>
             this.attachments.save(runId, image.mediaType, image.data),
@@ -182,9 +196,10 @@ export class AnswerOutbox {
 
   private async save(runId: string): Promise<void> {
     const answers = [...(this.waiting.get(runId) ?? [])].map(
-      ([cardId, { text, images }]) => ({
+      ([cardId, { text, images, memberId }]) => ({
         cardId,
         text,
+        memberId,
         ...(images.length > 0 ? { images } : {}),
       }),
     );
@@ -214,6 +229,12 @@ function answersIn(column: string | null): WaitingAnswer[] {
       return [];
     }
     const images = AttachmentWireSchema.array().safeParse(fields?.['images']);
-    return [{ text, images: images.success ? images.data : [] }];
+    return [
+      {
+        text,
+        images: images.success ? images.data : [],
+        memberId: asString(fields?.['memberId']) ?? undefined,
+      },
+    ];
   });
 }

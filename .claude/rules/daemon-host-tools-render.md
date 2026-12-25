@@ -49,7 +49,7 @@ geniro's render and card tools. Layout and wiring: `mcp-tools.md`. Brokers live 
 
 - One call carries the messages for ONE surface, validated whole before anything is stored; a refusal names a JSON pointer and a reason, never a stack. The card is the `ui_surfaces` row, redrawn in place, and belongs to the member that drew it.
 - Media urls are literal strings, downloaded, or copied from the run's folder or the temp dirs only (`localMediaRoots`), and judged by bytes; the stored card names `geniro-media:<file>`. A Button `functionCall` other than `openUrl` is refused.
-- An obscured TextField's value is never stored: refused as a draft, registered as a secret and masked in a press's stored row. An agent's write to a pointer the user changed wins and is listed in `overriddenDrafts` (user decision).
+- An obscured TextField's value is never stored: refused as a draft, registered as a secret and masked in a press's stored row. A press also names the pointers typed while hidden (`hidden`), since the agent may have opened the field by the time a waiting press goes out. An agent's write to a pointer the user changed wins and is listed in `overriddenDrafts` (user decision).
 - A press sends the event as a user message: its words, the data-not-instructions line and a random-tag fence. A `geniroOneShot` button presses once. A member's card is pressed into its call while it runs, else to the lead.
 
 ## `show_artifact`

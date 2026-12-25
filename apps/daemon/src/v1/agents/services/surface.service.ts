@@ -524,7 +524,11 @@ export class SurfaceService {
           'this button can be pressed once',
         );
       }
-      const bindings = obscuredBindings(snapshot.components);
+      const typedHidden = body.hidden ?? [];
+      const bindings = [
+        ...obscuredBindings(snapshot.components),
+        ...typedHidden,
+      ];
       const secrets = [
         ...Object.entries(body.changes)
           .filter(
@@ -539,12 +543,20 @@ export class SurfaceService {
       for (const secret of secrets) {
         registerSecret(secret, 'card field');
       }
-      const drafts = this.mergedDrafts(surface, body.changes, true);
+      const drafts = this.mergedDrafts(
+        surface,
+        Object.fromEntries(
+          Object.entries(body.changes).filter(
+            ([pointer]) => !isObscured(pointer, bindings),
+          ),
+        ),
+      );
       const text = this.pressText(surface, button.id, action.event.name, body);
       await deliver({
         text,
         storedText: maskSecrets(text, secrets),
-        withheld: snapshot.components.some(isHiddenField),
+        withheld:
+          typedHidden.length > 0 || snapshot.components.some(isHiddenField),
         clientMessageId: body.clientMessageId,
         title: surface.title,
         publisher: {
@@ -613,7 +625,6 @@ export class SurfaceService {
   private mergedDrafts(
     surface: UiSurface,
     changes: Record<string, unknown>,
-    dropSecrets = false,
   ): Record<string, unknown> {
     const snapshot = parsed<SurfaceSnapshot>(surface.snapshot, {
       components: [],
@@ -629,9 +640,6 @@ export class SurfaceService {
         );
       }
       if (isObscured(pointer, bindings)) {
-        if (dropSecrets) {
-          continue;
-        }
         throw new BadRequestException(
           'UI_DRAFT_SECRET',
           'a hidden field is never saved',

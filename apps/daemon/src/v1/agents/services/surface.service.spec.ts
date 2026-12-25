@@ -673,6 +673,8 @@ const LOGIN_COMPONENTS = [
   TEXT('go_label', 'Log in'),
 ];
 
+const OPEN_PASSWORD = { ...LOGIN_COMPONENTS[1]!, variant: 'shortText' };
+
 const WHO_COMPONENTS = [
   { id: 'root', component: 'Column', children: ['who', 'go'] },
   {
@@ -730,6 +732,34 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(message?.storedText).not.toContain('hunter2-secret');
     expect(message?.storedText).toContain(UI_OBSCURED_MASK);
     expect(message?.withheld).toBe(true);
+    expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
+  });
+
+  it('keeps a value typed into a hidden field out of the thread and the card when the agent opened the field before the press went out', async () => {
+    await draw([createSurface('login', LOGIN_COMPONENTS)], countingSink());
+    await draw([updateComponents('login', [OPEN_PASSWORD])], countingSink());
+    const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+    clearSecrets();
+
+    const card = await service.press(
+      runId,
+      'login',
+      pressBody({
+        sourceComponentId: 'go',
+        userMessage: 'Log in with hunter2-secret',
+        changes: { '/password': 'hunter2-secret', '/who': 'Ann' },
+        hidden: ['/password'],
+        context: { pass: 'hunter2-secret' },
+        clientMessageId: 'a5',
+      }),
+      deliver,
+    );
+
+    const message = deliver.mock.calls[0]?.[0];
+    expect(message?.text).toContain('hunter2-secret');
+    expect(message?.storedText).not.toContain('hunter2-secret');
+    expect(message?.withheld).toBe(true);
+    expect(card.drafts).toEqual({ '/who': 'Ann' });
     expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
   });
 

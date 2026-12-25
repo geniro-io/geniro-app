@@ -9566,6 +9566,161 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  describe('an unsent answer to a member beside the lead, sent again', () => {
+    const RESENT = 'dropped-answer';
+    const settledTeam = async (answerFor: string) => {
+      const harness = setup();
+      const { service, claude, itemDao } = harness;
+      const told: Parameters<MemberQuestionCards['tell']>[] = [];
+      const retired: string[] = [];
+      service.useMemberQuestionCards({
+        ask: async () => ({ status: 'posted' }),
+        raisingQuestion: () => false,
+        retireForUserMessage: async (runId) => {
+          retired.push(runId);
+        },
+        tell: (...args) => {
+          told.push(args);
+          const [runId, memberId, , said] = args;
+          service.wakeConversation(
+            runId,
+            callerKey(memberId, null),
+            said.status === 'answered' ? said.answer : '',
+            { severity: 'info', message: 'Told', woke: true },
+            () => {},
+            'host',
+          );
+        },
+      });
+      const run = await service.startRun({
+        slug: 'w',
+        team: teamOf([member('a'), member('b')], { name: 'two' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const unsent = {
+        text: 'Postgres',
+        answerFor,
+        deliveryId: RESENT,
+      };
+      await itemDao.create({
+        runId: run.id,
+        seq: 90,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify(unsent),
+      });
+      const resend = (
+        text = 'Postgres',
+        images: { mediaType: 'image/png'; data: string }[] = [],
+      ) =>
+        service.sendMessage(
+          run.id,
+          text,
+          images,
+          'mac-1',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          [RESENT],
+        );
+      return { service, claude, run, told, retired, resend };
+    };
+
+    it.each(['stopped', 'finished', 'working'])(
+      'wakes that member alone, once, when the team is %s',
+      async (state) => {
+        const { service, claude, run, told, retired, resend } =
+          await settledTeam('b');
+        if (state === 'stopped') {
+          await service.cancel(run.id);
+        }
+        if (state === 'finished') {
+          completeTurn(claude.starts[0]!, 'done');
+        }
+        await drain();
+
+        const [sent, repeat] = await Promise.all([resend(), resend()]);
+        await drain();
+
+        expect(repeat.id).toBe(sent.id);
+        expect(sent.payload).toMatchObject({
+          text: 'Postgres',
+          resends: [RESENT],
+        });
+        expect(told).toEqual([
+          [run.id, 'b', RESENT, { status: 'answered', answer: 'Postgres' }],
+        ]);
+        expect(retired).toEqual([]);
+        expect(claude.starts).toHaveLength(2);
+        expect(claude.starts[1]!.input.prompt).toContain('Postgres');
+        for (const start of claude.starts) {
+          completeTurn(start, 'done');
+        }
+        await drain();
+        expect(claude.starts).toHaveLength(2);
+      },
+    );
+
+    it('names its pictures by path', async () => {
+      const { service, claude, run, resend } = await settledTeam('b');
+      await service.cancel(run.id);
+      await drain();
+      await resend('Postgres', [{ mediaType: 'image/png', data: 'AAAA' }]);
+      await drain();
+
+      expect(claude.starts[1]!.input.prompt).toMatch(
+        /Postgres\n\nPictures the user sent with the answer:\n\/\S+/,
+      );
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
+
+    it('sends the pictures of an answer to the member that asked, never to the lead', async () => {
+      const { service, claude, run } = await settledTeam('b');
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      const handedOff = vi.fn();
+      await service.sendAnswerImages(
+        run.id,
+        [{ mediaType: 'image/png', data: 'AAAA' }],
+        handedOff,
+        'b',
+      );
+      await drain();
+
+      expect(handedOff).toHaveBeenCalledOnce();
+      expect(claude.starts).toHaveLength(2);
+      expect(claude.starts[1]!.input.prompt).toContain(
+        'Pictures the user sent with the answer:',
+      );
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
+
+    it.each([
+      ['its answer was for the lead', 'a', 'Postgres'],
+      ['its member left the team', 'gone', 'Postgres'],
+      ['the user rewrote it', 'b', 'Postgres, and add a cache'],
+    ])('goes to the lead when %s', async (_, answerFor, text) => {
+      const { service, claude, run, told, resend } =
+        await settledTeam(answerFor);
+      await service.cancel(run.id);
+      await drain();
+      await resend(text);
+      await drain();
+
+      expect(told).toEqual([]);
+      expect(claude.starts).toHaveLength(2);
+      expect(claude.starts[1]!.input.prompt).toContain(text);
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
+  });
+
   it('sends a "/compact" answer marked not sent again as the user’s words', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
@@ -32351,6 +32506,121 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     });
   });
 
+  describe('an answer to a callee whose client gave up on the call', () => {
+    const setupAsked = async () => {
+      const harness = questionSetup();
+      const { service, cursor, userQuestions, callBroker, itemDao } = harness;
+      cursor.holdsQuestionCallsOpen = true;
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf(
+          [member('a'), member('callee', { agent: 'cursor-agent' })],
+          { name: 'q' },
+        ),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      void callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'work',
+        mode: 'async',
+      });
+      await drain();
+      const ask = (question: string, signal?: AbortSignal) =>
+        userQuestions.ask(
+          run.id,
+          callerKey('callee', 'call-1'),
+          [{ ...QUESTIONS[0]!, question }],
+          null,
+          signal,
+        );
+      const askAndGiveUp = async (question: string): Promise<void> => {
+        const gaveUp = new AbortController();
+        const asked = ask(question, gaveUp.signal);
+        await drain();
+        gaveUp.abort();
+        expect(await asked).toMatchObject({ status: 'unavailable' });
+      };
+      const answer = (said: string) =>
+        callBroker.answerAgent(run.id, 'a', {
+          call_id: 'call-1',
+          answer: said,
+        });
+      const payloads = (kind: string) =>
+        itemDao.items
+          .filter((i) => i.runId === run.id && i.kind === kind)
+          .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+      return { ...harness, ask, askAndGiveUp, answer, payloads };
+    };
+
+    it('continues the callee with it inside the same call once its turn ends', async () => {
+      const { cursor, askAndGiveUp, answer, payloads } = await setupAsked();
+      await askAndGiveUp('Which store?');
+      expect(answer('Postgres')).toMatchObject({ status: 'ok' });
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+      completeTurn(cursor.starts[0]!, 'Nobody answered me.');
+      await drain();
+
+      expect(payloads('call_result')).toEqual([]);
+      expect(cursor.starts).toHaveLength(2);
+      expect(cursor.starts[1]!.input.prompt).toContain('Postgres');
+      completeTurn(cursor.starts[1]!, 'Done with Postgres.');
+      await drain();
+      expect(cursor.starts).toHaveLength(2);
+      expect(payloads('call_result')).toMatchObject([
+        { status: 'ok', result: { text: 'Done with Postgres.' } },
+      ]);
+    });
+
+    it('hands over both when it gave up on two questions', async () => {
+      const { cursor, askAndGiveUp, answer } = await setupAsked();
+      await askAndGiveUp('Which store?');
+      answer('Postgres');
+      await askAndGiveUp('Which region?');
+      answer('Frankfurt');
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+      completeTurn(cursor.starts[0]!, 'Nobody answered me.');
+      await drain();
+
+      expect(cursor.starts).toHaveLength(2);
+      expect(cursor.starts[1]!.input.prompt).toContain('Postgres');
+      expect(cursor.starts[1]!.input.prompt).toContain('Frankfurt');
+      completeTurn(cursor.starts[1]!, 'Done.');
+      await drain();
+    });
+
+    it('sends it once when the callee asks again and takes it', async () => {
+      const { cursor, ask, askAndGiveUp, answer, payloads } =
+        await setupAsked();
+      await askAndGiveUp('Which store?');
+      answer('Postgres');
+      expect(await ask('Which store?')).toEqual({
+        status: 'answered',
+        answer: 'Postgres',
+      });
+      cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+      completeTurn(cursor.starts[0]!, 'Done with Postgres.');
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(payloads('call_result')).toHaveLength(1);
+    });
+
+    it('ends the call as an error naming it when the callee has no session to continue', async () => {
+      const { cursor, askAndGiveUp, answer, payloads } = await setupAsked();
+      await askAndGiveUp('Which store?');
+      answer('Postgres');
+      completeTurn(cursor.starts[0]!, 'Nobody answered me.');
+      await drain();
+
+      expect(cursor.starts).toHaveLength(1);
+      expect(payloads('call_result')).toMatchObject([{ status: 'error' }]);
+      expect(payloads('call_result')[0]!.error).toContain('Which store?');
+    });
+  });
+
   it('on a callee turn with no session to continue, ends the call as an error naming the unanswered question, never ok, and promises the callee no answer', async () => {
     const { service, cursor, userQuestions, callBroker, itemDao } =
       questionSetup();
@@ -32477,7 +32747,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       ) as { id: string };
       approvals.resolve(run.id, id, true, 'Postgres');
       await drain();
-      expect(outbox.accept).toHaveBeenCalledWith(run.id, id, 'Postgres');
+      expect(outbox.accept).toHaveBeenCalledWith(run.id, id, 'Postgres', 'a');
 
       if (how === 'completed') {
         completeTurn(cursor.starts[0]!, 'I never got an answer.');

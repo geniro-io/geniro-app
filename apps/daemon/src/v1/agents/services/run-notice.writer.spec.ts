@@ -112,6 +112,13 @@ describe('RunNoticeWriter', () => {
     expect(mark!.seq).toBe(message!.seq + 1);
   });
 
+  it('names the member an answer that was not sent is for', async () => {
+    await writer.notSent('run-1', [], undefined, 'Amber', 'worker');
+
+    const [message] = await itemDao.rowsOfKinds('run-1', ['message']);
+    expect(itemToWire(message!).payload).toMatchObject({ answerFor: 'worker' });
+  });
+
   it('writes an answer that was not sent with its words and no pictures', async () => {
     await writer.notSent('run-1', [], 'the folder is gone', 'Amber');
 

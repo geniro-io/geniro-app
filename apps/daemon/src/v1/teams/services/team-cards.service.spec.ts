@@ -934,7 +934,12 @@ describe('TeamCardsService — a member’s own question', () => {
     const first = rowsOf('approval_request')[0]!.payload.id as string;
     approvals.resolve(RUN, first, true, 'Postgres');
     await settle(wakeLead);
-    expect(answerOutbox.accept).toHaveBeenCalledWith(RUN, first, 'Postgres');
+    expect(answerOutbox.accept).toHaveBeenCalledWith(
+      RUN,
+      first,
+      'Postgres',
+      'worker',
+    );
     expect(answerOutbox.handedOver).not.toHaveBeenCalled();
     const [call] = wakeLead.mock.calls as unknown as unknown[][];
     (call!.at(-1) as () => void)();
@@ -969,7 +974,12 @@ describe('TeamCardsService — a member’s own question', () => {
     approvals.resolve(RUN, id, true, '/compact');
     await settle(wakeLead);
 
-    expect(answerOutbox.accept).toHaveBeenCalledWith(RUN, id, '/compact');
+    expect(answerOutbox.accept).toHaveBeenCalledWith(
+      RUN,
+      id,
+      '/compact',
+      'worker',
+    );
     expect((wakeLead.mock.calls as unknown as unknown[][])[0]).toContain(
       'The user responded: /compact',
     );

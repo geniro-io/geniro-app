@@ -20,6 +20,7 @@ import {
 } from '../shared/pull-request-ref';
 import { neutralEnv } from './probe-env';
 import { COMMITS_UNREAD, type ProviderCommits } from './pull-request-commits';
+import type { FollowedAnswer, FollowLogin } from './pull-request-follow-reader';
 import { GITHUB_PROVIDER } from './pull-requests-github';
 import { GITLAB_PROVIDER } from './pull-requests-gitlab';
 import { resolveBinary } from './resolve-binary';
@@ -78,6 +79,16 @@ export interface PullRequestProvider {
     refs: readonly ParsedPullRequestRef[],
     context: ProviderContext,
   ) => Promise<ProviderCommits[]>;
+  /** Asked before {@link readFollowed} where the CLI would query a host it is not signed in to. */
+  followLogin?: (
+    host: string,
+    context: ProviderContext,
+  ) => Promise<FollowLogin>;
+  readFollowed: (
+    ref: ParsedPullRequestRef,
+    context: ProviderContext,
+    subfolder: string,
+  ) => Promise<FollowedAnswer>;
 }
 
 const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
@@ -108,6 +119,18 @@ function cliRunner(
       };
     }
   };
+}
+
+export type FollowTarget =
+  | { provider: PullRequestProvider; run: ProviderContext['run'] }
+  | { missing: string };
+
+export function followTargetOf(kind: PullRequestHostKind): FollowTarget {
+  const entry = PROVIDERS.find(({ provider }) => provider.kind === kind);
+  const binary = entry === undefined ? null : resolveBinary(entry.cli);
+  return entry === undefined || binary === null
+    ? { missing: entry?.cli ?? kind }
+    : { provider: entry.provider, run: cliRunner(binary) };
 }
 
 /** The refs a resolve will actually ask about: a usable number, in the first {@link MAX_PULL_REQUEST_REPOSITORIES} repositories. */

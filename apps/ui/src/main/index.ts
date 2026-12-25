@@ -95,6 +95,11 @@ import {
 } from './network-lockdown';
 import { NotificationService } from './notifications/notifications.service';
 import { adoptLoginShellPath } from './process-path';
+import {
+  pullRequestFixConfigOf,
+  PullRequestFixConfigPush,
+} from './pull-request-fix-config-push';
+import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
@@ -112,7 +117,12 @@ import {
   releaseBaseUrl,
   SearchModelDownloader,
 } from './search-model/search-model-downloader';
-import { onSettingsWritten, readSettings, updateSettings } from './settings';
+import {
+  onSettingsWritten,
+  readSettings,
+  stampFollowSince,
+  updateSettings,
+} from './settings';
 import { migrateSettingsFile } from './settings-migrations';
 import {
   settingsWritten,
@@ -340,6 +350,11 @@ const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
     source: 'resource-alerts-config',
   });
 });
+const pullRequestFixConfigPush = new PullRequestFixConfigPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'pull-request-follow',
+  });
+});
 const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'app-settings-snapshot',
@@ -377,6 +392,12 @@ const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
     knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
   (settings, handle) =>
     resourceAlertsConfigPush.pushIfChanged(handle, settings.resourceAlerts),
+  (settings, handle) => {
+    const config = pullRequestFixConfigOf(settings);
+    return config === null
+      ? undefined
+      : pullRequestFixConfigPush.pushIfChanged(handle, config);
+  },
   () => pushSearchConfig(),
   (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
 ];
@@ -612,6 +633,19 @@ const stateWatcher = new PullRequestStateWatcher({
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
       source: 'pull-request-states',
+    });
+  },
+});
+
+const followWatcher = new PullRequestFollowWatcher({
+  handle: () => supervisor.getHandle(),
+  holdDaemon: (held) => {
+    keepAlive.useDaemon(supervisor.getHandle());
+    keepAlive.hold('pull-requests', held);
+  },
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'pull-request-follow',
     });
   },
 });
@@ -1134,6 +1168,10 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void lessonsConfigPush.push(handle, settings.lessons);
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
+  const pullRequestFixes = pullRequestFixConfigOf(settings);
+  if (pullRequestFixes !== null) {
+    void pullRequestFixConfigPush.push(handle, pullRequestFixes);
+  }
   void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
   void pushFirstAccountReading(handle, settings);
 }
@@ -1174,6 +1212,7 @@ function daemonCameUp(handle: DaemonHandle): void {
   reapWorktrees(handle);
   void schedules.tick();
   void stateWatcher.tick();
+  void followWatcher.tick();
   keepAwake.poke();
 }
 
@@ -1277,6 +1316,7 @@ function main(): void {
     // Before the first `readSettings`, which keeps only the keys this build
     // knows: a key a migration carries over must still be in the raw file.
     migrateSettingsOnLaunch();
+    stampFollowSince();
     // Started first and never awaited here: CLI detection and the daemon spawn
     // each wait for it themselves, and the window has no reason to.
     if (app.isPackaged) {
@@ -1413,6 +1453,7 @@ function main(): void {
     schedules.start();
     mergeWatcher.start();
     stateWatcher.start();
+    followWatcher.start();
     installMicrophonePermission(
       session.defaultSession,
       () => mainWindow?.webContents ?? null,
@@ -1559,6 +1600,7 @@ function main(): void {
         () => schedules.stop(),
         () => mergeWatcher.stop(),
         () => stateWatcher.stop(),
+        () => followWatcher.stop(),
         () => keepAlive.dispose(),
         () => keepAwake.dispose(),
         () => terminals.disposeAll(),

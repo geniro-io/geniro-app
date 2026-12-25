@@ -485,6 +485,28 @@ describe('ItemDao (in-memory sqlite)', () => {
     expect(await dao.userMessageResending('run-a', ['d'])).toBeNull();
   });
 
+  it('finds the user messages a turn was handed under these ids, in their own run only', async () => {
+    const add = (runId: string, seq: number, deliveryId?: string) =>
+      dao.create({
+        runId,
+        seq,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: `m${seq}`, deliveryId }),
+      });
+    await add('run-a', 0);
+    await add('run-a', 1, 'd-1');
+    await add('run-a', 2, 'd-2');
+    await add('run-b', 0, 'd-3');
+
+    expect(
+      await dao.userMessagesDelivered('run-a', ['d-2', 'd-1', 'd-3']),
+    ).toEqual([
+      { seq: 1, payload: JSON.stringify({ text: 'm1', deliveryId: 'd-1' }) },
+      { seq: 2, payload: JSON.stringify({ text: 'm2', deliveryId: 'd-2' }) },
+    ]);
+  });
+
   it('knows a dropped message that was a card’s answer of the same words', async () => {
     const add = (seq: number, payload: Record<string, unknown>) =>
       dao.create({

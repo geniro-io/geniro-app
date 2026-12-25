@@ -4,7 +4,7 @@ import type { SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
-import { literalAnswer } from './literal-answer';
+import { literalAnswer, type SentWords } from './literal-answer';
 
 /**
  * The user message a retry re-sends, with its attachments read back as bytes.
@@ -31,19 +31,40 @@ export async function messageToResend(
   },
   runId: string,
   em: EntityManager,
-): Promise<{
-  text: string;
-  /** The row's own words, when `text` is not them ({@link literalAnswer}). */
-  storedText?: string;
-  images: SendMessageImage[];
-  /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
-  resends?: string[];
-} | null> {
+): Promise<
+  | (SentWords & {
+      images: SendMessageImage[];
+      /** `SendExtras.resends`, when the message can carry a "not sent" mark. */
+      resends?: string[];
+    })
+  | null
+> {
   const row = await itemDao.latestUserMessage(runId, em);
-  const payload = asRecord(parseJsonColumn(row?.payload));
-  const text = asString(payload?.['text']) ?? '';
-  const stored = asArray(payload?.['images']);
-  if (text.trim() === '' && stored.length === 0) {
+  if (row === null) {
+    return null;
+  }
+  const content = resendContent(attachments, runId, [row]);
+  const deliveryId = asString(
+    asRecord(parseJsonColumn(row.payload))?.['deliveryId'],
+  );
+  return content === null || deliveryId === null
+    ? content
+    : { ...content, resends: [deliveryId] };
+}
+
+/** The text and pictures of these user rows as one message; null when they hold neither. */
+export function resendContent(
+  attachments: Pick<AttachmentStoreService, 'read'>,
+  runId: string,
+  rows: readonly { payload: string }[],
+): (SentWords & { images: SendMessageImage[] }) | null {
+  const payloads = rows.map((row) => asRecord(parseJsonColumn(row.payload)));
+  const worded = payloads.filter(
+    (payload) => (asString(payload?.['text']) ?? '').trim() !== '',
+  );
+  const text = worded.map((payload) => payload?.['text']).join('\n\n');
+  const stored = payloads.flatMap((payload) => asArray(payload?.['images']));
+  if (text === '' && stored.length === 0) {
     return null;
   }
   const images: SendMessageImage[] = [];
@@ -59,10 +80,8 @@ export async function messageToResend(
       // See the doc block: a missing file costs its image, never the retry.
     }
   }
-  const deliveryId = asString(payload?.['deliveryId']);
-  return {
-    ...(payload?.['literal'] === true ? literalAnswer(text) : { text }),
-    images,
-    ...(deliveryId === null ? {} : { resends: [deliveryId] }),
-  };
+  // Only what opens a message can be taken for a command.
+  const words =
+    worded[0]?.['literal'] === true ? literalAnswer(text) : { text };
+  return { ...words, images };
 }

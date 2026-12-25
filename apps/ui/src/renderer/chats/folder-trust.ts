@@ -68,7 +68,7 @@ export interface OpenRefusals {
 }
 
 export interface FolderTrust extends OpenRefusals {
-  /** Trust the folder and start the target again; rejects with the daemon's reason. */
+  /** Trust the folder and start the target again; a refusal is said above the message box. */
   trust: (target: FolderTrustTarget) => Promise<void>;
 }
 

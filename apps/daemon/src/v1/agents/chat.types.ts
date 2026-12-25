@@ -3443,6 +3443,30 @@ export interface HostProjectInstructions {
   cardSeq: number | null;
 }
 
+/** What the team engine alone knows about a team run's row. */
+export type TeamRunFacts = Pick<
+  RunWire,
+  | 'awaitingCalls'
+  | 'rootsWorking'
+  | 'shellsOpen'
+  | 'subagentsOut'
+  | 'callsWaiting'
+> & { newestShellOpenedAt: number | null };
+
+/** The archive is written, the card is not: the one archive failure that must not undo anything asked of it. */
+export const ARCHIVED_CARD_NOT_CLOSED = 'ARCHIVED_CARD_NOT_CLOSED';
+
+/** One archive's claim on its thread's board card. */
+export interface CardClose {
+  /** Move the card to Done; the thread is filed by then. */
+  close(): Promise<void>;
+  /** Let the card's run settle it again, however the archive went. */
+  release(): Promise<void>;
+}
+
+/** Claims a thread's card before anything of the run is stopped — installed by the tasks module (`TaskArchiveCloseService`). */
+export type CardCloser = (runId: string, taskId: string) => Promise<CardClose>;
+
 /**
  * Where a project's own chat is briefed from — installed by the teams module
  * (`ProjectChatService`).

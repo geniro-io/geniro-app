@@ -41,6 +41,8 @@ export interface ProjectInstructionsActions {
   reload: () => Promise<void>;
   retry: () => void;
   describe: (description: string) => void;
+  /** Show the texts an earlier visit's refused write left behind. */
+  takeHeld: (drifted: boolean) => void;
 }
 
 interface Texts {
@@ -396,6 +398,36 @@ export function ProjectInstructionsForm({
     persist.schedule(store.get());
   }, []);
 
+  // A write from an earlier visit was refused while this form was up: its texts show here, and anything typed since wins over them.
+  const takeHeld = useLatestCallback(
+    (drifted: boolean): void => {
+      const held = projectTextDrafts.get(project.id);
+      if (held === undefined) {
+        return;
+      }
+      const typed = store.get();
+      const saved = savedRef.current;
+      savedRef.current = held.saved;
+      revisionRef.current = held.revision;
+      refusal.current = held.refusal;
+      refusedRef.current = true;
+      store.set({
+        description:
+          typed.description === saved.description
+            ? held.texts.description
+            : typed.description,
+        blocks: sameBlocks(typed.blocks, saved.blocks)
+          ? held.texts.blocks
+          : typed.blocks,
+      });
+      if (drifted) {
+        markDrift(true);
+        onStatus('drift');
+      }
+    },
+    [onStatus],
+  );
+
   const describe = useLatestCallback((description: string): void => {
     if (description !== store.get().description) {
       edit({ description });
@@ -407,11 +439,11 @@ export function ProjectInstructionsForm({
     if (actionsRef === undefined) {
       return undefined;
     }
-    actionsRef.current = { reload, retry, describe };
+    actionsRef.current = { reload, retry, describe, takeHeld };
     return () => {
       actionsRef.current = null;
     };
-  }, [actionsRef, reload, retry, describe]);
+  }, [actionsRef, reload, retry, describe, takeHeld]);
 
   const toFix = useLiveValueFact(
     store,

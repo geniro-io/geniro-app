@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 
-import { type LiveValue, useOwnLiveValue } from './live-value';
+import { createLiveValue, type LiveValue, useOwnLiveValue } from './live-value';
 import type { SaveStateKind } from './save-state';
 import { useLatestCallback } from './use-latest-callback';
 
@@ -57,6 +57,16 @@ const NO_FACTS: TrackedSaveFacts = {
   refusedKeys: [],
 };
 
+/** Writes and what they report, for a page whose state must outlive one visit to it. */
+export interface TrackedSaveStore {
+  facts: LiveValue<TrackedSaveFacts>;
+  writes: React.RefObject<Write[]>;
+}
+
+export function createTrackedSaveStore(): TrackedSaveStore {
+  return { facts: createLiveValue(NO_FACTS), writes: { current: [] } };
+}
+
 /**
  * A page's one save state over writes that may overlap: Saved only once no
  * write is out and none is left refused.
@@ -64,13 +74,18 @@ const NO_FACTS: TrackedSaveFacts = {
 export function useTrackedSave({
   reasonOf,
   onResolved,
+  store,
 }: {
   reasonOf?: (message: string) => string | null;
   /** A refusal stopped mattering: what it carried is being written again. */
   onResolved?: (message: string) => void;
+  /** Kept by the caller; without it the state lives as long as this component. */
+  store?: TrackedSaveStore;
 } = {}): TrackedSave {
-  const facts = useOwnLiveValue<TrackedSaveFacts>(NO_FACTS);
-  const writes = useRef<Write[]>([]);
+  const ownFacts = useOwnLiveValue<TrackedSaveFacts>(NO_FACTS);
+  const ownWrites = useRef<Write[]>([]);
+  const facts = store?.facts ?? ownFacts;
+  const writes = store?.writes ?? ownWrites;
   const publish = useLatestCallback((): void => {
     const refused = writes.current.filter((write) => write.refusal !== null);
     const message = refused.at(-1)?.refusal ?? null;

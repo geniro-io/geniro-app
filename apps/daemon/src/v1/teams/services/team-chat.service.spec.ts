@@ -15,6 +15,7 @@ import { member, teamOf } from '../__tests__/team-builders';
 import type { StartTeamChatInput, Team } from '../teams.types';
 import { teamJsonSchema } from '../utils/team-json-schema';
 import { TeamChatService } from './team-chat.service';
+import type { TeamExecutorService } from './team-executor.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
@@ -41,6 +42,7 @@ describe('TeamChatService', () => {
     refreshTeamInstructions: ReturnType<typeof vi.fn>;
     bindTeamChatProject: ReturnType<typeof vi.fn>;
     useTeamBrief: ReturnType<typeof vi.fn>;
+    useTeamRunFacts: ReturnType<typeof vi.fn>;
     deleteTeamChats: ReturnType<typeof vi.fn>;
     offeredApproval: ReturnType<typeof vi.fn>;
     listTeamChats: ReturnType<typeof vi.fn>;
@@ -57,6 +59,7 @@ describe('TeamChatService', () => {
     useTeamLookup: ReturnType<typeof vi.fn>;
   };
   let service: TeamChatService;
+  const executor = { liveFactsOf: vi.fn() };
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-team-chat-'));
@@ -67,6 +70,7 @@ describe('TeamChatService', () => {
       refreshTeamInstructions: vi.fn().mockResolvedValue(undefined),
       bindTeamChatProject: vi.fn().mockResolvedValue(undefined),
       useTeamBrief: vi.fn(),
+      useTeamRunFacts: vi.fn(),
       deleteTeamChats: vi.fn().mockResolvedValue({ deleted: 2 }),
       offeredApproval: vi.fn(
         (_kind: string, approval: string | undefined) => approval,
@@ -106,11 +110,23 @@ describe('TeamChatService', () => {
         projects as unknown as ProjectDao,
         { fork: () => ({}) } as never,
       ),
+      executor as unknown as TeamExecutorService,
     );
   });
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('hands the chat rows of a team run what its engine reads', () => {
+    service.onModuleInit();
+
+    const [source] = chats.useTeamRunFacts.mock.calls[0] as [
+      Parameters<ChatService['useTeamRunFacts']>[0],
+    ];
+    source('run-1');
+
+    expect(executor.liveFactsOf).toHaveBeenCalledWith('run-1');
   });
 
   it('starts the chat in the library directory, pointed at the team file', async () => {

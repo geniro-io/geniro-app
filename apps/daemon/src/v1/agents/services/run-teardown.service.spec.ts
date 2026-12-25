@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   defineConfig,
   MikroORM,
@@ -29,6 +33,7 @@ import { pairKey } from '../../memory/utils/memory-pairs';
 import { AgentFlag } from '../../runs/entity/agent-flag.entity';
 import { CallContext } from '../../runs/entity/call-context.entity';
 import { Goal } from '../../runs/entity/goal.entity';
+import { GoalCheck } from '../../runs/entity/goal-check.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { ReviewComment } from '../../runs/entity/review-comment.entity';
@@ -42,6 +47,7 @@ import { ArtifactShare } from '../../shares/entity/artifact-share.entity';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
 import { ToolCallEvent } from '../../stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../stats/entity/usage-activity.entity';
+import { runningGoalCheck } from '../__tests__/goal-checks-db';
 import type {
   DeleteSessionTranscriptInput,
   DeleteSessionTranscriptResult,
@@ -49,6 +55,7 @@ import type {
 import { AgentFlagDao } from '../dao/agent-flag.dao';
 import { CallContextDao } from '../dao/call-context.dao';
 import { GoalDao } from '../dao/goal.dao';
+import { GoalCheckDao } from '../dao/goal-check.dao';
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { ReviewCommentDao } from '../dao/review-comment.dao';
@@ -63,6 +70,7 @@ import type { AgentSessionRegistry } from './agent-session.registry';
 import type { ArtifactStoreService } from './artifact-store.service';
 import type { AttachmentStoreService } from './attachment-store.service';
 import type { ChatUploadStoreService } from './chat-upload-store.service';
+import type { GoalCheckService } from './goal-check.service';
 import type { ItemSeqAllocator } from './item-seq.allocator';
 import { MonitorRegistry } from './monitor.registry';
 import type { MonitorStopNotes } from './monitor-stop-notes.service';
@@ -100,6 +108,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
   /** The run's CLIs closing and its detached processes being reaped, in order. */
   let processEnds: string[];
   let stoppedScripts: string[];
+  let goalChecks: GoalCheckService | null;
   let inboxCancels: { runId: string; why: string; runStillThere: boolean }[];
   let commands: ActionCommandRegistry;
   let monitors: MonitorRegistry;
@@ -129,6 +138,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
           UiSurface,
           ArtifactShare,
           Goal,
+          GoalCheck,
           ReviewComment,
           SessionContextReading,
           AgentFlag,
@@ -164,6 +174,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     forgottenStops = [];
     processEnds = [];
     stoppedScripts = [];
+    goalChecks = null;
     inboxCancels = [];
     commands = new ActionCommandRegistry();
     monitors = new MonitorRegistry(new ProcessRegistry());
@@ -257,6 +268,10 @@ describe('RunTeardownService (in-memory sqlite)', () => {
       {
         abortRun: (runId: string) => stoppedScripts.push(runId),
       } as unknown as RunScripts,
+      {
+        stopRun: (runId: string) => goalChecks?.stopRun(runId),
+      } as unknown as GoalCheckService,
+      new GoalCheckDao(em),
     );
   });
 
@@ -818,6 +833,69 @@ describe('RunTeardownService (in-memory sqlite)', () => {
 
     expect(await reviewDao.listByRun('run-a', orm.em.fork())).toHaveLength(0);
     expect(await reviewDao.listByRun('run-b', orm.em.fork())).toHaveLength(1);
+  });
+
+  it('ends the running check of a goal as the run is archived or deleted, and wakes nobody', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'teardown-goal-check-'));
+    const checking = await runningGoalCheck('run-a', dir);
+    goalChecks = checking.db.checks;
+    try {
+      expect(checking.processRuns()).toBe(true);
+
+      teardown.endProcesses('run-a');
+
+      await vi.waitFor(() => expect(checking.processRuns()).toBe(false));
+      expect(checking.db.wakes).toEqual([]);
+    } finally {
+      await checking.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('destroys the checks of the run’s goals with their output, and only that run’s, and keeps the goals', async () => {
+    await seedRun('run-a');
+    await seedRun('run-b');
+    for (const runId of ['run-a', 'run-b']) {
+      const em = orm.em.fork();
+      em.create(
+        Goal,
+        {
+          id: `${runId}-1`,
+          runId,
+          number: 1,
+          text: 'Tests pass',
+          source: 'agent',
+          status: 'open',
+        },
+        { partial: true },
+      );
+      em.create(
+        GoalCheck,
+        {
+          goalId: `${runId}-1`,
+          runId,
+          command: 'pnpm test',
+          folder: '/work',
+          timeoutMinutes: 10,
+          setBy: 'agent',
+          activity: 'none',
+          result: 'failed',
+          proof: 'none',
+          neverStale: false,
+          output: 'one failed',
+        },
+        { partial: true },
+      );
+      await em.flush();
+    }
+
+    await teardown.purge(orm.em.fork(), 'run-a', undefined);
+
+    const em = orm.em.fork();
+    expect((await em.find(GoalCheck, {})).map((row) => row.runId)).toEqual([
+      'run-b',
+    ]);
+    expect(await em.count(Goal)).toBe(2);
   });
 
   it('destroys the run’s stored context readings, and only that run’s', async () => {

@@ -1,9 +1,18 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { Logger } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Run } from '../../runs/entity/run.entity';
+import {
+  CHECK_AGENT,
+  CHECK_USER,
+  goalChecksDb,
+} from '../__tests__/goal-checks-db';
 import type {
   ItemWire,
   RunOutcomeInput,
@@ -1172,5 +1181,206 @@ describe('RunOutcomeBroker — a success while goals stand open', () => {
     expect(
       await harness.broker.recordThread('run-1', 'agent', 'agent', SUCCESS),
     ).toEqual({ status: 'recorded', seq: 101 });
+  });
+});
+
+describe('RunOutcomeBroker — a success while a check is not proven', () => {
+  let dir: string;
+  let db: Awaited<ReturnType<typeof goalChecksDb>>;
+  let harness: Harness;
+  let broker: RunOutcomeBroker;
+  const RUN = 'run-1';
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'goal-success-'));
+    db = await goalChecksDb(dir);
+    db.proofs.onModuleInit();
+    harness = setUp();
+    const itemDao = {
+      newestUserMessagePerRun: async () => new Map(),
+      ownFlowRows: async () => [],
+      rowsOfKinds: async () => [],
+    } as unknown as ItemDao;
+    broker = new RunOutcomeBroker(
+      db.em,
+      db.runDao,
+      new RunOutcomeHistoryService(db.em, itemDao, {
+        all: () => new Map(),
+      } as unknown as AgentAdapterRegistry),
+      {} as unknown as PullRequestCaptureService,
+      db.bus,
+      { read: async () => ({ artifacts: [] }) } as unknown as ChatArtifactsService,
+      harness.goalWriters,
+      db.goals,
+      db.proofs,
+    );
+  });
+
+  afterEach(async () => {
+    db.checks.stopRun(RUN);
+    await db.registry.settled(RUN, 5_000);
+    await db.goals.deliverChecks(RUN, new Set());
+    await db.orm.close(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function checkedGoals(teamId: string | null = null): Promise<void> {
+    await db.seedRun(RUN, { teamId });
+    const added = await db.goals.add(RUN, CHECK_AGENT, [
+      { text: 'All payment tests pass', source: 'user', check: db.check('true') },
+      { text: 'Rollout plan agreed', source: 'agent' },
+    ]);
+    expect(added.status).toBe('ok');
+    broker.register(RUN, 'agent', sinkFor(harness));
+  }
+  const complete = (id: string) =>
+    db.checks.complete(RUN, CHECK_AGENT, id, 'all green', 60_000);
+  const record = (
+    kind: 'success' | 'partial' | 'failed' = 'success',
+    member = 'agent',
+    caller = member,
+  ) =>
+    broker.recordThread(RUN, member, caller, {
+      kind,
+      summary: 'Payments charge once.',
+      needsYou: null,
+      mainPage: null,
+    });
+  /** A turn of the run ends, and what follows it has been written. */
+  const turnEnds = async () => {
+    const reads = db.code.reads;
+    db.bus.publish({
+      runId: RUN,
+      item: { kind: 'turn_complete' },
+    } as unknown as Parameters<AgentEventBus['publish']>[0]);
+    await vi.waitFor(() => expect(db.code.reads).toBeGreaterThan(reads));
+    await db.goals.list(RUN);
+    await db.goals.deliverChecks(RUN, new Set());
+  };
+  /** The outcome clients hold: the newest announce that says one. */
+  const served = () =>
+    db.announced.findLast((event) => event.outcome !== undefined)?.outcome ??
+    null;
+
+  it.each([
+    ['a chat', 'agent', 'agent', null],
+    ['a member that is not the lead', 'builder', 'builder/c1', 'dev-team'],
+  ] as const)(
+    'refuses %s, names the goal and why, leaves one line in the thread, and still takes partial and failed',
+    async (_who, member, caller, team) => {
+      await checkedGoals(team);
+      broker.register(RUN, member, sinkFor(harness));
+
+      const refused = await record('success', member, caller);
+      expect(refused).toMatchObject({ status: 'refused' });
+      const { reason } = refused as { reason: string };
+      expect(reason).toContain('g1 ("All payment tests pass")');
+      expect(reason).not.toContain('g2');
+      await record('success', member, caller);
+      expect(db.notes).toMatchObject([
+        {
+          kind: 'success_refused',
+          goalIds: ['g1'],
+          detail: '1 of 2 goals is not proven',
+        },
+      ]);
+      expect(harness.rows).toEqual([]);
+
+      expect(await record('partial', member, caller)).toMatchObject({
+        status: 'recorded',
+      });
+      expect(await record('failed', member, caller)).toMatchObject({
+        status: 'recorded',
+      });
+    },
+  );
+
+  it('refuses the lead, with the goals that only stay open beside the unproven ones', async () => {
+    await checkedGoals('dev-team');
+    harness.goalWriters.register(
+      RUN,
+      'agent',
+      { runId: RUN },
+      { offeredTo: (conversationId) => conversationId === null },
+    );
+
+    const refused = (await record()) as { status: string; reason: string };
+
+    expect(refused.status).toBe('refused');
+    expect(refused.reason).toContain('g1');
+    expect(refused.reason).toContain('g2');
+  });
+
+  it('takes a success once the check passed, and keeps what proved it on the row whatever happens later', async () => {
+    await checkedGoals();
+    await complete('g1');
+
+    expect(await record()).toMatchObject({ status: 'recorded' });
+
+    expect(harness.rows.at(-1)?.payload).toMatchObject({
+      kind: 'success',
+      proofs: [{ goalId: 'g1', sha: db.code.sha }],
+    });
+  });
+
+  it('refuses a success over code edited since the check, and takes it for a goal marked never out of date', async () => {
+    await checkedGoals();
+    await complete('g1');
+    db.code.tree = 'tree-2';
+
+    expect(await record()).toMatchObject({ status: 'refused' });
+    expect((await db.goal(RUN, 'g1')).status).toBe('achieved');
+
+    await db.goals.update(RUN, CHECK_USER, 'g1', {
+      check: db.check('true', { neverStale: true }),
+    });
+    expect(await record()).toMatchObject({ status: 'recorded' });
+  });
+
+  it('takes a success where nobody can say which code there is: a passed check counts, an out of date one does not', async () => {
+    await checkedGoals();
+    db.code.unread = 'no_repository';
+    await complete('g1');
+    expect((await db.goal(RUN, 'g1')).check?.proof).toBe('unidentified');
+    expect(await record()).toMatchObject({ status: 'recorded' });
+
+    db.code.unread = null;
+    await db.goals.update(RUN, CHECK_USER, 'g1', { check: db.check('exit 0') });
+    await complete('g1');
+    db.code.tree = 'tree-2';
+    await db.proofs.refresh(RUN);
+    db.code.unread = 'no_window';
+    expect(await record()).toMatchObject({ status: 'refused' });
+  });
+
+  it('shows no success of its own for a thread that fell silent after a refusal, and one once the check passes again', async () => {
+    await checkedGoals();
+    await complete('g1');
+    await db.goals.close(RUN, CHECK_AGENT, 'g2', 'achieved', 'agreed');
+    await turnEnds();
+    expect(served()).toMatchObject({ kind: 'success', source: 'goals' });
+
+    db.code.tree = 'tree-2';
+    expect(await record()).toMatchObject({ status: 'refused' });
+    await turnEnds();
+    expect(served()).toBeNull();
+
+    await db.checks.runForUser(RUN, 'g1');
+    await vi.waitFor(() =>
+      expect(served()).toMatchObject({ kind: 'success', source: 'goals' }),
+    );
+  });
+
+  it('does not take back the success of a thread that ended before the code changed', async () => {
+    await checkedGoals();
+    await complete('g1');
+    await db.goals.close(RUN, CHECK_AGENT, 'g2', 'achieved', 'agreed');
+    await turnEnds();
+
+    db.code.tree = 'tree-2';
+    await db.proofs.refresh(RUN);
+
+    expect((await db.goal(RUN, 'g1')).check?.proof).toBe('stale');
+    expect(served()).toMatchObject({ kind: 'success', source: 'goals' });
   });
 });

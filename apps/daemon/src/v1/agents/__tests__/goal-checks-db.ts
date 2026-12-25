@@ -7,6 +7,8 @@ import {
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
 
+import { vi } from 'vitest';
+
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Goal } from '../../runs/entity/goal.entity';
@@ -233,5 +235,52 @@ export async function goalChecksDb(cwd: string) {
     goal,
     check,
     deliver,
+  };
+}
+
+/**
+ * A run with one check whose process is really running and one queued behind it,
+ * the agent waiting on both, beside a command of the user's own (`usersOwn`).
+ */
+export async function runningGoalCheck(runId: string, cwd: string) {
+  const db = await goalChecksDb(cwd);
+  await db.seedRun(runId);
+  okGoals(
+    await db.goals.add(
+      runId,
+      CHECK_AGENT,
+      ['sleep 30', 'true'].map((command) => ({
+        text: command,
+        source: 'agent' as const,
+        check: db.check(command),
+      })),
+    ),
+  );
+  for (const id of ['g1', 'g2']) {
+    await db.checks.complete(runId, CHECK_AGENT, id, 'done', 0);
+  }
+  const usersOwn = db.registry.start(runId);
+  await vi.waitFor(() => {
+    if (db.processes.activeKeys().length !== 1) {
+      throw new Error('the check has not started');
+    }
+  });
+  return {
+    db,
+    /** Whether the check's process is still there. */
+    processRuns: () => db.processes.activeKeys().length > 0,
+    usersOwn: usersOwn.signal,
+    attempts: async () =>
+      (await db.goals.list(runId))!.map(({ check }) => [
+        check?.activity,
+        check?.lastAttempt,
+      ]),
+    close: async () => {
+      usersOwn.release();
+      db.checks.stopRun(runId);
+      await db.registry.settled(runId, 5_000);
+      await db.goals.deliverChecks(runId, new Set());
+      await db.orm.close(true);
+    },
   };
 }

@@ -165,9 +165,9 @@ export function outcomeDivergesFromGoals(
   );
 }
 
-/** When the last goal that counts closed, or null when none has a close time. */
 type ClosableGoal = OutcomeGoal & Partial<Pick<RunGoal, 'closedAt'>>;
 
+/** When the last goal that counts closed, or null when none has a close time. */
 function goalsClosedAt(goals: readonly ClosableGoal[]): string | null {
   let latest: string | null = null;
   for (const { status, closedAt } of goals) {

@@ -48,6 +48,7 @@ import { fakeSpawn } from '../__tests__/fake-child';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
 import { profileOwning } from '../__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../__tests__/fake-wall-turn-dao';
+import { runningGoalCheck } from '../__tests__/goal-checks-db';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
@@ -182,6 +183,7 @@ import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
+import type { GoalCheckService } from './goal-check.service';
 import type { HeldWorkService } from './held-work.service';
 import { HostCallWaits } from './host-call-waits';
 import { HostWakeBus } from './host-wake.bus';
@@ -1564,6 +1566,7 @@ function setup(
     /** What the chat answered and whether its turn was news, when a case drives it. */
     threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
     hostCallWaits?: HostCallWaits;
+    goalChecks?: GoalCheckService;
   } = {},
 ) {
   const runDao = new FakeRunDao();
@@ -1911,6 +1914,7 @@ function setup(
       ),
       attachments,
     ),
+    opts.goalChecks,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -25056,4 +25060,37 @@ describe('ChatService — the settle of a turn and the thread’s answer', () =>
       expect(settle.housekeeping === true).toBe(quiet);
     },
   );
+});
+
+describe('ChatService — Stop and the checks of the chat’s goals', () => {
+  it('ends the check that runs and the one that waits, wakes no agent, and leaves the user’s own command alone', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-chat-goal-stop-'));
+    const goalChecks: { service?: GoalCheckService } = {};
+    const { service } = setup({
+      goalChecks: {
+        stopRun: (runId: string) => goalChecks.service?.stopRun(runId),
+      } as unknown as GoalCheckService,
+    });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const checking = await runningGoalCheck(run.id, dir);
+    goalChecks.service = checking.db.checks;
+    try {
+      expect(checking.processRuns()).toBe(true);
+
+      await service.cancel(run.id);
+
+      await vi.waitFor(() => expect(checking.processRuns()).toBe(false));
+      await vi.waitFor(async () =>
+        expect(await checking.attempts()).toEqual([
+          ['none', 'stopped'],
+          ['none', 'stopped'],
+        ]),
+      );
+      expect(checking.db.wakes).toEqual([]);
+      expect(checking.usersOwn.aborted).toBe(false);
+    } finally {
+      await checking.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

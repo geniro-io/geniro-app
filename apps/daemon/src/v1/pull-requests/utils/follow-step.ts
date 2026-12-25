@@ -55,6 +55,16 @@ export interface FollowStep {
   nextReadAt: number | null;
 }
 
+/** A merged or closed pull request is not read again. */
+export const ENDED_FOLLOW = {
+  phase: 'ended',
+  waitsFor: null,
+  needsUser: null,
+  problem: null,
+  sendNow: false,
+  tries: 0,
+} as const satisfies FollowStep['patch'];
+
 export function isUnattended(
   follow: Pick<FollowState, 'openedAt' | 'personAt'>,
   now: number,
@@ -73,15 +83,7 @@ export function followStep(
 ): FollowStep {
   if (verdict.kind === 'ended') {
     return {
-      patch: {
-        phase: 'ended',
-        waitsFor: null,
-        needsUser: null,
-        problem: null,
-        sendNow: false,
-        tries: 0,
-        toldNames: [],
-      },
+      patch: { ...ENDED_FOLLOW, toldNames: [] },
       action: 'end',
       nextReadAt: null,
     };

@@ -17,6 +17,8 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
+import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
+import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { MonitorRegistry } from '../../agents/services/monitor.registry';
 import type { NotifyBroker } from '../../agents/services/notify.broker';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
@@ -131,6 +133,8 @@ describe('PullRequestFollowService', () => {
         threadLeadCaller: async () => null,
         wakeLeadForThreadMessage: wakeLead,
       } as unknown as TeamExecutorService,
+      { inCallOf: async () => null } as unknown as ItemCallIndexService,
+      new ItemSeqAllocator(em, new ItemDao(em)),
     );
     service.onModuleInit();
   }
@@ -376,6 +380,58 @@ describe('PullRequestFollowService', () => {
     await expect(service.send('chat', urlOf(9))).rejects.toMatchObject({
       errorCode: 'PULL_REQUEST_NOT_FOUND',
     });
+  });
+
+  it('writes the user’s merge into its thread without a turn, tells every screen, and stops following it', async () => {
+    await thread('chat', [1]);
+    await settle([1, red()]);
+    published.length = 0;
+    const announced: string[] = [];
+    bus.allStatuses().subscribe(({ pullRequestMerged }) => {
+      if (pullRequestMerged !== undefined) {
+        announced.push(pullRequestMerged);
+      }
+    });
+
+    await service.merged({
+      runId: 'chat',
+      url: urlOf(1),
+      how: 'squashed',
+      base: 'main\u202e',
+      skippedReview: false,
+    });
+
+    const rows = await orm.em.fork().find(Item, { runId: 'chat' });
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]!.payload)).toMatchObject({
+      woke: false,
+      pullRequestMerged: { label: '#1', how: 'squashed', base: 'main' },
+    });
+    expect(announced).toEqual([urlOf(1)]);
+    expect(published).toEqual([]);
+    expect(await followOf(1)).toMatchObject({ phase: 'ended' });
+    expect(await news.takeForTurn('chat')).toBeNull();
+  });
+
+  it('writes no merge into a thread that did not open the pull request, or another profile’s', async () => {
+    await thread('chat', [1]);
+    const merge = (number: number) =>
+      service.merged({
+        runId: 'chat',
+        url: urlOf(number),
+        how: 'merged',
+        base: 'main',
+        skippedReview: false,
+      });
+
+    await expect(merge(9)).rejects.toMatchObject({
+      errorCode: 'PULL_REQUEST_NOT_FOUND',
+    });
+    await runDao.updateById('chat', { profileId: 'other' });
+    await expect(merge(1)).rejects.toMatchObject({
+      errorCode: 'RUN_FROM_ANOTHER_PROFILE',
+    });
+    expect(await orm.em.fork().count(Item)).toBe(0);
   });
 
   it('never follows another profile’s thread', async () => {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  PULL_REQUEST_MERGED_HOWS,
   PullRequestFollowViewSchema,
   RunPullRequestFixSchema,
 } from '../agents/chat.types';
@@ -47,3 +48,15 @@ export const PullRequestOfRunSchema = z.object({
   runId: z.string(),
   url: z.string().max(2_000),
 });
+
+/**
+ * A merge the user confirmed and the host carried out, as Electron main reports it.
+ *
+ * TWIN PARSER: `PullRequestMerger` in `apps/ui/src/main/pull-request-merge.ts`.
+ */
+export const MergedPullRequestSchema = PullRequestOfRunSchema.extend({
+  how: z.enum(PULL_REQUEST_MERGED_HOWS),
+  base: z.string().max(1_000),
+  skippedReview: z.boolean(),
+});
+export type MergedPullRequest = z.infer<typeof MergedPullRequestSchema>;

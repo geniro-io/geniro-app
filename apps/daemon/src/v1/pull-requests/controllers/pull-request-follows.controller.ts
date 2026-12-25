@@ -17,6 +17,7 @@ import {
   ListPullRequestFollowsQueryDto,
   PullRequestFixConfigDto,
   ReportPullRequestFollowsDto,
+  ReportMergeFromGeniroDto,
   RunPullRequestFollowsDto,
   SendPullRequestNewsDto,
   SetPullRequestFixDto,
@@ -58,6 +59,15 @@ export class PullRequestFollowsController {
   @ApiOperation({ operationId: 'reportPullRequestFollows' })
   report(@Body() dto: ReportPullRequestFollowsDto): Promise<void> {
     return this.follows.report(dto);
+  }
+
+  /** Written by Electron main alone: a phone's own merge goes through it too. */
+  @Post('merged')
+  @HttpCode(204)
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'reportMergeFromGeniro' })
+  merged(@Body() dto: ReportMergeFromGeniroDto): Promise<void> {
+    return this.follows.merged(dto);
   }
 
   @Put('config')

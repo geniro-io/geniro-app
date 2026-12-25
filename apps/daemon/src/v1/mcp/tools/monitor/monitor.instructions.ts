@@ -21,7 +21,8 @@ export function monitorInstructions(): string {
   return (
     'Run a shell command in the background and be woken with what it prints, instead of waiting ' +
     'with sleep-and-poll loops. Use it to wait on something slow that reports as it goes — a CI ' +
-    'run (`gh run watch <id> --exit-status`), a long build or test run, a log you follow until you ' +
+    'run (`gh run watch <id> --exit-status`; not the checks or conflicts of a pull request or merge request this thread ' +
+    'opened, which Geniro watches and sends you unless the user switched that off), a long build or test run, a log you follow until you ' +
     'stop it (`tail -f app.log | grep --line-buffered ERROR`), or one line you wait for, which ends ' +
     'by itself (`until grep -q DONE app.log; do sleep 5; done; grep DONE app.log`). A `tail -f` piped ' +
     'into a reader that stops early (`grep -m 1`, `grep -q`, `head`) is refused: `tail` notices only ' +

@@ -14,7 +14,6 @@ import type {
   PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
-import { hashText } from '../../shared/hash-text';
 import { pullRequestKey } from '../../shared/pull-request-ref';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
@@ -22,7 +21,6 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import { createLiveValue } from '../components/live-value';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
-import { lineHash } from './review-diff-model';
 import { fitName, splitName } from './review-tree-row';
 import { ThreadUiMemoryContext, writeThreadFlag } from './thread-ui-memory';
 import {
@@ -223,7 +221,6 @@ function comment(over: Partial<ReviewComment> = {}): ReviewComment {
     startLine: 21,
     endLine: 21,
     quote: 'const b = 3;',
-    context: null,
     body: 'Extract this into a function.',
     status: 'draft',
     sentSeq: null,
@@ -709,16 +706,6 @@ describe('ChangesReviewDialog — line comments', () => {
       startLine: 21,
       endLine: 21,
       quote: 'const b = 3;',
-      context: {
-        diff: hashText(TS_BODY),
-        above: ['const a = 1;'].map(lineHash),
-        below: ['const extra = 4;', 'const c = 5;'].map(lineHash),
-        pins: {
-          base: '1111111',
-          above: { line: 20, gap: 1 },
-          below: { line: 22, gap: 2 },
-        },
-      },
       body: 'Extract this into a function.',
     });
   });
@@ -751,16 +738,6 @@ describe('ChangesReviewDialog — line comments', () => {
       startLine: 21,
       endLine: 22,
       quote: 'const b = 3;\nconst extra = 4;',
-      context: {
-        diff: hashText(TS_BODY),
-        above: ['const a = 1;'].map(lineHash),
-        below: ['const c = 5;'].map(lineHash),
-        pins: {
-          base: '1111111',
-          above: { line: 20, gap: 1 },
-          below: { line: 22, gap: 1 },
-        },
-      },
       body: 'Both lines',
     });
   });
@@ -1161,40 +1138,6 @@ describe('ChangesReviewDialog — comments outside the diff', () => {
 
     expect(text()).toContain('On a revealed line');
     expect(text()).not.toContain('Outdated');
-  });
-
-  it('calls a comment Outdated on the card and in the send alike when only a revealed line copies it', async () => {
-    const onDisk = (n: number): string =>
-      n === 5
-        ? 'const line7 = 0;'
-        : 'const line' + (n === 7 ? 70 : n) + ' = 0;';
-    const readFileLines = vi.fn(
-      async (request: ReadFileLinesRequest): Promise<FileLines> => ({
-        lines: linesFrom(request.from, request.to, onDisk),
-        total: 40,
-        unavailableReason: null,
-      }),
-    );
-    const ctl = review({
-      comments: [
-        comment({
-          startLine: 7,
-          endLine: 7,
-          quote: 'const line7 = 0;',
-          context: { diff: 1, above: [], below: [], pins: null },
-        }),
-      ],
-    });
-    await mount(screen({ changes: [FILE_A], review: ctl, readFileLines }));
-
-    await press(must('Show 19 more lines above'));
-
-    const thread = document.querySelector('[data-comment-number="1"]')!;
-    expect(thread.textContent).toContain('Outdated');
-    expect(thread.closest('[data-slot="review-line-extras"]')).toBeNull();
-    await press(sendHeader());
-    await press(must('Send review'));
-    expect(ctl.send).toHaveBeenCalledWith(null, ['c1']);
   });
 
   it('does not call a comment Outdated when its lines outside the diff still read the same on disk', async () => {
@@ -2362,87 +2305,6 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     expect(text()).toContain('Outdated');
   });
 
-  const AROUND = {
-    diff: hashText(TS_BODY),
-    above: ['const b = 3;', 'const a = 1;'].map((line) => hashText(line)),
-    below: ['const c = 5;'].map((line) => hashText(line)),
-    pins: {
-      base: '1111111',
-      above: { line: 20, gap: 2 },
-      below: { line: 22, gap: 1 },
-    },
-  };
-
-  it('does not move an added comment onto a copy of its line that took its old number', async () => {
-    const ctl = review({
-      comments: [
-        comment({
-          startLine: 22,
-          endLine: 22,
-          quote: 'const extra = 4;',
-          context: AROUND,
-        }),
-      ],
-    });
-    await mount({
-      ...withDiff('+const extra = 4;', '+const extra = 4;\n+const extra = 4;'),
-      review: ctl,
-    });
-
-    const thread = document.querySelector('[data-comment-number="1"]')!;
-    expect(thread.textContent).toContain('Outdated');
-    expect(thread.closest('[data-slot="review-line-extras"]')).toBeNull();
-  });
-
-  it('adds a moved draft with what stands around it now, not where it was picked', async () => {
-    const add = vi.fn(async () => undefined);
-    const moved = [
-      '+20,4 @@ export function total(items: Item[]) {\n const a = 1;',
-      '+20,5 @@ export function total(items: Item[]) {\n const a = 1;\n+const before = 0;',
-    ] as const;
-    await mount(screen({ review: review({ add }) }));
-    await press(must('Comment on new line 22'));
-    await typeInto(editor(), 'Why this?');
-
-    await reopen({ ...withDiff(...moved), review: review({ add }) });
-    await press(must('Add to review'));
-
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({
-        startLine: 23,
-        context: {
-          diff: hashText(TS_BODY.replace(...moved)),
-          above: ['const b = 3;', 'const before = 0;', 'const a = 1;'].map(
-            (line) => hashText(line),
-          ),
-          below: [hashText('const c = 5;')],
-          pins: {
-            base: '1111111',
-            above: { line: 20, gap: 3 },
-            below: { line: 22, gap: 1 },
-          },
-        },
-      }),
-    );
-  });
-
-  it('adds an Outdated draft as it was picked, so it is not placed on the copy', async () => {
-    const add = vi.fn(async () => undefined);
-    await mount(screen({ review: review({ add }) }));
-    await press(must('Comment on new line 22'));
-    await typeInto(editor(), 'Why this?');
-
-    await reopen({
-      ...withDiff('+const extra = 4;', '+const extra = 4;\n+const extra = 4;'),
-      review: review({ add }),
-    });
-    await press(must('Add to review'));
-
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({ startLine: 22, context: AROUND }),
-    );
-  });
-
   it('tells its line from a copy that stands among other lines', async () => {
     const add = vi.fn(async () => undefined);
     await mount(screen({ review: review({ add }) }));
@@ -2958,73 +2820,6 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     });
     await update({ ...props, plan: localPlan([edited]) });
     await settle();
-    expect(text()).toContain('Outdated');
-  });
-
-  it('answers from the disk for the diff on screen when an earlier diff comes back', async () => {
-    const before = numbered(60);
-    const disk = { lines: before };
-    const props = screen({
-      review: review({
-        comments: [sent({ startLine: 40, endLine: 40, quote: 'disk40' })],
-      }),
-      readFileLines: diskReader(disk),
-      plan: localPlan([FILE_A]),
-    });
-    await mount(props);
-    await settle();
-    expect(text()).not.toContain('Outdated');
-
-    disk.lines = before.map((line, index) =>
-      index === 39 ? 'renamed40' : line,
-    );
-    await update({ ...props, plan: localPlan([FILE_A_EDITED]) });
-    await settle();
-    expect(text()).toContain('Outdated');
-
-    disk.lines = before;
-    await update({ ...props, plan: localPlan([FILE_A]) });
-    await settle();
-    expect(text()).not.toContain('Outdated');
-  });
-
-  it('keeps a disk answer that arrives after its diff has left the screen', async () => {
-    const changed = numbered(60).map((line, index) =>
-      index === 39 ? 'renamed40' : line,
-    );
-    let answerFirst: (() => void) | null = null;
-    const slice = (
-      lines: string[],
-      request: ReadFileLinesRequest,
-    ): FileLines => ({
-      lines: lines.slice(request.from - 1, request.to),
-      total: lines.length,
-      unavailableReason: null,
-    });
-    const readFileLines = vi.fn(
-      (request: ReadFileLinesRequest): Promise<FileLines> => {
-        if (request.from === 40 && answerFirst === null) {
-          return new Promise((resolve) => {
-            answerFirst = () => resolve(slice(changed, request));
-          });
-        }
-        return Promise.resolve(slice(numbered(60), request));
-      },
-    );
-    const props = screen({
-      review: review({
-        comments: [sent({ startLine: 40, endLine: 40, quote: 'disk40' })],
-      }),
-      readFileLines,
-      plan: localPlan([FILE_A]),
-    });
-    await mount(props);
-    await update({ ...props, plan: localPlan([FILE_A_EDITED]) });
-    await settle();
-    await act(async () => answerFirst!());
-    await update({ ...props, plan: localPlan([FILE_A]) });
-    await settle();
-
     expect(text()).toContain('Outdated');
   });
 

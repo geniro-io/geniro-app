@@ -31,8 +31,6 @@ export interface ReviewCommentInput {
   startLine: number | null;
   endLine: number | null;
   quote: string;
-  /** What stands around the quote, hashed; null for a whole file. */
-  context: ReviewComment['context'];
   body: string;
 }
 

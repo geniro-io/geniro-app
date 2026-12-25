@@ -89,7 +89,6 @@ function draft(
     startLine: line,
     endLine: line,
     quote,
-    context: null,
     body,
     status: 'draft',
     sentSeq: null,

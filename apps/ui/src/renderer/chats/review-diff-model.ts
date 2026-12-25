@@ -1,4 +1,3 @@
-import { hashText } from '../../shared/hash-text';
 import {
   changedSpans,
   type DiffLineKind,
@@ -30,17 +29,6 @@ export interface ParsedFileDiff {
   notes: string[];
   binary: boolean;
   truncatedLines: number | null;
-  /** The blob of the file the diff is from, all zeros for a new one; null when git named none. */
-  base: string | null;
-}
-
-/** What picked lines hang on in the base file, whose numbers no later edit moves. */
-export interface LinePins {
-  base: string;
-  /** The base line over the picked ones, 0 for the file's start, and how far it is. */
-  above: { line: number; gap: number };
-  /** The one under them, its line null for the end of a new file; null when the diff shows neither. */
-  below: { line: number | null; gap: number } | null;
 }
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
@@ -48,7 +36,6 @@ const TRUNCATION_NOTICE =
   /^… (\d+) more lines — open the file to read the rest\.$/;
 const BINARY_NOTICE = /^Binary files .+ differ$/;
 const BINARY_PATCH = 'GIT binary patch';
-const BLOBS = /^index ([0-9a-f]+)\.\./;
 
 const SIGN: Record<DiffRowKind, string> = {
   context: ' ',
@@ -59,13 +46,7 @@ const SIGN: Record<DiffRowKind, string> = {
 
 export function parseFileDiff(diff: string | null): ParsedFileDiff {
   if (diff === null) {
-    return {
-      hunks: [],
-      notes: [],
-      binary: false,
-      truncatedLines: null,
-      base: null,
-    };
+    return { hunks: [], notes: [], binary: false, truncatedLines: null };
   }
   const lines = diff.split('\n');
   let end = lines.length;
@@ -91,7 +72,6 @@ export function parseFileDiff(diff: string | null): ParsedFileDiff {
   let oldNumber = 0;
   let newNumber = 0;
   let oldMode: string | null = null;
-  let base: string | null = null;
   for (let index = 0; index < end; index += 1) {
     const line = lines[index]!;
     const header = HUNK_HEADER.exec(line);
@@ -105,9 +85,7 @@ export function parseFileDiff(diff: string | null): ParsedFileDiff {
       continue;
     }
     if (current === null) {
-      if (line.startsWith('index ')) {
-        base = BLOBS.exec(line)?.[1] ?? null;
-      } else if (line.startsWith('rename from ')) {
+      if (line.startsWith('rename from ')) {
         notes.push(`Renamed from ${line.slice('rename from '.length)}`);
       } else if (line.startsWith('copy from ')) {
         notes.push(`Copied from ${line.slice('copy from '.length)}`);
@@ -169,128 +147,7 @@ export function parseFileDiff(diff: string | null): ParsedFileDiff {
       newLeft -= 1;
     }
   }
-  return { hunks: binary ? [] : hunks, notes, binary, truncatedLines, base };
-}
-
-/** Whether two abbreviations name one blob: git lengthens them as a repository grows. */
-export function sameBlob(a: string, b: string): boolean {
-  return a.startsWith(b) || b.startsWith(a);
-}
-
-const EMPTY_BLOB = /^0+$/;
-
-/** The first and last line a hunk covers on one side; an empty side starts after the line it names. */
-function rangeOf(start: number, count: number): [number, number] {
-  const first = count === 0 ? start + 1 : start;
-  return [first, first + count - 1];
-}
-
-/** The base line behind new-side line `line`, or null for an added one. */
-export function oldLineOf(
-  hunks: readonly DiffHunk[],
-  line: number,
-): number | null {
-  let shift = 0;
-  for (const hunk of hunks) {
-    const [first, last] = rangeOf(hunk.newStart, hunk.newLines);
-    if (line < first) {
-      break;
-    }
-    if (line <= last) {
-      return hunk.rows.find((row) => row.newLine === line)?.oldLine ?? null;
-    }
-    shift += hunk.newLines - hunk.oldLines;
-  }
-  return line - shift;
-}
-
-/** Where base line `line` stands in the new file, or null once a hunk removes it. */
-export function newLineOf(
-  hunks: readonly DiffHunk[],
-  line: number,
-): number | null {
-  let shift = 0;
-  for (const hunk of hunks) {
-    const [first, last] = rangeOf(hunk.oldStart, hunk.oldLines);
-    if (line < first) {
-      break;
-    }
-    if (line <= last) {
-      return hunk.rows.find((row) => row.oldLine === line)?.newLine ?? null;
-    }
-    shift += hunk.newLines - hunk.oldLines;
-  }
-  return line + shift;
-}
-
-/** The last new-side line the diff shows. */
-function lastShown(hunks: readonly DiffHunk[]): number {
-  const last = hunks.at(-1);
-  return last === undefined ? 0 : rangeOf(last.newStart, last.newLines)[1];
-}
-
-/** The pins of the lines `start`–`end`; null where the diff does not say what its base is. */
-export function pinsOf(
-  { hunks, base, truncatedLines }: ParsedFileDiff,
-  side: 'new' | 'old',
-  start: number,
-  end: number,
-): LinePins | null {
-  if (base === null || truncatedLines !== null) {
-    return null;
-  }
-  const unchanged = Array.from({ length: end - start + 1 }, (_, at) =>
-    side === 'old' ? start + at : oldLineOf(hunks, start + at),
-  );
-  if (unchanged.every((line) => line !== null)) {
-    return {
-      base,
-      above: { line: unchanged[0]!, gap: 0 },
-      below: { line: unchanged.at(-1)!, gap: 0 },
-    };
-  }
-  let over = start - 1;
-  while (over > 0 && oldLineOf(hunks, over) === null) {
-    over -= 1;
-  }
-  let below: LinePins['below'] = null;
-  for (let line = end + 1; line <= lastShown(hunks); line += 1) {
-    const old = oldLineOf(hunks, line);
-    if (old !== null) {
-      below = { line: old, gap: line - end };
-      break;
-    }
-  }
-  if (below === null && EMPTY_BLOB.test(base)) {
-    below = { line: null, gap: lastShown(hunks) - end };
-  }
-  return {
-    base,
-    above: {
-      line: over > 0 ? oldLineOf(hunks, over)! : 0,
-      gap: start - over,
-    },
-    below,
-  };
-}
-
-/** Where the pins put the first of `height` picked lines in this diff, by the one above and the one below. */
-export function pinnedStarts(
-  hunks: readonly DiffHunk[],
-  { above, below }: LinePins,
-  height: number,
-): [number | null, number | null] {
-  const over = newLineOf(hunks, above.line);
-  const under =
-    below === null
-      ? null
-      : below.line === null
-        ? lastShown(hunks)
-        : newLineOf(hunks, below.line);
-  return [
-    over === null ? null : over + above.gap,
-    under === null ? null : under - below!.gap - height + 1,
-  ];
+  return { hunks: binary ? [] : hunks, notes, binary, truncatedLines };
 }
 
 function hunkOf(header: RegExpExecArray): DiffHunk {
@@ -369,11 +226,6 @@ function comparable(line: string): string {
   return withoutHiddenText(line).trimEnd();
 }
 
-/** A neighbouring line as a comment keeps it. */
-export function lineHash(text: string): number {
-  return hashText(comparable(text));
-}
-
 /** Whether `lines`, read from the file, are the lines a comment quoted. */
 export function quoteMatches(lines: readonly string[], quote: string): boolean {
   const wanted = quote.split('\n');
@@ -418,41 +270,31 @@ export function quoteStarts(
   );
 }
 
-/** The lines of `side` the hunks show, by their number. */
-export function linesOfSide(
-  hunks: readonly DiffHunk[],
-  side: 'new' | 'old',
-): ReadonlyMap<number, string> {
-  return new Map(
-    sideRows(hunks, side).map(({ number, text }) => [number, text]),
-  );
-}
-
 /**
- * Where quoted lines stand in a diff that changed since they were picked; null
- * unless the lines `above` or `below` them, hashed, then single out one place.
+ * Where a draft's quoted lines stand in a diff that changed since they were
+ * picked; null unless the lines `above` or `below` them then single out one place.
  */
 export function draftStartIn(
   draft: {
     side: 'new' | 'old';
     quote: string;
-    above: readonly number[];
-    below: readonly number[];
+    above: readonly string[];
+    below: readonly string[];
   },
   hunks: readonly DiffHunk[],
   lines: ReadonlyMap<number, string>,
 ): number | null {
-  const { side, quote, above, below } = draft;
+  const { side, quote, above = [], below = [] } = draft;
   const height = quote.split('\n').length;
   const stillThere = (
-    saved: readonly number[],
+    saved: readonly string[],
     from: number,
     step: 1 | -1,
   ): boolean =>
     saved.length > 0 &&
-    saved.every((hash, at) => {
+    saved.every((text, at) => {
       const now = lines.get(from + at * step);
-      return now !== undefined && lineHash(now) === hash;
+      return now !== undefined && comparable(now) === comparable(text);
     });
   const starts = quoteStarts(quote, side, hunks);
   const vouched = starts.flatMap((start) => {

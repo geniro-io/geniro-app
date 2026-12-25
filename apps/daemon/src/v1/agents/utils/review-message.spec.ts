@@ -278,7 +278,7 @@ describe('composeReviewText — a pull request checked out in the folder', () =>
 });
 
 describe('composeReviewText — an outdated comment', () => {
-  it('says a comment the review screen read as outdated, without claiming its line is gone', () => {
+  it('says a comment the review screen read as outdated is no longer in the diff', () => {
     const text = composeReviewText(
       null,
       [CHECKOUT_1, DISCOUNT_2],
@@ -288,7 +288,7 @@ describe('composeReviewText — an outdated comment', () => {
 
     expect(text).toContain('  #1 · line 12 (new):');
     expect(text).toContain(
-      '  #2 · lines 3–4 (new) · outdated, these lines changed or can no longer be told from a copy:',
+      '  #2 · lines 3–4 (new) · outdated, no longer in the diff:',
     );
   });
 });

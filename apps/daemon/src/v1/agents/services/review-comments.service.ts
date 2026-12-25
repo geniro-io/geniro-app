@@ -12,8 +12,6 @@ import {
   REVIEW_COMMENT_MAX_CHARS,
   REVIEW_MAX_COMMENTS,
   type ReviewAgentStatus,
-  type ReviewCommentContext,
-  ReviewCommentContextSchema,
   type ReviewCommentDraft,
   type ReviewCommentRefusalCode,
   type ReviewCommentsOutcome,
@@ -108,8 +106,6 @@ export class ReviewCommentsService implements OnModuleInit {
           startLine,
           endLine: lineless ? null : (draft.endLine ?? startLine),
           quote: lineless ? '' : withoutHiddenText(draft.quote, true),
-          context:
-            lineless || !draft.context ? null : JSON.stringify(draft.context),
           body,
           status: 'draft',
         },
@@ -365,7 +361,6 @@ function toWire(comment: ReviewComment): ReviewCommentWire {
     startLine: comment.startLine,
     endLine: comment.endLine,
     quote: comment.quote,
-    context: readContext(comment.context),
     body: comment.body,
     status: comment.status,
     sentSeq: comment.sentSeq,
@@ -377,18 +372,6 @@ function toWire(comment: ReviewComment): ReviewCommentWire {
     createdAt: comment.createdAt.toISOString(),
     updatedAt: comment.updatedAt.toISOString(),
   };
-}
-
-function readContext(stored: string | null): ReviewCommentContext | null {
-  if (stored === null) {
-    return null;
-  }
-  try {
-    const read = ReviewCommentContextSchema.safeParse(JSON.parse(stored));
-    return read.success ? read.data : null;
-  } catch {
-    return null;
-  }
 }
 
 function reviewNumbersOf(payload: unknown): number[] {

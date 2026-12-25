@@ -32,10 +32,7 @@ import { ActionCommandService } from '../services/action-command.service';
 import { AgentEventBus } from '../services/agent-events.bus';
 import type { AgentSessionRegistry } from '../services/agent-session.registry';
 import type { CodeStampService } from '../services/code-stamp.service';
-import {
-  type CheckStartRules,
-  GoalCheckService,
-} from '../services/goal-check.service';
+import { GoalCheckService } from '../services/goal-check.service';
 import { GoalProofService } from '../services/goal-proof.service';
 import { GoalsService } from '../services/goals.service';
 import { HostWakeBus } from '../services/host-wake.bus';
@@ -146,7 +143,7 @@ export async function goalChecksDb(cwd: string) {
   wakeBus.subscribe((wake) => wakes.push(wake));
   const owed: string[] = [];
   /** What the agent's CLI and mode say as a check is about to start. */
-  const rules: { verdict: Awaited<ReturnType<CheckStartRules['judge']>> } = {
+  const rules: { verdict: { kind: 'allow' } | { kind: 'card' } } = {
     verdict: { kind: 'allow' },
   };
   /** The folders the run's own calls name, so a worktree of its repository counts as its own. */
@@ -179,7 +176,9 @@ export async function goalChecksDb(cwd: string) {
         }),
       } as unknown as RunNamedPathsService,
     );
-    service.useRules({ judge: async () => rules.verdict });
+    service.useRules({
+      judge: async () => ({ ...rules.verdict, holds: async () => true }),
+    });
     service.onModuleInit();
     return service;
   };

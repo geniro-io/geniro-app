@@ -197,8 +197,10 @@ export class GoalCardsService implements OnModuleInit {
     card: StandingGoalCard,
   ): (allow: boolean, note?: string) => void {
     return (allow, note) => {
+      // Read as the answer is taken: a Stop pressed after it starts nothing.
+      const stops = this.checks.stopsOf(runId);
       void this.syncs
-        .run(runId, () => this.answer(runId, card, allow, note))
+        .run(runId, () => this.answer(runId, card, allow, note, stops))
         .catch((err: unknown) =>
           this.logger.error(
             `run ${runId}: the answer on a goal card was lost: ${errorText(err)}`,
@@ -212,6 +214,7 @@ export class GoalCardsService implements OnModuleInit {
     card: StandingGoalCard,
     allow: boolean,
     note: string | undefined,
+    stops: number,
   ): Promise<void> {
     this.up.get(runId)?.delete(card.requestId);
     const host = await this.hostOf(runId);
@@ -222,7 +225,7 @@ export class GoalCardsService implements OnModuleInit {
       note === undefined ? {} : { answer: note },
     );
     if (card.toolName === HOST_GOAL_CHECK_CARD) {
-      await this.answerCommands(runId, card, allow, note);
+      await this.answerCommands(runId, card, allow, note, stops);
     } else {
       await this.answerChange(runId, card, allow, note);
     }
@@ -233,12 +236,14 @@ export class GoalCardsService implements OnModuleInit {
     card: StandingGoalCard,
     allow: boolean,
     note: string | undefined,
+    stops: number,
   ): Promise<void> {
     const goals = await this.checks.answerCard(
       runId,
       card.requestId,
       (card.input as GoalCheckCardInput).commands,
       allow,
+      stops,
     );
     if (allow || goals.length === 0) {
       return;

@@ -748,7 +748,8 @@ export class GoalsService implements OnModuleInit {
       const check = goal === undefined ? undefined : write.checkOf(goal);
       if (
         goal === undefined ||
-        check?.activity !== 'queued' ||
+        check === undefined ||
+        !isChecking(check) ||
         check.attempt !== ticket.attempt ||
         !isApproved(check)
       ) {

@@ -32,6 +32,16 @@ import { GoalCardsService } from './goal-cards.service';
 import { GoalWritersBroker } from './goal-writers.broker';
 import type { ProfileIdentityService } from './profile-identity.service';
 
+const DENYING_HOOK = [
+  {
+    command: 'echo "not here" >&2; exit 2',
+    timeoutMs: 5000,
+    env: {},
+    source: 'settings.json',
+    toolName: 'Bash',
+  },
+];
+
 /**
  * The commands an agent sets as checks, from the tool call to the process: the
  * tool, its policy, the cards, the queue and the shell are the real ones, and
@@ -42,6 +52,7 @@ describe('permission for an agent’s check command', () => {
   let db: Awaited<ReturnType<typeof goalChecksDb>>;
   let tool: GoalsTool;
   let codeMode: CodeModeBroker;
+  let goalCards: GoalCardsService;
   let spawned: string[];
   /** The agent's CLI as it is with no turn of the run to ask. */
   let standing: SinkOptions;
@@ -131,11 +142,12 @@ describe('permission for an agent’s check command', () => {
         } as unknown as AgentAdapterRegistry,
       ),
     );
-    cardsService().onModuleInit();
+    goalCards = cardsService();
+    goalCards.onModuleInit();
   });
 
   const cardsService = (): GoalCardsService => {
-    const goalCards = new GoalCardsService(
+    const service = new GoalCardsService(
       db.em,
       db.goals,
       db.checks,
@@ -156,7 +168,7 @@ describe('permission for an agent’s check command', () => {
         ownedIdsOf: async (ids: readonly string[]) => [...ids],
       } as unknown as ProfileIdentityService,
     );
-    goalCards.useHost('chat', {
+    service.useHost('chat', {
       raiseOwnedCard: async (_runId, id, card, respond) => {
         drawn.set(id, card.input);
         cards.set(id, { card, respond });
@@ -173,7 +185,7 @@ describe('permission for an agent’s check command', () => {
         await asAnswered();
       },
     });
-    return goalCards;
+    return service;
   };
 
   afterEach(async () => {
@@ -325,20 +337,117 @@ describe('permission for an agent’s check command', () => {
     expect(spawned).toHaveLength(1);
   });
 
+  describe.each(['while the code is read', 'as the check is marked started'])(
+    'when what allowed the command changes %s',
+    (moment) => {
+      const changeThen = (options: SinkOptions) => {
+        if (moment === 'while the code is read') {
+          const read = db.code.read.bind(db.code);
+          vi.spyOn(db.code, 'read').mockImplementationOnce(async (...args) => {
+            turn(options);
+            return read(...args);
+          });
+          return;
+        }
+        const start = db.goals.startCheck.bind(db.goals);
+        vi.spyOn(db.goals, 'startCheck').mockImplementationOnce(
+          async (...args) => {
+            const started = await start(...args);
+            turn(options);
+            return started;
+          },
+        );
+      };
+
+      it.each<[string, SinkOptions, string]>([
+        ['the chat asks again', { mode: 'ask' }, '"waiting_for_user":true'],
+        [
+          'a rule of the CLI denies it',
+          { mode: 'auto', rules: rulesOf('deny', 'touch') },
+          '"result":"could_not_start"',
+        ],
+        [
+          'a hook of the CLI denies it',
+          { mode: 'auto', hooks: DENYING_HOOK },
+          '"result":"could_not_start"',
+        ],
+      ])('starts no process once %s', async (_name, options, answer) => {
+        turn({ mode: 'auto' });
+        await addGoal(touching());
+        changeThen(options);
+
+        expect((await complete('g1')).text).toContain(answer);
+
+        // The hook is a process of its own, so the command is told by its file.
+        expect(existsSync(marker())).toBe(false);
+        if (options.mode === 'ask') {
+          await oneCard();
+        }
+      });
+
+      it('runs a command the user allowed all the same in another mode', async () => {
+        turn({ mode: 'ask' });
+        await addGoal(touching());
+        const { respond } = await oneCard();
+        respond(true);
+        await vi.waitFor(async () =>
+          expect((await db.goal(RUN, 'g1')).check?.approved).toBe(true),
+        );
+        changeThen({ mode: 'plan' });
+
+        expect((await complete('g1')).text).toContain('"result":"passed"');
+        expect(spawned).toHaveLength(1);
+      });
+    },
+  );
+
+  it.each([
+    'at once',
+    'while the answer waits for a card being drawn',
+    'while the answer is written down',
+  ])(
+    'starts nothing for a card the user approved when they stop the chat %s',
+    async (moment) => {
+      turn({ mode: 'ask' });
+      await addGoal(touching());
+      await complete('g1');
+      const { respond } = await oneCard();
+      const stop = async () => db.checks.stopRun(RUN);
+      if (moment === 'while the answer is written down') {
+        asAnswered = stop;
+      } else if (moment === 'while the answer waits for a card being drawn') {
+        const standing = db.goals.cards.bind(db.goals);
+        vi.spyOn(db.goals, 'cards').mockImplementationOnce(async (...args) => {
+          respond(true);
+          await stop();
+          return standing(...args);
+        });
+        void goalCards.sync(RUN);
+      }
+      if (moment !== 'while the answer waits for a card being drawn') {
+        respond(true);
+      }
+      if (moment === 'at once') {
+        await stop();
+      }
+
+      await vi.waitFor(async () =>
+        expect((await db.goal(RUN, 'g1')).check).toMatchObject({
+          activity: 'none',
+          lastAttempt: 'stopped',
+        }),
+      );
+      expect(spawned).toEqual([]);
+      expect(db.wakes).toEqual([]);
+    },
+  );
+
   it.each([
     ['rule', () => ({ rules: rulesOf('deny', 'touch') })],
     [
       'hook',
       () => ({
-        hooks: [
-          {
-            command: 'echo "not here" >&2; exit 2',
-            timeoutMs: 5000,
-            env: {},
-            source: 'settings.json',
-            toolName: 'Bash',
-          },
-        ],
+        hooks: DENYING_HOOK,
         startingHooks: { settings: [], plugins: [] },
       }),
     ],

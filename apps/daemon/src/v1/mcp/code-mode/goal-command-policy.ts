@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 
@@ -11,6 +13,7 @@ import {
 } from '../../agents/services/code-mode.broker';
 import {
   type CheckStartRules,
+  type CheckVerdict,
   GoalCheckService,
 } from '../../agents/services/goal-check.service';
 import type { CheckTicket } from '../../agents/services/goals.service';
@@ -24,6 +27,12 @@ import { cliRulesOf, judgeAction } from './action-judge';
 /** Whether a check's command may run at once, needs the user's word, or is refused. */
 export type GoalCommandVerdict =
   { kind: 'allow' } | { kind: 'card' } | { kind: 'deny'; reason: string };
+
+interface StandingPolicy {
+  policy: CodeModeCallerPolicy;
+  /** A turn of the agent lends its own rules, so they may let a command run too. */
+  live: boolean;
+}
 
 /**
  * May a goal's check command run? Asked of the caller's own turn when an agent
@@ -70,41 +79,86 @@ export class GoalCommandPolicy implements CheckStartRules {
 
   /**
    * With no turn to ask, only a refusal can be told: the rules and hooks are
-   * then read as the agent's next process would load them.
+   * then read as the agent's next process would load them. Hooks take their
+   * time, so `holds` reads all of it again for the moment of the start.
    */
   async judge(
     runId: string,
     ticket: CheckTicket,
     signal: AbortSignal,
-  ): Promise<GoalCommandVerdict> {
+  ): Promise<CheckVerdict> {
+    const { standing, basis } = await this.readingOf(runId, ticket);
+    const holds = async (): Promise<boolean> =>
+      isDeepStrictEqual((await this.readingOf(runId, ticket)).basis, basis);
+    if (standing === null) {
+      return { kind: 'card', holds };
+    }
+    const verdict = await this.verdictOf(
+      standing.policy,
+      ticket.command,
+      ticket.folder,
+      { runId, callId: ticket.attempt, signal },
+    );
+    return verdict.kind === 'allow' && !standing.live
+      ? { kind: 'card', holds }
+      : { ...verdict, holds };
+  }
+
+  /** What the CLI and the mode go by now; the mode last, with nothing awaited after it. */
+  private async readingOf(
+    runId: string,
+    ticket: CheckTicket,
+  ): Promise<{ standing: StandingPolicy | null; basis: unknown }> {
     const run = await this.runDao.getById(runId, this.em.fork());
+    const policy = this.standingOf(run, ticket)?.policy ?? null;
+    const rules = policy === null ? null : await orError(cliRulesOf(policy));
+    const hooks =
+      policy === null || policy.place === null
+        ? null
+        : await orError(
+            policy.adapter.readScriptHooks(policy.place, 'command'),
+          );
+    const standing = this.standingOf(run, ticket);
+    return {
+      standing,
+      basis: {
+        rules,
+        hooks,
+        live: standing?.live,
+        mode: standing?.policy.mode,
+        readOnly: standing?.policy.readOnly,
+        granted: this.grants?.allowsCommand(runId, ticket.command),
+      },
+    };
+  }
+
+  private standingOf(
+    run: Run | null,
+    ticket: CheckTicket,
+  ): StandingPolicy | null {
     if (run === null) {
-      return { kind: 'card' };
+      return null;
     }
     const memberId = memberOf(run, ticket);
     const turn = this.codeMode
-      .sinkFor(runId, memberId)
+      .sinkFor(run.id, memberId)
       ?.policy(ticket.asker?.caller ?? memberId);
     const policy = turn ?? this.standingPolicy(run, memberId);
     if (policy === null) {
-      return { kind: 'card' };
+      return null;
     }
     const { place, adapter } = policy;
     const starting =
       place !== null && (place.loadedHooks ?? null) === null
         ? adapter.startingHooks(place)
         : null;
-    const verdict = await this.verdictOf(
-      starting === null || place === null
-        ? policy
-        : { ...policy, place: { ...place, loadedHooks: starting } },
-      ticket.command,
-      ticket.folder,
-      { runId, callId: ticket.attempt, signal },
-    );
-    return verdict.kind === 'allow' && (turn === undefined || starting !== null)
-      ? { kind: 'card' }
-      : verdict;
+    return {
+      live: turn !== undefined && starting === null,
+      policy:
+        starting === null || place === null
+          ? policy
+          : { ...policy, place: { ...place, loadedHooks: starting } },
+    };
   }
 
   /** The agent a run's checks answer to while no turn of it lends its own rules. */
@@ -170,6 +224,11 @@ export class GoalCommandPolicy implements CheckStartRules {
       ? { kind: 'allow' }
       : { kind: 'card' };
   }
+}
+
+/** What a read came to; one that fails counts as its reason. */
+function orError<T>(read: Promise<T>): Promise<T | string> {
+  return read.catch((err: unknown) => String(err));
 }
 
 function memberOf(run: Run, ticket: CheckTicket): string {

@@ -335,6 +335,47 @@ describe('GoalCheckService', () => {
       expect(checked(await complete('g1')).result).toBe('passed');
     });
 
+    it('never tells the agent later of a check the Stop took before the call returned', async () => {
+      await agentGoal('Stopped', marked());
+      await agentGoal('Asked after', 'exit 1');
+      const ask = db.goals.askForCheck.bind(db.goals);
+      vi.spyOn(db.goals, 'askForCheck').mockImplementationOnce(
+        async (...args) => {
+          const asked = await ask(...args);
+          db.checks.stopRun(RUN);
+          return asked;
+        },
+      );
+
+      await complete('g1', 0);
+      await complete('g2', 0);
+
+      await vi.waitFor(() => expect(db.wakes).toHaveLength(1));
+      expect(db.wakes[0]!.prompt).toContain('g2: the check failed');
+      expect(db.wakes[0]!.prompt).not.toContain('g1');
+      expect(runs()).toBe(0);
+    });
+
+    it('settles a check whose command had passed by the Stop, and wakes nobody', async () => {
+      await agentGoal('Green', marked());
+      const read = db.code.read.bind(db.code);
+      vi.spyOn(db.code, 'read').mockImplementation(async (...args) => {
+        if (runs() === 1) {
+          db.checks.stopRun(RUN);
+        }
+        return read(...args);
+      });
+
+      await complete('g1', 0);
+
+      await vi.waitFor(async () =>
+        expect((await db.goal(RUN, 'g1')).status).toBe('achieved'),
+      );
+      await db.registry.settled(RUN, INLINE_MS);
+      expect(db.wakes).toEqual([]);
+      expect(db.checks.isBusy(RUN)).toBe(false);
+    });
+
     it('starts no queued check of a chat archived meanwhile', async () => {
       await agentGoal('Runs', HELD());
       await agentGoal('Waits', marked());
@@ -473,35 +514,62 @@ describe('GoalCheckService', () => {
       expect(runs()).toBe(0);
     });
 
-    it('starts nothing in a folder that is no worktree of the chat any more', async () => {
-      const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'goal-wt-')));
-      const worktree = join(elsewhere, 'wt');
-      const git = (...args: string[]) =>
-        execFileSync(
-          'git',
-          ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args],
-          { cwd: dir, stdio: 'ignore' },
-        );
-      git('init', '-q');
-      git('commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'first');
-      git('worktree', 'add', '-q', '-b', 'side', worktree);
-      db.named.push(worktree);
-      expect(await db.checks.resolveFolder(RUN, worktree)).toEqual({
-        folder: worktree,
-      });
-      await agentGoal('Green', marked(), { folder: worktree });
-      git('worktree', 'remove', '--force', worktree);
-      mkdirSync(worktree);
+    it.each([
+      ['before it is asked for', 'asked'],
+      ['while the code is read', 'reading'],
+      ['as the check is marked started', 'starting'],
+    ] as const)(
+      'starts nothing in a folder that stops being a worktree of the chat %s',
+      async (_name, moment) => {
+        const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'goal-wt-')));
+        const worktree = join(elsewhere, 'wt');
+        const git = (...args: string[]) =>
+          execFileSync(
+            'git',
+            ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args],
+            { cwd: dir, stdio: 'ignore' },
+          );
+        git('init', '-q');
+        git('commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'first');
+        git('worktree', 'add', '-q', '-b', 'side', worktree);
+        db.named.push(worktree);
+        expect(await db.checks.resolveFolder(RUN, worktree)).toEqual({
+          folder: worktree,
+        });
+        await agentGoal('Green', marked(), { folder: worktree });
+        const leave = () => {
+          git('worktree', 'remove', '--force', worktree);
+          mkdirSync(worktree);
+        };
+        if (moment === 'asked') {
+          leave();
+        } else if (moment === 'reading') {
+          const read = db.code.read.bind(db.code);
+          vi.spyOn(db.code, 'read').mockImplementationOnce(async (...args) => {
+            leave();
+            return read(...args);
+          });
+        } else {
+          const start = db.goals.startCheck.bind(db.goals);
+          vi.spyOn(db.goals, 'startCheck').mockImplementationOnce(
+            async (...args) => {
+              const started = await start(...args);
+              leave();
+              return started;
+            },
+          );
+        }
 
-      const report = checked(await complete('g1'));
+        const report = checked(await complete('g1'));
 
-      expect(report).toMatchObject({
-        result: 'could_not_start',
-        output: expect.stringContaining('outside this chat'),
-      });
-      expect(runs()).toBe(0);
-      rmSync(elsewhere, { recursive: true, force: true });
-    });
+        expect(report).toMatchObject({
+          result: 'could_not_start',
+          output: expect.stringContaining('outside this chat'),
+        });
+        expect(runs()).toBe(0);
+        rmSync(elsewhere, { recursive: true, force: true });
+      },
+    );
 
     it('starts no process for a command nobody allowed, and starts the same one once it is', async () => {
       await agentGoal('Green', marked(), { approved: false });
@@ -515,6 +583,7 @@ describe('GoalCheckService', () => {
         card!.requestId,
         (card!.input as GoalCheckCardInput).commands,
         true,
+        db.checks.stopsOf(RUN),
       );
       await vi.waitFor(() => expect(db.wakes).toHaveLength(1));
       expect(runs()).toBe(1);

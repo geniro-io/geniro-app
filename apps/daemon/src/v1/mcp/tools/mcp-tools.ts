@@ -15,6 +15,7 @@ import type { GalleryImageService } from '../../agents/services/gallery-image.se
 import type { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import type { GlobalChatSearchService } from '../../agents/services/global-chat-search.service';
 import type { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import type { GoalCheckService } from '../../agents/services/goal-check.service';
 import type { GoalsService } from '../../agents/services/goals.service';
 import type { KnowledgeItemsService } from '../../agents/services/knowledge-items.service';
 import type { MetricsBroker } from '../../agents/services/metrics.broker';
@@ -60,6 +61,7 @@ import type { TeamProposalService } from '../../teams/services/team-proposal.ser
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import type { CodeModeService } from '../code-mode/code-mode.service';
+import type { GoalCommandPolicy } from '../code-mode/goal-command-policy';
 import type { McpTool } from '../mcp.types';
 import { AnswerAgentTool } from './answer-agent/answer-agent.tool';
 import { AnswerReviewCommentTool } from './answer-review-comment/answer-review-comment.tool';
@@ -173,6 +175,9 @@ export interface McpToolDeps {
   flags: FlagBroker;
   milestones: MilestoneBroker;
   goals: GoalsService;
+  /** The commands that prove goals. Absent in specs of goals with none. */
+  goalChecks?: GoalCheckService;
+  goalCommands?: GoalCommandPolicy;
   goalWriters: GoalWritersBroker;
   reviewComments: ReviewCommentsService;
   stages: StageService;
@@ -261,7 +266,12 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new RecordOutcomeTool(deps.runOutcomes),
     new MoveStageTool(deps.stages, deps.calls),
     new MilestoneTool(deps.milestones),
-    new GoalsTool(deps.goals, deps.goalWriters),
+    new GoalsTool(
+      deps.goals,
+      deps.goalWriters,
+      deps.goalChecks,
+      deps.goalCommands,
+    ),
     new AnswerReviewCommentTool(deps.reviewComments),
     new FlagIssueTool(deps.flags),
     new AskUserQuestionTool(deps.questions, deps.questionPages),

@@ -392,6 +392,9 @@ import { EffortsService } from './efforts.service';
 import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
+import { GoalCardsService } from './goal-cards.service';
+import { GoalCheckService } from './goal-check.service';
+import { GoalsService } from './goals.service';
 import { HeldWorkService } from './held-work.service';
 import { HostCallWaits } from './host-call-waits';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
@@ -730,6 +733,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.turnFolders?.onMoved((runId) => {
       void this.announceMovedRun(runId);
     });
+    this.goalCards?.useHost('chat', this);
   }
 
   /** Every client's copy of a run that moved to another folder. */
@@ -1217,6 +1221,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly hostCallWaits?: HostCallWaits,
     /** The answers no agent has been handed yet. Optional for the positional specs. */
     @Optional() private readonly answerOutbox?: AnswerOutbox,
+    /** The checks of the chat's goals and their cards. Optional for the positional specs. */
+    @Optional() private readonly goalChecks?: GoalCheckService,
+    @Optional() private readonly goalCards?: GoalCardsService,
+    @Optional() private readonly goals?: GoalsService,
   ) {}
 
   /**
@@ -1301,6 +1309,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           [
             readPendingQuestion(run.pendingQuestion ?? null)?.requestId,
             standingProposalCardId(run.pendingTeamProposal ?? null),
+            ...((await this.goals?.standingCardIds(run.id)) ?? []),
           ].filter((id): id is string => typeof id === 'string'),
         );
         for (const request of unansweredRequests(
@@ -2597,6 +2606,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   private async retireStandingCard(runId: string): Promise<void> {
     try {
+      await this.goalCards?.retireRun(runId);
       // Read again, after the stop: a proposal raised while the turn was being
       // cancelled is the one standing now.
       const em = this.em.fork();
@@ -5127,6 +5137,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // whether or not a turn was in flight, and wakes nobody — what they had
     // already printed is dropped too.
     this.monitors?.stopRun(runId, 'thread-stop');
+    this.goalChecks?.stopRun(runId);
     this.commandEndWakes?.forgetRun(runId);
     this.notify(this.stopListeners, runId, 'stop');
     this.browser?.stopWaits(runId);

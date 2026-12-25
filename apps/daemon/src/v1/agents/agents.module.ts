@@ -45,6 +45,7 @@ import { AgentFlagDao } from './dao/agent-flag.dao';
 import { CallContextDao } from './dao/call-context.dao';
 import { ChatSearchIndexDao } from './dao/chat-search-index.dao';
 import { GoalDao } from './dao/goal.dao';
+import { GoalCheckDao } from './dao/goal-check.dao';
 import { ItemDao } from './dao/item.dao';
 import { MonitorStopNoteDao } from './dao/monitor-stop-note.dao';
 import { NodeStateDao } from './dao/node-state.dao';
@@ -127,6 +128,10 @@ import { GeniroToolsModeService } from './services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
+import { CodeStampService } from './services/code-stamp.service';
+import { GoalCardsService } from './services/goal-cards.service';
+import { GoalCheckService } from './services/goal-check.service';
+import { GoalProofService } from './services/goal-proof.service';
 import { HeldWorkService } from './services/held-work.service';
 import { HostCallWaits } from './services/host-call-waits';
 import { HostToolResultLedger } from './services/host-tool-result.ledger';
@@ -403,6 +408,11 @@ import { defaultSpawn } from './utils/spawn-cli';
     MilestoneBroker,
     GoalsService,
     GoalDao,
+    GoalCheckDao,
+    CodeStampService,
+    GoalProofService,
+    GoalCheckService,
+    GoalCardsService,
     ReviewCommentsService,
     ReviewCommentDao,
     RunOutcomeHistoryService,
@@ -896,6 +906,11 @@ import { defaultSpawn } from './utils/spawn-cli';
     MilestoneBroker,
     GoalsService,
     GoalDao,
+    GoalCheckDao,
+    CodeStampService,
+    GoalProofService,
+    GoalCheckService,
+    GoalCardsService,
     ReviewCommentsService,
     ReviewCommentDao,
     RunOutcomeHistoryService,

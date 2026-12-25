@@ -40,7 +40,7 @@ import { SessionTranscriptsService } from './session-transcripts.service';
  * `ChatTitleService`, which keeps its own for its own reasons; the two
  * answering the same question is a coincidence, not a shared rule.
  */
-const TURN_ENDING_KINDS = new Set(['turn_complete', 'turn_cancelled', 'error']);
+export const TURN_ENDING_KINDS = new Set(['turn_complete', 'turn_cancelled', 'error']);
 
 /**
  * How many runs the boot re-scan takes between yields to the event loop. A

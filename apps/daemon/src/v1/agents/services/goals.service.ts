@@ -1,19 +1,60 @@
+import { randomUUID } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 
 import { Goal } from '../../runs/entity/goal.entity';
+import { GoalCheck } from '../../runs/entity/goal-check.entity';
 import {
+  ACTION_OUTPUT_TAIL_MAX,
+  type CodeStamp,
+  type CodeStampNote,
+  GOAL_CHECK_TOUCHED_MAX,
   type GoalActor,
+  type GoalAsker,
+  type GoalChangeCardInput,
+  type GoalCheckCardInput,
+  type GoalCheckDraft,
+  type GoalCheckProof,
+  type GoalCheckSpec,
+  type GoalClosedBy,
   type GoalClosingStatus,
   type GoalDraft,
+  type GoalEventRow,
+  type GoalPatch,
   type GoalRefusalCode,
   GOALS_PER_RUN,
   type GoalsWriteOutcome,
+  HOST_GOAL_CHANGE_CARD,
+  HOST_GOAL_CHECK_CARD,
   type RunGoal,
+  type RunGoalCheck,
+  type RunGoalCheckOutput,
   SINGLE_AGENT_NODE,
 } from '../chat.types';
 import { GoalDao } from '../dao/goal.dao';
+import { GoalCheckDao } from '../dao/goal-check.dao';
 import { RunDao } from '../dao/run.dao';
+import {
+  asksBeforeChange,
+  checkApprovalKey,
+  checkHolds,
+  isApproved,
+  isChecking,
+  isProven,
+  protectionOf,
+  readAsker,
+  readGoalChange,
+  readStamp,
+  readTouched,
+  sameCommand,
+  type StoredGoalChange,
+} from '../utils/goal-check-rules';
 import { KeyedChain } from '../utils/keyed-chain';
 import {
   readThreadOutcome,
@@ -22,27 +63,107 @@ import {
 } from '../utils/run-goals';
 import { librarySlugOf } from '../utils/run-kind';
 import { AgentEventBus } from './agent-events.bus';
+import { RunNoticeWriter } from './run-notice.writer';
+
+/** What a goals write leaves for the check runner and the cards to do. */
+export interface GoalsEffects {
+  runId: string;
+  /** Goals (by row id) whose check may no longer run: replaced, taken off, or its goal closed. */
+  droppedChecks: string[];
+  /** A card was asked for, lost a command, or is about a goal that moved on. */
+  cardsChanged: boolean;
+}
+
+/** A card a run's goals stand on: what it is drawn from, and who hears the answer. */
+export interface StandingGoalCard {
+  requestId: string;
+  toolName: typeof HOST_GOAL_CHECK_CARD | typeof HOST_GOAL_CHANGE_CARD;
+  input: GoalCheckCardInput | GoalChangeCardInput;
+  asker: GoalAsker | null;
+}
+
+/** A check the runner may start: everything it needs, read when it was asked for. */
+export interface CheckTicket {
+  goalId: string;
+  id: string;
+  command: string;
+  folder: string;
+  timeoutMinutes: number;
+  /** The conversation that asked for it, or null for the user's own run. */
+  asker: GoalAsker | null;
+}
+
+/** How one run of a check ended, as the runner measured it. */
+export type CheckOutcome =
+  | {
+      /** `moved`: it passed, but the code changed while it ran. */
+      kind: 'passed' | 'moved';
+      stamp: CodeStamp | null;
+      stampNote: CodeStampNote | null;
+      touched: string[];
+      output: string;
+    }
+  | {
+      kind: 'failed' | 'timed_out';
+      exitCode: number | null;
+      stamp: CodeStamp | null;
+      stampNote: CodeStampNote | null;
+      touched: string[];
+      output: string;
+    }
+  | { kind: 'could_not_start'; output: string }
+  | { kind: 'stopped' }
+  | { kind: 'interrupted' };
+
+/** What came of an agent's `complete achieved` on a goal with a check. */
+export type CheckAsk =
+  | { status: 'closed'; outcome: GoalsWriteOutcome }
+  | { status: 'waiting'; goal: RunGoal }
+  | { status: 'checking'; goal: RunGoal; ticket: CheckTicket | null }
+  | { status: 'delivered'; goal: RunGoal };
+
+interface GoalsWrite {
+  goals: Goal[];
+  em: EntityManager;
+  run: { id: string; teamId: string | null };
+  checkOf: (goal: Goal) => GoalCheck | undefined;
+  /** Every approval this run's checks hold, so one command in one folder asks once. */
+  approvedKeys: ReadonlySet<string>;
+  effects: GoalsEffects;
+  notes: GoalEventRow[];
+  putCheck: (goal: Goal, draft: GoalCheckDraft, actor: GoalActor) => void;
+  dropCheck: (goal: Goal) => void;
+  /** The one permission card this run's commands stand on, new when none does. */
+  permissionCard: () => string;
+}
 
 /**
  * A run's goals: what its task is meant to achieve, recorded at the start by
  * the `goals` tool or by the user, and each closed with the evidence of how it
- * ended. `run_goals` is the record and outlives the run; after every write the
- * run's `goals` column is rewritten for its wire projection and the whole list
- * is announced on `run_status`.
+ * ended. `run_goals` is the record and outlives the run, `goal_checks` the
+ * command that proves a goal and goes with it; after every write the run's
+ * `goals` column is rewritten for its wire projection and the whole list is
+ * announced on `run_status`.
  *
- * Writes of one run are serialized, so a goal's number is one past the run's
- * highest and the per-run cap holds under racing writers.
+ * The one writer of both tables. Writes of one run are serialized, so a goal's
+ * number is one past the run's highest and the per-run cap holds under racing
+ * writers; no command runs inside a write. A goal with a check is achieved only
+ * by a check that passed or by the user.
  */
 @Injectable()
 export class GoalsService implements OnModuleInit {
   private readonly logger = new Logger(GoalsService.name);
   private readonly writes = new KeyedChain();
+  private readonly effectListeners = new Set<(effects: GoalsEffects) => void>();
 
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly goalDao: GoalDao,
     private readonly bus: AgentEventBus,
+    /** Absent in the specs of goals with no check. */
+    @Optional() private readonly checkDao?: GoalCheckDao,
+    @Optional() private readonly notices?: RunNoticeWriter,
   ) {}
 
   onModuleInit(): void {
@@ -51,12 +172,19 @@ export class GoalsService implements OnModuleInit {
     });
   }
 
+  onEffects(listener: (effects: GoalsEffects) => void): () => void {
+    this.effectListeners.add(listener);
+    return () => {
+      this.effectListeners.delete(listener);
+    };
+  }
+
   async list(runId: string): Promise<RunGoal[] | null> {
     const em = this.em.fork();
     if ((await this.runDao.getById(runId, em)) === null) {
       return null;
     }
-    return (await this.goalDao.listByRun(runId, em)).map(toWire);
+    return this.read(runId, em);
   }
 
   async isTeamRun(runId: string): Promise<boolean> {
@@ -64,23 +192,123 @@ export class GoalsService implements OnModuleInit {
     return run !== null && run.teamId !== null;
   }
 
+  /** The run's list once every write already asked for is in. */
+  settledList(runId: string): Promise<RunGoal[]> {
+    return this.writes.run(runId, () => this.read(runId, this.em.fork()));
+  }
+
+  /** The end of what a goal's last check printed; null when the goal has no check. */
+  async checkOutput(
+    runId: string,
+    id: string,
+  ): Promise<RunGoalCheckOutput | null> {
+    const em = this.em.fork();
+    const goal = find(await this.goalDao.listByRun(runId, em), id);
+    const check =
+      goal === null
+        ? undefined
+        : (await this.checksOf(runId, em)).get(goal.id);
+    return check === undefined
+      ? null
+      : {
+          output: check.output ?? '',
+          truncated: (check.output?.length ?? 0) >= ACTION_OUTPUT_TAIL_MAX,
+        };
+  }
+
+  /** The rows a run's checks are, for the runner, the proofs and the cards. */
+  async checkRows(runId: string): Promise<{ goal: Goal; check: GoalCheck }[]> {
+    const em = this.em.fork();
+    const checks = await this.checksOf(runId, em);
+    return (await this.goalDao.listByRun(runId, em)).flatMap((goal) => {
+      const check = checks.get(goal.id);
+      return check === undefined ? [] : [{ goal, check }];
+    });
+  }
+
+  /** The cards this run's goals stand on now, each with all it asks. */
+  async cards(runId: string): Promise<StandingGoalCard[]> {
+    const em = this.em.fork();
+    const checks = await this.checksOf(runId, em);
+    const cards = new Map<string, StandingGoalCard>();
+    for (const goal of await this.goalDao.listByRun(runId, em)) {
+      const check = checks.get(goal.id);
+      const requestId = check?.cardRequestId ?? null;
+      if (check !== undefined && requestId !== null) {
+        const card = cards.get(requestId) ?? {
+          requestId,
+          toolName: HOST_GOAL_CHECK_CARD,
+          input: { commands: [] } satisfies GoalCheckCardInput,
+          asker: readAsker(check.askedBy),
+        };
+        (card.input as GoalCheckCardInput).commands.push({
+          goalId: goalIdOf(goal.number),
+          goalText: goal.text,
+          command: check.command,
+          folder: check.folder,
+          timeoutMinutes: check.timeoutMinutes,
+        });
+        cards.set(requestId, card);
+      }
+      const change = readGoalChange(goal.pendingChange);
+      if (change !== null) {
+        cards.set(change.cardRequestId, {
+          requestId: change.cardRequestId,
+          toolName: HOST_GOAL_CHANGE_CARD,
+          input: changeCardInput(goal, check, change),
+          asker: change.askedBy,
+        });
+      }
+    }
+    return [...cards.values()];
+  }
+
+  /** The runs whose goals stand on a card. */
+  async runsWithCards(): Promise<string[]> {
+    const em = this.em.fork();
+    return [
+      ...new Set([
+        ...((await this.checkDao?.runIdsOnCards(em)) ?? []),
+        ...(await this.goalDao.runIdsWithPendingChange(em)),
+      ]),
+    ];
+  }
+
+  /** The ids of {@link cards}, which a boot or a new turn must not write off. */
+  async standingCardIds(runId: string): Promise<string[]> {
+    return (await this.cards(runId)).map((card) => card.requestId);
+  }
+
   /**
    * Replace the agents' open goals with these; closed goals stay, and so does
-   * every goal the user wrote or may have (`keptForUser`): a draft in the same
-   * words is that goal.
+   * every goal the user wrote or may have (`keptForUser`), every protected one
+   * and every one being checked: a draft in the same words is that goal, and
+   * its new check is asked for as `update` asks. A draft in the words of an
+   * agent's own goal with the same check is that goal too.
    */
   set(
     runId: string,
     actor: GoalActor,
     drafts: readonly GoalDraft[],
   ): Promise<GoalsWriteOutcome> {
-    return this.write(runId, async (goals, em, run) => {
+    return this.write(runId, async (write) => {
+      const { goals, em, run, checkOf } = write;
       const open = goals.filter((goal) => goal.status === 'open');
-      const written = open.filter(keptForUser);
-      const replaced = open.filter((goal) => !keptForUser(goal));
-      const writtenAs = (draft: GoalDraft): Goal | undefined =>
-        written.find((goal) => goal.text === draft.text);
-      const fresh = drafts.filter((draft) => writtenAs(draft) === undefined);
+      const stays = (goal: Goal): boolean =>
+        keptForUser(goal) ||
+        asksBeforeChange(goal) ||
+        isChecking(checkOf(goal));
+      const sameGoal = (draft: GoalDraft): Goal | undefined =>
+        open.find(
+          (goal) =>
+            goal.text === draft.text &&
+            (stays(goal) || sameCheck(checkOf(goal), draft)),
+        );
+      const adopted = new Set(drafts.map(sameGoal));
+      const replaced = open.filter(
+        (goal) => !stays(goal) && !adopted.has(goal),
+      );
+      const fresh = drafts.filter((draft) => sameGoal(draft) === undefined);
       if (goals.length - replaced.length + fresh.length > GOALS_PER_RUN) {
         return tooMany();
       }
@@ -88,15 +316,36 @@ export class GoalsService implements OnModuleInit {
       for (const goal of replaced) {
         goal.deletedAt = removedAt;
       }
+      noteChange(write, actor, 'goal_removed', replaced, 'replaced');
       let number = (await this.goalDao.highestNumber(run.id, em)) + 1;
-      const saved = drafts.map(
-        (draft) =>
-          writtenAs(draft) ?? this.newGoal(em, run, actor, draft, number++),
-      );
-      await em.flush();
+      const asked: Goal[] = [];
+      const declined: { id: string; reason: string }[] = [];
+      const saved = drafts.map((draft) => {
+        const goal = sameGoal(draft);
+        if (goal === undefined) {
+          return this.newGoal(write, actor, draft, number++);
+        }
+        const check = checkOf(goal);
+        if (
+          draft.check !== undefined &&
+          (check === undefined || !sameSpec(check, draft.check))
+        ) {
+          const answer = this.changeGoal(write, actor, goal, {
+            check: draft.check,
+          });
+          if (answer === 'asked') {
+            asked.push(goal);
+          } else if (answer !== 'done') {
+            declined.push({ id: goalIdOf(goal.number), reason: answer.reason });
+          }
+        }
+        return goal;
+      });
       return {
         changed: saved,
-        kept: written.filter((goal) => !saved.includes(goal)),
+        kept: open.filter((goal) => stays(goal) && !saved.includes(goal)),
+        ...(asked.length === 0 ? {} : { asked }),
+        ...(declined.length === 0 ? {} : { declined }),
       };
     });
   }
@@ -106,16 +355,15 @@ export class GoalsService implements OnModuleInit {
     actor: GoalActor,
     drafts: readonly GoalDraft[],
   ): Promise<GoalsWriteOutcome> {
-    return this.write(runId, async (goals, em, run) => {
-      if (goals.length + drafts.length > GOALS_PER_RUN) {
+    return this.write(runId, async (write) => {
+      if (write.goals.length + drafts.length > GOALS_PER_RUN) {
         return tooMany();
       }
-      let number = (await this.goalDao.highestNumber(run.id, em)) + 1;
-      const added = drafts.map((draft) =>
-        this.newGoal(em, run, actor, draft, number++),
+      let number =
+        (await this.goalDao.highestNumber(write.run.id, write.em)) + 1;
+      return drafts.map((draft) =>
+        this.newGoal(write, actor, draft, number++),
       );
-      await em.flush();
-      return added;
     });
   }
 
@@ -123,10 +371,11 @@ export class GoalsService implements OnModuleInit {
     runId: string,
     actor: GoalActor,
     id: string,
-    text: string,
+    asked: string | GoalPatch,
   ): Promise<GoalsWriteOutcome> {
-    return this.write(runId, async (goals, em) => {
-      const goal = find(goals, id);
+    const patch = typeof asked === 'string' ? { text: asked } : asked;
+    return this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
       if (goal === null) {
         return notFound(id);
       }
@@ -136,13 +385,11 @@ export class GoalsService implements OnModuleInit {
           `${id} is already closed (${goal.status}); its wording stays as it was closed — reopen it first`,
         );
       }
-      goal.text = text;
-      if (actor.kind === 'user') {
-        goal.byUser = true;
+      const answer = this.changeGoal(write, actor, goal, patch);
+      if (answer === 'asked') {
+        return { changed: [], kept: [], asked: [goal] };
       }
-      goal.memberId = memberOf(actor);
-      await em.flush();
-      return [goal];
+      return answer === 'done' ? [goal] : answer;
     });
   }
 
@@ -151,9 +398,10 @@ export class GoalsService implements OnModuleInit {
     runId: string,
     actor: GoalActor,
     id: string,
+    reason?: string,
   ): Promise<GoalsWriteOutcome> {
-    return this.write(runId, async (goals, em) => {
-      const goal = find(goals, id);
+    return this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
       if (goal === null) {
         return notFound(id);
       }
@@ -163,12 +411,25 @@ export class GoalsService implements OnModuleInit {
           `${id} is already closed (${goal.status}) — a closed goal stays on the record; reopen it first`,
         );
       }
+      const held = this.holdAgentChange(write, actor, goal, {
+        kind: 'remove',
+        ...(reason === undefined ? {} : { reason }),
+      });
+      if (held !== null) {
+        return held === 'asked'
+          ? { changed: [], kept: [], asked: [goal] }
+          : held;
+      }
+      noteChange(write, actor, 'goal_removed', [goal], 'removed');
       goal.deletedAt = new Date();
-      await em.flush();
       return [];
     });
   }
 
+  /**
+   * Close a goal on the word of who closes it. An agent's `achieved` of a goal
+   * with a check never comes here: {@link askForCheck} runs the check instead.
+   */
   close(
     runId: string,
     actor: GoalActor,
@@ -176,19 +437,40 @@ export class GoalsService implements OnModuleInit {
     status: GoalClosingStatus,
     evidence: string,
   ): Promise<GoalsWriteOutcome> {
-    return this.write(runId, async (goals, em) => {
-      const goal = find(goals, id);
+    return this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
       if (goal === null) {
         return notFound(id);
       }
       if (goal.status !== 'open') {
         return closedAlready(goal, status);
       }
-      goal.status = status;
-      goal.evidence = evidence;
-      goal.closedAt = new Date();
+      const check = write.checkOf(goal);
+      if (actor.kind === 'agent') {
+        if (isChecking(check)) {
+          return stillChecking(id);
+        }
+        if (status === 'achieved' && check !== undefined) {
+          return refuse(
+            'GOAL_CHECKING',
+            `${id} is closed by its check, not by your word`,
+          );
+        }
+        if (status === 'dropped') {
+          const held = this.holdAgentChange(write, actor, goal, {
+            kind: 'drop',
+            reason: evidence,
+          });
+          if (held !== null) {
+            return held === 'asked'
+              ? { changed: [], kept: [], asked: [goal] }
+              : held;
+          }
+          noteChange(write, actor, 'goal_dropped', [goal], 'dropped', evidence);
+        }
+      }
+      closeGoal(goal, status, evidence, actor.kind);
       goal.memberId = memberOf(actor);
-      await em.flush();
       return [goal];
     });
   }
@@ -198,30 +480,679 @@ export class GoalsService implements OnModuleInit {
     actor: GoalActor,
     id: string,
   ): Promise<GoalsWriteOutcome> {
-    return this.write(runId, async (goals, em) => {
-      const goal = find(goals, id);
+    return this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
       if (goal === null) {
         return notFound(id);
       }
       if (goal.status === 'open') {
         return refuse('GOAL_OPEN', `${id} is open already`);
       }
-      goal.status = 'open';
-      goal.evidence = null;
-      goal.closedAt = null;
+      const check = write.checkOf(goal);
+      if (actor.kind === 'agent' && isChecking(check)) {
+        return stillChecking(id);
+      }
+      noteChange(write, actor, 'goal_reopened', [goal], 'reopened');
+      openGoal(goal);
+      if (check !== undefined) {
+        forgetResult(check);
+      }
       goal.memberId = memberOf(actor);
-      await em.flush();
       return [goal];
     });
   }
 
+  /**
+   * An agent says a goal with a check is met: what its check must do about it.
+   * `closed` answers at once (no check, already proven, a passed result that was
+   * not told yet on code that still holds); `waiting` stands on the user's
+   * permission; `checking` names the run to start, or none when one is out.
+   */
+  async askForCheck(
+    runId: string,
+    actor: Extract<GoalActor, { kind: 'agent' }>,
+    id: string,
+    evidence: string,
+  ): Promise<CheckAsk> {
+    let ask: CheckAsk | null = null;
+    const outcome = await this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
+      if (goal === null) {
+        return notFound(id);
+      }
+      const check = write.checkOf(goal);
+      if (
+        check === undefined ||
+        goal.closedBy === 'user' ||
+        (goal.status !== 'open' && goal.status !== 'achieved') ||
+        (goal.status === 'achieved' && checkHolds(check))
+      ) {
+        if (goal.status !== 'open') {
+          return closedAlready(goal, 'achieved');
+        }
+        closeGoal(goal, 'achieved', evidence, 'agent');
+        goal.memberId = memberOf(actor);
+        return [goal];
+      }
+      if (
+        goal.status === 'open' &&
+        check.pendingEvidence !== null &&
+        check.activity === 'none' &&
+        check.lastAttempt === null &&
+        checkHolds(check)
+      ) {
+        closeGoal(goal, 'achieved', evidence, 'geniro');
+        goal.memberId = memberOf(actor);
+        forgetAsk(check);
+        ask = { status: 'delivered', goal: toWire(goal, check) };
+        return [goal];
+      }
+      check.pendingEvidence = evidence;
+      check.askedBy = JSON.stringify(actor.asker ?? null);
+      if (!isApproved(check)) {
+        if (check.cardRequestId === null) {
+          check.activity = 'waiting_approval';
+          check.cardRequestId = write.permissionCard();
+        }
+        ask = { status: 'waiting', goal: toWire(goal, check) };
+        return [goal];
+      }
+      const ticket = isChecking(check) ? null : queueCheck(goal, check);
+      ask = { status: 'checking', goal: toWire(goal, check), ticket };
+      return [goal];
+    });
+    return ask ?? { status: 'closed', outcome };
+  }
+
+  /** Queue a goal's check for the user, whose press allows exactly the command shown. */
+  async queueForUser(
+    runId: string,
+    id: string,
+  ): Promise<{ outcome: GoalsWriteOutcome; ticket: CheckTicket | null }> {
+    let ticket: CheckTicket | null = null;
+    const outcome = await this.write(runId, async (write) => {
+      const goal = find(write.goals, id);
+      if (goal === null) {
+        return notFound(id);
+      }
+      const check = write.checkOf(goal);
+      if (check === undefined) {
+        return noCheck(id);
+      }
+      if (isChecking(check)) {
+        return { unchanged: `${id} is being checked already` };
+      }
+      leaveCard(check, write.effects);
+      approve(check);
+      ticket = queueCheck(goal, check);
+      return [goal];
+    });
+    return { outcome, ticket };
+  }
+
+  /**
+   * The user's answer on a permission card. Allowed, its commands may run, and
+   * those an agent already waits on are queued; denied, the checks come off.
+   */
+  async answerCheckCard(
+    runId: string,
+    requestId: string,
+    allow: boolean,
+  ): Promise<{ tickets: CheckTicket[]; goals: RunGoal[] }> {
+    const tickets: CheckTicket[] = [];
+    const answered: RunGoal[] = [];
+    await this.write(runId, async (write) => {
+      const changed: Goal[] = [];
+      for (const goal of write.goals) {
+        const check = write.checkOf(goal);
+        if (check === undefined || check.cardRequestId !== requestId) {
+          continue;
+        }
+        check.cardRequestId = null;
+        check.activity = 'none';
+        if (allow) {
+          approve(check);
+          if (check.pendingEvidence !== null) {
+            tickets.push(queueCheck(goal, check));
+          }
+        } else {
+          write.dropCheck(goal);
+        }
+        changed.push(goal);
+        answered.push(toWire(goal, allow ? check : undefined));
+      }
+      return changed;
+    });
+    return { tickets, goals: answered };
+  }
+
+  /**
+   * The user's answer on a change card. Accepted, exactly what it showed is
+   * applied, its command allowed; null when the goal is no longer as shown.
+   */
+  async answerChangeCard(
+    runId: string,
+    requestId: string,
+    allow: boolean,
+  ): Promise<{ goal: RunGoal; change: StoredGoalChange } | null> {
+    let answered: { goal: RunGoal; change: StoredGoalChange } | null = null;
+    await this.write(runId, async (write) => {
+      const goal = write.goals.find(
+        (entry) =>
+          readGoalChange(entry.pendingChange)?.cardRequestId === requestId,
+      );
+      const change = readGoalChange(goal?.pendingChange ?? null);
+      if (goal === undefined || change === null) {
+        return [];
+      }
+      const stands = basisHolds(change, goal, write.checkOf(goal));
+      goal.pendingChange = null;
+      if (allow && stands) {
+        this.applyChange(write, goal, change);
+      }
+      if (stands) {
+        answered = { goal: toWire(goal, write.checkOf(goal)), change };
+      }
+      return goal.deletedAt === null || goal.deletedAt === undefined
+        ? [goal]
+        : [];
+    });
+    return answered;
+  }
+
+  /** A card that could not be put up holds nothing: its goals go back as they were. */
+  async dropCard(runId: string, requestId: string): Promise<void> {
+    await this.write(runId, async (write) => {
+      for (const goal of write.goals) {
+        const check = write.checkOf(goal);
+        if (check?.cardRequestId === requestId) {
+          check.cardRequestId = null;
+          check.activity = 'none';
+          forgetAsk(check);
+        }
+        if (readGoalChange(goal.pendingChange)?.cardRequestId === requestId) {
+          goal.pendingChange = null;
+        }
+      }
+      return [];
+    });
+  }
+
+  /** Put the commands of a permission card on a new one: what it asks changed. */
+  async moveCard(runId: string, from: string): Promise<void> {
+    const requestId = randomUUID();
+    await this.write(runId, async (write) => {
+      for (const goal of write.goals) {
+        const check = write.checkOf(goal);
+        if (check?.cardRequestId === from) {
+          check.cardRequestId = requestId;
+        }
+      }
+      return [];
+    });
+  }
+
+  /** The check is about to run: false when the goal, its command or its approval changed since it was queued. */
+  async startCheck(runId: string, ticket: CheckTicket): Promise<boolean> {
+    let starts = false;
+    await this.write(runId, async (write) => {
+      const goal = write.goals.find((entry) => entry.id === ticket.goalId);
+      const check = goal === undefined ? undefined : write.checkOf(goal);
+      if (
+        check?.activity !== 'queued' ||
+        !sameCommand(check, ticket) ||
+        !isApproved(check)
+      ) {
+        return [];
+      }
+      check.activity = 'running';
+      check.startedAt = new Date();
+      starts = true;
+      return [];
+    });
+    return starts;
+  }
+
+  /**
+   * Record how one run of a check ended, unless the goal, its command or its
+   * folder changed meanwhile. One an agent asked for and no longer waits on
+   * (`inline` false) keeps its goal open until the agent is told, and answers
+   * who that is as `owed`.
+   */
+  async recordCheck(
+    runId: string,
+    ticket: CheckTicket,
+    outcome: CheckOutcome,
+    inline: boolean,
+  ): Promise<{ goal: RunGoal; owed: GoalAsker | null } | null> {
+    let recorded: { goal: RunGoal; owed: GoalAsker | null } | null = null;
+    await this.write(runId, async (write) => {
+      const goal = write.goals.find((entry) => entry.id === ticket.goalId);
+      const check = goal === undefined ? undefined : write.checkOf(goal);
+      if (
+        goal === undefined ||
+        check === undefined ||
+        !isChecking(check) ||
+        !sameCommand(check, ticket)
+      ) {
+        return [];
+      }
+      check.activity = 'none';
+      if (outcome.kind === 'stopped' || outcome.kind === 'interrupted') {
+        check.lastAttempt = outcome.kind;
+        forgetAsk(check);
+        recorded = { goal: toWire(goal, check), owed: null };
+        return [goal];
+      }
+      const later = check.pendingEvidence !== null && !inline;
+      const answered = (): Goal[] => {
+        const owed = later ? readAsker(check.askedBy) : null;
+        if (!later) {
+          forgetAsk(check);
+        }
+        recorded = { goal: toWire(goal, check), owed };
+        return [goal];
+      };
+      check.output = outcome.output;
+      check.touched =
+        'touched' in outcome && outcome.touched.length > 0
+          ? JSON.stringify(outcome.touched.slice(0, GOAL_CHECK_TOUCHED_MAX))
+          : null;
+      const note = (kind: 'check_passed' | 'check_failed', how?: string) =>
+        write.notes.push({
+          kind,
+          goalIds: [goalIdOf(goal.number)],
+          title: kind === 'check_passed' ? 'Check passed' : 'Check failed',
+          detail: how === undefined ? goal.text : `${goal.text} · ${how}`,
+        });
+      if (
+        outcome.kind === 'could_not_start' ||
+        (outcome.kind === 'moved' && !check.neverStale)
+      ) {
+        check.lastAttempt = outcome.kind;
+        return answered();
+      }
+      check.lastAttempt = null;
+      check.finishedAt = new Date();
+      check.stamp = outcome.stamp === null ? null : JSON.stringify(outcome.stamp);
+      check.stampNote = outcome.stampNote;
+      if (!('exitCode' in outcome)) {
+        check.result = 'passed';
+        check.exitCode = 0;
+        check.proof = outcome.stamp === null ? 'unidentified' : 'current';
+        note('check_passed');
+        if (goal.status === 'open' && !later) {
+          closeGoal(
+            goal,
+            'achieved',
+            check.pendingEvidence ?? checkEvidence(check),
+            'geniro',
+          );
+        }
+      } else {
+        check.result = outcome.kind;
+        check.exitCode = outcome.exitCode;
+        check.proof = 'none';
+        goal.checkFailedAt ??= check.finishedAt;
+        note(
+          'check_failed',
+          outcome.kind === 'timed_out'
+            ? `stopped after ${check.timeoutMinutes} min`
+            : outcome.exitCode === null
+              ? 'ended by a signal'
+              : `exit ${outcome.exitCode}`,
+        );
+        if (goal.status === 'achieved' && goal.closedBy !== 'user') {
+          openGoal(goal);
+        }
+      }
+      return answered();
+    });
+    return recorded;
+  }
+
+  /** The agent now hears how these checks ended: one that passed closes its goal. */
+  async deliverChecks(
+    runId: string,
+    goalIds: ReadonlySet<string>,
+  ): Promise<void> {
+    await this.write(runId, async (write) => {
+      const closed: Goal[] = [];
+      for (const goal of write.goals) {
+        const check = write.checkOf(goal);
+        if (
+          !goalIds.has(goal.id) ||
+          check === undefined ||
+          check.activity !== 'none' ||
+          check.pendingEvidence === null
+        ) {
+          continue;
+        }
+        if (
+          goal.status === 'open' &&
+          check.result === 'passed' &&
+          check.lastAttempt === null
+        ) {
+          closeGoal(goal, 'achieved', check.pendingEvidence, 'geniro');
+          goal.memberId = memberIdOf(readAsker(check.askedBy)?.memberId ?? null);
+          closed.push(goal);
+        }
+        forgetAsk(check);
+      }
+      return closed;
+    });
+  }
+
+  /**
+   * What the code is now, for the checks of one folder: their proof follows
+   * it. An unread code leaves the proof as it was and says why.
+   */
+  async compareChecks(
+    runId: string,
+    read: ReadonlyMap<
+      string,
+      { stamp: CodeStamp | null; note: CodeStampNote | null }
+    >,
+    /** When each goal's check had finished as the code was read: a later run is not judged by it. */
+    finishedAt: ReadonlyMap<string, number | null>,
+    turnEnd: boolean,
+  ): Promise<void> {
+    await this.write(runId, async (write) => {
+      const stale: Goal[] = [];
+      let changed = false;
+      for (const goal of write.goals) {
+        const check = write.checkOf(goal);
+        if (check === undefined) {
+          continue;
+        }
+        const now = read.get(check.folder);
+        const before = readStamp(check.stamp);
+        if (
+          now !== undefined &&
+          before !== null &&
+          check.result === 'passed' &&
+          finishedAt.get(goal.id) === (check.finishedAt?.getTime() ?? null)
+        ) {
+          const proof: GoalCheckProof =
+            now.stamp === null
+              ? check.proof
+              : now.stamp.root === before.root && now.stamp.tree === before.tree
+                ? 'current'
+                : 'stale';
+          if (proof !== check.proof || now.note !== check.stampNote) {
+            if (proof === 'stale' && check.proof !== 'stale') {
+              stale.push(goal);
+            }
+            check.proof = proof;
+            check.stampNote = now.note;
+            changed = true;
+          }
+        }
+        if (turnEnd) {
+          const unproven =
+            goal.status !== 'dropped' && !isProven(goal, check) ? true : null;
+          if ((goal.unprovenAtTurnEnd ?? null) !== unproven) {
+            goal.unprovenAtTurnEnd = unproven;
+            changed = true;
+          }
+        }
+      }
+      const shown = stale.filter(
+        (goal) => write.checkOf(goal)?.neverStale !== true,
+      );
+      if (shown.length > 0) {
+        write.notes.push({
+          kind: 'out_of_date',
+          goalIds: shown.map((goal) => goalIdOf(goal.number)),
+          title: 'Out of date',
+          detail: `${shown.map((goal) => goal.text).join('; ')} · the code changed after the check`,
+        });
+      }
+      return changed ? [] : { unchanged: '' };
+    });
+  }
+
+  /** What a stopped daemon left: a check cut off is `interrupted`, a passed one never told closes its goal. */
+  async recoverChecks(
+    runId: string,
+  ): Promise<{ goal: RunGoal; asker: GoalAsker | null; passed: boolean }[]> {
+    const left: {
+      goal: RunGoal;
+      asker: GoalAsker | null;
+      passed: boolean;
+    }[] = [];
+    await this.write(runId, async (write) => {
+      for (const goal of write.goals) {
+        const check = write.checkOf(goal);
+        if (check === undefined || check.activity === 'waiting_approval') {
+          continue;
+        }
+        const cutOff = isChecking(check);
+        const asked = check.pendingEvidence;
+        if (!cutOff && asked === null) {
+          continue;
+        }
+        const asker = readAsker(check.askedBy);
+        if (cutOff) {
+          check.activity = 'none';
+          check.lastAttempt = 'interrupted';
+        }
+        const passed =
+          !cutOff && check.result === 'passed' && check.lastAttempt === null;
+        if (passed && goal.status === 'open') {
+          closeGoal(goal, 'achieved', asked ?? checkEvidence(check), 'geniro');
+        }
+        forgetAsk(check);
+        if (asked !== null) {
+          left.push({ goal: toWire(goal, check), asker, passed });
+        }
+      }
+      return [];
+    });
+    return left;
+  }
+
+  /** The cards of an archived run come off: nobody can answer them. */
+  async forgetCards(runId: string): Promise<string[]> {
+    const ids = await this.standingCardIds(runId);
+    for (const id of ids) {
+      await this.dropCard(runId, id);
+    }
+    return ids;
+  }
+
+  /** Write one line about the goals into the run's feed. */
+  async note(runId: string, event: GoalEventRow): Promise<void> {
+    await this.notices?.info(
+      runId,
+      event.detail === null ? event.title : `${event.title} — ${event.detail}`,
+      { goalEvent: event },
+    );
+  }
+
+  /** A change of the wording or the check: applied, put to the user, or refused. */
+  private changeGoal(
+    write: GoalsWrite,
+    actor: GoalActor,
+    goal: Goal,
+    patch: GoalPatch,
+  ): 'done' | 'asked' | Refusal {
+    const check = write.checkOf(goal);
+    if (actor.kind === 'agent') {
+      if (
+        (patch.text === undefined || patch.text === goal.text) &&
+        !changesCheck(check, patch.check)
+      ) {
+        this.applyCheck(write, actor, goal, patch.check);
+        return 'done';
+      }
+      const held = this.holdAgentChange(write, actor, goal, {
+        kind: 'change',
+        ...(patch.text === undefined ? {} : { text: patch.text }),
+        ...(patch.check === undefined
+          ? {}
+          : { check: patch.check === null ? null : specOf(patch.check) }),
+        ...(patch.reason === undefined ? {} : { reason: patch.reason }),
+      });
+      if (held !== null) {
+        return held;
+      }
+      const hadCheck = goal.checkSince !== null;
+      const unmarked = check?.neverStale === true;
+      const before = goal.text;
+      if (patch.text !== undefined && patch.text !== goal.text) {
+        goal.text = patch.text;
+        if (check !== undefined) {
+          forgetResult(check);
+          check.neverStale = false;
+        }
+      }
+      this.applyCheck(write, actor, goal, patch.check);
+      if (hadCheck || goal.source === 'user') {
+        write.notes.push({
+          kind: 'goal_changed',
+          goalIds: [goalIdOf(goal.number)],
+          title: 'The agent changed a goal',
+          detail: `${before === goal.text ? goal.text : `${before} → ${goal.text}`}${unmarked && write.checkOf(goal)?.neverStale !== true ? ' · it can go out of date again' : ''}`,
+        });
+      }
+      goal.memberId = memberOf(actor);
+      return 'done';
+    }
+    if (patch.text !== undefined) {
+      if (patch.text !== goal.text || patch.check === undefined) {
+        goal.byUser = true;
+      }
+      goal.text = patch.text;
+      goal.memberId = null;
+    }
+    if (changesCheck(check, patch.check)) {
+      goal.byUser = true;
+      goal.memberId = null;
+    }
+    this.applyCheck(write, actor, goal, patch.check);
+    return 'done';
+  }
+
+  /**
+   * The three answers an agent's change of an existing goal may get before it
+   * is applied: refused while its check is out, put on the user's card when the
+   * goal is protected, or null — go ahead.
+   */
+  private holdAgentChange(
+    write: GoalsWrite,
+    actor: GoalActor,
+    goal: Goal,
+    asked: Pick<StoredGoalChange, 'kind' | 'text' | 'check' | 'reason'>,
+  ): 'asked' | Refusal | null {
+    if (actor.kind === 'user') {
+      return null;
+    }
+    const id = goalIdOf(goal.number);
+    const check = write.checkOf(goal);
+    if (isChecking(check)) {
+      return stillChecking(id);
+    }
+    if (!asksBeforeChange(goal)) {
+      return null;
+    }
+    if (goal.pendingChange !== null) {
+      return refuse(
+        'GOAL_CHANGE_PENDING',
+        `the user has not answered your last request to change ${id} yet`,
+      );
+    }
+    goal.pendingChange = JSON.stringify({
+      ...asked,
+      basis: basisOf(goal, check),
+      askedBy: actor.asker ?? null,
+      cardRequestId: randomUUID(),
+    } satisfies StoredGoalChange);
+    write.effects.cardsChanged = true;
+    return 'asked';
+  }
+
+  /** Exactly what a change card showed, on the user's word: its command may run. */
+  private applyChange(
+    write: GoalsWrite,
+    goal: Goal,
+    change: StoredGoalChange,
+  ): void {
+    const actor: GoalActor = {
+      kind: 'agent',
+      memberId: change.askedBy?.memberId ?? null,
+    };
+    if (change.kind === 'remove') {
+      goal.deletedAt = new Date();
+      return;
+    }
+    if (change.kind === 'drop') {
+      closeGoal(
+        goal,
+        'dropped',
+        change.reason ?? 'Dropped with your approval',
+        'agent',
+      );
+      goal.memberId = memberOf(actor);
+      return;
+    }
+    const check = write.checkOf(goal);
+    if (change.text !== undefined && change.text !== goal.text) {
+      goal.text = change.text;
+      if (check !== undefined) {
+        forgetResult(check);
+        check.neverStale = false;
+      }
+    }
+    this.applyCheck(
+      write,
+      actor,
+      goal,
+      change.check === undefined || change.check === null
+        ? change.check
+        : { ...change.check, approved: true },
+    );
+    goal.memberId = memberOf(actor);
+  }
+
+  private applyCheck(
+    write: GoalsWrite,
+    actor: GoalActor,
+    goal: Goal,
+    draft: GoalCheckDraft | null | undefined,
+  ): void {
+    if (draft === undefined) {
+      return;
+    }
+    const check = write.checkOf(goal);
+    if (draft === null) {
+      if (check !== undefined) {
+        write.dropCheck(goal);
+        openUnlessUsers(goal);
+      }
+      return;
+    }
+    if (check !== undefined && sameCommand(check, draft)) {
+      check.timeoutMinutes = draft.timeoutMinutes;
+      if (draft.neverStale !== undefined) {
+        check.neverStale = draft.neverStale;
+      }
+      if (draft.approved) {
+        approve(check);
+      }
+      return;
+    }
+    write.putCheck(goal, draft, actor);
+    openUnlessUsers(goal);
+  }
+
   private newGoal(
-    em: EntityManager,
-    run: { id: string; teamId: string | null },
+    write: GoalsWrite,
     actor: GoalActor,
     draft: GoalDraft,
     number: number,
   ): Goal {
+    const { em, run } = write;
     const goal = em.create(
       Goal,
       {
@@ -235,49 +1166,155 @@ export class GoalsService implements OnModuleInit {
         status: 'open',
         evidence: null,
         closedAt: null,
+        closedBy: null,
+        pendingChange: null,
+        checkSince: null,
+        checkFailedAt: null,
+        unprovenAtTurnEnd: null,
       },
       { partial: true },
     );
     em.persist(goal);
+    if (draft.check !== undefined) {
+      write.putCheck(goal, draft.check, actor);
+    }
     return goal;
   }
 
-  private write(
+  private async checksOf(
+    runId: string,
+    em: EntityManager,
+  ): Promise<Map<string, GoalCheck>> {
+    const rows = (await this.checkDao?.listByRun(runId, em)) ?? [];
+    return new Map(rows.map((row) => [row.goalId, row]));
+  }
+
+  private async read(runId: string, em: EntityManager): Promise<RunGoal[]> {
+    const checks = await this.checksOf(runId, em);
+    return (await this.goalDao.listByRun(runId, em)).map((goal) =>
+      toWire(goal, checks.get(goal.id)),
+    );
+  }
+
+  private async write(
     runId: string,
     change: (
-      goals: Goal[],
-      em: EntityManager,
-      run: { id: string; teamId: string | null },
+      write: GoalsWrite,
     ) => Promise<Goal[] | Replaced | Refusal | Unchanged>,
   ): Promise<GoalsWriteOutcome> {
-    return this.writes.run(runId, async () => {
-      const em = this.em.fork();
-      const run = await this.runDao.getById(runId, em);
-      if (run === null) {
-        return refuse('RUN_NOT_FOUND', 'this run no longer exists');
+    const effects: GoalsEffects = {
+      runId,
+      droppedChecks: [],
+      cardsChanged: false,
+    };
+    const notes: GoalEventRow[] = [];
+    const outcome = await this.writes.run(
+      runId,
+      async (): Promise<GoalsWriteOutcome> => {
+        const em = this.em.fork();
+        const run = await this.runDao.getById(runId, em);
+        if (run === null) {
+          return refuse('RUN_NOT_FOUND', 'this run no longer exists');
+        }
+        const checks = await this.checksOf(runId, em);
+        const goals = await this.goalDao.listByRun(runId, em);
+        let card: string | null = null;
+        const write: GoalsWrite = {
+          goals,
+          em,
+          run,
+          checkOf: (goal) => checks.get(goal.id),
+          approvedKeys: new Set(
+            [...checks.values()].flatMap((check) =>
+              check.approvedKey === null ? [] : [check.approvedKey],
+            ),
+          ),
+          effects,
+          notes,
+          putCheck: (goal, draft, actor) => {
+            const standing = checks.get(goal.id);
+            if (standing !== undefined) {
+              leaveCard(standing, effects);
+              if (isChecking(standing)) {
+                effects.droppedChecks.push(goal.id);
+              }
+            }
+            const row = standing ?? new GoalCheck();
+            Object.assign(row, freshCheck(goal, draft, actor, write));
+            goal.checkSince ??= new Date();
+            if (standing === undefined) {
+              em.persist(row);
+              checks.set(goal.id, row);
+            }
+          },
+          dropCheck: (goal) => {
+            const standing = checks.get(goal.id);
+            if (standing === undefined) {
+              return;
+            }
+            leaveCard(standing, effects);
+            if (isChecking(standing)) {
+              effects.droppedChecks.push(goal.id);
+            }
+            checks.delete(goal.id);
+            em.remove(standing);
+          },
+          permissionCard: () => {
+            effects.cardsChanged = true;
+            card ??=
+              [...checks.values()].find((check) => check.cardRequestId !== null)
+                ?.cardRequestId ?? randomUUID();
+            return card;
+          },
+        };
+        const changed = await change(write);
+        if ('code' in changed) {
+          return { status: 'refused', ...changed };
+        }
+        settle([...goals, ...changedOf(changed)], checks, effects);
+        await em.flush();
+        const wire = (goal: Goal): RunGoal => toWire(goal, checks.get(goal.id));
+        const after = await this.read(runId, em);
+        if ('unchanged' in changed) {
+          return {
+            status: 'unchanged',
+            goals: after,
+            reason: changed.unchanged,
+          };
+        }
+        await this.project(runId, after, em);
+        return 'kept' in changed
+          ? {
+              status: 'ok',
+              goals: after,
+              changed: changed.changed.map(wire),
+              kept: changed.kept.map(wire),
+              ...(changed.asked === undefined
+                ? {}
+                : { asked: changed.asked.map(wire) }),
+              ...(changed.declined === undefined
+                ? {}
+                : { declined: changed.declined }),
+            }
+          : { status: 'ok', goals: after, changed: changed.map(wire) };
+      },
+    );
+    if (outcome.status !== 'refused') {
+      this.announceEffects(effects);
+      for (const note of notes) {
+        await this.note(runId, note);
       }
-      const changed = await change(
-        await this.goalDao.listByRun(runId, em),
-        em,
-        run,
-      );
-      if ('code' in changed) {
-        return { status: 'refused', ...changed };
-      }
-      const goals = (await this.goalDao.listByRun(runId, em)).map(toWire);
-      if ('unchanged' in changed) {
-        return { status: 'unchanged', goals, reason: changed.unchanged };
-      }
-      await this.project(runId, goals, em);
-      return 'kept' in changed
-        ? {
-            status: 'ok',
-            goals,
-            changed: changed.changed.map(toWire),
-            kept: changed.kept.map(toWire),
-          }
-        : { status: 'ok', goals, changed: changed.map(toWire) };
-    });
+    }
+    return outcome;
+  }
+
+  private announceEffects(effects: GoalsEffects): void {
+    if (effects.droppedChecks.length === 0 && !effects.cardsChanged) {
+      return;
+    }
+    for (const listener of this.effectListeners) {
+      listener(effects);
+    }
   }
 
   /**
@@ -312,10 +1349,12 @@ export class GoalsService implements OnModuleInit {
   }
 }
 
-/** What `set` saved, and the user's open goals it left as they were. */
+/** What `set` saved, the open goals it left as they were, and what went to the user. */
 interface Replaced {
   changed: Goal[];
   kept: Goal[];
+  asked?: Goal[];
+  declined?: { id: string; reason: string }[];
 }
 
 interface Refusal {
@@ -325,6 +1364,300 @@ interface Refusal {
 
 interface Unchanged {
   unchanged: string;
+}
+
+function changedOf(changed: Goal[] | Replaced | Unchanged): Goal[] {
+  if ('unchanged' in changed) {
+    return [];
+  }
+  return 'kept' in changed ? changed.changed : changed;
+}
+
+/**
+ * What every write leaves behind: a card whose goal moved on is retired, a
+ * check of a goal the user closed or that left the list may not run, and a goal
+ * proven again is closed for the outcome once more.
+ */
+function settle(
+  goals: readonly Goal[],
+  checks: ReadonlyMap<string, GoalCheck>,
+  effects: GoalsEffects,
+): void {
+  for (const goal of new Set(goals)) {
+    const check = checks.get(goal.id);
+    const gone = goal.deletedAt !== null && goal.deletedAt !== undefined;
+    const change = readGoalChange(goal.pendingChange ?? null);
+    if (change !== null && (gone || !basisHolds(change, goal, check))) {
+      goal.pendingChange = null;
+      effects.cardsChanged = true;
+    }
+    if (check !== undefined) {
+      const over =
+        gone ||
+        goal.status === 'dropped' ||
+        goal.status === 'not_achieved' ||
+        (goal.status === 'achieved' && goal.closedBy === 'user');
+      if (check.activity === 'waiting_approval' && (over || isApproved(check))) {
+        leaveCard(check, effects);
+        forgetAsk(check);
+      }
+      if (isChecking(check) && (gone || (over && goal.closedBy === 'user'))) {
+        effects.droppedChecks.push(goal.id);
+        check.activity = 'none';
+        forgetAsk(check);
+      }
+    }
+    if (
+      goal.unprovenAtTurnEnd === true &&
+      (check === undefined || isProven(goal, check))
+    ) {
+      goal.unprovenAtTurnEnd = null;
+    }
+  }
+}
+
+/** Take a check off the permission card it stands on. */
+function leaveCard(check: GoalCheck, effects: GoalsEffects): void {
+  if (check.cardRequestId !== null) {
+    effects.cardsChanged = true;
+    check.cardRequestId = null;
+  }
+  if (check.activity === 'waiting_approval') {
+    check.activity = 'none';
+  }
+}
+
+function freshCheck(
+  goal: Goal,
+  draft: GoalCheckDraft,
+  actor: GoalActor,
+  write: GoalsWrite,
+): Partial<GoalCheck> {
+  const key = checkApprovalKey(draft);
+  const approved =
+    draft.approved || actor.kind === 'user' || write.approvedKeys.has(key);
+  return {
+    goalId: goal.id,
+    runId: goal.runId,
+    command: draft.command,
+    folder: draft.folder,
+    timeoutMinutes: draft.timeoutMinutes,
+    setBy: actor.kind,
+    setByMember: memberOf(actor),
+    approvedKey: approved ? key : null,
+    activity: approved ? 'none' : 'waiting_approval',
+    cardRequestId: approved ? null : write.permissionCard(),
+    pendingEvidence: null,
+    askedBy:
+      actor.kind === 'agent' && actor.asker !== undefined
+        ? JSON.stringify(actor.asker)
+        : null,
+    result: 'none',
+    lastAttempt: null,
+    exitCode: null,
+    startedAt: null,
+    finishedAt: null,
+    touched: null,
+    output: null,
+    stamp: null,
+    stampNote: null,
+    proof: 'none',
+    neverStale: actor.kind === 'user' && draft.neverStale === true,
+  };
+}
+
+function approve(check: GoalCheck): void {
+  check.approvedKey = checkApprovalKey(check);
+}
+
+function queueCheck(goal: Goal, check: GoalCheck): CheckTicket {
+  check.activity = 'queued';
+  return {
+    goalId: goal.id,
+    id: goalIdOf(goal.number),
+    command: check.command,
+    folder: check.folder,
+    timeoutMinutes: check.timeoutMinutes,
+    asker: check.pendingEvidence === null ? null : readAsker(check.askedBy),
+  };
+}
+
+function forgetAsk(check: GoalCheck): void {
+  check.pendingEvidence = null;
+  check.askedBy = null;
+}
+
+function forgetResult(check: GoalCheck): void {
+  check.result = 'none';
+  check.lastAttempt = null;
+  check.exitCode = null;
+  check.finishedAt = null;
+  check.touched = null;
+  check.output = null;
+  check.stamp = null;
+  check.stampNote = null;
+  check.proof = 'none';
+}
+
+function closeGoal(
+  goal: Goal,
+  status: GoalClosingStatus,
+  evidence: string,
+  by: GoalClosedBy,
+): void {
+  goal.status = status;
+  goal.evidence = evidence;
+  goal.closedAt = new Date();
+  goal.closedBy = by;
+}
+
+function openGoal(goal: Goal): void {
+  goal.status = 'open';
+  goal.evidence = null;
+  goal.closedAt = null;
+  goal.closedBy = null;
+}
+
+/** A goal whose check was replaced or taken off is open again, unless the user closed it. */
+function openUnlessUsers(goal: Goal): void {
+  if (goal.status === 'achieved' && goal.closedBy !== 'user') {
+    openGoal(goal);
+  }
+}
+
+function basisOf(
+  goal: Goal,
+  check: GoalCheck | undefined,
+): StoredGoalChange['basis'] {
+  return {
+    text: goal.text,
+    status: goal.status,
+    command: check?.command ?? null,
+    folder: check?.folder ?? null,
+  };
+}
+
+function basisHolds(
+  change: StoredGoalChange,
+  goal: Goal,
+  check: GoalCheck | undefined,
+): boolean {
+  const now = basisOf(goal, check);
+  return (
+    now.text === change.basis.text &&
+    now.status === change.basis.status &&
+    now.command === change.basis.command &&
+    now.folder === change.basis.folder
+  );
+}
+
+function changeCardInput(
+  goal: Goal,
+  check: GoalCheck | undefined,
+  change: StoredGoalChange,
+): GoalChangeCardInput {
+  const before = {
+    text: goal.text,
+    check: check === undefined ? null : specOf(check),
+  };
+  const failing = check?.result === 'failed';
+  return {
+    goalId: goalIdOf(goal.number),
+    kind: change.kind,
+    why: protectionOf(goal) ?? 'requested',
+    failedAt:
+      (failing ? check.finishedAt : goal.checkFailedAt)?.toISOString() ?? null,
+    failedExitCode: failing ? check.exitCode : null,
+    before,
+    after:
+      change.kind === 'change'
+        ? {
+            text: change.text ?? goal.text,
+            check: change.check === undefined ? before.check : change.check,
+          }
+        : null,
+    reason: change.reason ?? null,
+    clearsMark:
+      check?.neverStale === true &&
+      change.kind === 'change' &&
+      ((change.text ?? goal.text) !== goal.text ||
+        (change.check !== undefined &&
+          (change.check === null || !sameCommand(check, change.check)))),
+  };
+}
+
+function specOf({
+  command,
+  folder,
+  timeoutMinutes,
+}: GoalCheckSpec): GoalCheckSpec {
+  return { command, folder, timeoutMinutes };
+}
+
+function sameSpec(check: GoalCheck, draft: GoalCheckDraft): boolean {
+  return (
+    sameCommand(check, draft) && check.timeoutMinutes === draft.timeoutMinutes
+  );
+}
+
+/** Whether a patch puts on another check, takes one off or gives it another limit. */
+function changesCheck(
+  check: GoalCheck | undefined,
+  asked: GoalCheckDraft | null | undefined,
+): boolean {
+  if (asked === undefined) {
+    return false;
+  }
+  return asked === null
+    ? check !== undefined
+    : check === undefined || !sameSpec(check, asked);
+}
+
+/** Whether a draft in a goal's own words is that goal: both name the same command. */
+function sameCheck(check: GoalCheck | undefined, draft: GoalDraft): boolean {
+  return (
+    check !== undefined &&
+    draft.check !== undefined &&
+    sameCommand(check, draft.check)
+  );
+}
+
+/** One feed line for an agent's unasked change of goals the user asked for, or of ones with a check. */
+function noteChange(
+  write: GoalsWrite,
+  actor: GoalActor,
+  kind: GoalEventRow['kind'],
+  goals: readonly Goal[],
+  did: string,
+  reason?: string,
+): void {
+  if (actor.kind === 'user') {
+    return;
+  }
+  const told = goals.filter(
+    (goal) => goal.source === 'user' || (goal.checkSince ?? null) !== null,
+  );
+  if (told.length === 0) {
+    return;
+  }
+  write.notes.push({
+    kind,
+    goalIds: told.map((goal) => goalIdOf(goal.number)),
+    title: `The agent ${did} ${told.length === 1 ? 'a goal' : `${told.length} goals`}`,
+    detail:
+      told.map((goal) => goal.text).join('; ') +
+      (reason === undefined ? '' : ` (${reason})`),
+  });
+}
+
+function onCommit(stamp: CodeStamp | null): string {
+  return stamp === null || stamp.sha === null
+    ? ''
+    : ` on ${stamp.sha.slice(0, 7)}${stamp.dirty ? ' with uncommitted changes' : ''}`;
+}
+
+function checkEvidence(check: GoalCheck): string {
+  return `Geniro ran the check: exit 0${onCommit(readStamp(check.stamp))}`;
 }
 
 /**
@@ -341,7 +1674,8 @@ export function goalIdOf(number: number): string {
   return `g${number}`;
 }
 
-function toWire(goal: Goal): RunGoal {
+function toWire(goal: Goal, check?: GoalCheck): RunGoal {
+  const change = readGoalChange(goal.pendingChange ?? null);
   return {
     id: goalIdOf(goal.number),
     text: goal.text,
@@ -351,6 +1685,56 @@ function toWire(goal: Goal): RunGoal {
     memberId: goal.memberId,
     createdAt: goal.createdAt.toISOString(),
     closedAt: goal.closedAt?.toISOString() ?? null,
+    ...(goal.byUser === true ? { byUser: true as const } : {}),
+    ...((goal.closedBy ?? null) === null ? {} : { closedBy: goal.closedBy! }),
+    ...(change === null
+      ? {}
+      : {
+          pendingChange: {
+            kind: change.kind,
+            requestId: change.cardRequestId,
+            ...(change.text === undefined ? {} : { text: change.text }),
+            ...(change.check === undefined ? {} : { check: change.check }),
+            ...(change.reason === undefined ? {} : { reason: change.reason }),
+          },
+        }),
+    ...(check === undefined ? {} : { check: checkToWire(goal, check) }),
+    ...(goal.unprovenAtTurnEnd === true
+      ? { unprovenAtTurnEnd: true as const }
+      : {}),
+  };
+}
+
+function checkToWire(goal: Goal, check: GoalCheck): RunGoalCheck {
+  const stamp = readStamp(check.stamp);
+  return {
+    command: check.command,
+    folder: check.folder,
+    timeoutMinutes: check.timeoutMinutes,
+    setBy: check.setBy,
+    setByMember: check.setByMember,
+    approved: isApproved(check),
+    activity: check.activity,
+    approvalRequestId: check.cardRequestId,
+    result: check.result,
+    lastAttempt: check.lastAttempt,
+    exitCode: check.exitCode,
+    startedAt: check.startedAt?.toISOString() ?? null,
+    finishedAt: check.finishedAt?.toISOString() ?? null,
+    touched: readTouched(check.touched),
+    stamp:
+      stamp === null
+        ? null
+        : {
+            root: stamp.root,
+            sha: stamp.sha,
+            branch: stamp.branch,
+            dirty: stamp.dirty,
+          },
+    stampNote: check.stampNote,
+    proof: check.proof,
+    neverStale: check.neverStale,
+    proven: isProven(goal, check),
   };
 }
 
@@ -360,10 +1744,12 @@ function find(goals: readonly Goal[], id: string): Goal | null {
   return goals.find((goal) => goal.number === number) ?? null;
 }
 
+function memberIdOf(memberId: string | null): string | null {
+  return memberId === SINGLE_AGENT_NODE ? null : memberId;
+}
+
 function memberOf(actor: GoalActor): string | null {
-  return actor.kind === 'agent' && actor.memberId !== SINGLE_AGENT_NODE
-    ? actor.memberId
-    : null;
+  return actor.kind === 'agent' ? memberIdOf(actor.memberId) : null;
 }
 
 function refuse(
@@ -387,6 +1773,17 @@ function closedAlready(goal: Goal, requested: GoalClosingStatus): Unchanged {
 
 function notFound(id: string): Refusal {
   return { code: 'GOAL_NOT_FOUND', reason: `this run has no goal ${id}` };
+}
+
+function noCheck(id: string): Refusal {
+  return { code: 'GOAL_NO_CHECK', reason: `${id} has no check to run` };
+}
+
+function stillChecking(id: string): Refusal {
+  return {
+    code: 'GOAL_CHECKING',
+    reason: `the check of ${id} is still running — wait for its result, then send this again`,
+  };
 }
 
 function tooMany(): Refusal {

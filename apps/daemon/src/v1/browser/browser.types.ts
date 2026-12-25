@@ -105,6 +105,16 @@ export type BrowserOp =
       kind: 'artifactPreview';
       /** One address per window each theme may be drawn in, in the order they are opened. */
       pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string[]>;
+    }
+  | {
+      /**
+       * Which code a folder holds now, read by Electron main since the daemon
+       * runs no git. It answers `CodeStampReading` as the reply's text.
+       */
+      kind: 'codeStamp';
+      folder: string;
+      /** Also name files git shows changed that were written after this moment (ms). */
+      touchedSince?: number;
     };
 
 export type BrowserOpKind = BrowserOp['kind'];

@@ -84,6 +84,11 @@ export interface McpCallContext extends McpListContext {
    */
   gone?: AbortSignal;
   /**
+   * When a code-mode script must hand back (ms since the epoch). A tool that
+   * may wait for its own work answers before it; absent on a direct call.
+   */
+  answerBy?: number;
+  /**
    * True when the LAN gateway proxied this request from a paired device
    * (`auth/remote-marker.ts`). A tool that acts with the Mac user's own
    * logins (sharing a page) refuses on it.

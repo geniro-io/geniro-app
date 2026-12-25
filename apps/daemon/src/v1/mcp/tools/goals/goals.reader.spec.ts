@@ -72,7 +72,9 @@ describe('readGoals, a goal with no source', () => {
   });
 
   it('keeps naming source on the index line, though a goal may leave it out', () => {
-    expect(goalsIndexHint().input).toBe('{action, goals?: [{text, source}]}');
+    expect(goalsIndexHint().input).toBe(
+      '{action, goals?: [{text, source, check?}]}',
+    );
   });
 });
 
@@ -218,7 +220,7 @@ describe('readGoals', () => {
     const read = readGoals({ action: 'add', title: 'Ship the migration' });
     expect(read).toEqual({
       error: expect.stringMatching(
-        /^unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'status', 'evidence'; for example \{.*\}$/,
+        /^unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'check', 'status', 'evidence'; for example \{.*\}$/,
       ),
     });
     const error = 'error' in read ? read.error : '';

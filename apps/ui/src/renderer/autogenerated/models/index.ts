@@ -4873,6 +4873,20 @@ export interface CodeModeBridges {
      */
     edits?: boolean;
 }
+
+/**
+ * 
+ * @export
+ */
+export const CodeStampNote = {
+    NoWindow: 'no_window',
+    NoRepository: 'no_repository',
+    TooLarge: 'too_large',
+    TimedOut: 'timed_out',
+    Failed: 'failed'
+} as const;
+export type CodeStampNote = typeof CodeStampNote[keyof typeof CodeStampNote];
+
 /**
  * 
  * @export
@@ -6630,6 +6644,43 @@ export interface CreateRunGoalDto {
      * @memberof CreateRunGoalDto
      */
     text: string;
+    /**
+     * 
+     * @type {CreateRunGoalDtoRunGoalCheckInput}
+     * @memberof CreateRunGoalDto
+     */
+    check?: CreateRunGoalDtoRunGoalCheckInput;
+}
+/**
+ * 
+ * @export
+ * @interface CreateRunGoalDtoRunGoalCheckInput
+ */
+export interface CreateRunGoalDtoRunGoalCheckInput {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    command: string;
+    /**
+     * Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays
+     * @type {string}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    folder?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    timeoutMinutes?: number;
+    /**
+     * The proof holds however the code changes. Absent: off for a new command, as it was for the same one
+     * @type {boolean}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    neverStale?: boolean;
 }
 /**
  * 
@@ -7815,7 +7866,44 @@ export interface EditRunGoalDto {
      * @type {string}
      * @memberof EditRunGoalDto
      */
-    text: string;
+    text?: string;
+    /**
+     * 
+     * @type {EditRunGoalDtoRunGoalCheckInput}
+     * @memberof EditRunGoalDto
+     */
+    check?: EditRunGoalDtoRunGoalCheckInput | null;
+}
+/**
+ * 
+ * @export
+ * @interface EditRunGoalDtoRunGoalCheckInput
+ */
+export interface EditRunGoalDtoRunGoalCheckInput {
+    /**
+     * 
+     * @type {string}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    command: string;
+    /**
+     * Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays
+     * @type {string}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    folder?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    timeoutMinutes?: number;
+    /**
+     * The proof holds however the code changes. Absent: off for a new command, as it was for the same one
+     * @type {boolean}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    neverStale?: boolean;
 }
 /**
  * 
@@ -8930,6 +9018,138 @@ export interface GlobalChatSearchResultDto {
      */
     runs: Array<ChatSearchThread>;
 }
+
+/**
+ * 
+ * @export
+ */
+export const GoalChangeKind = {
+    Change: 'change',
+    Drop: 'drop',
+    Remove: 'remove'
+} as const;
+export type GoalChangeKind = typeof GoalChangeKind[keyof typeof GoalChangeKind];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckActivity = {
+    None: 'none',
+    WaitingApproval: 'waiting_approval',
+    Queued: 'queued',
+    Running: 'running'
+} as const;
+export type GoalCheckActivity = typeof GoalCheckActivity[keyof typeof GoalCheckActivity];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckAttempt = {
+    Moved: 'moved',
+    CouldNotStart: 'could_not_start',
+    Stopped: 'stopped',
+    Interrupted: 'interrupted'
+} as const;
+export type GoalCheckAttempt = typeof GoalCheckAttempt[keyof typeof GoalCheckAttempt];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckProof = {
+    None: 'none',
+    Current: 'current',
+    Stale: 'stale',
+    Unidentified: 'unidentified'
+} as const;
+export type GoalCheckProof = typeof GoalCheckProof[keyof typeof GoalCheckProof];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckResult = {
+    None: 'none',
+    Passed: 'passed',
+    Failed: 'failed',
+    TimedOut: 'timed_out'
+} as const;
+export type GoalCheckResult = typeof GoalCheckResult[keyof typeof GoalCheckResult];
+
+/**
+ * 
+ * @export
+ * @interface GoalCheckSpec
+ */
+export interface GoalCheckSpec {
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckSpec
+     */
+    command: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckSpec
+     */
+    folder: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof GoalCheckSpec
+     */
+    timeoutMinutes: number;
+}
+/**
+ * 
+ * @export
+ * @interface GoalCheckStamp
+ */
+export interface GoalCheckStamp {
+    /**
+     * The root folder of the repository checked
+     * @type {string}
+     * @memberof GoalCheckStamp
+     */
+    root: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckStamp
+     */
+    sha: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckStamp
+     */
+    branch: string | null;
+    /**
+     * Uncommitted changes were part of the code
+     * @type {boolean}
+     * @memberof GoalCheckStamp
+     */
+    dirty: boolean;
+}
+
+/**
+ * 
+ * @export
+ */
+export const GoalClosedBy = {
+    User: 'user',
+    Agent: 'agent',
+    Geniro: 'geniro'
+} as const;
+export type GoalClosedBy = typeof GoalClosedBy[keyof typeof GoalClosedBy];
+
 /**
  * 
  * @export
@@ -8991,6 +9211,45 @@ export interface GoalFigures {
      */
     coverage: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface GoalPendingChange
+ */
+export interface GoalPendingChange {
+    /**
+     * 
+     * @type {GoalChangeKind}
+     * @memberof GoalPendingChange
+     */
+    kind: GoalChangeKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalPendingChange
+     */
+    requestId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalPendingChange
+     */
+    text?: string;
+    /**
+     * 
+     * @type {GoalCheckSpec}
+     * @memberof GoalPendingChange
+     */
+    check?: GoalCheckSpec | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalPendingChange
+     */
+    reason?: string;
+}
+
+
 
 /**
  * 
@@ -20473,9 +20732,206 @@ export interface RunGoal {
      * @memberof RunGoal
      */
     closedAt: string | null;
+    /**
+     * The user added or reworded it in the app
+     * @type {boolean}
+     * @memberof RunGoal
+     */
+    byUser?: RunGoalByUserEnum;
+    /**
+     * Absent while it is open and on a goal closed before this was kept
+     * @type {GoalClosedBy}
+     * @memberof RunGoal
+     */
+    closedBy?: GoalClosedBy;
+    /**
+     * 
+     * @type {GoalPendingChange}
+     * @memberof RunGoal
+     */
+    pendingChange?: GoalPendingChange;
+    /**
+     * 
+     * @type {RunGoalCheck}
+     * @memberof RunGoal
+     */
+    check?: RunGoalCheck;
+    /**
+     * Its check did not hold at the end of the chat's last turn, so the goals say no outcome
+     * @type {boolean}
+     * @memberof RunGoal
+     */
+    unprovenAtTurnEnd?: RunGoalUnprovenAtTurnEndEnum;
 }
 
 
+/**
+ * @export
+ */
+export const RunGoalByUserEnum = {
+    True: true
+} as const;
+export type RunGoalByUserEnum = typeof RunGoalByUserEnum[keyof typeof RunGoalByUserEnum];
+
+/**
+ * @export
+ */
+export const RunGoalUnprovenAtTurnEndEnum = {
+    True: true
+} as const;
+export type RunGoalUnprovenAtTurnEndEnum = typeof RunGoalUnprovenAtTurnEndEnum[keyof typeof RunGoalUnprovenAtTurnEndEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunGoalCheck
+ */
+export interface RunGoalCheck {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    command: string;
+    /**
+     * The absolute folder the command runs in
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    folder: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunGoalCheck
+     */
+    timeoutMinutes: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    setBy: RunGoalCheckSetByEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    setByMember: string | null;
+    /**
+     * This exact command may run in this exact folder
+     * @type {boolean}
+     * @memberof RunGoalCheck
+     */
+    approved: boolean;
+    /**
+     * 
+     * @type {GoalCheckActivity}
+     * @memberof RunGoalCheck
+     */
+    activity: GoalCheckActivity;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    approvalRequestId: string | null;
+    /**
+     * The last run that finished
+     * @type {GoalCheckResult}
+     * @memberof RunGoalCheck
+     */
+    result: GoalCheckResult;
+    /**
+     * 
+     * @type {GoalCheckAttempt}
+     * @memberof RunGoalCheck
+     */
+    lastAttempt: GoalCheckAttempt | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunGoalCheck
+     */
+    exitCode: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    startedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    finishedAt: string | null;
+    /**
+     * Files written while the last run went on, five at most
+     * @type {Array<string>}
+     * @memberof RunGoalCheck
+     */
+    touched: Array<string>;
+    /**
+     * 
+     * @type {GoalCheckStamp}
+     * @memberof RunGoalCheck
+     */
+    stamp: GoalCheckStamp | null;
+    /**
+     * 
+     * @type {CodeStampNote}
+     * @memberof RunGoalCheck
+     */
+    stampNote: CodeStampNote | null;
+    /**
+     * 
+     * @type {GoalCheckProof}
+     * @memberof RunGoalCheck
+     */
+    proof: GoalCheckProof;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunGoalCheck
+     */
+    neverStale: boolean;
+    /**
+     * The goal counts as proven by this check, or by the user
+     * @type {boolean}
+     * @memberof RunGoalCheck
+     */
+    proven: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const RunGoalCheckSetByEnum = {
+    User: 'user',
+    Agent: 'agent'
+} as const;
+export type RunGoalCheckSetByEnum = typeof RunGoalCheckSetByEnum[keyof typeof RunGoalCheckSetByEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunGoalCheckOutputDto
+ */
+export interface RunGoalCheckOutputDto {
+    /**
+     * The end of what the last run printed
+     * @type {string}
+     * @memberof RunGoalCheckOutputDto
+     */
+    output: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunGoalCheckOutputDto
+     */
+    truncated: boolean;
+}
 /**
  * 
  * @export

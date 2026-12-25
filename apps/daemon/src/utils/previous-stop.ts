@@ -18,6 +18,8 @@ export interface DaemonHeartbeat {
   startedAt: number;
   at: number;
   rssBytes: number;
+  heapUsedBytes?: number;
+  heapLimitBytes?: number;
 }
 
 export interface DaemonExitNote {
@@ -26,6 +28,7 @@ export interface DaemonExitNote {
   signal: string | null;
   at: string;
   killedAfterMs: number | null;
+  outOfMemory?: boolean;
 }
 
 export interface DaemonLastError {
@@ -173,6 +176,9 @@ export function composeStopDetail(
       memory,
     );
   }
+  if (exit !== null && exit.outOfMemory === true) {
+    return outOfMemoryDetail(heartbeat, exit);
+  }
   if (exit !== null && exit.signal !== null) {
     return withMemory(`killed by ${exit.signal}`, memory);
   }
@@ -189,6 +195,21 @@ export function composeStopDetail(
   return heartbeat.at < macBootedAt
     ? `the Mac shut down or restarted; ${seen}`
     : `no exit was recorded; ${seen}`;
+}
+
+function outOfMemoryDetail(
+  heartbeat: DaemonHeartbeat | null,
+  exit: DaemonExitNote,
+): string {
+  const said = 'ran out of memory';
+  if (
+    heartbeat?.heapUsedBytes === undefined ||
+    heartbeat.heapLimitBytes === undefined
+  ) {
+    return said;
+  }
+  const before = Math.round((Date.parse(exit.at) - heartbeat.at) / 1000);
+  return `${said}; last reading ${before} s before it stopped: JavaScript heap ${formatMemory(heartbeat.heapUsedBytes)} of ${formatMemory(heartbeat.heapLimitBytes)}`;
 }
 
 export function formatMemory(bytes: number): string {
@@ -256,6 +277,12 @@ function parseHeartbeat(raw: unknown): DaemonHeartbeat | null {
     startedAt: raw.startedAt,
     at: raw.at,
     rssBytes: raw.rssBytes,
+    ...(isFiniteNumber(raw.heapUsedBytes) && isFiniteNumber(raw.heapLimitBytes)
+      ? {
+          heapUsedBytes: raw.heapUsedBytes,
+          heapLimitBytes: raw.heapLimitBytes,
+        }
+      : {}),
   };
 }
 
@@ -277,7 +304,14 @@ function parseExitNote(raw: unknown): DaemonExitNote | null {
     raw.killedAfterMs >= 0
       ? raw.killedAfterMs
       : null;
-  return { pid: raw.pid, code, signal, at: raw.at, killedAfterMs };
+  return {
+    pid: raw.pid,
+    code,
+    signal,
+    at: raw.at,
+    killedAfterMs,
+    ...(raw.outOfMemory === true ? { outOfMemory: true } : {}),
+  };
 }
 
 function parseLastError(raw: unknown): DaemonLastError | null {

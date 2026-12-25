@@ -113,6 +113,7 @@ export interface DaemonExitNote {
   signal: NodeJS.Signals | null;
   at: Date;
   killedAfterMs?: number;
+  outOfMemory?: boolean;
 }
 
 export function writeExitNote(path: string, exit: DaemonExitNote): void {
@@ -124,6 +125,7 @@ export function writeExitNote(path: string, exit: DaemonExitNote): void {
       signal: exit.signal,
       at: exit.at.toISOString(),
       killedAfterMs: exit.killedAfterMs ?? null,
+      ...(exit.outOfMemory === true ? { outOfMemory: true } : {}),
     }),
   );
 }

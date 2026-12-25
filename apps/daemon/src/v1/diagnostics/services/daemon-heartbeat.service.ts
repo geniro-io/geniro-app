@@ -1,3 +1,5 @@
+import { getHeapStatistics } from 'node:v8';
+
 import {
   Injectable,
   Logger,
@@ -12,10 +14,10 @@ import {
 } from '../../../utils/previous-stop';
 
 /**
- * Keeps `daemon-heartbeat.json` current — pid, start, the beat's time and the
- * daemon's own resident memory — so the next boot can say how this process
- * ended when it leaves no other record. Started at bootstrap, after the boot
- * reconcile has read the previous daemon's beat.
+ * Keeps `daemon-heartbeat.json` current — pid, start, the beat's time, the
+ * daemon's own resident memory and its JavaScript heap — so the next boot can
+ * say how this process ended when it leaves no other record. Started at
+ * bootstrap, after the boot reconcile has read the previous daemon's beat.
  */
 @Injectable()
 export class DaemonHeartbeatService
@@ -41,11 +43,14 @@ export class DaemonHeartbeatService
 
   beat(now: number = Date.now()): void {
     try {
+      const heap = getHeapStatistics();
       writeHeartbeat(environment.userDataDir, {
         pid: process.pid,
         startedAt: this.startedAt,
         at: now,
         rssBytes: process.memoryUsage.rss(),
+        heapUsedBytes: heap.used_heap_size,
+        heapLimitBytes: heap.heap_size_limit,
       });
       this.failing = false;
     } catch (err) {

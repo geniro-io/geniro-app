@@ -7,6 +7,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getHeapStatistics } from 'node:v8';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -69,6 +70,15 @@ describe('DaemonHeartbeatService', () => {
     expect(beat.pid).toBe(process.pid);
     expect(beat.at).toBe(START);
     expect(beat.rssBytes).toBeGreaterThan(0);
+  });
+
+  it('writes how much of the JavaScript heap is used, and its limit', () => {
+    service.onApplicationBootstrap();
+
+    const beat = readBeat();
+    expect(beat.heapLimitBytes).toBe(getHeapStatistics().heap_size_limit);
+    expect(beat.heapUsedBytes).toBeGreaterThan(0);
+    expect(beat.heapUsedBytes).toBeLessThan(beat.heapLimitBytes!);
   });
 
   it('beats again every HEARTBEAT_EVERY_MS, and not sooner', () => {

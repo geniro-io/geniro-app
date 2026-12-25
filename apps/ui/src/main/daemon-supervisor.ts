@@ -14,6 +14,7 @@ import {
   resolveDaemonInspect,
   type Settings,
 } from '../shared/contracts';
+import { MemoryFailureListener } from './daemon-memory-failure';
 import {
   bootStepOf,
   consumeCrashMark,
@@ -74,6 +75,9 @@ const TASKPOLICY_REFUSAL = /^(\/usr\/sbin\/)?taskpolicy: .*/m;
  * not stall start() on undici's multi-minute default. */
 const HEALTH_FETCH_TIMEOUT_MS = 2_000;
 const KILL_CONFIRM_MS = 1_000;
+/** How long the next daemon waits for the last words of one that aborted, whose
+ * stderr something else may hold open. */
+const LAST_WORDS_WAIT_MS = 2_000;
 /**
  * Shutdown-timing invariant across the process boundary: UI grace > daemon
  * registry drain (SHUTDOWN_DRAIN_MS = 5s, apps/daemon …/services/process-registry.ts)
@@ -531,6 +535,8 @@ export class DaemonSupervisor {
   private respawnAttempts = 0;
   private respawnTimer: ReturnType<typeof setTimeout> | null = null;
   private taskpolicyRefused = false;
+  /** Pending while an aborted daemon's last words are still being read. */
+  private lastWords: Promise<void> | null = null;
 
   private readonly platform: NodeJS.Platform;
   private readonly spawn: typeof nodeSpawn;
@@ -1126,6 +1132,9 @@ export class DaemonSupervisor {
     args: string[],
     env: NodeJS.ProcessEnv,
   ): Promise<DaemonHandle> {
+    if (this.lastWords !== null) {
+      await this.lastWords;
+    }
     if (this.stopping) {
       throw new Error('daemon supervisor stopped before daemon spawn');
     }
@@ -1152,6 +1161,7 @@ export class DaemonSupervisor {
     // A step heard again, or one already passed, is no sign the start moves.
     let bootReached = -1;
     const heard = { failure: null as Error | null, stdout: false, stderr: '' };
+    const memory = new MemoryFailureListener();
     const closed = new Promise<void>((resolve) => {
       child.once('close', () => resolve());
     });
@@ -1189,6 +1199,7 @@ export class DaemonSupervisor {
       if (heard.stderr.length < 4_000) {
         heard.stderr += b.toString('utf8');
       }
+      memory.hear(b.toString('utf8'));
       process.stderr.write(`[daemon] ${b}`);
     });
     child.on('exit', (code, signal) => {
@@ -1215,7 +1226,23 @@ export class DaemonSupervisor {
         return;
       }
       if (child.pid !== undefined) {
-        this.noteExit({ pid: child.pid, code, signal, at: new Date() });
+        const exit = { pid: child.pid, code, signal, at: new Date() };
+        const aborted = signal === 'SIGABRT';
+        const outOfMemory = { ...exit, outOfMemory: true };
+        const heardAtExit = aborted && memory.ranOut;
+        this.noteExit(heardAtExit ? outOfMemory : exit);
+        if (aborted && !heardAtExit) {
+          // stderr can still be unread when `exit` fires.
+          this.lastWords = Promise.race([
+            closed,
+            delay(LAST_WORDS_WAIT_MS),
+          ]).then(() => {
+            this.lastWords = null;
+            if (memory.ranOut) {
+              this.noteExit(outOfMemory);
+            }
+          });
+        }
       }
       // A crash SIGTERMs itself so the shutdown hooks still run, and so
       // exits exactly as the idle exit does — its mark is what tells them apart.

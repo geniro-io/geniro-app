@@ -2,6 +2,7 @@ import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -43,7 +44,11 @@ import type {
   DaemonInfo,
   DaemonStopCause,
 } from './daemon-pidfile';
-import { DAEMON_MIGRATION_EXIT_CODE } from './daemon-pidfile';
+import {
+  DAEMON_EXIT_NOTE_NAME,
+  DAEMON_MIGRATION_EXIT_CODE,
+  writeExitNote,
+} from './daemon-pidfile';
 import {
   daemonBaseEnv,
   DaemonMigrationFailedError,
@@ -1724,6 +1729,172 @@ const settleRespawns = (): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, 60);
   });
+
+describe('DaemonSupervisor — a daemon that ran out of memory', () => {
+  const HEAP_LINE =
+    'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n';
+  const HEAP_OOM = `${HEAP_LINE}----- Native stack trace -----\n`;
+  const says = (child: FakeChild, text: string): void => {
+    child.stderr.emit('data', Buffer.from(text));
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('says so in the exit note, and respawns', async () => {
+    const r = respawner();
+    await r.supervisor.start();
+
+    says(r.children[0]!, HEAP_OOM);
+    r.exit(r.children[0]!, null, 'SIGABRT');
+    await settleRespawns();
+
+    expect(r.children).toHaveLength(2);
+    expect(r.exits).toEqual([
+      {
+        pid: r.children[0]!.pid,
+        code: null,
+        signal: 'SIGABRT',
+        at: expect.any(Date),
+        outOfMemory: true,
+      },
+    ]);
+  });
+
+  it.each([
+    ['ran out of memory', HEAP_OOM, true],
+    ['aborted for another reason', '', undefined],
+  ])(
+    'writes no text from inside a line shaped like a V8 report when the daemon %s',
+    async (_case, last, outOfMemory) => {
+      const dir = mkdtempSync(join(tmpdir(), 'geniro-last-words-'));
+      mocks.app.getPath.mockReturnValue(dir);
+      try {
+        const note = join(dir, DAEMON_EXIT_NOTE_NAME);
+        const r = respawner({
+          writeExitNote: (exit) => writeExitNote(note, exit),
+        });
+        await r.supervisor.start();
+
+        says(
+          r.children[0]!,
+          [
+            '<--- synthetic-secret --->',
+            '[1:0x1] 5 ms: synthetic-secret',
+            'FATAL ERROR: synthetic-secret',
+            'FATAL ERROR: synthetic-secret Allocation failed - JavaScript heap out of memory',
+            '----- synthetic-secret -----',
+            ' 1: 0xabc synthetic-secret',
+            last,
+          ].join('\n'),
+        );
+        r.exit(r.children[0]!, null, 'SIGABRT');
+        says(r.children[0]!, ' 2: 0xabc synthetic-secret\n');
+        r.children[0]!.emit('close', null, 'SIGABRT');
+        await settleRespawns();
+
+        const written = readdirSync(dir, {
+          recursive: true,
+          withFileTypes: true,
+        })
+          .filter((entry) => entry.isFile())
+          .map((entry) =>
+            readFileSync(join(entry.parentPath, entry.name), 'utf8'),
+          );
+        expect(written.join('\n')).not.toContain('synthetic-secret');
+        expect(
+          (JSON.parse(readFileSync(note, 'utf8')) as { outOfMemory?: boolean })
+            .outOfMemory,
+        ).toBe(outOfMemory);
+      } finally {
+        mocks.app.getPath.mockReturnValue('/tmp/geniro-supervisor-spec');
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    ['Retry', (s: DaemonSupervisor) => s.start()],
+    ['a restart', (s: DaemonSupervisor) => s.restart()],
+  ])(
+    'holds the daemon %s starts until the words that came after the exit are on record',
+    async (_case, again) => {
+      vi.useFakeTimers();
+      const r = respawner({ delays: [60_000] });
+      await Promise.all([
+        r.supervisor.start(),
+        vi.advanceTimersByTimeAsync(10),
+      ]);
+
+      r.exit(r.children[0]!, null, 'SIGABRT');
+      const next = again(r.supervisor);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(r.children).toHaveLength(1);
+
+      says(r.children[0]!, HEAP_OOM);
+      r.children[0]!.emit('close', null, 'SIGABRT');
+      await Promise.all([next, vi.advanceTimersByTimeAsync(10)]);
+
+      expect(r.children).toHaveLength(2);
+      expect(r.exits.at(-1)).toMatchObject({
+        pid: r.children[0]!.pid,
+        outOfMemory: true,
+      });
+    },
+  );
+
+  it('starts the next daemon anyway when stderr is never closed, and keeps words later still from its record', async () => {
+    vi.useFakeTimers();
+    const r = respawner();
+    await Promise.all([r.supervisor.start(), vi.advanceTimersByTimeAsync(10)]);
+
+    r.exit(r.children[0]!, null, 'SIGABRT');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(r.children).toHaveLength(2);
+
+    says(r.children[0]!, HEAP_OOM);
+    r.children[0]!.emit('close', null, 'SIGABRT');
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(r.exits).toHaveLength(1);
+    expect(r.exits[0]).not.toHaveProperty('outOfMemory');
+  });
+
+  it.each([
+    ['an abort with no word of memory', 'SIGABRT', 'Abort trap\n'],
+    ['another fatal error', 'SIGABRT', 'FATAL ERROR: v8::ToLocalChecked\n'],
+    [
+      'an abort after the daemon printed the same line out of a file',
+      'SIGABRT',
+      `${HEAP_LINE}name: my skill\n`,
+    ],
+    ['a kill after a child process said so', 'SIGKILL', HEAP_OOM],
+  ] as const)('notes %s as before', async (_case, signal, said) => {
+    const r = respawner();
+    await r.supervisor.start();
+
+    says(r.children[0]!, said);
+    r.exit(r.children[0]!, null, signal);
+    r.children[0]!.emit('close', null, signal);
+    await settleRespawns();
+
+    expect(r.children).toHaveLength(2);
+    expect(r.exits).toEqual([
+      { pid: r.children[0]!.pid, code: null, signal, at: expect.any(Date) },
+    ]);
+  });
+
+  it('writes nothing for a stop the app asked for', async () => {
+    const r = respawner();
+    await r.supervisor.start();
+
+    says(r.children[0]!, HEAP_OOM);
+    await r.supervisor.stop();
+
+    expect(r.exits).toEqual([]);
+  });
+});
 
 describe('DaemonSupervisor — a daemon it OWNS that dies on its own', () => {
   it('is respawned, and the new one is announced', async () => {

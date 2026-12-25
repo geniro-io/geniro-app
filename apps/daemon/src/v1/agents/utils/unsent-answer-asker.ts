@@ -1,14 +1,9 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
 import type { ItemDao } from '../dao/item.dao';
+import { cardIdsOf } from './answered-cards';
 import { deferredAnswerMessage } from './host-question';
-import {
-  asArray,
-  asBoolean,
-  asRecord,
-  asString,
-  parseJsonColumn,
-} from './json-util';
+import { asBoolean, asRecord, asString, parseJsonColumn } from './json-util';
 
 /** Whose a message shown as not sent is: an answer to `memberId`, any other message, or an answer nobody can be named for. */
 export type UnsentOwner =
@@ -17,10 +12,11 @@ export type UnsentOwner =
   | { kind: 'unknown' };
 
 /**
- * Who asked what a row marked "not sent" answers. The row names them, or the
- * card it answers; one written before rows did is matched by its words with an
- * answer given earlier in the run, and is `unknown` when that names nobody or
- * several members, unless only the lead has ever been answered.
+ * Who asked what a user row answers. The row names them, or the card it
+ * answers. One marked "not sent" before rows did is the lead's when nobody else
+ * ever asked, else it is matched by its words with an answer given earlier.
+ * It is `unknown` when that names nobody, or when somebody else's question has
+ * no answer on record: this row may be it.
  */
 export async function unsentOwner(
   itemDao: Pick<ItemDao, 'rowsByPayloadId' | 'rowsOfKinds'>,
@@ -34,7 +30,7 @@ export async function unsentOwner(
   if (named !== null) {
     return { kind: 'asker', memberId: named };
   }
-  const cardIds = asArray(fields?.cardIds).flatMap((id) => asString(id) ?? []);
+  const cardIds = cardIdsOf(fields);
   if (cardIds.length > 0) {
     return onlyAsker(
       (
@@ -48,32 +44,45 @@ export async function unsentOwner(
       ).map(askerOf),
     );
   }
-  if (asString(fields?.clientMessageId) !== null) {
-    return { kind: 'message' };
-  }
-  const answered = (
-    await itemDao.rowsOfKinds(
-      runId,
-      ['approval_verdict'],
-      { before: row.seq },
-      em,
-    )
-  ).flatMap((verdict) => {
-    const said = asRecord(parseJsonColumn(verdict.payload));
-    const answer = asString(said?.answer);
-    return asBoolean(said?.allow) && answer !== null
-      ? [{ asker: askerOf(verdict), answer }]
-      : [];
-  });
-  if (answered.every(({ asker }) => asker === lead)) {
+  if (
+    asString(fields?.clientMessageId) !== null ||
+    asString(fields?.deliveryId) === null
+  ) {
     return { kind: 'message' };
   }
   const text = asString(fields?.text);
-  return onlyAsker(
-    answered
-      .filter(({ answer }) => deferredAnswerMessage(true, answer) === text)
-      .map(({ asker }) => asker),
-  );
+  const asked: (string | null)[] = [];
+  const matched: (string | null)[] = [];
+  const unanswered = new Map<string | null, string | null>();
+  for (const card of await itemDao.rowsOfKinds(
+    runId,
+    ['approval_request', 'approval_verdict'],
+    { before: row.seq },
+    em,
+  )) {
+    const said = asRecord(parseJsonColumn(card.payload));
+    const id = asString(said?.id);
+    if (card.kind === 'approval_request') {
+      asked.push(askerOf(card));
+      unanswered.set(id, askerOf(card));
+      continue;
+    }
+    unanswered.delete(id);
+    const answer = asString(said?.answer);
+    if (
+      asBoolean(said?.allow) &&
+      answer !== null &&
+      deferredAnswerMessage(true, answer) === text
+    ) {
+      matched.push(askerOf(card));
+    }
+  }
+  if (asked.length > 0 && asked.every((asker) => asker === lead)) {
+    return onlyAsker(asked);
+  }
+  return matched.length === 0
+    ? { kind: 'unknown' }
+    : onlyAsker([...matched, ...unanswered.values()]);
 }
 
 function askerOf(row: {

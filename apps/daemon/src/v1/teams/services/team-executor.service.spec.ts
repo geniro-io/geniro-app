@@ -8869,6 +8869,18 @@ describe('TeamExecutorService — a message sent while the lead is starting', ()
 });
 
 describe('TeamExecutorService — agent calls', () => {
+  /** A message the user typed, shown as not sent. */
+  const typedUnsent = (runId: string, deliveryId: string) => ({
+    runId,
+    seq: 90,
+    kind: 'message' as const,
+    role: 'user',
+    payload: JSON.stringify({
+      text: 'again',
+      deliveryId,
+      clientMessageId: `typed-${deliveryId}`,
+    }),
+  });
   const CALL_WF: Team = teamOf(
     [
       member('orch', { instructions: 'You orchestrate.' }),
@@ -9456,7 +9468,7 @@ describe('TeamExecutorService — agent calls', () => {
   });
 
   it('sends a message marked not sent again once, into a live pass and into a call', async () => {
-    const { service, claude, callBroker } = setup();
+    const { service, claude, callBroker, itemDao } = setup();
     const run = await service.startRun({
       slug: 'c',
       team: CALL_WF,
@@ -9464,6 +9476,7 @@ describe('TeamExecutorService — agent calls', () => {
       prompt: 'go',
     });
     await drain();
+    await itemDao.create(typedUnsent(run.id, 'dropped-live'));
     void callBroker.callAgent(run.id, 'orch', {
       title: 'work',
       agent: 'helper',
@@ -9582,7 +9595,7 @@ describe('TeamExecutorService — agent calls', () => {
   });
 
   it('sends a message marked not sent again once as a settled run’s next pass', async () => {
-    const { service, claude } = setup();
+    const { service, claude, itemDao } = setup();
     const run = await service.startRun({
       slug: 'w',
       team: teamOf([member('a')], { name: 'one' }),
@@ -9592,6 +9605,7 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
     completeTurn(claude.starts[0]!, 'done');
     await drain();
+    await itemDao.create(typedUnsent(run.id, 'dropped-idle'));
     const resend = (clientId: string) =>
       service.sendMessage(
         run.id,
@@ -9656,7 +9670,7 @@ describe('TeamExecutorService — agent calls', () => {
         prompt: 'go',
       });
       await drain();
-      const unsent = { text: 'Postgres', ...marks, deliveryId: RESENT };
+      const unsent = { text: 'Postgres', deliveryId: RESENT, ...marks };
       for (const [index, { kind, payload }] of rowsBefore.entries()) {
         await itemDao.create({
           runId: run.id,
@@ -9689,7 +9703,7 @@ describe('TeamExecutorService — agent calls', () => {
           false,
           [RESENT],
         );
-      return { service, claude, run, told, retired, resend };
+      return { service, claude, itemDao, run, told, retired, resend };
     };
 
     it.each(['stopped', 'finished', 'working'])(
@@ -9779,6 +9793,11 @@ describe('TeamExecutorService — agent calls', () => {
       ['its row names it', { answerFor: 'b' }, []],
       ['its row names only its card', { cardIds: [CARD] }, [asked('b')]],
       [
+        'its row names its card as betas did',
+        { answersCard: CARD },
+        [asked('b')],
+      ],
+      [
         'an old row holds the words of its answer',
         {},
         [verdict('a', 'MySQL'), verdict('b', ' Postgres ')],
@@ -9812,8 +9831,7 @@ describe('TeamExecutorService — agent calls', () => {
         {},
         [verdict('b', 'x'), verdict('a', 'Postgres')],
       ],
-      ['only the lead was ever answered', {}, [verdict('a', 'other words')]],
-      ['it answers nothing', {}, []],
+      ['nobody but the lead ever asked', {}, [asked('a')]],
       [
         'the user typed it themselves',
         { clientMessageId: 'c' },
@@ -9842,6 +9860,25 @@ describe('TeamExecutorService — agent calls', () => {
         'ANSWER_ASKER_UNKNOWN',
         {},
         [verdict('b', 'other words')],
+      ],
+      ['nothing says what an old row answers', 'ANSWER_ASKER_UNKNOWN', {}, []],
+      [
+        'the first question answered has no record of its answer',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [asked('b')],
+      ],
+      [
+        'only the lead’s answers are on record and another agent asked too',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [asked('a'), verdict('a', 'other words'), asked('b')],
+      ],
+      [
+        'its words are the lead’s answer and another agent’s question has none on record',
+        'ANSWER_ASKER_UNKNOWN',
+        {},
+        [asked('a'), verdict('a', 'Postgres'), asked('b')],
       ],
       [
         'an old row matches two members',
@@ -9875,6 +9912,66 @@ describe('TeamExecutorService — agent calls', () => {
         expect(claude.starts).toHaveLength(1);
       },
     );
+
+    it('reaches nobody when one of the messages it repeats is not in the thread', async () => {
+      const { service, claude, run, told } = await settledTeam(
+        { answerFor: 'b' },
+        [],
+      );
+      await service.cancel(run.id);
+      await drain();
+
+      await expect(
+        service.sendMessage(
+          run.id,
+          'Postgres',
+          [],
+          'mac-1',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          [RESENT, 'gone'],
+        ),
+      ).rejects.toMatchObject({ errorCode: 'ANSWER_ASKER_UNKNOWN' });
+      expect(told).toEqual([]);
+      expect(claude.starts).toHaveLength(1);
+    });
+
+    it.each([
+      ['a member’s answer', { answerFor: 'b' }, 'RUN_NOT_RESUMABLE'],
+      [
+        'an answer to a member already given',
+        { answerFor: 'b', deliveryId: undefined },
+        'RUN_NOT_RESUMABLE',
+      ],
+      ['an answer to nobody known', {}, 'ANSWER_ASKER_UNKNOWN'],
+    ])(
+      'does not give the lead %s when its folder is trusted',
+      async (_, marks, code) => {
+        const { service, claude, run, itemDao } = await settledTeam(marks);
+        claude.starts[0]!.emit({
+          type: 'error',
+          message: 'not trusted',
+          detail: {
+            untrustedFolder: {
+              path: dir,
+              press: 'Trust this folder',
+              consequence: 'It will be remembered.',
+            },
+          },
+        });
+        claude.starts[0]!.finish();
+        await drain();
+        itemDao.items.find((item) => item.kind === 'error')!.seq = 100;
+
+        await expect(service.trustFolder(run.id, 100)).rejects.toMatchObject({
+          errorCode: code,
+        });
+        expect(claude.starts).toHaveLength(1);
+      },
+    );
   });
 
   it('sends a "/compact" answer marked not sent again as the user’s words', async () => {
@@ -9888,6 +9985,13 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
     completeTurn(claude.starts[0]!, 'done');
     await drain();
+    await itemDao.create({
+      runId: run.id,
+      seq: 89,
+      kind: 'approval_request',
+      role: null,
+      payload: JSON.stringify({ id: 'card-a', nodeId: 'a', toolName: 'x' }),
+    });
     await itemDao.create({
       runId: run.id,
       seq: 90,

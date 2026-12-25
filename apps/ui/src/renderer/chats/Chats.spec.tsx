@@ -15458,6 +15458,119 @@ describe('Chats queued messages', () => {
     });
   });
 
+  describe('a Resend the daemon will not take', () => {
+    const refusal = (code: string) =>
+      new Error(
+        `daemon POST /v1/chats/r1/messages failed (409): ${JSON.stringify({ code, message: 'Not sent: nobody to give it to.' })}`,
+      );
+    const EDIT = 'do Y, and keep the labels';
+    /** Resends the dropped message, rewritten in the queue unless `edit` is null, and lets the turn end into the refusal. */
+    const refused = async ({
+      typed = '',
+      code = 'ANSWER_ASKER_UNKNOWN',
+      edit = EDIT,
+    }: { typed?: string; code?: string; edit?: string | null } = {}) => {
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+      const made = makeClient();
+      const container = await mount(made.client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        made.emitRunStatus({ runId: 'r1', status: 'running' });
+        made.emitItem(sentIntoTurn(6));
+        made.emitItem(notSentMarker(7));
+      });
+      await settled();
+      await type(container, typed);
+      await act(async () => resendButton(container)!.click());
+      await settled();
+      if (edit !== null) {
+        await press(container, 'Edit queued message 1');
+        const field = container.querySelector<HTMLTextAreaElement>(
+          '[data-slot="queued-rows"] textarea',
+        )!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            'value',
+          )!.set!.call(field, edit);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () =>
+          [...container.querySelectorAll('button')]
+            .find((button) => button.textContent === 'Save')!
+            .click(),
+        );
+      }
+      api.sendChatMessage.mockRejectedValueOnce(refusal(code));
+      const turnEnds = async (seq: number) => {
+        await act(async () => {
+          made.emitItem(terminal(seq));
+          made.emitRunStatus({ runId: 'r1', status: 'completed' });
+        });
+        await settled();
+        await settled();
+      };
+      await turnEnds(8);
+      return { container, turnEnds };
+    };
+    it('puts the rewritten words into the composer, says why, and never sends them by itself', async () => {
+      const { container, turnEnds } = await refused();
+
+      expect(sentTexts()).toEqual([EDIT]);
+      expect(composer(container)).toBe(EDIT);
+      expect(container.textContent).toContain('nobody to give it to');
+      expect(container.querySelector('[data-slot="queued-rows"]')).toBeNull();
+      expect(resendButton(container)).toBeDefined();
+      expect(localStorage.getItem('geniro.composerDrafts')).toContain(EDIT);
+
+      await turnEnds(12);
+      expect(sentTexts()).toEqual([EDIT]);
+      expect(composer(container)).toBe(EDIT);
+
+      api.sendChatMessage.mockResolvedValue(msg(13, 'user', EDIT));
+      await press(container, 'Send');
+      await settled();
+      expect(sentTexts()).toEqual([EDIT, EDIT]);
+      expect(api.sendChatMessage.mock.calls.at(-1)).toEqual([
+        {
+          runId: 'r1',
+          sendMessageDto: expect.not.objectContaining({
+            resends: expect.anything(),
+          }),
+        },
+      ]);
+    });
+
+    it('keeps what the composer already held, above the rewritten words', async () => {
+      const { container } = await refused({ typed: 'half a thought' });
+      expect(composer(container)).toBe(`half a thought\n\n${EDIT}`);
+    });
+
+    it('leaves the composer alone when the words are still the ones in the thread', async () => {
+      const { container } = await refused({ edit: null });
+      expect(sentTexts()).toEqual(['do X instead']);
+      expect(composer(container)).toBe('');
+      expect(resendButton(container)).toBeDefined();
+    });
+
+    it('sends the words put back as that message again once a held team may go on', async () => {
+      const { container } = await refused({ code: 'RUN_HELD' });
+      api.sendChatMessage.mockResolvedValue(msg(13, 'user', EDIT));
+      await press(container, 'Send');
+      await settled();
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+      expect(api.sendChatMessage.mock.calls.at(-1)).toEqual([
+        {
+          runId: 'r1',
+          sendMessageDto: expect.objectContaining({
+            text: EDIT,
+            resends: ['d-1'],
+          }),
+        },
+      ]);
+    });
+  });
+
   it('starts a team run with the pasted image instead of refusing it', async () => {
     teamApi.listTeams.mockResolvedValue([
       {

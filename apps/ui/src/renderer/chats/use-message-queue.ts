@@ -123,6 +123,8 @@ export interface MessageQueueHandlers {
   statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
+  /** Takes back the words of a resend refused for good, which no row of the thread holds. */
+  giveBack?: (runId: string, message: QueuedMessage, err: unknown) => void;
   /** Draws the rows the thread held back for a message it no longer waits on. */
   releaseHeld?: () => void;
   /** Whether a turn is running right now — read before a Send-now's POST. */
@@ -382,6 +384,22 @@ export function useMessageQueue({
     queuesRef.current = without(queuesRef.current);
     setQueues(without);
   }, []);
+
+  /** A resend refused for good leaves the queue; true when `err` was that. */
+  const dropRefused = useLatestCallback(
+    (runId: string, message: QueuedMessage, err: unknown): boolean => {
+      if (!isResendRefused(err)) {
+        return false;
+      }
+      // First, so its words are never held nowhere.
+      if (message.text !== message.resentText) {
+        handlersRef.current.giveBack?.(runId, message, err);
+      }
+      takeOut(runId, message.id);
+      return true;
+    },
+    [],
+  );
 
   /**
    * The daemon has this message: it leaves the queue, so the next one is free
@@ -698,10 +716,7 @@ export function useMessageQueue({
               markAnswerLost(runId, current.id);
             }
             if (!isRunBusyError(err)) {
-              if (isResendRefused(err)) {
-                takeOut(runId, current.id);
-                drainsOn = true;
-              }
+              drainsOn = dropRefused(runId, current, err);
               // Any other failure leaves the message at the head for the user to
               // edit or remove, because it was never taken out.
               handlersRef.current.onFailed(runId, err, {
@@ -1039,9 +1054,7 @@ export function useMessageQueue({
           return;
         }
         clearSteerOutcome(id);
-        if (isResendRefused(err)) {
-          takeOut(runId, id);
-        }
+        dropRefused(runId, message, err);
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
       } finally {
         handover.end?.(end);

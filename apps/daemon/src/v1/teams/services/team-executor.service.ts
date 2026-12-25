@@ -196,6 +196,7 @@ import {
   readAgentOptions,
   writeAgentOptions,
 } from '../../agents/utils/agent-options';
+import { cardIdsOf } from '../../agents/utils/answered-cards';
 import {
   deliverApprovalAnswer,
   isUserQuestion,
@@ -262,7 +263,6 @@ import { standingProposalCardId } from '../../agents/utils/host-teams';
 import { threadCardFields } from '../../agents/utils/host-thread-message';
 import { isHostToolCall } from '../../agents/utils/host-tool';
 import {
-  asArray,
   asRecord,
   asString,
   parseJsonColumn,
@@ -1019,6 +1019,14 @@ function callNotRunning(): ConflictException {
   return new ConflictException(
     'CALL_NOT_RUNNING',
     'this call is no longer running — message the team instead',
+  );
+}
+
+/** The refusal for an answer whose question nobody can be named for. */
+function answerAskerUnknown(): ConflictException {
+  return new ConflictException(
+    'ANSWER_ASKER_UNKNOWN',
+    'Not sent: Geniro cannot tell which agent asked this question. Write to the team and say which question you are answering.',
   );
 }
 
@@ -3514,11 +3522,11 @@ export class TeamExecutorService
     const owners = await Promise.all(
       rows.map((row) => unsentOwner(this.itemDao, run.id, row, lead, em)),
     );
-    if (owners.some(({ kind }) => kind === 'unknown')) {
-      throw new ConflictException(
-        'ANSWER_ASKER_UNKNOWN',
-        'Not sent: Geniro cannot tell which agent asked this question. Write to the team and say which question you are answering.',
-      );
+    if (
+      rows.length < new Set(resends).size ||
+      owners.some(({ kind }) => kind === 'unknown')
+    ) {
+      throw answerAskerUnknown();
     }
     const [memberId = lead, ...others] = new Set(
       owners.map((owner) => (owner.kind === 'asker' ? owner.memberId : lead)),
@@ -3538,10 +3546,10 @@ export class TeamExecutorService
         'Not sent: the agent that asked this question is no longer in the team. Write to the team instead.',
       );
     }
-    const [cardId] = asArray(
-      asRecord(parseJsonColumn(rows[0]?.payload ?? null))?.['cardIds'],
+    const [cardId = null] = cardIdsOf(
+      asRecord(parseJsonColumn(rows[0]?.payload ?? null)),
     );
-    return { memberId, cardId: asString(cardId) };
+    return { memberId, cardId };
   }
 
   /**
@@ -4125,11 +4133,21 @@ export class TeamExecutorService
     if (asked !== null) {
       assertNothingWithheld([asked]);
     }
-    const resend = await messageToResend(
-      { itemDao: this.itemDao, attachments: this.attachments },
-      runId,
-      em,
-    );
+    const owner =
+      asked === null
+        ? null
+        : await unsentOwner(this.itemDao, runId, asked, lead, em);
+    if (owner?.kind === 'unknown') {
+      throw answerAskerUnknown();
+    }
+    const resend =
+      owner?.kind === 'asker' && owner.memberId !== lead
+        ? null
+        : await messageToResend(
+            { itemDao: this.itemDao, attachments: this.attachments },
+            runId,
+            em,
+          );
     if (resend === null) {
       throw new ConflictException(
         'RUN_NOT_RESUMABLE',

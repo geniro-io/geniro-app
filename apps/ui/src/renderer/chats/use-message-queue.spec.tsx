@@ -436,6 +436,44 @@ describe('useMessageQueue drain', () => {
     },
   );
 
+  it.each(['the drain', 'Send now'])(
+    'hands the rewritten words of a refused resend back on %s while they are still queued',
+    async (by) => {
+      const queue = mount();
+      const refused = new Error(
+        `daemon POST /v1/teams/runs/run-1/messages failed (409): ${JSON.stringify({ code: 'ANSWER_ASKER_UNKNOWN', message: 'Not sent: …' })}`,
+      );
+      const givenBack: { text: string; queued: number }[] = [];
+      queue.current.handlersRef.current = {
+        ...handlersSending(() => Promise.reject(refused)),
+        giveBack: (runId, { text }) =>
+          givenBack.push({
+            text,
+            queued: (queue.current.queues[runId] ?? []).length,
+          }),
+      };
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', {
+          text: 'Tuesday',
+          images: [],
+          resends: ['d-1'],
+          resentText: 'Tuesday',
+        });
+      });
+      act(() => queue.current.edit(id, 'Tuesday morning'));
+
+      await act(() =>
+        by === 'the drain'
+          ? queue.current.drain('run-1')
+          : queue.current.steer(id),
+      );
+
+      expect(givenBack).toEqual([{ text: 'Tuesday morning', queued: 1 }]);
+      expect(queue.current.queues['run-1']).toEqual([]);
+    },
+  );
+
   it('reports a send whose answer stays lost, keeping the message queued', async () => {
     const queue = mount();
     const send = vi.fn(() => Promise.reject(timedOut()));

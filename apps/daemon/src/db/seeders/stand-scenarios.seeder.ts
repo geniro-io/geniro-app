@@ -6280,7 +6280,9 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
 /**
  * Team threads the user stopped with answers "Not sent", one per way the row
  * names who asked: the reviewer, the lead, by the words alone as rows once
- * were, and nobody. Two alike, so a desktop and a phone each press their own.
+ * were, and nobody. Beside each a thread whose only question has no answer on
+ * record, as a stop right after the press once left it. Two alike, so a desktop
+ * and a phone each press their own.
  */
 function writeUnsentAnswers(em: EntityManager, cwd: string): void {
   const team: Team = {
@@ -6289,6 +6291,14 @@ function writeUnsentAnswers(em: EntityManager, cwd: string): void {
       ...member,
       model: 'haiku',
     })),
+  };
+  const chatTeam = {
+    teamId: QUESTIONS_TEAM_ID,
+    snapshot: teamSnapshotOf(team),
+    members: [
+      { id: 'lead', agentKind: AgentKind.Claude },
+      { id: 'reviewer', agentKind: AgentKind.Claude },
+    ],
   };
   for (const [index, name] of ['desktop', 'phone'].entries()) {
     const id = `stand-unsent-answers-${name}`;
@@ -6328,14 +6338,7 @@ function writeUnsentAnswers(em: EntityManager, cwd: string): void {
       title: `Not sent answers — ${name}`,
       minutesAgo: 2 + index,
       cwd,
-      team: {
-        teamId: QUESTIONS_TEAM_ID,
-        snapshot: teamSnapshotOf(team),
-        members: [
-          { id: 'lead', agentKind: AgentKind.Claude },
-          { id: 'reviewer', agentKind: AgentKind.Claude },
-        ],
-      },
+      team: chatTeam,
       items: spreadOverMinutes(
         [
           say('Pick a store for the billing cache.'),
@@ -6352,6 +6355,32 @@ function writeUnsentAnswers(em: EntityManager, cwd: string): void {
             answerFor: 'lead',
           }),
           ...unsent('unknown', 'Tuesday', {}),
+        ],
+        10,
+      ),
+    });
+    writeChat(em, {
+      id: `${id}-unrecorded`,
+      title: `Not sent answer without a record — ${name}`,
+      minutesAgo: 4 + index,
+      cwd,
+      team: chatTeam,
+      items: spreadOverMinutes(
+        [
+          say('Pick a time for the billing job.'),
+          ...askUserQuestionRows({
+            memberId: 'reviewer',
+            toolId: `${id}-ask-time`,
+            cardId: `${id}-time`,
+            questions: [
+              {
+                header: 'time',
+                question: 'What time?',
+                options: [{ label: 'Noon' }],
+              },
+            ],
+          }),
+          ...unsent('unrecorded', 'Noon', {}),
         ],
         10,
       ),

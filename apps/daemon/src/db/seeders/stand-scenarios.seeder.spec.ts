@@ -1164,7 +1164,7 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
-  it('unsent-answers: two stopped team threads, each with four answers marked not sent', async () => {
+  it('unsent-answers: two stopped team threads, each with four answers marked not sent and one beside it with no answer on record', async () => {
     await seed(['unsent-answers']);
     for (const name of ['desktop', 'phone']) {
       const rows = await itemsOf(`${PREFIX}unsent-answers-${name}`);
@@ -1182,6 +1182,15 @@ describe('StandScenariosSeeder', () => {
         'Tuesday',
       ]);
       expect(marks).toHaveLength(4);
+
+      const first = await itemsOf(`${PREFIX}unsent-answers-${name}-unrecorded`);
+      expect(first.map(({ kind }) => kind)).toEqual([
+        'message',
+        'tool_call',
+        'approval_request',
+        'message',
+        'system',
+      ]);
     }
   });
 

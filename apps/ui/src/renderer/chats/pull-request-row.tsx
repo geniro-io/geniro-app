@@ -403,7 +403,7 @@ export function ThreadPullRequestRow({
           saysWhyUnread(result) ? (
             <span
               data-slot="pull-request-unread"
-              className="whitespace-normal text-hint">
+              className="whitespace-normal text-muted-foreground">
               {unreadLine(result, accessNoted)}
             </span>
           ) : undefined
@@ -432,7 +432,7 @@ export function ThreadPullRequestRow({
           {stale === null ? null : (
             <span
               data-slot="pull-request-stale"
-              className="hidden whitespace-normal text-hint pointer-coarse:block">
+              className="hidden whitespace-normal text-muted-foreground pointer-coarse:block">
               {stale}
             </span>
           )}
@@ -560,7 +560,7 @@ export function PullRequestListRow({
         <span
           data-slot="pull-request-unread"
           className={cn(
-            'text-hint',
+            'text-muted-foreground',
             whyBelow
               ? 'order-last basis-full'
               : 'min-w-0 flex-1 truncate max-sm:order-last max-sm:basis-full',
@@ -589,7 +589,7 @@ export function PullRequestListRow({
       {stale === null ? null : (
         <span
           data-slot="pull-request-stale"
-          className="order-last hidden basis-full text-hint pointer-coarse:block">
+          className="order-last hidden basis-full text-muted-foreground pointer-coarse:block">
           {stale}
         </span>
       )}

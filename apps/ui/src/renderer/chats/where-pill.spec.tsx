@@ -128,6 +128,15 @@ describe('WherePill', () => {
     expect(pill(el).textContent).toContain('main');
   });
 
+  it('leaves a phone room for a folder beside a long project name', () => {
+    const el = render({ folder: '/Users/me/code/geniro-app' });
+    const name = [...pill(el).querySelectorAll('span')].find(
+      (node) => node.textContent === 'Atlas',
+    )!;
+    expect(pill(el).textContent).toBe('inAtlas·geniro-app·main');
+    expect(name.className.split(' ')).toContain('max-sm:max-w-[80px]');
+  });
+
   it('choosing None under Project clears the project', () => {
     const onProjectChange = vi.fn();
     const el = render({ onProjectChange });

@@ -859,6 +859,34 @@ describe('mapEventToItem', () => {
     ).toEqual({ id: 'toolu_bash', workId: 'bash_1', stoppedByShutdown: true });
   });
 
+  it.each([
+    ['the CLI said', { outcome: 'failed' }, { outcome: 'failed' }],
+    [
+      'the daemon read its exit code',
+      {
+        ending: {
+          command: 'pnpm test',
+          exitCode: 1,
+          outputPath: null,
+          endedAt: null,
+        },
+      },
+      { outcome: 'failed', exitCode: 1 },
+    ],
+  ] as const)(
+    'keeps how a detached command ended when %s',
+    (_who, told, kept) => {
+      expect(
+        mapEventToItem({
+          type: 'shell_info',
+          toolCallId: 'toolu_bash',
+          workId: 'bash_1',
+          ...told,
+        })?.payload,
+      ).toEqual({ id: 'toolu_bash', workId: 'bash_1', ...kept });
+    },
+  );
+
   it('writes the launching call out even when the open names none', () => {
     // Both of the reader's match paths have to see a key: it looks the row up
     // by call, else by the CLI's own work id, and an omitted key and a null one

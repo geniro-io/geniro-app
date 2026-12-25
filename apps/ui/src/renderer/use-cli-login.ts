@@ -329,6 +329,9 @@ export function useCliLogin(
         return;
       }
       setError(null);
+      setLogin((held) =>
+        held !== null && isLoginOver(held.session) ? null : held,
+      );
       // A refusal of THIS press sets its own target below; one left from an
       // earlier server's refusal would place this press's error on that row.
       setErrorTarget(null);

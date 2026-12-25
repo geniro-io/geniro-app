@@ -387,4 +387,45 @@ describe('useChatChanges', () => {
     });
     expect(latest!.summary).toEqual({ files: 2, added: 3, removed: 3 });
   });
+
+  it('reads once more when the floor ends after a turn that came inside it', async () => {
+    vi.useFakeTimers();
+    try {
+      let disk = [change('a.ts', 1, 0)];
+      const getChangesSince = vi.fn(async () => reading(disk));
+      vi.stubGlobal('geniro', { getChangesSince });
+      const latest = await readHook(RUN_FOLDER, START_SHA);
+      disk = [change('a.ts', 1, 0), change('b.ts', 40, 2)];
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+        latest().refresh();
+        latest().refresh();
+      });
+      expect(getChangesSince).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_600_000);
+      });
+      expect(getChangesSince).toHaveBeenCalledTimes(2);
+      expect(latest().summary?.files).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes no owed read once the panel is gone', async () => {
+    vi.useFakeTimers();
+    try {
+      const getChangesSince = vi.fn(async () => reading([]));
+      vi.stubGlobal('geniro', { getChangesSince });
+      const latest = await readHook(RUN_FOLDER, START_SHA);
+      act(() => latest().refresh());
+      act(() => root!.unmount());
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getChangesSince).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

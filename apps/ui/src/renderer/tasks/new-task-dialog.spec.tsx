@@ -372,6 +372,41 @@ describe('the properties a draft carries', () => {
  * edit". Both a picture and a file are bound to a card by its id, so the
  * dialog stages them and hands them over beside the card's fields.
  */
+describe('a draft the daemon could not store', () => {
+  it('holds Add while the description is over the limit, keeping all of it, and takes no longer title than fits', () => {
+    const { onCreate } = open();
+    const area = document.body.querySelector<HTMLTextAreaElement>(
+      '#new-task-description',
+    )!;
+    const typeDescription = (text: string): void => {
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(area, text);
+        area.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    typeTitle('Long brief');
+    typeDescription('x'.repeat(20_001));
+    submit();
+
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(area.value).toHaveLength(20_001);
+    expect(document.body.textContent).toContain(
+      'The description is 1 characters over the 20,000 limit.',
+    );
+
+    typeDescription('x'.repeat(20_000));
+    submit();
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(
+      document.body.querySelector<HTMLInputElement>('#new-task-title')!
+        .maxLength,
+    ).toBe(200);
+  });
+});
+
 describe('what a draft stages for the card it becomes', () => {
   const description = (): HTMLTextAreaElement =>
     document.body.querySelector('#new-task-description') as HTMLTextAreaElement;

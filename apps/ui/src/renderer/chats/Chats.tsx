@@ -442,6 +442,7 @@ import { rowsShownOnCards } from './rows-shown-on-cards';
 import { useRunCommitMembers } from './run-commit-members';
 import type { RunConfigDraft } from './run-config';
 import {
+  type AppliedRunConfig,
   applyRunConfig,
   captureRunConfig,
   upsertRunConfig,
@@ -661,6 +662,15 @@ import {
   withDurableChatTurn,
   withDurableOpenTurns,
 } from './turn-duration';
+import {
+  type GoneFromPlace,
+  goneRecipientWords,
+  type NewChatPlace,
+  type UnsentMessage,
+  UnsentMessages,
+  type UnsentReason,
+  unsentWords,
+} from './unsent-messages';
 import { useAgentContextWindows } from './use-agent-context-windows';
 import { useAgentEfforts } from './use-agent-efforts';
 import { type AgentMcpScope, mcpScopeKey, useAgentMcp } from './use-agent-mcp';
@@ -735,6 +745,7 @@ import {
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
+import { failedRead } from './use-run-daemon-read';
 import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
 import { useRunSignIns } from './use-run-sign-ins';
@@ -855,6 +866,42 @@ interface ComposerProject {
   source: 'config' | 'manual' | 'folder';
 }
 const FOLDER_PROJECT: ComposerProject = { projectId: null, source: 'folder' };
+
+/** What came of a send from the new-chat box that made no chat. */
+interface NewChatRefusal {
+  reason: UnsentReason;
+  /** The strip that says it, or null where the branch's own strip does. */
+  strip: StripMessage | null;
+  failure: SendFailure | null;
+}
+interface NewChatSend {
+  /** The box its message is in. */
+  box: string;
+  place: NewChatPlace;
+  refusal: NewChatRefusal;
+}
+interface RefusedMessage {
+  place: NewChatPlace;
+  reason: UnsentReason;
+  /** The strip's sentence on screen, so it goes together with the message. */
+  shown: string | null;
+}
+const BRANCH_REFUSED: NewChatRefusal = {
+  reason: {
+    said: 'the branch change it waited for did not go through',
+    detail: null,
+    lost: false,
+  },
+  strip: null,
+  failure: null,
+};
+const noFolderRefusal = (missing: StripFailure): NewChatRefusal => ({
+  reason: { said: missing.reason, detail: missing.detail, lost: false },
+  strip: missing,
+  failure: null,
+});
+/** The strip that tells of an unsent message away from the new-chat page. */
+const UNSENT_SOURCE = 'unsent-message';
 const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_RUN_ROWS: readonly ChatRun[] = [];
@@ -1324,7 +1371,7 @@ export function Chats({
   onOpenTeam,
   onOpenProject,
   onOpenManagerMessage,
-  onOpenTerminal,
+  onToggleTerminal,
   onOpenAgentTerminal,
   terminalOpen = false,
   onFolderChange,
@@ -1436,11 +1483,11 @@ export function Chats({
    */
   onTitleChange?: (title: string | null) => void;
   /**
-   * Open a new tab of the shell's terminal panel in a folder. The panel spans
-   * the window below every view, so it is `App`'s; absent in a harness, which
-   * hides the control that would call it.
+   * Show the shell's terminal panel in a folder, or hide it. The panel spans
+   * the window below every view, so it is `App`'s; absent in a harness and on a
+   * paired device, which hides the control that would call it.
    */
-  onOpenTerminal?: (cwd: string) => void;
+  onToggleTerminal?: (cwd: string) => void;
   /** Open a terminal tab for a team member: its name, folder and colour. */
   onOpenAgentTerminal?: (agent: AgentTerminal) => void;
   /** Whether the shell's terminal panel is showing, for the header's Terminal button. */
@@ -1842,9 +1889,10 @@ export function Chats({
    * `error`: it is a partial success — the rest of the configuration applied —
    * and it is reported through the composer's notice strip, in amber.
    */
-  const [runConfigBranchNotice, setRunConfigBranchNotice] = useState<
-    string | null
-  >(null);
+  const [runConfigBranchNotice, setRunConfigBranchNotice] = useState<{
+    cwd: string;
+    message: string;
+  } | null>(null);
   /**
    * The user's fast actions — read here rather than in the bar, because the
    * composer is what a press writes into and this screen already owns that
@@ -1852,12 +1900,12 @@ export function Chats({
    */
   const [fastActions, setFastActions] = useState<FastAction[]>([]);
   /**
-   * How many fast actions have been pressed this session. Not a statistic — it
-   * is what the caret effect below keys on, since the interesting moment is
-   * "another press happened" and two presses of the same action are two of
-   * them.
+   * How many times a press wrote into the new-chat box: a fast action, or an
+   * unsent message opened again. Not a statistic — it is what the caret effect
+   * below keys on, since the interesting moment is "another press happened"
+   * and two presses of the same action are two of them.
    */
-  const [fastActionPresses, setFastActionPresses] = useState(0);
+  const [composerFocusRequests, setComposerFocusRequests] = useState(0);
   /** The new-chat textarea, so a pressed action can put the cursor back in it. */
   const composerFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
@@ -2000,6 +2048,9 @@ export function Chats({
       setInput(incoming?.text ?? '');
       attachments.restore(incoming?.images ?? []);
       composerOwnerRef.current = to ?? NEW_CHAT_DRAFT;
+      if (from === null) {
+        leaveNewChat();
+      }
     },
     [attachments],
   );
@@ -2088,24 +2139,188 @@ export function Chats({
     [attachments],
   );
 
-  /** Move the new-chat box's contents to the thread its message started, ahead of opening it. */
-  const handDraftTo = useLatestCallback(
-    (runId: string): void => {
-      const onScreen = composerOwnerRef.current === NEW_CHAT_DRAFT;
-      const draft = onScreen
-        ? { text: composerText.get(), images: attachmentsRef.current }
-        : draftsRef.current.get(NEW_CHAT_DRAFT);
-      if (draft !== undefined) {
-        draftsRef.current.set(runId, draft);
-      }
-      draftsRef.current.delete(NEW_CHAT_DRAFT);
-      if (onScreen) {
+  /** Move one box's contents, on screen or parked, to another. */
+  const moveDraft = useLatestCallback(
+    (from: string, to: string): void => {
+      const onScreen = composerOwnerRef.current;
+      const draft =
+        onScreen === from
+          ? { text: composerText.get(), images: attachmentsRef.current }
+          : draftsRef.current.get(from);
+      draftsRef.current.delete(from);
+      if (onScreen === from) {
         setInput('');
         attachments.restore([]);
         attachmentsRef.current = [];
       }
+      if (draft === undefined) {
+        return;
+      }
+      if (onScreen === to) {
+        setInput(draft.text);
+        attachments.restore(draft.images);
+        attachmentsRef.current = draft.images;
+      } else {
+        draftsRef.current.set(to, draft);
+      }
     },
     [attachments],
+  );
+
+  /**
+   * The send under way from the new-chat box, and the box its message is in:
+   * that one, until the user leaves it, then one of the send's own, then the
+   * thread it made. Never decided by comparing texts: two drafts may read alike.
+   */
+  const newChatSend = useRef<NewChatSend | null>(null);
+  /** The message in the new-chat box that was sent from it and not taken. */
+  const refusedHere = useRef<RefusedMessage | null>(null);
+  /**
+   * The new chats that were not made and are no longer in the new-chat box.
+   * Their text goes back there on a press only, together with the place it was
+   * written for: the box may be another project's by then.
+   */
+  const [unsentMessages, setUnsentMessages] = useState<
+    readonly UnsentMessage[]
+  >([]);
+  /**
+   * Counts the new chats begun on the new-chat page. Leaving that page, or
+   * pressing New chat on it, ends the one there: its message, on its way or
+   * refused, takes its box along, and what is written next is another chat's.
+   */
+  const newChatVisit = useRef(0);
+  /** Move the new-chat box's contents to a box of their own. */
+  const partFromNewChat = useLatestCallback((): string => {
+    newChatVisit.current += 1;
+    const box = `${NEW_CHAT_DRAFT}:${newChatVisit.current}`;
+    moveDraft(NEW_CHAT_DRAFT, box);
+    sendAttempts.handOver(NEW_CHAT_DRAFT, box);
+    return box;
+  }, []);
+  const keepUnsent = useLatestCallback(
+    (message: Omit<UnsentMessage, 'text'>): void => {
+      const { text } = draftsRef.current.get(message.box) ?? { text: '' };
+      setUnsentMessages((held) => [...held, { ...message, text }]);
+    },
+    [],
+  );
+  const leaveNewChat = useLatestCallback((): void => {
+    const send = newChatSend.current;
+    const refused = refusedHere.current;
+    if (send !== null) {
+      newChatSend.current = null;
+      send.place = newChatPlace();
+      send.box = partFromNewChat();
+      pendingSends.handOver(NEW_CHAT_DRAFT, send.box);
+      return;
+    }
+    if (refused === null) {
+      newChatVisit.current += 1;
+      return;
+    }
+    refusedHere.current = null;
+    setSendFailure(null);
+    setError((shown) =>
+      shown !== null && stripMessageOf(shown).message === refused.shown
+        ? null
+        : shown,
+    );
+    const now = newChatPlace();
+    // The branch moves without the user, or stays where it could not be moved
+    // from; the message keeps the one it was written for until they pick.
+    const branch =
+      refused.place.setup.cwd === now.setup.cwd
+        ? (refused.place.setup.branch ?? now.setup.branch)
+        : now.setup.branch;
+    const place = { ...now, setup: { ...now.setup, branch } };
+    const box = partFromNewChat();
+    if (draftsRef.current.has(box)) {
+      keepUnsent({ box, place, reason: refused.reason });
+    }
+  }, []);
+  /** The new chat turned to another place under a message on its way: what is written next is another chat's. */
+  const leaveSending = useLatestCallback((): void => {
+    if (newChatSend.current !== null) {
+      leaveNewChat();
+    }
+  }, []);
+  /** The user picked the new chat's branch: a refused message is for that one now. */
+  const pickBranch = useLatestCallback((): void => {
+    leaveSending();
+    const refused = refusedHere.current;
+    if (refused !== null) {
+      const { place } = refused;
+      refusedHere.current = {
+        ...refused,
+        place: { ...place, setup: { ...place.setup, branch: null } },
+      };
+    }
+  }, []);
+  /** Another device changed the new chat's folder: a message not taken yet stays with the old one. */
+  const leaveUnsent = useLatestCallback((): void => {
+    if (newChatSend.current !== null || refusedHere.current !== null) {
+      leaveNewChat();
+    }
+  }, []);
+  /**
+   * A new chat was not made. Its message stays in the new-chat box while the
+   * user is still on that chat and has not written over it, and is kept with
+   * its place otherwise.
+   */
+  const newChatNotMade = useLatestCallback(
+    (
+      send: NewChatSend,
+      { typed, sentKeys }: SentDraft,
+      images: StagedAttachment[],
+    ): void => {
+      const { box, place, refusal } = send;
+      const { reason, strip, failure } = refusal;
+      const held =
+        composerOwnerRef.current === box
+          ? { text: composerText.get(), images: attachmentsRef.current }
+          : draftsRef.current.get(box);
+      const whole =
+        held !== undefined &&
+        held.text.startsWith(typed) &&
+        sentKeys.every((key) => held.images.some((image) => image.key === key));
+      if (whole && box === NEW_CHAT_DRAFT) {
+        // With no folder yet it was written for no place: it goes wherever the
+        // user picks next, as any draft does.
+        if (place.setup.cwd !== '') {
+          refusedHere.current = {
+            place,
+            reason,
+            shown: strip === null ? null : stripMessageOf(strip).message,
+          };
+        }
+        if (failure !== null) {
+          setSendFailure({ box, ...failure, retry: true });
+        }
+        if (strip !== null) {
+          setError(strip);
+        }
+        return;
+      }
+      if (!whole) {
+        newChatVisit.current += 1;
+        send.box = `${NEW_CHAT_DRAFT}:${newChatVisit.current}`;
+        draftsRef.current.set(send.box, { text: typed, images });
+        sendAttempts.handOver(box, send.box);
+        if (box !== NEW_CHAT_DRAFT && draftsRef.current.has(box)) {
+          keepUnsent({ box, place, reason: null });
+        }
+      }
+      keepUnsent({ box: send.box, place, reason });
+      if (shownBox() !== NEW_CHAT_DRAFT) {
+        setError({
+          message: `${unsentWords({ place, reason })} It waits under New chat.`,
+          detail: reason.detail,
+          reason: reason.said,
+          source: UNSENT_SOURCE,
+        });
+      }
+    },
+    [],
   );
 
   /**
@@ -2585,14 +2800,22 @@ export function Chats({
   }, [active]);
 
   // A remembered team target can be gone (deleted/renamed on the Teams
-  // page): once the library has ACTUALLY loaded, fall back instead of keeping
-  // a dead selection. Gated on teamsLoaded so the initial empty list (or
-  // a failed fetch) never clobbers a target the restore just set.
-  useEffect(() => {
-    if (teamsLoaded && teamSlug && !teams.some((wf) => wf.slug === teamSlug)) {
-      setTarget(CLI_KINDS[0]!);
+  // page). Gated on teamsLoaded so the initial empty list (or a failed fetch)
+  // never clobbers a target the restore just set.
+  const targetTeamGone =
+    teamsLoaded &&
+    teamSlug !== null &&
+    !teams.some((library) => library.slug === teamSlug);
+  /** The projects and teams listed since this screen opened, so one deleted under a message is still named. */
+  const listedNames = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    for (const { id, name } of projects) {
+      listedNames.current.set(id, name);
     }
-  }, [teamsLoaded, teamSlug, teams]);
+    for (const { slug, name } of teams) {
+      listedNames.current.set(`team:${slug}`, name);
+    }
+  }, [projects, teams]);
 
   /** Composer target change — remembered as the default for next time. */
   const changeTarget = useLatestCallback((value: string): void => {
@@ -3878,6 +4101,14 @@ export function Chats({
   const folderPicks = useRef({ started: 0, open: 0 });
   const runConfigEdits = useRef({ started: 0, open: 0 });
 
+  /** Take a folder picked elsewhere: a message refused in the old one stays with it. */
+  const followFolder = useLatestCallback((picked: string | null): void => {
+    if (picked !== folder) {
+      leaveUnsent();
+      setFolder(picked);
+    }
+  }, []);
+
   // A read that began before a pick here, or lands while its write is still
   // in flight, would put the old folder back: it is dropped, and the read
   // after the write settles takes its place.
@@ -3895,7 +4126,7 @@ export function Chats({
         if (picks.started !== startedAt || picks.open > 0) {
           return;
         }
-        setFolder(s.projectFolder);
+        followFolder(s.projectFolder);
         setRecentFolders(s.recentFolders ?? []);
         if (s.projectFolder) {
           setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
@@ -4946,9 +5177,9 @@ export function Chats({
   const pickFolder = useLatestCallback(async (): Promise<void> => {
     const chosen = await window.geniro.pickProjectFolder();
     if (chosen) {
-      chooseFolder(chosen);
+      pickChatFolder(chosen);
     }
-  }, [chooseFolder]);
+  }, []);
 
   const projectFolder =
     projects.find((project) => project.id === composerProject.projectId)
@@ -4988,6 +5219,34 @@ export function Chats({
       return { cwd: chosen };
     },
     [folder, chooseFolder, recentFolders, projectFolder],
+  );
+  /** The branch change still under way in a folder, and whether it went through. */
+  const branchMove = useRef<{
+    cwd: string;
+    branch: string | null;
+    done: Promise<boolean>;
+  } | null>(null);
+  const trackBranchMove = useLatestCallback(
+    (cwd: string, branch: string | null, done: Promise<boolean>): void => {
+      const move = { cwd, branch, done };
+      branchMove.current = move;
+      void done.finally(() => {
+        if (branchMove.current === move) {
+          branchMove.current = null;
+        }
+      });
+    },
+    [],
+  );
+  /**
+   * Waits for a branch change still under way in `cwd`, so no agent starts on
+   * a branch about to move under it. False when it was refused: the message
+   * stays in its box under the strip that says why.
+   */
+  const branchSettled = useLatestCallback(
+    async (cwd: string): Promise<boolean> =>
+      branchMove.current?.cwd === cwd ? await branchMove.current.done : true,
+    [],
   );
   const hasStartFolder = Boolean(folder) || projectFolder !== '';
   useEffect(() => {
@@ -5078,6 +5337,29 @@ export function Chats({
     }
   }, [chooseConfigDir, agentKind]);
 
+  /**
+   * The effort remembered for `kind`, unless its model's own list says it has
+   * no such level: the chip then reads "default", and the run starts there too.
+   * The word stays remembered for a model that does take it.
+   */
+  const offeredEffort = (kind: CliKind): string | undefined => {
+    const effort = efforts[kind];
+    if (
+      effort === undefined ||
+      models[kind] === undefined ||
+      kind !== modelKind ||
+      models[kind] !== effortModel
+    ) {
+      return effort;
+    }
+    const levels = agentEfforts.efforts;
+    const refused =
+      levels.length > 0
+        ? !levels.some((level) => level.id === effort)
+        : agentEfforts.unavailableReason !== null;
+    return refused ? undefined : effort;
+  };
+
   /** The composer's chips as a new chat takes them, read when Send is pressed. */
   const composerChatFields = useLatestCallback(
     () => ({
@@ -5087,7 +5369,7 @@ export function Chats({
       ...(models[agentKind] ? { model: models[agentKind] } : {}),
       // Same rule as the model: omitted entirely on the CLI default. A CLI
       // with no effort control never has an entry, since its chip is absent.
-      ...(efforts[agentKind] ? { effort: efforts[agentKind] } : {}),
+      ...(offeredEffort(agentKind) ? { effort: offeredEffort(agentKind) } : {}),
       // Same rule again. Held true by `changeModel`, which clears the
       // remembered size whenever the model changes — the chip's own
       // rendering does not, since it draws the default sentinel for a size
@@ -5146,18 +5428,46 @@ export function Chats({
 
   // The folder's own project, by the rule a new run follows; asked again when
   // the projects change, so one made or moved meanwhile is seen.
-  // A chosen project deleted since falls back to the folder's own, so the chip
-  // and the run agree; an unanswered list keeps the choice.
+  // An unanswered list keeps the choice.
   const chosenProjectGone =
     projectRefs !== null &&
-    composerProject.source !== 'folder' &&
     composerProject.projectId !== null &&
+    (composerProject.source !== 'folder' ||
+      listedNames.current.has(composerProject.projectId)) &&
     !projectRefs.some((project) => project.id === composerProject.projectId);
+  /**
+   * The new chat's team or project was deleted. An empty box falls back to the
+   * default agent and the folder's own project; one that holds a message keeps
+   * both, and its Send waits until the user picks who and what it is for.
+   */
+  const recipientGone = targetTeamGone || chosenProjectGone;
+  const settleGoneRecipient = useLatestCallback((): void => {
+    const empty =
+      composerOwnerRef.current === NEW_CHAT_DRAFT
+        ? composerText.get() === '' && attachmentsRef.current.length === 0
+        : !draftsRef.current.has(NEW_CHAT_DRAFT);
+    if (targetTeamGone && empty) {
+      setTarget(CLI_KINDS[0]!);
+    }
+    if (chosenProjectGone) {
+      setComposerProject((current) =>
+        empty ? FOLDER_PROJECT : { ...current, source: 'manual' },
+      );
+    }
+  }, []);
   useEffect(() => {
+    if (recipientGone) {
+      settleGoneRecipient();
+    }
+  }, [recipientGone, activeRunId, unsentMessages, settleGoneRecipient]);
+  /** A folder picked by hand: also the answer to where a deleted project's message goes. */
+  const pickChatFolder = useLatestCallback((chosen: string): void => {
+    leaveSending();
     if (chosenProjectGone) {
       setComposerProject(FOLDER_PROJECT);
     }
-  }, [chosenProjectGone]);
+    chooseFolder(chosen);
+  }, []);
 
   const folderProjectFor = composerProject.source === 'folder' ? folder : null;
   useEffect(() => {
@@ -5210,8 +5520,8 @@ export function Chats({
     [chatApi],
   );
 
-  /** A refused settings change whose thread was no longer open, by run id: said once that thread opens again. */
-  const lateSettingsFailures = useRef(new Map<string, StripFailure>());
+  /** What failed in a thread that was not open, a settings change or its first message, by run id: said once that thread opens. */
+  const lateFailures = useRef(new Map<string, StripFailure>());
   /** How a settings change of `runId` ended: the strip belongs to the open thread, so another thread's refusal waits for its own. */
   const settleSettingsChange = useLatestCallback(
     (runId: string, source: string, failure: StripFailure | null): void => {
@@ -5219,7 +5529,7 @@ export function Chats({
         setError(failure ?? clearFailureFrom(source));
         return;
       }
-      const late = lateSettingsFailures.current;
+      const late = lateFailures.current;
       if (failure !== null) {
         late.set(runId, failure);
       } else if (late.get(runId)?.source === source) {
@@ -5232,9 +5542,9 @@ export function Chats({
     if (activeRunId === null) {
       return;
     }
-    const late = lateSettingsFailures.current.get(activeRunId);
+    const late = lateFailures.current.get(activeRunId);
     if (late !== undefined) {
-      lateSettingsFailures.current.delete(activeRunId);
+      lateFailures.current.delete(activeRunId);
       setError(late);
     }
   }, [activeRunId, setError]);
@@ -5574,9 +5884,34 @@ export function Chats({
     agentsApi,
   ]);
 
+  /** What is on screen: an open thread, the new-chat page, or a phone's list. */
+  const shownBox = useLatestCallback(
+    (): string | null =>
+      activeRunIdRef.current ?? (phoneListPage ? null : NEW_CHAT_DRAFT),
+    [],
+  );
+  const onNewChatPage = active && activeRunId === null && !phoneListPage;
+  useLayoutEffect(() => {
+    if (onNewChatPage) {
+      setError(clearFailureFrom(UNSENT_SOURCE));
+    } else {
+      leaveNewChat();
+    }
+  }, [onNewChatPage, setError, leaveNewChat]);
+  /**
+   * The place a chat is started from. It takes a while to create, and opening
+   * it anywhere else would hand it the words the user is typing there.
+   */
+  const shownPlace = useLatestCallback((): string => {
+    const box = shownBox();
+    return box === NEW_CHAT_DRAFT
+      ? `${NEW_CHAT_DRAFT}:${newChatVisit.current}`
+      : (box ?? '');
+  }, []);
+
   /**
    * Take over one of those conversations: create a chat bound to it and open
-   * it.
+   * it, unless the user has gone elsewhere meanwhile.
    *
    * The new run's cwd is the SESSION's, never the composer's — a resumed
    * conversation is about the tree it was reasoning over, and continuing it
@@ -5596,6 +5931,7 @@ export function Chats({
       }
       setResumingSessionId(session.id);
       setSessionsError(null);
+      const from = shownPlace();
       try {
         const run = await chatApi.createChat({
           createChatDto: {
@@ -5609,7 +5945,9 @@ export function Chats({
             ...(await chatGitStamp(session.cwd)),
             ...(session.title ? { title: session.title } : {}),
             ...(models[sessionAgent] ? { model: models[sessionAgent] } : {}),
-            ...(efforts[sessionAgent] ? { effort: efforts[sessionAgent] } : {}),
+            ...(offeredEffort(sessionAgent)
+              ? { effort: offeredEffort(sessionAgent) }
+              : {}),
             ...(modelParameters[sessionAgent]
               ? { modelParameters: modelParameters[sessionAgent] }
               : {}),
@@ -5635,7 +5973,9 @@ export function Chats({
         });
         addRun(run);
         setSessionPickerOpen(false);
-        await activateRun(run.id);
+        if (shownPlace() === from) {
+          await activateRun(run.id);
+        }
       } catch (err) {
         setSessionsError(daemonErrorDetail(err));
       } finally {
@@ -5673,6 +6013,7 @@ export function Chats({
   const ensureRun = useLatestCallback(
     async (
       firstMessage: string,
+      sent: NewChatSend,
       onCreated: (run: ChatRun) => void,
     ): Promise<{
       runId: string;
@@ -5684,19 +6025,25 @@ export function Chats({
       const composer = composerChatFields();
       const answer = await ensureFolder('chat');
       if ('missing' in answer) {
-        setError(answer.missing);
+        sent.refusal = noFolderRefusal(answer.missing);
         return null;
       }
       const cwd = answer.cwd;
+      if (!(await branchSettled(cwd))) {
+        return null;
+      }
       const run = await startChatFrom(
         sendAttempts,
-        NEW_CHAT_DRAFT,
+        sent,
         ['chat', cwd, composer],
         (runId) => createChatRun(cwd, composer, firstMessage, runId),
       );
       addRun(run);
+      const stayed = sent.box === shownBox();
       onCreated(run);
-      await activateRun(run.id);
+      if (stayed) {
+        await activateRun(run.id);
+      }
       return { runId: run.id, created: run };
     },
     [ensureFolder, composerChatFields, createChatRun, activateRun, addRun],
@@ -5707,17 +6054,27 @@ export function Chats({
    *  re-mark every other row in the same frame. */
   const closeOpenThread = useLatestCallback((): void => {
     deactivateRun();
+    if (chosenProjectGone) {
+      settleGoneRecipient();
+      return;
+    }
     setComposerProject((current) =>
       current.source === 'folder' ? current : FOLDER_PROJECT,
     );
-  }, [deactivateRun]);
+  }, [deactivateRun, settleGoneRecipient]);
 
   /** The sidebar's + : back to the new-run composer. Nothing is created —
-   *  the run (chat or team) is only seeded when the composer sends. */
+   *  the run (chat or team) is only seeded when the composer sends. The
+   *  branch is read here too: pressed on the new-chat page, nothing else is. */
   const newChat = useLatestCallback((): void => {
+    leaveNewChat();
     closeOpenThread();
+    if (recipientGone) {
+      settleGoneRecipient();
+    }
     refreshRuns();
-  }, [closeOpenThread, refreshRuns]);
+    void git.refresh();
+  }, [leaveNewChat, closeOpenThread, refreshRuns]);
 
   useEffect(() => {
     if (!active || firstLaunchAgent === null) {
@@ -6252,7 +6609,12 @@ export function Chats({
     // An image on its own is a complete message; only the fully empty composer
     // is a no-op. A paste still being read is refused rather than sent without
     // the image — see `useAttachments`' `reading`.
-    if ((!text && images.length === 0) || streaming || attachBusy) {
+    if (
+      (!text && images.length === 0) ||
+      streaming ||
+      attachBusy ||
+      recipientGone
+    ) {
       return;
     }
     setError(null);
@@ -6264,24 +6626,45 @@ export function Chats({
       return;
     }
     const draft = { typed, text, sentKeys };
-    let box = NEW_CHAT_DRAFT;
+    const staged = attachments.attachments;
+    const sent: NewChatSend = {
+      box: NEW_CHAT_DRAFT,
+      place: newChatPlace(),
+      refusal: BRANCH_REFUSED,
+    };
+    newChatSend.current = sent;
+    refusedHere.current = null;
+    let started = false;
+    /** The chat is made: its message moves to its own box before it opens. */
+    const made = (runId: string): void => {
+      started = true;
+      if (newChatSend.current === sent) {
+        newChatSend.current = null;
+      }
+      moveDraft(sent.box, runId);
+      pendingSends.handOver(sent.box, runId);
+      sent.box = runId;
+    };
     try {
       // A team target ALWAYS seeds a fresh run — never routes the task
       // into whatever run happens to be open (activateRun leaves the old room).
       if (teamSlug) {
         const answer = await ensureFolder('run');
         if ('missing' in answer) {
-          setError(answer.missing);
+          sent.refusal = noFolderRefusal(answer.missing);
           return;
         }
         const cwd = answer.cwd;
         const project = projectFieldOf(composerProject);
+        if (!(await branchSettled(cwd))) {
+          return;
+        }
         const run = await teamApi.startTeamRun({
           slug: teamSlug,
           // A team run snapshots the instructions exactly as a chat does;
           // every agent node then composes them behind its own role.
           runTeamDto: {
-            runId: sendAttempts.next(NEW_CHAT_DRAFT, draft, [
+            runId: sendAttempts.next(sent.box, draft, [
               'team',
               teamSlug,
               cwd,
@@ -6297,17 +6680,18 @@ export function Chats({
             ...project,
           },
         });
-        sendAttempts.settle(NEW_CHAT_DRAFT);
-        handDraftTo(run.id);
-        pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
-        box = run.id;
+        sendAttempts.settle(sent.box);
+        const stayed = sent.box === shownBox();
+        made(run.id);
         addRun(run);
-        await activateRun(run.id);
-        // A run can fail-fast within the activation window (missing CLI →
-        // instant terminal item in the replayed history); re-arming Stop then
-        // would wedge the composer on a run that will emit nothing more.
-        if (!sawTerminalRef.current) {
-          setStreaming(true);
+        if (stayed) {
+          await activateRun(run.id);
+          // A run can fail-fast within the activation window (missing CLI →
+          // instant terminal item in the replayed history); re-arming Stop then
+          // would wedge the composer on a run that will emit nothing more.
+          if (!sawTerminalRef.current) {
+            setStreaming(true);
+          }
         }
         await whenDrawn(run.id);
         clearSent(run.id, draft);
@@ -6315,11 +6699,7 @@ export function Chats({
       }
       // The message moves to the new thread's own box before that thread opens,
       // and waits there until the daemon confirms it.
-      const target = await ensureRun(text, (run) => {
-        handDraftTo(run.id);
-        pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
-        box = run.id;
-      });
+      const target = await ensureRun(text, sent, (run) => made(run.id));
       if (!target) {
         return;
       }
@@ -6340,26 +6720,42 @@ export function Chats({
       await whenShown(target.runId);
       confirmSend(target.runId, attempt.id);
     } catch (err) {
-      if (await confirmedByTranscript(box)) {
-        return;
-      }
-      if (box === NEW_CHAT_DRAFT) {
-        sendAttempts.failed(box, daemonErrorDetail(err) !== null);
-      } else if (daemonAnswerLost(err)) {
-        answerLost(box);
-      }
-      const openRunId = activeRunIdRef.current;
-      if (openRunId !== null && openRunId !== box) {
-        return;
-      }
+      const { box } = sent;
       const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
       const refused = stripFailureOf(err, { action: 'start the chat' });
       const { message, detail } = lost ?? refused;
-      setError(lost === null ? refused : message);
+      if (!started) {
+        sendAttempts.failed(box, daemonErrorDetail(err) !== null);
+        sent.refusal = {
+          reason: { said: refused.reason, detail, lost: lost !== null },
+          strip: lost === null ? refused : message,
+          failure: { message, detail },
+        };
+        return;
+      }
+      if (await confirmedByTranscript(box)) {
+        return;
+      }
+      if (lost !== null) {
+        answerLost(box);
+      }
       setSendFailure({ box, message, detail, retry: true });
+      if (shownBox() !== box) {
+        // The user is reading another thread: its strip and its Stop are its
+        // own, so this thread says it once it opens.
+        lateFailures.current.set(box, { ...refused, message });
+        return;
+      }
+      setError(lost === null ? refused : message);
       setStreaming(false);
     } finally {
-      pendingSends.end(box, pending);
+      if (newChatSend.current === sent) {
+        newChatSend.current = null;
+      }
+      pendingSends.end(sent.box, pending);
+      if (!started) {
+        newChatNotMade(sent, draft, staged);
+      }
     }
   }, [
     streaming,
@@ -8301,7 +8697,7 @@ export function Chats({
   // to run a second read for a read-only branch chip beside its own cwd; that
   // chip is gone, and keeping the read alive would mean an IPC call per run
   // whose only surviving effect was an error strip about a control nobody sees.
-  const git = useGitInfo(folder);
+  const git = useGitInfo(folder, onNewChatPage);
 
   /**
    * Press a fast action: write its description into the message box.
@@ -8322,7 +8718,41 @@ export function Chats({
     // A COUNTER rather than a direct focus call: the caret belongs at the end
     // of the text this press just added, and the textarea's DOM value is still
     // the old one until React commits. The effect below runs after that.
-    setFastActionPresses((n) => n + 1);
+    setComposerFocusRequests((n) => n + 1);
+  }, []);
+
+  const goneProjectName = (id: string | null): string | null =>
+    id === null ? null : (listedNames.current.get(id) ?? null);
+  const listedTeamName = (slug: string): string =>
+    listedNames.current.get(`team:${slug}`) ?? slug;
+  /** The new chat as its page stands. */
+  const newChatPlace = useLatestCallback((): NewChatPlace => {
+    const { projectId, source } = composerProject;
+    const project = projects.find(({ id }) => id === projectId);
+    const cwd = folder ?? projectFolder;
+    const move = branchMove.current;
+    const setup = captureRunConfig({
+      name: '',
+      target,
+      cwd,
+      branch:
+        (move?.cwd === cwd ? move.branch : null) ??
+        (git.info.isRepo ? git.info.branch : null),
+      configDir,
+      models,
+      efforts,
+      contextWindows,
+      modelParameters,
+      approval: approvalMode,
+      projectId,
+    });
+    return {
+      setup,
+      projectSource: source,
+      projectName: project?.name ?? goneProjectName(projectId),
+      teamName: teamSlug === null ? null : listedTeamName(teamSlug),
+      otherFolder: project !== undefined && project.folder !== cwd,
+    };
   }, []);
 
   /**
@@ -8332,7 +8762,7 @@ export function Chats({
    * the user has looked at anything.
    */
   useEffect(() => {
-    if (fastActionPresses === 0) {
+    if (composerFocusRequests === 0) {
       return;
     }
     const field = composerFieldRef.current;
@@ -8341,7 +8771,7 @@ export function Chats({
     }
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
-  }, [fastActionPresses]);
+  }, [composerFocusRequests]);
 
   /**
    * Edits the configurations as they stand in settings.json, drawn at once and
@@ -8522,6 +8952,78 @@ export function Chats({
     ],
   );
 
+  /** Take a configuration's folder to its branch, or say why it stays: whether it is there. */
+  const switchToConfigBranch = useLatestCallback(
+    async (asked: string, cwd: string, branch: string): Promise<boolean> => {
+      const tell = (message: string): void =>
+        setRunConfigBranchNotice({ cwd, message });
+      try {
+        const info = await window.geniro.getGitInfo(cwd);
+        if (!info.isRepo) {
+          tell(
+            `${asked} the branch ${branch}, but that folder is not a git repository.`,
+          );
+          return false;
+        }
+        if (info.branch === branch) {
+          return true;
+        }
+        const result = await window.geniro.switchBranch(cwd, branch);
+        // `?? null`, never a bare read: this crosses the IPC boundary, and a
+        // reply without the field would otherwise take the worktree arm and
+        // name the folder `undefined` to the user.
+        const heldBy = result.worktree ?? null;
+        if (result.ok) {
+          if (result.error !== null) {
+            tell(result.error);
+          }
+        } else {
+          tell(
+            // The worktree refusal states the PATH, which the generic wrapping
+            // would not: git's own refusal is not something the user can act on
+            // without knowing where the branch actually is, and this is the one
+            // surface that cannot offer to go there (see `composerNotice`).
+            heldBy === null
+              ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${branch}: ${result.error}`
+              : `${asked} ${branch}, which is checked out in the worktree at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
+          );
+        }
+        return result.ok;
+      } catch (err) {
+        tell(stripFailureOf(err, { action: `switch to ${branch}` }).message);
+        return false;
+      } finally {
+        // Re-read whatever came of it: the chip must show the branch the folder
+        // is ACTUALLY on, and one already selected is read for nothing else.
+        await git.refresh(cwd);
+      }
+    },
+    [git, setRunConfigBranchNotice],
+  );
+
+  /** Point the new chat at a place: its folder, project, agent or team, and branch. */
+  const seedNewChat = useLatestCallback(
+    (
+      applied: AppliedRunConfig,
+      project: ComposerProject,
+      asked: string,
+    ): void => {
+      if (applied.cwd !== '') {
+        chooseFolder(applied.cwd);
+      }
+      setComposerProject(project);
+      seedComposerTarget(applied);
+      if (applied.branch !== null) {
+        trackBranchMove(
+          applied.cwd,
+          applied.branch,
+          switchToConfigBranch(asked, applied.cwd, applied.branch),
+        );
+      }
+    },
+    [chooseFolder, seedComposerTarget, trackBranchMove, switchToConfigBranch],
+  );
+
   /**
    * Start the new-chat screen from a saved configuration: seed every chip it
    * names, then take the folder to its branch.
@@ -8533,7 +9035,7 @@ export function Chats({
    * together is what deleted this feature once already.
    */
   const applyRunConfigToComposer = useLatestCallback(
-    async (config: RunConfig): Promise<void> => {
+    (config: RunConfig): void => {
       const applied = applyRunConfig(config);
       if (applied === null) {
         setError(
@@ -8556,57 +9058,76 @@ export function Chats({
       newChat();
       setMobileComposeOpen(true);
 
-      chooseFolder(applied.cwd);
-      setComposerProject(
+      seedNewChat(
+        applied,
         applied.projectId === null
           ? FOLDER_PROJECT
           : { projectId: applied.projectId, source: 'config' },
+        `“${config.name}” names`,
       );
-      seedComposerTarget(applied);
-      if (applied.branch === null) {
-        return;
-      }
-      const info = await window.geniro.getGitInfo(applied.cwd);
-      if (!info.isRepo) {
-        setRunConfigBranchNotice(
-          `“${config.name}” names the branch ${applied.branch}, but that folder is not a git repository.`,
-        );
-        return;
-      }
-      if (info.branch === applied.branch) {
-        return;
-      }
-      const result = await window.geniro.switchBranch(
-        applied.cwd,
-        applied.branch,
-      );
-      if (!result.ok) {
-        // `?? null`, never a bare read: this crosses the IPC boundary, and a
-        // reply without the field would otherwise take the worktree arm and
-        // name the folder `undefined` to the user.
-        const heldBy = result.worktree ?? null;
-        setRunConfigBranchNotice(
-          // The worktree refusal states the PATH, which the generic wrapping
-          // would not: git's own refusal is not something the user can act on
-          // without knowing where the branch actually is, and this is the one
-          // surface that cannot offer to go there (see `composerNotice`).
-          heldBy === null
-            ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${applied.branch}: ${result.error}`
-            : `“${config.name}” names ${applied.branch}, which is checked out in the worktree at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
-        );
-      }
-      // Re-read either way, and NAME the folder: the chip must show the branch
-      // the folder is ACTUALLY on. The hook's own read fires only when the
-      // folder CHANGES, so a configuration naming the folder already selected
-      // refetches nothing. Passing `applied.cwd` is also what stops this
-      // re-reading the PREVIOUS folder — `chooseFolder` above set React state
-      // this callback cannot see.
-      await git.refresh(applied.cwd);
     },
-    [newChat, seedComposerTarget, chooseFolder, git, setError],
+    [newChat, seedNewChat, git, setError],
   );
+
+  /** What a kept message was written for and is no longer there. */
+  const goneFromPlace = ({ setup }: NewChatPlace): GoneFromPlace => {
+    const slug = teamSlugOf(setup.target);
+    return {
+      project:
+        projectRefs !== null &&
+        typeof setup.projectId === 'string' &&
+        !projectRefs.some(({ id }) => id === setup.projectId),
+      team:
+        teamsLoaded &&
+        slug !== null &&
+        !teams.some((library) => library.slug === slug),
+    };
+  };
+
+  /**
+   * Bring a kept message back: the place it was written for first, then its
+   * text. What the box holds is set aside the same way.
+   */
+  const openUnsent = useLatestCallback(
+    ({ box, place, reason }: UnsentMessage): void => {
+      const applied = applyRunConfig({ ...place.setup, id: box });
+      if (applied === null) {
+        return;
+      }
+      leaveNewChat();
+      if (composerText.get() !== '' || attachmentsRef.current.length > 0) {
+        const aside = newChatPlace();
+        keepUnsent({ box: partFromNewChat(), place: aside, reason: null });
+      }
+      setError(null);
+      setSendFailure(null);
+      setRunConfigBranchNotice(null);
+      git.clearError();
+      seedNewChat(
+        applied,
+        {
+          projectId: place.setup.projectId ?? null,
+          source: goneFromPlace(place).project ? 'manual' : place.projectSource,
+        },
+        'This message is for',
+      );
+      moveDraft(box, NEW_CHAT_DRAFT);
+      sendAttempts.handOver(box, NEW_CHAT_DRAFT);
+      setUnsentMessages((held) => held.filter((entry) => entry.box !== box));
+      if (reason !== null) {
+        refusedHere.current = { place, reason, shown: null };
+      }
+      setComposerFocusRequests((n) => n + 1);
+    },
+    [],
+  );
+  const deleteUnsent = useLatestCallback(({ box }: UnsentMessage): void => {
+    draftsRef.current.delete(box);
+    sendAttempts.settle(box);
+    setUnsentMessages((held) => held.filter((entry) => entry.box !== box));
+  }, []);
   const savedConfigurationActions: SavedConfigurationActions = {
-    onApply: (config) => void applyRunConfigToComposer(config),
+    onApply: applyRunConfigToComposer,
     onCreate: () => {
       setRunConfigPickerMode('new');
       setRunConfigPickerOpen(true);
@@ -8635,37 +9156,60 @@ export function Chats({
    * work is the guard doing its job, and it comes with an offer to pull the
    * branch up to date without losing that work.
    */
+  const goneRecipient = !recipientGone
+    ? null
+    : {
+        team:
+          targetTeamGone && teamSlug !== null ? listedTeamName(teamSlug) : null,
+        project: chosenProjectGone
+          ? (goneProjectName(composerProject.projectId) ?? 'The project')
+          : null,
+      };
+  /** Why the new chat's Send waits, or null: its team or project was deleted. */
+  const sendWaitsFor =
+    goneRecipient === null || !hasContent || pendingSends.holds(NEW_CHAT_DRAFT)
+      ? null
+      : goneRecipientWords(goneRecipient);
   const composerNotice: GitNotice | null =
-    error !== null && !listShowsItsFailure
+    sendWaitsFor !== null
       ? {
-          message: stripMessageOf(error).message,
-          tone: 'error',
+          message: sendWaitsFor,
+          tone: 'warning',
           offerPull: false,
           carryTo: null,
           useFolder: null,
         }
-      : (attachments.error ?? fileAttach.error) !== null
+      : error !== null && !listShowsItsFailure
         ? {
-            message: (attachments.error ?? fileAttach.error)!,
+            message: stripMessageOf(error).message,
             tone: 'error',
             offerPull: false,
             carryTo: null,
             useFolder: null,
           }
-        : (git.notice ??
-          (runConfigBranchNotice === null
-            ? null
-            : {
-                message: runConfigBranchNotice,
-                tone: 'error',
-                offerPull: false,
-                carryTo: null,
-                // No offer here, deliberately: a configuration names a FOLDER
-                // as well as a branch, so pointing the run at the worktree that
-                // holds the branch would run it somewhere the user's own saved
-                // answer does not name. The sentence still says where it is.
-                useFolder: null,
-              }));
+        : (attachments.error ?? fileAttach.error) !== null
+          ? {
+              message: (attachments.error ?? fileAttach.error)!,
+              tone: 'error',
+              offerPull: false,
+              carryTo: null,
+              useFolder: null,
+            }
+          : (git.notice ??
+            (runConfigBranchNotice === null ||
+            runConfigBranchNotice.cwd !== folder
+              ? null
+              : {
+                  message: runConfigBranchNotice.message,
+                  tone: 'warning',
+                  offerPull: false,
+                  carryTo: null,
+                  // No offer here, deliberately: a configuration names a FOLDER
+                  // as well as a branch, so pointing the run at the worktree that
+                  // holds the branch would run it somewhere the user's own saved
+                  // answer does not name. The sentence still says where it is.
+                  useFolder: null,
+                }));
   /**
    * The worktree the strip is offering, hoisted out of the notice so the click
    * handler closes over a `const` string: TypeScript drops the narrowing of a
@@ -10073,11 +10617,11 @@ export function Chats({
       openRequestedProcesses(processesRequest);
     }
   }, [processesRequest, activeRunId, openRequestedProcesses]);
-  /** The team note the inspector's Notes tab opens on, read when that tab mounts. */
-  const [notesSelected, setNotesSelected] = useState<number | null>(null);
+  /** The team note pressed last, a new object for every press, so the Notes tab goes to it open or not. */
+  const [notePressed, setNotePressed] = useState<{ seq: number } | null>(null);
   const openNotes = useLatestCallback(
     (selected: number | null): void => {
-      setNotesSelected(selected);
+      setNotePressed(selected === null ? null : { seq: selected });
       openInspector('notes');
     },
     [openInspector],
@@ -10148,7 +10692,7 @@ export function Chats({
     [openInspector],
   );
   useEffect(() => {
-    setNotesSelected(null);
+    setNotePressed(null);
   }, [activeRunId]);
   /**
    * Every user message and key event in the thread, whatever the loaded window
@@ -10172,11 +10716,13 @@ export function Chats({
    * `use-run-artifacts.ts`. Re-read when a published page arrives: nothing
    * about one changes until it is republished, which writes another row.
    */
-  const publishedArtifacts = useRunArtifacts(
+  const artifactsRead = useRunArtifacts(
     chatApi,
     joinedRunId,
     arrived.artifactSeq,
-  ).artifacts;
+    client,
+  );
+  const publishedArtifacts = artifactsRead.artifacts;
   const jumpFromInspector = useLatestCallback(
     (seq: number): void => {
       if (inspectorPlacement !== 'column') {
@@ -10199,13 +10745,15 @@ export function Chats({
     [activeRunPullRequests],
   );
   /** Every outcome the open run recorded per pull request — a team run's only. */
-  const { pullRequests: pullRequestOutcomes } = useRunOutcomes(
+  const outcomesRead = useRunOutcomes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
       ? activeRunId
       : null,
     latestOutcomeSeq,
+    client,
   );
+  const pullRequestOutcomes = outcomesRead.pullRequests;
   /**
    * The run's team notes, read from the daemon — a team run's only. Re-read
    * when a note arrives: a note is append-only, so that is the only way the
@@ -10223,7 +10771,7 @@ export function Chats({
     pluginEvents,
     activeRun?.id ?? null,
   );
-  const { notes: teamNotes, sheet: teamNotesSheet } = useRunTeamNotes(
+  const teamNotesRead = useRunTeamNotes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
       ? joinedRunId
@@ -10231,6 +10779,7 @@ export function Chats({
     arrived.teamNoteSeq,
     client,
   );
+  const { notes: teamNotes, sheet: teamNotesSheet } = teamNotesRead;
   const latestShowArtifactResult = useMemo(
     () =>
       activeRunId === null
@@ -11435,6 +11984,11 @@ export function Chats({
     remember: rememberContextReading,
     forget: forgetContextReading,
   });
+  /** Every command the page's rows hold, the ended ones with how they went. */
+  const transcriptShells = useMemo(
+    () => shellRuns(withAnchors(transcriptRows, runState.openToolCalls)),
+    [transcriptRows, runState.openToolCalls],
+  );
   /**
    * The shells each agent has running right now — read by the panel's section
    * and by the header's counter, which is why the LIVENESS RULE lives here
@@ -11512,10 +12066,7 @@ export function Chats({
     // The open turns' unanswered calls the daemon read are folded in with the
     // page — a foreground command running while the reader is elsewhere in the
     // conversation — and what the daemon says has ended is dropped.
-    const runs = withoutDaemonEndedShells(
-      shellRuns(withAnchors(transcriptRows, runState.openToolCalls)),
-      runState,
-    );
+    const runs = withoutDaemonEndedShells(transcriptShells, runState);
     for (const [memberId, shells] of withDurableShells(
       groupRunningShells(runs),
       runs,
@@ -11536,7 +12087,7 @@ export function Chats({
       }
     }
     return byAgent;
-  }, [agents, handle.startedAt, transcriptRows, runState]);
+  }, [agents, handle.startedAt, transcriptShells, runState]);
   /**
    * Worked time and tool count per agent — the pair each card draws under its
    * spend line, keyed like `shellsByAgent` above.
@@ -11827,7 +12378,7 @@ export function Chats({
     shell: openShell,
     open: setOpenShell,
     stop: stopOpenShell,
-  } = useOpenShell(liveShellIds);
+  } = useOpenShell(liveShellIds, transcriptShells);
   const detailSubagent = useMemo(
     (): SubagentBlockEntry | null =>
       detailSubagentId === null
@@ -11908,7 +12459,7 @@ export function Chats({
   );
 
   /**
-   * Open a tab of the app's own terminal panel in the folder this chat works in.
+   * Show or hide the app's own terminal panel, in the folder this chat works in.
    *
    * Not built on {@link openThreadTerminal}: that one reopens the AGENT's
    * conversation in the user's own terminal app, while this is a plain shell in
@@ -11924,12 +12475,12 @@ export function Chats({
     },
     [onOpenAgentTerminal],
   );
-  const openFolderTerminal = useLatestCallback(() => {
+  const toggleFolderTerminal = useLatestCallback(() => {
     const cwd = activeRun?.cwd ?? null;
     if (cwd !== null) {
-      onOpenTerminal?.(cwd);
+      onToggleTerminal?.(cwd);
     }
-  }, [activeRun?.cwd, onOpenTerminal]);
+  }, [activeRun?.cwd, onToggleTerminal]);
 
   useEffect(() => {
     onFolderChange?.(activeRun?.cwd ?? null);
@@ -13307,6 +13858,17 @@ export function Chats({
         setMobileComposeOpen(false);
       }
     },
+    { stackedOwners: ['thread-inspector'] },
+  );
+  const inspectorPageShown =
+    inspectorOpen &&
+    inspectorPlacement === 'page' &&
+    activeRun !== null &&
+    runGoals !== undefined;
+  const inspectorBack = usePhoneBackEntry(
+    'thread-inspector',
+    inspectorPageShown && active,
+    () => toggleInspector(false),
   );
   const listRefreshSeen = useRef(listRefreshSignal);
   useEffect(() => {
@@ -14501,6 +15063,7 @@ export function Chats({
                                       : null
                                   }
                                   onProjectChange={(projectId) => {
+                                    leaveSending();
                                     setComposerProject({
                                       projectId,
                                       source: 'manual',
@@ -14510,15 +15073,25 @@ export function Chats({
                                     );
                                     if (picked !== undefined) {
                                       seedProjectTarget(picked);
+                                      if (picked.folder !== folder) {
+                                        chooseFolder(picked.folder);
+                                      }
                                     }
                                   }}
                                   folder={folder}
                                   recentFolders={recentFolders}
-                                  onChooseFolder={chooseFolder}
+                                  onChooseFolder={pickChatFolder}
                                   onBrowseFolder={() => void pickFolder()}
                                   git={git.info}
                                   onSwitchBranch={(branch) => {
-                                    void git.switchTo(branch);
+                                    if (folder !== null) {
+                                      pickBranch();
+                                      trackBranchMove(
+                                        folder,
+                                        branch,
+                                        git.switchTo(branch),
+                                      );
+                                    }
                                   }}
                                   branchSwitching={git.switching}
                                 />
@@ -14568,17 +15141,20 @@ export function Chats({
                                               : 'Send'
                                         }
                                         title={
-                                          sendPending
-                                            ? SENDING_LABEL
-                                            : attachBusy
-                                              ? attachBusyTitle
-                                              : teamSlug
-                                                ? 'Start run'
-                                                : 'Send'
+                                          sendWaitsFor !== null
+                                            ? sendWaitsFor
+                                            : sendPending
+                                              ? SENDING_LABEL
+                                              : attachBusy
+                                                ? attachBusyTitle
+                                                : teamSlug
+                                                  ? 'Start run'
+                                                  : 'Send'
                                         }
                                         disabled={
                                           (!hasContent && !attachBusy) ||
-                                          streaming
+                                          streaming ||
+                                          recipientGone
                                         }
                                         busy={attachBusy || sendPending}
                                         sending={sendPending}
@@ -14596,10 +15172,18 @@ export function Chats({
                                     }>
                                     <WhoChip
                                       openRequest={composerSettingsRequest}
+                                      who={
+                                        targetTeamGone && teamSlug !== null
+                                          ? listedTeamName(teamSlug)
+                                          : undefined
+                                      }
                                       target={target}
                                       teams={teams}
                                       cliDetections={cliDetections}
-                                      onTargetChange={changeTarget}
+                                      onTargetChange={(value) => {
+                                        leaveSending();
+                                        changeTarget(value);
+                                      }}
                                       loadTeam={loadTeamPreview}
                                       firstMessageOf={
                                         teamSlug
@@ -14729,19 +15313,48 @@ export function Chats({
                                   }}
                                 />
                               }
+                              unsent={
+                                unsentMessages.length === 0 ? null : (
+                                  <UnsentMessages
+                                    messages={unsentMessages}
+                                    goneFrom={goneFromPlace}
+                                    onOpen={openUnsent}
+                                    onDelete={deleteUnsent}
+                                  />
+                                )
+                              }
                               notice={
                                 composerNotice ? (
                                   <ErrorBanner
                                     message={composerNotice.message}
                                     detail={
-                                      shownSendFailure?.detail ??
-                                      (error === null
+                                      sendWaitsFor !== null
                                         ? null
-                                        : stripMessageOf(error).detail)
+                                        : (shownSendFailure?.detail ??
+                                          (error === null
+                                            ? null
+                                            : stripMessageOf(error).detail))
                                     }
                                     tone={composerNotice.tone}
                                     action={
-                                      noticeUseFolder !== null ? (
+                                      sendWaitsFor !== null ? (
+                                        chosenProjectGone && folder !== null ? (
+                                          <Button
+                                            type="button"
+                                            variant="link"
+                                            size="sm"
+                                            className={cn(
+                                              'h-5 shrink-0 p-0 text-xs',
+                                              PHONE_TOUCH_REACH_TALL_CLASS,
+                                            )}
+                                            title={`Send without the project, in ${folder}`}
+                                            onClick={() =>
+                                              pickChatFolder(folder)
+                                            }>
+                                            Use this folder
+                                          </Button>
+                                        ) : null
+                                      ) : noticeUseFolder !== null ? (
                                         // The way out of a branch another worktree
                                         // holds: git will never check it out twice, so
                                         // the only route to that branch is the folder
@@ -14760,7 +15373,7 @@ export function Chats({
                                             // checked out there, so there is nothing
                                             // left to switch, and `useGitInfo` re-reads
                                             // on its own when the directory changes.
-                                            chooseFolder(noticeUseFolder);
+                                            pickChatFolder(noticeUseFolder);
                                             git.clearError();
                                           }}>
                                           Use that folder
@@ -14773,15 +15386,32 @@ export function Chats({
                                           pulling={git.pulling}
                                           carrying={git.carrying}
                                           onPull={() => {
-                                            void git.pull();
+                                            if (folder !== null) {
+                                              trackBranchMove(
+                                                folder,
+                                                null,
+                                                git.pull(),
+                                              );
+                                            }
                                           }}
                                           onCarry={() => {
-                                            void git.carry();
+                                            if (folder !== null) {
+                                              pickBranch();
+                                              trackBranchMove(
+                                                folder,
+                                                composerNotice.carryTo,
+                                                git.carry(),
+                                              );
+                                            }
                                           }}
                                         />
                                       )
                                     }
-                                    onDismiss={dismissError}
+                                    onDismiss={
+                                      sendWaitsFor === null
+                                        ? dismissError
+                                        : undefined
+                                    }
                                   />
                                 ) : null
                               }
@@ -14993,9 +15623,9 @@ export function Chats({
                               onShowList={listCollapsed ? showList : undefined}
                               terminalOpen={terminalOpen}
                               onToggleTerminal={
-                                onOpenTerminal === undefined
+                                onToggleTerminal === undefined
                                   ? undefined
-                                  : openFolderTerminal
+                                  : toggleFolderTerminal
                               }
                               progressSummary={progressSummaryOf(runGoals)}
                               // The delegate, task and terminal counters that used to
@@ -15846,7 +16476,19 @@ export function Chats({
                               ? ''
                               : runLabel(activeRun, teamNames, identities)
                           }
-                          onClose={() => toggleInspector(false)}
+                          onClose={
+                            inspectorPageShown
+                              ? inspectorBack
+                              : () => toggleInspector(false)
+                          }
+                          failedReads={[
+                            ...failedRead('team notes', teamNotesRead),
+                            ...failedRead('pages', artifactsRead),
+                            ...failedRead(
+                              'pull request outcomes',
+                              outcomesRead,
+                            ),
+                          ]}
                           plugins={{
                             blocks: pluginBlocks,
                             api: apis.plugins,
@@ -15981,7 +16623,7 @@ export function Chats({
                             teamNotes,
                             teamNotesSheet,
                             agentName: shelfAgentName,
-                            initialSelected: notesSelected,
+                            pressed: notePressed,
                             onJump: jumpFromInspector,
                           }}
                         />

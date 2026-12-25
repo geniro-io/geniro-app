@@ -116,7 +116,7 @@ describe('useRunOutcomes', () => {
     expect(numbers()).toEqual([12]);
   });
 
-  it('reads nothing without a run, and a failed re-read drops what it held', async () => {
+  it('reads nothing without a run, and a failed re-read keeps what it held and says so', async () => {
     let fail = false;
     const read = vi.fn(async () => {
       if (fail) {
@@ -134,7 +134,8 @@ describe('useRunOutcomes', () => {
 
     fail = true;
     await render(read, 'run-1', 9);
-    expect(numbers()).toEqual([]);
+    expect(numbers()).toEqual([87]);
     expect(seen?.loaded).toBe(true);
+    expect(seen?.error).not.toBeNull();
   });
 });

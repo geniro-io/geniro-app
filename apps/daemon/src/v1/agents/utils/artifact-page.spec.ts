@@ -7,6 +7,7 @@ import {
   ARTIFACT_HOST_SOURCE,
   ARTIFACT_PAGE_CSP,
   ARTIFACT_SERVED_PAGE_CSP,
+  ARTIFACT_THEMED_ATTRIBUTE,
   renderArtifactDocument,
   renderArtifactPage,
   withInlineImages,
@@ -632,6 +633,7 @@ describe('the injected wrapper script', () => {
     }
     document.body.innerHTML = '';
     document.documentElement.removeAttribute('style');
+    document.documentElement.removeAttribute(ARTIFACT_THEMED_ATTRIBUTE);
   });
 
   const setup = (bodyHeight = 400): void => {

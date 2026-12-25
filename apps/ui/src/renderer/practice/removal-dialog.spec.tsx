@@ -57,6 +57,7 @@ function controllerWith(plan: RemovalPlan, remove: Remove) {
     practice: { ...DEFAULT_PRACTICE, startedAt: 'now' },
     sampleItems: { runIds: new Set<string>(), projectId: null, teamSlug: null },
     sampleProject: null,
+    sampleProjectMissing: false,
     sampleTeamName: null,
     projectPreset: null,
     reward: null,
@@ -76,10 +77,12 @@ function controllerWith(plan: RemovalPlan, remove: Remove) {
 
 function Harness({
   controller,
+  onRestart,
 }: {
   controller: PracticeController;
+  onRestart?: () => void;
 }): React.JSX.Element {
-  const removal = useSampleRemoval(controller);
+  const removal = useSampleRemoval(controller, onRestart);
   return (
     <div>
       <button type="button" onClick={removal.ask}>
@@ -101,13 +104,16 @@ afterEach(() => {
   mounted = [];
 });
 
-async function open(controller: PracticeController): Promise<HTMLElement> {
+async function open(
+  controller: PracticeController,
+  onRestart?: () => void,
+): Promise<HTMLElement> {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted.push({ root, container });
   await act(async () => {
-    root.render(<Harness controller={controller} />);
+    root.render(<Harness controller={controller} onRestart={onRestart} />);
   });
   await click(button(container, 'Ask'));
   return container;
@@ -336,6 +342,69 @@ describe('useSampleRemoval', () => {
       'Nothing the practice made is left.',
     );
     expect(button(document.body, 'Remove sample items').disabled).toBe(true);
+  });
+});
+
+describe('useSampleRemoval before a new practice', () => {
+  it('removes the old items first, then starts', async () => {
+    const onRestart = vi.fn();
+    let finish: (outcome: RemovalOutcome) => void = () => undefined;
+    const controller = controllerWith(
+      FULL,
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await open(controller, onRestart);
+
+    expect(title()).toBe('Remove the old sample items first?');
+    await click(button(document.body, 'Remove and start'));
+    expect(controller.remove).toHaveBeenCalledWith(FULL, expect.anything());
+    expect(onRestart).not.toHaveBeenCalled();
+
+    await act(async () => finish({ kind: 'removed' }));
+    expect(onRestart).toHaveBeenCalledOnce();
+    expect(title()).toBeUndefined();
+  });
+
+  it('starts and removes nothing on Keep them and start', async () => {
+    const onRestart = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    await open(controller, onRestart);
+
+    await click(button(document.body, 'Keep them and start'));
+
+    expect(onRestart).toHaveBeenCalledOnce();
+    expect(controller.remove).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing on Cancel', async () => {
+    const onRestart = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    await open(controller, onRestart);
+
+    await click(button(document.body, 'Cancel'));
+
+    expect(onRestart).not.toHaveBeenCalled();
+    expect(controller.remove).not.toHaveBeenCalled();
+    expect(title()).toBeUndefined();
+  });
+
+  it('starts at once when only the sample folder is left, or the list cannot be read', async () => {
+    const onlyFolder = vi.fn();
+    await open(
+      controllerWith(LEFT, async () => ({ kind: 'removed' })),
+      onlyFolder,
+    );
+    expect(onlyFolder).toHaveBeenCalledOnce();
+
+    const unread = vi.fn();
+    const controller = controllerWith(FULL, async () => ({ kind: 'removed' }));
+    controller.planRemoval.mockRejectedValueOnce(new Error('daemon busy'));
+    await open(controller, unread);
+    expect(unread).toHaveBeenCalledOnce();
+    expect(title()).toBeUndefined();
   });
 });
 

@@ -189,6 +189,11 @@ export function withReachedSteps(
   return changed ? { ...practice, steps, sample } : null;
 }
 
+/** The steps that work in the sample project, so cannot be done without one. */
+export function needsSampleProject(step: PracticeStepId): boolean {
+  return step === 'config' || step === 'team' || step === 'rule';
+}
+
 /** The page a step's "Show me" opens on. */
 export function practiceStepView(step: PracticeStepId): 'projects' | 'chats' {
   return step === 'project' || step === 'team' || step === 'rule'

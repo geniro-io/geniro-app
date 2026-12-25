@@ -108,9 +108,40 @@ async function deleteRunsQuietly(
 }
 
 /**
+ * What an earlier practice made beside its threads and is still there, so the
+ * new one can still remove it.
+ */
+async function sampleItemsLeft(
+  deps: SampleItemDeps,
+  sample: PracticeSample,
+  groups: readonly { id: string }[],
+): Promise<
+  Pick<PracticeSample, 'groupIds' | 'projectId' | 'configIds' | 'teamSlug'>
+> {
+  const { projectId, teamSlug } = sample;
+  const [projects, teams, configs] = await Promise.all([
+    projectId === null ? [] : deps.apis.projects.listProjects(),
+    teamSlug === null ? [] : deps.apis.teams.listTeams(),
+    sample.configIds.length === 0 ? [] : deps.readRunConfigs(),
+  ]);
+  return {
+    groupIds: sample.groupIds.filter((id) =>
+      groups.some((group) => group.id === id),
+    ),
+    projectId: projects.some((project) => project.id === projectId)
+      ? projectId
+      : null,
+    configIds: sample.configIds.filter((id) =>
+      configs.some((config) => config.id === id),
+    ),
+    teamSlug: teams.some((team) => team.slug === teamSlug) ? teamSlug : null,
+  };
+}
+
+/**
  * Starts the practice: the sample folder, the three sample threads (reusing
- * those a kept practice left, put back loose, unpinned and uncoloured) and a
- * note of every group that exists now.
+ * those a kept practice left, put back loose, unpinned and uncoloured), a note
+ * of every group that exists now, and the items an earlier practice left.
  */
 export async function startPractice(
   deps: SampleItemDeps,
@@ -125,6 +156,7 @@ export async function startPractice(
   }
   const folder = made.path;
   const groups = await apis.groups.listRunGroups();
+  const left = await sampleItemsLeft(deps, current.sample, groups);
   const kept = (await readSampleRuns(apis, current.sample.runIds)).filter(
     (run) => run.archivedAt === null && isSampleRun(run, folder),
   );
@@ -171,7 +203,7 @@ export async function startPractice(
     startedAt: now,
     steps: {},
     sample: {
-      ...EMPTY_PRACTICE_SAMPLE,
+      ...left,
       folder,
       runIds,
       groupIdsAtStart: groups.map((group) => group.id),

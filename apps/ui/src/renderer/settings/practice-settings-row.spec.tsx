@@ -25,6 +25,7 @@ function controllerOf(practice: PracticeProgress): PracticeController {
     practice,
     sampleItems: { runIds: new Set<string>(), projectId: null, teamSlug: null },
     sampleProject: null,
+    sampleProjectMissing: false,
     sampleTeamName: null,
     projectPreset: null,
     reward: null,

@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   Eye,
+  FolderPlus,
   GraduationCap,
   TriangleAlert,
   X,
@@ -14,10 +15,15 @@ import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import { PRACTICE_STEPS, PROJECT_NEEDS_MODEL } from './practice-content';
+import {
+  PRACTICE_STEPS,
+  PROJECT_NEEDS_MODEL,
+  STEP_NEEDS_SAMPLE_PROJECT,
+} from './practice-content';
 import {
   currentStep,
   doneCount,
+  needsSampleProject,
   practiceProgressLine,
   practiceSettled,
 } from './practice-steps';
@@ -246,6 +252,9 @@ function NextStepCard({
     return null;
   }
   const needsModel = step.id === 'project' && controller.sampleProject !== null;
+  const needsProject =
+    controller.sampleProjectMissing && needsSampleProject(step.id);
+  const blocked = needsModel || needsProject;
   return (
     <>
       <AttentionBar tone="violet" inset="card" />
@@ -263,15 +272,19 @@ function NextStepCard({
       <p
         data-slot="practice-step-sentence"
         className="mt-[6px] text-[13px] leading-[19px] text-foreground">
-        {needsModel ? PROJECT_NEEDS_MODEL : step.sentence}
+        {needsProject
+          ? STEP_NEEDS_SAMPLE_PROJECT
+          : needsModel
+            ? PROJECT_NEEDS_MODEL
+            : step.sentence}
       </p>
-      {needsModel ? null : (
+      {blocked ? null : (
         <p className="mt-[10px] rounded-lg bg-card px-[9px] py-[6px] text-[12.5px] leading-[18px] text-foreground shadow-[0_0_0_1px_var(--violet-soft)]">
           <span className="text-hint">Example · </span>
           {step.example}
         </p>
       )}
-      {step.warning === null ? null : (
+      {blocked || step.warning === null ? null : (
         <p
           data-slot="practice-step-warning"
           className="mt-[8px] flex items-start gap-[6px] text-[12.5px] leading-[18px] text-foreground">
@@ -284,10 +297,18 @@ function NextStepCard({
       )}
       <div className="mt-[12px] flex flex-wrap gap-[6px]">
         <Button
-          title="Point at the control to use, step by step"
+          title={
+            needsProject
+              ? 'Open Projects and make the sample project, step by step'
+              : 'Point at the control to use, step by step'
+          }
           onClick={() => onShowMe(step.id)}>
-          <Eye aria-hidden="true" />
-          Show me
+          {needsProject ? (
+            <FolderPlus aria-hidden="true" />
+          ) : (
+            <Eye aria-hidden="true" />
+          )}
+          {needsProject ? 'Create the sample project' : 'Show me'}
         </Button>
         <Button
           variant="ghost"

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import {
+  REMOTE_ACCESS_ANSWER_MS,
   REMOTE_ACCESS_POLL_MS,
   REMOTE_ACCESS_POLL_WINDOW_MS,
   RemoteAccess,
@@ -90,13 +91,16 @@ let root: Root | null;
 
 async function mount({
   remote = false,
-}: { remote?: boolean } = {}): Promise<void> {
+  onTurnedOff,
+}: { remote?: boolean; onTurnedOff?: () => void } = {}): Promise<void> {
   container = document.createElement('div');
   document.body.appendChild(container);
   const mountedRoot = createRoot(container);
   root = mountedRoot;
   await act(async () => {
-    mountedRoot.render(<RemoteAccess remote={remote} />);
+    mountedRoot.render(
+      <RemoteAccess remote={remote} onTurnedOff={onTurnedOff} />,
+    );
   });
 }
 
@@ -308,6 +312,113 @@ describe('RemoteAccess', () => {
     });
     expect(geniro.revokeRemoteDevice).toHaveBeenCalledWith('device-1');
     expect(container.textContent).toContain('No device has paired yet');
+  });
+});
+
+describe('RemoteAccess — turning it off', () => {
+  const toggle = (): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('#settings-remote-access')!;
+  const inDialog = (label: string): HTMLButtonElement =>
+    [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+    ].find((button) => button.textContent?.trim() === label)!;
+  const press = (target: HTMLElement): Promise<void> =>
+    act(async () => {
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+  const noAnswer = (): Error => new Error('Failed to fetch');
+
+  beforeEach(() => {
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+  });
+
+  it('turns off on the Mac without asking', async () => {
+    await mount();
+    await press(toggle());
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(geniro.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      remoteAccessEnabled: false,
+    });
+  });
+
+  it('asks on a paired device first, and Cancel changes nothing', async () => {
+    await mount({ remote: true });
+    await press(toggle());
+
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'only in Geniro on your Mac',
+    );
+    await press(inDialog('Cancel'));
+
+    expect(geniro.updateSettings).not.toHaveBeenCalled();
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('counts the lost connection as off, says where to turn it on and shows no error', async () => {
+    const onTurnedOff = vi.fn();
+    await mount({ remote: true, onTurnedOff });
+    geniro.updateSettings.mockRejectedValue(noAnswer());
+    geniro.getRemoteAccess.mockRejectedValue(noAnswer());
+
+    await press(toggle());
+    await press(inDialog('Turn off'));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    expect(toggle().disabled).toBe(true);
+    expect(container.textContent).toContain(
+      'Off. Turn it on again in Geniro on your Mac.',
+    );
+    expect(container.textContent).not.toContain('Failed to fetch');
+    expect(onTurnedOff).toHaveBeenCalledOnce();
+
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    expect(toggle().disabled).toBe(false);
+  });
+
+  it('counts a Mac that never answers as off', async () => {
+    vi.useFakeTimers();
+    try {
+      await mount({ remote: true });
+      geniro.updateSettings.mockRejectedValue(noAnswer());
+      geniro.getRemoteAccess.mockReturnValue(new Promise(() => {}));
+      await press(toggle());
+      await press(inDialog('Turn off'));
+      expect(toggle().disabled).toBe(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_ANSWER_MS);
+      });
+
+      expect(container.textContent).toContain(
+        'Off. Turn it on again in Geniro on your Mac.',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('puts the switch back with the reason when the Mac still answers that it is on', async () => {
+    const onTurnedOff = vi.fn();
+    await mount({ remote: true, onTurnedOff });
+    geniro.updateSettings.mockRejectedValue(new Error('refused'));
+
+    await press(toggle());
+    await press(inDialog('Turn off'));
+
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    expect(toggle().disabled).toBe(false);
+    expect(
+      container.querySelector('[data-slot="settings-panel-error"]')
+        ?.textContent,
+    ).toBe('refused');
+    expect(onTurnedOff).not.toHaveBeenCalled();
   });
 });
 

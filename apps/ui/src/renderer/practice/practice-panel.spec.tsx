@@ -43,6 +43,7 @@ function controllerOf(
     practice: { ...DEFAULT_PRACTICE, startedAt: 'now', steps },
     sampleItems: { runIds: new Set<string>(), projectId: null, teamSlug: null },
     sampleProject,
+    sampleProjectMissing: false,
     sampleTeamName: null,
     projectPreset: null,
     reward,
@@ -125,6 +126,36 @@ describe('PracticeColumn', () => {
         ?.textContent,
     ).toBe('Project made. Now pick a model in Runs with.');
     expect(current.textContent).not.toContain('Example ·');
+  });
+
+  it('says steps 5 to 7 need the sample project while there is none, and offers to create it', async () => {
+    const upTo = [
+      { pin: 'done', color: 'done', group: 'done', project: 'skipped' },
+      { config: 'skipped' },
+      { team: 'skipped' },
+    ] as const;
+    let steps: PracticeProgress['steps'] = {};
+    for (const [index, id] of (['config', 'team', 'rule'] as const).entries()) {
+      steps = { ...steps, ...upTo[index] };
+      const onShowMe = vi.fn();
+      const controller = { ...controllerOf(steps), sampleProjectMissing: true };
+      const container = await mount(
+        <PracticeColumn controller={controller} onShowMe={onShowMe} />,
+      );
+
+      const current = container.querySelector<HTMLElement>(
+        '[aria-current="step"]',
+      )!;
+      expect(current.dataset.step).toBe(id);
+      expect(
+        current.querySelector('[data-slot="practice-step-sentence"]')
+          ?.textContent,
+      ).toBe('This step works in the sample project. Create it first.');
+      expect(current.textContent).not.toContain('Example ·');
+      await click(button(current, 'Create the sample project'));
+      expect(onShowMe).toHaveBeenCalledExactlyOnceWith(id);
+      expect(button(current, 'Skip')).toBeDefined();
+    }
   });
 
   it('points at the step on Show me and marks nothing done', async () => {

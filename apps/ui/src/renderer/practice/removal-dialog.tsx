@@ -11,7 +11,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { AttentionBar } from '../components/attention-bar';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -419,11 +419,18 @@ function RemovalBlock({
   );
 }
 
+const RESTART_LEAD =
+  'Your last practice left these. Removing them can’t be undone.';
+
+const RESTART_LEAD_WITH_PROJECT =
+  'Removing them can’t be undone. If you keep them, the steps done in the sample project start ticked.';
+
 function leadLine(
   phase: Phase,
   plan: RemovalPlan,
   steps: StepStates,
   blocks: readonly RemovalBlockView[],
+  restarting: boolean,
 ): string {
   if (phase === 'done') {
     return 'All done. Your own threads, projects and teams are untouched.';
@@ -445,11 +452,27 @@ function leadLine(
       ? 'Nothing the practice made is left.'
       : 'Everything the practice made is in use, so it stays.';
   }
+  if (restarting) {
+    return plan.project === null ? RESTART_LEAD : RESTART_LEAD_WITH_PROJECT;
+  }
   return 'Only what the practice made goes. Your own threads, projects and teams stay.';
 }
 
-/** Remove sample items: reads the exact list, asks, then removes it block by block. */
-export function useSampleRemoval(controller: PracticeController): {
+/** Whether the last practice left anything a new one would find besides its folder. */
+function leavesItems(plan: RemovalPlan): boolean {
+  return removalSteps(plan).some((step) => step !== 'folder');
+}
+
+/**
+ * Remove sample items: reads the exact list, asks, then removes it block by
+ * block. With `onRestart` it is asked before a new practice: the items may
+ * also be kept, and either answer calls `onRestart`, as does a list with
+ * nothing to remove or one that cannot be read.
+ */
+export function useSampleRemoval(
+  controller: PracticeController,
+  onRestart?: () => void,
+): {
   ask: () => void;
   dialog: React.JSX.Element;
   /** Why the last removal or list read failed, once its dialog is closed. */
@@ -466,6 +489,15 @@ export function useSampleRemoval(controller: PracticeController): {
   const [changed, setChanged] = useState<readonly RemovalBlockId[]>([]);
   const [open, setOpen] = useState<ReadonlySet<RemovalBlockId>>(new Set());
   const [lastError, setLastError] = useState<string | null>(null);
+  const [restartDue, setRestartDue] = useState(false);
+  const restarting = onRestart !== undefined;
+
+  useEffect(() => {
+    if (restartDue && controller.busy === null) {
+      setRestartDue(false);
+      onRestart?.();
+    }
+  }, [restartDue, controller.busy, onRestart]);
 
   const reset = (next: RemovalPlan | null): void => {
     setPlan(next);
@@ -481,11 +513,19 @@ export function useSampleRemoval(controller: PracticeController): {
     setLastError(null);
     void controller.planRemoval().then(
       (read) => {
-        if (read !== null) {
+        if (restarting && (read === null || !leavesItems(read))) {
+          setRestartDue(true);
+        } else if (read !== null) {
           reset(read);
         }
       },
-      (err: unknown) => setLastError(describeDaemonError(err)),
+      (err: unknown) => {
+        if (restarting) {
+          setRestartDue(true);
+        } else {
+          setLastError(describeDaemonError(err));
+        }
+      },
     );
   };
 
@@ -514,6 +554,7 @@ export function useSampleRemoval(controller: PracticeController): {
         switch (outcome.kind) {
           case 'removed':
             reset(null);
+            setRestartDue(restarting);
             return;
           case 'changed':
             if (retryPlan === null) {
@@ -553,7 +594,10 @@ export function useSampleRemoval(controller: PracticeController): {
           ? failedBlock === null
             ? 'Not everything was removed'
             : `${BLOCK_NOUN[failedBlock]} not removed`
-          : 'Remove sample items?';
+          : restarting
+            ? 'Remove the old sample items first?'
+            : 'Remove sample items?';
+  const removeLabel = restarting ? 'Remove and start' : 'Remove sample items';
 
   return {
     ask,
@@ -564,15 +608,30 @@ export function useSampleRemoval(controller: PracticeController): {
         busy={busy}
         title={title}
         className="max-w-[440px]"
-        confirmLabel={phase === 'failed' ? 'Try again' : 'Remove sample items'}
+        confirmLabel={phase === 'failed' ? 'Try again' : removeLabel}
         asks={JSON.stringify(retryPlan ?? plan)}
         confirmVariant={phase === 'failed' ? 'default' : 'destructive'}
         busyLabel="Removing…"
         cancelLabel={phase === 'failed' ? 'Close' : 'Cancel'}
         confirmDisabled={nothing && phase !== 'failed'}
         actions={phase !== 'done'}
+        alternative={
+          restarting
+            ? {
+                label: 'Keep them and start',
+                busyLabel: 'Starting…',
+                busy: false,
+                onPress: () => {
+                  reset(null);
+                  setRestartDue(true);
+                },
+              }
+            : undefined
+        }
         note={
-          (phase === 'confirm' || phase === 'changed') && !nothing ? (
+          !restarting &&
+          (phase === 'confirm' || phase === 'changed') &&
+          !nothing ? (
             <>
               <Info aria-hidden="true" className="size-[13px] shrink-0" />
               Can’t be undone
@@ -593,13 +652,15 @@ export function useSampleRemoval(controller: PracticeController): {
                   className="mt-[2px] size-[14px] shrink-0 text-attention"
                 />
                 <span>
-                  The list changed while it was open. Check it and press Remove
-                  sample items again.
+                  The list changed while it was open. Check it and press{' '}
+                  {removeLabel} again.
                 </span>
               </p>
             ) : null}
-            <p data-slot="practice-removal-lead" className="mb-[12px]">
-              {leadLine(phase, shown, steps, blocks)}
+            <p
+              data-slot="practice-removal-lead"
+              className={cn('mb-[12px]', blocks.length > 0 && 'min-h-[39px]')}>
+              {leadLine(phase, shown, steps, blocks, restarting)}
             </p>
             {blocks.length === 0 ? null : (
               <ul

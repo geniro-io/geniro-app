@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubTopLayer } from '../__tests__/stub-top-layer';
 import { CoachMark } from './coach-mark';
 
 (
@@ -73,6 +74,42 @@ describe('CoachMark', () => {
     });
 
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it('stands over a dialog that opened after it once its target is there', async () => {
+    const layer = stubTopLayer();
+    const dialog = document.createElement('div');
+    const create = document.createElement('button');
+    create.dataset.tour = 'project-create';
+    create.checkVisibility = () => true;
+    create.getBoundingClientRect = () => rectAt(300, 30);
+    dialog.append(create);
+    try {
+      await act(async () => {
+        root.render(
+          <CoachMark
+            step="project"
+            context={{
+              runId: null,
+              title: null,
+              projectName: null,
+              runsAsTeam: false,
+              teamName: null,
+            }}
+            onStop={vi.fn()}
+          />,
+        );
+      });
+      document.body.append(dialog);
+      dialog.showPopover();
+      await vi.waitFor(() =>
+        expect(layer.shown.at(-1)?.dataset.slot).toBe('practice-coach'),
+      );
+      expect(layer.shown.indexOf(dialog)).toBeGreaterThan(0);
+    } finally {
+      dialog.remove();
+      layer.restore();
+    }
   });
 
   it('keeps the bubble out of the practice column when its target sits beside it', async () => {

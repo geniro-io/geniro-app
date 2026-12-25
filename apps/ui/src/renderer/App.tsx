@@ -132,11 +132,14 @@ import { PracticeColumn, PracticeTitleChip } from './practice/practice-panel';
 import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
 import {
+  hasSampleItems,
+  needsSampleProject,
   practiceActive,
   practicePanelShown,
   practiceStepView,
   projectTeamOf,
 } from './practice/practice-steps';
+import { useSampleRemoval } from './practice/removal-dialog';
 import { usePractice } from './practice/use-practice';
 import { addInitialOf, type McpAddInitial } from './settings/mcp-server-draft';
 import { useSearchModelFailureNotice } from './settings/search';
@@ -506,10 +509,15 @@ export function App(): React.JSX.Element {
   const [coachStep, setCoachStep] = useState<PracticeStepId | null>(null);
   const [chatListRefresh, setChatListRefresh] = useState(0);
   const practiceShown = practicePanelShown(practice.practice, remote);
+  /** A step of the sample project is shown on the way to making one while there is none. */
+  const coachedId = (step: PracticeStepId): PracticeStepId =>
+    practice.sampleProjectMissing && needsSampleProject(step)
+      ? 'project'
+      : step;
   const coachedStep =
     coachStep === null
       ? undefined
-      : PRACTICE_STEPS.find((step) => step.id === coachStep);
+      : PRACTICE_STEPS.find((step) => step.id === coachedId(coachStep));
   const coachedRunId =
     coachedStep === undefined || coachedStep.sampleTitle === null
       ? null
@@ -532,11 +540,11 @@ export function App(): React.JSX.Element {
     [],
   );
   const showPracticeStep = useLatestCallback((step: PracticeStepId): void => {
-    setView(practiceStepView(step));
+    setView(practiceStepView(coachedId(step)));
     setCoachStep(step);
   }, []);
 
-  const startPractice = useLatestCallback(
+  const beginPractice = useLatestCallback(
     async (answeringOffer = false): Promise<boolean> => {
       if (!(await practice.start({ answeringOffer }))) {
         return false;
@@ -546,6 +554,22 @@ export function App(): React.JSX.Element {
       return true;
     },
     [practice],
+  );
+  const practiceRestart = useSampleRemoval(
+    practice,
+    () => void beginPractice(),
+  );
+
+  /** Starts the practice, first offering to remove what an earlier one left. */
+  const startPractice = useLatestCallback(
+    async (answeringOffer = false): Promise<boolean> => {
+      if (hasSampleItems(practice.practice)) {
+        practiceRestart.ask();
+        return true;
+      }
+      return beginPractice(answeringOffer);
+    },
+    [practice, practiceRestart, beginPractice],
   );
 
   const continuePractice = useLatestCallback((): void => {
@@ -2081,6 +2105,7 @@ export function App(): React.JSX.Element {
                     }}
                   />
                   <GuideDialog open={guideOpen} onClose={closeGuide} />
+                  {practiceRestart.dialog}
                   {coachedStep !== undefined &&
                   (coachedStep.sampleTitle === null ||
                     coachedRunId !== null) ? (

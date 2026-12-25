@@ -20,4 +20,5 @@ export const REMOTE_ACCESS_SETTINGS = defineSettings('remote-access', {
 export const REMOTE_ACCESS_STATE_LINE = {
   on: 'This Mac listens for devices on your network.',
   off: 'Off, the port is never opened at all.',
+  offFromPhone: 'Off. Turn it on again in Geniro on your Mac.',
 } as const;

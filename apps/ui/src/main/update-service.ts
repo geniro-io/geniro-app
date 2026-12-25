@@ -16,7 +16,7 @@ import {
   classifyUpdateError,
   UpdateFailureError,
 } from '../shared/update-failure';
-import { isNewerVersion } from '../shared/version';
+import { isNewerVersion, isPrerelease } from '../shared/version';
 import {
   applyStagedUpdate,
   bundleWriteProblem,
@@ -307,15 +307,55 @@ export class UpdateService {
 
   /**
    * The user picked another update channel: say so at once, and ask the feed
-   * again quietly, so an offer from the old channel does not stand under the
-   * new one.
+   * again, so an offer from the old channel does not stand under the new one.
+   * Back on Stable a beta is dropped wherever it stands — offered, downloading
+   * or waiting for its quit — and the check that follows shows on the page.
    */
   channelChanged(): void {
     const channel = this.deps.channel?.() ?? 'stable';
-    if (channel !== this.state.channel) {
-      this.emit({ channel, heldBeta: null });
+    if (channel === this.state.channel) {
+      void this.check({ announce: false });
+      return;
     }
-    void this.check({ announce: false });
+    const checking = this.busy && this.aborter === null;
+    const beta =
+      channel === 'stable' &&
+      this.release !== null &&
+      isPrerelease(this.release.version)
+        ? this.release.version
+        : null;
+    if (checking || beta !== null) {
+      this.abandon(new Error('the update channel was changed'));
+      this.step = null;
+    }
+    if (beta === null) {
+      const announced = this.state.phase === 'checking';
+      this.emit({ channel, heldBeta: null });
+      void this.check({ announce: announced });
+      return;
+    }
+    this.release = null;
+    this.staged = null;
+    this.deps.record?.clear();
+    this.deps.log('info', `dropped Geniro ${beta}: back on Stable`, {
+      kind: 'update-beta-dropped',
+      version: beta,
+    });
+    this.emit({
+      channel,
+      heldBeta: null,
+      phase: 'checking',
+      version: null,
+      progress: null,
+      message: null,
+      canInstall: false,
+      currentVersion: this.deps.currentVersion(),
+      lastFailure:
+        this.state.lastFailure?.toVersion === beta
+          ? null
+          : this.state.lastFailure,
+    });
+    void this.check();
   }
 
   /** Stop automatic checking (settings flip, or app shutdown). */
@@ -815,6 +855,15 @@ export class UpdateService {
     return this.attempt;
   }
 
+  /** Give up on the attempt in flight, if any, and free the service for another. */
+  private abandon(reason: Error): void {
+    this.disarmWatchdog();
+    this.attempt += 1;
+    this.busy = false;
+    this.aborter?.abort(reason);
+    this.aborter = null;
+  }
+
   /** Has this attempt been given up on — by the watchdog, or by a later one? */
   private abandoned(attempt: number): boolean {
     return attempt !== this.attempt;
@@ -856,10 +905,7 @@ export class UpdateService {
       // Abandon it — bumping the counter is what makes every guard in the
       // attempt fail — and CANCEL it, which is the half that matters once the
       // user can retry over the top of whatever is still running.
-      this.attempt += 1;
-      this.busy = false;
-      this.aborter?.abort(new Error(timedOut));
-      this.aborter = null;
+      this.abandon(new Error(timedOut));
       const cause = new UpdateFailureError('timeout', timedOut);
       const context = { phase: this.state.phase };
       if (quiet) {

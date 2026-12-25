@@ -15,7 +15,7 @@ GitHub limits how often one internet address may ask it for releases, which an o
 
 ## Leaving the beta
 
-Switching from Beta back to Stable never installs an older version, since your data may already be in a newer shape. Geniro stays on the beta it has, takes no more betas, and moves to the first stable release that includes that beta. Until then the Update channel row says so: *You are on 1.450.0-beta.3, newer than the latest stable (1.449.0). Geniro stays on it, gets no more betas, and moves to the next stable release that includes it.*
+Switching from Beta back to Stable never installs an older version, since your data may already be in a newer shape. A beta you already downloaded, or that is still downloading, is dropped and never installed. Geniro stays on the beta it runs, takes no more betas, and moves to the first stable release that includes that beta. Until then the Update channel row says so: *You are on 1.450.0-beta.3, newer than the latest stable (1.449.0). Geniro stays on it, gets no more betas, and moves to the next stable release that includes it.*
 
 ## What's new
 

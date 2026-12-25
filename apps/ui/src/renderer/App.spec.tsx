@@ -1278,6 +1278,136 @@ describe('App — the Geniro guide', () => {
       expect(daemon.threads()).toBe(3);
     });
 
+    it('offers to remove what the last practice left before Help starts a new one', async () => {
+      let pushPractice: (() => void) | null = null;
+      const createPracticeFolder = vi.fn(() =>
+        Promise.resolve({ ok: true as const, path: '/practice/shop-website' }),
+      );
+      const json = (body: unknown): Promise<Response> =>
+        Promise.resolve(
+          new Response(JSON.stringify(body), {
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      let made = 0;
+      vi.stubGlobal(
+        'fetch',
+        (input: string | URL | Request, init?: RequestInit) => {
+          const { pathname } = new URL(String(input));
+          if (pathname.endsWith('/v1/groups')) {
+            return json([{ id: 'g1', name: 'Billing' }]);
+          }
+          if (init?.method === 'POST' && pathname.endsWith('/v1/chats')) {
+            made += 1;
+            return json({ id: `run-${made}` });
+          }
+          return /\/v1\/(chats|projects|teams)$/.test(pathname)
+            ? json([])
+            : Promise.reject(new Error('no daemon in this spec'));
+        },
+      );
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      await bootWithDaemon(
+        {
+          ...finishedOnboarding,
+          practice: {
+            ...unoffered,
+            offerShown: true,
+            startedAt: '2026-12-01T09:00:00.000Z',
+            outcome: 'kept',
+            sample: {
+              ...DEFAULT_SETTINGS.practice.sample,
+              folder: '/practice/shop-website',
+              groupIds: ['g1'],
+            },
+          },
+        },
+        {
+          createPracticeFolder,
+          onOpenPractice: (listener) => {
+            pushPractice = listener;
+            return () => undefined;
+          },
+        },
+      );
+
+      await act(async () => {
+        pushPractice?.();
+      });
+      await flush();
+      await flush();
+
+      const dialogButton = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ].find((button) => button.textContent?.trim() === 'Keep them and start');
+      expect(dialogButton).toBeDefined();
+      expect(createPracticeFolder).not.toHaveBeenCalled();
+
+      await act(async () => {
+        dialogButton?.click();
+      });
+      await flush();
+      await flush();
+
+      expect(createPracticeFolder).toHaveBeenCalledOnce();
+      expect(made).toBe(3);
+    });
+
+    it('leads a step that needs the sample project to making one while there is none', async () => {
+      vi.stubGlobal('fetch', (input: string | URL | Request) =>
+        /\/v1\/projects$/.test(new URL(String(input)).pathname)
+          ? Promise.resolve(
+              new Response('[]', {
+                headers: { 'Content-Type': 'application/json' },
+              }),
+            )
+          : Promise.reject(new Error('no daemon in this spec')),
+      );
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      await bootWithDaemon({
+        ...finishedOnboarding,
+        practice: {
+          ...unoffered,
+          offerShown: true,
+          startedAt: '2026-12-01T09:00:00.000Z',
+          steps: {
+            pin: 'done',
+            color: 'done',
+            group: 'done',
+            project: 'skipped',
+          },
+          sample: {
+            ...DEFAULT_SETTINGS.practice.sample,
+            folder: '/practice/shop-website',
+          },
+        },
+      });
+      await flush();
+
+      const create = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="practice-panel"] button',
+        ),
+      ].find(
+        (button) => button.textContent?.trim() === 'Create the sample project',
+      );
+      await act(async () => {
+        create?.click();
+      });
+      await flush();
+
+      expect(
+        document.querySelector('[data-slot="practice-coach-heading"]')
+          ?.textContent,
+      ).toBe('4 of 7 · Create a project');
+    });
+
     it('unhides a started practice when Help asks', async () => {
       let pushPractice: (() => void) | null = null;
       const patches: unknown[] = [];

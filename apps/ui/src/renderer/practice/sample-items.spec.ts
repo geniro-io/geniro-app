@@ -325,6 +325,50 @@ describe('startPractice', () => {
     expect(next.sample.runIds).toEqual(['kept-1', 'new-1', 'new-2']);
   });
 
+  it('keeps what an earlier practice left on record, so it can still be removed, and drops what is gone', async () => {
+    const f = fakes(
+      [],
+      [{ id: 'g-kept', name: 'Billing' }],
+      [projectDto({ id: 'p1' })],
+      [configOf({ id: 'c1', projectId: 'p1' })],
+    );
+    f.teams.listTeams.mockResolvedValue([
+      { slug: 'sample-team', name: SAMPLE_TEAM_NAME },
+    ]);
+    const start = (sample: Partial<PracticeProgress['sample']>) =>
+      startPractice(
+        f.deps,
+        practiceWith({ folder: FOLDER, ...sample }),
+        AgentKind.Claude,
+        '2026-02-02T00:00:00.000Z',
+      );
+
+    const next = await start({
+      projectId: 'p1',
+      groupIds: ['g-kept', 'g-gone'],
+      configIds: ['c1', 'c-gone'],
+      teamSlug: 'sample-team',
+    });
+    expect(next.sample).toMatchObject({
+      projectId: 'p1',
+      groupIds: ['g-kept'],
+      configIds: ['c1'],
+      teamSlug: 'sample-team',
+    });
+    const plan = await planRemoval(f.deps, next);
+    expect(removalSteps(plan)).toEqual([
+      'configs',
+      'project',
+      'team',
+      'groups',
+      'folder',
+    ]);
+
+    expect(
+      (await start({ projectId: 'p-gone', teamSlug: 't-gone' })).sample,
+    ).toMatchObject({ projectId: null, teamSlug: null });
+  });
+
   it('creates a fresh thread instead of reusing an archived one', async () => {
     const f = fakes([
       runDto({

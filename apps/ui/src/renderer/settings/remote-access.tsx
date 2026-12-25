@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { RemoteAccessState } from '../../shared/remote';
 import { formatRelativeTime } from '../chats/relative-time';
+import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
 import { ErrorText } from '../components/error-text';
 import { DataState, LoadingState } from '../components/load-state';
@@ -19,7 +20,7 @@ import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { describeDaemonError } from '../daemon-api';
+import { describeDaemonError, readableDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
@@ -61,6 +62,8 @@ export const REMOTE_ACCESS_POLL_WINDOW_MS = 5 * 60_000;
  * code that stopped working moments later.
  */
 const EXPIRY_REREAD_MARGIN_MS = 1_000;
+/** How long a paired device waits for the Mac before counting it as gone. */
+export const REMOTE_ACCESS_ANSWER_MS = 4_000;
 const DEVICES_SHOWN = 5;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
@@ -74,6 +77,16 @@ const PUBLIC_GROUP_HINT =
   'By default only devices on your own network can connect. A public address lets a phone on mobile data connect too, through a free tunnel program you already have installed. Geniro starts it when you press the button and stops it when you close the address. Works from any network, not just this Wi-Fi.';
 
 type TunnelPress = 'open' | 'close';
+
+/** What the Mac says about remote access now, or null when it does not answer. */
+function stateIfAnswering(): Promise<RemoteAccessState | null> {
+  return Promise.race([
+    window.geniro.getRemoteAccess().catch(() => null),
+    new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), REMOTE_ACCESS_ANSWER_MS);
+    }),
+  ]);
+}
 
 /** The six digits as the screen shows them: "482 913". */
 function formatPairingCode(code: string): string {
@@ -326,6 +339,7 @@ function DeviceRow({
  */
 export function RemoteAccess({
   remote = isRemoteRuntime(),
+  onTurnedOff,
 }: {
   /**
    * This page is open on a PAIRED device rather than on the Mac. The gateway
@@ -334,6 +348,8 @@ export function RemoteAccess({
    * has to say where the code is instead of reading "No code yet".
    */
   remote?: boolean;
+  /** Turned off from this paired device, which hears nothing from the Mac after it. */
+  onTurnedOff?: () => void;
 } = {}): React.JSX.Element {
   const save = useSettingsSave();
   const [state, setState] = useState<RemoteAccessState | null>(null);
@@ -351,6 +367,9 @@ export function RemoteAccess({
   // waited for `updateSettings` to resolve before moving would read as an
   // unresponsive control on a slow launch.
   const [togglePending, setTogglePending] = useState(false);
+  const [askingOff, setAskingOff] = useState(false);
+  /** This device turned the access off and so cut itself off from the Mac. */
+  const [cutOff, setCutOff] = useState(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     // Re-armed in the effect BODY, not only cleared in the cleanup. React's
@@ -382,9 +401,13 @@ export function RemoteAccess({
       .then((next) => {
         if (mountedRef.current && epoch === pressEpochRef.current) {
           setState(next);
+          setCutOff(false);
         }
       })
       .catch((err: unknown) => {
+        if (cutOff) {
+          return;
+        }
         // Said rather than swallowed: with nothing read, the switch sits
         // disabled and the page would give no reason why.
         if (mountedRef.current && epoch === pressEpochRef.current) {
@@ -461,7 +484,21 @@ export function RemoteAccess({
     return () => clearTimeout(timer);
   }, [codeExpiresAt, refresh]);
 
-  const onToggle = useLatestCallback(
+  /**
+   * Off from a paired device ends the connection that carries the answer, so a
+   * lost answer counts as off unless the Mac still answers and says otherwise.
+   */
+  const writeEnabled = async (next: boolean): Promise<void> => {
+    try {
+      await window.geniro.updateSettings({ remoteAccessEnabled: next });
+    } catch (err) {
+      if (!remote || next || (await stateIfAnswering())?.enabled) {
+        throw err;
+      }
+    }
+  };
+
+  const turn = useLatestCallback(
     (next: boolean): void => {
       pressEpochRef.current += 1;
       setError(null);
@@ -473,17 +510,27 @@ export function RemoteAccess({
       void save
         .track(
           ['remoteAccessEnabled'],
-          () => window.geniro.updateSettings({ remoteAccessEnabled: next }),
-          () => onToggle(next),
+          () => writeEnabled(next),
+          () => turn(next),
         )
         .then(() => {
           // The GATEWAY takes a moment to bind or tear down its listener, so
           // the freshly-fetched state is what says whether it is actually
           // LISTENING — `enabled` alone would read "on" the instant before a
           // bind failure sets `unavailableReason`.
-          if (mountedRef.current) {
-            refresh();
+          if (remote && !next) {
+            onTurnedOff?.();
           }
+          if (!mountedRef.current) {
+            return;
+          }
+          if (remote && !next) {
+            pressEpochRef.current += 1;
+            setError(null);
+            setCutOff(true);
+            return;
+          }
+          refresh();
         })
         .catch((err: unknown) => {
           if (!mountedRef.current) {
@@ -601,8 +648,19 @@ export function RemoteAccess({
 
   return (
     <SettingsGroups>
-      {error && state !== null ? <ErrorText>{error}</ErrorText> : null}
-
+      <ConfirmDialog
+        open={askingOff}
+        title="Turn off remote access?"
+        confirmLabel="Turn off"
+        busyLabel="Turning off…"
+        onCancel={() => setAskingOff(false)}
+        onConfirm={() => {
+          setAskingOff(false);
+          turn(false);
+        }}>
+        This device and every other paired one lose Geniro at once. You can turn
+        it on again only in Geniro on your Mac.
+      </ConfirmDialog>
       {state === null ? (
         <DataState
           what="remote access"
@@ -627,15 +685,20 @@ export function RemoteAccess({
               htmlFor="settings-remote-access"
               description={rowDescription(
                 REMOTE_ACCESS_SETTINGS.remoteAccess,
-                state?.enabled
+                state.enabled
                   ? REMOTE_ACCESS_STATE_LINE.on
-                  : REMOTE_ACCESS_STATE_LINE.off,
-              )}>
+                  : cutOff
+                    ? REMOTE_ACCESS_STATE_LINE.offFromPhone
+                    : REMOTE_ACCESS_STATE_LINE.off,
+              )}
+              error={error === null ? null : readableDaemonError(error)}>
               <Switch
                 id="settings-remote-access"
                 checked={state?.enabled ?? false}
-                disabled={state === null || togglePending}
-                onCheckedChange={onToggle}
+                disabled={state === null || togglePending || cutOff}
+                onCheckedChange={(next) =>
+                  remote && !next ? setAskingOff(true) : turn(next)
+                }
               />
             </SettingsPanelRow>
             {/* Exactly the state `enabled`/`listening` are two fields for: the

@@ -175,6 +175,7 @@ describe('ScriptBlock', () => {
         <ScriptBlock pair={scriptPair(null, [unsent])} closed defaultOpen />,
       );
 
+      expect(container.textContent).toContain('1 call not sent');
       const row = container.querySelector('[data-slot="script-call"]');
       expect(row?.getAttribute('data-state')).toBe('notSent');
       expect(row?.textContent).toContain('not sent');

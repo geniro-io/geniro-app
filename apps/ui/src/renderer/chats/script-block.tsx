@@ -698,7 +698,13 @@ function ScriptOutput({ view }: { view: ScriptView }): React.JSX.Element {
 /** What the header counts: the Geniro calls it made, else the descriptions it read, else nothing while it runs. */
 function countOf(view: ScriptView): string | null {
   if (view.calls.length > 0) {
-    return plural(view.calls.length, 'call');
+    const unsent = view.calls.filter(({ state }) => state === 'notSent').length;
+    const sent = view.calls.length - unsent;
+    return unsent === 0
+      ? plural(sent, 'call')
+      : sent === 0
+        ? `${plural(unsent, 'call')} not sent`
+        : `${plural(sent, 'call')} · ${unsent} not sent`;
   }
   if (view.status === 'running') {
     return null;

@@ -87,6 +87,12 @@ describe('a queued row’s own state at phone width', () => {
     expect(row.className.split(' ')).toContain('max-sm:flex-wrap');
     expect(message.textContent).toContain('Also add a long note');
     expect(message.className).toMatch(/max-sm:basis-/);
+    expect(message.className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'max-sm:whitespace-pre-wrap',
+        'max-sm:wrap-anywhere',
+      ]),
+    );
   });
 
   const imageWordOf = (props: Partial<ComponentProps<typeof QueuedStrip>>) => {

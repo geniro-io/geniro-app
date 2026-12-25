@@ -418,8 +418,8 @@ export function QueuedStrip({
                   className={cn(
                     'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5',
                     index > 0 && 'border-t border-border',
-                    // A phone's row has room for a few letters of a failed
-                    // message beside its words, too few to tell which to Retry.
+                    // A phone's row cannot hold a failed message beside its
+                    // words, and Retry is pressed on the whole of it.
                     failed && 'max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-1',
                   )}>
                   {/* The grip REPLACES the clock rather than joining it. The
@@ -464,7 +464,8 @@ export function QueuedStrip({
                   <span
                     className={cn(
                       'min-w-[2.5rem] flex-auto truncate',
-                      failed && 'max-sm:basis-[calc(100%-3.5rem)]',
+                      failed &&
+                        'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
                     )}
                     title={message.text}>
                     {label}

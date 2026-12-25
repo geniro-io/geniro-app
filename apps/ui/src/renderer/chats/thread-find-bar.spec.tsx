@@ -15,14 +15,22 @@ const HITS = [1, 2].map((seq) => ({
   createdAt: '2026-09-05T10:00:00.000Z',
 }));
 
-function Harness({ onJump }: { onJump: (seq: number) => void }) {
-  const [query, setQuery] = useState('bloom');
+function Harness({
+  onJump,
+  initial = 'bloom',
+  hits = HITS,
+}: {
+  onJump: (seq: number) => void;
+  initial?: string;
+  hits?: typeof HITS;
+}) {
+  const [query, setQuery] = useState(initial);
   return (
     <ThreadFindBar
       search={{
         query,
         setQuery,
-        hits: HITS,
+        hits,
         partialReason: null,
         loading: false,
         error: null,
@@ -71,6 +79,34 @@ const press = (element: Element, key: string): void => {
 };
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('ThreadFindBar result marks', () => {
+  it('marks every word of the query, not only the whole phrase', () => {
+    const { root, container } = openRoot();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((media: string) => ({
+        matches: false,
+        media,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    act(() =>
+      root.render(
+        <Harness
+          onJump={() => undefined}
+          initial="bloom Gateway"
+          hits={[{ ...HITS[0]!, snippet: 'the gateway keeps a bloom filter' }]}
+        />,
+      ),
+    );
+
+    expect(
+      [...container.querySelectorAll('mark')].map((mark) => mark.textContent),
+    ).toEqual(['gateway', 'bloom']);
+  });
+});
 
 describe('ThreadFindBar on a phone', () => {
   it('folds the results and lets the keyboard go once one is picked', () => {

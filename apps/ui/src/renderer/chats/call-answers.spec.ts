@@ -363,7 +363,7 @@ describe('pairCallAnswers — a wake for a call that failed', () => {
       error,
     });
 
-  it('repeats the call’s own row when an update cut the call off again', () => {
+  it('is shown on the call’s own row when an update cut the call off again', () => {
     const pairs = pairCallAnswers([
       woke('call-1'),
       failed(
@@ -371,9 +371,10 @@ describe('pairCallAnswers — a wake for a call that failed', () => {
         "CALLEE_FAILED[daemon_restart]: the daemon stopped again (the app was updated) while this call was being continued after an earlier restart — its conversation survives: thread: 'call-1' continues it instead of starting over",
       ),
     ]);
-    expect([...pairs.repeatedEndings]).toEqual([
+    expect([...pairs.shownOnCall]).toEqual([
       callEventKey('woke-call-1', 'call-1'),
     ]);
+    expect(pairs.repeatedEndings.size).toBe(0);
   });
 
   it('keeps its card when the call failed for a reason of its own', () => {

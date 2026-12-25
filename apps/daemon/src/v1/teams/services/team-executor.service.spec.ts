@@ -25329,29 +25329,39 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         const first = await cutOffByUpdate(false);
         await first.service.continueAfterRestart(first.run.id, first.record);
         await drain();
-        stopCause.peek.mockReturnValueOnce('self-update');
-        first.service.beforeApplicationShutdown();
-        await first.registry.onApplicationShutdown();
-        await drain();
+        await stopForUpdate(first);
+        return bootUpdated(first, first.run.id);
+      }
 
+      async function stopForUpdate(
+        ctx: ReturnType<typeof setup>,
+      ): Promise<void> {
+        stopCause.peek.mockReturnValueOnce('self-update');
+        ctx.service.beforeApplicationShutdown();
+        await ctx.registry.onApplicationShutdown();
+        await drain();
+      }
+
+      async function bootUpdated(
+        before: ReturnType<typeof setup>,
+        runId: string,
+      ) {
         const next = setup();
-        next.itemDao.items = [...first.itemDao.items];
-        next.runDao.runs.set(
-          first.run.id,
-          first.runDao.runs.get(first.run.id)!,
-        );
-        for (const [key, row] of first.nodeDao.rows) {
+        next.itemDao.items = [...before.itemDao.items];
+        next.runDao.runs.set(runId, before.runDao.runs.get(runId)!);
+        for (const [key, row] of before.nodeDao.rows) {
           next.nodeDao.rows.set(key, row);
         }
         next.callContextDao.sessions.set('call-1', ['sess-callee']);
         await next.service.reconcileOrphanedRuns('self-update');
-        const booted = await next.itemDao.maxSeq(first.run.id);
+        const booted = await next.itemDao.maxSeq(runId);
         const record = readRestartContinuation(
-          next.runDao.runs.get(first.run.id)!.restartContinuation,
+          next.runDao.runs.get(runId)!.restartContinuation,
         )!;
-        await next.service.continueAfterRestart(first.run.id, record);
+        await next.runDao.setRestartContinuation(runId, null);
+        await next.service.continueAfterRestart(runId, record);
         await drain();
-        return { ...next, runId: first.run.id, booted };
+        return { ...next, runId, booted };
       }
 
       const rowsOf = (
@@ -25426,6 +25436,25 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         completeTurn(ctx.claude.starts[1]!, 'taking it over');
         await drain();
         expect(ctx.claude.starts).toHaveLength(2);
+      });
+
+      it('is given to its caller once more after an update cut off the turn that was to read of it', async () => {
+        const unread = await cutOffTwice();
+        expect(unread.claude.starts).toHaveLength(1);
+        await stopForUpdate(unread);
+
+        const ctx = await bootUpdated(unread, unread.runId);
+        const collect = () =>
+          ctx.callBroker.awaitAgent(ctx.runId, 'a', { call_id: 'call-1' });
+        expect(await collect()).toMatchObject({
+          status: 'error',
+          error: expect.stringContaining('the daemon stopped again'),
+        });
+        expect(await collect()).toMatchObject({ status: 'already_collected' });
+        for (const turn of ctx.claude.starts) {
+          completeTurn(turn, 'taking it over');
+        }
+        await drain();
       });
     });
 

@@ -198,10 +198,12 @@ describe('MonitorChatDelivery', () => {
 
   it('holds again when a turn claimed the chat in between, and goes out at that turn’s end', async () => {
     const chat = fakeChat();
-    chat.sendMessage.mockRejectedValueOnce(
-      new ConflictException('RUN_BUSY', 'a turn is running'),
-    );
-    delivery(chat);
+    chat.sendMessage.mockImplementationOnce(async () => {
+      // The turn that refused it holds the chat until it settles.
+      chat.setHold('wait');
+      throw new ConflictException('RUN_BUSY', 'a turn is running');
+    });
+    const { takeBack } = delivery(chat);
     registry.start({
       owner,
       command: 'echo hi',
@@ -209,11 +211,14 @@ describe('MonitorChatDelivery', () => {
       timeoutMs: 5000,
     });
     await registry.settled(owner.runId, 5000);
-    await until(() => chat.sendMessage.mock.calls.length === 1);
+    await until(() => takeBack.mock.calls.length > 0);
 
+    chat.setHold(null);
     chat.settle();
     await until(() => chat.sendMessage.mock.calls.length === 2);
-    expect(chat.sendMessage.mock.calls[1]![1]).toContain('hi');
+    expect(chat.sendMessage.mock.calls[1]![3]?.hostRow).toMatchObject({
+      monitors: [{ id: 'm1', event: 'end', lines: ['hi'] }],
+    });
   });
 
   it("starts no turn for the user's Stop, and hands over the output the agent never got", async () => {

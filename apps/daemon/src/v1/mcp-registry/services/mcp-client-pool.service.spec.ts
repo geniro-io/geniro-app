@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { Client, ProtocolError } from '@modelcontextprotocol/client';
 import { GetPromptResultSchema } from '@modelcontextprotocol/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { frozenClock, releasedBy } from '../../../__tests__/frozen-clock';
 import type { RuntimeInfo } from '../../../auth/runtime';
@@ -50,6 +50,17 @@ function pool(): McpClientPool {
   );
   pools.push(created);
   return created;
+}
+
+/** `Client.prototype` is shared by every spec file in the worker, so only these clients' closes are this test's. */
+function closesOf(
+  close: MockInstance<Client['close']>,
+  handed: readonly Client[],
+): number[] {
+  return handed.map(
+    (client) =>
+      close.mock.contexts.filter((context) => context === client).length,
+  );
 }
 
 async function serve(offers: LoopbackMcpOffers): Promise<LoopbackMcpServer> {
@@ -413,26 +424,28 @@ describe('McpClientPool — a fresh use over a connect under way', () => {
     });
     const clients = pool();
     const close = vi.spyOn(Client.prototype, 'close');
+    const handed: Client[] = [];
+    const countTools = async (client: Client): Promise<number> => {
+      handed.push(client);
+      return (await client.listTools()).tools.length;
+    };
     try {
-      const earlier = clients.use(
-        launchAt(live.url),
-        async (client) => (await client.listTools()).tools.length,
-        { listOnly: true },
-      );
+      const earlier = clients.use(launchAt(live.url), countTools, {
+        listOnly: true,
+      });
       await vi.waitFor(() => expect(live.connects()).toBe(1));
 
-      const fresh = clients.use(
-        launchAt(live.url),
-        async (client) => (await client.listTools()).tools.length,
-        { listOnly: true, fresh: true },
-      );
+      const fresh = clients.use(launchAt(live.url), countTools, {
+        listOnly: true,
+        fresh: true,
+      });
       answer();
 
       await expect(Promise.all([earlier, fresh])).resolves.toEqual([1, 1]);
       expect(live.connects()).toBe(2);
       clients.listLingerMs = 0;
       clients.onApplicationShutdown();
-      await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(closesOf(close, handed)).toEqual([1, 1]));
     } finally {
       close.mockRestore();
     }
@@ -639,7 +652,11 @@ describe('McpClientPool — a connect a press took over', () => {
         const held = new Promise<void>((resolve) => {
           release = resolve;
         });
-        const waits = async (): Promise<void> => held;
+        const handed: Client[] = [];
+        const waits = async (client: Client): Promise<void> => {
+          handed.push(client);
+          await held;
+        };
         const earlier = clients.use(launchAt(live.url), waits, {
           listOnly: true,
         });
@@ -653,10 +670,10 @@ describe('McpClientPool — a connect a press took over', () => {
         end(clients);
         answer();
 
-        await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(closesOf(close, handed)).toEqual([1, 1]));
         release();
         await Promise.allSettled([earlier, press]);
-        expect(close).toHaveBeenCalledTimes(2);
+        expect(closesOf(close, handed)).toEqual([1, 1]);
       } finally {
         close.mockRestore();
       }

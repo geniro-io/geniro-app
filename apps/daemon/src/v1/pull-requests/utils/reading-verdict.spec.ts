@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PullRequestReading } from '../../agents/chat.types';
+import {
+  check,
+  HOUR,
+  iso,
+  MINUTE,
+  reading,
+  START,
+} from '../__tests__/readings';
 import { type FollowState, followStep, type StepFacts } from './follow-step';
 import {
   type ReadingTrack,
@@ -8,49 +16,7 @@ import {
   readingVerdict,
 } from './reading-verdict';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const START = Date.parse('2026-12-20T10:00:00.000Z');
-const iso = (at: number): string => new Date(at).toISOString();
-
-type Check = PullRequestReading['checks']['list'][number];
-const check = (
-  name: string,
-  state: Check['state'],
-  id = `${name}-1`,
-): Check => ({ id, name, url: null, required: true, state });
-
-function reading(
-  checks: Check[],
-  over: Partial<Omit<PullRequestReading, 'checks'>> & {
-    checks?: Partial<PullRequestReading['checks']>;
-  } = {},
-): PullRequestReading {
-  const { checks: rest, ...top } = over;
-  return {
-    host: 'github',
-    state: 'open',
-    draft: false,
-    author: 'ada',
-    viewer: 'ada',
-    createdAt: iso(START - HOUR),
-    updatedAt: iso(START - HOUR),
-    headSha: 'sha-1',
-    base: 'main',
-    conflict: false,
-    ...top,
-    checks: {
-      finished: !checks.some(({ state }) => state === 'running'),
-      complete: true,
-      run: null,
-      list: checks,
-      waitsForPress: false,
-      cancelled: checks.some(({ state }) => state === 'cancelled'),
-      ...rest,
-    },
-  };
-}
 
 const NEW_TRACK: ReadingTrack = {
   headSha: null,

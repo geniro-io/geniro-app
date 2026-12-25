@@ -190,6 +190,25 @@ describe('NotifyBroker', () => {
     expect(insert).not.toHaveBeenCalled();
   });
 
+  it('says which flag an agent’s new one replaced', async () => {
+    const notices = notifyBrokerForSpecs(new AgentEventBus(), {
+      userFlagOf: async () =>
+        writeUserFlag({
+          message: 'The checks still fail.',
+          seq: 9,
+          at: new Date(0).toISOString(),
+          memberId: null,
+        }),
+    });
+    const lowered: unknown[] = [];
+    notices.onLowered((event) => lowered.push(event));
+    notices.register('run-1', 'agent', notifySinkFor([]));
+
+    await notices.notify('run-1', 'agent', 'caller', 'Pick a plan');
+
+    expect(lowered).toEqual([{ runId: 'run-1', seq: 9, by: 'replaced' }]);
+  });
+
   it('logs a failed lowering and never throws', async () => {
     const notices = notifyBrokerForSpecs(new AgentEventBus(), {
       clearUserFlag: async () => {

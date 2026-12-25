@@ -127,6 +127,7 @@ describe('POST /v1/teams/runs/:runId/nodes/:memberId/calls/:callId/resume|stop',
       ['run-w', 'builder', 'call-3', 'resume'],
       ['run-w', 'builder', 'call-3', 'stop'],
     ]);
+    expect(personActed.mock.calls).toEqual([['run-w'], ['run-w']]);
   });
 });
 
@@ -138,10 +139,8 @@ describe('POST /v1/teams/runs/:runId/stages', () => {
     const controller = Object.create(
       TeamsController.prototype,
     ) as TeamsController;
-    Object.assign(controller, {
-      stageWakes,
-      pullRequestNews: { personActed: async () => undefined },
-    });
+    const personActed = vi.fn(async () => undefined);
+    Object.assign(controller, { stageWakes, pullRequestNews: { personActed } });
     const dto = {
       action: 'complete' as const,
       stage: 'build',
@@ -154,6 +153,7 @@ describe('POST /v1/teams/runs/:runId/stages', () => {
 
     const via = stageWakes.userMove.mock.calls.map((call) => call[2]);
     expect(via).toEqual(['remote', 'desktop']);
+    expect(personActed).toHaveBeenCalledTimes(2);
   });
 });
 

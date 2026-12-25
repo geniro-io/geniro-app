@@ -52,11 +52,11 @@ export function threadGate(
     }
     if (facts.limit !== null || facts.continuesItself) {
       const liftsAt = facts.limit?.liftsAt ?? null;
-      if (facts.continuesItself) {
-        return closed('usage_limit', liftsAt);
-      }
       if (liftsAt === null) {
         return closed('failed');
+      }
+      if (facts.continuesItself) {
+        return closed('usage_limit', liftsAt);
       }
       if (now < liftsAt + LIMIT_GRACE_MS) {
         return closed('usage_limit', liftsAt + LIMIT_GRACE_MS);

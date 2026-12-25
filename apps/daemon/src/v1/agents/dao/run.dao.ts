@@ -2097,7 +2097,7 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /** The switches, stamps and shelf of these runs, oldest first: what decides who receives a pull request's news. */
+  /** What following a pull request needs of these runs, oldest first, without their large columns. */
   async pullRequestReceivers(
     runIds: readonly string[],
     txEm?: EntityManager,
@@ -2108,8 +2108,15 @@ export class RunDao extends BaseDao<Run> {
       | 'profileId'
       | 'archivedAt'
       | 'createdAt'
+      | 'pullRequests'
       | 'pullRequestFix'
       | 'pullRequestFixAt'
+      | 'commandCenter'
+      | 'editsTeamSlug'
+      | 'editsProjectId'
+      | 'analysisSourceRunId'
+      | 'analysisTeamSlug'
+      | 'analysisPurpose'
     >[]
   > {
     return this.getRepo(txEm).find(
@@ -2120,8 +2127,15 @@ export class RunDao extends BaseDao<Run> {
           'profileId',
           'archivedAt',
           'createdAt',
+          'pullRequests',
           'pullRequestFix',
           'pullRequestFixAt',
+          'commandCenter',
+          'editsTeamSlug',
+          'editsProjectId',
+          'analysisSourceRunId',
+          'analysisTeamSlug',
+          'analysisPurpose',
         ],
         orderBy: { createdAt: 'asc', id: 'asc' },
         disableIdentityMap: true,

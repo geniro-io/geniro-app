@@ -104,9 +104,14 @@ describe('threadGate', () => {
     expect(
       threadGate({ ...limited, continuesItself: true }, NOW + HOUR),
     ).toMatchObject({ waitsFor: 'usage_limit' });
-    expect(
-      threadGate({ ...limited, limit: { liftsAt: null } }, NOW),
-    ).toMatchObject({ waitsFor: 'failed' });
+    for (const continuesItself of [false, true]) {
+      expect(
+        threadGate(
+          { ...limited, continuesItself, limit: { liftsAt: null } },
+          NOW,
+        ),
+      ).toMatchObject({ waitsFor: 'failed' });
+    }
   });
 
   it("gives the thread's own watcher three minutes after the checks end, once", () => {

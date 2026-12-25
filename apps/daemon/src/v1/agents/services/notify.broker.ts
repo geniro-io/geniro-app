@@ -54,8 +54,8 @@ export interface NotifySink {
   recorder(caller: string): NotifyRaiser;
 }
 
-/** Why a flag came down: the user dismissed it, a message answered it, or what it was about is over. */
-export type FlagLoweredBy = 'dismiss' | 'message' | 'resolved';
+/** Why a flag came down: the user dismissed it, a message answered it, what it was about is over, or an agent raised another. */
+export type FlagLoweredBy = 'dismiss' | 'message' | 'resolved' | 'replaced';
 
 export interface LoweredFlag {
   runId: string;
@@ -282,15 +282,19 @@ export class NotifyBroker
       if (lowered !== null) {
         this.bus.publishRunStatus({ runId, status: null, flag: null });
         if (lowered.seq !== null) {
-          for (const listener of this.loweredListeners) {
-            listener({ runId, seq: lowered.seq, by });
-          }
+          this.tellLowered({ runId, seq: lowered.seq, by });
         }
       }
     } catch (err) {
       this.logger.warn(
         `run ${runId} could not lower its flag: ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  }
+
+  private tellLowered(lowered: LoweredFlag): void {
+    for (const listener of this.loweredListeners) {
+      listener(lowered);
     }
   }
 
@@ -314,8 +318,14 @@ export class NotifyBroker
       ...(raiser.callId === null ? {} : { callId: raiser.callId }),
       ...originFields(origin),
     };
+    const replaced = readUserFlag(
+      await this.runDao.userFlagOf(runId, this.em.fork()).catch(() => null),
+    );
     const item = await sink.persistItem(memberId, 'user_flag', null, payload);
     await this.stand(runId, message, item);
+    if (replaced !== null) {
+      this.tellLowered({ runId, seq: replaced.seq, by: 'replaced' });
+    }
     return { status: 'sent', seq: item.seq };
   }
 

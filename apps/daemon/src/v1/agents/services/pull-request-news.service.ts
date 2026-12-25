@@ -348,8 +348,11 @@ export class PullRequestNewsService {
 
   /** Tell every client what this thread's pull requests stand at, unless it is shelved. */
   async announce(runId: string): Promise<void> {
-    const run = await this.runDao.getById(runId, this.em.fork());
-    if (run === null || run.archivedAt !== null) {
+    const [run] = await this.runDao.pullRequestReceivers(
+      [runId],
+      this.em.fork(),
+    );
+    if (run === undefined || run.archivedAt !== null) {
       return;
     }
     this.bus.publishRunStatus({

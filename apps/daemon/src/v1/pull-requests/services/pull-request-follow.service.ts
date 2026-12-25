@@ -28,6 +28,7 @@ import {
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
 import {
@@ -133,6 +134,7 @@ export class PullRequestFollowService implements OnModuleInit {
     private readonly activity: AgentActivityService,
     private readonly wakes: HostWakeBus,
     private readonly threads: ThreadDeliveryService,
+    private readonly approvals: ApprovalRegistry,
     private readonly executor: TeamExecutorService,
   ) {}
 
@@ -211,6 +213,10 @@ export class PullRequestFollowService implements OnModuleInit {
     for (const run of runs) {
       await this.news.write(() => this.ensureAll(run));
     }
+    const openers = await this.news.openers();
+    await this.rebalance(
+      [...openers].flatMap(([key, runIds]) => (runIds.size > 1 ? [key] : [])),
+    );
   }
 
   /** The pull requests to read now, longest unread first, and whether any is still open to follow. */
@@ -274,6 +280,9 @@ export class PullRequestFollowService implements OnModuleInit {
         );
       }
     }
+    for (const [runId, pressed] of after.wake) {
+      this.quietly(runId, () => this.wakeOrTakeBack(runId, pressed));
+    }
     for (const follow of after.lower) {
       await this.news.lowerFlag(follow);
     }
@@ -281,9 +290,6 @@ export class PullRequestFollowService implements OnModuleInit {
       await this.callUser(followId, key);
     }
     await this.news.announceAll(after.announce);
-    for (const [runId, pressed] of after.wake) {
-      this.quietly(runId, () => this.wake(runId, pressed));
-    }
   }
 
   private async take(
@@ -370,7 +376,11 @@ export class PullRequestFollowService implements OnModuleInit {
     if (action === 'call' && verdict.kind === 'news') {
       after.call.push({ followId, key: verdict.key });
     }
-    if (action === 'send') {
+    // A wake already on its way takes this news too, unless the user's press must reopen the thread.
+    if (
+      action === 'send' &&
+      (follow.sendNow || after.wake.has(run.id) || !this.waking.has(run.id))
+    ) {
       this.waking.add(run.id);
       after.wake.set(
         run.id,
@@ -461,7 +471,9 @@ export class PullRequestFollowService implements OnModuleInit {
       continuesItself: run.teamId !== null && limited !== null,
       held:
         readRestartContinuation(run.restartContinuation ?? null)?.held === true,
-      question: this.threads.statusOf(run) === 'needs_user',
+      question:
+        this.threads.statusOf(run) === 'needs_user' ||
+        this.approvals.awaitingFor(run.id) !== null,
       working:
         run.status === 'running' ||
         this.processes.has(run.id) ||
@@ -524,6 +536,15 @@ export class PullRequestFollowService implements OnModuleInit {
         }
       }
     });
+  }
+
+  private async wakeOrTakeBack(runId: string, pressed: boolean): Promise<void> {
+    try {
+      await this.wake(runId, pressed);
+    } catch (err) {
+      await this.notStarted(runId, 1);
+      throw err;
+    }
   }
 
   /** Open the thread a turn; the news is what that turn drains. */
@@ -697,11 +718,7 @@ export class PullRequestFollowService implements OnModuleInit {
     run: Run,
     openedAt?: ReadonlyMap<string, string>,
   ): Promise<PullRequestFollow[]> {
-    if (
-      !isMessageableThread(run) ||
-      run.commandCenter === true ||
-      !(await this.profiles.owns(run))
-    ) {
+    if (!isFollowed(run) || !(await this.profiles.owns(run))) {
       return [];
     }
     const em = this.em.fork();
@@ -787,7 +804,7 @@ export class PullRequestFollowService implements OnModuleInit {
           continue;
         }
         const [receiver] = (await this.profiles.ownedOf(runs)).filter(
-          (run) => run.archivedAt === null,
+          (run) => run.archivedAt === null && isFollowed(run),
         );
         if (receiver === undefined || receiver.id === follow.runId) {
           continue;
@@ -1011,6 +1028,13 @@ export class PullRequestFollowService implements OnModuleInit {
     }
     return follow;
   }
+}
+
+/** Chats and team runs the user works in; a page's own chat and the manager's are not. */
+function isFollowed(
+  run: Parameters<typeof isMessageableThread>[0] & Pick<Run, 'commandCenter'>,
+): boolean {
+  return isMessageableThread(run) && run.commandCenter !== true;
 }
 
 function stateOf(follow: PullRequestFollow): FollowState {

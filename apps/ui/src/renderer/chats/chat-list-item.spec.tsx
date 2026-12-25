@@ -886,6 +886,24 @@ describe('ChatListItem', () => {
     expect(document.activeElement).toBe(row());
   });
 
+  it('keeps a held Enter off the row focus moved to', async () => {
+    const container = await mount(<ChatListItem {...props()} />);
+    await startRename(container);
+    await typeInto(inputOf(container), 'Auth deep-dive');
+    await press(inputOf(container), 'Enter');
+    const repeat = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.activeElement!.dispatchEvent(repeat);
+
+    expect(repeat.defaultPrevented).toBe(true);
+  });
+
   it('uses up the Enter that saves a name, so it cannot press the row focus moves to', async () => {
     const container = await mount(<ChatListItem {...props()} />);
     await startRename(container);

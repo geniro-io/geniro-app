@@ -1,6 +1,7 @@
 import * as React from 'react';
 
 import { useLatestCallback } from '../use-latest-callback';
+import { swallowHeldKey } from './held-key';
 
 interface OpenOverlay {
   holds: (element: Element) => boolean;
@@ -167,8 +168,12 @@ export function useFocusBack(
       }
       // After the commit, so what replaces the field is in the page.
       queueMicrotask(() => {
-        if (focusOnNothing(document.activeElement)) {
-          toRef.current()?.focus({ preventScroll: true });
+        const target = focusOnNothing(document.activeElement)
+          ? toRef.current()
+          : null;
+        if (target) {
+          swallowHeldKey();
+          target.focus({ preventScroll: true });
         }
       });
     };

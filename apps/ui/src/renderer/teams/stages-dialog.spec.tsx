@@ -62,6 +62,7 @@ function render(
     root.render(
       <StagesDialog
         open
+        teamName="Dev Team"
         stages={stages}
         members={members}
         onClose={onClose}
@@ -478,6 +479,7 @@ describe('StagesDialog', () => {
       root.render(
         <StagesDialog
           open={false}
+          teamName="Dev Team"
           stages={LINE}
           members={[]}
           onClose={onClose}
@@ -639,6 +641,7 @@ describe('StagesDialog', () => {
       root.render(
         <StagesDialog
           open={false}
+          teamName="Dev Team"
           stages={LINE}
           members={[]}
           onClose={onClose}
@@ -672,6 +675,7 @@ describe('StagesDialog', () => {
       root.render(
         <StagesDialog
           open={false}
+          teamName="Dev Team"
           stages={LINE}
           members={[]}
           onClose={onClose}
@@ -729,6 +733,7 @@ describe('StagesDialog — closing over edits', () => {
       root.render(
         <StagesDialog
           open
+          teamName="Dev Team"
           addOnOpen
           stages={LINE}
           members={MEMBERS}

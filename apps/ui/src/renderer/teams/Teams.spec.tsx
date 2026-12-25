@@ -4228,6 +4228,15 @@ describe('Teams — a window that goes away over edits', () => {
     await openView('instructions');
     await type(document.querySelector('#member-instructions'), text);
   };
+  const typeGoal = async (text: string): Promise<void> => {
+    const goal = [...document.querySelectorAll('label')].find(
+      (label) => label.textContent === 'Goal',
+    )!;
+    await type(
+      document.getElementById(goal.htmlFor) as HTMLTextAreaElement,
+      text,
+    );
+  };
   const quit = async (): Promise<string[]> => {
     const answers: string[][] = [];
     window.geniro.editsSaved = async (_id, unsaved) => {
@@ -4262,6 +4271,45 @@ describe('Teams — a window that goes away over edits', () => {
 
     expect(await quit()).toEqual(['the team “Dev Team”']);
     expect(saveTeam).not.toHaveBeenCalled();
+  });
+
+  it('asks before a quit or a closing tab drops the stages draft, until Done saves it', async () => {
+    const file = teamFile(
+      teamOf({ stages: [{ id: 'plan', title: 'Plan', goal: 'Agreed' }] }),
+    );
+    await openBuilder();
+    await openFirstStage();
+    expect(await quit()).toEqual([]);
+    expect(await leave()).toBe(false);
+
+    await typeGoal('Agreed by all');
+
+    expect(await quit()).toEqual(['the stages of the team “Dev Team”']);
+    expect(await leave()).toBe(true);
+    expect(saveTeam).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-slot="stages-dialog"]'),
+    ).not.toBeNull();
+
+    await press('Done');
+    expect(await quit()).toEqual([]);
+    expect(file.read().team.stages).toEqual([
+      { id: 'plan', title: 'Plan', goal: 'Agreed by all' },
+    ]);
+  });
+
+  it('asks nothing about a stages draft the user has discarded', async () => {
+    teamFile(
+      teamOf({ stages: [{ id: 'plan', title: 'Plan', goal: 'Agreed' }] }),
+    );
+    await openBuilder();
+    await openFirstStage();
+    await typeGoal('Agreed by all');
+    await press('Cancel');
+    await act(async () => confirmInDialog('Discard').click());
+
+    expect(await quit()).toEqual([]);
+    expect(await leave()).toBe(false);
   });
 
   it('writes typed text as a browser tab closes, and asks until it is on disk', async () => {

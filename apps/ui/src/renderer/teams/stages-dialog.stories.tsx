@@ -49,6 +49,7 @@ const meta = {
   component: StagesDialog,
   args: {
     open: true,
+    teamName: 'Dev Team',
     stages: TEAM,
     members: MEMBERS,
     onClose: () => undefined,

@@ -2740,6 +2740,7 @@ export function Teams({
 
       <StagesDialog
         open={stagesDialog !== null}
+        teamName={team.name}
         stages={team.stages}
         members={members}
         triggerMemberId={handlerKnown}

@@ -38,7 +38,7 @@ paths:
 - A card names the model alone; the panel's Model row adds the effort and a profile that is not the CLI's default.
 - A member's MCP switches (`mcpDisabled`, `mcpRegistryDisabled`, `mcpAllowed`) are member fields and write nothing the CLI keeps. A project's own servers can be picked only on the project's page (user decision).
 - Agent pools are capped at the twin `MAX_AGENT_POOL_EXTRA_MEMBERS`.
-- Stages are edited in `stages-dialog.tsx`, a draft every way of closing asks about once it changed; a deleted stage hands its next stages to the ones before it. `components/stage-graph.tsx` is the chat surfaces' only.
+- Stages are edited in `stages-dialog.tsx`, a draft every way of closing asks about once it changed, a quit or a reload of the window included (`useUnsavedEdits`, whose flush never writes it: only Done saves); a deleted stage hands its next stages to the ones before it. `components/stage-graph.tsx` is the chat surfaces' only.
 
 ## What the builder must never lose (pinned in `Teams.spec.tsx`)
 

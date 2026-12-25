@@ -340,6 +340,9 @@ export class TaskSettleService implements OnModuleInit {
     if (!task || task.runId !== runId) {
       return;
     }
+    if (this.tasks.holdSettle(task.id, { runId, status, from })) {
+      return;
+    }
     // The ending the thread already had when the card was attached to it.
     if (task.attachedRunEnding === status) {
       return;

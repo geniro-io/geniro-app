@@ -18,11 +18,7 @@ import {
 import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
 import { refOf } from '../chats/use-thread-pull-requests';
-import {
-  type DaemonApis,
-  daemonErrorStatus,
-  describeDaemonError,
-} from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { taskStatusMeta } from '../tasks/task-status';
 import { memberLabels } from '../teams/member-pick';
 import { ConfirmDialog } from './confirm-dialog';
@@ -304,10 +300,6 @@ export function closesTask(
   );
 }
 
-function failureReason(err: unknown): string {
-  return describeDaemonError(err).replace(/[.!?]+$/, '');
-}
-
 function linkedTaskName(task: ArchiveLinkedTask): string {
   return task.identifier === null
     ? task.title
@@ -566,11 +558,12 @@ export function useArchiveThread({
   teamsApi?: DaemonApis['teams'] | null;
   /** Reads the background processes a thread holds open; null reads none. */
   chatsApi?: DaemonApis['chats'] | null;
-  /** Reads the thread's board card and moves the ones the user keeps ticked to Done; null offers none. */
+  /** Reads the thread's board card, offered to be closed with the archive; null offers none. */
   tasksApi?: DaemonApis['tasks'] | null;
   archive: (
     target: ArchiveTarget,
     lessons: ArchiveChatLessonsEnum | undefined,
+    closeTaskId: string | undefined,
   ) => Promise<void>;
 }): ArchiveThreadFlow {
   const [target, setTarget] = useState<ArchiveTarget | null>(null);
@@ -762,24 +755,6 @@ export function useArchiveThread({
     setTaskPicks((picks) => new Map(picks).set(id, close));
   }, []);
 
-  /** Moves cards this press closed back to their columns; answers those that stayed in Done. */
-  const reopen = async (
-    closed: readonly ArchiveLinkedTask[],
-  ): Promise<readonly ArchiveLinkedTask[]> => {
-    const stayed: ArchiveLinkedTask[] = [];
-    for (const task of closed) {
-      try {
-        await tasksApi?.moveTaskStatus({
-          taskId: task.id,
-          moveTaskStatusDto: { from: TaskStatus.Done, to: task.status },
-        });
-      } catch {
-        stayed.push(task);
-      }
-    }
-    return stayed;
-  };
-
   const confirm = useLatestCallback(async (): Promise<void> => {
     if (target === null) {
       return;
@@ -793,37 +768,17 @@ export function useArchiveThread({
         : linkedTasksKnown(reading.tasks, taskPicks)
           ? reading.tasks
           : await reading.settled;
-    const closing = known.filter((task) => closesTask(task, taskPicks));
-    for (const task of closing) {
-      try {
-        await tasksApi?.moveTaskStatus({
-          taskId: task.id,
-          moveTaskStatusDto: { from: task.status, to: TaskStatus.Done },
-        });
-      } catch (err) {
-        setError(
-          `Could not close ${linkedTaskName(task)} — ${failureReason(err)}.`,
-        );
-        setLinkedTasksRead((read) => read + 1);
-        setBusy(false);
-        return;
-      }
-    }
+    const closing = known.find((task) => closesTask(task, taskPicks));
     try {
       await archive(
         target,
         offersLessons ? (extractLessons ? 'reflect' : 'skip') : undefined,
+        closing?.id,
       );
       setTarget(null);
     } catch (err) {
-      const stayed =
-        daemonErrorStatus(err) === null ? closing : await reopen(closing);
-      setError(
-        stayed.length === 0
-          ? describeDaemonError(err)
-          : `${failureReason(err)} — already moved to Done: ${stayed.map(linkedTaskName).join(', ')}.`,
-      );
-      if (closing.length > 0) {
+      setError(describeDaemonError(err));
+      if (closing !== undefined) {
         setLinkedTasksRead((read) => read + 1);
       }
     } finally {
@@ -835,7 +790,6 @@ export function useArchiveThread({
     offersLessons,
     extractLessons,
     closeLinkedTasks,
-    tasksApi,
     taskPicks,
   ]);
 

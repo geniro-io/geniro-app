@@ -281,6 +281,7 @@ const lessonsApi = vi.hoisted(() => ({
 const sharesApi = vi.hoisted(() => ({
   listShares: vi.fn(() => Promise.resolve({ shares: [] })),
 }));
+const tasksApi = vi.hoisted(() => ({ readTask: vi.fn() }));
 const commandCenterApi = vi.hoisted(() => ({
   listCommandCenterNotices: vi.fn(() => Promise.resolve({ notices: [] })),
   reportCommandCenterNoticeReadings: vi.fn(() => Promise.resolve()),
@@ -306,6 +307,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     lessons: lessonsApi,
     commandCenter: commandCenterApi,
     mcpRegistry: mcpRegistryApi,
+    tasks: tasksApi,
   })),
 }));
 // The module reads `window.geniro` once at import, before this spec installs its
@@ -20788,6 +20790,34 @@ describe('Chats sidebar list', () => {
       expect(api.archiveChat.mock.calls[0]![0]).toEqual({
         runId: 'r1',
         lessons: undefined,
+      });
+    });
+
+    it('hands the daemon the card to close with the archive', async () => {
+      tasksApi.readTask.mockResolvedValue({
+        id: 'task-12',
+        runId: 'r1',
+        identifier: null,
+        title: 'Fix the login link',
+        status: 'in_progress',
+        pullRequests: [],
+      });
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'completed', taskId: 'task-12' },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await act(async () => {
+        rowAction(container, 'Archive My chat')!.dispatchEvent(
+          new MouseEvent('click', { bubbles: true }),
+        );
+      });
+
+      await press(container, 'Archive');
+
+      expect(api.archiveChat).toHaveBeenCalledWith({
+        runId: 'r1',
+        closeTaskId: 'task-12',
       });
     });
   });

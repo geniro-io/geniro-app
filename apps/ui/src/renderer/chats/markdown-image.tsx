@@ -1,17 +1,13 @@
 import { useContext } from 'react';
 
-import { Button } from '../components/ui/button';
 import { ZoomableImage } from '../components/ui/image-viewer';
-import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
-import { cn } from '../components/ui/utils';
-import { useRetriedRead } from '../components/use-retried-read';
 import { localPathOfHref } from './file-link';
 import {
   imageSizeOf,
-  KnownImageContext,
   LocalImageLoaderContext,
   refusalFor,
 } from './local-image-loader';
+import { PictureFrame, useLocalPicture } from './local-picture';
 import { localPathOf, namesPicture } from './markdown-paths';
 import { TranscriptLink } from './transcript-link';
 
@@ -79,19 +75,16 @@ function PictureOf({
   alt?: string;
 }): React.JSX.Element {
   const load = useContext(LocalImageLoaderContext);
-  const { reference, inline, notPicture, refusal } = readReference(written);
-  const known = useContext(KnownImageContext);
   const {
-    value: resolved,
-    failed,
-    busy,
-    retry,
-  } = useRetriedRead({
-    id: refusal !== null || inline || reference === '' ? null : reference,
-    source: load,
-    read: (read, path) => read(path),
-    known: (path) => known?.(path)?.url ?? null,
-  });
+    reference,
+    inline,
+    notPicture,
+    refusal: refused,
+  } = readReference(written);
+  const picture = useLocalPicture(
+    refused !== null || inline || reference === '' ? null : reference,
+  );
+  const refusal = refused ?? picture.refusal;
 
   if (notPicture && localPathOfHref(written) !== null) {
     return (
@@ -111,9 +104,7 @@ function PictureOf({
       </span>
     );
   }
-  const url = inline ? reference : resolved;
-  const size = url === null ? null : imageSizeOf(url);
-  if (url === null && load === null) {
+  if (!inline && picture.value === null && load === null) {
     return (
       <span
         data-slot="markdown-image-loading"
@@ -122,40 +113,19 @@ function PictureOf({
       </span>
     );
   }
-  if (url === null) {
-    // Both states share one cell, so the box keeps its size when a read fails.
+  if (!inline && (picture.framed || picture.value === null)) {
     return (
-      <span
-        data-slot={
-          failed ? 'markdown-image-unavailable' : 'markdown-image-loading'
-        }
-        className="my-1 grid w-fit max-w-full rounded-md border border-border px-2 py-1 text-xs wrap-anywhere text-muted-foreground">
-        <span
-          aria-hidden={failed || undefined}
-          className={cn('col-start-1 row-start-1', failed && 'invisible')}>
-          {alt || reference}
-        </span>
-        <span
-          aria-hidden={!failed || undefined}
-          className={cn('col-start-1 row-start-1', !failed && 'invisible')}>
-          could not read {reference}{' '}
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            reach={false}
-            busy={busy}
-            onClick={retry}
-            className={cn(
-              'h-auto px-0 text-xs leading-[inherit] underline underline-offset-2',
-              PHONE_TOUCH_REACH_CLASS,
-            )}>
-            Retry
-          </Button>
-        </span>
-      </span>
+      <PictureFrame
+        picture={picture}
+        path={reference}
+        name={alt || reference}
+        slot="markdown-image"
+        className="my-1"
+      />
     );
   }
+  const url = inline ? reference : picture.value!;
+  const size = imageSizeOf(url);
   return (
     <ZoomableImage
       imgSlot="markdown-image"

@@ -173,12 +173,16 @@ describe('a browser screenshot that could not be read', () => {
     const unread = container.querySelector<HTMLButtonElement>(
       '[data-slot="unread-picture"]',
     )!;
-    expect(unread.className).toContain('h-[110px]');
+    const box = container.querySelector('[data-slot="picture-frame"]')!;
+    const look = box.className;
+    expect(box.contains(unread)).toBe(true);
 
     down = false;
     await act(async () => unread.click());
     expect(
-      container.querySelector('[data-slot="browser-screenshot-image"]'),
+      box.querySelector('[data-slot="browser-screenshot-image"]'),
     ).not.toBeNull();
+    expect(container.querySelector('[data-slot="picture-frame"]')).toBe(box);
+    expect(box.className).toBe(look);
   });
 });

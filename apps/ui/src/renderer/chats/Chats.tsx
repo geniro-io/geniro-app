@@ -359,7 +359,6 @@ import { LessonsBlock } from './lessons-block';
 import { CHAT_LIVE_KEY, liveTextKey, partialOwnerKey } from './live-text';
 import { fileReadQuery, type LocalFileReader } from './local-file-reader';
 import {
-  imageSizeOf,
   type KnownImage,
   KnownImageContext,
   LocalImageLoaderContext,
@@ -856,6 +855,11 @@ const RUN_SNAPSHOTS_KEPT = 20;
 
 /** How many pictures the open runs have read are kept, data URLs included. */
 const KNOWN_IMAGES_KEPT = 60;
+
+interface HeldImage extends Omit<KnownImage, 'framed'> {
+  /** The opening of its thread it landed in, or null when it was there before the first frame. */
+  landedIn: object | null;
+}
 
 /** How many of a page's newest rows have their pictures read before it is drawn. */
 const OPENING_IMAGE_ROWS = 40;
@@ -5866,7 +5870,15 @@ export function Chats({
    * the base. Returns a ready `data:` URL — the CSP is `img-src 'self' data:`,
    * which is the other half of why an `<img src="file://…">` never rendered.
    */
-  const knownImages = useRef(new Map<string, KnownImage>());
+  const knownImages = useRef(new Map<string, HeldImage>());
+  // One object per opening of a thread: a picture that landed in this one keeps its preview frame.
+  const opening = useMemo(() => ({ runId: activeRunId }), [activeRunId]);
+  const rememberImage = (key: string, image: HeldImage): void => {
+    knownImages.current.set(key, image);
+    if (knownImages.current.size > KNOWN_IMAGES_KEPT) {
+      knownImages.current.delete(knownImages.current.keys().next().value!);
+    }
+  };
   const loadMarkdownImage = useLatestCallback(
     async (path: string): Promise<string> => {
       const runId = activeRunIdRef.current;
@@ -5875,22 +5887,33 @@ export function Chats({
       }
       const key = `${runId}\n${path}`;
       const seen = knownImages.current.get(key);
-      if (seen !== undefined) {
+      if (seen !== undefined && seen.url !== null) {
         return seen.url;
       }
       const url = await readLocalImageDataUrl(chatApi, runId, path);
-      const size = imageSizeOf(url);
-      knownImages.current.set(key, {
-        url,
-        width: size?.width ?? 0,
-        height: size?.height ?? 0,
-      });
-      if (knownImages.current.size > KNOWN_IMAGES_KEPT) {
-        knownImages.current.delete(knownImages.current.keys().next().value!);
-      }
+      rememberImage(key, { url, refusal: null, landedIn: opening });
       return url;
     },
     [chatApi],
+  );
+  /** Reads a picture ahead of its thread's first frame; what comes back is run once that frame is due. */
+  const readImageAhead = useLatestCallback(
+    async (runId: string, path: string): Promise<() => void> => {
+      const key = `${runId}\n${path}`;
+      try {
+        const url = await loadMarkdownImage(path);
+        return () => rememberImage(key, { url, refusal: null, landedIn: null });
+      } catch (err) {
+        const code = daemonErrorCode(err);
+        if (code === null || !code.startsWith('IMAGE_')) {
+          return () => void knownImages.current.delete(key);
+        }
+        const refusal =
+          code === 'IMAGE_NOT_FOUND' ? 'file not found' : 'can’t be shown here';
+        return () => rememberImage(key, { url: null, refusal, landedIn: null });
+      }
+    },
+    [],
   );
   /**
    * Read one local file a transcript link names, for the file viewer. Keyed on
@@ -5926,11 +5949,12 @@ export function Chats({
       null,
     [],
   );
-  const knownImageOf = useLatestCallback(
-    (path: string): KnownImage | null =>
-      knownImages.current.get(`${activeRunIdRef.current}\n${path}`) ?? null,
-    [],
-  );
+  const knownImageOf = useLatestCallback((path: string): KnownImage | null => {
+    const held = knownImages.current.get(`${activeRunIdRef.current}\n${path}`);
+    return held === undefined
+      ? null
+      : { ...held, framed: held.landedIn === opening };
+  }, []);
 
   const loadMemory = useLatestCallback(
     (handle: string) => readMemoryByHandle(apis.memories, handle),
@@ -8155,9 +8179,12 @@ export function Chats({
       setImagesReadRunId(runId);
       return;
     }
+    const answers: (() => void)[] = [];
     void Promise.race([
       Promise.allSettled([
-        ...[...refs].map((path) => loadMarkdownImage(path)),
+        ...[...refs].map((path) =>
+          readImageAhead(runId, path).then((answer) => answers.push(answer)),
+        ),
         ...surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
       ]),
       new Promise((resolve) => {
@@ -8165,6 +8192,7 @@ export function Chats({
       }),
     ]).then(() => {
       if (imagesAskedRunIdRef.current === runId) {
+        answers.forEach((answer) => answer());
         setImagesReadRunId(runId);
       }
     });
@@ -8173,7 +8201,7 @@ export function Chats({
     loadingHistory,
     items,
     imagesReadRunId,
-    loadMarkdownImage,
+    readImageAhead,
     readSurfaceAhead,
     later,
   ]);

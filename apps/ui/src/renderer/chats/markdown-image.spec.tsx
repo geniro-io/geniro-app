@@ -131,7 +131,7 @@ describe('an image an agent referenced from its own markdown', () => {
     expect(unavailable()).toContain('/tmp/shots/gone.png');
   });
 
-  it('opens to full size when pressed, capped at 24rem in the flow', async () => {
+  it('opens to full size when pressed, from a frame capped at 24rem in the flow', async () => {
     // REPORTED as "all images should be clickable". In the transcript an image
     // is capped so it cannot take over the thread, which is exactly why there
     // has to be a way to see the rest of it.
@@ -140,7 +140,9 @@ describe('an image an agent referenced from its own markdown', () => {
     await render('![shot](/tmp/shots/02-transcript.png)', load);
 
     const img = container.querySelector('[data-slot="markdown-image"]')!;
-    expect(img.className).toContain('max-h-96');
+    expect(img.closest('[data-slot="picture-frame"]')?.className).toContain(
+      'max-h-96',
+    );
     const opener = img.closest('[data-slot="zoomable-image"]');
     expect(opener).not.toBeNull();
 
@@ -256,7 +258,9 @@ describe('a block drawn again with another text', () => {
       return urlOf(path);
     };
     const known = (path: string) =>
-      read.has(path) ? { url: urlOf(path), width: 10, height: 10 } : null;
+      read.has(path)
+        ? { url: urlOf(path), refusal: null, framed: false }
+        : null;
     return async (element) => {
       await act(async () => {
         root.render(
@@ -362,7 +366,7 @@ describe('a picture that could not be read the first time', () => {
       )!;
 
     await draw('![](/tmp/a.png)');
-    expect(retry().textContent).toBe('Retry');
+    expect(retry().textContent).toContain('Retry');
     await act(async () => retry().click());
     expect(load).toHaveBeenCalledTimes(2);
     expect(retry()).not.toBeNull();
@@ -379,6 +383,97 @@ describe('a picture that could not be read the first time', () => {
 
     load.mockClear();
     await act(async () => reconnects.back());
+    expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('the box a picture stands in', () => {
+  const PNG_300_BY_200 =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=';
+  const frame = (): HTMLElement | null =>
+    container.querySelector('[data-slot="picture-frame"]');
+
+  it('is one and the same while it loads, once it could not be read, through Retry and with the picture in it', async () => {
+    const answers: { ok: (url: string) => void; no: () => void }[] = [];
+    const load: LocalImageLoader = () =>
+      new Promise((resolve, reject) => {
+        answers.push({ ok: resolve, no: () => reject(new Error('offline')) });
+      });
+    await render('Before ![shot](/tmp/a.png) after', load);
+    const box = frame()!;
+    const look = box.className;
+    const same = (): void => {
+      expect(frame()).toBe(box);
+      expect(box.className).toBe(look);
+      // Whatever it holds is laid over it, so it cannot give the box a size.
+      expect(
+        [...box.children].map((part) => part.classList.contains('absolute')),
+      ).toEqual([true]);
+    };
+    expect(look).toContain('aspect-[4/3]');
+    expect(box.textContent).toBe('Loading shot…');
+    same();
+
+    await act(async () => answers[0]!.no());
+    expect(unavailable()).toContain('/tmp/a.png');
+    same();
+
+    await act(async () => box.querySelector('button')!.click());
+    expect(box.querySelector('[aria-busy="true"]')).not.toBeNull();
+    same();
+
+    await act(async () => answers[1]!.ok(PNG_300_BY_200));
+    expect(src()).toBe(PNG_300_BY_200);
+    same();
+  });
+
+  it('is the picture’s own when it was read before the thread was drawn, and the frame again when it was not', async () => {
+    const load = vi.fn(async () => PNG_300_BY_200);
+    const draw = async (framed: boolean): Promise<void> => {
+      await act(async () => root.render(null));
+      await act(async () => {
+        root.render(
+          <LocalImageLoaderContext.Provider value={load}>
+            <KnownImageContext.Provider
+              value={() => ({ url: PNG_300_BY_200, refusal: null, framed })}>
+              <MarkdownContent content="![shot](/tmp/a.png)" />
+            </KnownImageContext.Provider>
+          </LocalImageLoaderContext.Provider>,
+        );
+      });
+    };
+    await draw(false);
+    expect(frame()).toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="markdown-image"]')
+        ?.getAttribute('height'),
+    ).toBe('200');
+    await draw(true);
+    expect(
+      frame()?.querySelector('[data-slot="markdown-image"]'),
+    ).not.toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('is one line for a file the daemon had already refused', async () => {
+    const load = vi.fn(async () => PNG_300_BY_200);
+    await act(async () => {
+      root.render(
+        <LocalImageLoaderContext.Provider value={load}>
+          <KnownImageContext.Provider
+            value={() => ({
+              url: null,
+              refusal: 'file not found',
+              framed: false,
+            })}>
+            <MarkdownContent content="![shot](/tmp/gone.png)" />
+          </KnownImageContext.Provider>
+        </LocalImageLoaderContext.Provider>,
+      );
+    });
+    expect(frame()).toBeNull();
+    expect(unavailable()).toBe('shot — file not found (/tmp/gone.png)');
     expect(load).not.toHaveBeenCalled();
   });
 });

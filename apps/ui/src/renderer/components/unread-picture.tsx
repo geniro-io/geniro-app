@@ -46,6 +46,7 @@ export function UnreadPicture({
   busy,
   onRetry,
   iconOnly = false,
+  quiet = false,
   className,
   children,
 }: {
@@ -55,6 +56,8 @@ export function UnreadPicture({
   onRetry: () => void;
   /** For a box too small for the word. */
   iconOnly?: boolean;
+  /** For a box as wide as the text, where the red fill would shout: the mark alone is red. */
+  quiet?: boolean;
   className?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
@@ -76,7 +79,10 @@ export function UnreadPicture({
         iconOnly && PHONE_TOUCH_REACH_CLASS,
         className,
       )}>
-      <UnreadPictureFace busy={busy} retry={!iconOnly}>
+      <UnreadPictureFace
+        busy={busy}
+        retry={!iconOnly}
+        className={quiet ? 'bg-transparent' : undefined}>
         {children}
       </UnreadPictureFace>
     </button>

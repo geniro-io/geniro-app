@@ -8460,7 +8460,61 @@ describe('Chats — what the transcript says the agent is doing', () => {
     );
     expect(image?.getAttribute('width')).toBe('300');
     expect(image?.getAttribute('height')).toBe('200');
+    expect(image?.closest('[data-slot="picture-frame"]')).toBeNull();
     expect(api.readLocalImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a picture that lands in an open thread in one frame, and draws it at its own size once the thread is opened again', async () => {
+    api.readLocalImage.mockResolvedValue({
+      mediaType: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=',
+    });
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    const asked = msg(1, 'user', 'show me');
+    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/shot.png)');
+    api.listRunItems.mockResolvedValue([asked]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const framed = (): boolean =>
+      container
+        .querySelector('img[data-slot="markdown-image"]')!
+        .closest('[data-slot="picture-frame"]') !== null;
+
+    await act(async () => emitItem(shown));
+    expect(framed()).toBe(true);
+
+    api.listRunItems.mockResolvedValue([asked, shown]);
+    await clickRun(container, 'Second chat');
+    await clickRun(container, 'My chat');
+    expect(framed()).toBe(false);
+  });
+
+  it('says in one line which pictures of an opened thread are gone, and offers Retry for one the daemon did not answer', async () => {
+    api.readLocalImage.mockImplementation(({ path }: { path: string }) =>
+      Promise.reject(
+        new Error(
+          path === '/tmp/gone.png'
+            ? 'daemon GET /v1/chats/r1/image failed (404): {"code":"IMAGE_NOT_FOUND"}'
+            : 'daemon GET /v1/chats/r1/image failed: network',
+        ),
+      ),
+    );
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'show me'),
+      msg(2, 'assistant', '![a](/tmp/gone.png) and ![b](/tmp/later.png)'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const [gone, later] = container.querySelectorAll(
+      '[data-slot="markdown-image-unavailable"]',
+    );
+    expect(gone?.textContent).toBe('a — file not found (/tmp/gone.png)');
+    expect(later?.textContent).toContain('Could not read /tmp/later.png');
+    expect(later?.querySelector('button')).not.toBeNull();
   });
 
   it('opens a busy thread once its pictures had their time, however many rows land meanwhile', async () => {

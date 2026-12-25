@@ -10,17 +10,15 @@ import { Button } from '../components/ui/button';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { UnreadPicture } from '../components/unread-picture';
-import { useRetriedRead } from '../components/use-retried-read';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { readBrowserScreenshot } from './browser-screenshot-payload';
 import { useTurnOver } from './live-row';
 import {
   imageSizeOf,
-  KnownImageContext,
   LocalImageLoaderContext,
   refusalFor,
 } from './local-image-loader';
+import { PictureFrame, useLocalPicture } from './local-picture';
 import { useThreadFlag } from './thread-ui-memory';
 import { type ToolPair, toolPairStatus } from './transcript-groups';
 
@@ -46,15 +44,10 @@ export function BrowserScreenshotCard({
   const shot = readBrowserScreenshot(pair);
   const [open, setOpen] = useThreadFlag(memoryKey, true);
   const load = useContext(LocalImageLoaderContext);
-  const known = useContext(KnownImageContext);
-  const refusal = shot.path === null ? null : refusalFor(shot.path);
+  const refused = shot.path === null ? null : refusalFor(shot.path);
   // The bytes are held only while the card is open.
-  const image = useRetriedRead({
-    id: open && refusal === null ? shot.path : null,
-    source: load,
-    read: (read, path) => read(path),
-    known: (path) => known?.(path)?.url ?? null,
-  });
+  const image = useLocalPicture(open && refused === null ? shot.path : null);
+  const refusal = refused ?? image.refusal;
   const pane = useBrowserPane();
   const caption = 'Screenshot';
   const note =
@@ -80,6 +73,20 @@ export function BrowserScreenshotCard({
         {note}
       </span>
     );
+  } else if (
+    refusal === null &&
+    load !== null &&
+    (image.framed || image.value === null)
+  ) {
+    body = (
+      <PictureFrame
+        picture={image}
+        path={shot.path}
+        name={caption}
+        slot="browser-screenshot-image"
+        className="max-h-80 border-0 bg-window"
+      />
+    );
   } else if (image.value !== null) {
     const size = imageSizeOf(image.value);
     body = (
@@ -94,29 +101,13 @@ export function BrowserScreenshotCard({
         height={size?.height}
       />
     );
-  } else if (image.failed) {
-    body = (
-      <UnreadPicture
-        what="The screenshot"
-        busy={image.busy}
-        onRetry={image.retry}
-        className="h-[110px] w-full rounded-lg">
-        <span>Could not be read</span>
-      </UnreadPicture>
-    );
   } else {
     body = (
       <span
         data-slot="browser-screenshot-placeholder"
         className="flex h-[110px] w-full items-center justify-center gap-1 rounded-lg bg-window px-2 text-center text-[12px] text-muted-foreground">
-        {refusal === null && load !== null ? (
-          'loading…'
-        ) : (
-          <>
-            <ImageOff aria-hidden="true" className="size-3" />
-            {refusal ?? 'no image loader'}
-          </>
-        )}
+        <ImageOff aria-hidden="true" className="size-3" />
+        {refusal ?? 'no image loader'}
       </span>
     );
   }

@@ -459,7 +459,7 @@ function useMediaImage(file: string | null): RetriedRead<string> {
   });
 }
 
-/** A sound or a clip, read on Play and again only by a press: playing by itself once the connection is back would surprise. */
+/** A sound or a clip, read on Play. */
 function usePlayable(
   file: string | null,
   enabled: boolean,
@@ -475,7 +475,6 @@ function usePlayable(
         { type: mediaType },
       );
     },
-    auto: false,
   });
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
@@ -549,7 +548,7 @@ function MediaView({
   const [open, setOpen] = useState(false);
   const file = storedFile(component.url);
   const poster = useMediaImage(storedFile(component.posterUrl)).value;
-  const { src, failed, busy, retry } = usePlayable(file, open);
+  const { src, failed, busy, unasked, retry } = usePlayable(file, open);
   const video = component.component === 'Video';
   const word = video ? 'video' : 'sound';
   if (!open || src === null) {
@@ -585,10 +584,21 @@ function MediaView({
       </button>
     );
   }
+  // The player takes the button's own box, and one the connection's return brought waits for a press.
   return video ? (
-    <video controls autoPlay src={src} className="w-full max-w-xl rounded-md" />
+    <video
+      controls
+      autoPlay={!unasked}
+      src={src}
+      className="aspect-video w-full max-w-xl rounded-md bg-muted"
+    />
   ) : (
-    <audio controls autoPlay src={src} className="w-full max-w-md" />
+    <audio
+      controls
+      autoPlay={!unasked}
+      src={src}
+      className="h-12 w-full max-w-md"
+    />
   );
 }
 

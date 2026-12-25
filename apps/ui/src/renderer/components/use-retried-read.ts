@@ -9,17 +9,26 @@ export const ReconnectContext = createContext<Pick<
   'onReconnect'
 > | null>(null);
 
-/** `attempt` moves on `retry` and, while something is `missing`, each time the daemon is back. */
+/**
+ * `attempt` moves on `retry` and, while something is `missing`, each time the
+ * daemon is back; `unasked` says the newest one was the daemon's return.
+ */
 export function useReadAgain(missing: boolean): {
   attempt: number;
+  unasked: boolean;
   retry: () => void;
 } {
   const source = useContext(ReconnectContext);
-  const [attempt, setAttempt] = useState(0);
-  const retry = useLatestCallback(() => setAttempt((n) => n + 1), []);
+  const [{ attempt, unasked }, setAttempt] = useState({
+    attempt: 0,
+    unasked: false,
+  });
+  const again = (byReturn: boolean): void =>
+    setAttempt((was) => ({ attempt: was.attempt + 1, unasked: byReturn }));
+  const retry = useLatestCallback(() => again(false), []);
   const back = useLatestCallback(() => {
     if (missing) {
-      retry();
+      again(true);
     }
   }, []);
   const heard = useRef(source);
@@ -30,7 +39,7 @@ export function useReadAgain(missing: boolean): {
     }
     return source?.onReconnect(back);
   }, [source, back]);
-  return { attempt, retry };
+  return { attempt, unasked, retry };
 }
 
 export interface RetriedRead<T> {
@@ -39,6 +48,8 @@ export interface RetriedRead<T> {
   failed: boolean;
   /** A read is out; after a failure `failed` stays true until it answers. */
   busy: boolean;
+  /** The newest read was the daemon's return, not a press. */
+  unasked: boolean;
   retry: () => void;
 }
 
@@ -51,22 +62,20 @@ interface ReadState<T> {
 
 /**
  * One thing read from the daemon by `id`, read again on `retry`, on another
- * `source` and, unless `auto` is false, once the daemon is back. A null `id`
- * or `source` reads nothing and lets the value go.
+ * `source` and once the daemon is back. A null `id` or `source` reads nothing
+ * and lets the value go.
  */
 export function useRetriedRead<T, S>({
   id,
   source,
   read,
   known = () => null,
-  auto = true,
 }: {
   id: string | null;
   source: S | null;
   read: (source: S, id: string) => Promise<T>;
   /** A value already held, drawn from the first frame and not read again. */
   known?: (id: string) => T | null;
-  auto?: boolean;
 }): RetriedRead<T> {
   const [state, setState] = useState<ReadState<T> | null>(() => {
     const value = id === null ? null : known(id);
@@ -77,7 +86,7 @@ export function useRetriedRead<T, S>({
   const current = state?.id === id ? state : null;
   const value = current?.value ?? null;
   const off = id === null || source === null;
-  const { attempt, retry } = useReadAgain(auto && !off && value === null);
+  const { attempt, unasked, retry } = useReadAgain(!off && value === null);
   const readNow = useLatestCallback(read, []);
   const knownNow = useLatestCallback(known, []);
 
@@ -123,6 +132,7 @@ export function useRetriedRead<T, S>({
     value,
     failed: value === null && current?.failed === true,
     busy: current?.busy ?? !off,
+    unasked,
     retry,
   };
 }

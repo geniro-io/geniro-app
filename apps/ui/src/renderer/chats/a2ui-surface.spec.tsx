@@ -1230,30 +1230,63 @@ describe('a card that could not be read', () => {
     expect(slot('a2ui-image')).not.toBeNull();
   });
 
-  it('says a clip did not load instead of spinning, and plays it only on a press', async () => {
-    Object.defineProperty(URL, 'createObjectURL', {
-      configurable: true,
-      value: () => 'blob:clip',
+  describe('a sound or a clip', () => {
+    beforeEach(() => {
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        value: () => 'blob:clip',
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        configurable: true,
+        value: () => undefined,
+      });
     });
-    Object.defineProperty(URL, 'revokeObjectURL', {
-      configurable: true,
-      value: () => undefined,
-    });
-    const reconnects = stubReconnects();
-    const surface = surfaceOf({ components: CLIP });
-    const api = fakeApi(surface, 'video/mp4');
-    api.readSurfaceMedia.mockRejectedValueOnce(offline());
-    await renderOnline(hostOf(surface, api), reconnects);
-    await act(async () => slot('a2ui-media-play')!.click());
-    expect(slot('a2ui-media-play')?.textContent).toBe(
-      'Couldn’t load the video. Retry',
-    );
-    await act(async () => reconnects.back());
-    expect(api.readSurfaceMedia).toHaveBeenCalledTimes(1);
 
-    await act(async () => slot('a2ui-media-play')!.click());
-    expect(container.querySelector('video')?.getAttribute('src')).toBe(
-      'blob:clip',
+    it.each([
+      ['Video', 'video', 'video/mp4', 'aspect-video'],
+      ['AudioPlayer', 'audio', 'audio/wav', 'h-12'],
+    ])(
+      '%s: is read again once the daemon is back, and then waits for a press to play',
+      async (component, tag, mediaType, box) => {
+        const reconnects = stubReconnects();
+        const surface = surfaceOf({
+          components: [
+            { id: 'root', component: 'Column', children: ['clip'] },
+            { id: 'clip', component, url: 'geniro-media:' + VIDEO_FILE },
+          ],
+        });
+        const api = fakeApi(surface, mediaType);
+        api.readSurfaceMedia.mockRejectedValueOnce(offline());
+        await renderOnline(hostOf(surface, api), reconnects);
+        await act(async () => reconnects.back());
+        expect(api.readSurfaceMedia).not.toHaveBeenCalled();
+
+        await act(async () => slot('a2ui-media-play')!.click());
+        expect(slot('a2ui-media-play')?.textContent).toContain('Retry');
+        expect(slot('a2ui-media-play')?.className).toContain(box);
+        await act(async () => reconnects.back());
+        const player = container.querySelector<HTMLMediaElement>(tag);
+        expect(player?.getAttribute('src')).toBe('blob:clip');
+        expect(player?.autoplay).toBe(false);
+        expect(player?.className).toContain(box);
+
+        await act(async () => reconnects.back());
+        expect(api.readSurfaceMedia).toHaveBeenCalledTimes(2);
+        expect(container.querySelector(tag)).toBe(player);
+      },
     );
+
+    it('plays by itself after the user’s own Retry', async () => {
+      const surface = surfaceOf({ components: CLIP });
+      const api = fakeApi(surface, 'video/mp4');
+      api.readSurfaceMedia.mockRejectedValueOnce(offline());
+      await renderCard(hostOf(surface, api));
+      await act(async () => slot('a2ui-media-play')!.click());
+      expect(slot('a2ui-media-play')?.textContent).toBe(
+        'Couldn’t load the video. Retry',
+      );
+      await act(async () => slot('a2ui-media-play')!.click());
+      expect(container.querySelector('video')?.autoplay).toBe(true);
+    });
   });
 });

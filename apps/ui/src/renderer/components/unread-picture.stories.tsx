@@ -30,6 +30,14 @@ export const Sheet: Story = {
         </UnreadPicture>
         <UnreadPicture {...args} iconOnly className="size-6 rounded-md" />
       </div>
+      <div className="px-[16px] pb-[16px]">
+        <UnreadPicture
+          {...args}
+          quiet
+          className="h-[160px] w-full rounded-lg border border-border">
+          <span>Could not read /tmp/shots/checkout.png</span>
+        </UnreadPicture>
+      </div>
     </ThemePair>
   ),
 };

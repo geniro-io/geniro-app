@@ -42,6 +42,26 @@ export interface Placement {
   inHunks: boolean;
 }
 
+/** Whether every line a comment kept beside its quote still stands beside the one at `start`. */
+function neighboursStand(
+  {
+    above,
+    below,
+  }: Pick<NonNullable<ReviewComment['context']>, 'above' | 'below'>,
+  start: number,
+  height: number,
+  lines: ReadonlyMap<number, string>,
+): boolean {
+  const matches = (hash: number, at: number): boolean => {
+    const line = lines.get(at);
+    return line !== undefined && lineHash(line) === hash;
+  };
+  return (
+    above.every((hash, at) => matches(hash, start - 1 - at)) &&
+    below.every((hash, at) => matches(hash, start + height + at))
+  );
+}
+
 /** Whether the file on disk may yet tell the lines: no place has all its neighbours, and the hunks do not show all of the stored one. */
 function diskMayTell(
   comment: PlacedLines,
@@ -53,14 +73,8 @@ function diskMayTell(
     return false;
   }
   const height = comment.quote.split('\n').length;
-  const matches = (hash: number, at: number): boolean => {
-    const line = lines.get(at);
-    return line !== undefined && lineHash(line) === hash;
-  };
-  const whole = starts.some(
-    (start) =>
-      context.above.every((hash, at) => matches(hash, start - 1 - at)) &&
-      context.below.every((hash, at) => matches(hash, start + height + at)),
+  const whole = starts.some((start) =>
+    neighboursStand(context, start, height, lines),
   );
   if (whole || comment.startLine === null) {
     return false;
@@ -159,14 +173,9 @@ function pinnedStart(
   if (pins.above.gap === 0) {
     return there.every((line) => line === undefined) ? over : null;
   }
-  const matches = (hash: number, at: number): boolean => {
-    const line = lines.get(at);
-    return line !== undefined && lineHash(line) === hash;
-  };
   return there.every((line) => line !== undefined) &&
     quoteMatches(there, quote) &&
-    context.above.every((hash, at) => matches(hash, over - 1 - at)) &&
-    context.below.every((hash, at) => matches(hash, over + height + at))
+    neighboursStand(context, over, height, lines)
     ? over
     : null;
 }
@@ -233,8 +242,12 @@ export function placeInDiff(
         ? { standing: 'outdated', start: null, inHunks: false }
         : { standing: 'stands', start, inHunks: lines.has(start) };
     }
-    // With nothing to pin by, only the stored line can be confirmed.
-    if (single !== null && single === comment.startLine) {
+    // With nothing to pin by, only the stored line can be confirmed, a removed one only while it still is.
+    if (
+      single !== null &&
+      single === comment.startLine &&
+      (side === 'new' || removedStart(comment, parsed) !== null)
+    ) {
       return { standing: 'stands', start: single, inHunks: true };
     }
     if (starts.length > 0) {
@@ -298,19 +311,9 @@ export async function standingOnDisk(
     return 'unchecked';
   }
   const quoted = read.lines.slice(above.length, above.length + height);
-  const beside = [
-    ...above.map(
-      (hash, at) => [hash, read.lines[above.length - 1 - at]] as const,
-    ),
-    ...below.map(
-      (hash, at) =>
-        [hash, read.lines[above.length + quoted.length + at]] as const,
-    ),
-  ];
+  const lines = new Map(read.lines.map((line, at) => [from + at, line]));
   return quoteMatches(quoted, comment.quote) &&
-    beside.every(
-      ([hash, line]) => line !== undefined && lineHash(line) === hash,
-    )
+    neighboursStand({ above, below }, comment.startLine, height, lines)
     ? 'stands'
     : 'outdated';
 }

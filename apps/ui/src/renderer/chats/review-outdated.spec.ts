@@ -473,6 +473,20 @@ describe('a comment on a removed line', () => {
 
     expect(placed(comment, edited(base, restored)).standing).toBe('outdated');
   });
+
+  it('is outdated once the line is restored in a diff that names no base', () => {
+    const restored = edited(base, [
+      ...base.slice(0, 9),
+      'changed',
+      ...base.slice(10),
+    ]);
+    const unnamed = {
+      ...restored,
+      diff: restored.diff!.replace(/^index .*\n/m, ''),
+    };
+
+    expect(placed(comment, unnamed).standing).toBe('outdated');
+  });
 });
 
 describe('the base lines behind a diff of git’s own', () => {

@@ -282,6 +282,11 @@ export class McpCapability implements ScriptCapability {
       name,
       { signature, summary, description: '', prepare },
     ];
+    const answered = async <T>(made: Promise<T>): Promise<T> => {
+      const value = await made;
+      calls.answered(server);
+      return value;
+    };
     return [
       fn(
         'prompts.list',
@@ -310,8 +315,10 @@ export class McpCapability implements ScriptCapability {
             'prompts.get',
             { name, arguments: values },
             (client) =>
-              askOne(() =>
-                client.getPrompt({ name, arguments: stringValues(values) }),
+              answered(
+                askOne(() =>
+                  client.getPrompt({ name, arguments: stringValues(values) }),
+                ),
               ),
             calls,
           );
@@ -342,7 +349,7 @@ export class McpCapability implements ScriptCapability {
             server,
             'resources.read',
             { uri },
-            (client) => askOne(() => client.readResource({ uri })),
+            (client) => answered(askOne(() => client.readResource({ uri }))),
             calls,
           );
         },
@@ -410,18 +417,12 @@ export class McpCapability implements ScriptCapability {
           };
           const { result, outcome } = await this.againOnRateLimit(
             scope,
-            () => calls.answeredCount(server),
             () => this.send(call, false),
             () => this.send(call, true),
             () => call.repeatable,
-            (answered) =>
-              answered.result.isError === true ? textOf(answered.result) : null,
+            (answered) => failureText(answered.result),
+            () => calls.answeredCount(server),
           ).catch(failed);
-          if (
-            limitSaid(result.isError === true ? textOf(result) : null) === null
-          ) {
-            calls.answered(server);
-          }
           chargeAnswer(scope, result);
           try {
             return toolValue(result, outcome);
@@ -441,13 +442,14 @@ export class McpCapability implements ScriptCapability {
   private send(call: ToolCall, again: true): Promise<Answered | null>;
   private async send(call: ToolCall, again: boolean): Promise<Answered | null> {
     const { caller, server, scope, calls, tool, args, sent } = call;
+    let accepted = false;
     let mayHaveRun = false;
     let unsettled = false;
     let result: CallToolResult | null;
     try {
       result = await this.served(caller, server, scope, async (client) => {
         const readOnly = await calls.readOnly(server, tool, () =>
-          this.toolsOf(client, scope, () => calls.answeredCount(server)),
+          this.toolsOf(client, scope),
         );
         call.repeatable = readOnly;
         if (again && !readOnly) {
@@ -465,6 +467,8 @@ export class McpCapability implements ScriptCapability {
             onSend: sent,
             onAccepted: () => {
               call.repeatable = false;
+              accepted = true;
+              calls.answered(server);
             },
             onUnsettled: () => {
               mayHaveRun = true;
@@ -473,6 +477,9 @@ export class McpCapability implements ScriptCapability {
           },
         );
         mayHaveRun = true;
+        if (!accepted && limitSaid(failureText(answer)) === null) {
+          calls.answered(server);
+        }
         return answer;
       });
     } catch (err) {
@@ -500,11 +507,11 @@ export class McpCapability implements ScriptCapability {
    */
   private async againOnRateLimit<T>(
     scope: ScriptCallScope,
-    answeredCount: () => number,
     first: () => Promise<T>,
     again: () => Promise<T | null>,
     mayRepeat: () => boolean,
     refusalOf: (value: T) => string | null = () => null,
+    answeredCount: () => number = () => 0,
   ): Promise<T> {
     const attempt = <V>(made: Promise<V>): Promise<Attempt<V>> =>
       made.then(
@@ -556,17 +563,12 @@ export class McpCapability implements ScriptCapability {
   private toolsOf(
     client: Client,
     scope: ScriptCallScope,
-    answeredCount: () => number,
   ): Promise<Tool[] | null> {
     const list = (): Promise<Tool[]> =>
       allTools(client, { cacheMode: 'refresh', timeout: LISTING_TIMEOUT_MS });
-    return this.againOnRateLimit(
-      scope,
-      answeredCount,
-      list,
-      list,
-      () => true,
-    ).catch(() => null);
+    return this.againOnRateLimit(scope, list, list, () => true).catch(
+      () => null,
+    );
   }
 
   /** A read: no card in any mode (D15). */
@@ -733,6 +735,10 @@ function chargeAnswer(scope: ScriptCallScope, result: CallToolResult): void {
     }
     throw err;
   }
+}
+
+function failureText(result: CallToolResult): string | null {
+  return result.isError === true ? textOf(result) : null;
 }
 
 function textOf(result: CallToolResult): string {

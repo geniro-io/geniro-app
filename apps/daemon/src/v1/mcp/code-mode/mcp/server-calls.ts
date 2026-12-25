@@ -75,7 +75,7 @@ export class ServerCalls {
     this.laneOf(server).sentAgain += 1;
   }
 
-  /** A call the server answered without refusing it for coming too often. */
+  /** A call the server let through: it answered it, or took it as a task. Counted once. */
   answered(server: string): void {
     this.laneOf(server).answered += 1;
   }

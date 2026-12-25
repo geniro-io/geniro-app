@@ -15,6 +15,7 @@ import type * as ReadRoots from '../../agents/utils/read-roots';
 import {
   type LoopbackMcpOffers,
   type LoopbackMcpServer,
+  type LoopbackMcpTasks,
   startLoopbackMcpServer,
 } from '../../mcp-registry/__tests__/loopback-mcp-server';
 import {
@@ -169,6 +170,32 @@ function inProcess(state: Tracker, sink?: SinkOptions) {
     ) as unknown as McpGatewayService,
     sink,
   );
+}
+
+/** The in-process tracker, its `tools/list` answered 429 whenever `refused` says so. */
+class ListingRefused extends FakeMcpGateway {
+  constructor(
+    state: Tracker,
+    private readonly refused: () => boolean,
+  ) {
+    super(new Map([['linear', () => trackerServer(state)]]));
+  }
+
+  override use<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    work: (client: Client) => Promise<T>,
+  ): Promise<{ value: T } | null> {
+    return super.use(runId, memberId, name, (client) => {
+      const listTools = client.listTools.bind(client);
+      client.listTools = (...args) =>
+        this.refused()
+          ? Promise.reject(new RateLimitedError('Too many requests (HTTP 429)'))
+          : listTools(...args);
+      return work(client);
+    });
+  }
 }
 
 describe('execute — calls of one server', () => {
@@ -539,6 +566,32 @@ describe('execute — a call refused for coming too often', () => {
     expect(answer.result).toBe(20);
   });
 
+  it('is not given up while the server answers the script’s prompts', async () => {
+    const state = tracker();
+    state.refusals = 4;
+    let release = (): void => undefined;
+    state.heldPrompt = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { capability, execute, waits } = inProcess(state);
+    capability.wait = async (ms) => {
+      waits.push(ms);
+      await waitFor(
+        () => (state.received.includes('slow') ? true : undefined),
+        'the prompt at the server',
+      );
+      release();
+    };
+
+    const answer = await execute(
+      "const [read] = await Promise.all([mcp.linear.search_spans({}), mcp.linear.prompts.get('slow')]); return read;",
+    );
+
+    expect(answer.error).toBeUndefined();
+    expect(answer.result).toBe('search_spans');
+    expect(waits).toEqual([1000, 1000, 2000, 4000]);
+  });
+
   it('waits what the server asks for instead', async () => {
     const state = tracker();
     state.refusals = 1;
@@ -566,33 +619,11 @@ describe('execute — a call refused for coming too often', () => {
   it('is sent again when listing the tools to check it was refused the same way', async () => {
     const state = tracker();
     state.refusals = 1;
-    class ListingRefusedOnce extends FakeMcpGateway {
-      private refused = false;
-
-      override use<T>(
-        runId: string,
-        memberId: string,
-        name: string,
-        work: (client: Client) => Promise<T>,
-      ): Promise<{ value: T } | null> {
-        return super.use(runId, memberId, name, (client) => {
-          const listTools = client.listTools.bind(client);
-          client.listTools = (...args) => {
-            if (this.refused) {
-              return listTools(...args);
-            }
-            this.refused = true;
-            return Promise.reject(
-              new RateLimitedError('Too many requests (HTTP 429)'),
-            );
-          };
-          return work(client);
-        });
-      }
-    }
+    let refusals = 1;
     const { execute, waits } = build(
-      new ListingRefusedOnce(
-        new Map([['linear', () => trackerServer(state)]]),
+      new ListingRefused(
+        state,
+        () => refusals-- > 0,
       ) as unknown as McpGatewayService,
     );
 
@@ -600,6 +631,56 @@ describe('execute — a call refused for coming too often', () => {
 
     expect(answer.result).toBe('search_spans');
     expect(waits).toEqual([1000, 1000]);
+  });
+
+  it('holds a call back no longer than its own waits while the tools cannot be listed, whatever else gets through', async () => {
+    const state = tracker();
+    state.readOnly = false;
+    let listed = 0;
+    const { capability, execute, waits } = build(
+      new ListingRefused(
+        state,
+        () => listed++ > 0,
+      ) as unknown as McpGatewayService,
+    );
+    let release = (): void => undefined;
+    const holdNext = (): void => {
+      state.held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    state.onCall = () => {
+      if (state.received.length === 2) {
+        holdNext();
+      }
+      if (state.received.at(-1) === 'search_spans') {
+        state.held = null;
+        release();
+      }
+    };
+    // Each wait lets one more create_issue be answered.
+    capability.wait = async (ms) => {
+      waits.push(ms);
+      await waitFor(
+        () => (state.running > 0 ? true : undefined),
+        'a call at the server',
+      );
+      const before = state.received.length;
+      const answerIt = release;
+      holdNext();
+      answerIt();
+      await waitFor(
+        () => (state.received.length > before ? true : undefined),
+        'the next call',
+      );
+    };
+
+    const answer = await execute(
+      'await mcp.linear.create_issue({}); const others = (async () => { for (let n = 0; n < 6; n += 1) await mcp.linear.create_issue({}); })(); const own = await mcp.linear.search_spans({}); await others; return own;',
+    );
+
+    expect(answer.result).toBe('search_spans');
+    expect(waits).toEqual([1000, 2000, 4000]);
   });
 
   it('of a tool that is not read-only is never sent again', async () => {
@@ -791,6 +872,82 @@ describe('execute — a server answering 429', () => {
     expect(answer.started?.calls).toMatchObject([{ state: 'unknown' }]);
     expect(server.toolCalls()).toBe(1);
     expect(waits).toEqual([]);
+  });
+
+  /** `search_spans` is refused `times` times; `list_spans` is taken as a task during its first wait. */
+  async function besideATask(times: number) {
+    const tasks: LoopbackMcpTasks = { endsAtPoll: Infinity };
+    const built = await overHttp({
+      tools: ['search_spans', 'list_spans'],
+      readOnlyTools: ['search_spans', 'list_spans'],
+      tasks,
+      refusesCalls: { status: 429, tool: 'search_spans', times },
+    });
+    let start = (): void => undefined;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const use = built.pool.use.bind(built.pool);
+    let uses = 0;
+    vi.spyOn(built.pool, 'use').mockImplementation(async (launch, work) => {
+      uses += 1;
+      if (uses === 2) {
+        await started;
+      }
+      return use(launch, work);
+    });
+    const polls = () => built.server.taskRequests().length;
+    const polled = (count: number) =>
+      waitFor(
+        () => (polls() >= count ? true : undefined),
+        'the task being followed',
+      );
+    return { ...built, tasks, start, polls, polled };
+  }
+
+  it('does not give a read up while the server takes another as a task, before that one ends', async () => {
+    const { capability, execute, waits, tasks, start, polled } =
+      await besideATask(4);
+    capability.wait = async (ms) => {
+      waits.push(ms);
+      start();
+      await polled(1);
+      if (waits.length === 4) {
+        tasks.endsAtPoll = 1;
+      }
+    };
+
+    const answer = await execute(
+      'return await Promise.all([mcp.linear.search_spans({}), mcp.linear.list_spans({})]);',
+    );
+
+    expect(answer.error).toBeUndefined();
+    expect(answer.result).toEqual([
+      'search_spans via task',
+      'list_spans via task',
+    ]);
+    expect(waits).toEqual([1000, 1000, 2000, 4000]);
+  });
+
+  it('gives a read up when the server only finishes a task it took before', async () => {
+    const { capability, execute, waits, tasks, start, polls, polled } =
+      await besideATask(Infinity);
+    capability.wait = async (ms) => {
+      waits.push(ms);
+      start();
+      await polled(1);
+      if (waits.length === 3) {
+        tasks.endsAtPoll = 1;
+        await polled(polls() + 1);
+      }
+    };
+
+    const answer = await execute(
+      'return await Promise.all([mcp.linear.search_spans({}), mcp.linear.list_spans({})]);',
+    );
+
+    expect(answer.error?.message).toContain('Too many requests (HTTP 429)');
+    expect(waits).toEqual([1000, 1000, 2000, 4000]);
   });
 
   it('tells a refused write as one that may have run, sent once', async () => {

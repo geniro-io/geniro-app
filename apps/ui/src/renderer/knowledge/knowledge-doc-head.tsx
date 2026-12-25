@@ -109,6 +109,14 @@ function DeleteDialog({
       title={`Delete “${shown?.title ?? ''}”?`}
       className="max-w-[420px]"
       confirmLabel="Delete"
+      asks={JSON.stringify([
+        shown?.id,
+        shown?.rev,
+        shown?.place,
+        shown?.handle,
+        shown?.status,
+        shown?.approvedAt,
+      ])}
       busyLabel="Deleting…"
       alternative={
         shown?.status === 'active'

@@ -3,8 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pastDoubleTap } from '../__tests__/changed-question';
 import { ConfirmDialog } from './confirm-dialog';
-import { DOUBLE_TAP_MS } from './ui/dialog';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -35,6 +35,8 @@ function render(props: Partial<Props> = {}): void {
         error={props.error ?? null}
         title={props.title ?? 'Delete team'}
         confirmLabel={props.confirmLabel ?? 'Delete'}
+        asks={props.asks}
+        confirmVariant={props.confirmVariant}
         busyLabel={props.busyLabel ?? 'Deleting…'}
         onCancel={props.onCancel ?? vi.fn()}
         onConfirm={props.onConfirm ?? vi.fn()}>
@@ -115,16 +117,6 @@ describe('ConfirmDialog', () => {
     const FIRST = 'Delete task';
     const SECOND = 'Stop the agent and delete';
 
-    const pastDoubleTap = (): Promise<void> =>
-      act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, DOUBLE_TAP_MS + 20);
-        });
-      });
-
-    // The second-tap guard stands on the window, over the next case's presses.
-    afterEach(pastDoubleTap);
-
     /** The first question answered, and the second one asked in its place. */
     function changeQuestion(onConfirm: () => void): void {
       render({ confirmLabel: FIRST, onConfirm });
@@ -175,6 +167,48 @@ describe('ConfirmDialog', () => {
 
       click(button(SECOND));
       expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, Partial<Props>, Partial<Props>]>([
+      ['title', { title: 'Delete “A”?' }, { title: 'Delete “B”?' }],
+      ['text', { children: 'One goes.' }, { children: 'Two go.' }],
+      ['subject alone', { asks: 'rev 1' }, { asks: 'rev 2' }],
+      [
+        'label of a confirm that destroys nothing',
+        { confirmLabel: 'Archive', confirmVariant: 'default' },
+        { confirmLabel: 'Stop & archive', confirmVariant: 'default' },
+      ],
+    ])('asks anew when its %s changes', async (_what, before, after) => {
+      const onConfirm = vi.fn();
+      const label = after.confirmLabel ?? 'Delete';
+      render({ ...before, onConfirm });
+      const confirm = button(before.confirmLabel ?? 'Delete');
+      act(() => confirm.focus());
+      click(confirm);
+      render({ ...before, busy: true, onConfirm });
+      render({ ...after, error: 'It changed meanwhile.', onConfirm });
+
+      expect(document.activeElement).toBe(button('Cancel'));
+      expect(enter(true).defaultPrevented).toBe(true);
+      click(button(label));
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      await pastDoubleTap();
+      click(button(label));
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the focus for another try when the same question failed', () => {
+      const onConfirm = vi.fn();
+      render({ asks: 'rev 1', onConfirm });
+      act(() => button('Delete').focus());
+      click(button('Delete'));
+      render({ asks: 'rev 1', busy: true, onConfirm });
+      render({ asks: 'rev 1', error: 'The disk is full.', onConfirm });
+
+      expect(document.activeElement).toBe(button('Delete'));
+      click(button('Delete'));
+      expect(onConfirm).toHaveBeenCalledTimes(2);
     });
 
     it('leaves the focus where it is when it is not on the destructive button', () => {

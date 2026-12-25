@@ -8,4 +8,5 @@
 - **Task board:** one failed read no longer takes the **Working** mark off every card
 - **Task board:** switching projects no longer shows the previous project's cards and figures under the new name, and on a phone the loading board keeps its shape
 - **Task board:** a card's **Working** mark gives way to **Question for you** when its agent waits on your answer
+- **Confirmations:** when what you are asked about changes while the question is open, such as a document saved again before you delete it, a held **Enter** or a double click no longer answers the new question
 - **Blocked by:** a card you pick shows its name at once, and picking a second one quickly keeps the first

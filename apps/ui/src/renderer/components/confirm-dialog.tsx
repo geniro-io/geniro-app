@@ -16,10 +16,10 @@ import { swallowHeldKey } from './ui/held-key';
  * While `busy`, Cancel/Escape/backdrop are inert — a half-finished delete
  * must not have its dialog yanked out from under it.
  *
- * A `confirmLabel` that changes while the dialog is open asks another question,
- * so the press that answered the first never answers it: focus leaves the
- * destructive button for Cancel, and a key still held down or the second tap
- * of a double tap is swallowed.
+ * The question is its title, its `confirmLabel`, its text and `asks`. One that
+ * changes while the dialog is open asks anew, so the press that answered the
+ * first never answers it: focus leaves the confirm button for Cancel, and a key
+ * still held down or the second tap of a double tap is swallowed.
  */
 export function ConfirmDialog({
   open,
@@ -27,6 +27,7 @@ export function ConfirmDialog({
   error,
   title,
   confirmLabel,
+  asks,
   confirmVariant = 'destructive',
   busyLabel,
   confirmDisabled = false,
@@ -46,6 +47,12 @@ export function ConfirmDialog({
   title: string;
   /** Label of the destructive button (e.g. "Delete"). */
   confirmLabel: string;
+  /**
+   * What confirming acts on, where the title, the label and a plain-text body
+   * can stay the same while it changes: the revision a refusal brought, a list
+   * read again.
+   */
+  asks?: string;
   /**
    * `default` for a confirm that destroys NOTHING — archiving a settled chat
    * asks because the row leaves the list, not because anything is lost, and a
@@ -78,6 +85,12 @@ export function ConfirmDialog({
   const working = busy || alternative?.busy === true;
   const cancelButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
+  const question = JSON.stringify([
+    title,
+    confirmLabel,
+    typeof children === 'string' ? children : null,
+    asks,
+  ]);
   const asked = useRef<string | null>(null);
   const answered = useRef(false);
   /** The question changed under a press; the rest of that multi-click is no answer. */
@@ -85,6 +98,7 @@ export function ConfirmDialog({
   useLayoutEffect(() => {
     if (!open) {
       asked.current = null;
+      answered.current = false;
       changedUnderPress.current = false;
       return;
     }
@@ -93,28 +107,24 @@ export function ConfirmDialog({
       return;
     }
     const before = asked.current;
-    asked.current = confirmLabel;
+    asked.current = question;
     const wasAnswered = answered.current;
     answered.current = false;
     const button = confirmButton.current;
-    if (
-      before === null ||
-      before === confirmLabel ||
-      confirmVariant !== 'destructive' ||
-      button === null
-    ) {
+    if (before === null || before === question || button === null) {
       return;
     }
+    const guards: (() => void)[] = [];
     if (wasAnswered) {
       changedUnderPress.current = true;
-      swallowFollowingTap(button.getBoundingClientRect());
+      guards.push(swallowFollowingTap(button.getBoundingClientRect()));
     }
-    if (document.activeElement !== button) {
-      return;
+    if (document.activeElement === button) {
+      cancelButton.current?.focus();
+      guards.push(swallowHeldKey());
     }
-    cancelButton.current?.focus();
-    return swallowHeldKey();
-  }, [open, working, confirmLabel, confirmVariant]);
+    return () => guards.forEach((stop) => stop());
+  }, [open, working, question]);
   return (
     <Dialog
       open={open}

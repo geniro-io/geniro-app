@@ -82,7 +82,7 @@ export const DOUBLE_TAP_MS = 400;
 /** How far from the × a tap still counts as the second tap of a double tap. */
 export const DOUBLE_TAP_SLOP_PX = 24;
 
-export function swallowFollowingTap(near: DOMRect): void {
+export function swallowFollowingTap(near: DOMRect): () => void {
   const types = ['pointerdown', 'pointerup', 'click'] as const;
   const swallow = (event: Event): void => {
     const { clientX, clientY } = event as MouseEvent;
@@ -100,11 +100,14 @@ export function swallowFollowingTap(near: DOMRect): void {
   for (const type of types) {
     window.addEventListener(type, swallow, true);
   }
-  setTimeout(() => {
+  const stop = (): void => {
+    clearTimeout(timer);
     for (const type of types) {
       window.removeEventListener(type, swallow, true);
     }
-  }, DOUBLE_TAP_MS);
+  };
+  const timer = setTimeout(stop, DOUBLE_TAP_MS);
+  return stop;
 }
 
 /**

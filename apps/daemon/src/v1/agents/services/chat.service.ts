@@ -111,6 +111,7 @@ import {
   type RunReadWire,
   type RunSeenWire,
   type RunWire,
+  type TeamRunFacts,
   SEND_WITHDRAWN,
   type SendExtras,
   type SendMessageImage,
@@ -1054,6 +1055,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     | ((slug: string, cwd: string, projectId: string | null) => Promise<string>)
     | null = null;
 
+  private teamRunFacts: ((runId: string) => TeamRunFacts) | null = null;
   private projectChatSource: ProjectChatSource | null = null;
   private commandCenterSource: CommandCenterSource | null = null;
 
@@ -4241,6 +4243,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) => Promise<string>,
   ): void {
     this.teamBrief = source;
+  }
+
+  /**
+   * Install what a team run's row reads off its engine — installed rather than
+   * injected for {@link useTeamBrief}'s reason. Every route here that answers or
+   * announces a team run's row would otherwise report it idle.
+   */
+  useTeamRunFacts(source: (runId: string) => TeamRunFacts): void {
+    this.teamRunFacts = source;
   }
 
   /**
@@ -11448,24 +11459,28 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * that missed the transition has only this to learn it from.
    */
   private toRunWire(run: Run, reads: RunWireRead): RunWire {
+    const team =
+      run.teamId === null ? null : (this.teamRunFacts?.(run.id) ?? null);
     return runToWire(
       run,
       reads.preview,
       this.awaitingOf(run.id),
       this.heldRuns.get(run.id)?.open ?? 0,
       this.configDirPins.forRun(run.agentKind, run.cwd),
-      this.backgroundWork.shellsOpen(run.id),
-      this.backgroundWork.subagentsOut(run.id),
-      0,
-      0,
+      team?.shellsOpen ?? this.backgroundWork.shellsOpen(run.id),
+      team?.subagentsOut ?? this.backgroundWork.subagentsOut(run.id),
+      team?.awaitingCalls ?? 0,
+      team?.rootsWorking ?? 0,
       reads.wallMs,
       this.monitors?.stillRunning(run.id).length ?? 0,
       reads.projectName,
       reads.sessionStarted,
       this.heldRuns.get(run.id)?.unit ?? null,
       this.bus.activityOf(run.id),
-      this.backgroundWork.newestShellOpenedAt(run.id),
-      null,
+      team === null
+        ? this.backgroundWork.newestShellOpenedAt(run.id)
+        : team.newestShellOpenedAt,
+      team?.callsWaiting ?? null,
       this.monitorStops?.count(run.id) ?? 0,
       this.scriptWaits?.toolsOf(run.id) ?? [],
     );

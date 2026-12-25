@@ -3445,6 +3445,12 @@ export interface HostProjectInstructions {
  * Where a project's own chat is briefed from — installed by the teams module
  * (`ProjectChatService`).
  */
+/** What the team engine alone knows about a team run's row. */
+export type TeamRunFacts = Pick<
+  RunWire,
+  'awaitingCalls' | 'rootsWorking' | 'shellsOpen' | 'subagentsOut' | 'callsWaiting'
+> & { newestShellOpenedAt: number | null };
+
 export interface ProjectChatSource {
   brief(projectId: string, cwd: string): Promise<string>;
 }

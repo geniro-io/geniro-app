@@ -2790,7 +2790,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * phone takes the row off the desktop's desk and closes the thread there if it
    * was open. A row it does NOT hold but should — a thread unarchived elsewhere while the desk is on
    * show — is asked for by itself ({@link takeInRun}) rather than prepended
-   * from the broadcast, whose projection lacks a team run's live counts.
+   * from the broadcast, whose row may be older than the listing now.
    */
   const refileChangedRuns = useLatestCallback(
     (changed: ChatRun[], closeOpen: () => void): void => {
@@ -2818,11 +2818,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       for (const run of changed) {
         if (runRowOf(run.id) !== undefined) {
-          // A refile is projected by the CHAT service, which has no call
-          // runtime, so its `rootsWorking` / `awaitingCalls` are always 0 and
-          // its `callsWaiting` always null.
-          // Taken as given they would read a working team as idle and
-          // drain its queue into the running Manager's turn.
+          // A refile's row can be read before the write it announces, so its
+          // team counts may be older than what this window has heard. Taken as
+          // given they could read a working team as idle and drain its queue
+          // into the running Manager's turn.
           placeRun(run, closeOpen, true);
           continue;
         }
@@ -2831,8 +2830,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           !heldIds.has(run.id) &&
           inScope(run, chatScopeRef.current, activityWindowRef.current)
         ) {
-          // Asked for by itself for the same reason: the listing's own
-          // projection carries the counts this broadcast cannot.
+          // Asked for by itself for the same reason: the listing is read now.
           void takeInRun(run.id);
         }
       }

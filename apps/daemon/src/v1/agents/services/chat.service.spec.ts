@@ -14791,6 +14791,31 @@ describe('ChatService', () => {
     expect((await runDao.getById(run.id))?.title).toBe('Nightly review');
   });
 
+  it('announces a renamed or pinned team run with what its engine is doing', async () => {
+    const { service, runDao, changedRuns } = setup();
+    const run = await runDao.create({
+      teamId: 'review-team',
+      status: 'running',
+    });
+    const live = {
+      awaitingCalls: 1,
+      rootsWorking: 1,
+      shellsOpen: 2,
+      subagentsOut: 3,
+      callsWaiting: 'sub-agents' as const,
+    };
+    service.useTeamRunFacts(() => ({ ...live, newestShellOpenedAt: null }));
+
+    const renamed = await service.rename(run.id, 'Nightly review');
+
+    expect(renamed).toMatchObject(live);
+    expect(changedRuns.at(-1)).toEqual([renamed]);
+
+    const [pinned] = await service.setPinned(run.id, true);
+
+    expect(pinned).toMatchObject(live);
+  });
+
   it('rename 404s on an unknown run', async () => {
     const { service } = setup();
     await expect(service.rename('nope', 'x')).rejects.toThrow(

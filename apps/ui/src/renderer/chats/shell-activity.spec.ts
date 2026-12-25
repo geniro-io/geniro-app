@@ -267,7 +267,7 @@ describe('shellRuns', () => {
         reply('c1', LAUNCHED('bash_7')),
         item('shell_info', { id: null, workId: 'bash_7' }),
       ])[0]?.status,
-    ).toBe('completed');
+    ).toBe('ended');
   });
 
   it('retires a background shell when the DAEMON says it finished', () => {
@@ -279,8 +279,24 @@ describe('shellRuns', () => {
       reply('c1', LAUNCHED('bash_3')),
       item('shell_info', { id: 'c1', workId: 'bash_3' }),
     ]);
-    expect(shells[0]?.status).toBe('completed');
+    expect(shells[0]?.status).toBe('ended');
   });
+
+  it.each([
+    [{ outcome: 'failed', exitCode: 1 }, 'failed', 1],
+    [{ outcome: 'completed' }, 'completed', null],
+    [{ outcome: 'stopped' }, 'killed', null],
+  ])(
+    'says how a background shell went when the row does: %o',
+    (how, status, exitCode) => {
+      const shells = shellRuns([
+        bash('c1', 'pnpm test', { run_in_background: true }),
+        reply('c1', LAUNCHED('bash_3')),
+        item('shell_info', { id: 'c1', workId: 'bash_3', ...how }),
+      ]);
+      expect(shells[0]).toMatchObject({ status, exitCode });
+    },
+  );
 
   it('does not coarsen an outcome a probe already reported', () => {
     // The settle says only that the unit is no longer open. A probe said HOW it
@@ -349,7 +365,7 @@ describe('shellRuns', () => {
         reply('c1', 'Command running in background with ID: bash_1.'),
         item('shell_info', { id: 'c1', workId: 'bash_1' }),
       ])[0]?.status,
-    ).toBe('completed');
+    ).toBe('ended');
   });
 
   it('detaches a command whose open lands AFTER its reply closed it', () => {
@@ -480,7 +496,7 @@ describe('shellRuns — a background command this fold did not recognise', () =>
       item('shell_info', { id: null, workId: 'bc2jt28t6' }),
     ];
 
-    expect(shellRuns(items)[0]?.status).toBe('completed');
+    expect(shellRuns(items)[0]?.status).toBe('ended');
     // …and the PANEL, which is the surface that was empty, is empty again —
     // for the right reason this time.
     expect(groupRunningShellsOf(items).size).toBe(0);

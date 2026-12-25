@@ -110,6 +110,14 @@ describe('hostLocalName', () => {
     expect(hostLocalName('MacBook-Pro.local')).toBe('macbook-pro.local');
   });
 
+  it('takes the published name over one a router gave the Mac', () => {
+    expect(hostLocalName('Mac.lan', 'Kitchen-Mac')).toBe('kitchen-mac.local');
+    expect(hostLocalName('macbook-pro.fritz.box')).toBe('macbook-pro.local');
+    expect(hostLocalName('MacBook-Pro.local', 'other')).toBe(
+      'macbook-pro.local',
+    );
+  });
+
   it('returns null for an empty hostname', () => {
     expect(hostLocalName('')).toBeNull();
     expect(hostLocalName('   ')).toBeNull();

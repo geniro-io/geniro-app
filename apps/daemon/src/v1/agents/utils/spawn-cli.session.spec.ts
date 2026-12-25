@@ -1104,6 +1104,21 @@ describe('cancelling a session turn', () => {
     expect(session.shellsRunning).toBe(1);
   });
 
+  it('passes on how a detached command ended, as the CLI said it', () => {
+    const { session, child } = openSession();
+    const events: AgentEvent[] = [];
+    session.startTurn({ onEvent: (event) => events.push(event) });
+    line(child, { work: 'b1', phase: 'started', unit: 'other', call: 't1' });
+    line(child, { work: 'b1', phase: 'settled', outcome: 'failed' });
+
+    expect(events).toContainEqual({
+      type: 'shell_info',
+      toolCallId: 't1',
+      workId: 'b1',
+      outcome: 'failed',
+    });
+  });
+
   it('names the command lines of the detached commands it is still running', () => {
     // What the session registry tells an agent it stopped when it has to
     // replace the process under them — the line is what restarts a dev server.

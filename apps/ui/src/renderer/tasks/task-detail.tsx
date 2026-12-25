@@ -5,13 +5,7 @@ import {
   Play,
   Workflow,
 } from 'lucide-react';
-import {
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 
 import type {
   CliDetection,
@@ -39,8 +33,9 @@ import { useChatTotals } from '../chats/use-chat-totals';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { LiveInput } from '../components/live-text-fields';
-import { useOwnLiveValue } from '../components/live-value';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
+import { SaveState } from '../components/save-state';
 import { SideSheet } from '../components/side-sheet';
 import {
   type MarkState,
@@ -90,6 +85,13 @@ import {
 } from './task-target';
 import type { CardDeletion } from './use-board';
 import { useCutsWorktrees } from './use-cuts-worktrees';
+import {
+  descriptionOverLimit,
+  type EditAnswer,
+  TASK_DESCRIPTION_MAX,
+  TASK_TITLE_MAX,
+  useDescriptionEditor,
+} from './use-description-editor';
 import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
 import { WORKPLACE_META } from './workplace';
@@ -155,6 +157,7 @@ export function TaskDetail({
   task,
   onClose,
   onSave,
+  onLetGo,
   onMove,
   onRun,
   onDelete,
@@ -263,9 +266,14 @@ export function TaskDetail({
     DaemonClient,
     'onRunStatus' | 'onRunsChanged' | 'onRunDeleted'
   > | null;
+  /** An unsaved description was given up: an error shown about it is stale. */
+  onLetGo?: () => void;
+  /** Answers how the edit ended, so typed text the daemon did not take is kept. */
   onSave: (patch: {
     title?: string;
     description?: string;
+    /** The description the edit was typed over; another one by now refuses it. */
+    expectedDescription?: string;
     labels?: string[];
     blockedBy?: string[];
     priority?: TaskDto['priority'];
@@ -279,16 +287,37 @@ export function TaskDetail({
     approval?: TaskDto['approval'];
     configDir?: string | null;
     createWorktree?: boolean | null;
-  }) => void;
+  }) => Promise<EditAnswer> | void;
 }): React.JSX.Element {
   const [editingTitle, setEditingTitle] = useState(false);
   const title = useOwnLiveValue(task.title);
-  const [editingBody, setEditingBody] = useState(false);
-  const body = useOwnLiveValue(task.description ?? '');
+  const titleBefore = useRef(task.title);
+  const {
+    editing: editingBody,
+    text: body,
+    trouble: bodyTrouble,
+    ...bodyEditor
+  } = useDescriptionEditor({
+    taskId: task.id,
+    saved: task.description ?? '',
+    onSave: (description, expectedDescription) =>
+      onSave({ description, expectedDescription }),
+    onLetGo: () => onLetGo?.(),
+    readSaved: async () => {
+      if (tasksApi === null) {
+        throw new Error('not connected to the daemon');
+      }
+      return (await tasksApi.readTask({ taskId: task.id })).description ?? '';
+    },
+  });
+  const saveFields = (patch: Parameters<typeof onSave>[0]): void => {
+    void onSave(patch);
+  };
+  const bodyOverLimit = useLiveValueFact(body, descriptionOverLimit);
   const bodyFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
-  /** Where the caret lands once the editor opens: a source offset, or null for its end. */
-  const caretRef = useRef<number | null>(null);
+  /** Where the caret lands once the user opens the editor; null while no press asked for the focus. */
+  const caretRef = useRef<number | 'end' | null>(null);
   /**
    * Panel or popup — the user's own choice, remembered across cards. Keyed by
    * task id upstream, so the choice lives in storage rather than component state.
@@ -333,7 +362,12 @@ export function TaskDetail({
     runClient,
   );
   const identifier = taskIdentifier(projectTaskKey, task.number);
-  const paste = useDescriptionPaste({ taskId: task.id, tasksApi });
+  const paste = useDescriptionPaste({
+    taskId: task.id,
+    tasksApi,
+    onFieldGone: (reference, before) =>
+      void bodyEditor.placeLate(reference, before),
+  });
   const cutsWorktrees = useCutsWorktrees(
     tasksApi,
     task.id,
@@ -423,11 +457,26 @@ export function TaskDetail({
       autoFocus
       aria-label="Task title"
       text={title}
+      maxLength={TASK_TITLE_MAX}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) {
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          title.set(titleBefore.current);
+          event.currentTarget.blur();
+        }
+      }}
       onBlur={() => {
         setEditingTitle(false);
-        const typed = title.get();
-        if (typed.trim() && typed !== task.title) {
-          onSave({ title: typed.trim() });
+        const typed = title.get().trim();
+        if (typed && typed !== titleBefore.current && typed !== task.title) {
+          saveFields({ title: typed });
         }
       }}
     />
@@ -437,6 +486,8 @@ export function TaskDetail({
       aria-label="Edit title"
       className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[16px] leading-snug font-semibold whitespace-normal break-words max-sm:text-[19px] transition-colors is-hover:bg-accent focus-outline"
       onClick={() => {
+        titleBefore.current = task.title;
+        title.set(task.title);
         setEditingTitle(true);
       }}>
       {task.title}
@@ -583,44 +634,25 @@ export function TaskDetail({
 
   /** Opens the editor on the saved text, its caret at `caret` (null: the end). */
   const startEditing = (caret: number | null): void => {
-    caretRef.current = caret;
-    body.set(task.description ?? '');
-    setEditingBody(true);
+    caretRef.current = caret ?? 'end';
+    bodyEditor.start();
   };
-  const cancelEditing = (): void => {
-    body.set(task.description ?? '');
-    setEditingBody(false);
-  };
-  /**
-   * Leaving the field saves what changed. No deps: the focus timer and the
-   * unmount cleanup below always run the newest render's view of the editor.
-   */
   const leaveEditor = useLatestCallback((): void => {
-    if (!editingBody || paste.uploading) {
-      return;
-    }
-    setEditingBody(false);
-    const typed = body.get();
-    if (typed !== (task.description ?? '')) {
-      onSave({ description: typed });
+    if (!paste.uploading) {
+      bodyEditor.leave();
     }
   }, []);
   useLayoutEffect(() => {
     const field = bodyFieldRef.current;
-    if (!editingBody || field === null) {
+    const caret = caretRef.current;
+    if (!editingBody || field === null || caret === null) {
       return;
     }
-    const at = caretRef.current ?? field.value.length;
+    const at = caret === 'end' ? field.value.length : caret;
     caretRef.current = null;
     field.focus();
     field.setSelectionRange(at, at);
   }, [editingBody]);
-  useEffect(
-    () => () => {
-      leaveEditor();
-    },
-    [leaveEditor],
-  );
   /**
    * Focus left the editor. The check waits a tick, so `document.activeElement`
    * is where focus went: a window blur leaves it on the field, and a press in
@@ -668,7 +700,7 @@ export function TaskDetail({
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault();
             event.stopPropagation();
-            cancelEditing();
+            bodyEditor.cancel();
           }
         }}
       />
@@ -681,23 +713,47 @@ export function TaskDetail({
       {paste.error === null ? null : (
         <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
       )}
-      <div data-keyboard-actions="" className="flex justify-end gap-[8px]">
-        <Button
-          variant="ghost"
-          size="sm"
-          onMouseDown={keepFieldFocus}
-          onClick={cancelEditing}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          onMouseDown={keepFieldFocus}
-          onClick={() => {
-            setEditingBody(false);
-            onSave({ description: body.get() });
-          }}>
-          Save
-        </Button>
+      <div
+        data-keyboard-actions=""
+        className="flex flex-wrap items-center justify-end gap-[8px]">
+        {bodyTrouble === null && bodyOverLimit === 0 ? null : (
+          <span className="mr-auto flex min-w-0">
+            <SaveState
+              state={
+                bodyTrouble === 'changed' && bodyOverLimit === 0
+                  ? 'changed-elsewhere'
+                  : 'error'
+              }
+              elsewhereLabel={phone ? 'Changed' : undefined}
+              errorReason={
+                bodyOverLimit > 0
+                  ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
+                  : undefined
+              }
+              onReload={bodyEditor.takeSaved}
+            />
+          </span>
+        )}
+        <span className="flex shrink-0 gap-[8px]">
+          <Button
+            variant="ghost"
+            size="sm"
+            onMouseDown={keepFieldFocus}
+            onClick={bodyEditor.cancel}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            disabled={bodyOverLimit > 0}
+            onMouseDown={keepFieldFocus}
+            onClick={bodyEditor.save}>
+            {bodyTrouble === 'changed'
+              ? 'Save anyway'
+              : bodyTrouble === 'refused'
+                ? 'Retry'
+                : 'Save'}
+          </Button>
+        </span>
       </div>
     </div>
   ) : task.description ? (
@@ -738,7 +794,7 @@ export function TaskDetail({
       <PropertyGroup>
         <TaskBasicRows
           value={task}
-          onChange={onSave}
+          onChange={saveFields}
           knownLabels={knownLabels}
         />
         <PropertyRow name="Blocked by" align="top">
@@ -747,7 +803,7 @@ export function TaskDetail({
             candidates={blockerCandidates}
             taskKey={projectTaskKey}
             onChange={(blockedBy) => {
-              onSave({ blockedBy });
+              saveFields({ blockedBy });
             }}
           />
         </PropertyRow>
@@ -777,7 +833,7 @@ export function TaskDetail({
         ) : (
           <TaskRunConfigRows
             value={task}
-            onChange={onSave}
+            onChange={saveFields}
             context={fieldsContext}
           />
         )}

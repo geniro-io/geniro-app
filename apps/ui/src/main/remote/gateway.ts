@@ -35,7 +35,7 @@ import {
 } from './daemon-proxy';
 import type { DeviceRegistry } from './device-registry';
 import { isAllowedHost } from './host-guard';
-import { buildRemoteLinks } from './net-links';
+import { buildRemoteLinks, readBonjourName } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
 import { RemoteEvents } from './remote-events';
@@ -185,6 +185,7 @@ export class RemoteGateway {
   >();
   private readonly routes: ReturnType<typeof createRemoteRoutes>;
   private readonly events: RemoteEvents;
+  private bonjourName: string | null = null;
 
   constructor(private readonly options: GatewayOptions) {
     this.events = options.events ?? new RemoteEvents();
@@ -197,6 +198,7 @@ export class RemoteGateway {
   }
 
   async start(): Promise<void> {
+    this.bonjourName = await readBonjourName();
     // A listener still closing still holds the port, so binding before it is
     // released loses the preferred one to `EADDRINUSE` and silently falls
     // back to a random port.
@@ -284,6 +286,7 @@ export class RemoteGateway {
       port !== null
         ? buildRemoteLinks(port, {
             hostname: hostname(),
+            bonjourName: this.bonjourName,
             interfaces: networkInterfaces(),
           })
         : { hostUrl: null, addressUrl: null };

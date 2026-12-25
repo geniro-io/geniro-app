@@ -25,6 +25,8 @@ export type ReviewComment = ReviewCommentDto;
 export interface ReviewCommentInput {
   folder: string;
   path: string;
+  /** The pull request the file is shown under, by its key. */
+  pullRequest: string | null;
   side: ReviewComment['side'];
   startLine: number | null;
   endLine: number | null;
@@ -35,6 +37,9 @@ export interface ReviewCommentInput {
 export interface ReviewController {
   comments: ReviewComment[];
   error: string | null;
+  /** Why the comments could not be read again; `comments` are then the last ones that were. */
+  readError: string | null;
+  retryRead: () => void;
   add: (input: ReviewCommentInput) => Promise<void>;
   edit: (id: string, body: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
@@ -230,6 +235,8 @@ export function useReviewComments({
   return {
     comments: read.value,
     error: error ?? sendError,
+    readError: read.error,
+    retryRead: read.retry,
     add,
     edit,
     remove,

@@ -278,6 +278,33 @@ describe('readPullRequestsByRef for GitLab', () => {
     });
   });
 
+  it('asks for the wanted host alone when the status of every host never came, and blames no old glab', async () => {
+    const signedIn = authStatus([{ host: HOST, state: 'success' }]);
+    installGlabShim(signedIn, answerOf([mergeRequest(1)]));
+    writeFileSync(
+      join(binDir, 'glab'),
+      `#!/bin/sh
+printf '%s\\n' "$*" >> "${argsLog}"
+case "$*" in
+  *--all*) exit 1 ;;
+  "auth status --hostname ${HOST} "*) cat "${join(binDir, 'auth.json')}" ;;
+  auth*) exit 1 ;;
+  *) cat "${join(binDir, 'api.json')}" ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+
+    const results = await readPullRequestsByRef([
+      ref('group/web', 1),
+      ref('group/app', 2, 'gitlab.behind-vpn.example'),
+    ]);
+
+    expect(results[0]?.pullRequest?.number).toBe(1);
+    expect(results[1]).toMatchObject({ pullRequest: null, unread: 'failed' });
+    expect(results.map((row) => row.access)).toEqual([undefined, undefined]);
+  });
+
   it('says the host is signed out when glab has no login at all', async () => {
     installGlabShim(
       'No GitLab instances have been authenticated with glab. Run `glab auth login` to authenticate.',

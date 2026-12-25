@@ -66,6 +66,7 @@ const BLOCK_STATUS_OF_SHELL: Record<ShellStatus, BlockStatus> = {
   completed: 'done',
   failed: 'error',
   killed: 'stopped',
+  ended: 'done',
 };
 
 function ShellRow({

@@ -1,7 +1,6 @@
 import { GitBranch, TriangleAlert } from 'lucide-react';
 
 import type { TaskStartPlace } from '../../shared/contracts';
-import { NoteBox } from '../components/note-box';
 
 /** How many of the threads at work in a checkout are named before the rest are counted. */
 const NAMED_THREADS = 3;
@@ -14,7 +13,7 @@ export function checkoutNeedsConfirm(place: TaskStartPlace): boolean {
   );
 }
 
-/** What a Run press should know about the checkout the agent will work in: who else is there, what is unsaved, and what a main branch means. */
+/** What a Run press should know about the checkout the agent will work in: who else is there, what is unsaved, and what a main branch means. Plain lines, in the size of the notice that holds them. */
 export function CheckoutNotes({
   place,
 }: {
@@ -32,19 +31,19 @@ export function CheckoutNotes({
         <div
           role="alert"
           data-slot="checkout-warning"
-          className="flex items-start gap-[10px] rounded-lg bg-attention-soft px-[12px] py-[10px] text-[13px] leading-5">
-          <span className="flex h-5 shrink-0 items-center text-attention">
-            <TriangleAlert className="size-[16px]" aria-hidden />
+          className="flex items-start gap-[6px]">
+          <span className="flex h-[17px] shrink-0 items-center text-attention">
+            <TriangleAlert className="size-[13px]" aria-hidden />
           </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
+          <div className="flex min-w-0 flex-1 flex-col">
             {workingThreads.length === 0 ? null : (
-              <div className="flex min-w-0 flex-col gap-[2px]">
+              <div className="flex min-w-0 flex-col">
                 <p>
                   {workingThreads.length === 1
                     ? 'Another thread is working in this folder. The two can overwrite each other’s changes.'
                     : `${workingThreads.length} other threads are working in this folder. They can overwrite each other’s changes.`}
                 </p>
-                <ul className="m-0 flex min-w-0 list-none flex-col p-0 text-[12px] text-muted-foreground">
+                <ul className="m-0 flex min-w-0 list-none flex-col p-0 text-muted-foreground">
                   {named.map((thread) => (
                     <li
                       key={thread.runId}
@@ -73,11 +72,11 @@ export function CheckoutNotes({
         </div>
       ) : null}
       {place.repository && (place.mainBranch || branch === null) ? (
-        <NoteBox
+        <div
           data-slot="checkout-main-branch"
-          className="flex items-start gap-[10px] rounded-lg px-[12px] py-[10px] text-[12px] leading-5">
-          <span className="flex h-5 shrink-0 items-center">
-            <GitBranch className="size-[16px]" aria-hidden />
+          className="flex items-start gap-[6px] text-muted-foreground">
+          <span className="flex h-[17px] shrink-0 items-center">
+            <GitBranch className="size-[13px]" aria-hidden />
           </span>
           <p className="min-w-0 [overflow-wrap:anywhere]">
             {branch === null
@@ -87,7 +86,7 @@ export function CheckoutNotes({
             request. For a pull request, switch the folder to a working branch
             first, or ask the agent to create one.
           </p>
-        </NoteBox>
+        </div>
       ) : null}
     </>
   );

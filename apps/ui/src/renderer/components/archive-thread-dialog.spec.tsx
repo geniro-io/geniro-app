@@ -1172,8 +1172,8 @@ describe('useArchiveThread — linked board cards', () => {
     expect(readTask).toHaveBeenCalledTimes(2);
   });
 
-  it('names the cards it already moved when the archive itself fails, and reads them again', async () => {
-    const { readTask, move } = renderTaskFlow({
+  it('moves a card it closed back to its column when the archive itself fails', async () => {
+    const { move } = renderTaskFlow({
       archive: vi.fn<Archive>(() =>
         Promise.reject(
           new Error(
@@ -1188,7 +1188,69 @@ describe('useArchiveThread — linked board cards', () => {
     await press('Archive');
     await settle();
 
+    expect(move.mock.calls).toEqual([
+      [
+        {
+          taskId: 'task-12',
+          moveTaskStatusDto: {
+            from: TaskStatus.InProgress,
+            to: TaskStatus.Done,
+          },
+        },
+      ],
+      [
+        {
+          taskId: 'task-12',
+          moveTaskStatusDto: {
+            from: TaskStatus.Done,
+            to: TaskStatus.InProgress,
+          },
+        },
+      ],
+    ]);
+    expect(document.body.textContent).toContain('Internal server error');
+    expect(document.body.textContent).not.toContain('already moved to Done');
+  });
+
+  it('leaves the card in Done when the archive got no answer, since it may still have landed', async () => {
+    const { move } = renderTaskFlow({
+      archive: vi.fn<Archive>(() =>
+        Promise.reject(new DOMException('timed out', 'TimeoutError')),
+      ),
+    });
+    await openDialog();
+    await settle();
+
+    await press('Archive');
+    await settle();
+
     expect(move).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain(
+      'already moved to Done: GEN-12 Fix the login link.',
+    );
+  });
+
+  it('names the cards it could not move back when the archive itself fails, and reads them again', async () => {
+    const { readTask, move } = renderTaskFlow({
+      move: vi
+        .fn()
+        .mockResolvedValueOnce(CARD)
+        .mockRejectedValue(new Error('the card moved')),
+      archive: vi.fn<Archive>(() =>
+        Promise.reject(
+          new Error(
+            'daemon POST /v1/chats/run-1/archive failed (500): {"statusCode":500,"message":"Internal server error"}',
+          ),
+        ),
+      ),
+    });
+    await openDialog();
+    await settle();
+
+    await press('Archive');
+    await settle();
+
+    expect(move).toHaveBeenCalledTimes(2);
     expect(document.body.textContent).toContain(
       'Internal server error — already moved to Done: GEN-12 Fix the login link.',
     );

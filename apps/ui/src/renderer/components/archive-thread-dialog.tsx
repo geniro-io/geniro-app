@@ -18,7 +18,11 @@ import {
 import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
 import { refOf } from '../chats/use-thread-pull-requests';
-import { type DaemonApis, describeDaemonError } from '../daemon-api';
+import {
+  daemonErrorStatus,
+  type DaemonApis,
+  describeDaemonError,
+} from '../daemon-api';
 import { taskStatusMeta } from '../tasks/task-status';
 import { memberLabels } from '../teams/member-pick';
 import { ConfirmDialog } from './confirm-dialog';
@@ -758,6 +762,24 @@ export function useArchiveThread({
     setTaskPicks((picks) => new Map(picks).set(id, close));
   }, []);
 
+  /** Moves cards this press closed back to their columns; answers those that stayed in Done. */
+  const reopen = async (
+    closed: readonly ArchiveLinkedTask[],
+  ): Promise<readonly ArchiveLinkedTask[]> => {
+    const stayed: ArchiveLinkedTask[] = [];
+    for (const task of closed) {
+      try {
+        await tasksApi?.moveTaskStatus({
+          taskId: task.id,
+          moveTaskStatusDto: { from: TaskStatus.Done, to: task.status },
+        });
+      } catch {
+        stayed.push(task);
+      }
+    }
+    return stayed;
+  };
+
   const confirm = useLatestCallback(async (): Promise<void> => {
     if (target === null) {
       return;
@@ -794,10 +816,12 @@ export function useArchiveThread({
       );
       setTarget(null);
     } catch (err) {
+      const stayed =
+        daemonErrorStatus(err) === null ? closing : await reopen(closing);
       setError(
-        closing.length === 0
+        stayed.length === 0
           ? describeDaemonError(err)
-          : `${failureReason(err)} — already moved to Done: ${closing.map(linkedTaskName).join(', ')}.`,
+          : `${failureReason(err)} — already moved to Done: ${stayed.map(linkedTaskName).join(', ')}.`,
       );
       if (closing.length > 0) {
         setLinkedTasksRead((read) => read + 1);

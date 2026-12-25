@@ -571,18 +571,23 @@ describe('TeamStoreService', () => {
       'utf8',
     );
 
+    const written = new Date('2026-09-01T10:00:00.000Z');
+    await utimes(broken, written, written);
+
     expect(await store.listUnreadable()).toEqual([
       {
         slug: 'broken',
         name: 'broken',
         path: broken,
         reason: expect.stringContaining('YAML parse error'),
+        updatedAt: written.toISOString(),
       },
       {
         slug: 'newer',
         name: 'Night shift',
         path: newer,
         reason: expect.stringContaining('members.0.approval'),
+        updatedAt: expect.any(String),
       },
     ]);
   });

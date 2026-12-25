@@ -1014,6 +1014,7 @@ export const UnreadableTeamSchema = z.object({
     .describe('The name the file states, or its slug when it states none'),
   path: z.string().describe('Absolute path of the file'),
   reason: z.string().describe('Why it does not load'),
+  updatedAt: z.string().describe('Last write of the file, ISO-8601'),
 });
 export type UnreadableTeam = z.infer<typeof UnreadableTeamSchema>;
 

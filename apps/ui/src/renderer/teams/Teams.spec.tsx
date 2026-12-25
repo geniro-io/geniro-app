@@ -1013,6 +1013,7 @@ describe('Teams — a team whose file does not load', () => {
     name: 'Night shift',
     path: '/data/teams/night-shift.team.yaml',
     reason: 'members.0.approval: Invalid option',
+    updatedAt: '2026-09-05T00:00:00.000Z',
   };
   const refusal = new Error(
     'daemon GET /v1/teams/night-shift failed (400): {"code":"TEAM_YAML_INVALID","message":"members.0.approval: Invalid option"}',
@@ -1035,6 +1036,86 @@ describe('Teams — a team whose file does not load', () => {
     expect(card?.textContent).toContain('Night shift');
     expect(card?.textContent).toContain(BROKEN.reason);
     expect(card?.textContent).toContain('Could not read its file');
+  });
+
+  describe('beside teams that load', () => {
+    const DAY = summary('day-shift', 'Day shift');
+    const NIGHT = summary('night-shift', 'Night shift');
+    const LATE = summary('late-shift', 'Late shift');
+    const at = (
+      team: TeamSummaryDto,
+      day: number,
+      description: string | null = null,
+    ): TeamSummaryDto => ({
+      ...team,
+      description,
+      updatedAt: `2026-09-0${day}T00:00:00.000Z`,
+    });
+    const cards = (): (string | undefined)[] =>
+      [...container.querySelectorAll('[data-slot="library-card"] h3')].map(
+        (name) => name.textContent,
+      );
+    const onDisk = (
+      teams: TeamSummaryDto[],
+      broken: (typeof BROKEN)[] = [],
+    ): void => {
+      listTeams.mockImplementation(async () => teams);
+      listUnreadableTeams.mockImplementation(async () => broken);
+    };
+
+    it('takes its place by its last write at the first read', async () => {
+      onDisk([at(DAY, 9), at(LATE, 1)], [BROKEN]);
+      await paint(true);
+      expect(cards()).toEqual(['Day shift', 'Night shift', 'Late shift']);
+    });
+
+    it('keeps its place on the open library as it breaks and is repaired', async () => {
+      const order = ['Day shift', 'Night shift', 'Late shift'];
+      onDisk([at(DAY, 4), at(NIGHT, 3), at(LATE, 1)]);
+      await paint(true);
+      expect(cards()).toEqual(order);
+
+      onDisk([at(DAY, 4), at(LATE, 1)], [BROKEN]);
+      await announceWrite();
+      expect(cards()).toEqual(order);
+      expect(
+        container.querySelectorAll('[data-slot="library-card"]')[1]
+          ?.textContent,
+      ).toContain('Could not read its file');
+
+      onDisk([at(NIGHT, 6), at(DAY, 4), at(LATE, 1)]);
+      await announceWrite();
+      expect(cards()).toEqual(order);
+      expect(container.textContent).not.toContain('Could not read its file');
+    });
+
+    it('never swaps the open library’s cards for a team written elsewhere, and sorts them on the next visit', async () => {
+      onDisk([at(DAY, 4), at(NIGHT, 3), at(LATE, 1)]);
+      await paint(true);
+
+      onDisk([at(LATE, 9, 'Covers the evening.'), at(DAY, 4), at(NIGHT, 3)]);
+      await announceWrite();
+      expect(cards()).toEqual(['Day shift', 'Night shift', 'Late shift']);
+      expect(container.textContent).toContain('Covers the evening.');
+
+      await paint(false);
+      await paint(true);
+      expect(cards()).toEqual(['Late shift', 'Day shift', 'Night shift']);
+    });
+
+    it('stands a team just worked on first after Back', async () => {
+      onDisk([at(DAY, 4), at(LATE, 1)]);
+      getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+        slug,
+        team: teamOf({ name: 'Late shift' }),
+        hash: 'h1',
+      }));
+      await paint(true);
+      await press('Open Late shift');
+      onDisk([at(LATE, 9), at(DAY, 4)]);
+      await press('Teams');
+      expect(cards()).toEqual(['Late shift', 'Day shift']);
+    });
   });
 
   it('opens on what is wrong, with the file and a chat that repairs it', async () => {

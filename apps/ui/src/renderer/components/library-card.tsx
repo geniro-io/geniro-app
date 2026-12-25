@@ -14,9 +14,10 @@ export const LIBRARY_GRID_CLASS =
  * right `aside`, which gives way before the name does; `menu` (the ⋯) takes the aside's slot while the card is
  * hovered or holds focus, so nothing moves, and is not drawn on a phone, where
  * the item's own page holds it. Under it the `title`, the item's own
- * `description` in at most two lines, and one `line` of what matters now,
- * which cards in one row draw at the same height. The whole card opens the
- * item; hover is a tint only.
+ * `description` in at most two lines, and one `line` of what matters now. A
+ * card given a `description`, blank or null too, keeps the room of both lines,
+ * so its height never follows the text. The whole card opens the item; hover
+ * is a tint only.
  */
 export function LibraryCard({
   label,
@@ -51,7 +52,7 @@ export function LibraryCard({
         'group/card min-w-0 rounded-card bg-card p-[16px] shadow-panel-sm is-hover:bg-accent/50',
         CARD_HOVER_CLASS,
       )}
-      contentClassName="flex-1 gap-[12px]">
+      contentClassName="gap-[12px]">
       <div className="flex min-h-[20px] min-w-0 items-center gap-[8px]">
         <div className="flex min-w-0 flex-auto items-center gap-[10px]">
           {top}
@@ -80,21 +81,21 @@ export function LibraryCard({
           ) : null}
         </div>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+      <div className="flex min-w-0 flex-col gap-[4px]">
         {title === undefined ? null : (
           <LibraryCardName>{title}</LibraryCardName>
         )}
-        {about === '' ? null : (
+        {description === undefined ? null : (
           <p
             data-slot="library-card-description"
-            title={about}
-            className="m-0 mb-[4px] line-clamp-2 text-[13px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
+            title={about === '' ? undefined : about}
+            className="m-0 mb-[4px] line-clamp-2 min-h-[2lh] text-[13px] leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[15px] max-sm:leading-[1.45]">
             {about}
           </p>
         )}
         <div
           data-slot="library-card-line"
-          className="mt-auto flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:min-h-[1.45em] max-sm:text-[15px] max-sm:leading-[1.45]">
+          className="flex min-h-[18px] min-w-0 items-center gap-[14px] text-[13px] leading-[18px] text-muted-foreground tabular-nums max-sm:min-h-[1.45em] max-sm:text-[15px] max-sm:leading-[1.45]">
           {line}
         </div>
       </div>

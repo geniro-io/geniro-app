@@ -29686,6 +29686,12 @@ export interface UnreadableTeamDto {
      * @memberof UnreadableTeamDto
      */
     reason: string;
+    /**
+     * Last write of the file, ISO-8601
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    updatedAt: string;
 }
 /**
  * 

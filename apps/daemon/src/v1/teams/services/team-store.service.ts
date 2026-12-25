@@ -254,10 +254,11 @@ export class TeamStoreService {
       (await this.slugs()).map(async (slug): Promise<void> => {
         const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
         let source: string | null = null;
+        let updatedAt = new Date(0).toISOString();
         try {
+          updatedAt = (await stat(path)).mtime.toISOString();
           source = await readFile(path, 'utf8');
           const team = parseTeamYaml(source);
-          const stats = await stat(path);
           teams.push({
             slug,
             name: team.name,
@@ -266,7 +267,7 @@ export class TeamStoreService {
             stageCount: team.stages?.length ?? 0,
             agentCounts: agentCountsOf(team),
             portrait: portraitOf(team),
-            updatedAt: stats.mtime.toISOString(),
+            updatedAt,
           });
         } catch (err) {
           // Deleted between the listing and the read: gone, not broken.
@@ -278,6 +279,7 @@ export class TeamStoreService {
             name: (source === null ? null : statedNameOf(source)) ?? slug,
             path,
             reason: err instanceof Error ? err.message : String(err),
+            updatedAt,
           });
         }
       }),

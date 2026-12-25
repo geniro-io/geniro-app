@@ -54,7 +54,7 @@ const meta = {
   title: 'Teams/TeamsLibrary',
   component: TeamsLibrary,
   args: {
-    summaries: SUMMARIES,
+    entries: SUMMARIES,
     error: null,
     onOpen: () => {},
     onDelete: () => {},
@@ -95,21 +95,24 @@ export const WithProjects: Story = {
 
 export const WithUnreadable: Story = {
   args: {
-    unreadable: [
+    entries: [
+      SUMMARIES[0]!,
       {
         slug: 'night-shift',
         name: 'Night shift',
         path: '/Users/ada/Library/Application Support/Geniro/teams/night-shift.team.yaml',
         reason:
           'members.0.approval: Invalid option: expected one of "auto"|"ask"|"acceptEdits"|"autoReview"',
+        updatedAt: at(20),
       },
+      ...SUMMARIES.slice(1),
     ],
   },
 };
 
-export const Empty: Story = { args: { summaries: [] } };
+export const Empty: Story = { args: { entries: [] } };
 
-export const Loading: Story = { args: { summaries: null } };
+export const Loading: Story = { args: { entries: null } };
 
 export const WithError: Story = {
   args: { error: 'daemon GET /v1/teams failed (500): disk full' },

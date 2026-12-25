@@ -4065,14 +4065,17 @@ describe('what a turn spends', () => {
         params: { threadId: THREAD, turn: { id: turnId, status } },
       });
     /** What the live plane added, as [input, output]. */
-    const live = (events: AgentEvent[]) =>
-      events.reduce(
-        ([input, output], event) =>
-          event.type === 'usage_progress'
-            ? [input + event.inputTokens, output + event.outputTokens]
-            : [input, output],
-        [0, 0],
-      );
+    const live = (events: AgentEvent[]) => {
+      let input = 0;
+      let output = 0;
+      for (const event of events) {
+        if (event.type === 'usage_progress') {
+          input += event.inputTokens ?? 0;
+          output += event.outputTokens ?? 0;
+        }
+      }
+      return [input, output];
+    };
     /** A kept process whose first turn left its thread at 300 in, 21 out. */
     const afterOneTurn = () => {
       const session = openSession();

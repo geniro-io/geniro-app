@@ -115,7 +115,7 @@ function Choice({
   return (
     <div className="flex min-h-[28px] items-center justify-between gap-[12px] border-t border-border pt-[10px] text-foreground max-sm:min-h-[34px]">
       <span className="shrink-0">{name}</span>
-      {children}
+      <span className="flex min-w-0 justify-end">{children}</span>
     </div>
   );
 }
@@ -241,6 +241,7 @@ export function MergePullRequestDialog({
         skipReview ? `Merge ${label} without a review?` : `Merge ${label}?`
       }
       asks={JSON.stringify([reading.state, headSha])}
+      className="max-w-[440px]"
       confirmVariant="default"
       confirmLabel={
         held !== null

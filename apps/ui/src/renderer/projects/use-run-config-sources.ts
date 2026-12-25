@@ -15,6 +15,7 @@ import type { TargetTeam } from '../chats/target-select';
 import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
+import { rewriteSetting } from '../rewrite-setting';
 import { useTeamLibrary } from '../teams/use-team-library';
 import { useSharedCapabilities } from '../use-capabilities';
 
@@ -36,25 +37,6 @@ export interface RunConfigSources {
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
   approvalCapabilityFor: (kind: CliKind) => AgentApprovalCapability | undefined;
-}
-
-let runConfigWrites: Promise<unknown> = Promise.resolve();
-
-/**
- * Rewrites `Settings.runConfigs` from the list as settings.json holds it at
- * the moment of writing, one write at a time across every caller in this window.
- */
-export function rewriteRunConfigs(
-  edit: (current: readonly RunConfig[]) => RunConfig[],
-): Promise<RunConfig[]> {
-  const write = runConfigWrites.then(async () => {
-    const current = (await window.geniro.getSettings()).runConfigs ?? [];
-    const next = edit(current);
-    await window.geniro.updateSettings({ runConfigs: next });
-    return next;
-  });
-  runConfigWrites = write.catch(() => undefined);
-  return write;
 }
 
 /**
@@ -111,7 +93,7 @@ export function useRunConfigSources(apis: DaemonApis | null): RunConfigSources {
     async (
       edit: (current: readonly RunConfig[]) => RunConfig[],
     ): Promise<void> => {
-      setRunConfigs(await rewriteRunConfigs(edit));
+      setRunConfigs(await rewriteSetting('runConfigs', edit));
     },
     [],
   );

@@ -49,6 +49,7 @@ import {
   RunGoalCreateSchema,
   RunGoalEditSchema,
   RunGoalsWireSchema,
+  RunNotesWireSchema,
   RunOutcomesWireSchema,
   RunProcessesWireSchema,
   RunReadWireSchema,
@@ -466,6 +467,14 @@ export class SendMessageDto extends createZodDto(sendMessageSchema) {}
 export const answerWithImagesSchema = z.object({
   answer: z.string().min(1).max(MAX_ANSWER_LENGTH),
   images: messageImagesSchema.default([]),
+  unsentAnswer: z
+    .string()
+    .min(1)
+    .max(MAX_ANSWER_LENGTH)
+    .optional()
+    .describe(
+      'The same answer as one message with its pictures reads: what the thread keeps when it was not sent',
+    ),
 });
 export class AnswerWithImagesDto extends createZodDto(answerWithImagesSchema) {}
 
@@ -481,6 +490,12 @@ export const setRunNotesSchema = z.object({
    * rides every chat-list response and every `runs_changed` broadcast.
    */
   notes: z.string().max(MAX_RUN_NOTES_LENGTH),
+  base: z
+    .string()
+    .max(MAX_RUN_NOTES_LENGTH)
+    .describe(
+      'The notes this edit began from, blank for none; a thread whose notes no longer read so keeps them and answers saved: false',
+    ),
 });
 export class SetRunNotesDto extends createZodDto(setRunNotesSchema) {}
 
@@ -659,6 +674,20 @@ export const archiveRunQuerySchema = z.object({
 });
 export class ArchiveRunQueryDto extends createZodDto(archiveRunQuerySchema) {}
 
+export const unarchiveRunQuerySchema = z.object({
+  pinnedPosition: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'The slot the thread held in its pinned band before the archive, for an Undo; without it the thread comes back unpinned',
+    ),
+});
+export class UnarchiveRunQueryDto extends createZodDto(
+  unarchiveRunQuerySchema,
+) {}
+
 export const searchChatQuerySchema = z.object({
   /**
    * What to look for. Split into terms by `searchTerms`, ALL of which a row
@@ -719,6 +748,9 @@ export class ThreadOverviewDto extends createZodDto(ThreadOverviewWireSchema) {}
 
 /** A run's unread moments once a device has opened it. */
 export class RunSeenDto extends createZodDto(RunSeenWireSchema) {}
+
+/** Response of `PATCH /v1/chats/:runId/notes`. */
+export class RunNotesDto extends createZodDto(RunNotesWireSchema) {}
 
 /** Where a run's read position stands. */
 export class RunReadDto extends createZodDto(RunReadWireSchema) {}

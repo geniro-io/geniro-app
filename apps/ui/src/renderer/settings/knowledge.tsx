@@ -70,6 +70,7 @@ export function Knowledge({
     setError(null);
     save
       .track(
+        ['knowledge'],
         () => window.geniro.updateSettings({ knowledge: next }),
         () => saveSettings(next),
       )

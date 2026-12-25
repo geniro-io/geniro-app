@@ -48,9 +48,7 @@ export function RequestCard({
       verdict={null}
       expired={request.refusal?.closed ?? false}
       runId={request.runId}
-      onRespond={(allow, answer, images, optionId) =>
-        onAnswer(request, allow, answer, images, optionId)
-      }
+      onRespond={(...verdict) => onAnswer(request, ...verdict)}
       onSendAsMessage={
         thread === null
           ? undefined

@@ -52,6 +52,7 @@ export interface OpenRequestsState {
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
+    unsentAnswer?: string,
   ) => void | Promise<void>;
 }
 
@@ -177,6 +178,7 @@ export function useOpenRequests(
       text?: string,
       images?: SendMessageDtoImagesInner[],
       optionId?: string,
+      unsentAnswer?: string,
     ): void | Promise<void> => {
       const close = (): void => {
         setSettled(
@@ -196,6 +198,7 @@ export function useOpenRequests(
             runId: request.runId,
             requestId: request.requestId,
             answer: text,
+            unsentAnswer,
             images: images ?? [],
             card: request,
           })

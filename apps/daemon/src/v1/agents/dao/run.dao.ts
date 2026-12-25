@@ -1622,6 +1622,24 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  async setUndeliveredAnswers(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { undeliveredAnswers: value },
+    );
+  }
+
+  async listRunsWithUndeliveredAnswers(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { undeliveredAnswers: { $ne: null } },
+      { disableIdentityMap: true },
+    );
+  }
+
   /**
    * Write a team run's card block (`Run.taskInstructions`), which the
    * executor reads at each pass; a chat's goes through
@@ -2189,6 +2207,26 @@ export class RunDao extends BaseDao<Run> {
       { lastReadRootSeq: seq },
     );
     return moved > 0;
+  }
+
+  /**
+   * Put `notes` in place of `base` in one statement, so a write begun from
+   * notes another device has since replaced changes nothing. Notes that already
+   * read `notes` count as written: the answer to that write was lost.
+   */
+  async replaceNotes(
+    runId: string,
+    base: string | null,
+    notes: string | null,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const written = await em.nativeUpdate(
+      Run,
+      { id: runId, $or: [{ notes: base }, { notes }] },
+      { notes },
+    );
+    return written > 0;
   }
 
   /** Lower the run's standing flag; whether one stood. */

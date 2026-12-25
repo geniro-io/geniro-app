@@ -180,6 +180,8 @@ function build(opts: {
       promptCacheWarmupCostUsd?: number;
     }[];
     runPolledCents?: number;
+    /** The CLI the usage ledger recorded for the row at each index. */
+    recordedKinds?: Record<number, AgentKind>;
   };
 }) {
   const partials = opts.partials ?? buildPartials();
@@ -225,6 +227,14 @@ function build(opts: {
             promptCacheWarmupCostUsd: 0,
             ...state,
           })),
+        ),
+      recordedTurnKinds: () =>
+        Promise.resolve(
+          new Map(
+            Object.entries(opts.team?.recordedKinds ?? {}).map(
+              ([seq, kind]) => [Number(seq), kind],
+            ),
+          ),
         ),
       getByRunNode: () =>
         Promise.resolve({
@@ -289,7 +299,7 @@ function build(opts: {
     } as unknown as ConfigDirPinService,
     wallTurns as unknown as WallTurnDao,
     usageRowsOf(
-      opts.team?.rows ??
+      opts.team?.rows.map((row, seq) => ({ seq, ...row })) ??
         (opts.payloads ?? []).map((payload) => ({ memberId: null, payload })),
       [],
       turnSpanRows,
@@ -2040,6 +2050,75 @@ describe('ChatMetricsService.readTotals', () => {
     expect(totals.costUsd).toBeCloseTo(60.29, 10);
     expect(totals.turns).toBe(3);
   });
+
+  it.each([
+    {
+      name: 'rows that name their CLI',
+      named: true,
+      recordedKinds: undefined,
+    },
+    {
+      name: 'rows from before they named it, by the usage ledger',
+      named: false,
+      recordedKinds: { 0: AgentKind.Claude, 1: AgentKind.Claude },
+    },
+  ])(
+    'keeps what a member spent on claude after it moved to cursor: $name',
+    async ({ named, recordedKinds }) => {
+      const row = (memberId: string, costUsd: number) => ({
+        memberId,
+        payload: JSON.stringify({
+          ...JSON.parse(turn({ costUsd, inputTokens: 1 })),
+          ...(named ? { turnAgentKind: AgentKind.Claude } : {}),
+        }),
+      });
+      const { service } = build({
+        team: {
+          rows: [row('manager', 150), row('qa', 28)],
+          states: [
+            { memberId: 'manager', agentKind: AgentKind.CursorAgent },
+            { memberId: 'qa', agentKind: AgentKind.Claude },
+          ],
+          runPolledCents: 200,
+          recordedKinds,
+        },
+      });
+
+      expect((await service.readTotals('run-1')).costUsd).toBeCloseTo(180, 10);
+    },
+  );
+
+  it.each([
+    { name: 'a row that names its CLI', named: true, recordedKinds: undefined },
+    {
+      name: 'a row from before it named it, by the usage ledger',
+      named: false,
+      recordedKinds: { 1: AgentKind.CursorAgent },
+    },
+  ])(
+    'counts a cursor turn once, in its bill, after its member moved to claude: $name',
+    async ({ named, recordedKinds }) => {
+      const { service } = build({
+        team: {
+          rows: [
+            { memberId: 'lead', payload: turn({ costUsd: 7, inputTokens: 1 }) },
+            {
+              memberId: 'lead',
+              payload: JSON.stringify({
+                ...JSON.parse(turn({ costUsd: 0.42, inputTokens: 1 })),
+                ...(named ? { turnAgentKind: AgentKind.CursorAgent } : {}),
+              }),
+            },
+          ],
+          states: [{ memberId: 'lead', agentKind: AgentKind.Claude }],
+          runPolledCents: 50,
+          recordedKinds,
+        },
+      });
+
+      expect((await service.readTotals('run-1')).costUsd).toBeCloseTo(7.5, 10);
+    },
+  );
 
   it('404s on a run that does not exist, rather than answering an empty sum', async () => {
     // An empty total is what a real, unused thread looks like — so a missing

@@ -118,6 +118,7 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  unsavedEditsSchema,
   voiceInputEnabledSchema,
   workFolderFlagSchema,
 } from './ipc-schemas';
@@ -171,6 +172,7 @@ import {
   startCardPress,
 } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
+import { unsavedEdits } from './unsaved-edits';
 import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
 import { reportMainLog } from './window-diagnostics';
@@ -1067,6 +1069,16 @@ export function registerIpc(
       lineMeasurementFlush.acknowledge(
         event.sender.id,
         lineFlushRequestIdSchema.parse(requestId),
+      ),
+  );
+  handle(
+    IPC.editsSaved,
+    lineFlushDeny,
+    (event, requestId: unknown, unsaved: unknown) =>
+      unsavedEdits.acknowledge(
+        event.sender.id,
+        lineFlushRequestIdSchema.parse(requestId),
+        unsavedEditsSchema.parse(unsaved),
       ),
   );
 

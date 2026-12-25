@@ -35,8 +35,7 @@ export class AnswerImagesController {
     this.answers.answer(
       runId,
       requestId,
-      dto.answer,
-      dto.images,
+      { text: dto.answer, images: dto.images, unsentText: dto.unsentAnswer },
       cameViaRemote(headers) ? 'remote' : 'desktop',
     );
   }

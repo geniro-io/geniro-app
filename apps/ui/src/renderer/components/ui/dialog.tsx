@@ -32,6 +32,7 @@ import {
 } from './return-focus';
 import { Spinner } from './spinner';
 import { showInTopLayer } from './top-layer';
+import { useBackdropPress } from './use-backdrop-press';
 import { cn } from './utils';
 
 /** A viewer header's icon button: the corner ✕'s box and glyph, for every icon control beside it. */
@@ -314,6 +315,11 @@ export function Dialog({
     };
   }, [open]);
 
+  const backdropPress = useBackdropPress(
+    cardRef,
+    dismissible && !closeHeld ? close : undefined,
+  );
+
   const trapCardTab = (event: React.KeyboardEvent): void => {
     if (cardRef.current) {
       trapTab(cardRef.current, event);
@@ -369,7 +375,7 @@ export function Dialog({
           event.preventDefault();
         }
       }}
-      onClick={dismissible && !closeHeld ? close : undefined}>
+      {...backdropPress}>
       <div
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"

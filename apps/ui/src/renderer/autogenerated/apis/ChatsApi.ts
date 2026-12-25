@@ -61,6 +61,7 @@ import type {
   RunArtifactsDto,
   RunDto,
   RunGoalsDto,
+  RunNotesDto,
   RunOutcomesDto,
   RunProcessesDto,
   RunReadDto,
@@ -454,6 +455,7 @@ export interface ChatsApiTrustChatFolderRequest {
 
 export interface ChatsApiUnarchiveChatRequest {
     runId: string;
+    pinnedPosition?: number;
 }
 
 export interface ChatsApiUpdateChatSettingsRequest {
@@ -3926,7 +3928,7 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async setRunNotesRaw(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
+    async setRunNotesRaw(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunNotesDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
                 'runId',
@@ -3973,7 +3975,7 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async setRunNotes(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
+    async setRunNotes(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunNotesDto> {
         const response = await this.setRunNotesRaw(requestParameters, initOverrides);
         return await response.value();
     }
@@ -4300,6 +4302,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['pinnedPosition'] != null) {
+            queryParameters['pinnedPosition'] = requestParameters['pinnedPosition'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

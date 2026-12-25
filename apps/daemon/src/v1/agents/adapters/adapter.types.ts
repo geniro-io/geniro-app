@@ -4443,6 +4443,11 @@ export interface AgentTurnHandle {
   /** {@link TurnDriver.subagentsAFollowUpCancels}, for this turn. */
   subagentsAFollowUpCancels?(): number;
   /**
+   * Suspend this turn's silence deadline while the CLI waits on geniro itself,
+   * until the returned function is called; a full window starts then.
+   */
+  pauseSilence?(): () => void;
+  /**
    * The delegate a render card drawn RIGHT NOW can be credited to, or null.
    *
    * A host render tool (`show_chart`, `show_metrics`, …) arrives over the

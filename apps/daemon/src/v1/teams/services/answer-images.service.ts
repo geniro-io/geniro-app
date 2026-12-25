@@ -28,6 +28,7 @@ import {
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import {
   ApprovalRegistry,
   type PendingApproval,
@@ -57,11 +58,20 @@ export const QUIT_WITHDRAW_MS = 500;
 /** How many answers are remembered, so a repeat whose reply was lost is not refused. */
 const ANSWERS_REMEMBERED = 200;
 
+export interface AnswerWithImages {
+  text: string;
+  images: SendMessageImage[];
+  /** The answer as one message with its pictures reads, for when neither was sent. */
+  unsentText?: string;
+}
+
 /**
  * Answers a question in words, with any pictures pasted into it, in one request:
- * the answer closes the question first, and the pictures follow as the thread's next message once
- * the agent has the answer. A refused answer sends no picture. Pictures still
- * waiting when Geniro quits or updates stay in the thread marked not sent.
+ * the answer closes the question first, and the pictures follow as the thread's
+ * next message once the agent has the answer. A refused answer sends no picture.
+ * An answer that is not sent keeps its pictures in its own message
+ * ({@link AnswerOutbox}); ones whose answer went out, still waiting when Geniro
+ * quits or updates, stay in the thread as a message of their own.
  *
  * Lives in `v1/teams` because it needs both `ChatService` and
  * `TeamExecutorService`.
@@ -84,6 +94,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     private readonly bus: AgentEventBus,
     private readonly notices: RunNoticeWriter,
     private readonly attachments: AttachmentStoreService,
+    private readonly outbox: AnswerOutbox,
   ) {}
 
   async beforeApplicationShutdown(): Promise<void> {
@@ -95,13 +106,12 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   answer(
     runId: string,
     requestId: string,
-    answer: string,
-    images: SendMessageImage[],
+    { text, images, unsentText }: AnswerWithImages,
     via: ActionVia,
   ): void {
     const key = `${runId}::${requestId}`;
     const digest = createHash('sha256')
-      .update(JSON.stringify([answer, images]))
+      .update(JSON.stringify([text, images]))
       .digest('hex');
     if (this.accepted.get(key) === digest) {
       return;
@@ -110,15 +120,17 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     if (asked === null) {
       throw questionClosed();
     }
-    this.approvals.resolve(runId, requestId, true, answer, undefined, via);
+    this.outbox.holdPictures(asked.runId, asked.requestId, images, unsentText);
+    this.approvals.resolve(runId, requestId, true, text, undefined, via);
     if (asked.handedOver === undefined) {
+      this.outbox.takePictures(asked.runId, asked.requestId);
       throw questionClosed();
     }
     this.remember(key, digest);
     if (images.length === 0) {
       return;
     }
-    const send = this.send(asked.runId, images, asked.handedOver)
+    const send = this.send(asked, images, asked.handedOver)
       .catch((err: unknown) =>
         this.logger.error(
           `run ${asked.runId} could not send an answer's pictures: ${messageOf(err)}`,
@@ -157,12 +169,12 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   }
 
   private async send(
-    runId: string,
+    { runId, requestId }: PendingApproval,
     images: SendMessageImage[],
     handedOver: Promise<void>,
   ): Promise<void> {
     const claim = new PicturesClaim();
-    const sent = this.sendOrKeep(runId, images, handedOver, claim);
+    const sent = this.sendOrKeep(runId, requestId, handedOver, claim);
     const withdrawn = await firstValueFrom(
       race(
         from(sent).pipe(map(() => false)),
@@ -180,7 +192,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
 
   private async sendOrKeep(
     runId: string,
-    images: SendMessageImage[],
+    requestId: string,
     handedOver: Promise<void>,
     claim: PicturesClaim,
   ): Promise<void> {
@@ -199,7 +211,17 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     });
     try {
       await firstValueFrom(race(handedOver, this.quitting));
-      await this.sendUnless(() => stopped, runId, images, claim);
+      if (stopped) {
+        claim.take();
+        if (await this.outbox.keepPictures(runId, requestId)) {
+          return;
+        }
+        claim.release();
+      }
+      const images = this.outbox.takePictures(runId, requestId);
+      if (images !== null) {
+        await this.sendUnless(() => stopped, runId, images, claim);
+      }
     } finally {
       stops.unsubscribe();
     }

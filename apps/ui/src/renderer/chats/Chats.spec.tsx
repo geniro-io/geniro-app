@@ -19,10 +19,12 @@ import {
   type NotificationActivation,
   type PullRequestRef,
   type PullRequestRefResult,
+  type RunConfig,
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import { createSettingsStore } from '../__fixtures__/settings-store';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
@@ -51,6 +53,7 @@ import {
   dismissBoardFinish,
 } from '../command-center/command-center-shared';
 import { BOARD_CHANGES_GATHER_MS } from '../command-center/use-command-center-board';
+import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { createLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
@@ -86,6 +89,7 @@ import { forgetReadingPlaces } from './reading-places';
 import { forgetReviewSends } from './review-sends';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { TOUCH_SETTLE_MS } from './scroll-follow';
+import { forgetHeldNotes, holdNotes } from './thread-notes-held';
 import {
   forgetThread,
   readThreadFlag,
@@ -847,6 +851,30 @@ async function mount(
   });
   return container;
 }
+
+async function mountWithNotices(client: DaemonClient): Promise<HTMLElement> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => {
+    root.render(
+      <NoticeHostProvider>
+        <Chats client={client} handle={handle} />
+        <NoticeHost />
+      </NoticeHostProvider>,
+    );
+  });
+  return container;
+}
+
+const HELD_AGAINST_PHONE = {
+  mine: 'from the mac',
+  theirs: 'from the phone',
+  refused: true,
+  sent: [],
+  adopted: null,
+};
 
 async function clickRun(container: HTMLElement, title: string): Promise<void> {
   // `li[draggable]` is the ROW. Every section — a group, or the loose list — is
@@ -12558,6 +12586,82 @@ describe('Chats composer memory & suggestions', () => {
     });
   });
 
+  it('lists a configuration an agent’s card just saved, and deleting another keeps it', async () => {
+    const saved = (id: string, name: string): RunConfig => ({
+      id,
+      name,
+      cwd: '/proj',
+      branch: null,
+      target: 'claude',
+      model: null,
+      effort: null,
+      contextWindow: null,
+      modelParameters: {},
+      approval: null,
+      configDir: null,
+      projectId: null,
+    });
+    const store = createSettingsStore({
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      runConfigs: [saved('c1', 'Mine one'), saved('c2', 'Mine two')],
+    });
+    Object.assign(window.geniro, store.channels);
+    const { client } = makeClient();
+    const container = await mount(client);
+    const settle = (): Promise<void> =>
+      act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    const click = async (found: HTMLElement | undefined): Promise<void> => {
+      await act(async () => found!.click());
+      await settle();
+    };
+    const byText = (selector: string, text: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>(selector)].find((el) =>
+        el.textContent?.includes(text),
+      );
+    await settle();
+
+    await act(async () => {
+      store.elsewhere({
+        runConfigs: [...store.get().runConfigs, saved('c3', 'From the card')],
+      });
+    });
+    await settle();
+    await click(
+      container.querySelector<HTMLElement>(
+        'button[aria-label="Saved configurations"]',
+      )!,
+    );
+    expect(byText('[role="option"]', 'From the card')).toBeDefined();
+
+    await click(byText('[role="option"]', 'Manage configurations'));
+    store.elsewhere(
+      { runConfigs: [...store.get().runConfigs, saved('c4', 'Unheard')] },
+      { announced: false },
+    );
+    await click(
+      document.querySelector<HTMLElement>(
+        '[role="dialog"] button[aria-label="Actions for Mine one"]',
+      )!,
+    );
+    await click(byText('[role="menuitem"], [role="option"]', 'Delete'));
+    await click(
+      document.querySelector<HTMLElement>(
+        '[role="dialog"] button[aria-label="Confirm delete Mine one"]',
+      )!,
+    );
+
+    expect(store.get().runConfigs.map((config) => config.name)).toEqual([
+      'Mine two',
+      'From the card',
+      'Unheard',
+    ]);
+  });
+
   it('sends a configuration’s project even before the projects list has answered', async () => {
     projectsApi.listProjects.mockReturnValue(new Promise(() => {}));
     window.geniro.getSettings = vi.fn().mockResolvedValue({
@@ -18218,9 +18322,8 @@ describe('Chats sidebar list', () => {
         run1,
         { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
       ]);
-      api.setRunNotes.mockImplementation(async ({ runId, setRunNotesDto }) => ({
-        ...run1,
-        id: runId,
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
         notes: setRunNotesDto.notes,
       }));
       const { client } = makeClient();
@@ -18241,7 +18344,7 @@ describe('Chats sidebar list', () => {
       expect(api.setRunNotes).toHaveBeenCalledTimes(1);
       expect(api.setRunNotes).toHaveBeenCalledWith({
         runId: 'r1',
-        setRunNotesDto: { notes: 'belongs to the first chat' },
+        setRunNotesDto: { notes: 'belongs to the first chat', base: '' },
       });
     } finally {
       vi.useRealTimers();
@@ -18254,15 +18357,14 @@ describe('Chats sidebar list', () => {
       let answerFirst: () => void = () => {};
       api.setRunNotes
         .mockImplementationOnce(
-          ({ runId, setRunNotesDto }) =>
+          ({ setRunNotesDto }) =>
             new Promise((resolve) => {
               answerFirst = () =>
-                resolve({ ...run1, id: runId, notes: setRunNotesDto.notes });
+                resolve({ saved: true, notes: setRunNotesDto.notes });
             }),
         )
-        .mockImplementation(async ({ runId, setRunNotesDto }) => ({
-          ...run1,
-          id: runId,
+        .mockImplementation(async ({ setRunNotesDto }) => ({
+          saved: true,
           notes: setRunNotesDto.notes,
         }));
       const { client } = makeClient();
@@ -18300,12 +18402,238 @@ describe('Chats sidebar list', () => {
     }
   });
 
+  it('puts the notes that stand on the row when a save is refused, and shows them by the field', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.setRunNotes.mockImplementation(async () => ({
+        saved: false,
+        notes: 'from the phone',
+      }));
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'from the mac');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+
+      const marker = [
+        ...container.querySelectorAll<HTMLElement>(
+          'aside li[draggable="true"]',
+        ),
+      ]
+        .find((el) => el.textContent?.includes('My chat'))
+        ?.querySelector('[data-slot="thread-notes-marker"] button');
+      expect(marker?.getAttribute('aria-label')).toBe('Notes: from the phone');
+      expect(field.value).toBe('from the mac');
+      expect(
+        document.querySelector('[data-slot="thread-notes-theirs"]')
+          ?.textContent,
+      ).toBe('from the phone');
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('says notes left behind are not saved, and stops saying so once they are', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.setRunNotes.mockRejectedValue(new Error('daemon gone'));
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'written offline');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      await clickEl(
+        container.querySelector('button[aria-label="Close thread inspector"]')!,
+      );
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
+        notes: setRunNotesDto.notes,
+      }));
+      const back = await openThreadNotes(container);
+      expect(back.value).toBe('written offline');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      // The notice fades out.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops saying the notes are not saved once the user takes the newer ones', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      holdNotes('r1', HELD_AGAINST_PHONE);
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+      await openThreadNotes(container);
+      await clickEl(
+        container.querySelector('button[aria-label="Close thread inspector"]')!,
+      );
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      await openThreadNotes(container);
+      await clickEl(
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            '[data-slot="thread-notes-conflict"] button',
+          ),
+        ].find((button) => button.textContent === 'Use the newer')!,
+      );
+      // The notice fades out.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('says so when a thread opens on a text a reload cut off, until its notes are open', async () => {
+    holdNotes('r1', HELD_AGAINST_PHONE);
+    try {
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+      await clickRun(container, 'My chat');
+      expect(document.body.textContent).toContain('Your notes are not saved');
+    } finally {
+      forgetHeldNotes('r1');
+    }
+  });
+
+  it('stops saying so once another tab has its text stored, and not while one is left', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const keyOf = (tab: string): string => `geniro.threadNotesHeld:r1:${tab}`;
+    const dropped = (key: string): Promise<void> =>
+      act(async () => {
+        localStorage.removeItem(key);
+        window.dispatchEvent(
+          new StorageEvent('storage', { key, newValue: null }),
+        );
+      });
+    try {
+      for (const tab of ['a', 'b']) {
+        localStorage.setItem(
+          keyOf(tab),
+          JSON.stringify({ ...HELD_AGAINST_PHONE, mine: `from ${tab}` }),
+        );
+      }
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+
+      await dropped(keyOf('a'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).toContain('Your notes are not saved');
+
+      await dropped(keyOf('b'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(document.body.textContent).not.toContain(
+        'Your notes are not saved',
+      );
+    } finally {
+      forgetHeldNotes('r1');
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps Open notes on the open thread when a save of the one left before it fails late', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const refusals: (() => void)[] = [];
+    try {
+      api.listChats.mockResolvedValue([
+        run1,
+        { ...run1, id: 'r2', title: 'Second chat' },
+      ]);
+      api.setRunNotes.mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            refusals.push(() => reject(new Error('daemon gone')));
+          }),
+      );
+      holdNotes('r2', { ...HELD_AGAINST_PHONE, mine: 'kept in the second' });
+      const { client } = makeClient();
+      const container = await mountWithNotices(client);
+      await clickRun(container, 'My chat');
+      const field = await openThreadNotes(container);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, 'written in the first');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await clickRun(container, 'Second chat');
+      expect(document.body.textContent).toContain('Your notes are not saved');
+      expect(refusals).toHaveLength(1);
+      await act(async () => {
+        refusals[0]!();
+      });
+
+      await clickEl(
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            '[data-slot="action-notice"] button',
+          ),
+        ].find((button) => button.textContent === 'Open notes')!,
+      );
+      expect(
+        document.querySelector<HTMLTextAreaElement>(
+          'textarea[aria-label="Thread notes"]',
+        )?.value,
+      ).toBe('kept in the second');
+    } finally {
+      forgetHeldNotes('r1');
+      forgetHeldNotes('r2');
+      vi.useRealTimers();
+    }
+  });
+
   it("saves notes typed into the open thread's notes popup to THAT run", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      api.setRunNotes.mockImplementation(async ({ runId, setRunNotesDto }) => ({
-        ...run1,
-        id: runId,
+      api.setRunNotes.mockImplementation(async ({ setRunNotesDto }) => ({
+        saved: true,
         notes: setRunNotesDto.notes,
       }));
       const { client } = makeClient();
@@ -18326,7 +18654,7 @@ describe('Chats sidebar list', () => {
 
       expect(api.setRunNotes).toHaveBeenCalledWith({
         runId: 'r1',
-        setRunNotesDto: { notes: 'check the migration' },
+        setRunNotesDto: { notes: 'check the migration', base: '' },
       });
     } finally {
       vi.useRealTimers();
@@ -24703,6 +25031,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       requestId: 'q-1',
       answerWithImagesDto: {
         answer: '\n(1 image attached — see the next message)',
+        unsentAnswer: '\n(1 image attached)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
@@ -24882,8 +25211,16 @@ describe('Chats — a screenshot pasted into a question answer', () => {
   const relayedQuestion = (
     options: { label: string }[],
     threadRunId = 'thread-9',
+  ): ChatItem =>
+    relayedQuestions(
+      [{ question: 'Which looks right?', options }],
+      threadRunId,
+    );
+
+  const relayedQuestions = (
+    questions: { question: string; options: { label: string }[] }[],
+    threadRunId = 'thread-9',
   ): ChatItem => {
-    const questions = [{ question: 'Which looks right?', options }];
     return {
       id: 'r1-relay',
       runId: 'r1',
@@ -24959,6 +25296,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       requestId: 'thread_question#1',
       answerWithImagesDto: {
         answer: 'Right\n(1 image attached — see the next message)',
+        unsentAnswer: 'Right\n(1 image attached)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });
@@ -25254,6 +25592,240 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     expect(sendAsMessage(container)).toBeUndefined();
   });
 
+  describe('leaves every word the user typed alone when the manager’s composer adds a picture', () => {
+    const SHORT = '(1 image attached)';
+    const LONG = '(1 image attached — see the next message)';
+    const MORE = {
+      sent: '(1 more image attached — see the next message)',
+      unsent: '(1 more image attached)',
+    };
+    const ONE = { sent: LONG, unsent: SHORT };
+    let threads = 0;
+
+    async function settle(ready: () => boolean): Promise<void> {
+      for (let attempt = 0; !ready(); attempt++) {
+        if (attempt >= 100) {
+          throw new Error('the picture never staged');
+        }
+        await act(async () => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        });
+      }
+    }
+
+    async function openRelay(
+      questions: string[],
+      options: { label: string }[] = [],
+    ): Promise<{ container: HTMLElement; card: Element }> {
+      api.answerWithImages.mockResolvedValue(undefined);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        relayedQuestions(
+          questions.map((question) => ({ question, options })),
+          `thread-quote-${++threads}`,
+        ),
+      ]);
+      const container = await mount(makeClient().client);
+      await clickRun(container, 'My chat');
+      return {
+        container,
+        card: container.querySelector('[data-slot="pinned-request"]')!,
+      };
+    }
+
+    async function typeAnswer(card: Element, words: string): Promise<void> {
+      const field = card.querySelector('textarea')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(field, words);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    function cardButton(card: Element, name: RegExp): HTMLButtonElement {
+      return [...card.querySelectorAll('button')].find((b) =>
+        name.test(b.textContent),
+      )!;
+    }
+
+    function sentAnswer(): {
+      answer: string;
+      unsentAnswer: string;
+      images: unknown[];
+    } {
+      expect(api.answerWithImages).toHaveBeenCalledTimes(1);
+      const [request] = api.answerWithImages.mock.calls[0]! as [
+        { answerWithImagesDto: ReturnType<typeof sentAnswer> },
+      ];
+      return request.answerWithImagesDto;
+    }
+
+    async function answerOnRelay(
+      questions: string[],
+      typed: string[],
+      cardPicture: boolean,
+    ): Promise<ReturnType<typeof sentAnswer>> {
+      const { container, card } = await openRelay(questions);
+      if (cardPicture) {
+        await pasteIntoAnswer(container);
+      }
+      const inCard = cardPicture ? 1 : 0;
+      await pickInComposer(container);
+      await settle(() => composerPictures(container) === 1);
+      expect(
+        card.querySelectorAll('[data-slot="staged-attachment"]'),
+      ).toHaveLength(inCard);
+      for (const [index, words] of typed.entries()) {
+        if (questions.length > 1) {
+          await act(async () => {
+            card.querySelectorAll<HTMLElement>('[role="tab"]')[index]!.click();
+          });
+        }
+        await typeAnswer(card, words);
+      }
+      await act(async () => {
+        cardButton(card, /^(Send answer|Submit answers)$/).click();
+      });
+      return sentAnswer();
+    }
+
+    describe('an answer as long as the daemon takes', () => {
+      const MOST = 32_768;
+      const LEFT_RIGHT = [{ label: 'Left' }, { label: 'Right one' }];
+
+      it.each([
+        { questions: ['Q1'], cardPicture: false, press: /^Send answer$/ },
+        { questions: ['Q1'], cardPicture: true, press: /^Send answer$/ },
+        { questions: ['Q1'], cardPicture: false, press: /^Right one$/ },
+        { questions: ['Q1'], cardPicture: true, press: /^Right one$/ },
+        { questions: ['Q1', 'Q2'], cardPicture: false, press: /^Submit/ },
+        { questions: ['Q1', 'Q2'], cardPicture: true, press: /^Submit/ },
+      ])(
+        'takes all the field lets in: $questions, card picture $cardPicture, $press',
+        async ({ questions, cardPicture, press }) => {
+          const { container, card } = await openRelay(questions, LEFT_RIGHT);
+          if (cardPicture) {
+            await pasteIntoAnswer(container);
+          }
+          await pickInComposer(container);
+          await settle(() => composerPictures(container) === 1);
+          for (const index of questions.keys()) {
+            if (questions.length > 1) {
+              await act(async () => {
+                card
+                  .querySelectorAll<HTMLElement>('[role="tab"]')
+                  [index]!.click();
+              });
+            }
+            const room = card.querySelector('textarea')!.maxLength;
+            expect(room).toBeGreaterThan(MOST / questions.length - 200);
+            await typeAnswer(card, 'x'.repeat(room));
+          }
+
+          await act(async () => {
+            cardButton(card, press).click();
+          });
+
+          const sent = sentAnswer();
+          expect(sent.answer.length).toBeLessThanOrEqual(MOST);
+          expect(sent.answer.length).toBeGreaterThan(MOST - 60);
+          expect(sent.images).toHaveLength(cardPicture ? 2 : 1);
+        },
+      );
+
+      it('sends nothing and says why when the picture added after the text takes it over', async () => {
+        const { container, card } = await openRelay(['Q1'], LEFT_RIGHT);
+        await typeAnswer(
+          card,
+          'x'.repeat(card.querySelector('textarea')!.maxLength),
+        );
+        expect(cardButton(card, /^Send answer$/).disabled).toBe(false);
+
+        await pickInComposer(container);
+        await settle(() => composerPictures(container) === 1);
+
+        expect(cardButton(card, /^Send answer$/).disabled).toBe(true);
+        expect(card.textContent).toContain('is the most the agent can receive');
+        await act(async () => {
+          cardButton(card, /^Right one$/).click();
+        });
+        expect(api.answerWithImages).not.toHaveBeenCalled();
+        expect(card.querySelector('textarea')!.value).toMatch(/^x+$/);
+      });
+    });
+
+    describe.each([
+      { form: 'short', quote: SHORT },
+      { form: 'long', quote: LONG },
+    ])('a quote of the $form note', ({ quote }) => {
+      it.each([
+        { cardPicture: false, note: ONE },
+        { cardPicture: true, note: MORE },
+      ])(
+        'in a lone question, card picture: $cardPicture',
+        async ({ cardPicture, note }) => {
+          const sent = await answerOnRelay(
+            ['Q1'],
+            [`Keep:\n${quote}`],
+            cardPicture,
+          );
+          const own = (text: string): string =>
+            cardPicture ? `\n${text}` : '';
+          expect(sent.answer).toBe(`Keep:\n${quote}${own(LONG)}\n${note.sent}`);
+          expect(sent.unsentAnswer).toBe(
+            `Keep:\n${quote}${own(SHORT)}\n${note.unsent}`,
+          );
+          expect(sent.images).toHaveLength(cardPicture ? 2 : 1);
+        },
+      );
+
+      it.each([
+        {
+          tab: 'first',
+          typed: [`Keep:\n${quote}`, 'once'],
+          cardPicture: true,
+          note: MORE,
+        },
+        {
+          tab: 'last',
+          typed: ['Amber', `Keep:\n${quote}`],
+          cardPicture: true,
+          note: MORE,
+        },
+        {
+          tab: 'first',
+          typed: [`Keep:\n${quote}`, 'once'],
+          cardPicture: false,
+          note: ONE,
+        },
+        {
+          tab: 'last',
+          typed: ['Amber', `Keep:\n${quote}`],
+          cardPicture: false,
+          note: ONE,
+        },
+      ])(
+        'in the $tab tab, a picture in the first: $cardPicture',
+        async ({ typed, cardPicture, note }) => {
+          const sent = await answerOnRelay(['Q1', 'Q2'], typed, cardPicture);
+          const own = (text: string): string =>
+            cardPicture ? `\n${text}` : '';
+          expect(sent.answer).toBe(
+            `Q1: ${typed[0]}${own(LONG)}\nQ2: ${typed[1]}\n${note.sent}`,
+          );
+          expect(sent.unsentAnswer).toBe(
+            `Q1: ${typed[0]}${own(SHORT)}\nQ2: ${typed[1]}\n${note.unsent}`,
+          );
+          expect(sent.images).toHaveLength(cardPicture ? 2 : 1);
+        },
+      );
+    });
+  });
+
   it("sends the image pasted into a relayed thread question as that answer's, not as the manager's message", async () => {
     api.answerWithImages.mockResolvedValue(undefined);
     api.listRunItems.mockResolvedValue([
@@ -25279,6 +25851,7 @@ describe('Chats — a screenshot pasted into a question answer', () => {
       requestId: 'thread_question#1',
       answerWithImagesDto: {
         answer: '\n(1 image attached — see the next message)',
+        unsentAnswer: '\n(1 image attached)',
         images: [{ mediaType: 'image/png', data: PNG_B64 }],
       },
     });

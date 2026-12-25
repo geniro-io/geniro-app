@@ -4,6 +4,7 @@ import { ConflictException } from '@packages/common';
 import type { ItemWire, PressTrace, RunWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { itemToWire } from '../utils/item-wire';
+import { literalAnswer, type SentWords } from '../utils/literal-answer';
 
 /** The shared replay boundary for chat, team and call-message sends. */
 @Injectable()
@@ -82,6 +83,20 @@ export class MessageSendService {
         this.pending.delete(runId);
       }
     }
+  }
+
+  /** The words a message goes out with: a card's answer sent again is still no command. */
+  async wordsOf(
+    runId: string,
+    words: SentWords,
+    resends: readonly string[],
+  ): Promise<SentWords> {
+    const literal = literalAnswer(words.text);
+    return words.storedText === undefined &&
+      literal.storedText !== undefined &&
+      (await this.items.isLiteralAnswer(runId, resends, words.text))
+      ? literal
+      : words;
   }
 
   /**

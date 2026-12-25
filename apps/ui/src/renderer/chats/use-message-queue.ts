@@ -16,6 +16,7 @@ import {
 } from '../daemon-api';
 import { randomId } from '../random-id';
 import { settleReleasesQueue } from './follow-up-delivery';
+import { isResendRefused } from './not-sent-messages';
 import type { HandedQueue } from './queue-handover';
 import {
   goesByItself,
@@ -122,6 +123,8 @@ export interface MessageQueueHandlers {
   statusOnDaemon?: (runId: string) => Promise<RunDto['status'] | null>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
+  /** Takes back the words of a resend refused for good, which no row of the thread holds. */
+  giveBack?: (runId: string, message: QueuedMessage, err: unknown) => void;
   /** Draws the rows the thread held back for a message it no longer waits on. */
   releaseHeld?: () => void;
   /** Whether a turn is running right now — read before a Send-now's POST. */
@@ -173,6 +176,15 @@ export interface SubagentCancelAsk {
   id: string;
   /** The daemon's own sentence, which names how many. */
   detail: string | null;
+}
+
+function withoutMessage(runId: string, id: string) {
+  return (
+    prev: Record<string, QueuedMessage[]>,
+  ): Record<string, QueuedMessage[]> => ({
+    ...prev,
+    [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== id),
+  });
 }
 
 /**
@@ -366,6 +378,29 @@ export function useMessageQueue({
     (): readonly QueuedMessage[] => [...flightRef.current.values()],
     [],
   );
+  const takeOut = useLatestCallback((runId: string, id: string): void => {
+    const without = withoutMessage(runId, id);
+    // At once, so a surface already gone does not store a sent message again.
+    queuesRef.current = without(queuesRef.current);
+    setQueues(without);
+  }, []);
+
+  /** A resend refused for good leaves the queue; true when `err` was that. */
+  const dropRefused = useLatestCallback(
+    (runId: string, message: QueuedMessage, err: unknown): boolean => {
+      if (!isResendRefused(err)) {
+        return false;
+      }
+      // First, so its words are never held nowhere.
+      if (message.text !== message.resentText) {
+        handlersRef.current.giveBack?.(runId, message, err);
+      }
+      takeOut(runId, message.id);
+      return true;
+    },
+    [],
+  );
+
   /**
    * The daemon has this message: it leaves the queue, so the next one is free
    * to go, and its row stays in `arriving` until the thread shows it — the
@@ -373,22 +408,14 @@ export function useMessageQueue({
    */
   const handOver = useLatestCallback(
     async (runId: string, sent: QueuedMessage): Promise<void> => {
-      const without = (
-        prev: Record<string, QueuedMessage[]>,
-      ): Record<string, QueuedMessage[]> => ({
-        ...prev,
-        [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== sent.id),
-      });
       setArriving((prev) => ({
         ...prev,
         [runId]: [...(prev[runId] ?? []), sent],
       }));
-      // At once, so a surface already gone does not store a sent message again.
-      queuesRef.current = without(queuesRef.current);
-      setQueues(without);
+      takeOut(runId, sent.id);
       await handlersRef.current.whenShown(runId);
       flushSync(() => {
-        setArriving(without);
+        setArriving(withoutMessage(runId, sent.id));
         flightRef.current.delete(sent.id);
         handlersRef.current.releaseHeld?.();
       });
@@ -722,7 +749,8 @@ export function useMessageQueue({
               markAnswerLost(runId, current.id);
             }
             if (!isRunBusyError(err)) {
-              // A real failure: the message is still at the head for the user to
+              drainsOn = dropRefused(runId, current, err);
+              // Any other failure leaves the message at the head for the user to
               // edit or remove, because it was never taken out.
               handlersRef.current.onFailed(runId, err, {
                 steer: false,
@@ -1060,6 +1088,7 @@ export function useMessageQueue({
           return;
         }
         clearSteerOutcome(id);
+        dropRefused(runId, message, err);
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
       } finally {
         handover.end?.(end);

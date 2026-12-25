@@ -98,6 +98,7 @@ import {
   toolResultBody,
   toolResultText,
 } from './tool-render';
+import { saysNotSent } from './tool-result-text';
 import {
   payloadBoolean,
   payloadNumber,
@@ -5480,10 +5481,15 @@ export function toolPairStatus(pair: ToolPair, settled: boolean): BlockStatus {
     outcome?: unknown;
   } | null;
   // TWIN PARSER: `outcome` of the daemon's `tool_result` event.
-  if (payload?.outcome === 'stopped') {
+  if (payload?.outcome === 'stopped' || isNotSent(pair)) {
     return 'stopped';
   }
   return payload?.isError === true ? 'error' : 'done';
+}
+
+/** A call its script stopped before it went out: nothing of it ran, whatever its arguments show. */
+export function isNotSent({ result }: ToolPair): boolean {
+  return saysNotSent(result?.payload);
 }
 
 /**
@@ -5561,6 +5567,9 @@ function diffPathOf(result: ChatItem | null): string | null {
  * imports from here, so the reverse would close a value cycle.
  */
 export function showsFileChange(pair: ToolPair): boolean {
+  if (isNotSent(pair)) {
+    return false;
+  }
   const payload: unknown = pair.call.payload;
   const name = payloadString(payload, 'name') ?? 'tool';
   const input = (payload as { input?: unknown } | null)?.input;
@@ -5638,6 +5647,17 @@ export function pullFileChangesOutOfGroups(
 }
 
 export function toolGroupSummary(pairs: readonly ToolPair[]): string {
+  const sent = pairs.filter((pair) => !isNotSent(pair));
+  const unsent = pairs.length - sent.length;
+  if (unsent === 0) {
+    return sentSummary(sent);
+  }
+  return sent.length === 0
+    ? `${plural(unsent, 'call')} not sent`
+    : `${sentSummary(sent)} · ${unsent} not sent`;
+}
+
+function sentSummary(pairs: readonly ToolPair[]): string {
   const { spoken, accounted } = foldToolGroup(pairs);
   const parts = spoken.map((phrase) => phrase.text);
   if (parts.length === 0 || accounted < pairs.length) {
@@ -5679,7 +5699,7 @@ const MAX_GROUP_OPERATION_ICONS = 3;
 export function toolGroupOperations(
   pairs: readonly ToolPair[],
 ): ToolOperation[] {
-  return foldToolGroup(pairs)
+  return foldToolGroup(pairs.filter((pair) => !isNotSent(pair)))
     .spoken.map((phrase) => phrase.operation)
     .slice(0, MAX_GROUP_OPERATION_ICONS);
 }

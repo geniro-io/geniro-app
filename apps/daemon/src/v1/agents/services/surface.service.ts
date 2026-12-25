@@ -30,6 +30,7 @@ import { UiSurfaceDao } from '../dao/ui-surface.dao';
 import {
   applyA2uiMessages,
   pointerCovers,
+  pointerGet,
   pointerSegments,
   type SurfaceSnapshot,
 } from '../utils/a2ui/a2ui-apply';
@@ -146,6 +147,46 @@ function obscuredContext(
       ? [value]
       : [];
   });
+}
+
+/**
+ * What the thread keeps of a press on a card with a hidden field: only words
+ * and data the card itself shows came from nowhere hidden. A card's functions
+ * can trim or format a hidden value, so looking for the value is not enough.
+ */
+function shownPress(
+  button: A2uiComponent,
+  body: SurfacePressBody,
+  bindings: readonly string[],
+  openValueAt: (pointer: string) => unknown,
+): Pick<SurfacePressBody, 'userMessage' | 'context'> {
+  const action = button.action;
+  const event = isRecord(action) && isRecord(action.event) ? action.event : {};
+  const declared = isRecord(event.context) ? event.context : {};
+  const isShown = (binding: unknown, value: unknown): boolean => {
+    if (!isRecord(binding)) {
+      return JSON.stringify(binding) === JSON.stringify(value);
+    }
+    const pointer = binding['@path'];
+    return (
+      typeof pointer === 'string' &&
+      Object.keys(binding).length === 1 &&
+      pointer.startsWith('/') &&
+      !isObscured(pointer, bindings) &&
+      (typeof value !== 'object' || value === null) &&
+      openValueAt(pointer) === value
+    );
+  };
+  return {
+    userMessage:
+      event.userMessage === body.userMessage ? body.userMessage : null,
+    context: Object.fromEntries(
+      Object.entries(body.context).map(([key, value]) => [
+        key,
+        isShown(declared[key], value) ? value : UI_OBSCURED_MASK,
+      ]),
+    ),
+  };
 }
 
 function mediaFilesOf(components: readonly A2uiComponent[]): Set<string> {
@@ -524,7 +565,11 @@ export class SurfaceService {
           'this button can be pressed once',
         );
       }
-      const bindings = obscuredBindings(snapshot.components);
+      const typedHidden = body.hidden ?? [];
+      const bindings = [
+        ...obscuredBindings(snapshot.components),
+        ...typedHidden,
+      ];
       const secrets = [
         ...Object.entries(body.changes)
           .filter(
@@ -539,12 +584,33 @@ export class SurfaceService {
       for (const secret of secrets) {
         registerSecret(secret, 'card field');
       }
-      const drafts = this.mergedDrafts(surface, body.changes, true);
-      const text = this.pressText(surface, button.id, action.event.name, body);
+      const drafts = this.mergedDrafts(
+        surface,
+        Object.fromEntries(
+          Object.entries(body.changes).filter(
+            ([pointer]) => !isObscured(pointer, bindings),
+          ),
+        ),
+      );
+      const name = action.event.name;
+      const tag = randomFenceTag('card-action');
+      const withheld =
+        typedHidden.length > 0 || snapshot.components.some(isHiddenField);
+      const text = this.pressText(surface, button.id, name, tag, body);
+      const shown = withheld
+        ? this.pressText(surface, button.id, name, tag, {
+            ...body,
+            ...shownPress(button, body, bindings, (pointer) =>
+              pointer in drafts
+                ? drafts[pointer]
+                : pointerGet(snapshot.dataModel, pointer),
+            ),
+          })
+        : text;
       await deliver({
         text,
-        storedText: maskSecrets(text, secrets),
-        withheld: snapshot.components.some(isHiddenField),
+        storedText: maskSecrets(shown, secrets),
+        withheld,
         clientMessageId: body.clientMessageId,
         title: surface.title,
         publisher: {
@@ -570,9 +636,9 @@ export class SurfaceService {
     surface: UiSurface,
     componentId: string,
     name: string,
+    tag: string,
     body: SurfacePressBody,
   ): string {
-    const tag = randomFenceTag('card-action');
     const envelope = {
       version: '1.0',
       action: {
@@ -613,7 +679,6 @@ export class SurfaceService {
   private mergedDrafts(
     surface: UiSurface,
     changes: Record<string, unknown>,
-    dropSecrets = false,
   ): Record<string, unknown> {
     const snapshot = parsed<SurfaceSnapshot>(surface.snapshot, {
       components: [],
@@ -629,9 +694,6 @@ export class SurfaceService {
         );
       }
       if (isObscured(pointer, bindings)) {
-        if (dropSecrets) {
-          continue;
-        }
         throw new BadRequestException(
           'UI_DRAFT_SECRET',
           'a hidden field is never saved',

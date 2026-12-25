@@ -274,12 +274,13 @@ type ScriptRow =
 /**
  * Each call drawn as it would be outside a script: what Geniro drew for it,
  * else a line to the card it left in the flow, else the element its own pair
- * draws, else the plain call row. A call the user denied keeps its plain row.
+ * draws, else the plain call row. A call the user denied, or one that never went
+ * out, keeps its plain row.
  */
 function scriptRowsOf(view: ScriptView): ScriptRow[] {
   return view.calls.map((call): ScriptRow => {
     const inner = call.pair;
-    if (call.state === 'denied') {
+    if (call.state === 'denied' || call.state === 'notSent') {
       return { kind: 'plain', call };
     }
     if (inner.scriptElements !== undefined && inner.scriptElements.length > 0) {
@@ -527,6 +528,7 @@ const CALL_STATE_WORD: Record<ScriptCallState, string> = {
   failed: 'failed',
   denied: 'denied',
   unknown: 'unknown',
+  notSent: 'not sent',
 };
 
 const CALL_STATE_TONE: Record<ScriptCallState, string> = {
@@ -535,6 +537,7 @@ const CALL_STATE_TONE: Record<ScriptCallState, string> = {
   failed: 'text-destructive',
   denied: 'text-warning',
   unknown: 'text-warning',
+  notSent: 'text-muted-foreground',
 };
 
 function ScriptCallRow({
@@ -695,7 +698,13 @@ function ScriptOutput({ view }: { view: ScriptView }): React.JSX.Element {
 /** What the header counts: the Geniro calls it made, else the descriptions it read, else nothing while it runs. */
 function countOf(view: ScriptView): string | null {
   if (view.calls.length > 0) {
-    return plural(view.calls.length, 'call');
+    const unsent = view.calls.filter(({ state }) => state === 'notSent').length;
+    const sent = view.calls.length - unsent;
+    return unsent === 0
+      ? plural(sent, 'call')
+      : sent === 0
+        ? `${plural(unsent, 'call')} not sent`
+        : `${plural(sent, 'call')} · ${unsent} not sent`;
   }
   if (view.status === 'running') {
     return null;

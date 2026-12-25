@@ -13,7 +13,9 @@ import {
   buildExecuteServer,
   executeAnswerOf,
   executeCall,
+  FakeTool,
   lendSink,
+  MEMBER_ID,
   NO_TOOL_FLAGS,
   RUN_ID,
   waitFor,
@@ -30,16 +32,19 @@ afterEach(async () => {
   );
 });
 
-async function script(toolCallDeadlineMs?: number) {
+async function script(
+  toolCallDeadlineMs?: number,
+  extra: readonly FakeTool[] = [],
+) {
   const root = await mkdtemp(join(tmpdir(), 'run-scripts-stop-'));
   made.push(root);
   const modes = new GeniroToolsModeService();
-  modes.set('code', { files: false, shell: true });
+  modes.set('code', { files: false, shell: true, edits: true });
   const runScripts = new RunScripts();
   const built = buildExecuteServer(
     sandbox,
     modes,
-    [],
+    extra,
     undefined,
     NO_TOOL_FLAGS,
     runScripts,
@@ -115,5 +120,66 @@ describe('an archive or delete stops the run’s scripts', () => {
       stdout: string;
     };
     expect(result).toMatchObject({ exitCode: 0, stdout: 'done\n' });
+  });
+});
+
+describe('a stop that lands while a call is on its way out', () => {
+  const CALLS = [
+    ['geniro', "await geniro.change_board({ id: 't1' });"],
+    ['sh.run', "await sh.run('touch acted');"],
+    ['fs.write', "await fs.write('acted', 'x');"],
+  ] as const;
+  it.each(
+    CALLS.flatMap(([name, code]) =>
+      (['its row is saved', 'its rule is read'] as const).map(
+        (moment) => [name, moment, code] as const,
+      ),
+    ),
+  )('never sends %s once stopped as %s', async (_, moment, code) => {
+    let served = 0;
+    const board = new FakeTool('change_board', 'Changes the board.', () => {
+      served += 1;
+      return { content: [{ type: 'text', text: 'changed' }], isError: false };
+    });
+    const { server, codeMode, rows, runScripts, root } = await script(
+      undefined,
+      [board],
+    );
+    const sink = codeMode.sinkFor(RUN_ID, MEMBER_ID)!;
+    const { persist, decide, policy } = sink;
+    sink.persist = async (caller, kind, role, payload) => {
+      const seq = await persist(caller, kind, role, payload);
+      if (kind === 'tool_call' && moment === 'its row is saved') {
+        runScripts.abortRun(RUN_ID);
+      }
+      return seq;
+    };
+    const stopAtRule = (): void => {
+      if (moment === 'its rule is read' && rows.length > 0) {
+        runScripts.abortRun(RUN_ID);
+      }
+    };
+    sink.decide = (...asked) => {
+      stopAtRule();
+      return decide(...asked);
+    };
+    sink.policy = (caller) => {
+      stopAtRule();
+      return policy(caller);
+    };
+
+    const answer = executeAnswerOf(await executeCall(server, code));
+    const closed = await waitFor(
+      () => rows.find((row) => row.kind === 'tool_result'),
+      'the call’s result row',
+    );
+
+    expect(answer.error?.kind).toBe('cancelled');
+    expect(served).toBe(0);
+    expect(existsSync(join(root, 'acted'))).toBe(false);
+    expect(closed.payload).toMatchObject({
+      result: expect.stringMatching(/^not sent/),
+      isError: true,
+    });
   });
 });

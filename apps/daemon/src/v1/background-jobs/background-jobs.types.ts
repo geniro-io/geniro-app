@@ -35,6 +35,13 @@ export const BackgroundJobLessonsSchema = z
       .int()
       .min(0)
       .describe('Lessons the check dropped or that memory already held'),
+    notSaved: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        'Lessons the user rejected or took back, or that failed to save',
+      ),
   })
   .meta({ id: 'BackgroundJobLessons' });
 export type BackgroundJobLessons = z.infer<typeof BackgroundJobLessonsSchema>;

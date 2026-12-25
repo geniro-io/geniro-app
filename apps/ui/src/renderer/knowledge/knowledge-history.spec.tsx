@@ -54,6 +54,54 @@ async function showVersion(
 }
 
 describe('KnowledgeHistory', () => {
+  it('reads one version at a time, the picked one next, and none again', async () => {
+    const versions = [3, 2, 1].map((rev) =>
+      aKnowledgeRevision({
+        id: `rev-${rev}`,
+        status: 'applied',
+        rev,
+        baseRev: rev - 1,
+      }),
+    );
+    const asked: string[] = [];
+    const answers: (() => void)[] = [];
+    const apis = {
+      knowledge: {
+        readKnowledgeRevision: ({ revisionId }: { revisionId: string }) =>
+          new Promise((resolve) => {
+            asked.push(revisionId);
+            answers.push(() =>
+              resolve(versions.find(({ id }) => id === revisionId)),
+            );
+          }),
+      },
+    } as unknown as DaemonApis;
+    ({ root, container } = openRoot());
+    await act(async () =>
+      root!.render(
+        <KnowledgeHistory
+          apis={apis}
+          document={aKnowledgeDocument({ rev: 3 })}
+          revisions={versions}
+          onRestore={async () => undefined}
+          onRestoreDocument={() => undefined}
+        />,
+      ),
+    );
+    expect(asked).toEqual(['rev-3']);
+    await act(async () => answers[0]!());
+    expect(asked).toEqual(['rev-3', 'rev-2']);
+
+    await act(async () =>
+      container!.querySelectorAll<HTMLElement>('li button')[2]!.click(),
+    );
+    await act(async () => answers.forEach((answer) => answer()));
+    await act(async () => answers.forEach((answer) => answer()));
+
+    expect(asked).toEqual(['rev-3', 'rev-2', 'rev-1']);
+    expect(container.textContent).toContain('Restore version 1');
+  });
+
   it('says the version before is no longer kept once it was dropped', async () => {
     const el = await showVersion(
       aKnowledgeRevision({

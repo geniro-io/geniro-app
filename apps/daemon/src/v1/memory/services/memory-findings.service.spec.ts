@@ -4,6 +4,7 @@ import { Project } from '../../projects/entity/project.entity';
 import type { RunPlace } from '../../projects/projects.types';
 import { AgentKind } from '../../runs/runs.types';
 import { make, memoryDb } from '../__tests__/memory-db';
+import { MemoryReviewFinding } from '../entity/memory-review-finding.entity';
 import {
   DEFAULT_MEMORY_CONFIG,
   type MemoryActor,
@@ -200,6 +201,16 @@ describe('MemoryFindingsService', () => {
     await db.service.restoreBatch(batch.batchId!);
 
     expect((await db.findings.open()).map((row) => row.id)).toEqual([shown.id]);
+  });
+
+  it('stores no quote of an entry deleted for good while the model judged it', async () => {
+    const first = await save('Pnpm workspace rule', NONE);
+    const second = await save('Pnpm workspace rule', NONE, undefined, first);
+    await db.service.setStatus(USER, second.id, 'forgotten');
+    await db.service.purge(second.id);
+
+    expect(await judge(first, second)).toBeUndefined();
+    expect(await db.em.fork().count(MemoryReviewFinding)).toBe(0);
   });
 
   it('a finding is hidden once either text changes', async () => {

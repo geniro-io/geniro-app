@@ -23,11 +23,13 @@ import {
   type LessonsChangeClient,
   useLessonsChanges,
 } from '../components/use-lessons-changes';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 
 export interface WaitingLessonsState {
   /** Null until the first read answers; the tab's count is its length. */
   proposals: readonly LessonProposal[] | null;
+  /** Why the newest read failed: nothing listed is then no sign that nothing waits. */
+  error: string | null;
   reload: () => void;
 }
 
@@ -45,6 +47,7 @@ function useLessonProposals({
   const [proposals, setProposals] = useState<readonly LessonProposal[] | null>(
     null,
   );
+  const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const reload = useLatestCallback(
     () => setGeneration((value) => value + 1),
@@ -60,9 +63,14 @@ function useLessonProposals({
       (list) => {
         if (live) {
           setProposals(list.proposals);
+          setError(null);
         }
       },
-      () => undefined,
+      (err: unknown) => {
+        if (live) {
+          setError(describeDaemonError(err));
+        }
+      },
     );
     return () => {
       live = false;
@@ -71,7 +79,7 @@ function useLessonProposals({
 
   useLessonsChanges(client, reload);
 
-  return { proposals, reload };
+  return { proposals, error, reload };
 }
 
 /**
@@ -95,6 +103,7 @@ export function useSavedLessons(options: {
       saved.proposals?.filter(
         (proposal) => proposal.undoable && !proposal.memoryPending,
       ) ?? null,
+    error: saved.error,
     reload: saved.reload,
   };
 }

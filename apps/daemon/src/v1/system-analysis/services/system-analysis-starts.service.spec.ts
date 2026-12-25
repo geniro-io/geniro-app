@@ -193,6 +193,18 @@ describe('SystemAnalysisStartsService (in-memory sqlite)', () => {
     );
   });
 
+  it('reports a start again after its row could not be written, and still reports the others', async () => {
+    recordAnalysisRow.mockRejectedValueOnce(new Error('disk is full'));
+
+    await service.reportStarted();
+    expect(info).toHaveBeenCalledTimes(1);
+    await service.reportStarted();
+
+    expect(
+      info.mock.calls.map(([, message]: unknown[]) => message).sort(),
+    ).toEqual(['Started "Cap the output"', 'Started "Retry the fetch"']);
+  });
+
   it('tells the analysis once when two reports of the same start race', async () => {
     await Promise.all([service.reportStarted(), service.reportStarted()]);
 

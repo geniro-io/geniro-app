@@ -163,10 +163,31 @@ export class MemoryFindingsService {
     return result;
   }
 
-  /** Store what a check found and answer the findings it shows. */
+  /**
+   * Store what a check found and answer the findings it shows. A pair whose
+   * text changed while the model judged it, or was deleted for good, stores
+   * nothing: its quotes would outlive the text.
+   */
   async record(checks: readonly MemoryCheckRecord[]): Promise<MemoryFinding[]> {
     const em = this.em.fork();
-    const ids = await this.findings.record(checks, new Date(), em);
+    const ids = await em.transactional(async (tx) => {
+      const rows = await this.memories.getByIds(
+        [...new Set(checks.flatMap((row) => [row.memoryAId, row.memoryBId]))],
+        tx,
+      );
+      const hashes = new Map(
+        rows.map((row) => [row.id, memoryTextHash(row.title, row.body)]),
+      );
+      return this.findings.record(
+        checks.filter(
+          (row) =>
+            hashes.get(row.memoryAId) === row.hashA &&
+            hashes.get(row.memoryBId) === row.hashB,
+        ),
+        new Date(),
+        tx,
+      );
+    });
     if (ids.size > 0) {
       this.announce();
     }

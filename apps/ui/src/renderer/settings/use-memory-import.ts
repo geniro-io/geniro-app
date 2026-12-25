@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type {
   MemorySettings,
@@ -97,11 +97,14 @@ export function useMemoryImport({
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const reading = useRef(0);
 
   const start = (): void => {
     if (api === null) {
       return;
     }
+    const mine = ++reading.current;
+    const latest = (): boolean => mine === reading.current;
     setOpen(true);
     setPreview(null);
     setError(null);
@@ -109,15 +112,29 @@ export function useMemoryImport({
     void Promise.all([window.geniro.getSettings(), libraryTeams(teams)])
       .then(([settings, library]) => {
         const found = importProfiles(settings, library);
-        setProfiles(found);
-        onSettingsRead?.(settings);
+        if (latest()) {
+          setProfiles(found);
+          onSettingsRead?.(settings);
+        }
         return api.previewMemoryImport({
           memoryImportPreviewRequestDto: { profiles: found },
         });
       })
-      .then(setPreview)
-      .catch((err: unknown) => setError(describeDaemonError(err)))
-      .finally(() => setPreviewing(false));
+      .then((read) => {
+        if (latest()) {
+          setPreview(read);
+        }
+      })
+      .catch((err: unknown) => {
+        if (latest()) {
+          setError(describeDaemonError(err));
+        }
+      })
+      .finally(() => {
+        if (latest()) {
+          setPreviewing(false);
+        }
+      });
   };
 
   const switchNativeMemoryOff = async (): Promise<{

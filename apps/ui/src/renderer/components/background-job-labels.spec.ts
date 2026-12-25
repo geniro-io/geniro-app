@@ -15,9 +15,18 @@ describe('backgroundJobResult', () => {
     );
     expect(
       backgroundJobResult(
-        backgroundJob({ lessons: { saved: 1, waiting: 0, dropped: 2 } }),
+        backgroundJob({
+          lessons: { saved: 1, waiting: 0, dropped: 2, notSaved: 0 },
+        }),
       ),
     ).toBe('1 lesson saved · 2 lessons dropped');
+    expect(
+      backgroundJobResult(
+        backgroundJob({
+          lessons: { saved: 0, waiting: 0, dropped: 0, notSaved: 1 },
+        }),
+      ),
+    ).toBe('1 lesson not saved');
   });
 
   it('says why a run failed', () => {
@@ -57,7 +66,9 @@ describe('backgroundJobThread and backgroundJobWaitsForReview', () => {
     expect(backgroundJobWaitsForReview(backgroundJob())).toBe(true);
     expect(
       backgroundJobWaitsForReview(
-        backgroundJob({ lessons: { saved: 1, waiting: 0, dropped: 0 } }),
+        backgroundJob({
+          lessons: { saved: 1, waiting: 0, dropped: 0, notSaved: 0 },
+        }),
       ),
     ).toBe(false);
   });

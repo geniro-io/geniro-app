@@ -128,7 +128,8 @@ export function TeamMemoryPanel({
   );
 
   const readError =
-    memories.error !== null && memories.error !== dismissedRead
+    memories.error !== null &&
+    (memories.entries === null || memories.error !== dismissedRead)
       ? memories.error
       : null;
   const entries = memories.entries ?? [];
@@ -173,7 +174,11 @@ export function TeamMemoryPanel({
                   Retry
                 </Button>
               }
-              onDismiss={() => setDismissedRead(readError)}
+              onDismiss={
+                memories.entries === null
+                  ? undefined
+                  : () => setDismissedRead(readError)
+              }
             />
           )}
           {actionError === null ? null : (

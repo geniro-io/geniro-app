@@ -663,9 +663,86 @@ describe('Memory', () => {
 
     expect(api.updateMemory.mock.calls.map((call) => call[0])).toEqual([
       { memoryId: 'e1', updateMemoryDto: { status: 'forgotten' } },
-      { memoryId: 'e2', updateMemoryDto: { status: 'active' } },
-      { memoryId: 'e3', updateMemoryDto: { status: 'active' } },
+      {
+        memoryId: 'e2',
+        updateMemoryDto: { status: 'active', from: 'pending' },
+      },
+      {
+        memoryId: 'e3',
+        updateMemoryDto: { status: 'active', from: 'forgotten' },
+      },
     ]);
+  });
+
+  it('drops the entries of the filter that was left, and offers Retry when the picked one cannot be read', async () => {
+    const api = await render({ api: fakeApi([ACTIVE, GONE]) });
+    expect(rowOf('m1')).toBeDefined();
+    api.listMemories.mockRejectedValue(new Error('no answer'));
+
+    await press(tab(document.body, 'Forgotten', '3'));
+
+    expect(document.querySelector('[data-memory-handle="m1"]')).toBeNull();
+    api.listMemories.mockResolvedValue({
+      memories: [GONE],
+      tracks: [],
+      next: null,
+    });
+    await press(button(entriesGroup(), 'Retry'));
+    expect(rowOf('m3')).toBeDefined();
+  });
+
+  it('keeps every entry shown past the daemon’s page limit when the memory changes', async () => {
+    const all = Array.from({ length: 230 }, (_, n) =>
+      memoryEntry({ id: `x${n}`, handle: `m${1000 + n}`, title: `Note ${n}` }),
+    );
+    const api = fakeApi();
+    api.listMemories.mockImplementation(
+      (
+        request: { status?: string; limit?: number; beforeId?: string } = {},
+      ) => {
+        const from =
+          request.beforeId === undefined
+            ? 0
+            : all.findIndex(({ id }) => id === request.beforeId) + 1;
+        const size = Math.min(request.limit ?? 210, 200);
+        const memories =
+          request.status === 'pending' ? [] : all.slice(from, from + size);
+        const last = memories.at(-1);
+        return Promise.resolve<MemoryListDto>({
+          memories,
+          tracks: [],
+          next:
+            last === undefined || from + size >= all.length
+              ? null
+              : { beforeUpdatedAt: last.updatedAt, beforeId: last.id },
+        });
+      },
+    );
+    const client = fakeClient();
+    await render({ api, client });
+    await press(button(document.body, 'Show more'));
+    await press(button(document.body, 'Show more'));
+    const listed = (): number =>
+      entriesGroup().querySelectorAll('[data-memory-handle]').length;
+    expect(listed()).toBe(230);
+
+    await act(async () => client.reconnect());
+    await settle();
+
+    expect(listed()).toBe(230);
+  });
+
+  it('says why the lessons waiting for review are missing when they cannot be read', async () => {
+    const lessonsApi = lessonsApiOf(1, 0);
+    lessonsApi.listLessonProposals = vi
+      .fn()
+      .mockRejectedValue(new Error('no answer'));
+
+    await render({ lessonsApi });
+
+    expect(document.body.textContent).toContain(
+      'the lessons waiting for review',
+    );
   });
 
   it('turns memory off in settings and keeps every entry editable', async () => {
@@ -810,6 +887,32 @@ describe('Memory', () => {
 
     expect(writes).toEqual([]);
     expect(document.body.textContent).toContain('Imported 1 note.');
+  });
+
+  it('keeps the ticks made on the notes read last when an earlier read of them answers late', async () => {
+    const api = fakeApi();
+    const reads: ((preview: MemoryImportPreviewDto) => void)[] = [];
+    api.previewMemoryImport.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          reads.push(resolve);
+        }),
+    );
+    const notes: MemoryImportPreviewDto = {
+      rows: [importableRow('first'), importableRow('second')],
+      sources: [],
+      triageAgents: [],
+    };
+    await render({ api });
+    await press(button(document.body, 'Import…'));
+    await press(button(document.body, 'Cancel'));
+    await press(button(document.body, 'Import…'));
+    await act(async () => reads[1]!(notes));
+    await press(button(document.body, 'Untick all'));
+
+    await act(async () => reads[0]!({ ...notes, rows: [...notes.rows] }));
+
+    expect(button(document.body, 'Import 0').disabled).toBe(true);
   });
 
   it('sorts the import with AI and imports only what it kept, keeping the verdicts when the dialog reopens', async () => {
@@ -1853,6 +1956,29 @@ describe('Memory clean up', () => {
     expect(api.forgetMemoryBatch).toHaveBeenCalledWith({
       forgetMemoryBatchDto: { ids: ['c2'] },
     });
+  });
+
+  it('says when Select all met the most entries it takes, so the rest are not thought ticked', async () => {
+    const api = fakeApi([ACTIVE], () => ({
+      rows: [COLD],
+      total: 1_200,
+      younger: 0,
+      next: null,
+    }));
+    api.listMemoryReviewIds.mockResolvedValue({
+      ids: Array.from({ length: 1_000 }, (_, n) => `c${n}`),
+      warnedSkipped: 0,
+    });
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    await settle();
+
+    await press(button(inDialog(), 'Select all'));
+
+    expect(inDialog().textContent).toContain('1,000 selected');
+    expect(inDialog().textContent).toContain(
+      'Select all takes 1,000 entries at a time',
+    );
   });
 
   it('drops a Select all answer that lands after the tab changed', async () => {

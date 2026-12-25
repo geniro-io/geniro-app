@@ -86,6 +86,21 @@ export class LessonProposalDao extends BaseDao<LessonProposal> {
     return this.getRepo(txEm).count({ status: { $in: [...statuses] } });
   }
 
+  /** How many of these proposals are saved. */
+  async countSaved(
+    ids: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<number> {
+    let count = 0;
+    for (const batch of idBatches(ids)) {
+      count += await this.getRepo(txEm).count({
+        id: { $in: batch },
+        status: 'saved',
+      });
+    }
+    return count;
+  }
+
   /** How many lessons were saved to memory since a moment, by the user or on their own. */
   savedSince(since: Date, txEm?: EntityManager): Promise<number> {
     return this.getRepo(txEm).count({

@@ -340,7 +340,7 @@ describe('TeamMemoryPanel', () => {
 
     expect(memories.updateMemory).toHaveBeenCalledWith({
       memoryId: 'e2',
-      updateMemoryDto: { status: 'active' },
+      updateMemoryDto: { status: 'active', from: 'pending' },
     });
   });
 
@@ -371,6 +371,17 @@ describe('TeamMemoryPanel', () => {
     expect(memories.listMemories.mock.calls.length - before).toBe(1);
     expect(rowOf('m9')).not.toBeNull();
     expect(container.querySelector('[data-memory-handle="m1"]')).toBeNull();
+  });
+
+  it('never says the team has no notes when they were never read', async () => {
+    const { apis, memories } = fakeApis();
+    memories.listMemories.mockRejectedValue(new Error('no answer'));
+
+    await render(apis);
+
+    expect(container.querySelector('[aria-label="Dismiss error"]')).toBeNull();
+    expect(button(container, 'Retry')).toBeDefined();
+    expect(container.textContent).not.toContain('No notes yet.');
   });
 
   it('searches with the trimmed query and leaves it out when blank', async () => {

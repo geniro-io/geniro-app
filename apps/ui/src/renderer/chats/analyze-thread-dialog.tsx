@@ -162,6 +162,7 @@ export function AnalyzeThreadDialog({
     maxRuns: number | null;
     answer: AnalysisRunsCountDto | null;
   } | null>(null);
+  const picked = useRef(false);
   const [folder, setFolder] = useState<string | null>(null);
   const [folderGone, setFolderGone] = useState(false);
   const macOnly = isRemoteRuntime();
@@ -178,6 +179,7 @@ export function AnalyzeThreadDialog({
     if (!open) {
       return;
     }
+    picked.current = false;
     setConfig(composerSetup);
     focus.set('');
     setDays(DEFAULT_ANALYSED_DAYS);
@@ -191,7 +193,7 @@ export function AnalyzeThreadDialog({
     void window.geniro
       .getSettings()
       .then((settings) => {
-        if (live && settings.lastAnalysisConfig) {
+        if (live && !picked.current && settings.lastAnalysisConfig) {
           setConfig(settings.lastAnalysisConfig);
         }
       })
@@ -210,8 +212,18 @@ export function AnalyzeThreadDialog({
     ? config.approval
     : ANALYSIS_DEFAULT_APPROVAL;
 
-  const set = (patch: Partial<AnalysisConfig>): void =>
+  const set = (patch: Partial<AnalysisConfig>): void => {
+    picked.current = true;
     setConfig((current) => ({ ...current, ...patch }));
+  };
+
+  /** Another period has another newest run, whose folder may still be there. */
+  const readAnother = (): void => {
+    if (folderGone) {
+      setFolderGone(false);
+      setError(null);
+    }
+  };
 
   const teamSlug = team?.slug ?? null;
   const teamApi = team?.api ?? null;
@@ -483,7 +495,10 @@ export function AnalyzeThreadDialog({
                     })),
                   },
                 ]}
-                onValueChange={(next) => setDays(Number(next))}
+                onValueChange={(next) => {
+                  setDays(Number(next));
+                  readAnother();
+                }}
               />
               <Select
                 variant="ghost"

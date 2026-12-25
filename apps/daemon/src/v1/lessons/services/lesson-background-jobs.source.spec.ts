@@ -122,7 +122,7 @@ describe('LessonBackgroundJobSource', () => {
     expect(list.running).toBe(2);
   });
 
-  it('counts what a finished run filed: saved, waiting for review and dropped', async () => {
+  it('counts what a finished run filed: saved, waiting for review, dropped and rejected', async () => {
     const h = build({
       finished: [segment('a', 'reflected')],
       proposals: [
@@ -152,7 +152,7 @@ describe('LessonBackgroundJobSource', () => {
       costUsd: 0.28,
       durationMs: 34_000,
       error: null,
-      lessons: { saved: 1, waiting: 2, dropped: 1 },
+      lessons: { saved: 1, waiting: 2, dropped: 1, notSaved: 1 },
     });
   });
 
@@ -181,7 +181,7 @@ describe('LessonBackgroundJobSource', () => {
       expect.objectContaining({
         id: 'lessons:e',
         status: 'done',
-        lessons: { saved: 0, waiting: 0, dropped: 0 },
+        lessons: { saved: 0, waiting: 0, dropped: 0, notSaved: 0 },
       }),
     ]);
   });

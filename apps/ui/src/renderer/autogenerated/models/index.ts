@@ -3088,6 +3088,12 @@ export interface BackgroundJobLessons {
      * @memberof BackgroundJobLessons
      */
     dropped: number;
+    /**
+     * Lessons the user rejected or took back, or that failed to save
+     * @type {number}
+     * @memberof BackgroundJobLessons
+     */
+    notSaved: number;
 }
 /**
  * 
@@ -10850,7 +10856,7 @@ export interface LessonHistoryCounts {
      */
     saved: number;
     /**
-     * Waiting for the user's review: proposed, or left by a check that failed
+     * Waiting for the user's review: proposed, left by a check that failed, or saved to memory pending review
      * @type {number}
      * @memberof LessonHistoryCounts
      */
@@ -29909,6 +29915,12 @@ export interface UpdateMemoryDto {
      */
     status?: UpdateMemoryDtoStatusEnum;
     /**
+     * With `status`: the status the entry was shown in. Refused MEMORY_STALE once it stands in another, so a restore never approves an entry that waits for review
+     * @type {string}
+     * @memberof UpdateMemoryDto
+     */
+    from?: UpdateMemoryDtoFromEnum;
+    /**
      * 
      * @type {number}
      * @memberof UpdateMemoryDto
@@ -29961,6 +29973,16 @@ export const UpdateMemoryDtoStatusEnum = {
     Forgotten: 'forgotten'
 } as const;
 export type UpdateMemoryDtoStatusEnum = typeof UpdateMemoryDtoStatusEnum[keyof typeof UpdateMemoryDtoStatusEnum];
+
+/**
+ * @export
+ */
+export const UpdateMemoryDtoFromEnum = {
+    Active: 'active',
+    Pending: 'pending',
+    Forgotten: 'forgotten'
+} as const;
+export type UpdateMemoryDtoFromEnum = typeof UpdateMemoryDtoFromEnum[keyof typeof UpdateMemoryDtoFromEnum];
 
 /**
  * @export

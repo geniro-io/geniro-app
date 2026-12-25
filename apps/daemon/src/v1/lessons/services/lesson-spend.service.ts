@@ -9,11 +9,14 @@ import { LessonProposalDao } from '../dao/lesson-proposal.dao';
 import { LessonSegmentDao } from '../dao/lesson-segment.dao';
 import type { LessonSegment } from '../entity/lesson-segment.entity';
 import type { LessonsSpend, LessonTypicalSpend } from '../lessons.types';
+import { failureCauseOf } from '../utils/failure-cause';
 import { runSampleOf } from '../utils/run-sample';
 import { type LessonRunSample, typicalSpendOf } from '../utils/typical-spend';
 
 /** How many failed stretches the readout names. */
 export const LESSON_FAILED_LISTED_MAX = 5;
+/** How long a failed stretch stays in the readout. */
+export const LESSON_FAILED_LISTED_MS = 7 * 24 * 60 * 60_000;
 /** How many of the newest finished runs are read to find the typical figures, same-model ones among them. */
 export const LESSON_TYPICAL_SCAN = 100;
 
@@ -64,7 +67,11 @@ export class LessonSpendService {
       em,
     );
     const failed = (
-      await this.segments.listByStatus(['failed'], null, em)
+      await this.segments.listChangedSince(
+        ['failed'],
+        new Date(now.getTime() - LESSON_FAILED_LISTED_MS),
+        em,
+      )
     ).slice(0, LESSON_FAILED_LISTED_MAX);
     return {
       todayUsd: todayByStep.reflect + todayByStep.check,
@@ -100,18 +107,7 @@ export class LessonSpendService {
         ? null
         : await this.runDao.getById(segment.reflectionRunId, em);
     const agentKind: AgentKind | null = reflection?.agentKind ?? null;
-    const own =
-      agentKind === null ? undefined : this.adapters.all().get(agentKind);
-    const failures = (
-      own === undefined ? [...this.adapters.all().values()] : [own]
-    ).map((adapter) => adapter.failureFrom(reason));
-    const limit = failures.find((failure) => failure.class === 'rate_limited');
-    if (limit !== undefined) {
-      return { cause: 'limit', resetsAt: limit.resetsAt };
-    }
-    return failures.some((failure) => failure.class === 'auth_expired')
-      ? { cause: 'signed_out', resetsAt: null }
-      : { cause: 'other', resetsAt: null };
+    return failureCauseOf(this.adapters, agentKind, reason);
   }
 
   /** What a lessons run typically costs and takes, from finished runs, those on `model` when there are enough. */

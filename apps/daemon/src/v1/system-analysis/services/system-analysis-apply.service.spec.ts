@@ -15,6 +15,7 @@ import { TeamRecommendationDao } from '../../stats/dao/team-recommendation.dao';
 import type { FiledRecommendation } from '../../stats/stats.types';
 import { SYSTEM_LEDGER_SLUG } from '../../stats/stats.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
+import { Task } from '../../tasks/entity/task.entity';
 import type { TaskAttachmentService } from '../../tasks/services/task-attachment.service';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TasksService } from '../../tasks/services/tasks.service';
@@ -341,6 +342,20 @@ describe('SystemAnalysisApplyService.apply (in-memory sqlite)', () => {
 
     expect(await tasksOf(PROJECT)).toHaveLength(before.length);
     expect(recordApply).toHaveBeenCalledTimes(1);
+  });
+
+  it('files two items once when the button is pressed on two devices at the same moment', async () => {
+    const presses = await Promise.allSettled([
+      service.apply(ANALYSIS, press()),
+      service.apply(ANALYSIS, press({ clientMessageId: 'press-2' })),
+    ]);
+
+    expect(presses.map(({ status }) => status)).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(recordApply).toHaveBeenCalledTimes(1);
+    expect(await db.em.fork().count(Task)).toBe(2);
   });
 
   it('reuses the card already filed for an item when a press was cut short, and files only what is missing', async () => {

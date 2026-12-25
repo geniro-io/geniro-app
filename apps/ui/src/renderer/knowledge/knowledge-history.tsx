@@ -1,5 +1,5 @@
 import { RotateCcw } from 'lucide-react';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
 import { AgentIdentityContext } from '../agent-identity';
 import type {
@@ -34,7 +34,8 @@ export function appliedRevisions(
 /**
  * The History tab: every kept version with its size of change, the diff of the
  * picked one, and a way back to it. A version's figures come from its own
- * diff, read once per listed version.
+ * diff, read once per version, one after another with the picked one first:
+ * each carries its whole text.
  */
 export function KnowledgeHistory({
   apis,
@@ -57,6 +58,7 @@ export function KnowledgeHistory({
   const [details, setDetails] = useState<
     ReadonlyMap<string, KnowledgeRevisionDetailDto>
   >(new Map());
+  const held = useRef(details);
   const [error, setError] = useState<string | null>(null);
   const selected =
     applied.find((revision) => revision.id === picked)?.id ??
@@ -68,24 +70,31 @@ export function KnowledgeHistory({
     let live = true;
     setError(null);
     const ids = key === '' ? [] : key.split(',');
-    for (const revisionId of ids) {
-      void apis.knowledge
-        .readKnowledgeRevision({ revisionId })
-        .then((read) => {
-          if (live) {
-            setDetails((held) => new Map(held).set(revisionId, read));
-          }
-        })
-        .catch((err: unknown) => {
-          if (live) {
-            setError(describeDaemonError(err));
-          }
-        });
-    }
+    const wanted = [...ids].sort(
+      (a, b) => Number(b === selected) - Number(a === selected),
+    );
+    const readMissing = async (): Promise<void> => {
+      for (const revisionId of wanted) {
+        if (held.current.has(revisionId)) {
+          continue;
+        }
+        const read = await apis.knowledge.readKnowledgeRevision({ revisionId });
+        held.current = new Map(held.current).set(revisionId, read);
+        setDetails(held.current);
+        if (!live) {
+          return;
+        }
+      }
+    };
+    readMissing().catch((err: unknown) => {
+      if (live) {
+        setError(describeDaemonError(err));
+      }
+    });
     return () => {
       live = false;
     };
-  }, [apis, key, document.rev, revisit]);
+  }, [apis, key, selected, revisit]);
 
   const detail = selected === null ? undefined : details.get(selected);
   const current = detail?.rev === document.rev;

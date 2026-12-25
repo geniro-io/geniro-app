@@ -7,7 +7,8 @@ import type { DaemonClient } from '../daemon-client';
 /**
  * What a thread's "Reflect now" can do: nothing new since its last reflection,
  * start one, or wait for the one still working. `unknown` until the daemon
- * answers, and when it cannot.
+ * answers, and when it cannot; one already working stays so through a failed
+ * read, which is tried again.
  */
 export type ThreadLessonsMark =
   'unknown' | 'nothing_new' | 'ready' | 'reflecting';
@@ -94,6 +95,7 @@ export function useThreadLessons({
     }
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let reflecting = false;
     const read = (): void => {
       void lessonsApi
         .getThreadLessonsState({ runId: sourceRunId })
@@ -103,12 +105,18 @@ export function useThreadLessons({
           }
           const mark = lessonsMarkOf(state);
           setReading({ source: sourceRunId, mark });
-          if (mark === 'reflecting') {
+          reflecting = mark === 'reflecting';
+          if (reflecting) {
             timer = setTimeout(read, LESSONS_POLL_MS);
           }
         })
         .catch(() => {
-          if (live) {
+          if (!live) {
+            return;
+          }
+          if (reflecting) {
+            timer = setTimeout(read, LESSONS_POLL_MS);
+          } else {
             setReading({ source: sourceRunId, mark: 'unknown' });
           }
         });

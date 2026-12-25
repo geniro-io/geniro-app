@@ -657,6 +657,28 @@ describe('daemonErrorDetail', () => {
     );
   });
 
+  it('names the limit a text went past, and the field of any other refused value', () => {
+    const refusal = (name: string, message: string): Error =>
+      new Error(
+        `daemon POST /v1/chats/x/analyses failed (403): ${JSON.stringify({
+          code: 'VALIDATION_ERROR',
+          message: 'Validation exceptions',
+          fields: [{ name, message, path: name }],
+        })}`,
+      );
+
+    expect(
+      daemonErrorDetail(
+        refusal('focus', 'Too big: expected string to have <=4000 characters'),
+      ),
+    ).toBe('The text is too long: 4,000 characters at most.');
+    expect(
+      daemonErrorDetail(
+        refusal('focus', 'must not contain control characters'),
+      ),
+    ).toBe('The daemon refused focus: must not contain control characters');
+  });
+
   it('says nothing rather than guessing when the body is not the daemon’s', () => {
     expect(
       daemonErrorDetail(

@@ -176,7 +176,7 @@ function lessonsOf(
   rows: readonly LessonProposal[],
   pending: ReadonlySet<string>,
 ): BackgroundJobLessons {
-  const counts = { saved: 0, waiting: 0, dropped: 0 };
+  const counts = { saved: 0, waiting: 0, dropped: 0, notSaved: 0 };
   for (const row of rows) {
     if (row.status === 'saved') {
       counts[pending.has(row.id) ? 'waiting' : 'saved'] += 1;
@@ -191,6 +191,8 @@ function lessonsOf(
       row.status === 'skipped_duplicate'
     ) {
       counts.dropped += 1;
+    } else {
+      counts.notSaved += 1;
     }
   }
   return counts;

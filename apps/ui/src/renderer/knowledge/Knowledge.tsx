@@ -138,6 +138,12 @@ interface PaneError {
 
 type Mode = 'read' | 'edit' | 'new';
 
+/** What typed text is about to be lost to, once the user agrees. */
+interface Leaving {
+  to: 'elsewhere' | 'reload';
+  go: () => void;
+}
+
 /** A form left with typed text: the shell holds it while the page is off screen. */
 export interface KnowledgeDraft {
   mode: Exclude<Mode, 'read'>;
@@ -151,6 +157,19 @@ export interface KnowledgeDraft {
   stale: boolean;
   gone: boolean;
 }
+
+const LEAVING_WORDS = {
+  elsewhere: {
+    title: 'Leave without saving?',
+    confirmLabel: 'Discard',
+    busyLabel: 'Discarding…',
+  },
+  reload: {
+    title: 'Reload without saving?',
+    confirmLabel: 'Reload',
+    busyLabel: 'Reloading…',
+  },
+} as const satisfies Record<Leaving['to'], object>;
 
 const EMPTY_FORM: KnowledgeFormValue = {
   title: '',
@@ -263,7 +282,8 @@ export function Knowledge({
   const [info, setInfo] = useState<string | null>(null);
   const [agentsOff, setAgentsOff] = useState(false);
   const [listForced, setListForced] = useState(false);
-  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  const [formRound, setFormRound] = useState(0);
   const startForm = useRef<KnowledgeFormValue>(resumed?.start ?? EMPTY_FORM);
   const generation = useRef(0);
   const wanted = useRef<string | null>(resumed?.document?.id ?? null);
@@ -416,7 +436,7 @@ export function Knowledge({
   );
 
   const openDocument = useLatestCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       setInfo(null);
       setError(null);
       wanted.current = id;
@@ -434,6 +454,7 @@ export function Knowledge({
           setFormErrors({});
           setTab(loaded.proposal === null ? 'document' : 'change');
         }
+        return true;
       } catch (err: unknown) {
         wanted.current = document?.id ?? null;
         setOpening(null);
@@ -444,6 +465,7 @@ export function Knowledge({
         } else {
           fail(err);
         }
+        return false;
       }
     },
     [loadDocument, say, fail, documentGone],
@@ -481,7 +503,7 @@ export function Knowledge({
         void openDocument(head.id);
       };
       if (hasUnsavedEdits()) {
-        setLeaving(() => go);
+        setLeaving({ to: 'elsewhere', go });
       } else {
         go();
       }
@@ -531,7 +553,7 @@ export function Knowledge({
       if (!opensSomething || !hasUnsavedEdits()) {
         follow(asked);
       } else if (mode !== 'edit' || asked.documentId !== document?.id) {
-        setLeaving(() => () => follow(asked));
+        setLeaving({ to: 'elsewhere', go: () => follow(asked) });
       }
     },
     [follow],
@@ -631,10 +653,11 @@ export function Knowledge({
       setInfo(null);
       form.set(next);
       startForm.current = next;
+      setFormRound((round) => round + 1);
       setMode('new');
     };
     if (hasUnsavedEdits()) {
-      setLeaving(() => begin);
+      setLeaving({ to: 'elsewhere', go: begin });
     } else {
       begin();
     }
@@ -658,6 +681,7 @@ export function Knowledge({
     startForm.current = next;
     setFormErrors({});
     setStale(false);
+    setFormRound((round) => round + 1);
     setMode('edit');
   };
 
@@ -677,7 +701,7 @@ export function Knowledge({
 
   const leaveForm = (): void => {
     if (hasUnsavedEdits()) {
-      setLeaving(() => cancelForm);
+      setLeaving({ to: 'elsewhere', go: cancelForm });
     } else {
       cancelForm();
     }
@@ -704,6 +728,18 @@ export function Knowledge({
     }
   };
 
+  /** A save the form no longer waits for says so on the page, never on the form opened since. */
+  const refuseSave = useLatestCallback(
+    (err: unknown, at: number): void => {
+      if (at === generation.current) {
+        refuseField(err);
+      } else {
+        fail(err);
+      }
+    },
+    [fail],
+  );
+
   const done = (title: string, detail?: string, icon = <Check />): void =>
     inApp.show({ icon, title, detail });
 
@@ -711,6 +747,7 @@ export function Knowledge({
     if (apis === null) {
       return;
     }
+    const at = generation.current;
     setBusy(true);
     try {
       const value = form.get();
@@ -724,10 +761,13 @@ export function Knowledge({
         },
       });
       draft.current = null;
-      await openDocument(made.id);
+      if (at === generation.current) {
+        closeDocument();
+        await openDocument(made.id);
+      }
       done(`Created ${made.title}`);
     } catch (err: unknown) {
-      refuseField(err);
+      refuseSave(err, at);
     } finally {
       setBusy(false);
     }
@@ -766,6 +806,7 @@ export function Knowledge({
       setFormErrors(sendable.held);
       return;
     }
+    const at = generation.current;
     setBusy(true);
     try {
       const saved =
@@ -798,7 +839,9 @@ export function Knowledge({
               })
             : null;
       draft.current = null;
-      await openDocument(editing.id);
+      if (at === generation.current && !(await openDocument(editing.id))) {
+        setMode('read');
+      }
       done(
         saved === null
           ? 'Nothing changed'
@@ -809,7 +852,7 @@ export function Knowledge({
             : `Saved as version ${saved.rev}`,
       );
     } catch (err: unknown) {
-      refuseField(err);
+      refuseSave(err, at);
     } finally {
       setBusy(false);
     }
@@ -1123,7 +1166,14 @@ export function Knowledge({
           handle={<FormHandle draft={form} />}
           listToggle={listToggle}
           onCancel={formBack}
-          onReload={() => void reloadStale()}
+          onReload={() => {
+            const go = (): void => void reloadStale();
+            if (hasUnsavedEdits()) {
+              setLeaving({ to: 'reload', go });
+            } else {
+              go();
+            }
+          }}
           moveState={isNew ? undefined : moveState}
         />
         {failure}
@@ -1131,6 +1181,7 @@ export function Knowledge({
           <div className="flex flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
             {infoLine}
             <KnowledgeForm
+              key={formRound}
               formId={formId}
               draft={form}
               places={places}
@@ -1354,14 +1405,12 @@ export function Knowledge({
       <DialogTakesBackContext.Provider value={false}>
         <ConfirmDialog
           open={leaving !== null}
-          title="Leave without saving?"
-          confirmLabel="Discard"
-          busyLabel="Discarding…"
+          {...LEAVING_WORDS[leaving?.to ?? 'elsewhere']}
           onCancel={() => setLeaving(null)}
           onConfirm={() => {
-            const go = leaving;
+            const asked = leaving;
             setLeaving(null);
-            go?.();
+            asked?.go();
           }}>
           Your edits to this document are lost.
         </ConfirmDialog>

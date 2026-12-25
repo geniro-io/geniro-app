@@ -298,7 +298,7 @@ export function KnowledgeList({
 }): React.JSX.Element {
   const searching = query.trim().length > 0;
   const documents = placesSettled ? list.documents : null;
-  const figures = documents === null || list.error !== null ? null : totals;
+  const figures = !placesSettled || list.error !== null ? null : totals;
   const countOf = (filter: KnowledgeStatusFilter): number | null =>
     figures === null || figures.shown[filter] === 0
       ? null
@@ -375,7 +375,7 @@ export function KnowledgeList({
         </div>
         {figures === null ? null : (
           <ScopeLine
-            found={searching ? (documents?.length ?? 0) : null}
+            found={searching ? (documents?.length ?? null) : null}
             placeName={placeName}
             shown={figures.shown[status]}
             everywhere={figures.everywhere[status]}

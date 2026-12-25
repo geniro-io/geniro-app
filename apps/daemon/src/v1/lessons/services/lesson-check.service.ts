@@ -72,7 +72,7 @@ export type LessonChecked =
 export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LessonCheckService.name);
   private readonly attempts = new Map<string, number>();
-  private subscription: Subscription | null = null;
+  private subscriptions: Subscription[] = [];
   private release: (() => void) | null = null;
 
   constructor(
@@ -94,20 +94,31 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
     this.release = this.filing.useCheck((segment, rows) =>
       this.start(segment, rows),
     );
-    this.subscription = this.bus.allStatuses().subscribe((event) => {
-      if (event.status !== null && isTerminalRunStatus(event.status)) {
-        void this.settled(event.runId).catch((err: unknown) => {
+    this.subscriptions = [
+      this.bus.allStatuses().subscribe((event) => {
+        if (event.status !== null && isTerminalRunStatus(event.status)) {
+          void this.settled(event.runId).catch((err: unknown) => {
+            this.logger.warn(
+              `lessons check ${event.runId} not settled: ${messageOf(err)}`,
+            );
+          });
+        }
+      }),
+      this.bus.allDeleted().subscribe((runId) => {
+        void this.releaseDeleted().catch((err: unknown) => {
           this.logger.warn(
-            `lessons check ${event.runId} not settled: ${messageOf(err)}`,
+            `lessons of deleted ${runId} not released: ${messageOf(err)}`,
           );
         });
-      }
-    });
+      }),
+    ];
   }
 
   onModuleDestroy(): void {
     this.release?.();
-    this.subscription?.unsubscribe();
+    for (const subscription of this.subscriptions) {
+      subscription.unsubscribe();
+    }
   }
 
   /** Start the check of a reflection's lessons; a check that cannot start is a failed attempt. */
@@ -256,6 +267,22 @@ export class LessonCheckService implements OnModuleInit, OnModuleDestroy {
     const check = await this.checkFacts(turn.analysisRunId, em);
     await this.filing.deliver(segment, rows, check);
     return { status: 'recorded', kept: rows.length - dropped, dropped };
+  }
+
+  /** Leave for the user the lessons whose check can no longer answer: their thread, and its stretch, were deleted. */
+  async releaseDeleted(): Promise<void> {
+    const em = this.em.fork();
+    const held = await this.proposals.list({ statuses: ['checking'] }, em);
+    const existing = await this.runDao.existingIds(
+      held.map((row) => row.sourceRunId),
+      em,
+    );
+    for (const row of held) {
+      if (!existing.has(row.sourceRunId)) {
+        await this.proposals.updateById(row.id, { status: 'check_failed' }, em);
+        this.events.publishChanged(row.sourceRunId);
+      }
+    }
   }
 
   /** Take back a check that outlived its lease: cancelled, and counted as a failed attempt. */

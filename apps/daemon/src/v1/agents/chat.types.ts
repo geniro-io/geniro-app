@@ -7739,7 +7739,7 @@ export const ThreadOutcomePayloadSchema = z.object({
   needsYou: z.string().optional(),
   mainPage: z.string().optional(),
   scriptCallId: z.string().optional(),
-  /** A success only: what each goal's check said when it was recorded. */
+  /** A success in a run whose goals carry checks: what stood behind each goal still counted. */
   proofs: z
     .array(
       z.object({
@@ -7752,6 +7752,8 @@ export const ThreadOutcomePayloadSchema = z.object({
           'confirmed',
           'unidentified',
           'not_compared',
+          'on_word',
+          'not_proven',
         ]),
       }),
     )

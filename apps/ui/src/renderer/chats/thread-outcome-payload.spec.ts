@@ -31,5 +31,19 @@ describe('readThreadOutcomePayload', () => {
     expect(proofsLine([proof('g1', 'a1b2c3d4e5'), proof('g2', null)])).toBe(
       '2 of 2 goals proven',
     );
+    expect(proofsLine([{ ...proof('g1', 'a1b2c3d4e5'), dirty: true }])).toBe(
+      '1 of 1 goal proven',
+    );
+  });
+
+  it('counts the goals the chat counts, those with no check included', () => {
+    expect(
+      proofsLine([
+        proof('g1', 'a1b2c3d4e5'),
+        { ...proof('g2', null), state: 'on_word' },
+        { ...proof('g3', null), state: 'confirmed' },
+        { ...proof('g4', null), state: 'not_proven' },
+      ]),
+    ).toBe('3 of 4 goals proven on a1b2c3d');
   });
 });

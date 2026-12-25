@@ -751,8 +751,11 @@ function resultOf(outcome: CheckOutcome, goal: RunGoal): CheckReport['result'] {
 /** What one check came to, in one line an agent reads. */
 export function checkReportLine(report: CheckReport): string {
   const { id, goal } = report;
-  const sha = goal?.check?.stamp?.sha ?? null;
-  const on = sha === null ? '' : ` on ${sha.slice(0, 7)}`;
+  const { sha = null, dirty = false } = goal?.check?.stamp ?? {};
+  const on =
+    sha === null
+      ? ''
+      : ` on ${sha.slice(0, 7)}${dirty ? ' with uncommitted changes' : ''}`;
   switch (report.result) {
     case 'passed':
       return `${id}: the check passed${on}, and the goal is closed.`;

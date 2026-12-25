@@ -8,10 +8,21 @@ import type {
   ThreadOutcomePayload,
 } from './thread-outcome-payload';
 
-/** "4 of 4 goals proven on a1b2c3d": a success is recorded only once every one of them is. */
+const BY_WORD: ReadonlySet<OutcomeProof['state']> = new Set([
+  'confirmed',
+  'on_word',
+  'not_proven',
+]);
+
+/** "4 of 4 goals proven on a1b2c3d", the count the chat showed then; the commit only when every check ran on it as it is. */
 export function proofsLine(proofs: readonly OutcomeProof[]): string {
   const count = proofs.length;
-  const shas = new Set(proofs.map((proof) => proof.sha));
+  const proven = proofs.filter(({ state }) => state !== 'not_proven').length;
+  const shas = new Set(
+    proofs
+      .filter(({ state }) => !BY_WORD.has(state))
+      .map(({ sha, dirty }) => (dirty ? null : sha)),
+  );
   const [sha] = [...shas];
   const on =
     shas.size === 1 && sha !== null && sha !== undefined
@@ -20,7 +31,7 @@ export function proofsLine(proofs: readonly OutcomeProof[]): string {
   const uncompared = proofs.some((proof) => proof.state === 'not_compared')
     ? ' (code not compared)'
     : '';
-  return `${count} of ${count} ${count === 1 ? 'goal' : 'goals'} proven${on}${uncompared}`;
+  return `${proven} of ${count} ${count === 1 ? 'goal' : 'goals'} proven${on}${uncompared}`;
 }
 
 /**

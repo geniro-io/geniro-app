@@ -496,26 +496,40 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
 function proofsOf(
   goals: readonly RunGoal[],
 ): Pick<ThreadOutcomePayload, 'proofs'> {
-  const proofs = goals.flatMap(({ id, status, closedBy, check }) =>
-    status === 'dropped' || check === undefined
-      ? []
-      : [
-          {
-            goalId: id,
-            sha: check.stamp?.sha ?? null,
-            dirty: check.stamp?.dirty ?? false,
-            state:
-              closedBy === 'user' && !(check.result === 'passed')
-                ? ('confirmed' as const)
-                : check.proof === 'unidentified'
-                  ? ('unidentified' as const)
-                  : check.neverStale
-                    ? ('never_stale' as const)
-                    : check.stampNote !== null
-                      ? ('not_compared' as const)
-                      : ('proven' as const),
-          },
-        ],
-  );
-  return proofs.length === 0 ? {} : { proofs };
+  const counted = goals.filter(({ status }) => status !== 'dropped');
+  if (counted.every(({ check }) => check === undefined)) {
+    return {};
+  }
+  return {
+    proofs: counted.map((goal) => ({
+      goalId: goal.id,
+      sha: goal.check?.stamp?.sha ?? null,
+      dirty: goal.check?.stamp?.dirty ?? false,
+      state: proofStateOf(goal),
+    })),
+  };
+}
+
+function proofStateOf({
+  status,
+  closedBy,
+  check,
+}: RunGoal): NonNullable<ThreadOutcomePayload['proofs']>[number]['state'] {
+  if (check === undefined) {
+    return status !== 'achieved'
+      ? 'not_proven'
+      : closedBy === 'user'
+        ? 'confirmed'
+        : 'on_word';
+  }
+  if (closedBy === 'user' && check.result !== 'passed') {
+    return 'confirmed';
+  }
+  if (check.proof === 'unidentified') {
+    return 'unidentified';
+  }
+  if (check.neverStale) {
+    return 'never_stale';
+  }
+  return check.stampNote === null ? 'proven' : 'not_compared';
 }

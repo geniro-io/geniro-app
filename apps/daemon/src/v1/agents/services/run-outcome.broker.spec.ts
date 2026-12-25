@@ -1325,7 +1325,25 @@ describe('RunOutcomeBroker — a success while a check is not proven', () => {
 
     expect(harness.rows.at(-1)?.payload).toMatchObject({
       kind: 'success',
-      proofs: [{ goalId: 'g1', sha: db.code.sha }],
+      proofs: [
+        { goalId: 'g1', sha: db.code.sha, state: 'proven' },
+        { goalId: 'g2', state: 'not_proven' },
+      ],
+    });
+  });
+
+  it('counts on the row the goals the chat counts, those closed with no check included', async () => {
+    await checkedGoals();
+    await complete('g1');
+    await db.goals.close(RUN, CHECK_AGENT, 'g2', 'achieved', 'Agreed.');
+
+    expect(await record()).toMatchObject({ status: 'recorded' });
+
+    expect(harness.rows.at(-1)?.payload).toMatchObject({
+      proofs: [
+        { goalId: 'g1', state: 'proven' },
+        { goalId: 'g2', state: 'on_word' },
+      ],
     });
   });
 

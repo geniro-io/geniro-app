@@ -3,6 +3,7 @@
 - A review of more than 50 comments goes out 50 at a time instead of being refused, and the rest stay drafts
 - A finished card whose worktree was kept says why on the board
 - A pull request in a repository your account cannot open says you have no access instead of a failed read
+- A pull request whose status could not be read says why on its row, on a phone too
 
 ### Fixed
 

@@ -1927,7 +1927,11 @@ function ThreadPullRequestList({
         const history = outcomes.get(pullRequestOutcomeKey(result.ref));
         return (
           <li key={result.ref.url} className="-mx-[6px] flex flex-col">
-            <PullRequestListRow result={result} showRepo={showRepo} />
+            <PullRequestListRow
+              result={result}
+              showRepo={showRepo}
+              accessNoted
+            />
             {result.access === undefined ? null : (
               <PullRequestAccessNote access={result.access} />
             )}

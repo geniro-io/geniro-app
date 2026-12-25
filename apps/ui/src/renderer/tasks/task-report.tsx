@@ -159,7 +159,11 @@ export function TaskPullRequests({
         className="m-0 flex list-none flex-col gap-[6px] p-0">
         {results.map((result) => (
           <li key={result.ref.url}>
-            <ThreadPullRequestRow result={result} showRepo={showRepo} />
+            <ThreadPullRequestRow
+              result={result}
+              showRepo={showRepo}
+              accessNoted
+            />
             {result.access === undefined ? null : (
               <PullRequestAccessNote access={result.access} />
             )}

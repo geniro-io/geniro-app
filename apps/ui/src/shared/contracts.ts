@@ -2327,6 +2327,15 @@ export type PullRequestUnread =
 export const MAX_PULL_REQUEST_CHANGES = 20;
 
 /**
+ * How many distinct REPOSITORIES one read of pull request states asks about.
+ *
+ * Each is a round trip to its host, so the bound is on repositories rather than
+ * on pull requests: thirty-one pull requests across six repositories cost six
+ * queries.
+ */
+export const MAX_PULL_REQUEST_REPOSITORIES = 24;
+
+/**
  * How many pull requests one resolve may be asked about. The renderer asks
  * about a longer list in parts of this size.
  */

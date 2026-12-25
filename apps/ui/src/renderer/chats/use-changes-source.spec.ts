@@ -292,6 +292,14 @@ describe('changesReadingOf', () => {
     expect(result?.note).toBe('GitHub did not answer about acme/web#2.');
   });
 
+  it('does not blame the host for a pull request past the repositories one read asks about', () => {
+    expect(
+      reading({
+        byKey: answers([[one, { unread: 'too-many' }]]),
+      })?.note,
+    ).toBe('acme/web#1 was not read: only 24 repositories are read at once.');
+  });
+
   it('invents no figures and says why when the host cannot be asked', () => {
     const result = reading({
       byKey: answers([

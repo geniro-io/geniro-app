@@ -2,15 +2,16 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 
-import type {
-  GitChange,
-  PullRequestAccess,
-  PullRequestChanges,
-  PullRequestCommits,
-  PullRequestInfo,
-  PullRequestRef,
-  PullRequestRefResult,
-  PullRequestUnread,
+import {
+  type GitChange,
+  MAX_PULL_REQUEST_REPOSITORIES,
+  type PullRequestAccess,
+  type PullRequestChanges,
+  type PullRequestCommits,
+  type PullRequestInfo,
+  type PullRequestRef,
+  type PullRequestRefResult,
+  type PullRequestUnread,
 } from '../shared/contracts';
 import {
   type PullRequestHostKind,
@@ -32,15 +33,6 @@ const CLI_TIMEOUT_MS = 15_000;
 const FILES_MAX_BUFFER = 16 * 1024 * 1024;
 
 const FILES_UNREAD = 'The files of this pull request could not be read.';
-
-/**
- * How many distinct REPOSITORIES one resolve may ask about.
- *
- * Each is a round trip to its host, so the bound is on repositories rather than
- * on pull requests: thirty-one pull requests across six repositories cost six
- * queries.
- */
-const REF_REPO_LIMIT = 24;
 
 export interface CliResult {
   stdout: string;
@@ -118,7 +110,7 @@ function cliRunner(
   };
 }
 
-/** The refs a resolve will actually ask about: a usable number, in the first {@link REF_REPO_LIMIT} repositories. */
+/** The refs a resolve will actually ask about: a usable number, in the first {@link MAX_PULL_REQUEST_REPOSITORIES} repositories. */
 function admittedRefs(
   parsed: readonly ParsedPullRequestRef[],
 ): ('asked' | 'unusable' | 'too-many')[] {
@@ -128,7 +120,10 @@ function admittedRefs(
       return 'unusable';
     }
     const key = `${ref.kind}:${ref.host}/${ref.path}`;
-    if (!repositories.has(key) && repositories.size >= REF_REPO_LIMIT) {
+    if (
+      !repositories.has(key) &&
+      repositories.size >= MAX_PULL_REQUEST_REPOSITORIES
+    ) {
       return 'too-many';
     }
     repositories.add(key);

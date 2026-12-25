@@ -3,6 +3,7 @@ import {
   type GitChanges,
   type GitChangesPullRequest,
   MAX_PULL_REQUEST_CHANGES,
+  MAX_PULL_REQUEST_REPOSITORIES,
   type PullRequestRef,
   type PullRequestRefResult,
 } from '../../shared/contracts';
@@ -181,6 +182,9 @@ function whyUncounted(root: PullRequestRoot): string {
   }
   if (!root.answered) {
     return `${host} has not answered about ${heading} yet.`;
+  }
+  if (result.unread === 'too-many') {
+    return `${heading} was not read: only ${MAX_PULL_REQUEST_REPOSITORIES} repositories are read at once.`;
   }
   if (result.pullRequest === null) {
     return `${host} did not answer about ${heading}.`;

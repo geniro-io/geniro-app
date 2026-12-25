@@ -10,7 +10,7 @@ alwaysApply: false
 
 - A thread's pull requests are only those it opened or its CLI recorded it touching (`Run.pullRequests`), addressed by URL through `use-thread-pull-requests.ts`, the only source for the panel, the sidebar and the shelf; GitLab merge requests included (`!N`). Never a branch-scoped list. The list is replaced wholesale on each announce.
 - A sidebar row names the newest resolved one it opened, and a touched one only for a thread that opened none.
-- A ref whose state is not known never draws a state glyph: Reading…, Status unavailable, or Not found, each with its reason. A read with no answer keeps the state an earlier read found, marked as not refreshed. Not found keeps no earlier state and is left out of timed reads.
+- A ref whose state is not known never draws a state glyph: Reading…, Status unavailable, or Not found, each with its reason in the row itself, since a touch screen shows no tooltip. A read with no answer keeps the state an earlier read found, marked as not refreshed. Not found keeps no earlier state and is left out of timed reads.
 - A ref the host could not answer still draws a row, explaining a missing CLI, login or access, with the fixing command in Terminal, never on a paired device.
 - Checks are worded as CI, so they never read as the thread's own state.
 - A recorded outcome is the daemon's (`DisplayedPullRequest.outcome`, `GET /v1/chats/:runId/outcomes`), never folded from the window.

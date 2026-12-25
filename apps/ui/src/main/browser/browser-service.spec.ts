@@ -3,7 +3,8 @@ import type { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type BrowserStateEvent, IPC } from '../../shared/contracts';
-import { AgentOp } from './browser-agent-op';
+import { runBrowserAgentRequest } from './browser-agent';
+import { AgentOp, TAB_CLOSED_SENTENCE } from './browser-agent-op';
 import type * as browserSessionsModule from './browser-sessions';
 import { PROXY_CONNECT_FAILED } from './egress-proxy';
 
@@ -259,6 +260,7 @@ function makeService(
     ready: Promise.resolve(),
     mainWindow: () => asWindow(main),
     createPopout,
+    tabPrefix: 't',
     ...options,
   });
   return { service, main, createPopout };
@@ -920,6 +922,102 @@ describe('BrowserService', () => {
     expect(h.views).toHaveLength(0);
   });
 
+  it('never reuses a tab id of another launch, whatever the clock says', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+    try {
+      const launch = async (): Promise<string[]> => {
+        const { service } = makeService({ tabPrefix: undefined });
+        return Promise.all(
+          Array.from({ length: 3 }, () =>
+            service.openTab('run-1', 'https://a.test/', { openedBy: null }),
+          ),
+        );
+      };
+
+      const ids = [...(await launch()), ...(await launch())];
+
+      expect(new Set(ids).size).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens a window for a chat that has no tab yet', () => {
+    const { service, createPopout } = makeService();
+
+    service.popOut('run-1', 'Fix the build');
+
+    expect(createPopout).toHaveBeenCalledWith('run-1', 'Fix the build');
+    expect(service.state('run-1').poppedOut).toBe(true);
+  });
+
+  it('drops a sign-in prompt once the tab is sent to another page', async () => {
+    const { service } = makeService();
+    const id = await service.openTab('run-1', 'https://staging.test/', {
+      openedBy: null,
+    });
+    const contents = (h.views[0] as FakeView).webContents;
+    const answer = vi.fn();
+    contents.emit(
+      'login',
+      { preventDefault: vi.fn() },
+      {},
+      { host: 'staging.test', realm: 'Staging' },
+      answer,
+    );
+    contents.emit('did-start-navigation', {
+      isMainFrame: true,
+      isSameDocument: true,
+    });
+    expect(service.getTab('run-1', id)?.authRequest).not.toBeNull();
+
+    contents.emit('did-start-navigation', {
+      isMainFrame: true,
+      isSameDocument: false,
+    });
+
+    expect(answer).toHaveBeenCalledWith();
+    expect(service.getTab('run-1', id)?.authRequest).toBeNull();
+  });
+
+  it('says the tab was closed when it goes away under an agent operation', async () => {
+    const { service } = makeService();
+    const id = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    const contents = (h.views[0] as FakeView).webContents;
+    const unanswered = new Promise<never>(vi.fn());
+    Object.assign(contents, {
+      isDevToolsOpened: () => false,
+      mainFrame: { url: contents.url, origin: 'https://a.test' },
+      debugger: {
+        isAttached: () => true,
+        attach: () => undefined,
+        on: () => undefined,
+        sendCommand: () => unanswered,
+      },
+    });
+    const answer = runBrowserAgentRequest(service, {
+      id: 'r1',
+      runId: 'run-1',
+      memberName: 'Dev',
+      op: { kind: 'snapshot', tab: id, interactive: true, text: false },
+      allowedHosts: null,
+    });
+    await vi.waitFor(() =>
+      expect(service.getTab('run-1', id)?.op).not.toBeNull(),
+    );
+
+    await service.closeTab('run-1', id);
+
+    await expect(answer).resolves.toEqual({
+      id: 'r1',
+      ok: false,
+      error: TAB_CLOSED_SENTENCE,
+    });
+  });
+
   it('hands only a web address to the system browser', async () => {
     const { shell } = await import('electron');
     const { service } = makeService();
@@ -1139,7 +1237,8 @@ describe('BrowserService', () => {
           release = resolve;
         }),
     );
-    const { service } = makeService();
+    const onDownload = vi.fn();
+    const { service } = makeService({ onDownload });
 
     const opened = service.openTab('run-1', 'https://stand.test/', {
       openedBy: null,
@@ -1153,6 +1252,7 @@ describe('BrowserService', () => {
     expect(h.configure).toHaveBeenCalledWith(
       expect.objectContaining({ partition: 'persist:geniro-browser-run-1' }),
       4000,
+      onDownload,
     );
     expect(h.views[0]?.webContents.loadURL).toHaveBeenCalledWith(
       'https://stand.test/',
@@ -1714,6 +1814,11 @@ describe('resolveAddress', () => {
     ['pr-4.localhost', 'http://pr-4.localhost'],
     ['stand.local:5173', 'http://stand.local:5173'],
     ['example.com/docs', 'https://example.com/docs'],
+    ['http://[::1]:5173/app', 'http://[::1]:5173/app'],
+    ['[::1]:5173', 'http://[::1]:5173'],
+    ['[fe80::1]:3000/a', 'http://[fe80::1]:3000/a'],
+    ['[beef]', 'https://duckduckgo.com/?q=%5Bbeef%5D'],
+    ['std::vector', 'https://duckduckgo.com/?q=std%3A%3Avector'],
     [
       'how to center a div',
       'https://duckduckgo.com/?q=how%20to%20center%20a%20div',

@@ -83,6 +83,20 @@ describe('PluginsService', () => {
     expect((await store.get('deploys'))?.state).toBe('unapproved');
   });
 
+  it('tells the card that an approved plugin is switched off', async () => {
+    const off = stringify({
+      name: 'Deploys',
+      enabled: false,
+      command: 'echo {}',
+      view: [{ id: 'root', component: 'Text', text: 'hi' }],
+    });
+
+    await expect(broker.write(proposal({ text: off }))).resolves.toMatchObject({
+      status: 'saved',
+      disabled: true,
+    });
+  });
+
   it('rethrows a failure that is not a refusal', async () => {
     vi.spyOn(store, 'write').mockRejectedValueOnce(new Error('disk on fire'));
 

@@ -19,7 +19,7 @@ import type { CommitPerson } from './commit-trailers';
 import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
-import type { MenuCommand } from './shortcuts';
+import type { Chord, MenuCommand } from './shortcuts';
 import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from './themes';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2547,6 +2547,7 @@ export interface GeniroApi {
   onOpenPractice(listener: () => void): () => void;
   /** Subscribe to the menu bar's commands that act inside this window, each pressed or reached by its accelerator. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  onMenuChord(listener: (chord: Chord) => void): () => void;
   /**
    * The quit is about to stop the daemon: post the line measurements this window is still holding, then
    * answer {@link lineMeasurementsFlushed} with the id it was asked under (`main/line-measurement-flush.ts`).
@@ -3250,6 +3251,7 @@ export const IPC = {
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',
   onMenuCommand: 'geniro:onMenuCommand',
+  onMenuChord: 'geniro:onMenuChord',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
   onSaveEdits: 'geniro:onSaveEdits',
   onSettingsChanged: 'geniro:onSettingsChanged',

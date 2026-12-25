@@ -77,8 +77,8 @@ export const MCP_ROUTE_TIMEOUT_MS = 60_000;
  */
 export const BULK_REVOKE_TIMEOUT_MS = 10 * 60_000;
 
-/** A plugin's data run: past the longest command timeout a plugin may set (120 s). */
-export const PLUGIN_RUN_TIMEOUT_MS = 150_000;
+/** A plugin's data run: past two of the longest command a plugin may set (120 s), the one a press outdated and its own. */
+export const PLUGIN_RUN_TIMEOUT_MS = 270_000;
 
 /** A plugin button's press: past the longest button timeout (60 min). */
 export const PLUGIN_PRESS_TIMEOUT_MS = 61 * 60_000;

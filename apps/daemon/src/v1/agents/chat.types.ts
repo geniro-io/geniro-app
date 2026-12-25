@@ -3698,7 +3698,7 @@ export type HostResourceOutcome =
     };
 
 export type HostPluginOutcome =
-  | { status: 'saved'; slug: string; path: string }
+  | { status: 'saved'; slug: string; path: string; disabled?: boolean }
   | { status: 'declined' }
   | { status: 'stale'; reason: string; failure?: HostToolFailure }
   | { status: 'posted'; buttons?: string }

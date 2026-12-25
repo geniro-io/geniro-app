@@ -286,6 +286,9 @@ const COMPONENTS: Components = {
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };
 
+const ENCODED_IPV6_HOST =
+  /^(https?:\/\/(?:[^/?#@]*@)?)%5B([\da-f:.]+)%5D(?=[:/?#]|$)/i;
+
 /**
  * URL sanitizer — the library's own, plus `data:` IMAGE sources.
  *
@@ -302,8 +305,12 @@ const COMPONENTS: Components = {
  * local file and only the chat's link rules act on it.
  */
 function urlTransform(url: string, key: string, node: HastNode): string {
-  if (key === 'href' && node.tagName === 'a' && isPrefixedFileLink(url)) {
-    return url;
+  if (key === 'href' && node.tagName === 'a') {
+    if (isPrefixedFileLink(url)) {
+      return url;
+    }
+    // The markdown parser encodes an IPv6 host's brackets, which no browser reads as a host.
+    return defaultUrlTransform(url.replace(ENCODED_IPV6_HOST, '$1[$2]'));
   }
   return key === 'src' && node.tagName === 'img' && /^data:image\//i.test(url)
     ? url

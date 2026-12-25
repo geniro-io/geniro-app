@@ -158,3 +158,55 @@ describe('PanelResizeHandle — double click', () => {
     expect(localStorage.getItem('test.resettable')).toBeNull();
   });
 });
+
+describe('usePanelWidth with less room than the kept size', () => {
+  function TallPanel({ room }: { room: number }): React.JSX.Element {
+    const { width, minWidth, maxWidth, startResize, resizeTo } = usePanelWidth({
+      storageKey: 'test.tallPanelHeight',
+      defaultWidth: 280,
+      minWidth: 120,
+      maxWidth: 900,
+      handleEdge: 'left',
+      room,
+    });
+    return (
+      <aside style={{ width }} className="relative">
+        <PanelResizeHandle
+          edge="left"
+          label="Resize panel"
+          onMouseDown={startResize}
+          value={width}
+          min={minWidth}
+          max={maxWidth}
+          onResize={resizeTo}
+        />
+      </aside>
+    );
+  }
+
+  it('shows the panel inside the room and keeps the size for a bigger window', () => {
+    localStorage.setItem('test.tallPanelHeight', '700');
+    act(() => {
+      root.render(<TallPanel room={400} />);
+    });
+    expect(width()).toBe(400);
+    expect(localStorage.getItem('test.tallPanelHeight')).toBe('700');
+
+    act(() => {
+      root.render(<TallPanel room={800} />);
+    });
+    expect(width()).toBe(700);
+  });
+
+  it('drags from the size on screen, not from the kept one', () => {
+    localStorage.setItem('test.tallPanelHeight', '700');
+    act(() => {
+      root.render(<TallPanel room={400} />);
+    });
+
+    drag(1000, 1050);
+
+    expect(width()).toBe(350);
+    expect(localStorage.getItem('test.tallPanelHeight')).toBe('350');
+  });
+});

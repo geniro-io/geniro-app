@@ -62,6 +62,13 @@ export const MENU_COMMANDS = [
 
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
+export const PAGE_CHORD_SHORTCUTS = [
+  'browser',
+  'terminal',
+  'chat-search',
+  'thread-by-number',
+] as const satisfies readonly ShortcutId[];
+
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 export const SHORTCUTS: readonly Shortcut[] = [
@@ -339,7 +346,10 @@ export function primaryKeys(id: ShortcutId): string {
 }
 
 export function acceleratorOf(id: ShortcutId): string {
-  const chord = shortcutOf(id).chords[0]!;
+  return acceleratorOfChord(shortcutOf(id).chords[0]!);
+}
+
+export function acceleratorOfChord(chord: Chord): string {
   return [
     chord.meta ? 'Cmd' : null,
     chord.ctrl ? 'Ctrl' : null,

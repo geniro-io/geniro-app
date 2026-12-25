@@ -10,6 +10,7 @@ export const MCP_SERVERS_DIR_NAME = 'mcp-servers';
 export const MCP_SERVER_SUFFIX = '.mcp.yaml';
 export const MCP_GLOBAL_DIR = 'global';
 export const MCP_PROJECTS_DIR = 'projects';
+export const MCP_NPX_DIR = 'npx';
 export const MCP_KEYCHAIN_SERVICE = 'geniro.mcp';
 
 /** No `__`, so `mcp__geniro_<name>__<tool>` splits at the right place; codex's safe-name rule holds. */

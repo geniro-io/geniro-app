@@ -855,7 +855,7 @@ export function settingsApplyOfRow(
 /** The daemon-client calls a settings Apply needs; the client itself is passed, so a test can stand in for it. */
 export type SettingsApplyPort = Pick<
   DaemonClient,
-  'onVerdictAck' | 'sendCardReport'
+  'onVerdictAck' | 'sendCardReport' | 'sendVerdict'
 >;
 
 type SettingsOutcome = Pick<CardReportSent, 'outcome' | 'revision' | 'reason'>;
@@ -887,6 +887,9 @@ async function writeSettings(
   return { outcome: 'saved', revision: result.revision };
 }
 
+/** The card takes no answer any more: another window's counted, or it was withdrawn. */
+export class CardClosedError extends Error {}
+
 const appliedByThisWindow = new Set<string>();
 
 /** Whether this window's Apply wrote the settings of the card a request asked about. */
@@ -895,32 +898,56 @@ export function wasAppliedByThisWindow(requestId: string): boolean {
 }
 
 /**
- * Writes a settings card's patch once the daemon confirms this window's verdict
- * was the one that counts: only an `applied` ack writes, an `expired` ack (a
- * sibling window won) or `invalid` writes nothing. The write's outcome goes
- * back to the daemon as a `card_report`, which the agent's pending call waits on.
+ * Answers a settings card with Apply and writes its patch once the daemon
+ * confirms this window's verdict was the one that counts: only an `applied` ack
+ * writes, an `expired` ack (a sibling window won) or `invalid` writes nothing.
+ * The write's outcome goes back to the daemon as a `card_report`, which the
+ * agent's pending call waits on. Rejects when the daemon did not say it has the
+ * verdict.
  */
 export function applySettingsWhenAcked(
-  port: SettingsApplyPort,
+  port: SettingsApplyPort | null,
   runId: string,
   requestId: string,
   settings: ResourceCardSettingsApply,
-): void {
-  const stop = port.onVerdictAck((ack) => {
-    if (ack.runId !== runId || ack.requestId !== requestId) {
-      return;
-    }
-    stop();
-    clearTimeout(timer);
-    if (ack.status !== 'applied') {
-      return;
-    }
-    void writeSettings(settings).then((outcome) => {
-      if (outcome.outcome === 'saved') {
-        appliedByThisWindow.add(requestId);
+): Promise<void> {
+  const notConnected = new Error(
+    'Geniro is not connected. Press it again once it is back.',
+  );
+  if (port === null) {
+    return Promise.reject(notConnected);
+  }
+  return new Promise((resolve, reject) => {
+    const stop = port.onVerdictAck((ack) => {
+      if (ack.runId !== runId || ack.requestId !== requestId) {
+        return;
       }
-      port.sendCardReport({ runId, requestId, ...outcome });
+      stop();
+      clearTimeout(timer);
+      if (ack.status !== 'applied') {
+        reject(
+          ack.status === 'expired'
+            ? new CardClosedError('this request is no longer open')
+            : new Error('Geniro did not take this answer.'),
+        );
+        return;
+      }
+      resolve();
+      void writeSettings(settings).then((outcome) => {
+        if (outcome.outcome === 'saved') {
+          appliedByThisWindow.add(requestId);
+        }
+        port.sendCardReport({ runId, requestId, ...outcome });
+      });
     });
+    const timer = setTimeout(() => {
+      stop();
+      reject(new DOMException('no verdict_ack', 'TimeoutError'));
+    }, SETTINGS_ACK_WAIT_MS);
+    if (!port.sendVerdict(runId, requestId, true, SETTINGS_APPLY_ANSWER)) {
+      stop();
+      clearTimeout(timer);
+      reject(notConnected);
+    }
   });
-  const timer = setTimeout(stop, SETTINGS_ACK_WAIT_MS);
 }

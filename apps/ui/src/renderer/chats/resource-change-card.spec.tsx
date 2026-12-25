@@ -14,6 +14,7 @@ import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
 import {
   applySettingsWhenAcked,
+  CardClosedError,
   resourceCardOf,
   type ResourceCardSettingsApply,
   resourceHeaderOf,
@@ -367,12 +368,14 @@ describe('the phone and Mac-only settings', () => {
 function fakePort(): {
   port: SettingsApplyPort;
   sendCardReport: ReturnType<typeof vi.fn>;
+  sendVerdict: ReturnType<typeof vi.fn>;
   off: ReturnType<typeof vi.fn>;
   ack: (verdictAck: VerdictAck) => void;
 } {
   const listeners = new Set<(verdictAck: VerdictAck) => void>();
   const off = vi.fn();
   const sendCardReport = vi.fn();
+  const sendVerdict = vi.fn(() => true);
   const port: SettingsApplyPort = {
     onVerdictAck: (listener) => {
       listeners.add(listener);
@@ -382,10 +385,12 @@ function fakePort(): {
       };
     },
     sendCardReport,
+    sendVerdict,
   };
   return {
     port,
     sendCardReport,
+    sendVerdict,
     off,
     ack: (verdictAck) => {
       for (const listener of [...listeners]) {
@@ -406,7 +411,7 @@ describe('applySettingsWhenAcked', () => {
     });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', {
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', {
       patch: { theme: 'light' },
       expected: { theme: 'dark' },
       macOnly: [],
@@ -427,7 +432,7 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     expect(write).not.toHaveBeenCalled();
 
     ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
@@ -455,8 +460,12 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    const applied = applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     ack({ runId: 'run-1', requestId: 'req-1', status: 'expired' });
+    await expect(applied).rejects.toBeInstanceOf(CardClosedError);
+    const retried = applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    ack({ runId: 'run-1', requestId: 'req-1', status: 'invalid' });
+    await expect(retried).rejects.toThrow('did not take this answer');
     await flush();
     expect(write).not.toHaveBeenCalled();
     expect(sendCardReport).not.toHaveBeenCalled();
@@ -473,7 +482,7 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
     await vi.waitFor(() =>
       expect(sendCardReport).toHaveBeenCalledWith({
@@ -483,6 +492,16 @@ describe('applySettingsWhenAcked', () => {
         reason: 'Theme changed since the card was drawn',
       }),
     );
+  });
+
+  it('says the connection is down instead of sending a press for later', async () => {
+    const { port, sendVerdict, off } = fakePort();
+    sendVerdict.mockReturnValue(false);
+
+    await expect(
+      applySettingsWhenAcked(port, 'run-1', 'req-1', settings),
+    ).rejects.toThrow('Geniro is not connected');
+    expect(off).toHaveBeenCalledTimes(1);
   });
 
   it('ignores an ack for another request', async () => {
@@ -495,7 +514,7 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     ack({ runId: 'run-1', requestId: 'req-2', status: 'applied' });
     await flush();
     expect(write).not.toHaveBeenCalled();
@@ -513,7 +532,9 @@ describe('applySettingsWhenAcked', () => {
       window.geniro = createPreloadStub({ applySettingsChange: write });
       const { port, off, ack } = fakePort();
 
-      applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+      void applySettingsWhenAcked(port, 'run-1', 'req-1', settings).catch(
+        () => undefined,
+      );
       vi.advanceTimersByTime(30_000);
       expect(off).toHaveBeenCalledTimes(1);
 
@@ -618,7 +639,7 @@ describe('a settings card this window applied', () => {
       })),
     });
     const { port, sendCardReport, ack } = fakePort();
-    applySettingsWhenAcked(port, 'run-9', 'req-9', settings);
+    void applySettingsWhenAcked(port, 'run-9', 'req-9', settings);
     ack({ runId: 'run-9', requestId: 'req-9', status: 'applied' });
     await vi.waitFor(() => expect(sendCardReport).toHaveBeenCalled());
 

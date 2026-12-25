@@ -395,6 +395,47 @@ describe('useMessageQueue drain', () => {
     expect(queue.current.postingIds.size).toBe(0);
   });
 
+  it.each(['the drain', 'Send now'])(
+    'takes a resend nobody may get out of the queue on %s, says why, and lets the next one go',
+    async (by) => {
+      const queue = mount();
+      const refused = new Error(
+        `daemon POST /v1/teams/runs/run-1/messages failed (409): ${JSON.stringify({ code: 'ANSWER_ASKER_UNKNOWN', message: 'Not sent: …' })}`,
+      );
+      const send = vi.fn((_run: string, text: string) =>
+        text === 'Tuesday'
+          ? Promise.reject(refused)
+          : Promise.resolve(undefined),
+      );
+      const onFailed = vi.fn();
+      queue.current.handlersRef.current = handlersSending(send, onFailed);
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', {
+          text: 'Tuesday',
+          images: [],
+          resends: ['d-1'],
+        });
+        queue.current.enqueue('run-1', { text: 'next', images: [] });
+      });
+
+      await act(() =>
+        by === 'the drain'
+          ? queue.current.drain('run-1')
+          : queue.current.steer(id),
+      );
+
+      expect(onFailed).toHaveBeenCalledOnce();
+      expect(onFailed.mock.calls[0]![1]).toBe(refused);
+      expect(
+        (queue.current.queues['run-1'] ?? []).map((entry) => entry.text),
+      ).toEqual(by === 'the drain' ? [] : ['next']);
+      expect(send.mock.calls.map(([, text]) => text)).toEqual(
+        by === 'the drain' ? ['Tuesday', 'next'] : ['Tuesday'],
+      );
+    },
+  );
+
   it('reports a send whose answer stays lost, keeping the message queued', async () => {
     const queue = mount();
     const send = vi.fn(() => Promise.reject(timedOut()));

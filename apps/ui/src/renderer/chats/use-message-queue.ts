@@ -16,6 +16,7 @@ import {
 } from '../daemon-api';
 import { randomId } from '../random-id';
 import { settleReleasesQueue } from './follow-up-delivery';
+import { isResendRefused } from './not-sent-messages';
 import type { HandedQueue } from './queue-handover';
 import {
   goesByItself,
@@ -169,6 +170,15 @@ export interface SubagentCancelAsk {
   id: string;
   /** The daemon's own sentence, which names how many. */
   detail: string | null;
+}
+
+function withoutMessage(runId: string, id: string) {
+  return (
+    prev: Record<string, QueuedMessage[]>,
+  ): Record<string, QueuedMessage[]> => ({
+    ...prev,
+    [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== id),
+  });
 }
 
 /**
@@ -362,6 +372,13 @@ export function useMessageQueue({
     (): readonly QueuedMessage[] => [...flightRef.current.values()],
     [],
   );
+  const takeOut = useLatestCallback((runId: string, id: string): void => {
+    const without = withoutMessage(runId, id);
+    // At once, so a surface already gone does not store a sent message again.
+    queuesRef.current = without(queuesRef.current);
+    setQueues(without);
+  }, []);
+
   /**
    * The daemon has this message: it leaves the queue, so the next one is free
    * to go, and its row stays in `arriving` until the thread shows it — the
@@ -369,22 +386,14 @@ export function useMessageQueue({
    */
   const handOver = useLatestCallback(
     async (runId: string, sent: QueuedMessage): Promise<void> => {
-      const without = (
-        prev: Record<string, QueuedMessage[]>,
-      ): Record<string, QueuedMessage[]> => ({
-        ...prev,
-        [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== sent.id),
-      });
       setArriving((prev) => ({
         ...prev,
         [runId]: [...(prev[runId] ?? []), sent],
       }));
-      // At once, so a surface already gone does not store a sent message again.
-      queuesRef.current = without(queuesRef.current);
-      setQueues(without);
+      takeOut(runId, sent.id);
       await handlersRef.current.whenShown(runId);
       flushSync(() => {
-        setArriving(without);
+        setArriving(withoutMessage(runId, sent.id));
         flightRef.current.delete(sent.id);
         handlersRef.current.releaseHeld?.();
       });
@@ -685,7 +694,11 @@ export function useMessageQueue({
               markAnswerLost(runId, current.id);
             }
             if (!isRunBusyError(err)) {
-              // A real failure: the message is still at the head for the user to
+              if (isResendRefused(err)) {
+                takeOut(runId, current.id);
+                drainsOn = true;
+              }
+              // Any other failure leaves the message at the head for the user to
               // edit or remove, because it was never taken out.
               handlersRef.current.onFailed(runId, err, {
                 steer: false,
@@ -1022,6 +1035,9 @@ export function useMessageQueue({
           return;
         }
         clearSteerOutcome(id);
+        if (isResendRefused(err)) {
+          takeOut(runId, id);
+        }
         handlersRef.current.onFailed(runId, err, { steer: true, wasWorking });
       } finally {
         handover.end?.(end);

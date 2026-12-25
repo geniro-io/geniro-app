@@ -51,6 +51,7 @@ function mount(
         onBlocksToFix={vi.fn()}
         onHeld={vi.fn()}
         onError={vi.fn()}
+        onErrorCleared={vi.fn()}
       />,
     );
   });

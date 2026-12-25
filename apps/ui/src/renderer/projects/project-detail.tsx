@@ -204,7 +204,7 @@ export function ProjectDetail({
   apis: DaemonApis | null;
   client: DaemonClient | null;
   sources: RunConfigSources;
-  /** The page's error strip, drawn above everything. */
+  /** The page's error strip: drawn over the foot of the page, in room its end keeps, so it moves nothing. */
   banner: React.ReactNode;
   /**
    * A write to the project's name, run settings or autopilot landed: the list
@@ -213,7 +213,8 @@ export function ProjectDetail({
   onChanged: () => void;
   /** The page's own write of the project's texts landed, as the daemon answered it. */
   onTextsSaved?: (project: ProjectDto) => void;
-  onError: (message: string) => void;
+  /** Something of `projectId` failed; its page may be gone by then. */
+  onError: (message: string, projectId: string) => void;
   /** A refused write is being sent again or no longer needed: its message is stale. */
   onErrorCleared: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
@@ -255,6 +256,10 @@ export function ProjectDetail({
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;
   const sample = useContext(PracticeSampleContext).projectId === project.id;
+  const failed = useLatestCallback(
+    (message: string): void => onError(message, project.id),
+    [onError, project.id],
+  );
   const save = useTrackedSave({ onResolved: onErrorCleared });
   const drifted = useOwnLiveValue(false);
   const instructionsHeld = useOwnLiveValue(false);
@@ -334,11 +339,11 @@ export function ProjectDetail({
       } catch (err: unknown) {
         const message = describeDaemonError(err);
         if (attempt.refused(message)) {
-          onError(message);
+          failed(message);
         }
       }
     },
-    [apis, project.id, onChanged, onError],
+    [apis, project.id, onChanged, failed],
   );
 
   const rearm = useLatestCallback(async (): Promise<void> => {
@@ -353,10 +358,10 @@ export function ProjectDetail({
     } catch (err: unknown) {
       const message = describeDaemonError(err);
       if (attempt.refused(message)) {
-        onError(message);
+        failed(message);
       }
     }
-  }, [apis, project.id, onChanged, onError]);
+  }, [apis, project.id, onChanged, failed]);
 
   const [blocksToFix, setBlocksToFix] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(startWithDetails);
@@ -688,7 +693,7 @@ export function ProjectDetail({
             projects={projects}
             agentsApi={apis?.agents ?? null}
             sources={sources}
-            onError={onError}
+            onError={failed}
           />
         );
     }
@@ -726,7 +731,8 @@ export function ProjectDetail({
             instructionSizes.measure();
             onTextsSaved?.(saved);
           }}
-          onError={onError}
+          onError={failed}
+          onErrorCleared={onErrorCleared}
         />
         {section === 'instructions' ? (
           <ProjectInstructionSizes
@@ -838,40 +844,56 @@ export function ProjectDetail({
                 label="More project actions"
                 onDetails={() => setDetailsOpen(true)}
                 onDelete={() => onRequestDelete(project)}
-                onError={onError}
+                onError={failed}
               />
             </>
           )
         }
       />
-      <div
-        ref={scroller}
-        tabIndex={-1}
-        data-slot="project-page"
-        className={cn(PAGE_BODY_SCROLL, 'outline-none')}>
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <div
+          ref={scroller}
+          tabIndex={-1}
+          data-slot="project-page"
           className={cn(
-            PEOPLE_PAGE_COLUMN,
-            'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:gap-[24px] max-sm:pt-[16px]',
+            PAGE_BODY_SCROLL,
+            'outline-none',
+            banner !== null && 'scroll-pb-[96px]',
           )}>
-          {banner}
-          {apis === null || teamSlug === null ? (
-            content(null)
-          ) : (
-            <ProjectTeamScope
-              key={teamSlug}
-              projectId={project.id}
-              slug={teamSlug}
-              apis={apis}
-              chatWorking={chatWorking}
-              reloadKey={chatTurns}
-              flushRef={overlayFlush}
-              onStaleChange={overlayStale}
-              onSaveChange={overlaySaveChanged}>
-              {content}
-            </ProjectTeamScope>
-          )}
+          <div
+            className={cn(
+              PEOPLE_PAGE_COLUMN,
+              'flex flex-col gap-[28px] pt-[24px] pb-[96px] max-sm:gap-[24px] max-sm:pt-[16px]',
+            )}>
+            {apis === null || teamSlug === null ? (
+              content(null)
+            ) : (
+              <ProjectTeamScope
+                key={teamSlug}
+                projectId={project.id}
+                slug={teamSlug}
+                apis={apis}
+                chatWorking={chatWorking}
+                reloadKey={chatTurns}
+                flushRef={overlayFlush}
+                onStaleChange={overlayStale}
+                onSaveChange={overlaySaveChanged}>
+                {content}
+              </ProjectTeamScope>
+            )}
+          </div>
         </div>
+        {banner === null ? null : (
+          <div
+            data-slot="project-page-error"
+            className="pointer-events-none absolute inset-x-0 bottom-4 z-30">
+            <div className={PEOPLE_PAGE_COLUMN}>
+              <div className="pointer-events-auto animate-notice-in rounded-lg bg-background shadow-[0_0_0_1px_var(--border),0_12px_32px_rgb(0_0_0/0.3)]">
+                {banner}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

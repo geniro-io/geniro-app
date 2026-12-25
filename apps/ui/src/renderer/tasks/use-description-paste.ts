@@ -65,9 +65,15 @@ export function readAsBase64(file: File): Promise<string> {
 export function useDescriptionPaste({
   taskId,
   tasksApi,
+  onFieldGone,
 }: {
   taskId: string;
   tasksApi: DaemonApis['tasks'] | null;
+  /**
+   * The picture was stored after its field left the screen: takes the reference
+   * and the text it was pasted behind.
+   */
+  onFieldGone: (reference: string, before: string) => void;
 }): {
   /** Attach to the textarea. Returns whether it swallowed the paste. */
   onPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
@@ -108,6 +114,7 @@ export function useDescriptionPaste({
       // upload lands — a title `Input` elsewhere on the card autosaves on blur,
       // so a misdirected insertion is not just a wrong link, it is persisted.
       const field = event.currentTarget;
+      const before = field.value.slice(0, field.selectionStart);
       void readAsBase64(image)
         .then((data64) =>
           tasksApi.addTaskAttachment({
@@ -120,17 +127,18 @@ export function useDescriptionPaste({
           }),
         )
         .then((saved) => {
+          const reference = `![${saved.name || PASTED_NAME}](${saved.path})`;
+          if (!field.isConnected) {
+            onFieldGone(reference, before);
+            return;
+          }
           // Only insert while the paste's own field is still focused; a failed
           // or redirected insertion is reported rather than dropped or sent
           // elsewhere, since the file is already on disk and the user has no
           // other way to reference it.
           const written =
             document.activeElement === field &&
-            document.execCommand(
-              'insertText',
-              false,
-              `![${saved.name || PASTED_NAME}](${saved.path})`,
-            );
+            document.execCommand('insertText', false, reference);
           if (!written) {
             setError(
               `The image was saved to ${saved.path}, but could not be written into the description — click into it and paste again.`,

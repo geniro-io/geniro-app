@@ -62,6 +62,7 @@ function render(
     saving?: boolean;
     error?: string | null;
     locked?: boolean;
+    projects?: ComponentProps<typeof MemoryForm>['projects'];
   } = {},
 ): { el: HTMLDivElement; spies: Spies } {
   const spies: Spies = {
@@ -74,7 +75,9 @@ function render(
     root!.render(
       <MemoryForm
         value={spies.store}
-        projects={MEMORY_PROJECTS}
+        projects={
+          props.projects === undefined ? MEMORY_PROJECTS : props.projects
+        }
         teams={MEMORY_TEAMS}
         scopeLocked={props.locked ?? false}
         saving={props.saving ?? false}
@@ -283,6 +286,23 @@ describe('MemoryForm', () => {
       projectId: null,
       teamSlug: null,
     });
+  });
+
+  it('names a deleted project in the scope of an entry left under it, and files the entry elsewhere', () => {
+    const { el, spies } = render({ ...VALID, projectId: 'gone-project' });
+    const scope = el.querySelector<HTMLElement>('[id$="-scope"]')!;
+    expect(scope.textContent).toContain('A removed project');
+    pick(el, 0, 'Global');
+    expect(spies.store.get().projectId).toBeNull();
+    expect(scope.textContent).toBe('Global');
+  });
+
+  it('never calls a project removed before the projects are read', () => {
+    const { el } = render(
+      { ...VALID, projectId: 'project-billing' },
+      { projects: null },
+    );
+    expect(el.textContent).not.toContain('A removed project');
   });
 
   it('keeps a team the library no longer lists selectable under its slug', () => {

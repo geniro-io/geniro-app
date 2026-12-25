@@ -65,12 +65,18 @@ function isGlobal(scope: Scope): boolean {
   return scope.projectId === null && scope.teamSlug === null;
 }
 
+interface MergeSource {
+  entry: MemoryEntry;
+  /** Where a merge may file like this source; Global for one of a deleted project, which takes no new entry. */
+  scope: Scope;
+}
+
 /**
  * The source a merge files its entry like by default: the one of narrower
  * scope, so a project's facts never become global unasked.
  */
-function mergeDefaultSource(finding: MemoryFinding): MemoryEntry {
-  return isGlobal(finding.a) && !isGlobal(finding.b) ? finding.b : finding.a;
+function mergeDefaultSource(a: MergeSource, b: MergeSource): MergeSource {
+  return isGlobal(a.scope) && !isGlobal(b.scope) ? b : a;
 }
 
 function checkEstimate(estimate: {
@@ -103,6 +109,7 @@ function MergeForm({
   onSave,
   onCancel,
   projectName,
+  projectRemoved,
   teamName,
 }: {
   finding: MemoryFinding;
@@ -110,37 +117,43 @@ function MergeForm({
   onSave: (text: MemoryMergeText) => Promise<void>;
   onCancel: () => void;
   projectName: (projectId: string | null) => string | null;
+  projectRemoved: (projectId: string | null) => boolean;
   teamName: (slug: string | null) => string | null;
 }): React.JSX.Element {
-  const preferred = mergeDefaultSource(finding);
+  const sourceOf = (entry: MemoryEntry): MergeSource => ({
+    entry,
+    scope: projectRemoved(entry.projectId)
+      ? { projectId: null, teamSlug: null }
+      : entry,
+  });
+  const a = sourceOf(finding.a);
+  const b = sourceOf(finding.b);
+  const preferred = mergeDefaultSource(a, b);
   const title = useOwnLiveValue(finding.a.title);
   const body = useOwnLiveValue(`${finding.a.body}\n\n${finding.b.body}`);
-  const [scope, setScope] = useState(scopeKey(preferred));
-  const [type, setType] = useState<MemoryEntry['type']>(preferred.type);
+  const [pickedScope, setScope] = useState<string | null>(null);
+  const [type, setType] = useState<MemoryEntry['type']>(preferred.entry.type);
   const [error, setError] = useState<string | null>(null);
   const vouch = useVouch(setError);
-  const sources = [finding.a, finding.b];
-  const scopeLabel = (entry: MemoryEntry): string =>
-    entry.teamSlug !== null
-      ? `Team: ${teamName(entry.teamSlug) ?? entry.teamSlug}`
-      : entry.projectId !== null
-        ? `Project: ${projectName(entry.projectId) ?? entry.projectId}`
+  const scopeLabel = (scope: Scope): string =>
+    scope.teamSlug !== null
+      ? `Team: ${teamName(scope.teamSlug) ?? scope.teamSlug}`
+      : scope.projectId !== null
+        ? `Project: ${projectName(scope.projectId) ?? scope.projectId}`
         : 'Global';
-  const scopeItems = [
-    ...new Map(
-      sources.map((entry) => [
-        scopeKey(entry),
-        { value: scopeKey(entry), label: scopeLabel(entry) },
-      ]),
-    ).values(),
-  ];
-  const typeItems = [...new Set(sources.map((entry) => entry.type))].map(
+  const scopes = new Map(
+    [a, b].map((source) => [scopeKey(source.scope), source.scope]),
+  );
+  const filed = scopes.get(pickedScope ?? '') ?? preferred.scope;
+  const scopeItems = [...scopes].map(([value, scope]) => ({
+    value,
+    label: scopeLabel(scope),
+  }));
+  const typeItems = [...new Set([finding.a.type, finding.b.type])].map(
     (value) => ({ value, label: memoryTypeLabel(value) }),
   );
   const save = async (): Promise<void> => {
     setError(null);
-    const filed =
-      sources.find((entry) => scopeKey(entry) === scope) ?? preferred;
     try {
       await onSave({
         title: title.get(),
@@ -195,7 +208,7 @@ function MergeForm({
           flexible
           aria-label="Merged entry scope"
           groups={[{ items: scopeItems }]}
-          value={scope}
+          value={scopeKey(filed)}
           onValueChange={setScope}
         />
       </div>
@@ -229,6 +242,7 @@ function FindingCard({
   onMergeClose,
   check,
   projectName,
+  projectRemoved,
   teamName,
 }: {
   finding: MemoryFinding;
@@ -238,6 +252,7 @@ function FindingCard({
   onMergeClose: () => void;
   check: MemoryCheck;
   projectName: (projectId: string | null) => string | null;
+  projectRemoved: (projectId: string | null) => boolean;
   teamName: (slug: string | null) => string | null;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
@@ -280,6 +295,7 @@ function FindingCard({
           onSave={(text) => check.merge(finding, text)}
           onCancel={onMergeClose}
           projectName={projectName}
+          projectRemoved={projectRemoved}
           teamName={teamName}
         />
       ) : (
@@ -344,6 +360,7 @@ export function MemoryCheckPanel({
   remote,
   settings,
   projectName,
+  projectRemoved,
   teamName,
 }: {
   check: MemoryCheck;
@@ -351,6 +368,8 @@ export function MemoryCheckPanel({
   /** The agent and model picker; null when no CLI can answer the check. */
   settings: React.ReactNode | null;
   projectName: (projectId: string | null) => string | null;
+  /** Whether that project was deleted, so a merge offers Global in its place. */
+  projectRemoved: (projectId: string | null) => boolean;
   teamName: (slug: string | null) => string | null;
 }): React.JSX.Element {
   const [mergingId, setMergingId] = useState<string | null>(null);
@@ -495,6 +514,7 @@ export function MemoryCheckPanel({
               onMergeClose={() => setMergingId(null)}
               check={check}
               projectName={projectName}
+              projectRemoved={projectRemoved}
               teamName={teamName}
             />
           ))}

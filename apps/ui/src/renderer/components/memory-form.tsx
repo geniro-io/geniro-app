@@ -106,6 +106,18 @@ export function memoryTypeOf(value: string): MemoryEntry['type'] {
   return MEMORY_TYPES.find((type) => type === value) ?? 'user';
 }
 
+/** Whether an entry is filed under a project that was deleted; false until the projects are read. */
+export function isRemovedProject(
+  projectId: string | null,
+  projects: readonly { id: string }[] | null,
+): boolean {
+  return (
+    projectId !== null &&
+    projects !== null &&
+    !projects.some((project) => project.id === projectId)
+  );
+}
+
 /** The fixed scope in words: who reads a note filed there. */
 export function lockedScopeText(
   value: Pick<MemoryFormValue, 'projectId' | 'teamSlug'>,
@@ -148,7 +160,8 @@ export function MemoryForm({
 }: {
   /** The form's own store: typing redraws the field that is typed in, and the owner reads it at a press. */
   value: LiveValue<MemoryFormValue>;
-  projects: readonly { id: string; name: string }[];
+  /** Null until the projects are read. */
+  projects: readonly { id: string; name: string }[] | null;
   teams?: readonly MemoryTeamOption[];
   /** The scope is the surface's own (a team's memory tab): it is said in words, with no picker. */
   scopeLocked?: boolean;
@@ -195,6 +208,13 @@ export function MemoryForm({
     teamSlug === null || teams.some((team) => team.slug === teamSlug)
       ? teams
       : [...teams, { slug: teamSlug, name: teamSlug }];
+  const projectOptions =
+    projectId !== null && isRemovedProject(projectId, projects)
+      ? [
+          { id: projectId, name: 'A removed project — no chat reads it' },
+          ...(projects ?? []),
+        ]
+      : (projects ?? []);
 
   return (
     <div
@@ -264,14 +284,18 @@ export function MemoryForm({
           <p
             data-slot="memory-scope-fixed"
             className="m-0 type-description text-muted-foreground">
-            {lockedScopeText({ projectId, teamSlug }, projects, teamOptions)}
+            {lockedScopeText(
+              { projectId, teamSlug },
+              projects ?? [],
+              teamOptions,
+            )}
           </p>
         </Field>
       ) : (
         <Field label="Scope" htmlFor={`${id}-scope`} help={SCOPE_HELP}>
           <Select
             id={`${id}-scope`}
-            groups={memoryScopeGroups(projects, teamOptions)}
+            groups={memoryScopeGroups(projectOptions, teamOptions)}
             value={scopeSelectValue(projectId, teamSlug)}
             onValueChange={(scope) =>
               value.set((current) => ({

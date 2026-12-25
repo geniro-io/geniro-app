@@ -2326,6 +2326,29 @@ describe('Memory duplicates and contradictions', () => {
     });
   });
 
+  it('merges an entry of a deleted project into Global, and offers no place that would be refused', async () => {
+    const left: MemoryFinding = {
+      ...FINDING,
+      a: { ...FINDING.a, projectId: 'project-gone' },
+      b: { ...FINDING.b, projectId: null },
+    };
+    const api = fakeApi(undefined, undefined, undefined, { findings: [left] });
+    await openChecks(api);
+
+    await press(button(finding(), 'Merge…'));
+    expect(
+      finding().querySelector('[aria-label="Merged entry scope"]')?.textContent,
+    ).toBe('Global');
+    await press(button(finding(), 'Save merged entry'));
+
+    expect(api.mergeMemories).toHaveBeenCalledWith({
+      mergeMemoriesDto: expect.objectContaining({
+        projectId: null,
+        teamSlug: null,
+      }),
+    });
+  });
+
   it('when the first entry is global and the second is in a project, a merge defaults to the second one’s project', async () => {
     const swapped: MemoryFinding = {
       ...FINDING,

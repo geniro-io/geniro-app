@@ -326,7 +326,7 @@ function MemoryItem({
   const projectName =
     entry.projectId === null
       ? null
-      : (store.projects.find((project) => project.id === entry.projectId)
+      : (store.projects?.find((project) => project.id === entry.projectId)
           ?.name ?? null);
   const teamName =
     entry.teamSlug === null

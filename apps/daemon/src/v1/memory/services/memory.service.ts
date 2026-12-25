@@ -1403,7 +1403,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         return { kind: 'stale', current: toEntry(row) };
       }
       const unknown =
-        (await this.refuseUnknownProject(input.projectId, em)) ??
+        (await this.refuseUnknownProject(input.projectId, em, row.projectId)) ??
         (await this.refuseUnknownTeam(input.teamSlug ?? null, row.teamSlug));
       return (
         unknown ??
@@ -1804,11 +1804,20 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     return refused('NO_TEAM', `no team ${teamSlug}`);
   }
 
+  /**
+   * Refuse filing an entry under a project that is not there. An entry still
+   * filed under a deleted project can be edited where it stands.
+   */
   private async refuseUnknownProject(
     projectId: string | null,
     em: EntityManager,
+    current: string | null = null,
   ): Promise<Refusal | null> {
-    if (projectId === null || (await this.projects.getById(projectId, em))) {
+    if (
+      projectId === null ||
+      projectId === current ||
+      (await this.projects.getById(projectId, em))
+    ) {
       return null;
     }
     return refused('NO_PROJECT', `no project ${projectId}`);

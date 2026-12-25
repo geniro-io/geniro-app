@@ -253,8 +253,6 @@ const OWN_SECTIONS: readonly SettingsSection[] = [
   'fast-actions',
 ];
 
-const NO_PROJECTS: ProjectDto[] = [];
-
 export type { SettingsSection } from './settings-sections';
 
 /** The content column: 680px of content, centred in the pane right of the menu. */
@@ -394,7 +392,7 @@ export function Settings({
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
-  const projects = useProjects(apis, client).projects ?? NO_PROJECTS;
+  const { projects } = useProjects(apis, client);
   const cliAttention = useCliAttention();
   const showClis = cliAttention.adopt;
   const [rechecking, setRechecking] = useState(false);

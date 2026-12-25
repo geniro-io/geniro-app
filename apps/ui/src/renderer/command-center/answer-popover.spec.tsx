@@ -11,6 +11,7 @@ import {
   type ThreadContextReader,
   ThreadContextReaderContext,
 } from '../chats/thread-question-context';
+import { KEYBOARD_RISE_MS } from '../components/use-soft-keyboard-open';
 import { AnswerPopover, type AnswerPopoverProps } from './answer-popover';
 import type { OpenRequest } from './use-open-requests';
 
@@ -22,7 +23,6 @@ function question(runId: string, requestId: string, text: string): OpenRequest {
   return {
     runId,
     title: `Thread ${runId}`,
-    isTeam: false,
     requestId,
     item: {
       id: `item-${requestId}`,
@@ -47,14 +47,6 @@ const RETRY_PLAN: PublishedArtifact = {
   title: 'Retry plan',
   summary: null,
   key: 'a'.repeat(64),
-};
-
-const NOTES_PLAN: PublishedArtifact = {
-  artifactId: 'notes-plan',
-  version: 1,
-  title: 'Notes plan',
-  summary: null,
-  key: 'b'.repeat(64),
 };
 
 let root: Root;
@@ -196,6 +188,324 @@ describe('AnswerPopover — a typed answer that grows', () => {
   });
 });
 
+describe('AnswerPopover — the keyboard a tap on its field raises', () => {
+  const setWidth = (width: number): void => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: width,
+    });
+  };
+  const realWidth = window.innerWidth;
+
+  beforeEach(() => {
+    window.matchMedia = vi.fn((query: string) => {
+      const max = /max-width: (\d+)px/.exec(query);
+      return {
+        matches: max !== null && window.innerWidth <= Number(max[1]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      } as unknown as MediaQueryList;
+    });
+  });
+
+  afterEach(() => {
+    setWidth(realWidth);
+    Reflect.deleteProperty(window, 'matchMedia');
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const tap = (field: HTMLElement): void =>
+    act(() => {
+      field.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+
+  it('focuses the tapped field itself on a phone, so iOS does not pan the page to it', () => {
+    setWidth(390);
+    draw();
+    const field = panel()!.querySelector('textarea')!;
+    const focus = vi.spyOn(field, 'focus');
+
+    tap(field);
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    expect(document.activeElement).toBe(field);
+
+    tap(field);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the focus to the browser in a wide window', () => {
+    setWidth(1200);
+    draw();
+    const field = panel()!.querySelector('textarea')!;
+    const focus = vi.spyOn(field, 'focus');
+
+    tap(field);
+
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  /** jsdom lays nothing out: the box, its buttons, the question and the field are stated down the scrolled card. */
+  function layOutField({
+    fieldTop,
+    fieldHeight,
+    questionTop = 0,
+  }: {
+    fieldTop: number;
+    fieldHeight: number;
+    questionTop?: number;
+  }): {
+    field: HTMLTextAreaElement;
+    place: () => { top: number; bottom: number };
+    shrinkTo: (height: number) => void;
+    nextFrame: () => void;
+  } {
+    const scrollerTop = 8;
+    let room = 457;
+    let scrollTop = 0;
+    const observers = new Map<ResizeObserverCallback, Set<Element>>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {
+          observers.set(callback, new Set());
+        }
+        observe(element: Element): void {
+          observers.get(this.callback)?.add(element);
+        }
+        unobserve(element: Element): void {
+          observers.get(this.callback)?.delete(element);
+        }
+        disconnect(): void {
+          observers.delete(this.callback);
+        }
+      },
+    );
+    let frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) =>
+      frames.push(frame),
+    );
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const rect = (top: number, height: number): DOMRect =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    const isScroller = (element: Element): boolean =>
+      element.getAttribute('data-slot') === 'answer-popover';
+    const heightOf = (field: Element | null): number =>
+      field instanceof HTMLElement
+        ? Math.min(
+            fieldHeight,
+            Number.parseFloat(field.style.getPropertyValue('--field-room')) ||
+              fieldHeight,
+          )
+        : 0;
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return isScroller(this) ? room : 0;
+      },
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element): DOMRect {
+        const cardTop = scrollerTop - scrollTop;
+        if (isScroller(this)) {
+          return rect(scrollerTop, room);
+        }
+        if (this instanceof HTMLTextAreaElement) {
+          return rect(cardTop + fieldTop, heightOf(this));
+        }
+        switch (this.getAttribute('data-slot')) {
+          case 'transcript-card-footer':
+            return rect(scrollerTop + room - FOOTER, FOOTER);
+          case 'question-card-question':
+            return rect(cardTop + questionTop, 20);
+          case 'question-card':
+            return rect(
+              cardTop,
+              fieldTop + heightOf(this.querySelector('textarea')) + FOOTER,
+            );
+          default:
+            return rect(0, 0);
+        }
+      },
+    );
+    draw();
+    const scroller = panel()!.querySelector<HTMLElement>(
+      '[data-slot="answer-popover"]',
+    )!;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    const field = scroller.querySelector('textarea')!;
+    return {
+      field,
+      place: () => {
+        const { top, bottom } = field.getBoundingClientRect();
+        return { top: top - scrollerTop, bottom: bottom - scrollerTop };
+      },
+      shrinkTo: (height) => {
+        room = height;
+        act(() => {
+          for (const [callback, watched] of observers) {
+            if (watched.has(scroller)) {
+              callback(
+                [{ target: scroller } as unknown as ResizeObserverEntry],
+                {} as ResizeObserver,
+              );
+            }
+          }
+        });
+      },
+      nextFrame: () =>
+        act(() => {
+          const due = frames;
+          frames = [];
+          due.forEach((frame) => frame());
+        }),
+    };
+  }
+
+  const FOOTER = 40;
+
+  const touch = (): void => {
+    window.matchMedia = vi.fn(
+      (query: string) =>
+        ({
+          matches: query !== '(hover: hover)',
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList,
+    );
+  };
+
+  it('leaves the field still at the tap that raises the keyboard, and brings it into view with the keyboard', () => {
+    setWidth(390);
+    touch();
+    const { field, place, shrinkTo, nextFrame } = layOutField({
+      fieldTop: 420,
+      fieldHeight: 34,
+    });
+
+    act(() => field.focus({ preventScroll: true }));
+    shrinkTo(457);
+    expect(place()).toEqual({ top: 420, bottom: 454 });
+
+    shrinkTo(326);
+    nextFrame();
+    expect(place().bottom).toBe(326 - FOOTER - 8);
+  });
+
+  it('brings the field into view after a tap that raised no keyboard', () => {
+    vi.useFakeTimers();
+    setWidth(390);
+    touch();
+    const { field, place } = layOutField({ fieldTop: 420, fieldHeight: 34 });
+
+    act(() => field.focus({ preventScroll: true }));
+    act(() => {
+      vi.advanceTimersByTime(KEYBOARD_RISE_MS);
+    });
+
+    expect(place().bottom).toBe(457 - FOOTER - 8);
+    vi.useRealTimers();
+  });
+
+  it('keeps a long answer’s last line above the buttons when the question cannot stay in view with it', () => {
+    setWidth(390);
+    touch();
+    const { field, place, shrinkTo, nextFrame } = layOutField({
+      fieldTop: 130,
+      fieldHeight: 130,
+    });
+    field.style.lineHeight = '24px';
+    act(() => field.focus({ preventScroll: true }));
+
+    shrinkTo(165);
+    nextFrame();
+
+    // Four 24px lines are what the 117px above the buttons hold.
+    const { top, bottom } = place();
+    expect(bottom - top).toBe(96);
+    expect(bottom).toBeLessThanOrEqual(165 - FOOTER - 8);
+  });
+
+  it('brings the field over the buttons in the frame its box shrinks, and leaves it there', () => {
+    setWidth(390);
+    const { field, place, shrinkTo, nextFrame } = layOutField({
+      fieldTop: 338,
+      fieldHeight: 34,
+    });
+    act(() => field.focus({ preventScroll: true }));
+    expect(place()).toEqual({ top: 338, bottom: 372 });
+
+    shrinkTo(326);
+    const painted = place();
+    expect(painted.bottom).toBe(326 - FOOTER - 8);
+
+    nextFrame();
+    expect(place()).toEqual(painted);
+  });
+
+  it('shows the answer a refused card kept, above the buttons its reason made taller, until the user moves the card', () => {
+    setWidth(390);
+    const { field, place, shrinkTo } = layOutField({
+      fieldTop: 380,
+      fieldHeight: 60,
+    });
+    expect(place().bottom).toBe(440);
+
+    draw({
+      requests: [
+        {
+          ...RETRY,
+          refusal: {
+            reason: 'Not sent: no answer',
+            closed: false,
+            forget: vi.fn(),
+          },
+        },
+      ],
+    });
+    expect(document.activeElement).not.toBe(field);
+    expect(place().bottom).toBe(457 - FOOTER - 8);
+
+    // The messages above the question settle after the reason is drawn.
+    shrinkTo(430);
+    expect(place().bottom).toBe(430 - FOOTER - 8);
+
+    act(() => {
+      field.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    shrinkTo(400);
+    expect(place().bottom).toBe(430 - FOOTER - 8);
+  });
+
+  it('takes a long answer’s lines in that same frame, so its field does not come back down', () => {
+    setWidth(390);
+    const { field, place, shrinkTo, nextFrame } = layOutField({
+      questionTop: 160,
+      fieldTop: 260,
+      fieldHeight: 130,
+    });
+    field.style.lineHeight = '24px';
+    field.value = 'x'.repeat(322);
+    act(() => field.focus({ preventScroll: true }));
+    field.setSelectionRange(232, 232);
+    expect(place()).toEqual({ top: 260, bottom: 390 });
+
+    shrinkTo(250);
+    const painted = place();
+    // 20px too many below the question: four lines of 24px are left of 130px.
+    expect(painted).toEqual({ top: 106, bottom: 202 });
+
+    nextFrame();
+    expect(place()).toEqual(painted);
+    expect(field.selectionStart).toBe(232);
+  });
+});
+
 describe('AnswerPopover', () => {
   it('hangs the thread’s own question from the pressed Answer button, named for the thread and with no header of its own', () => {
     draw();
@@ -299,87 +609,6 @@ describe('AnswerPopover', () => {
     ).toBeTruthy();
   });
 
-  it('draws each page its question passed once, in the order it passed them', async () => {
-    const asked = question(
-      'run-a',
-      'q-1',
-      'How should the webhook be retried?',
-    );
-    draw({
-      requests: [
-        {
-          ...asked,
-          item: {
-            ...asked.item,
-            payload: {
-              ...(asked.item.payload as Record<string, unknown>),
-              toolName: 'ask_user_question',
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'notes-plan',
-                  title: 'Notes plan',
-                  version: 1,
-                },
-                {
-                  kind: 'artifact',
-                  artifactId: 'retry-plan',
-                  title: 'Retry plan',
-                  version: 1,
-                },
-              ],
-            },
-          },
-        },
-      ],
-      pages: [RETRY_PLAN, NOTES_PLAN],
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(
-      [...panel()!.querySelectorAll<HTMLIFrameElement>('iframe')].map(
-        (frame) =>
-          /run-a\/([a-z-]+)/.exec(frame.getAttribute('src') ?? '')?.[1],
-      ),
-    ).toEqual(['notes-plan', 'retry-plan']);
-    expect(
-      panel()!.querySelector('[data-slot="question-attachment"]'),
-    ).toBeNull();
-  });
-
-  it('shows no page for a question that passed none, even one stored by an earlier build', async () => {
-    draw({
-      requests: [
-        {
-          ...RETRY,
-          item: {
-            ...RETRY.item,
-            payload: {
-              ...(RETRY.item.payload as Record<string, unknown>),
-              attachments: [
-                {
-                  kind: 'artifact',
-                  artifactId: 'retry-plan',
-                  title: 'Retry plan',
-                  version: 1,
-                },
-              ],
-            },
-          },
-        },
-      ],
-      pages: [RETRY_PLAN],
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(panel()!.querySelector('iframe')).toBeNull();
-    expect(panel()!.textContent).not.toContain('Retry plan');
-  });
-
   it('keeps a tall card whole inside its capped column, its actions at the foot, as the gallery does', () => {
     draw();
 
@@ -398,12 +627,6 @@ describe('AnswerPopover', () => {
     expect(
       column.querySelector('[data-slot="transcript-card-footer"]'),
     ).not.toBeNull();
-  });
-
-  it('draws nothing once the thread holds nothing to answer', () => {
-    draw({ requests: [] });
-
-    expect(panel()).toBeNull();
   });
 
   it('closes on a press outside it, and leaves a press on its own Answer button to that button', () => {

@@ -12,6 +12,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
+import { cn } from '../components/ui/utils';
 import type { TeamMeta } from './team-doc';
 
 /** Where a newly switched-on limit starts: low enough to mean something. */
@@ -29,9 +30,9 @@ export function TeamMetaDialog({
   open,
   busy,
   error,
+  heldReason = null,
   title,
   submitLabel,
-  busyLabel,
   initial,
   maxActiveTurnsCeiling,
   onClose,
@@ -40,9 +41,10 @@ export function TeamMetaDialog({
   open: boolean;
   busy: boolean;
   error?: string | null;
+  /** Why the team cannot be written right now; Save is off while it stands. */
+  heldReason?: string | null;
   title: string;
   submitLabel: string;
-  busyLabel: string;
   /** Prefill for editing an existing team's meta; omit for a blank form. */
   initial?: TeamMeta;
   /**
@@ -82,7 +84,7 @@ export function TeamMetaDialog({
     description,
   ]);
 
-  const canSubmit = !busy;
+  const canSubmit = !busy && heldReason === null;
 
   return (
     <Dialog open={open} onClose={onClose} title={title}>
@@ -118,10 +120,10 @@ export function TeamMetaDialog({
           label="Agents working at once"
           htmlFor="team-limit-turns"
           hint="How many agent calls of a run may work at the same time, at any depth; the rest wait their turn.">
-          <div className="flex min-h-[34px] items-center justify-between gap-[10px]">
+          <div className="flex min-h-[34px] items-center justify-between gap-x-[10px] gap-y-[4px] max-sm:flex-wrap">
             <label
               htmlFor="team-limit-turns"
-              className="flex min-w-0 items-center gap-2 text-sm">
+              className="flex min-w-0 items-center gap-2 text-sm max-sm:min-h-[34px]">
               <Switch
                 id="team-limit-turns"
                 checked={limited}
@@ -140,26 +142,33 @@ export function TeamMetaDialog({
                 aria-label="Agents working at once"
                 onChange={setMaxActiveTurns}
               />
-            ) : (
-              <span
-                data-slot="max-active-turns-ceiling"
-                className="truncate text-sm text-muted-foreground tabular-nums">
-                {maxActiveTurnsCeiling === null
-                  ? 'this Mac’s ceiling'
-                  : `up to ${maxActiveTurnsCeiling}, this Mac’s ceiling`}
-              </span>
-            )}
+            ) : null}
+            <span
+              data-slot="max-active-turns-ceiling"
+              className={cn(
+                'text-sm text-muted-foreground tabular-nums max-sm:w-full',
+                limited && 'sm:hidden',
+              )}>
+              {maxActiveTurnsCeiling === null
+                ? 'this Mac’s ceiling'
+                : `up to ${maxActiveTurnsCeiling}, this Mac’s ceiling`}
+            </span>
           </div>
         </Field>
+        {heldReason === null ? null : (
+          <p role="status" className="m-0 type-meta text-attention">
+            {heldReason}
+          </p>
+        )}
         {error ? <ErrorText>{error}</ErrorText> : null}
-        <div className="flex justify-end gap-2">
+        <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <SubmitButton
             name={name}
             busy={busy}
-            busyLabel={busyLabel}
+            held={heldReason !== null}
             submitLabel={submitLabel}
           />
         </div>
@@ -171,18 +180,18 @@ export function TeamMetaDialog({
 function SubmitButton({
   name,
   busy,
-  busyLabel,
+  held,
   submitLabel,
 }: {
   name: LiveValue<string>;
   busy: boolean;
-  busyLabel: string;
+  held: boolean;
   submitLabel: string;
 }): React.JSX.Element {
   const empty = useLiveValueFact(name, (text) => text.trim().length === 0);
   return (
-    <Button type="submit" disabled={busy || empty}>
-      {busy ? busyLabel : submitLabel}
+    <Button type="submit" busy={busy} disabled={empty || held}>
+      {submitLabel}
     </Button>
   );
 }

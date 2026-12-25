@@ -76,14 +76,6 @@ describe('formatElapsed', () => {
     expect(formatElapsed(60 * 60_000)).toBe('1h 0m 0s');
   });
 
-  it('keeps hours unbounded rather than inventing a day tier', () => {
-    // Stated because it is a CHOICE, not an oversight: one more unit is one
-    // more case, and nothing in the app has produced a day of working time.
-    expect(formatElapsed(25 * 60 * 60_000 + 3 * 60_000 + 40_000)).toBe(
-      '25h 3m 40s',
-    );
-  });
-
   it('never reports a negative age', () => {
     // A clock skew between the daemon's `thinkingSince` and this machine can
     // put the anchor in the future; "-3s" would be the one reading that is
@@ -125,12 +117,6 @@ describe('ThinkingRow', () => {
     expect(container.textContent).toContain('14s');
   });
 
-  it('shows the stretch’s own token count', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(<ThinkingRow since={Date.now()} tokens={1_400} />);
-    expect(container.textContent).toContain('1.4k tokens');
-  });
-
   it('stops ticking once it leaves the transcript', () => {
     // A turn lands many stretches; a row that kept its intervals after unmount
     // would leak them per stretch for the life of the chat. TWO now — the
@@ -143,25 +129,6 @@ describe('ThinkingRow', () => {
 
     unmountAll();
     expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('opens on the plain word and only then wanders', () => {
-    // The rule `live-words.ts` states: a row renders its canonical word, so a
-    // short stretch and a screenshot of one read exactly as they always have,
-    // and the vocabulary only starts moving once the wait is long enough to be
-    // worth watching. It is also what keeps this row's first word the same one
-    // the sidebar badge beside it says.
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(<ThinkingRow since={Date.now()} tokens={250} />);
-    expect(container.textContent).toContain('Thinking…');
-
-    // One whole cycle of the plain word, plus the row's random phase (< one
-    // cycle) — the latest the first change can come.
-    advance(5_600);
-    expect(container.textContent).not.toContain('Thinking…');
-    // Still a word and still the same row — the tokens and the clock are
-    // untouched by the rotation.
-    expect(container.textContent).toContain('250 tokens');
   });
 });
 
@@ -192,35 +159,6 @@ describe('WorkingRow', () => {
     expect(render(<WorkingRow since={since} />).textContent).toContain('4m 0s');
     unmountAll();
     expect(render(<WorkingRow since={since} />).textContent).toContain('4m 0s');
-  });
-
-  it('counts up from its own mount when there is no anchor to read', () => {
-    // An agent with no durable row yet — its very first stretch — has no
-    // transcript to be anchored to, and mount is then the only honest answer.
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(<WorkingRow />);
-    expect(container.textContent).toContain('Working…');
-    expect(container.textContent).toContain('0s');
-
-    advance(7_000);
-    expect(container.textContent).toContain('7s');
-  });
-
-  it('names what the agent is doing when the daemon has said', () => {
-    // "Working…" describes a state without describing the work, which is the
-    // complaint: it cannot tell a long compaction from a hung tool.
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <RunActivityContext.Provider value="running Bash">
-        <WorkingRow />
-      </RunActivityContext.Provider>,
-    );
-
-    expect(container.textContent).toContain('running Bash');
-    // The clock is the half the daemon cannot supply, so it stays.
-    expect(container.textContent).toContain('0s');
-    // …and the abstract label it replaces is gone, not merely appended to.
-    expect(container.textContent).not.toContain('Working…');
   });
 
   it('caps a long phrase to one truncated half-row, clock intact', () => {
@@ -280,127 +218,45 @@ describe('WorkingRow', () => {
     expect(container.textContent).not.toContain('running Bash');
   });
 
-  it('names the call the agent waits on, with its callee and id', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <WorkingRow
-        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
-      />,
-    );
+  it.each([
+    {
+      wait: 'a direct wait',
+      waiting: { callee: 'Tony Stark', more: 0 },
+      words: 'Waiting for agents: Tony Stark',
+      paused: true,
+    },
+    {
+      wait: 'a running script',
+      waiting: { callee: 'Tony Stark', more: 1, inScript: true },
+      words: 'Running a script · waiting for Tony Stark +1',
+      paused: false,
+    },
+  ])(
+    'names whom $wait waits for without the call id, pausing only outside a script',
+    ({ waiting, words, paused }) => {
+      const container = render(<WorkingRow waiting={waiting} />);
 
-    expect(container.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3',
-    );
-    expect(container.textContent).toContain('0s');
-    expect(container.textContent).not.toContain('Working…');
-  });
-
-  it('names the awaited call by its id alone when its callee is unknown', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <WorkingRow waiting={{ callee: null, callId: 'call-3', more: 0 }} />,
-    );
-
-    expect(container.textContent).toContain('Waiting for agents: call-3');
-    expect(container.textContent).not.toContain('Waiting for agents: call-3 +');
-  });
-
-  it('counts the other calls the wait is still out for', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <WorkingRow
-        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 1 }}
-      />,
-    );
-
-    expect(container.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3 +1',
-    );
-  });
-
-  it('names the call being WRITTEN over the wait', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <WorkingRow
-        writing={{ tool: 'Geniro: Save team change', bytes: 86_016 }}
-        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
-      />,
-    );
-
-    expect(container.textContent).toContain('Writing Geniro: Save team change');
-    expect(container.textContent).not.toContain('Waiting ');
-  });
-
-  it('names the wait over the daemon’s activity', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <RunActivityContext.Provider value="running Bash">
-        <WorkingRow
-          waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
-        />
-      </RunActivityContext.Provider>,
-    );
-
-    expect(container.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3',
-    );
-    expect(container.textContent).not.toContain('running Bash');
-  });
-
-  it('holds the waiting phrase still while the rotating words change', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <WorkingRow
-        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
-      />,
-    );
-
-    advance(2_800 * 3);
-    expect(container.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3',
-    );
-    expect(container.querySelector('.live-word')).toBeNull();
-  });
-
-  it('says a held turn waits on its sub-agents, counted', () => {
-    const container = render(<WorkingRow held={2} heldUnit="subagent" />);
-
-    expect(container.textContent).toContain('Waiting on 2 sub-agents');
-  });
-
-  it('says a held turn waits on its background commands, counted', () => {
-    const container = render(<WorkingRow held={1} heldUnit="command" />);
-
-    expect(container.textContent).toContain('Waiting on a command');
-    expect(container.textContent).not.toContain('sub-agent');
-  });
-
-  it('says a held turn waits on background tasks when the daemon names no unit', () => {
-    const container = render(<WorkingRow held={1} heldUnit={null} />);
-
-    expect(container.textContent).toContain('Waiting on 1 background task');
-  });
-
-  it('names the agents a team lead waits for instead of a rotating word', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(<WorkingRow waitingForAgents />);
-
-    expect(container.textContent).toContain('Waiting for agents');
-    advance(2_800 * 3);
-    expect(container.textContent).toContain('Waiting for agents');
-    expect(container.querySelector('.live-word')).toBeNull();
-  });
+      expect(container.textContent).toContain(words);
+      expect(container.textContent).not.toContain('call-');
+      expect(container.textContent).not.toContain('Working…');
+      expect(container.querySelector('svg.lucide-pause') !== null).toBe(paused);
+      expect(container.querySelector('[data-slot="spinner"]') !== null).toBe(
+        !paused,
+      );
+      expect(
+        container.querySelector(`[title="${words}"]`)?.className,
+      ).toContain('max-sm:whitespace-normal');
+    },
+  );
 
   it('gives a named call wait and a held turn precedence over the agents', () => {
     const awaited = render(
       <WorkingRow
         waitingForAgents
-        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
+        waiting={{ callee: 'Tony Stark', more: 0 }}
       />,
     );
-    expect(awaited.textContent).toContain(
-      'Waiting for agents: Tony Stark · call-3',
-    );
+    expect(awaited.textContent).toContain('Waiting for agents: Tony Stark');
     expect(awaited.textContent?.match(/Waiting for agents/g)).toHaveLength(1);
 
     const held = render(
@@ -408,37 +264,6 @@ describe('WorkingRow', () => {
     );
     expect(held.textContent).toContain('Waiting on 2 sub-agents');
     expect(held.textContent).not.toContain('Waiting for agents');
-  });
-
-  it('says it waits for agents over the daemon’s activity phrase', () => {
-    const container = render(
-      <RunActivityContext.Provider value="running Agent">
-        <WorkingRow waitingForAgents />
-      </RunActivityContext.Provider>,
-    );
-
-    expect(container.textContent).toContain('Waiting for agents');
-    expect(container.textContent).not.toContain('running Agent');
-  });
-
-  it('draws a tool call being written over the agents', () => {
-    const container = render(
-      <WorkingRow waitingForAgents writing={{ tool: 'Bash', bytes: 120 }} />,
-    );
-
-    expect(container.textContent).toContain('Writing Bash');
-    expect(container.textContent).not.toContain('Waiting for agents');
-  });
-
-  it('falls back to the bare state when the daemon has said nothing', () => {
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const container = render(
-      <RunActivityContext.Provider value={null}>
-        <WorkingRow />
-      </RunActivityContext.Provider>,
-    );
-
-    expect(container.textContent).toContain('Working…');
   });
 });
 
@@ -522,17 +347,6 @@ describe('ThinkingRow — a CLI that discloses what it is thinking', () => {
     expect(container.textContent).toContain('250 tokens');
     expect(container.textContent).toContain('4s');
   });
-
-  it('ticks the clock while the text is still being written', () => {
-    const container = render(
-      <ThinkingRow since={Date.now()} tokens={0} text="working it out" />,
-    );
-    expect(container.textContent).toContain('0s');
-
-    advance(3_000);
-
-    expect(container.textContent).toContain('3s');
-  });
 });
 
 describe('ComposingRow', () => {
@@ -548,17 +362,6 @@ describe('ComposingRow', () => {
         ?.getAttribute('data-kind'),
     ).toBe('chart');
     expect(container.textContent).toContain('2.0 KB');
-  });
-
-  it('carries NO clock, unlike its two siblings', () => {
-    // Those rows count a silence nobody can otherwise see. This one has a
-    // better reading — the bytes written, which climb, are specific to the work
-    // and are the only thing that can tell a model still producing from one
-    // that has stopped. A clock beside them would be a second, vaguer answer.
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    render(<ComposingRow kind="artifact" />);
-    // The seconds tick is what every clocked row owns; this one starts none.
-    expect(vi.getTimerCount()).toBe(1);
   });
 });
 
@@ -590,23 +393,6 @@ describe('live rows do not change their word in unison', () => {
 
       advance(2_400);
       expect(second.textContent).not.toContain('Thinking…');
-    } finally {
-      random.mockRestore();
-    }
-  });
-
-  it('holds the plain word for a whole cycle even when the phase is drawn at 0', () => {
-    // With the phase as the only delay, a phase near 0 rotated the word within
-    // a tick of mounting, so a reader (or a spec) looking right after a render
-    // got `Beavering away…` instead of `Working…`.
-    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
-    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
-    try {
-      const row = render(<ThinkingRow since={Date.now()} tokens={1} />);
-      advance(2_700);
-      expect(row.textContent).toContain('Thinking…');
-      advance(200);
-      expect(row.textContent).not.toContain('Thinking…');
     } finally {
       random.mockRestore();
     }

@@ -1,4 +1,14 @@
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
+import { setImmediate } from 'node:timers/promises';
+
+/** A request needs several turns to be answered: its connection, its bytes, its handler, its answer. */
+const TURNS_PER_YIELD = 4;
+
+/** Lets the requests waiting on the event loop be answered before the caller goes on. */
+export async function yieldToEventLoop(): Promise<void> {
+  for (let turn = 0; turn < TURNS_PER_YIELD; turn += 1) {
+    await setImmediate();
+  }
+}
 
 /** How long a chain of synchronous statements may hold the event loop before it gives up a turn. */
 export const EVENT_LOOP_SLICE_MS = 50;

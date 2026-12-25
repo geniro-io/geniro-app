@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GROUP_KILL_GRACE_MS } from '../../utils/kill-tree';
+import { usageFiguresFrom } from '../../utils/usage-figures';
 import type { AgentEvent, AgentTurnInput, TurnIo } from '../adapter.types';
 import {
   CODEX_ACTIVE_WRITER_RETRIES,
@@ -253,6 +254,13 @@ describe('opening a conversation', () => {
     });
   });
 
+  it('names the user’s message the turn starts with', () => {
+    openSession(turnInput({ messageId: 'row-1' }));
+    expect(frameFor('turn/start').params).toMatchObject({
+      clientUserMessageId: 'row-1',
+    });
+  });
+
   it('sends pasted images as local image inputs ahead of the words', () => {
     openSession(
       turnInput({
@@ -277,7 +285,7 @@ describe('opening a conversation', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'codex: the handshake failed: unsupported client',
+        message: 'Codex: the handshake failed: unsupported client',
       },
     ]);
     expect(
@@ -309,7 +317,7 @@ describe('opening a conversation', () => {
       {
         type: 'error',
         message:
-          'codex could not reopen this conversation: its reply was 9677834 characters, too long to read as one line',
+          'Codex could not reopen this conversation: its reply was 9677834 characters, too long to read as one line',
       },
     ]);
     expect(frames().some((frame) => frame.method === 'turn/start')).toBe(false);
@@ -446,7 +454,7 @@ describe('a thread another codex process holds', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: 'error' });
     expect((events[0] as { message: string }).message).toContain(
-      'another codex process has it open',
+      'another Codex process has it open',
     );
     // A fresh thread's id would replace the run's session for good.
     expect(frames().some((frame) => frame.method === 'thread/start')).toBe(
@@ -684,7 +692,7 @@ describe('a turn', () => {
         type: 'notice',
         severity: 'info',
         message:
-          'codex ran this turn on gpt-5.4-mini instead of gpt-5.5 (safety).',
+          'Codex ran this turn on gpt-5.4-mini instead of gpt-5.5 (safety).',
       },
       { type: 'turn_model', model: 'gpt-5.4-mini' },
     ]);
@@ -788,7 +796,7 @@ describe('a turn', () => {
     const [unnamed] = failedWith(openSession());
     expect(unnamed).toMatchObject({ type: 'error' });
     expect(unnamed && 'message' in unnamed ? unnamed.message : '').toBe(
-      `${refused.message} This chat runs on codex's default model, which the \`model\` line of codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`,
+      `${refused.message} This chat runs on Codex's default model, which the \`model\` line of Codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`,
     );
     expect(
       failedWith(openSession(turnInput({ model: 'gpt-6.1-sol' }))),
@@ -845,7 +853,7 @@ describe('a turn', () => {
       {
         type: 'notice',
         severity: 'warning',
-        message: 'codex: stream disconnected — retrying',
+        message: 'Codex: stream disconnected — retrying',
       },
     ]);
   });
@@ -1583,7 +1591,7 @@ describe('later turns on the kept process', () => {
     expect(emitted).toEqual([
       {
         type: 'error',
-        message: 'codex: could not open this turn: no policy for this turn',
+        message: 'Codex: could not open this turn: no policy for this turn',
       },
     ]);
   });
@@ -2495,7 +2503,7 @@ describe('later turns on the kept process', () => {
             id: frameFor('thread/backgroundTerminals/list').id,
             result: listed(['dev', '9']),
           }),
-        'codex did not list it as running',
+        'Codex did not list it as running',
       ],
       [
         'codex refuses the listing',
@@ -2504,7 +2512,7 @@ describe('later turns on the kept process', () => {
             id: frameFor('thread/backgroundTerminals/list').id,
             error: { code: -32600, message: 'experimental api required' },
           }),
-        'codex refused to list its running commands (experimental api required)',
+        'Codex refused to list its running commands (experimental api required)',
       ],
       [
         'codex cannot end it',
@@ -2518,7 +2526,7 @@ describe('later turns on the kept process', () => {
             result: { terminated: false },
           });
         },
-        'codex reported it could not end it',
+        'Codex reported it could not end it',
       ],
     ])(
       'says the command may still be running when %s',
@@ -2705,7 +2713,7 @@ describe('later turns on the kept process', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'codex: starting the turn failed: model not available',
+        message: 'Codex: starting the turn failed: model not available',
       },
     ]);
     expect(
@@ -3126,7 +3134,7 @@ describe('reopening only', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'codex could not reopen this conversation: thread not found',
+        message: 'Codex could not reopen this conversation: thread not found',
       },
     ]);
     expect(frames().some((frame) => frame.method === 'thread/start')).toBe(
@@ -4030,6 +4038,215 @@ describe('what a turn spends', () => {
     expect(facts[1]?.patch.usage).toMatchObject({
       last: { totalTokens: 16_000 },
       modelContextWindow: 258400,
+    });
+  });
+
+  // The readings and their order are codex 0.177.4's, measured against a fake
+  // model provider.
+  describe('counting from what the thread had already spent', () => {
+    const counted = (
+      turnId: string,
+      total: [number, number],
+      last: [number, number],
+    ) => {
+      const breakdown = ([input, output]: [number, number]) => ({
+        totalTokens: input + output,
+        inputTokens: input,
+        outputTokens: output,
+      });
+      return {
+        method: 'thread/tokenUsage/updated',
+        params: {
+          threadId: THREAD,
+          turnId,
+          tokenUsage: {
+            total: breakdown(total),
+            last: breakdown(last),
+            modelContextWindow: 258400,
+          },
+        },
+      };
+    };
+    const end = (session: CodexSession, turnId: string, status = 'completed') =>
+      feed(session, {
+        method: 'turn/completed',
+        params: { threadId: THREAD, turn: { id: turnId, status } },
+      });
+    /** What the live plane added, as [input, output]. */
+    const live = (events: AgentEvent[]) => {
+      let input = 0;
+      let output = 0;
+      for (const event of events) {
+        if (event.type === 'usage_progress') {
+          input += event.inputTokens ?? 0;
+          output += event.outputTokens ?? 0;
+        }
+      }
+      return [input, output];
+    };
+    /** A kept process whose first turn left its thread at 300 in, 21 out. */
+    const afterOneTurn = () => {
+      const session = openSession();
+      acceptTurnStart(session);
+      feed(session, counted(TURN, [100, 7], [100, 7]));
+      feed(session, counted(TURN, [300, 21], [200, 14]));
+      end(session, TURN);
+      return session;
+    };
+    const nextTurn = (session: CodexSession) => {
+      session.openTurn(io(), turnInput());
+      acceptTurnStart(session, 'next');
+    };
+
+    it('spends only the new request on the first turn of a reopened thread', () => {
+      const session = openSession(turnInput({ resumeSessionId: THREAD }));
+      const replayed = feed(session, counted('earlier', [300, 21], [200, 14]));
+      acceptTurnStart(session);
+      const events = feed(session, counted(TURN, [600, 42], [300, 21]));
+
+      expect(replayed).toEqual([
+        {
+          type: 'context_progress',
+          contextTokens: 214,
+          contextWindowTokens: 258400,
+          contextModel: 'gpt-5.5',
+        },
+      ]);
+      expect(live(events)).toEqual([300, 21]);
+      expect(usageOf(end(session, TURN))).toMatchObject({
+        inputTokens: 300,
+        outputTokens: 21,
+      });
+    });
+
+    it.each([
+      ['on the kept process', false],
+      ['right after a reopen', true],
+    ])(
+      'does not spend again the count a compaction %s restates first',
+      (_name, reopened) => {
+        let session: CodexSession;
+        if (reopened) {
+          session = openSession(
+            turnInput({ resumeSessionId: THREAD, prompt: '/compact' }),
+          );
+          feed(session, counted('earlier', [300, 21], [200, 14]));
+        } else {
+          session = afterOneTurn();
+          session.openTurn(io(), turnInput({ prompt: '/compact' }));
+        }
+        feed(session, {
+          method: 'turn/started',
+          params: { threadId: THREAD, turn: { id: 'compaction' } },
+        });
+        const events = [
+          counted('compaction', [300, 21], [200, 14]),
+          counted('compaction', [600, 42], [300, 21]),
+          counted('compaction', [600, 42], [0, 0]),
+        ].flatMap((reading) => feed(session, reading));
+
+        expect(live(events)).toEqual([300, 21]);
+        expect(usageOf(end(session, 'compaction'))).toMatchObject({
+          inputTokens: 300,
+          outputTokens: 21,
+        });
+      },
+    );
+
+    // A stop before the reply, and a refusal at the usage limit.
+    it.each(['interrupted', 'failed'])(
+      'records nothing for a %s turn that only had the last count restated',
+      (status) => {
+        const session = afterOneTurn();
+        nextTurn(session);
+        const events = feed(session, counted('next', [300, 21], [200, 14]));
+
+        expect(live(events)).toEqual([0, 0]);
+        expect(end(session, 'next', status).at(-1)).not.toHaveProperty('usage');
+      },
+    );
+
+    it('gives the ledger nothing for a completed turn that asked nothing', () => {
+      const session = afterOneTurn();
+      nextTurn(session);
+      feed(session, counted('next', [300, 21], [200, 14]));
+
+      const usage = usageOf(end(session, 'next'));
+      expect(usage).toMatchObject({ contextTokens: 214 });
+      expect(usageFiguresFrom({ usage })).toBeNull();
+    });
+
+    it('gives the ledger nothing when a reopened thread only replayed its count', () => {
+      const session = openSession(turnInput({ resumeSessionId: THREAD }));
+      feed(session, counted('earlier', [300, 21], [200, 14]));
+      acceptTurnStart(session);
+
+      expect(
+        usageFiguresFrom({ usage: usageOf(end(session, TURN)) }),
+      ).toBeNull();
+    });
+
+    it('counts what was taken off a running turn once, whatever codex sends after', () => {
+      const session = openSession();
+      acceptTurnStart(session);
+      feed(session, counted(TURN, [19, 4], [19, 4]));
+
+      expect(session.takeUnrecordedUsage()).toMatchObject({
+        inputTokens: 19,
+        outputTokens: 4,
+      });
+      expect(session.takeUnrecordedUsage()).toBeNull();
+      feed(session, counted(TURN, [19, 4], [19, 4]));
+      const later = feed(session, counted(TURN, [30, 6], [11, 2]));
+
+      expect(live(later)).toEqual([11, 2]);
+      expect(usageOf(end(session, TURN))).toMatchObject({
+        inputTokens: 11,
+        outputTokens: 2,
+      });
+    });
+
+    it('still records the turn of a provider that counts no tokens', () => {
+      const session = openSession();
+      acceptTurnStart(session);
+
+      expect(
+        usageFiguresFrom({ usage: usageOf(end(session, TURN)) }),
+      ).not.toBeNull();
+    });
+
+    it('still records a sub-agent’s spend on such a turn', () => {
+      const session = afterOneTurn();
+      nextTurn(session);
+      feed(session, {
+        method: 'thread/tokenUsage/updated',
+        params: reading(
+          SUB,
+          { input: 10_000, output: 100 },
+          { input: 10_000, output: 100 },
+        ),
+      });
+      feed(session, counted('next', [300, 21], [200, 14]));
+
+      expect(usageOf(end(session, 'next', 'interrupted'))).toMatchObject({
+        inputTokens: 10_000,
+        outputTokens: 100,
+      });
+    });
+
+    it('counts the first request after codex reset the thread’s total', () => {
+      const session = afterOneTurn();
+      nextTurn(session);
+      const events = [
+        counted('next', [300, 21], [200, 14]),
+        counted('next', [50, 5], [50, 5]),
+      ].flatMap((reading) => feed(session, reading));
+
+      expect(live(events)).toEqual([50, 5]);
+      expect(usageOf(end(session, 'next'))).toMatchObject({
+        inputTokens: 50,
+        outputTokens: 5,
+      });
     });
   });
 });

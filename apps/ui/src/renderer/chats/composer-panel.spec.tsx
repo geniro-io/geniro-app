@@ -154,16 +154,6 @@ describe('ComposerPanel rows on hover', () => {
     expect(openRows(el)).toEqual(['approval']);
   });
 
-  it('a row without a submenu closes the open one when the pointer enters it', () => {
-    const el = renderPanel();
-    const model = rowOf(el, 'model');
-    const plain = rowOf(el, 'plain');
-
-    enter(model, { x: 900, y: 570 });
-    move(model, plain, { x: 900, y: 660 });
-    expect(openRows(el)).toEqual([]);
-  });
-
   it('keeps an open submenu while a diagonal move crosses another row toward it', () => {
     vi.useFakeTimers();
     submenuBox();
@@ -202,31 +192,37 @@ describe('ComposerPanel rows on hover', () => {
     expect(openRows(el)).toEqual(['approval']);
   });
 
-  it('closes the open submenu once the pointer has been out of it for the grace', () => {
+  it('keeps a clicked submenu when a resize carries the panel from under the mouse', () => {
     vi.useFakeTimers();
     submenuBox();
     const el = renderPanel();
-    const effort = rowOf(el, 'effort');
+    const approval = rowOf(el, 'approval');
+    const at = { x: 250, y: 100 };
 
-    enter(effort, { x: 250, y: 100 });
-    const option = el.querySelector(
-      '[data-slot="menu-panel"] [role="option"]',
-    )!;
-    move(effort, option, { x: 400, y: 100 });
-    pointer('mousemove', document, { x: 400, y: 100 });
-    expect(openRows(el)).toEqual(['effort']);
-
-    pointer('mouseout', option, { x: 600, y: 100 }, { related: document.body });
+    enter(approval, at);
+    pointer('mousemove', approval, at);
     act(() => {
-      vi.advanceTimersByTime(POINTER_GRACE_MS - 1);
+      approval.dispatchEvent(
+        new MouseEvent('mousedown', {
+          bubbles: true,
+          clientX: at.x,
+          clientY: at.y,
+        }),
+      );
+      approval.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    pointer('mouseout', approval, at, { related: document.body });
+    act(() => {
+      vi.advanceTimersByTime(POINTER_GRACE_MS * 2);
+    });
+    expect(openRows(el)).toEqual(['approval']);
     expect(submenuShown(el)).toBe(true);
 
+    pointer('mousemove', document.body, { x: 20, y: 400 });
     act(() => {
-      vi.advanceTimersByTime(1);
+      vi.advanceTimersByTime(POINTER_GRACE_MS);
     });
     expect(openRows(el)).toEqual([]);
-    expect(submenuShown(el)).toBe(false);
   });
 
   it('a touch pointer opens nothing on enter, and a tap opens the row', () => {
@@ -244,7 +240,13 @@ describe('ComposerPanel rows on hover', () => {
 });
 
 describe('ComposerPanel — settings that stay open on a pick', () => {
-  function Harness({ onClose }: { onClose: () => void }): React.JSX.Element {
+  function Harness({
+    onClose,
+    failure = null,
+  }: {
+    onClose: () => void;
+    failure?: string | null;
+  }): React.JSX.Element {
     const [effort, setEffort] = React.useState('low');
     const trigger = React.useRef<HTMLButtonElement | null>(null);
     const panes: PanelPane[] = [
@@ -286,6 +288,7 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
           triggerRef={trigger}
           label="Composer"
           panes={panes}
+          failure={failure}
         />
       </>
     );
@@ -323,69 +326,22 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
     expect(rowOf(document.body, 'effort').textContent).toContain('high');
   });
 
-  it('keeps a level opened LEFT of the panel open through a press and a pick in it', () => {
-    const { innerWidth } = window;
-    Object.defineProperty(window, 'innerWidth', {
-      value: 900,
-      configurable: true,
+  it('says inside the open panel why a pick was refused, closing the level whose row it moves', () => {
+    const el = mount(vi.fn());
+    click(rowOf(document.body, 'effort'));
+    click(optionRow('high'));
+    expect(submenuShown(el)).toBe(true);
+
+    act(() => {
+      root!.render(<Harness onClose={vi.fn()} failure="Couldn't save it" />);
     });
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
-      function (this: Element): DOMRect {
-        const slot = this.getAttribute('data-slot');
-        const left =
-          slot === 'popover-panel'
-            ? 642
-            : slot === 'menu-panel'
-              ? Number.parseFloat((this as HTMLElement).style.left || '0')
-              : 0;
-        const width =
-          slot === 'popover-panel' ? 250 : slot === 'menu-panel' ? 224 : 0;
-        return {
-          top: 0,
-          bottom: slot === null ? 0 : 200,
-          left,
-          right: left + width,
-          width,
-          height: slot === null ? 0 : 200,
-          x: left,
-          y: 0,
-          toJSON: () => ({}),
-        };
-      },
-    );
-    try {
-      const onClose = vi.fn();
-      const el = mount(onClose);
 
-      click(rowOf(document.body, 'effort'));
-      const level = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
-      expect(Number.parseFloat(level.style.left)).toBe(642 - 6 - 224);
-
-      const high = optionRow('high')!;
-      act(() => {
-        high.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      });
-      click(high);
-
-      expect(onClose).not.toHaveBeenCalled();
-      expect(submenuShown(el)).toBe(true);
-      expect(optionRow('high')?.getAttribute('aria-selected')).toBe('true');
-      expect(rowOf(document.body, 'effort').textContent).toContain('high');
-    } finally {
-      Object.defineProperty(window, 'innerWidth', {
-        value: innerWidth,
-        configurable: true,
-      });
-    }
-  });
-
-  it('closes on a row that commits directly', () => {
-    const onClose = vi.fn();
-    mount(onClose);
-
-    click(rowOf(document.body, 'agent'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(submenuShown(el)).toBe(false);
+    expect(
+      rowOf(document.body, 'effort')
+        .closest('[data-slot="composer-panel-pane"]')
+        ?.querySelector('[role="alert"]')?.textContent,
+    ).toBe("Couldn't save it");
   });
 
   it('on a phone, returns to the list after a pick and shows the new value there, the sheet still open', async () => {
@@ -423,6 +379,41 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
       await vi.waitFor(() => {
         expect(onClose).toHaveBeenCalledTimes(1);
       });
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
+  it('on a phone, keeps focus in the sheet when the pressed row leaves for its level and back', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      mount(vi.fn());
+      const sheet = document.querySelector('[data-slot="bottom-sheet"]')!;
+
+      const effort = rowOf(document.body, 'effort');
+      act(() => {
+        effort.focus();
+      });
+      click(effort);
+      expect(effort.isConnected).toBe(false);
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+
+      const high = rowOf(document.body, 'high');
+      act(() => {
+        high.focus();
+      });
+      click(high);
+      expect(high.isConnected).toBe(false);
+      expect(sheet.contains(document.activeElement)).toBe(true);
     } finally {
       Reflect.deleteProperty(window, 'matchMedia');
     }

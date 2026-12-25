@@ -370,6 +370,57 @@ function useFullscreen(ref: React.RefObject<HTMLElement | null>): {
   return { active, toggle };
 }
 
+/** The card of a dialog that holds one picture: as wide as the picture, never past the window. */
+export const IMAGE_CARD_CLASS = 'w-fit max-w-[min(92vw,64rem)]';
+
+/** The picture with its zoom, pan and full-screen controls, for a dialog of the caller's own. */
+export function ImageStage({
+  src,
+  alt,
+  children,
+}: {
+  src: string;
+  alt?: string;
+  /** Drawn over the picture: a set's arrows. */
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  /** The box the full-screen control hands to the browser — see `ZoomControls`. */
+  const stageRef = React.useRef<HTMLDivElement>(null);
+  return (
+    <div ref={stageRef} className="relative bg-card">
+      <TransformWrapper
+        // KEYED ON THE PICTURE. The wrapper holds the scale and the offset in
+        // its own state, so without this a set stepped through at 4× would
+        // hand each new picture the previous one's transform — a screenshot
+        // opening already zoomed into a corner of the last one.
+        key={src}
+        minScale={MIN_SCALE}
+        maxScale={MAX_SCALE}
+        initialScale={MIN_SCALE}
+        centerOnInit
+        // `limitToBounds` is what makes MIN_SCALE mean fit-to-window: the
+        // content can be pushed no further than its own scaled edges, so a
+        // picture at rest cannot be dragged off into empty card.
+        limitToBounds
+        // Right-click panning off: the library prevents that mousedown, and
+        // macOS then raises no context menu over the picture.
+        panning={{ allowRightClickPan: false }}
+        wheel={{ step: 0.12 }}
+        doubleClick={{ mode: 'toggle', step: 1.5 }}>
+        {/* The render-prop child: `useControls()`, `ref` and `onInit` all hand
+              back handles that do nothing here. */}
+        {(api) => (
+          <>
+            <ZoomControls stageRef={stageRef} api={api} />
+            <ZoomableSurface src={src} alt={alt} api={api} />
+          </>
+        )}
+      </TransformWrapper>
+      {children}
+    </div>
+  );
+}
+
 /**
  * One image at the size the window allows, over a modal backdrop — zoomable,
  * pannable, and resettable to the size it opened at.
@@ -419,8 +470,6 @@ export function ImageViewer({
   position?: { index: number; count: number };
 }): React.JSX.Element | null {
   const browsing = onPrev !== undefined || onNext !== undefined;
-  /** The box the full-screen control hands to the browser — see `ZoomControls`. */
-  const stageRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     if (!open || !browsing) {
@@ -463,51 +512,8 @@ export function ImageViewer({
       // form, which wants the whole card, while this one holds a picture whose
       // size is the picture's. A 100×50 image in a 64rem card is a postage
       // stamp adrift in an empty window.
-      className="w-fit max-w-[min(92vw,64rem)]">
-      <div ref={stageRef} className="relative bg-card">
-        <TransformWrapper
-          // KEYED ON THE PICTURE. The wrapper holds the scale and the offset in
-          // its own state, so without this a set stepped through at 4× would
-          // hand each new picture the previous one's transform — a screenshot
-          // opening already zoomed into a corner of the last one.
-          key={src}
-          minScale={MIN_SCALE}
-          maxScale={MAX_SCALE}
-          initialScale={MIN_SCALE}
-          centerOnInit
-          // `limitToBounds` is what makes MIN_SCALE mean fit-to-window: the
-          // content can be pushed no further than its own scaled edges, so a
-          // picture at rest cannot be dragged off into empty card.
-          limitToBounds
-          // RIGHT-CLICK PANNING OFF, and this is what restores the right-click
-          // MENU over the open picture. The library's mousedown handler calls
-          // `preventDefault()` for every button it is willing to pan with, and
-          // `allowRightClickPan` defaults to true — so button 2 was prevented
-          // too. On macOS the context menu is dispatched FROM that mousedown,
-          // so preventing it suppresses the `contextmenu` event, and with it
-          // the `context-menu` event `main/context-menu.ts` builds Copy Image
-          // from. Reported twice as the same thing: the picture "не
-          // воспринимается как изображение" — right-clicking it did nothing,
-          // while right-clicking the thumbnail (outside this wrapper) worked.
-          // Nothing is lost: left-drag pans, and no one right-drags a picture.
-          panning={{ allowRightClickPan: false }}
-          wheel={{ step: 0.12 }}
-          doubleClick={{ mode: 'toggle', step: 1.5 }}>
-          {/* The RENDER-PROP child, which is the only route to the library's
-              API that actually binds here. `useControls()` hands back handles
-              captured before the wrapper attaches its instance, and both `ref`
-              and `onInit` left it null — verified in the running app, where the
-              wheel zoomed to 800% while every button and the click did nothing,
-              and the Full screen control in the same component worked, so React
-              itself was fine. The API arrives as an argument here, so there is
-              nothing to be null. */}
-          {(api) => (
-            <>
-              <ZoomControls stageRef={stageRef} api={api} />
-              <ZoomableSurface src={src} alt={alt} api={api} />
-            </>
-          )}
-        </TransformWrapper>
+      className={IMAGE_CARD_CLASS}>
+      <ImageStage src={src} alt={alt}>
         {browsing ? (
           <>
             <Button
@@ -532,7 +538,7 @@ export function ImageViewer({
             </Button>
           </>
         ) : null}
-      </div>
+      </ImageStage>
       {description === undefined ? null : (
         <p
           data-slot="image-viewer-description"

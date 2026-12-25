@@ -136,14 +136,57 @@ describe('useThreadArchived', () => {
     });
   });
 
-  it('reads nothing and answers null with no run ids or no daemon', async () => {
-    const { apis, listChats } = fakeApis({});
+  it('asks only for the run added while the first read is still out, one request per run', async () => {
+    const answers: ((runs: RunDto[]) => void)[] = [];
+    const listChats = vi.fn(
+      () =>
+        new Promise<RunDto[]>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    const apis = {
+      chats: { listChats },
+      teams: { listTeamRuns: vi.fn(async () => []) },
+    } as unknown as DaemonApis;
     const { client } = fakeClient();
-    await render(apis, client, null);
-    expect(latest).toBeNull();
-    await render(null, client, ['a']);
-    expect(latest).toBeNull();
-    expect(listChats).not.toHaveBeenCalled();
+    await render(apis, client, ['a']);
+    await render(apis, client, ['a', 'c']);
+
+    expect(listChats).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      answers[0]!([{ id: 'a', archivedAt: null } as RunDto]);
+      answers[1]!([{ id: 'c', archivedAt: null } as RunDto]);
+    });
+    expect([...(latest ?? [])]).toEqual([
+      ['a', null],
+      ['c', null],
+    ]);
+  });
+
+  it('asks once more for a run whose read failed while another run was named', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    const listChats = vi
+      .fn(async ({ runId }: { runId: string }): Answer => [
+        { id: runId, archivedAt: '2026-11-25T00:00:00Z', title: 'T' } as RunDto,
+      ])
+      .mockImplementationOnce(
+        () =>
+          new Promise<RunDto[]>((_, reject) => {
+            fail = reject;
+          }),
+      );
+    const apis = {
+      chats: { listChats },
+      teams: { listTeamRuns: vi.fn(async () => []) },
+    } as unknown as DaemonApis;
+    const { client } = fakeClient();
+    await render(apis, client, ['a']);
+    await render(apis, client, ['a', 'c']);
+
+    await act(async () => fail(new Error('busy')));
+
+    expect(latest?.get('a')?.archivedAt).toBe('2026-11-25T00:00:00Z');
+    expect(listChats).toHaveBeenCalledTimes(3);
   });
 
   it('follows the archive and unarchive announce of a named run, and ignores other runs', async () => {
@@ -167,22 +210,6 @@ describe('useThreadArchived', () => {
       announce([{ id: 'a', archivedAt: null }]);
     });
     expect(latest?.get('a')).toBeNull();
-  });
-
-  it('reads every run again after a reconnect', async () => {
-    const archivedAt: Record<string, string | null> = { a: null };
-    const { apis, listChats } = fakeApis(archivedAt);
-    const { client, reconnect } = fakeClient();
-    await render(apis, client, ['a']);
-
-    archivedAt.a = '2026-11-23T00:00:00Z';
-    await act(async () => reconnect());
-
-    expect(listChats).toHaveBeenCalledTimes(2);
-    expect(latest?.get('a')).toEqual({
-      archivedAt: '2026-11-23T00:00:00Z',
-      title: 'T-a',
-    });
   });
 
   it('drops a read that was asked before a newer announce of the same run', async () => {

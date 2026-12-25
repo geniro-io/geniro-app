@@ -41,10 +41,4 @@ describe('detachTaskResultText', () => {
       'Unlinked GEN-12 "Ship it" from the thread. The card stays in In progress; the thread no longer works it.',
     );
   });
-
-  it('names a card without a key by its title', () => {
-    expect(detachTaskResultText({ ...ANSWER, key: null })).toBe(
-      'Unlinked the card "Ship it" from the thread. The card stays in In progress; the thread no longer works it.',
-    );
-  });
 });

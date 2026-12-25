@@ -9,6 +9,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import {
   type CardFold,
   SettledCardHeader,
@@ -124,7 +125,7 @@ export function PlanCard({
   foldKey?: string;
   /** The fold, when the card around it owns it. */
   fold?: CardFold;
-  onRespond: (allow: boolean, answer?: string) => void;
+  onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { text, tooLong, send } = useVerdictNote(respond);
@@ -170,17 +171,14 @@ export function PlanCard({
             </ol>
           </TranscriptCardBody>
           {expired && verdict === null ? (
-            <TranscriptCardFooter>
-              <p className="m-0 text-[12px] text-hint">
-                ⏱ expired — the turn ended before an answer
-              </p>
-            </TranscriptCardFooter>
+            <ExpiredFoot />
           ) : sending ? (
             <TranscriptCardFooter>
               <p className="m-0 text-[12px] text-hint">Sending…</p>
             </TranscriptCardFooter>
           ) : verdict === null ? (
             <TranscriptCardFooter className="flex-col items-stretch">
+              <AnswerRefusalNote />
               <VerdictNoteField
                 text={text}
                 tooLong={tooLong}

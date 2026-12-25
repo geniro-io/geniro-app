@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  codexReservesCommandName,
   codexToolCallMetric,
+  codexUserInput,
   fileChangeDiffs,
   finishedAgentsOf,
   firstLine,
+  foldsToReserved,
   itemCompletedEvents,
   itemStartedEvents,
   readCodexItem,
+  readCodexSkills,
   receiverThreadsOf,
+  skillCommandName,
+  slashCommandName,
   spawnsSubagent,
 } from './codex-items.utils';
 
@@ -24,6 +30,101 @@ describe('firstLine', () => {
       'Review the…',
     );
     expect(firstLine('short', 80)).toBe('short');
+  });
+});
+
+describe('codexUserInput', () => {
+  it('puts the pictures first, then the skill, then the words untouched', () => {
+    expect(
+      codexUserInput('/proj-probe look', [{ path: '/tmp/a.png' } as never], {
+        name: 'proj-probe',
+        description: null,
+        path: '/tmp/repo/.codex/skills/proj-probe/SKILL.md',
+      }),
+    ).toEqual([
+      { type: 'localImage', path: '/tmp/a.png' },
+      {
+        type: 'skill',
+        name: 'proj-probe',
+        path: '/tmp/repo/.codex/skills/proj-probe/SKILL.md',
+      },
+      { type: 'text', text: '/proj-probe look', text_elements: [] },
+    ]);
+  });
+});
+
+describe('codexUserInput beside the words', () => {
+  it('puts the text beside the prompt in an item of its own, before the words', () => {
+    expect(codexUserInput('/proj-probe look', [], null, 'beside it')).toEqual([
+      { type: 'text', text: 'beside it', text_elements: [] },
+      { type: 'text', text: '/proj-probe look', text_elements: [] },
+    ]);
+  });
+});
+
+describe('slashCommandName', () => {
+  it.each([
+    ['/proj-probe', 'proj-probe'],
+    ['  /geniro:review the diff', 'geniro:review'],
+    ['/etc/hosts what is it', null],
+    ['run /proj-probe', null],
+    ['/', null],
+  ])('reads %j as %j', (prompt, name) => {
+    expect(slashCommandName(prompt)).toBe(name);
+  });
+});
+
+describe('foldsToReserved', () => {
+  it.each([
+    ['compact', ['compact'], true],
+    ['Compact', ['compact'], true],
+    ['COMPACT', ['compact'], true],
+    ['geniro-review', ['geniro:review'], true],
+    ['compact-x', ['compact'], false],
+    ['compact:x', ['compact'], false],
+    ['review', ['compact'], false],
+  ])('reads %j against %j as %j', (name, reserved, expected) => {
+    expect(foldsToReserved(name, reserved)).toBe(expected);
+  });
+
+  it('is what codex reserves its own commands by', () => {
+    expect(codexReservesCommandName('Compact')).toBe(true);
+    expect(codexReservesCommandName('proj-probe')).toBe(false);
+  });
+});
+
+describe('skillCommandName', () => {
+  it.each([
+    ['/review the diff', 'review'],
+    ['/compact do it', null],
+    ['/COMPACT', null],
+    ['/compact:x', 'compact:x'],
+    ['/etc/hosts', null],
+  ])('reads %j as %j', (prompt, name) => {
+    expect(skillCommandName(prompt)).toBe(name);
+  });
+});
+
+describe('readCodexSkills', () => {
+  it('lists every enabled skill of every folder, with its path', () => {
+    expect(
+      readCodexSkills({
+        data: [
+          {
+            cwd: '/repo',
+            skills: [
+              { name: 'a', path: '/repo/a/SKILL.md', enabled: true },
+              { name: 'b', path: '/repo/b/SKILL.md', enabled: false },
+              { description: 'no name' },
+            ],
+          },
+          { cwd: '/other', skills: [{ name: 'c', description: 'C' }] },
+        ],
+      }),
+    ).toEqual([
+      { name: 'a', description: null, path: '/repo/a/SKILL.md' },
+      { name: 'c', description: 'C', path: null },
+    ]);
   });
 });
 

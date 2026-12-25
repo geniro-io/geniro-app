@@ -34,6 +34,7 @@ export function NavListItem({
   children,
   onActivate,
   activateLabel,
+  activateRef,
   suspendActivation = false,
   draggable = false,
   onDragStart,
@@ -53,6 +54,7 @@ export function NavListItem({
   onActivate: () => void;
   /** Accessible name of the activation button (defaults to `title`). */
   activateLabel?: string;
+  activateRef?: React.Ref<HTMLButtonElement>;
   /**
    * Drop the whole-row activation surface while a nested control owns the
    * row (the chat row's inline rename). Re-enabling pointer events on the
@@ -113,6 +115,7 @@ export function NavListItem({
       )}>
       {suspendActivation ? null : (
         <button
+          ref={activateRef}
           type="button"
           aria-label={activateLabel ?? title}
           aria-current={active ? true : undefined}

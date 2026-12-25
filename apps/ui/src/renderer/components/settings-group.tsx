@@ -8,15 +8,15 @@ import { cn } from './ui/utils';
  * optional count in the hint colour and the group's own actions at the right,
  * or under the title when they do not fit beside it), an optional one-line
  * note, then its rows — a `SettingsPanel`, the tonal block whose rows a
- * hairline separates. Its explanation is the title's tooltip (`hint`), or a
- * "?" after the title (`help`) that a press, a tap or keyboard focus opens.
+ * hairline separates. Its explanation is a "?" after the title (`help`) that
+ * a press, a tap or keyboard focus opens: a title tooltip alone is out of
+ * reach on a phone and from the keyboard.
  */
 export function SettingsGroup({
   title,
   count,
   description,
   note,
-  hint,
   help,
   actions,
   className,
@@ -29,9 +29,7 @@ export function SettingsGroup({
   description?: React.ReactNode;
   /** A line of text on the title row, after the title, in the hint colour. */
   note?: React.ReactNode;
-  /** The plain-language explanation, shown as the title's tooltip. */
-  hint?: string;
-  /** The explanation behind a "?" after the title. */
+  /** The plain-language explanation behind a "?" after the title. */
   help?: React.ReactNode;
   /** Buttons that act on the whole group (Re-check, New entry). */
   actions?: React.ReactNode;
@@ -43,14 +41,12 @@ export function SettingsGroup({
       data-slot="settings-group"
       aria-label={title}
       className={cn('flex min-w-0 flex-col gap-[8px]', className)}>
-      <header className="flex min-h-[28px] min-w-0 flex-wrap items-center gap-[8px]">
-        <h2
-          className="max-w-full shrink-0 truncate type-group-title"
-          title={hint}>
+      <header className="flex min-h-[28px] min-w-0 flex-wrap items-center gap-[8px] max-sm:gap-y-[11px]">
+        <h2 className="max-w-full shrink-0 truncate type-group-title">
           {title}
         </h2>
         {help === undefined || help === null ? null : (
-          <HelpHint subject={title} slot="settings-group-help">
+          <HelpHint subject={title} slot="settings-group-help" reach="words">
             {help}
           </HelpHint>
         )}

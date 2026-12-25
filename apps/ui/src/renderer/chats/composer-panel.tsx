@@ -1,6 +1,7 @@
 import { Check, ChevronRight } from 'lucide-react';
 import * as React from 'react';
 
+import { ErrorText } from '../components/error-text';
 import { SearchField, useSearchQuery } from '../components/search-panel';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import {
@@ -9,7 +10,8 @@ import {
   type MenuGroup,
 } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
-import { Row, RowText } from '../components/ui/row';
+import { focusOnNothing } from '../components/ui/return-focus';
+import { Row, rowHintInk, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
@@ -147,7 +149,7 @@ export const PANEL_HEADING_CLASS =
 const NOTE_CLASS = 'px-[9px] pb-[6px] text-[12px]/[16px] text-hint';
 
 const ROW_CLASS = cn(
-  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none',
+  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none max-sm:min-h-touch',
   'transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent',
   'disabled:cursor-not-allowed disabled:text-hint [&>svg]:shrink-0',
 );
@@ -183,6 +185,7 @@ function PanelRowView({
         if (pointerKind.current === 'mouse') {
           hover.leaveRow(
             event.nativeEvent,
+            event.currentTarget,
             item.key,
             openKey,
             event.currentTarget.querySelector(MENU_PANEL_SELECTOR),
@@ -215,6 +218,7 @@ function PanelRowView({
           if (pointerKind.current === 'mouse') {
             hover.enterRow(
               pointOf(event),
+              event.currentTarget,
               item.key,
               openKey,
               submenu === undefined ? onCloseSubmenu : onOpen,
@@ -252,7 +256,12 @@ function PanelRowView({
             )}
           </span>
           {item.hint === undefined ? null : (
-            <span className="max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px] text-hint">
+            <span
+              data-slot="composer-panel-row-hint"
+              className={cn(
+                'max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px]',
+                rowHintInk(item.disabled),
+              )}>
               {item.hint}
             </span>
           )}
@@ -390,6 +399,7 @@ export function ComposerPanel({
   panes,
   side = 'bottom',
   align = 'start',
+  failure = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -399,12 +409,23 @@ export function ComposerPanel({
   panes: PanelPane[];
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
+  /** Why the last pick was refused, under the last pane's rows and at every level of a phone's sheet. */
+  failure?: string | null;
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
   const [drill, setDrill] = React.useState<readonly string[]>([]);
   const body = React.useRef<HTMLDivElement | null>(null);
+  const sheetBody = React.useRef<HTMLDivElement | null>(null);
   const hover = useRowHoverGrace();
+
+  React.useEffect(() => {
+    if (open && focusOnNothing(document.activeElement)) {
+      sheetBody.current
+        ?.querySelector<HTMLElement>('button:not(:disabled)')
+        ?.focus({ preventScroll: true });
+    }
+  }, [open, drill]);
 
   React.useEffect(() => {
     if (!open) {
@@ -412,6 +433,20 @@ export function ComposerPanel({
       setDrill([]);
     }
   }, [open]);
+
+  // The line moves the rows, and an open second level stays where its row was.
+  React.useEffect(() => {
+    setActiveKey(null);
+  }, [failure]);
+
+  const failureLine =
+    failure === null ? null : (
+      <ErrorText
+        data-slot="composer-panel-failure"
+        className="px-[9px] py-[6px] text-[12px]/[16px]">
+        {failure}
+      </ErrorText>
+    );
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
@@ -466,7 +501,10 @@ export function ComposerPanel({
         onClose={onClose}
         done
         title={top === null ? label : top.title}>
-        <div data-slot="composer-panel" className="flex flex-col p-[4px]">
+        <div
+          ref={sheetBody}
+          data-slot="composer-panel"
+          className="flex flex-col p-[4px]">
           {top === null ? null : (
             <button
               type="button"
@@ -488,6 +526,7 @@ export function ComposerPanel({
               renderRow={renderRow}
             />
           ))}
+          {failureLine}
         </div>
       </BottomSheet>
     );
@@ -538,6 +577,7 @@ export function ComposerPanel({
                 renderRow={renderPaneRow}
               />
             ))}
+            {paneIndex === panes.length - 1 ? failureLine : null}
           </div>
         ))}
       </div>

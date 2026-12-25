@@ -16,6 +16,8 @@ import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { plural } from '../plural';
+import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { UnifiedDiff } from './diff-view';
 import { QueuedMessagesContext } from './queued-messages-context';
 import {
@@ -69,10 +71,6 @@ import { useOneShotVerdict } from './use-one-shot-verdict';
 import { useProposedPictures } from './use-proposed-pictures';
 import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
 import { useVerdictNote, VerdictNoteField } from './verdict-note';
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 /** Why an approval wrote nothing, in the user's terms. */
 function notSavedText(
@@ -180,7 +178,7 @@ interface TeamProposalCardProps {
   memoryKey?: string;
   /** The answered card's fold, when the card around it owns it. */
   fold?: CardFold;
-  onRespond: (allow: boolean, answer?: string) => void;
+  onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
   /** Open the saved team in the editor; absent, nothing offers to. */
   onOpenTeam?: (slug: string) => void;
   /** Open the project a card saved without touching the team; absent, nothing offers to. */
@@ -469,9 +467,15 @@ function LibraryTeamCard({
             </>
           )}
           {expired && verdict === null ? (
-            <p className="m-0 text-xs text-muted-foreground">
-              ⏱ expired — a newer proposal replaced it, or the chat was archived
-            </p>
+            <ExpiredFoot
+              className="px-0 pb-0"
+              note={
+                <p className="m-0 text-xs text-muted-foreground">
+                  ⏱ expired — a newer proposal replaced it, or the chat was
+                  archived
+                </p>
+              }
+            />
           ) : sending ? (
             <p className="m-0 text-xs text-muted-foreground">Sending…</p>
           ) : verdict === null ? (
@@ -671,6 +675,7 @@ function VerdictForm({
 }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-2">
+      <AnswerRefusalNote />
       {above}
       <VerdictNoteField
         text={note.text}
@@ -780,8 +785,10 @@ function RunMemberRow({
             run: [
               agentShortName(identities, member.agent),
               member.model ?? 'default',
-              ...(member.profile ? [`Profile ${member.profile}`] : []),
-            ].join(' · '),
+              ...(member.profile === undefined
+                ? []
+                : [`Profile ${member.profile ?? 'default'}`]),
+            ],
           })}
       {...(member.approval === undefined
         ? {}
@@ -1041,6 +1048,9 @@ function RunTeamCard({
                                 : {
                                     agent: face.agent,
                                     model: face.model ?? null,
+                                    ...(change.profile === undefined
+                                      ? {}
+                                      : { profile: change.profile }),
                                     approval: face.approval,
                                   }),
                               role: face?.role ?? null,
@@ -1060,9 +1070,15 @@ function RunTeamCard({
             </>
           )}
           {expired && verdict === null ? (
-            <p className="m-0 text-xs text-muted-foreground">
-              ⏱ expired — a newer proposal replaced it, or the chat was archived
-            </p>
+            <ExpiredFoot
+              className="px-0 pb-0"
+              note={
+                <p className="m-0 text-xs text-muted-foreground">
+                  ⏱ expired — a newer proposal replaced it, or the chat was
+                  archived
+                </p>
+              }
+            />
           ) : sending ? (
             <p className="m-0 text-xs text-muted-foreground">Sending…</p>
           ) : verdict === null ? (

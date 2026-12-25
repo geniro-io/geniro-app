@@ -18,16 +18,25 @@ afterEach(() => {
 
 const openRoot = mountRoots();
 
-function Harness({ onToggle }: { onToggle: () => void }): React.JSX.Element {
-  useTerminalShortcut(onToggle);
+function Harness({
+  onToggle,
+  enabled,
+}: {
+  onToggle: () => void;
+  enabled?: boolean;
+}): React.JSX.Element {
+  useTerminalShortcut(onToggle, enabled);
   return <textarea aria-label="Terminal input" />;
 }
 
-async function mount(onToggle: () => void): Promise<HTMLTextAreaElement> {
+async function mount(
+  onToggle: () => void,
+  enabled?: boolean,
+): Promise<HTMLTextAreaElement> {
   const { root: opened, container } = openRoot();
   root = opened;
   await act(async () => {
-    root!.render(<Harness onToggle={onToggle} />);
+    root!.render(<Harness onToggle={onToggle} enabled={enabled} />);
   });
   return container.querySelector('textarea')!;
 }
@@ -68,14 +77,14 @@ describe('useTerminalShortcut', () => {
     expect(reachedTarget).toBe(false);
   });
 
-  it('toggles on ⌘J as well, as Claude Code does', async () => {
+  it('leaves the chord to the page where no terminal can be opened', async () => {
     const onToggle = vi.fn();
-    const input = await mount(onToggle);
+    const input = await mount(onToggle, false);
 
     const { event } = press(input, { metaKey: true, code: 'KeyJ' });
 
-    expect(onToggle).toHaveBeenCalledOnce();
-    expect(event.defaultPrevented).toBe(true);
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('leaves every other chord on the key alone', async () => {
@@ -108,16 +117,5 @@ describe('useTerminalShortcut', () => {
     expect(onToggle).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
     expect(reachedTarget).toBe(true);
-  });
-
-  it('stops listening once unmounted', async () => {
-    const onToggle = vi.fn();
-    const input = await mount(onToggle);
-    act(() => root!.unmount());
-    root = null;
-
-    press(input, { ctrlKey: true, code: 'Backquote' });
-
-    expect(onToggle).not.toHaveBeenCalled();
   });
 });

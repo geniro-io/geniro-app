@@ -316,19 +316,6 @@ describe('ResourceWatchService', () => {
     ]);
   });
 
-  it('carries no disk line on any other kind', async () => {
-    const t = setup({ samples: [[sample(9 * GIB)]], pressure: 4 });
-
-    await t.watch.tick();
-
-    expect(
-      t.watch.list().alerts.map((a) => [a.kind, a.minFreeDiskBytes]),
-    ).toEqual([
-      ['thread-memory', null],
-      ['memory-pressure', null],
-    ]);
-  });
-
   it('keeps reading what agents left running, then stops once nothing is left', async () => {
     const t = setup({ samples: [[sample(9 * GIB)], []] });
     await t.watch.tick();
@@ -408,6 +395,66 @@ describe('ResourceWatchService', () => {
     expect(t.watch.list().alerts).toEqual([
       expect.objectContaining({ kind: 'low-disk', id: disk?.id }),
     ]);
+  });
+
+  describe('once no thread has processes', () => {
+    const idleWith = async (
+      options: Parameters<typeof setup>[0],
+    ): Promise<ReturnType<typeof setup>> => {
+      const t = setup({ samples: [[sample(1 * GIB)], []], ...options });
+      await t.watch.tick();
+      t.sessions.processRoots.mockReturnValue([]);
+      await t.watch.tick();
+      for (const spy of [
+        t.sampleThreads,
+        t.readPressureLevel,
+        t.readFreeDiskBytes,
+        t.published,
+      ]) {
+        spy.mockClear();
+      }
+      return t;
+    };
+
+    it('clears a low disk alert when space is back, without reading the threads', async () => {
+      const t = await idleWith({ freeDisk: 1.5 * GIB });
+      t.readFreeDiskBytes.mockResolvedValue(200 * GIB);
+
+      await t.watch.tick();
+
+      expect(t.watch.list().alerts).toEqual([]);
+      expect(t.published).toHaveBeenCalledTimes(1);
+      expect(t.sampleThreads).not.toHaveBeenCalled();
+      expect(t.readPressureLevel).not.toHaveBeenCalled();
+
+      t.readFreeDiskBytes.mockClear();
+      await t.watch.tick();
+      expect(t.readFreeDiskBytes).not.toHaveBeenCalled();
+    });
+
+    it('clears a memory alert when the pressure is back to normal, without reading the disk', async () => {
+      const t = await idleWith({ pressure: 4 });
+      t.readPressureLevel.mockResolvedValue(1);
+
+      await t.watch.tick();
+
+      expect(t.watch.list().alerts).toEqual([]);
+      expect(t.published).toHaveBeenCalledTimes(1);
+      expect(t.readFreeDiskBytes).not.toHaveBeenCalled();
+    });
+
+    it('keeps the alert while space is still short or cannot be read, and follows the figure', async () => {
+      const t = await idleWith({ freeDisk: 1.5 * GIB });
+
+      t.readFreeDiskBytes.mockResolvedValue(1.2 * GIB);
+      await t.watch.tick();
+      t.readFreeDiskBytes.mockResolvedValue(null);
+      await t.watch.tick();
+
+      expect(t.watch.list().alerts).toEqual([
+        expect.objectContaining({ kind: 'low-disk', freeDiskBytes: 1.2 * GIB }),
+      ]);
+    });
   });
 
   it('follows the blamed command’s own memory while the alert holds', async () => {

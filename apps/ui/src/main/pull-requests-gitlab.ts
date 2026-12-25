@@ -8,6 +8,13 @@ import type {
 } from '../shared/contracts';
 import type { PullRequestRef } from '../shared/pull-request-ref';
 import { boundedDiff, countDiffLines } from './git-changes';
+import {
+  collectCommits,
+  COMMITS_PER_PAGE,
+  COMMITS_UNREAD,
+  gitlabCommit,
+  type ProviderCommits,
+} from './pull-request-commits';
 import { numberOrNull, timeOrUndefined } from './pull-request-fields';
 import {
   collectFiles,
@@ -87,7 +94,7 @@ function objectOf(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Which hosts `glab` is signed in to, from `glab auth status --all --output json`,
+ * Which hosts `glab` is signed in to, from `glab auth status --output json`,
  * or null when the answer is not that JSON — a `glab` too old to print it.
  * Read from stdout whatever the exit code: `glab` exits non-zero when any one
  * host is signed out.
@@ -223,7 +230,14 @@ function mergeRequestsQuery(count: number, withOptional: boolean): string {
   return `query(${declared}) { ${aliases} }`;
 }
 
-type Answer = { data: Record<string, unknown> } | 'failed' | 'no-data';
+type Answer =
+  | {
+      data: Record<string, unknown>;
+      /** The aliases an error names, or every alias for an error that names none. */
+      errored: ReadonlySet<string> | 'all';
+    }
+  | 'failed'
+  | 'no-data';
 
 function readAnswer(stdout: string): Answer {
   let parsed: unknown;
@@ -234,12 +248,22 @@ function readAnswer(stdout: string): Answer {
   }
   const body = objectOf(parsed);
   const data = objectOf(body?.data);
-  if (data !== null) {
-    return { data };
+  const errors: unknown[] = Array.isArray(body?.errors) ? body.errors : [];
+  if (data === null) {
+    return errors.length > 0 ? 'no-data' : 'failed';
   }
-  return Array.isArray(body?.errors) && body.errors.length > 0
-    ? 'no-data'
-    : 'failed';
+  const errored = new Set<string>();
+  for (const error of errors) {
+    const path: unknown = objectOf(error)?.path;
+    const alias: unknown = Array.isArray(path)
+      ? (path as unknown[])[0]
+      : undefined;
+    if (typeof alias !== 'string') {
+      return { data, errored: 'all' };
+    }
+    errored.add(alias);
+  }
+  return { data, errored };
 }
 
 /** A host's merge requests, one per target in order: the row, or null with the reason it is not there. */
@@ -275,13 +299,26 @@ async function readHost(
         answers.push({ pullRequest: null });
         return;
       }
-      const project = objectOf(answer.data[`m${index}`]);
+      const alias = `m${index}`;
+      const project = objectOf(answer.data[alias]);
       const entry = project?.mergeRequest;
-      if (project === null || entry === null || entry === undefined) {
+      if (objectOf(entry) !== null) {
+        answers.push({ pullRequest: readMergeRequestRow(entry, target.path) });
+        return;
+      }
+      if (answer.errored === 'all' || answer.errored.has(alias)) {
+        answers.push({ pullRequest: null, unread: 'failed' });
+        return;
+      }
+      if (project === null) {
         answers.push({ pullRequest: null, access: noAccess(host, target) });
         return;
       }
-      answers.push({ pullRequest: readMergeRequestRow(entry, target.path) });
+      answers.push(
+        entry === null
+          ? { pullRequest: null, unread: 'not-found' }
+          : { pullRequest: null, unread: 'failed' },
+      );
     });
   }
   return answers;
@@ -332,41 +369,87 @@ function noAccess(host: string, target: QueryTarget): PullRequestAccess {
   };
 }
 
+type HostStanding = HostLogin | 'unread' | 'outdated-cli';
+
 function loginOn(
-  logins: Map<string, HostLogin> | null,
+  logins: ReadonlyMap<string, HostStanding>,
   host: string,
-): { login: HostLogin } | { access: PullRequestAccess } {
-  const login = logins?.get(host);
-  if (logins !== null && login?.state === 'success') {
-    return { login };
+): { login: HostLogin } | { access: PullRequestAccess } | { unread: 'failed' } {
+  const login = logins.get(host);
+  if (login === 'unread') {
+    return { unread: 'failed' };
   }
-  return {
-    access:
-      logins === null
-        ? {
-            reason: 'outdated-cli',
-            cli: 'glab',
-            host,
-            command: ['brew', 'upgrade', 'glab'],
-          }
-        : {
-            reason: 'signed-out',
-            cli: 'glab',
-            host,
-            command: ['glab', 'auth', 'login', '--hostname', host],
-          },
-  };
+  if (login === 'outdated-cli') {
+    return {
+      access: {
+        reason: 'outdated-cli',
+        cli: 'glab',
+        host,
+        command: ['brew', 'upgrade', 'glab'],
+      },
+    };
+  }
+  return login?.state === 'success'
+    ? { login }
+    : {
+        access: {
+          reason: 'signed-out',
+          cli: 'glab',
+          host,
+          command: ['glab', 'auth', 'login', '--hostname', host],
+        },
+      };
 }
 
-async function hostLogins({
-  run,
-}: ProviderContext): Promise<Map<string, HostLogin> | null> {
-  const status = await run(['auth', 'status', '--all', '--output', 'json']);
-  return (
-    parseAuthStatus(status.stdout) ??
-    (NO_LOGIN.test(`${status.stderr}\n${status.stdout}`)
-      ? new Map<string, HostLogin>()
-      : null)
+/** What one `glab auth status` said; no output at all is a run that was cut short, which says nothing of `glab`'s age. */
+function readLogins({
+  stdout,
+  stderr,
+}: Awaited<ReturnType<ProviderContext['run']>>):
+  ReadonlyMap<string, HostLogin> | 'unread' | 'outdated-cli' {
+  const logins = parseAuthStatus(stdout);
+  if (logins !== null) {
+    return logins;
+  }
+  if (NO_LOGIN.test(`${stderr}\n${stdout}`)) {
+    return new Map();
+  }
+  return `${stdout}${stderr}`.trim() === '' ? 'unread' : 'outdated-cli';
+}
+
+/**
+ * Where each of `refs`' hosts stands. `--all` asks every server `glab` knows one
+ * after another, so one that never answers holds it past its timeout; the hosts
+ * these refs are on are then asked one by one.
+ */
+async function hostLogins(
+  refs: readonly { host: string }[],
+  { run }: ProviderContext,
+): Promise<ReadonlyMap<string, HostStanding>> {
+  const hosts = [...new Set(refs.map((ref) => ref.host))];
+  const all = readLogins(
+    await run(['auth', 'status', '--all', '--output', 'json']),
+  );
+  if (all === 'outdated-cli') {
+    return new Map(hosts.map((host) => [host, all]));
+  }
+  if (all !== 'unread') {
+    return all;
+  }
+  return new Map(
+    await Promise.all(
+      hosts.map(async (host): Promise<[string, HostStanding]> => {
+        const own = readLogins(
+          await run(['auth', 'status', '--hostname', host, '--output', 'json']),
+        );
+        return [
+          host,
+          typeof own === 'string'
+            ? 'unread'
+            : (own.get(host) ?? { state: '', subfolder: '' }),
+        ];
+      }),
+    ),
   );
 }
 
@@ -403,6 +486,41 @@ async function readGitlabFiles(
   }, gitlabFile);
 }
 
+async function readGitlabCommits(
+  ref: PullRequestRef,
+  login: HostLogin,
+  run: ProviderContext['run'],
+): Promise<ProviderCommits> {
+  const path = apiPath(ref.path, login.subfolder);
+  const endpoint = `projects/${encodeURIComponent(path)}/merge_requests/${ref.number}/commits?per_page=${COMMITS_PER_PAGE}`;
+  return collectCommits(async (page) => {
+    const { stdout } = await run([
+      'api',
+      '--hostname',
+      ref.host,
+      `${endpoint}&page=${page}`,
+    ]);
+    const body = parseJson(stdout);
+    if (Array.isArray(body)) {
+      return { rows: body };
+    }
+    const said = objectOf(body)?.message ?? objectOf(body)?.error;
+    if (typeof said === 'string' && said.startsWith('404')) {
+      return {
+        failure: {
+          unavailableReason: COMMITS_UNREAD,
+          access: noAccess(ref.host, { path, number: ref.number }),
+        },
+      };
+    }
+    return {
+      failure: {
+        unavailableReason: failureSentence(COMMITS_UNREAD.slice(0, -1), said),
+      },
+    };
+  }, gitlabCommit);
+}
+
 export const GITLAB_PROVIDER: PullRequestProvider = {
   kind: 'gitlab',
   missing: (ref) => ({
@@ -412,7 +530,7 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     command: ['brew', 'install', 'glab'],
   }),
   async read(refs, context) {
-    const logins = await hostLogins(context);
+    const logins = await hostLogins(refs, context);
     const answers: ProviderAnswer[] = refs.map(() => ({ pullRequest: null }));
     const byHost = new Map<string, number[]>();
     refs.forEach((ref, at) => {
@@ -420,9 +538,9 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     });
     for (const [host, indices] of byHost) {
       const on = loginOn(logins, host);
-      if ('access' in on) {
+      if (!('login' in on)) {
         for (const at of indices) {
-          answers[at] = { pullRequest: null, access: on.access };
+          answers[at] = { pullRequest: null, ...on };
         }
         continue;
       }
@@ -440,18 +558,32 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     }
     return answers;
   },
+  async readCommits(refs, context) {
+    const logins = await hostLogins(refs, context);
+    return readSideBySide(refs, async (ref): Promise<ProviderCommits> => {
+      const on = loginOn(logins, ref.host);
+      return 'login' in on
+        ? readGitlabCommits(ref, on.login, context.run)
+        : {
+            commits: [],
+            truncated: false,
+            unavailableReason: COMMITS_UNREAD,
+            ...('access' in on ? { access: on.access } : {}),
+          };
+    });
+  },
   async readChanges(refs, context) {
-    const logins = await hostLogins(context);
+    const logins = await hostLogins(refs, context);
     return readSideBySide(refs, async (ref): Promise<ProviderChanges> => {
       const on = loginOn(logins, ref.host);
-      return 'access' in on
-        ? {
+      return 'login' in on
+        ? readGitlabFiles(ref, on.login, context.run)
+        : {
             changes: [],
             truncated: false,
             unavailableReason: `${FILES_UNREAD}.`,
-            access: on.access,
-          }
-        : readGitlabFiles(ref, on.login, context.run);
+            ...('access' in on ? { access: on.access } : {}),
+          };
     });
   },
 };

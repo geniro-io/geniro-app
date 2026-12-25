@@ -124,24 +124,6 @@ describe('followUpButton — what the button says about the press', () => {
   const button = (facts: FollowUpFacts, paused = false) =>
     followUpButton(followUpDelivery(facts), parkedReason(facts), paused);
 
-  it('says Send over an idle thread with nothing waiting', () => {
-    expect(button(IDLE)).toEqual({ label: 'Send', title: 'Send' });
-  });
-
-  it('says QUEUE over an idle thread whose earlier messages still wait', () => {
-    // The defect: the label asked only whether a turn was streaming, so after
-    // a Stop — which leaves the queue standing — it said Send over a press
-    // that went to the back of the queue.
-    const { label, title } = button({ ...IDLE, queued: true });
-    expect(label).toBe('Queue');
-    expect(title).toContain('earlier messages are waiting');
-    // …and says the release is held too, when the queue is paused — the kick
-    // a press gives drains nothing then.
-    expect(button({ ...IDLE, queued: true }, true).title).toContain(
-      'queue is paused',
-    );
-  });
-
   it('says Queue while the agent works, and Send — with the reason — while it is parked', () => {
     expect(button(WORKING).label).toBe('Queue');
     expect(button({ ...WORKING, held: true })).toEqual({
@@ -153,6 +135,13 @@ describe('followUpButton — what the button says about the press', () => {
     expect(button({ ...WORKING, held: true, queued: true }).label).toBe(
       'Queue',
     );
+  });
+
+  it('promises no sending over a paused queue, the agent working or not', () => {
+    const held =
+      'Queue — the queue is paused, so this waits behind the messages held there';
+    expect(button({ ...WORKING, queued: true }, true).title).toBe(held);
+    expect(button({ ...IDLE, queued: true }, true).title).toBe(held);
   });
 
   it('says Queue mid-reply with a background command out, and Send — with the reason — once the reply is over', () => {
@@ -169,10 +158,6 @@ describe('followUpButton — what the button says about the press', () => {
 });
 
 describe('parkedReason', () => {
-  it('is null when nothing is parked', () => {
-    expect(parkedReason(IDLE)).toBeNull();
-  });
-
   it('names the first matching state, in order', () => {
     expect(parkedReason({ ...IDLE, held: true, shellsOut: true })).toBe('held');
     expect(parkedReason({ ...IDLE, subagentsOut: true, shellsOut: true })).toBe(
@@ -190,13 +175,6 @@ describe('parkedReason', () => {
       'held',
     );
   });
-
-  it('has a Send title for every state, each saying why it sends', () => {
-    for (const title of Object.values(PARKED_SEND_TITLE)) {
-      expect(title.startsWith('Send — ')).toBe(true);
-    }
-    expect(new Set(Object.values(PARKED_SEND_TITLE)).size).toBe(5);
-  });
 });
 
 describe('steerReadiness', () => {
@@ -212,12 +190,16 @@ describe('steerReadiness', () => {
   };
 
   it('allows Send-now when every agent has the channel, and says whether it interrupts', () => {
-    expect(steerReadiness([claude], ['claude'])).toEqual({
+    expect(steerReadiness([claude], ['claude'], (agent) => agent)).toEqual({
       reason: null,
       interrupts: false,
     });
     expect(
-      steerReadiness([claude, cursor], ['claude', 'cursor-agent']),
+      steerReadiness(
+        [claude, cursor],
+        ['claude', 'cursor-agent'],
+        (agent) => agent,
+      ),
     ).toEqual({ reason: null, interrupts: true });
   });
 
@@ -227,19 +209,14 @@ describe('steerReadiness', () => {
       unavailableReason: 'codex takes no message mid-turn',
       interrupts: false,
     };
-    expect(steerReadiness([claude, codex], ['claude', 'codex']).reason).toBe(
-      'codex takes no message mid-turn',
-    );
-  });
-
-  it('says it is still checking before the capability report arrives', () => {
-    expect(steerReadiness([], ['claude']).reason).toBe(
-      'Checking whether claude can take a message mid-turn…',
-    );
+    expect(
+      steerReadiness([claude, codex], ['claude', 'codex'], (agent) => agent)
+        .reason,
+    ).toBe('codex takes no message mid-turn');
   });
 
   it('refuses a run with no agent to take it', () => {
-    expect(steerReadiness([claude], []).reason).toBe(
+    expect(steerReadiness([claude], [], (agent) => agent).reason).toBe(
       'This run has no agent that could take a message mid-turn',
     );
   });

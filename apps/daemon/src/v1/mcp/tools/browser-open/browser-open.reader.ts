@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
 import type { BrowserOp } from '../../../browser/browser.types';
 import type { ToolArgs } from '../../mcp.types';
 import {
@@ -35,13 +39,30 @@ export const BrowserOpenArgsSchema = z.object({
   color: browserTabColorField.optional(),
 });
 
+export const BROWSER_OPEN_SYNONYMS: ArgSynonyms = { label: 'name' };
+
 /** `browser_open`'s arguments as the operation main runs. */
 export function readBrowserOpen(
   args: Record<string, unknown>,
 ): ToolArgs<BrowserOp> {
+  // Beside `ownCookies` a stray label may mean either name, so it is asked about.
+  const sent = (value: unknown) => value !== undefined && value !== null;
+  if (sent(args.label) && sent(args.ownCookies)) {
+    return {
+      ok: false,
+      error:
+        'label goes inside ownCookies — send ownCookies: {label, cookies}, and `name` for the name shown on the tab',
+    };
+  }
+  const renamed = applyArgSynonyms(args, BROWSER_OPEN_SYNONYMS, {
+    showValues: true,
+  });
+  if (!renamed.ok) {
+    return renamed;
+  }
   return readBrowserOp(
     BrowserOpenArgsSchema,
-    args,
+    renamed.args,
     ({ url, ownCookies, name, color }) => ({
       kind: 'open',
       url,

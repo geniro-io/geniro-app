@@ -4,6 +4,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { ActionBroker } from '../agents/services/action.broker';
 import { AnalysisBroker } from '../agents/services/analysis.broker';
 import { ArtifactBroker } from '../agents/services/artifact.broker';
+import { ArtifactPreviewService } from '../agents/services/artifact-preview.service';
 import { AttachmentStoreService } from '../agents/services/attachment-store.service';
 import { BrowserBroker } from '../agents/services/browser.broker';
 import { ChartBroker } from '../agents/services/chart.broker';
@@ -178,6 +179,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         geniroTools: GeniroToolsModeService,
         scripts: CodeModeService,
         taskLinks: TaskLinkBroker,
+        artifactPreviews: ArtifactPreviewService,
       ) =>
         createMcpTools({
           calls,
@@ -240,6 +242,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           mcpServers,
           codeMode: { mode: geniroTools, scripts },
           taskLinks,
+          artifactPreviews,
         }),
       inject: [
         CallBroker,
@@ -303,6 +306,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         GeniroToolsModeService,
         CodeModeService,
         TaskLinkBroker,
+        ArtifactPreviewService,
       ],
     },
     McpServerService,

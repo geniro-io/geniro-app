@@ -23,7 +23,7 @@ const UNPAIRED_SESSION: RemoteSessionState = { paired: false, deviceId: null };
  * evaluated and never asked again.
  *
  * Reading `window.geniro` live would be wrong, because the shim's whole job is
- * to define it: `installRemoteBridge()` runs as `main.tsx`'s first statement,
+ * to define it: `installRemoteBridge()` runs as `startRenderer()`'s first statement,
  * so by the time anything renders the property exists in a browser too and a
  * live check answers "not remote" everywhere. The pairing screen would then
  * never show — the phone would load the app and every bridge call would 401
@@ -68,6 +68,54 @@ export async function readSession(): Promise<RemoteSessionState> {
     return (await response.json()) as RemoteSessionState;
   } catch {
     return UNPAIRED_SESSION;
+  }
+}
+
+const MAC_ANSWER_TIMEOUT_MS = 4_000;
+
+/** Where this page's pairing stands; `unknown` when the gateway gave no clear answer. */
+export type PairingAnswer = 'paired' | 'unpaired' | 'unknown';
+
+/**
+ * Like {@link readSession}, but only a clear answer counts: a refusal (401 or
+ * 403) or `paired: false` is `unpaired`, while no answer, a late one, a 5xx or
+ * an unreadable body is `unknown`, so a flaky network never signs a phone out.
+ */
+export async function readPairing(): Promise<PairingAnswer> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MAC_ANSWER_TIMEOUT_MS);
+  try {
+    const response = await fetch(REMOTE_ROUTE_SESSION, {
+      credentials: 'same-origin',
+      signal: controller.signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      return 'unpaired';
+    }
+    if (!response.ok) {
+      return 'unknown';
+    }
+    const session = (await response.json()) as Partial<RemoteSessionState>;
+    if (session.paired === true) {
+      return 'paired';
+    }
+    return session.paired === false ? 'unpaired' : 'unknown';
+  } catch {
+    return 'unknown';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function macAnswers(): Promise<boolean> {
+  try {
+    await fetch(REMOTE_ROUTE_SESSION, {
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(MAC_ANSWER_TIMEOUT_MS),
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 

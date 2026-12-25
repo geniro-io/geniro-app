@@ -477,8 +477,8 @@ export class TeamOverlayService
    * something else (inactive).
    */
   async scopes(slug: string): Promise<TeamOverlayScope[]> {
-    const [{ team }, projects, held, names] = await Promise.all([
-      this.store.get(slug),
+    const [team, projects, held, names] = await Promise.all([
+      this.teamIfItLoads(slug),
       this.projects.listAll(this.em.fork()),
       this.overlays.listForTeam(slug),
       this.teamNames(),
@@ -577,9 +577,24 @@ export class TeamOverlayService
     return { folder: project.folder, profiles };
   }
 
+  /** The team, or null for a file that does not load; a file that is not there is still the store's 404. */
+  private async teamIfItLoads(slug: string): Promise<Team | null> {
+    try {
+      return (await this.store.get(slug)).team;
+    } catch (error) {
+      if (
+        error instanceof BaseException &&
+        error.errorCode === 'TEAM_YAML_INVALID'
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   private async scopeOf(
     slug: string,
-    team: Team,
+    team: Team | null,
     project: Project,
     held: ReadonlySet<string>,
     names: ReadonlyMap<string, string>,
@@ -614,7 +629,7 @@ export class TeamOverlayService
         hasOverlay: stored !== null,
         hash: stored?.hash ?? null,
         ...overlayCounts(overlay),
-        orphans: overlayOrphans(team, overlay),
+        orphans: team === null ? [] : overlayOrphans(team, overlay),
         unreadable: null,
       };
     } catch (error) {

@@ -14,6 +14,8 @@ import {
   DeleteLabelInstructionsCard,
   SaveLabelInstructionsCard,
 } from './services/label-instructions-card';
+import { RefusedStartsService } from './services/refused-starts.service';
+import { TaskArchiveCloseService } from './services/task-archive-close.service';
 import { TaskAttachmentService } from './services/task-attachment.service';
 import { TaskBoardToolService } from './services/task-board-tool.service';
 import { TaskBoardVocabularyService } from './services/task-board-vocabulary.service';
@@ -25,6 +27,7 @@ import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
 import { TaskSettleService } from './services/task-settle.service';
+import { TaskWorkplaceService } from './services/task-workplace.service';
 import { TasksService } from './services/tasks.service';
 
 /**
@@ -80,12 +83,21 @@ import { TasksService } from './services/tasks.service';
     DeleteLabelInstructionsCard,
     TaskRunsService,
     TaskSettleService,
+    TaskArchiveCloseService,
     TaskBoardToolService,
     TaskBoardVocabularyService,
     TaskMergeService,
     TaskQueueService,
+    RefusedStartsService,
+    TaskWorkplaceService,
     TaskLinkService,
   ],
-  exports: [TaskDao, TaskEventBus, TasksService, TaskRunsService],
+  exports: [
+    TaskDao,
+    TaskEventBus,
+    TasksService,
+    TaskRunsService,
+    TaskWorkplaceService,
+  ],
 })
 export class TasksModule {}

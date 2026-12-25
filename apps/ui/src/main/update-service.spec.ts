@@ -732,6 +732,122 @@ describe('UpdateService deadlines', () => {
   });
 });
 
+describe('UpdateService channel change', () => {
+  const BETA: LatestRelease = { ...RELEASE, version: '1.4.0-beta.3' };
+
+  function onBeta(overrides: Partial<UpdateServiceDeps> = {}): {
+    service: UpdateService;
+    backToStable: () => void;
+  } {
+    let channel: 'stable' | 'beta' = 'beta';
+    const service = build({
+      channel: () => channel,
+      fetchLatest: (query) =>
+        Promise.resolve(
+          query.channel === 'beta'
+            ? { ok: true, release: BETA, published: BETA.version }
+            : { ok: true, release: null, published: '1.0.0' },
+        ),
+      ...overrides,
+    });
+    return {
+      service,
+      backToStable: () => {
+        channel = 'stable';
+        service.channelChanged();
+      },
+    };
+  }
+
+  it('drops a beta that waits for the quit once Stable is picked again', async () => {
+    const { service, backToStable } = onBeta();
+    await service.check();
+    expect(await service.install()).toMatchObject({ phase: 'ready' });
+
+    backToStable();
+
+    expect(service.hasStagedUpdate()).toBe(false);
+    expect(service.getState().phase).toBe('checking');
+    await vi.waitFor(() =>
+      expect(service.getState()).toMatchObject({
+        phase: 'up-to-date',
+        channel: 'stable',
+        currentVersion: '1.0.0',
+      }),
+    );
+    expect(await service.applyStaged()).toBe(false);
+    expect(applied).toEqual([]);
+    service.relaunch();
+    expect(relaunched).toBe(0);
+  });
+
+  it('cancels a beta still downloading, and stages nothing when it finishes anyway', async () => {
+    let finish: () => void = () => undefined;
+    let signal: AbortSignal | undefined;
+    const { service, backToStable } = onBeta({
+      install: (input) => {
+        signal = input.signal;
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    await service.check();
+    const installing = service.install();
+    await vi.waitFor(() => expect(signal).toBeDefined());
+
+    backToStable();
+    expect(signal?.aborted).toBe(true);
+    finish();
+    await installing;
+
+    await vi.waitFor(() => expect(service.getState().phase).toBe('up-to-date'));
+    expect(service.hasStagedUpdate()).toBe(false);
+  });
+
+  it('never offers the answer of a check begun for the old channel', async () => {
+    let answerBeta: (lookup: ReleaseLookup) => void = () => undefined;
+    const { service, backToStable } = onBeta({
+      fetchLatest: (query) =>
+        query.channel === 'beta'
+          ? new Promise((resolve) => {
+              answerBeta = resolve;
+            })
+          : Promise.resolve({ ok: true, release: null, published: '1.0.0' }),
+    });
+    const pressed = service.check();
+
+    backToStable();
+    await vi.waitFor(() => expect(service.getState().phase).toBe('up-to-date'));
+    answerBeta({ ok: true, release: BETA, published: BETA.version });
+    await pressed;
+
+    expect(service.getState().phase).toBe('up-to-date');
+    expect(broadcasts.map((state) => state.phase)).not.toContain('available');
+  });
+
+  it('keeps a stable release that waits for the quit', async () => {
+    const { service, backToStable } = onBeta({
+      fetchLatest: () =>
+        Promise.resolve({
+          ok: true,
+          release: RELEASE,
+          published: RELEASE.version,
+        }),
+    });
+    await service.check();
+    await service.install();
+
+    backToStable();
+
+    expect(service.getState()).toMatchObject({
+      phase: 'ready',
+      channel: 'stable',
+    });
+    expect(service.hasStagedUpdate()).toBe(true);
+  });
+});
+
 describe('UpdateService retry', () => {
   it('retries the release the user was offered when the first attempt failed', async () => {
     let attempts = 0;
@@ -1040,7 +1156,7 @@ describe('createUpdateService', () => {
 
     (service as unknown as { deps: UpdateServiceDeps }).deps.relaunch();
 
-    expect(electron.calls).toEqual(['before-relaunch', 'relaunch', 'quit']);
+    expect(electron.calls).toEqual(['before-relaunch', 'quit']);
   });
 });
 

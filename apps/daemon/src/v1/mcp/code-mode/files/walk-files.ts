@@ -3,8 +3,8 @@ import { dirname, join, relative, sep } from 'node:path';
 
 import ignore, { type Ignore } from 'ignore';
 
+import { worktreeRootOf } from '../../../agents/utils/read-roots';
 import { ScriptCapabilityError } from '../script-capability';
-import { worktreeRootOf } from './read-roots';
 
 /** Files under one folder, relative to it with `/` separators, sorted. */
 export interface FileListing {

@@ -5,12 +5,14 @@ import ReactMarkdown, {
 } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+import { INLINE_CODE_CLASS } from '../components/code-spans';
 import { CodeBlock } from '../components/ui/code-block';
 import { languageForFence } from '../components/ui/code-language';
 import { cn } from '../components/ui/utils';
+import { isPrefixedFileLink } from './file-link';
 import { MarkdownImage } from './markdown-image';
 import { type HastNode, markdownImageBlocks } from './markdown-image-blocks';
-import { wrapSpacedPaths } from './markdown-paths';
+import { pictureBarePaths, wrapSpacedPaths } from './markdown-paths';
 import { TranscriptLink } from './transcript-link';
 
 /**
@@ -186,9 +188,7 @@ const COMPONENTS: Components = {
   // paragraph ran straight out of the pane. Ugly mid-token wrapping is the
   // right trade here: the alternative was text the reader could not see.
   code: ({ children }) => (
-    <code className="rounded-[4px] bg-accent px-[5px] py-[1px] font-mono text-[12.5px] break-all">
-      {children}
-    </code>
+    <code className={cn(INLINE_CODE_CLASS, 'break-all')}>{children}</code>
   ),
   pre: ({ children, node }) => {
     const fence = readFence(node);
@@ -297,12 +297,22 @@ const COMPONENTS: Components = {
  * defeat {@link MarkdownImage} at the last step.
  *
  * Narrowed to `src` on an image and to the `image/` prefix — a `data:text/html`
- * href is a script in a trench coat, and it still goes to the default.
+ * href is a script in a trench coat, and it still goes to the default. A link's
+ * `open:/path` or `reveal:/path` (`chats/file-link.ts`) is kept too: it names a
+ * local file and only the chat's link rules act on it.
  */
 function urlTransform(url: string, key: string, node: HastNode): string {
+  if (key === 'href' && node.tagName === 'a' && isPrefixedFileLink(url)) {
+    return url;
+  }
   return key === 'src' && node.tagName === 'img' && /^data:image\//i.test(url)
     ? url
     : defaultUrlTransform(url);
+}
+
+/** The address a picture is drawn from, blank when the sanitizer refuses it. */
+export function pictureSource(url: string): string {
+  return urlTransform(url, 'src', { tagName: 'img' });
 }
 
 /**
@@ -346,6 +356,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   className,
   image,
   trusted,
+  barePictures = false,
 }: {
   content: string;
   className?: string;
@@ -357,6 +368,8 @@ export const MarkdownContent = memo(function MarkdownContent({
    * exact addresses pass; pass a stable set.
    */
   trusted?: ReadonlySet<string>;
+  /** Draws a bare absolute path to a picture as the picture, as a question card does. */
+  barePictures?: boolean;
 }): React.JSX.Element {
   const transform = useMemo(
     () =>
@@ -386,8 +399,8 @@ export const MarkdownContent = memo(function MarkdownContent({
     // `overflow-wrap` is an INHERITED property: one declaration on the root
     // reaches paragraphs, list items, headings, quotes and table cells at
     // once, and a renderer added later is covered without its author knowing
-    // it must be. The stronger `break-all` on `code` and `a` still wins where
-    // it is set, which is what those two need.
+    // it must be. The stronger `break-all` on `code` and `wrap-anywhere` on `a`
+    // still win where they are set, which is what those two need.
     //
     // Measured, not precautionary: a 170-character token in ordinary prose
     // (`whitespace-pre-wrap` breaks at spaces, and there are none inside one)
@@ -405,7 +418,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         rehypePlugins={[markdownImageBlocks]}
         components={components}
         urlTransform={transform}>
-        {wrapSpacedPaths(content)}
+        {wrapSpacedPaths(barePictures ? pictureBarePaths(content) : content)}
       </ReactMarkdown>
     </div>
   );

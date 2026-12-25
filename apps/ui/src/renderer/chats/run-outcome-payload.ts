@@ -16,7 +16,8 @@ export interface RunOutcomePayload {
   prNumber: number;
   prUrl: string;
   draft: boolean;
-  reviewRounds: number;
+  /** Null where it was not measured. */
+  reviewRounds: number | null;
   acceptance: RunOutcomeAcceptance;
   questionsAsked: number;
   /** What the recording agent said about it, or null when it said nothing. */
@@ -54,7 +55,7 @@ export function readRunOutcomePayload(
     !isOutcomeCount(bag.prNumber) ||
     typeof bag.prUrl !== 'string' ||
     typeof bag.draft !== 'boolean' ||
-    !isOutcomeCount(bag.reviewRounds) ||
+    !(bag.reviewRounds === null || isOutcomeCount(bag.reviewRounds)) ||
     !isRunOutcomeAcceptance(bag.acceptance) ||
     !isOutcomeCount(bag.questionsAsked) ||
     typeof bag.nodeId !== 'string'

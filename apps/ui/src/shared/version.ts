@@ -18,6 +18,11 @@ function parse(value: string): ParsedVersion | null {
   };
 }
 
+/** The version's leading number: "2.1.332 (Claude Code)" reads "2.1.332". */
+export function leadingVersion(version: string): string {
+  return /\d+(?:\.\d+)+/.exec(version)?.[0] ?? version;
+}
+
 /** Parse `1.2.3` / `v1.2.3-beta.4` into its `[major, minor, patch]` tuple, or null. */
 export function parseVersion(value: string): [number, number, number] | null {
   return parse(value)?.core ?? null;

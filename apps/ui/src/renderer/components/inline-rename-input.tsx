@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { Input } from './ui/input';
+import { useFocusBack } from './ui/return-focus';
 import { cn } from './ui/utils';
 
 /**
@@ -15,6 +16,7 @@ import { cn } from './ui/utils';
  *
  * The caller unmounts it on either outcome — unmounting a focused field fires
  * no blur, so an abandoned draft cannot leak through the save-on-blur path.
+ * After Enter or Escape the keyboard goes to `returnFocus()`.
  */
 export function InlineRenameInput({
   value,
@@ -25,6 +27,7 @@ export function InlineRenameInput({
   disabled,
   invalid,
   className,
+  returnFocus,
 }: {
   /** The name as it stands, which the draft starts from. */
   value: string;
@@ -36,9 +39,11 @@ export function InlineRenameInput({
   disabled?: boolean;
   invalid?: boolean;
   className?: string;
+  returnFocus?: () => HTMLElement | null | undefined;
 }): React.JSX.Element {
   const [draft, setDraft] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
+  const closedByKey = useFocusBack(true, () => returnFocus?.());
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -71,8 +76,12 @@ export function InlineRenameInput({
           return;
         }
         if (event.key === 'Enter') {
+          // Focus moves before `keypress`, which would press what it lands on.
+          event.preventDefault();
+          closedByKey();
           finish();
         } else if (event.key === 'Escape') {
+          closedByKey();
           onCancel();
         }
       }}

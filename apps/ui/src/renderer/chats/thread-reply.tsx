@@ -15,6 +15,7 @@ import {
   writeRunRecords,
 } from '../command-center/run-records';
 import { ErrorText } from '../components/error-text';
+import { createLiveValue, type LiveValue } from '../components/live-value';
 import {
   ThreadActionButton,
   type ThreadActionForm,
@@ -27,10 +28,25 @@ import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
-import { createSendAttempts } from './send-attempts';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
-import { useAttachments } from './use-attachments';
+import {
+  dismissUnsentReply,
+  failUnsentReply,
+  forgetThreadUnsentReplies,
+  forgetUnsentReply,
+  keepUnsentContent,
+  onUnsentReplies,
+  ownUnsentReplyOf,
+  pressUnsentReply,
+  unsentAttemptOf,
+  unsentReasons,
+  type UnsentReply,
+  unsentReplyOf,
+  unsentRunIds,
+  versionOf,
+} from './unsent-replies';
+import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
 
 /**
@@ -51,14 +67,21 @@ const DRAFTS_KEPT = 50;
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
+/** The words kept for a thread that were never sent. */
+const storedDraft = (runId: string): string =>
+  readRunRecords(DRAFTS_KEY, isText)[runId] ?? '';
+
+/**
+ * The words a thread's Reply box holds. A reply still unsent is their only
+ * source, with its pictures; the stored draft is for what was never sent.
+ */
 export function readReplyDraft(runId: string): string {
-  return readRunRecords(DRAFTS_KEY, isText)[runId] ?? '';
+  return unsentAttemptOf(runId)?.text ?? storedDraft(runId);
 }
 
 const draftListeners = new Map<string, Set<(text: string) => void>>();
 
-/** Store a thread's draft and tell every Reply box of that thread, so two boxes never hold two versions. */
-export function writeReplyDraft(runId: string, text: string): void {
+function storeDraft(runId: string, text: string): void {
   const records = readRunRecords(DRAFTS_KEY, isText);
   if (text === '') {
     if (runId in records) {
@@ -75,9 +98,25 @@ export function writeReplyDraft(runId: string, text: string): void {
       withRunRecord(records, runId, text, DRAFTS_KEPT),
     );
   }
+}
+
+function tellReplyBoxes(
+  runId: string,
+  text: string = readReplyDraft(runId),
+): void {
   for (const listener of [...(draftListeners.get(runId) ?? [])]) {
     listener(text);
   }
+}
+
+/** Keep a box's words and tell every Reply box of that thread, so two boxes never hold two versions. */
+export function writeReplyDraft(runId: string, text: string): void {
+  if (unsentAttemptOf(runId) === null) {
+    storeDraft(runId, text);
+  } else {
+    keepUnsentContent(runId, { text });
+  }
+  tellReplyBoxes(runId, text);
 }
 
 function onReplyDraft(
@@ -98,8 +137,12 @@ function onReplyDraft(
 /** Threads whose Reply is on its way — held across a card closing and opening again, so the same text is not sent twice. */
 const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
-/** Held with them, so a reopened card's retry is the same message. */
-const sendAttempts = createSendAttempts();
+/** Each thread's pictures as its box shows them, so a box drawn again sends what was staged. */
+const stagedReplies = new Map<string, LiveValue<StagedAttachment[]>>();
+/** The never-sent pictures set aside while a thread's box shows an unsent reply. */
+const draftPictures = new Map<string, StagedAttachment[]>();
+/** The version of the unsent reply each box shows, null while it shows the draft. */
+const shownInBox = new Map<string, string | null>();
 
 function setPendingSend(runId: string, pending: boolean): void {
   if (pending) {
@@ -119,10 +162,135 @@ function subscribePendingSends(listener: () => void): () => void {
   };
 }
 
+/** Stop saying a thread's Reply did not go out; its text and pictures stay in the box, as the draft. */
+export function dismissFailedReply(runId: string): void {
+  const reply = unsentAttemptOf(runId);
+  if (reply !== null) {
+    storeDraft(runId, reply.text);
+    draftPictures.set(runId, reply.pictures);
+  }
+  dismissUnsentReply(runId);
+}
+
+/** Every thread whose last Reply did not go out, with why. */
+export function useFailedReplies(): ReadonlyMap<string, string> {
+  return useSyncExternalStore(onUnsentReplies, unsentReasons);
+}
+
+/** Every thread this device keeps a Reply or its draft for. */
+export function storedReplyRunIds(): string[] {
+  return [
+    ...new Set([
+      ...unsentRunIds(),
+      ...Object.keys(readRunRecords(DRAFTS_KEY, isText)),
+    ]),
+  ];
+}
+
+/** The thread is gone: keep nothing of its Reply. */
+export function forgetThreadReply(runId: string): void {
+  draftPictures.delete(runId);
+  storeDraft(runId, '');
+  forgetThreadUnsentReplies(runId);
+  stagedReplies.delete(runId);
+  shownInBox.delete(runId);
+  tellReplyBoxes(runId);
+}
+
+function stagedReplyOf(runId: string): LiveValue<StagedAttachment[]> {
+  const held = stagedReplies.get(runId);
+  if (held !== undefined) {
+    return held;
+  }
+  const reply = unsentAttemptOf(runId);
+  shownInBox.set(runId, reply === null ? null : versionOf(reply));
+  const staged = createLiveValue(
+    reply?.pictures ?? draftPictures.get(runId) ?? [],
+  );
+  staged.subscribe(() => {
+    const shown = unsentAttemptOf(runId);
+    if (shown !== null && !samePictures(shown.pictures, staged.get())) {
+      keepUnsentContent(runId, { pictures: staged.get() });
+    }
+  });
+  stagedReplies.set(runId, staged);
+  return staged;
+}
+
+const samePictures = (a: StagedAttachment[], b: StagedAttachment[]): boolean =>
+  a.length === b.length && a.every(({ key }, at) => b[at]?.key === key);
+
+/** Turn a thread's boxes to the unsent reply now shown for it, words and pictures together, or back to the draft. */
+function followUnsentReply(
+  runId: string,
+  staged: LiveValue<StagedAttachment[]>,
+): void {
+  const reply = unsentAttemptOf(runId);
+  const next = reply === null ? null : versionOf(reply);
+  const last = shownInBox.get(runId) ?? null;
+  if (next === last) {
+    return;
+  }
+  if (last === null) {
+    draftPictures.set(runId, staged.get());
+  }
+  shownInBox.set(runId, next);
+  staged.set(reply?.pictures ?? draftPictures.get(runId) ?? []);
+  tellReplyBoxes(runId);
+}
+
+onUnsentReplies(() => {
+  for (const [runId, staged] of stagedReplies) {
+    followUnsentReply(runId, staged);
+  }
+});
+
 function usePendingSend(runId: string): boolean {
   return useSyncExternalStore(subscribePendingSends, () =>
     pendingSends.has(runId),
   );
+}
+
+function useFailedSend(runId: string): string | null {
+  return useSyncExternalStore(
+    onUnsentReplies,
+    () => unsentReasons().get(runId) ?? null,
+  );
+}
+
+function useUnsentReply(runId: string): UnsentReply | null {
+  return useSyncExternalStore(onUnsentReplies, () => unsentReplyOf(runId));
+}
+
+const picturesOf = (count: number): [string, string] =>
+  count === 1 ? ['1 picture', 'it'] : [`${count} pictures`, 'them'];
+
+/** What of a listed reply this device does not keep, or null. */
+function notKeptLine(
+  reply: UnsentReply,
+  attached: number,
+): { slot: 'unsaved' | 'lost-pictures'; text: string } | null {
+  if (reply.unsaved === 'reply') {
+    return {
+      slot: 'unsaved',
+      text: 'This reply could not be saved on this device. A reload will lose it.',
+    };
+  }
+  if (reply.unsaved === 'pictures') {
+    const [pictures, them] = picturesOf(reply.pictures.length);
+    return {
+      slot: 'unsaved',
+      text: `${pictures} could not be saved on this device. A reload will lose ${them}.`,
+    };
+  }
+  if (attached === 0 && reply.picturesNotKept > 0) {
+    const [pictures, them] = picturesOf(reply.picturesNotKept);
+    return {
+      slot: 'lost-pictures',
+      text: `${pictures} could not be kept through the reload. Attach ${them} again before you retry.`,
+    };
+  }
+  return null;
 }
 
 /**
@@ -171,7 +339,7 @@ export function useThreadReplyParts({
       title={title}
       slot={slot}
       onSent={() => {
-        setOpen(readReplyDraft(runId) !== '');
+        setOpen(readReplyDraft(runId) !== '' || unsentReasons().has(runId));
         setSent(true);
       }}
       onClose={closable ? () => setOpen(false) : undefined}
@@ -189,7 +357,7 @@ export function useThreadReplyParts({
 
 /**
  * Whether the card's Reply field is open: it opens by itself on a thread with
- * a draft waiting, so a draft left in a closed gallery is in view again.
+ * a draft waiting or a Reply that did not go out, so both are in view again.
  */
 export function useThreadReply(runId: string): {
   available: boolean;
@@ -197,7 +365,12 @@ export function useThreadReply(runId: string): {
   setOpen: (open: boolean) => void;
 } {
   const sender = useContext(ThreadReplyContext);
-  const [open, setOpen] = useState(() => readReplyDraft(runId) !== '');
+  const [open, setOpen] = useState(
+    () =>
+      readReplyDraft(runId) !== '' ||
+      unsentReasons().has(runId) ||
+      (stagedReplies.get(runId)?.get().length ?? 0) > 0,
+  );
   return { available: sender !== null, open: sender !== null && open, setOpen };
 }
 
@@ -285,8 +458,13 @@ export function ThreadReplyComposer({
     };
   }, []);
   const sending = usePendingSend(runId);
-  const [error, setError] = useState<string | null>(null);
-  const attachments = useAttachments();
+  const failure = useFailedSend(runId);
+  const reply = useUnsentReply(runId);
+  const attachments = useAttachments(
+    undefined,
+    undefined,
+    stagedReplyOf(runId),
+  );
   const fileAttach = useFileAttach({
     remote: isRemoteRuntime(),
     stageImages: attachments.addFiles,
@@ -310,6 +488,13 @@ export function ThreadReplyComposer({
       stopReading();
     };
   }, [text, runId]);
+  const rewriteDraft = useLatestCallback(
+    (change: (text: string) => string): boolean => {
+      writeReplyDraft(runId, change(readReplyDraft(runId)));
+      return true;
+    },
+    [],
+  );
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const busy = attachments.reading || fileAttach.uploading;
   const hasContent = hasText || attachments.attachments.length > 0;
@@ -320,31 +505,44 @@ export function ThreadReplyComposer({
     const sent = text.get();
     const images = attachments.toWire();
     const keys = attachments.attachments.map((staged) => staged.key);
+    const pictures = attachments.attachments;
     setPendingSend(runId, true);
-    setError(null);
+    // What the box holds becomes the reply, and is the draft no longer.
+    draftPictures.delete(runId);
+    shownInBox.set(runId, '');
+    const clientMessageId = pressUnsentReply(runId, sent, pictures);
+    if (
+      unsentReplyOf(runId)?.unsaved !== 'reply' &&
+      storedDraft(runId) === sent
+    ) {
+      storeDraft(runId, '');
+    }
     try {
       await sender.send(runId, {
         text: sent,
-        clientMessageId: sendAttempts.next(runId, {
-          typed: sent,
-          text: sent,
-          sentKeys: keys,
-        }).id,
+        clientMessageId,
         ...(images.length === 0 ? {} : { images }),
       });
-      sendAttempts.settle(runId);
-      // The draft as stored, not this box's copy: a send waiting on a busy thread can outlive the card, and a reopened card holds the draft now.
-      if (readReplyDraft(runId) === sent) {
-        writeReplyDraft(runId, '');
+      // What was typed or attached while it was on its way stays, as the draft. Read from its record, not this box: the send can outlive the card.
+      const landed = ownUnsentReplyOf(runId);
+      if (landed?.clientMessageId === clientMessageId) {
+        draftPictures.set(
+          runId,
+          landed.pictures.filter((picture) => !keys.includes(picture.key)),
+        );
+        if (landed.text !== sent) {
+          storeDraft(runId, landed.text);
+        } else if (storedDraft(runId) === sent) {
+          storeDraft(runId, '');
+        }
       }
+      forgetUnsentReply(runId);
       if (mounted.current) {
-        attachments.clear(keys);
+        attachments.clearError();
         onSent();
       }
     } catch (err) {
-      if (mounted.current) {
-        setError(sendFailureOf(err).message);
-      }
+      failUnsentReply(runId, sendFailureOf(err).message);
     } finally {
       setPendingSend(runId, false);
     }
@@ -352,6 +550,11 @@ export function ThreadReplyComposer({
   if (sender === null) {
     return null;
   }
+  const attached = attachments.attachments.length;
+  const unattached = attached === 0 ? (reply?.picturesNotKept ?? 0) : 0;
+  const error = (hasContent || unattached > 0) && !sending ? failure : null;
+  const notKept =
+    error === null || reply === null ? null : notKeptLine(reply, attached);
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
     <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">
@@ -362,6 +565,7 @@ export function ThreadReplyComposer({
         onAttachFiles={fileAttach.attach}
         onPasteImages={attachments.addFromClipboard}
         text={text}
+        dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
         textareaProps={{
           rows: 2,
           autoFocus: true,
@@ -402,6 +606,13 @@ export function ThreadReplyComposer({
         }>
         {null}
       </MessageComposer>
+      {notKept === null ? null : (
+        <ErrorText
+          data-slot={`${slot}-reply-${notKept.slot}`}
+          className="text-xs">
+          {notKept.text}
+        </ErrorText>
+      )}
       {shownError === null ? null : (
         <ErrorText data-slot={`${slot}-reply-error`} className="text-xs">
           {readableDaemonError(shownError)}
@@ -411,7 +622,7 @@ export function ThreadReplyComposer({
               variant="link"
               size="sm"
               data-slot={`${slot}-reply-retry`}
-              className="ml-1 h-4 p-0 text-xs"
+              className="ml-1 h-4 p-0 text-xs max-sm:ml-0 max-sm:flex max-sm:h-[44px] max-sm:min-w-[44px] max-sm:justify-start"
               onClick={() => void submit()}>
               Retry
             </Button>

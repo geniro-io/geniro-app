@@ -9,11 +9,13 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { NotFoundException } from '@packages/common';
 import { ZodResponse } from 'nestjs-zod';
 
 import {
+  ApproveKnowledgeRevisionDto,
+  ArchiveAndDeleteKnowledgeDto,
   CreateKnowledgeDto,
   KnowledgeCountsDto,
   KnowledgeDocumentDetailDto,
@@ -22,11 +24,14 @@ import {
   KnowledgeHeadDetailDto,
   KnowledgeListDto,
   KnowledgeListQueryDto,
+  KnowledgeMovePreviewDto,
+  KnowledgeMovePreviewQueryDto,
   KnowledgeRemovedDto,
   KnowledgeRevisionDetailDto,
   KnowledgeRevisionListDto,
   KnowledgeRunSearchDto,
   KnowledgeRunSearchQueryDto,
+  MoveKnowledgeDto,
   RestoreKnowledgeRevisionDto,
   UpdateKnowledgeDto,
 } from '../dto/knowledge.dto';
@@ -36,12 +41,18 @@ import type {
   KnowledgeExport,
   KnowledgeHeadDto,
   KnowledgeList,
+  KnowledgeMovePreview,
   KnowledgeRevisionDetail,
   KnowledgeRevisionList,
   KnowledgeRunSearch,
 } from '../knowledge.types';
 import { KnowledgeService } from '../services/knowledge.service';
-import { refusalError, savedDocumentOrThrow } from '../utils/knowledge-outcome';
+import {
+  deletedOrThrow,
+  movedHeadOrThrow,
+  refusalError,
+  savedDocumentOrThrow,
+} from '../utils/knowledge-outcome';
 
 /**
  * The user's own view of the knowledge store: list, read, write, review,
@@ -68,7 +79,7 @@ export class KnowledgeController {
     @Param('runId') runId: string,
     @Query() query: KnowledgeRunSearchQueryDto,
   ): Promise<KnowledgeRunSearch> {
-    return this.knowledge.runSearch(runId, query.q);
+    return this.knowledge.runSearch(runId, query.q, query.status);
   }
 
   @Post()
@@ -122,11 +133,15 @@ export class KnowledgeController {
   @Post('revisions/:revisionId/approve')
   @HttpCode(200)
   @ApiOperation({ operationId: 'approveKnowledgeRevision' })
+  @ApiBody({ type: ApproveKnowledgeRevisionDto, required: false })
   @ZodResponse({ status: 200, type: KnowledgeDocumentDetailDto })
   async approve(
     @Param('revisionId') revisionId: string,
+    @Body() body: ApproveKnowledgeRevisionDto,
   ): Promise<KnowledgeDocumentDto> {
-    return savedDocumentOrThrow(await this.knowledge.approve(revisionId));
+    return savedDocumentOrThrow(
+      await this.knowledge.approve(revisionId, body.place),
+    );
   }
 
   @Post('revisions/:revisionId/reject')
@@ -181,11 +196,18 @@ export class KnowledgeController {
   @ApiOperation({ operationId: 'deleteKnowledge' })
   @ZodResponse({ status: 200, type: KnowledgeRemovedDto })
   async remove(@Param('id') id: string): Promise<{ deleted: boolean }> {
-    const refusal = await this.knowledge.remove(id);
-    if (refusal !== null) {
-      throw refusalError(refusal);
-    }
-    return { deleted: true };
+    return deletedOrThrow(await this.knowledge.remove(id));
+  }
+
+  @Post(':id/archive-and-delete')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'archiveAndDeleteKnowledge' })
+  @ZodResponse({ status: 200, type: KnowledgeRemovedDto })
+  async archiveAndDelete(
+    @Param('id') id: string,
+    @Body() body: ArchiveAndDeleteKnowledgeDto,
+  ): Promise<{ deleted: boolean }> {
+    return deletedOrThrow(await this.knowledge.archiveAndDelete(id, body));
   }
 
   @Post(':id/archive')
@@ -218,6 +240,49 @@ export class KnowledgeController {
   @ZodResponse({ status: 200, type: KnowledgeHeadDetailDto })
   async searchOnly(@Param('id') id: string): Promise<KnowledgeHeadDto> {
     return this.indexedOrThrow(id, false);
+  }
+
+  @Get(':id/move-preview')
+  @ApiOperation({ operationId: 'previewKnowledgeMove' })
+  @ZodResponse({ status: 200, type: KnowledgeMovePreviewDto })
+  async movePreview(
+    @Param('id') id: string,
+    @Query() query: KnowledgeMovePreviewQueryDto,
+  ): Promise<KnowledgeMovePreview> {
+    const preview = await this.knowledge.movePreview(id, query);
+    if ('code' in preview) {
+      throw refusalError(preview);
+    }
+    return preview;
+  }
+
+  @Post(':id/move')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'moveKnowledge' })
+  @ZodResponse({ status: 200, type: KnowledgeHeadDetailDto })
+  async move(
+    @Param('id') id: string,
+    @Body() body: MoveKnowledgeDto,
+  ): Promise<KnowledgeHeadDto> {
+    return movedHeadOrThrow(
+      await this.knowledge.manage({
+        action: 'move',
+        documents: [{ id, rev: body.rev, consent: body.consent }],
+        to: body.to,
+        ...(body.handle === undefined ? {} : { handle: body.handle }),
+        ...(body.title === undefined &&
+        body.whenToRead === undefined &&
+        body.body === undefined
+          ? {}
+          : {
+              text: {
+                title: body.title ?? '',
+                whenToRead: body.whenToRead ?? '',
+                body: body.body ?? '',
+              },
+            }),
+      }),
+    );
   }
 
   @Get(':id/revisions')

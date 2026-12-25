@@ -1,9 +1,11 @@
 import { EntityManager, type FilterQuery } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
+import { sql } from 'kysely';
 
 import { readOffThread } from '../../../db/off-thread-read';
 import { Run } from '../../runs/entity/run.entity';
+import type { TaskRunPlace } from '../../runs/runs.types';
 import { baseTeamSnapshotOf } from '../../teams/utils/team-snapshot';
 import type {
   ActivityWindow,
@@ -29,9 +31,12 @@ import {
   hasActivityWindow,
   newestItemAt,
   newestUserMessageAt,
+  type RunActivityCursor,
   runIdsActiveIn,
+  runIdsByActivity,
   windowBounds,
 } from '../utils/run-activity';
+import { workplaceOf } from '../utils/run-workplace';
 import { readRunStageProgress, stageLineOf } from '../utils/stage-progress';
 import {
   LESSONS_PURPOSES,
@@ -45,12 +50,33 @@ import {
 /** Whole rows per {@link RunDao.rowsInOrder} statement. */
 const WHOLE_RUNS_PER_READ = 20;
 
+/** Runs per {@link RunDao.digestFactsOf} statement: `archived_at` sits behind a run's instruction copies, so each row walks them. */
+const DIGEST_RUNS_PER_READ = 25;
+
 interface RunSnapshotDatabase {
   runs: {
     id: string;
     deleted_at: number | null;
     team_snapshot: string | null;
     pending_team_proposal: string | null;
+  };
+}
+
+/** The columns {@link RunDao.analysisUsageFacts} reads, as stored. */
+interface AnalysisFactsDatabase {
+  runs: {
+    id: string;
+    deleted_at: number | null;
+    team_id: string | null;
+    agent_kind: Run['agentKind'];
+    created_at: number;
+    project_id: string | null;
+    analysis_purpose: Run['analysisPurpose'];
+    analysis_source_run_id: string | null;
+    analysis_team_slug: string | null;
+    edits_team_slug: string | null;
+    edits_project_id: string | null;
+    command_center: number | boolean | null;
   };
 }
 
@@ -234,7 +260,10 @@ export class RunDao extends BaseDao<Run> {
       ranked = ranked.where('r.archived_at', 'is', null);
     }
     if (filter.query !== null) {
-      ranked = ranked.where('r.title', 'like', `%${filter.query}%`);
+      const titled = await this.idsTitled(filter.query, em);
+      ranked = ranked.where(
+        sql<boolean>`r.id in (select value from json_each(${JSON.stringify(titled)}))`,
+      );
     }
     if (filter.projectId !== null) {
       ranked = ranked.where('r.project_id', '=', filter.projectId);
@@ -304,17 +333,29 @@ export class RunDao extends BaseDao<Run> {
     };
   }
 
+  /** Matched here, not by `LIKE`: SQLite folds letter case for ASCII only. */
+  private async idsTitled(query: string, em: EntityManager): Promise<string[]> {
+    const term = query.toLowerCase();
+    const runs = await this.getRepo(em).find(
+      { title: { $ne: null } },
+      { fields: ['id', 'title'], disableIdentityMap: true },
+    );
+    return runs
+      .filter((run) => run.title?.toLowerCase().includes(term))
+      .map((run) => run.id);
+  }
+
   /**
-   * One page of a listing, newest first. `id` breaks a `createdAt` tie so the
-   * cursor names one place in the order and no row is skipped or repeated
-   * across pages.
+   * One page of a listing, newest first — or last active first when `page`
+   * says so. `id` breaks a tie so the cursor names one place in the order and
+   * no row is skipped or repeated across pages.
    */
   private async listPage(
     where: FilterQuery<Run>,
     page: RunListPage,
     txEm?: EntityManager,
   ): Promise<Run[]> {
-    const { before, runId, runIds, limit, active } = page;
+    const { before, byActivity, runId, runIds, limit, active } = page;
     const narrowed: FilterQuery<Run>[] = [where];
     if (runId !== undefined) {
       narrowed.push({ id: runId });
@@ -331,6 +372,17 @@ export class RunDao extends BaseDao<Run> {
         return [];
       }
       narrowed.push({ id: { $in: ids } });
+    }
+    if (byActivity !== undefined) {
+      return this.rowsInOrder(
+        await this.idsByActivity(
+          { $and: narrowed },
+          byActivity.before,
+          limit,
+          txEm,
+        ),
+        txEm,
+      );
     }
     if (before !== undefined) {
       narrowed.push({
@@ -355,16 +407,47 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** The runs `where` names, last active first, at most `limit` after `before`. */
+  private async idsByActivity(
+    where: FilterQuery<Run>,
+    before: RunActivityCursor | undefined,
+    limit: number | undefined,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const em = txEm ?? this.em.fork();
+    const named = new Set(
+      (
+        await this.getRepo(em).find(where, {
+          fields: ['id'],
+          disableIdentityMap: true,
+        })
+      ).map((run) => run.id),
+    );
+    const ranked = await readOffThread(
+      em,
+      runIdsByActivity(
+        em.getKysely<ChatTextDatabase>({ convertValues: false }),
+        before,
+      ),
+    );
+    return ranked
+      .map((row) => row.id)
+      .filter((id) => named.has(id))
+      .slice(0, limit);
+  }
+
   async runIdsActiveIn(
     window: ActivityWindow,
     txEm?: EntityManager,
   ): Promise<string[]> {
-    const rows = await runIdsActiveIn(
-      (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-        convertValues: false,
-      }),
-      window,
-    ).execute();
+    const em = txEm ?? this.em.fork();
+    const rows = await readOffThread(
+      em,
+      runIdsActiveIn(
+        em.getKysely<ChatTextDatabase>({ convertValues: false }),
+        window,
+      ),
+    );
     return rows.map((row) => row.id);
   }
 
@@ -805,35 +888,64 @@ export class RunDao extends BaseDao<Run> {
     for (const batch of idBatches(runIds)) {
       const rows = await this.getRepo(txEm).find(
         { id: { $in: batch } },
-        {
-          fields: [
-            'id',
-            'teamId',
-            'agentKind',
-            'createdAt',
-            'projectId',
-            'analysisPurpose',
-            'analysisSourceRunId',
-            'analysisTeamSlug',
-            'editsTeamSlug',
-            'editsProjectId',
-            'commandCenter',
-          ],
-          disableIdentityMap: true,
-        },
+        { fields: [...USAGE_FACT_FIELDS], disableIdentityMap: true },
       );
-      facts.push(
-        ...rows.map((run) => ({
-          id: run.id,
-          teamId: run.teamId,
-          agentKind: run.agentKind,
-          createdAt: run.createdAt,
-          projectId: run.projectId,
-          kind: agentFlagRunKindOf(run),
-        })),
-      );
+      facts.push(...rows.map(usageFactsOf));
     }
     return facts;
+  }
+
+  /**
+   * {@link usageFacts} of every live run created at or after `from` that
+   * carries an analysis source or an analysed team — the thread and team
+   * analyses and the lessons runs, whichever `kind` each reads as. No index
+   * holds those columns and they sit behind a run's instruction texts, so the
+   * scan runs off the event loop and sees committed rows only.
+   */
+  async analysisUsageFacts(from: Date): Promise<RunUsageFacts[]> {
+    const rows = await readOffThread(
+      this.em,
+      this.em
+        .fork()
+        .getKysely<AnalysisFactsDatabase>({ convertValues: false })
+        .selectFrom('runs')
+        .select([
+          'id',
+          'team_id',
+          'agent_kind',
+          'created_at',
+          'project_id',
+          'analysis_purpose',
+          'analysis_source_run_id',
+          'analysis_team_slug',
+          'edits_team_slug',
+          'edits_project_id',
+          'command_center',
+        ])
+        .where('deleted_at', 'is', null)
+        .where('created_at', '>=', from.getTime())
+        .where((eb) =>
+          eb.or([
+            eb('analysis_source_run_id', 'is not', null),
+            eb('analysis_team_slug', 'is not', null),
+          ]),
+        ),
+    );
+    return rows.map((row) =>
+      usageFactsOf({
+        id: row.id,
+        teamId: row.team_id,
+        agentKind: row.agent_kind,
+        createdAt: new Date(row.created_at),
+        projectId: row.project_id,
+        analysisPurpose: row.analysis_purpose,
+        analysisSourceRunId: row.analysis_source_run_id,
+        analysisTeamSlug: row.analysis_team_slug,
+        editsTeamSlug: row.edits_team_slug,
+        editsProjectId: row.edits_project_id,
+        commandCenter: Boolean(row.command_center),
+      }),
+    );
   }
 
   /**
@@ -871,12 +983,14 @@ export class RunDao extends BaseDao<Run> {
     txEm?: EntityManager,
   ): Promise<DigestRunFacts[]> {
     const rows: DigestRunFacts[] = [];
-    for (const batch of idBatches([...new Set(runIds)])) {
+    const slice = eventLoopSlicer();
+    for (const batch of idBatches([...new Set(runIds)], DIGEST_RUNS_PER_READ)) {
       const found = await this.getRepo(txEm ?? this.em.fork()).find(
         { id: { $in: batch } },
         { fields: [...DIGEST_RUN_FIELDS], disableIdentityMap: true },
       );
       rows.push(...found);
+      await slice();
     }
     return rows;
   }
@@ -900,6 +1014,56 @@ export class RunDao extends BaseDao<Run> {
       );
     }
     return rows;
+  }
+
+  /** Of these runs, those holding a user flag or a recorded outcome, with both. */
+  async askedFactsOf(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'userFlag' | 'threadOutcome'>[]> {
+    const em = txEm ?? this.em.fork();
+    const rows: Pick<Run, 'id' | 'userFlag' | 'threadOutcome'>[] = [];
+    for (const batch of idBatches([...new Set(runIds)])) {
+      rows.push(
+        ...(await this.getRepo(em).find(
+          {
+            id: { $in: batch },
+            $or: [
+              { userFlag: { $ne: null } },
+              { threadOutcome: { $ne: null } },
+            ],
+          },
+          {
+            fields: ['id', 'userFlag', 'threadOutcome'],
+            disableIdentityMap: true,
+          },
+        )),
+      );
+    }
+    return rows;
+  }
+
+  /** The runs not archived whose folder is `root` or below it, by path alone. */
+  async placedUnder(
+    root: string,
+    txEm?: EntityManager,
+  ): Promise<PlacedRunFacts[]> {
+    const forms = [
+      ...new Set([root, root.normalize('NFC'), root.normalize('NFD')]),
+    ];
+    const rows = await this.getRepo(txEm).find(
+      {
+        archivedAt: null,
+        $or: forms.flatMap((form) => [
+          { cwd: form },
+          { cwd: { $like: `${form}/%` } },
+        ]),
+      },
+      { fields: [...PLACED_RUN_FIELDS], disableIdentityMap: true },
+    );
+    return rows.filter((run) =>
+      forms.some((form) => run.cwd === form || run.cwd?.startsWith(`${form}/`)),
+    );
   }
 
   /** The titles of these runs that still exist, by id. */
@@ -1015,13 +1179,14 @@ export class RunDao extends BaseDao<Run> {
    * Move a run to another working folder, only while it still names `from`:
    * false when another writer moved it first. Bookkeeping, not activity.
    * `start` replaces the commit the changes chip counts from (null clears it,
-   * since it says nothing about a folder the run did not start in).
+   * since it says nothing about a folder the run did not start in), and
+   * `workplace` says what the new folder is to the run's card.
    */
   async rehome(
     runId: string,
     from: string,
     to: string,
-    start: Pick<Run, 'startSha' | 'startDirty'>,
+    start: Pick<Run, 'startSha' | 'startDirty' | 'workplace'>,
     txEm?: EntityManager,
   ): Promise<boolean> {
     const em = txEm ?? this.em;
@@ -1385,17 +1550,27 @@ export class RunDao extends BaseDao<Run> {
     pullRequests: Map<string, RunPullRequest[]>;
     stages: Map<string, TaskStageLine>;
     archived: Set<string>;
+    workplaces: Map<string, TaskRunPlace>;
   }> {
     const stages = new Map<string, TaskStageLine>();
     const archived = new Set<string>();
+    const workplaces = new Map<string, TaskRunPlace>();
     const ids = [...new Set(runIds)];
     if (ids.length === 0) {
-      return { pullRequests: new Map(), stages, archived };
+      return { pullRequests: new Map(), stages, archived, workplaces };
     }
     const rows = await this.getRepo(txEm).find(
       { id: { $in: ids } },
       {
-        fields: ['id', 'pullRequests', 'stageProgress', 'archivedAt'],
+        fields: [
+          'id',
+          'pullRequests',
+          'stageProgress',
+          'archivedAt',
+          'taskId',
+          'cwd',
+          'workplace',
+        ],
         disableIdentityMap: true,
       },
     );
@@ -1407,8 +1582,17 @@ export class RunDao extends BaseDao<Run> {
       if (progress !== null) {
         stages.set(row.id, stageLineOf(progress));
       }
+      const workplace = workplaceOf(row);
+      if (workplace !== null) {
+        workplaces.set(row.id, workplace);
+      }
     }
-    return { pullRequests: pullRequestsByRun(rows), stages, archived };
+    return {
+      pullRequests: pullRequestsByRun(rows),
+      stages,
+      archived,
+      workplaces,
+    };
   }
 
   /**
@@ -1451,6 +1635,24 @@ export class RunDao extends BaseDao<Run> {
     await this.getRepo(txEm).nativeUpdate(
       { id: runId },
       { pendingQuestion: value },
+    );
+  }
+
+  async setUndeliveredAnswers(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { undeliveredAnswers: value },
+    );
+  }
+
+  async listRunsWithUndeliveredAnswers(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { undeliveredAnswers: { $ne: null } },
+      { disableIdentityMap: true },
     );
   }
 
@@ -1653,6 +1855,31 @@ export class RunDao extends BaseDao<Run> {
       { fields: ['unrecordedSpend'], disableIdentityMap: true },
     );
     return row?.unrecordedSpend ?? null;
+  }
+
+  /** Replace a run's {@link Run.unmeasuredContext}, leaving `updatedAt` alone. */
+  async setUnmeasuredContext(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { unmeasuredContext: value },
+    );
+  }
+
+  async listRunsWithUnmeasuredContext(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'unmeasuredContext'>[]> {
+    const rows = await this.getRepo(txEm).find(
+      { unmeasuredContext: { $ne: null } },
+      { fields: ['id', 'unmeasuredContext'], disableIdentityMap: true },
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      unmeasuredContext: row.unmeasuredContext,
+    }));
   }
 
   /** Replace a run's {@link Run.delegateSpend}, leaving `updatedAt` alone. */
@@ -1860,6 +2087,17 @@ export class RunDao extends BaseDao<Run> {
     return row?.threadOutcome ?? null;
   }
 
+  async userFlagOf(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<string | null> {
+    const row = await this.getRepo(txEm).findOne(
+      { id: runId },
+      { fields: ['id', 'userFlag'], disableIdentityMap: true },
+    );
+    return row?.userFlag ?? null;
+  }
+
   async outcomeContextOf(
     runId: string,
     txEm?: EntityManager,
@@ -1950,6 +2188,63 @@ export class RunDao extends BaseDao<Run> {
     }
   }
 
+  /** Moves how far the user has looked forward to `at`, never back; whether it moved. */
+  async advanceSeenAt(
+    runId: string,
+    at: Date,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const moved = await em.nativeUpdate(
+      Run,
+      { id: runId, $or: [{ seenAt: null }, { seenAt: { $lt: at } }] },
+      { seenAt: at },
+    );
+    return moved > 0;
+  }
+
+  /**
+   * Moves the run's read position forward to `seq`, never back, in one
+   * statement, so two devices reporting at once cannot undo each other.
+   * Whether it moved.
+   */
+  async advanceReadSeq(
+    runId: string,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const moved = await em.nativeUpdate(
+      Run,
+      {
+        id: runId,
+        $or: [{ lastReadRootSeq: null }, { lastReadRootSeq: { $lt: seq } }],
+      },
+      { lastReadRootSeq: seq },
+    );
+    return moved > 0;
+  }
+
+  /**
+   * Put `notes` in place of `base` in one statement, so a write begun from
+   * notes another device has since replaced changes nothing. Notes that already
+   * read `notes` count as written: the answer to that write was lost.
+   */
+  async replaceNotes(
+    runId: string,
+    base: string | null,
+    notes: string | null,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const written = await em.nativeUpdate(
+      Run,
+      { id: runId, $or: [{ notes: base }, { notes }] },
+      { notes },
+    );
+    return written > 0;
+  }
+
   /** Lower the run's standing flag; whether one stood. */
   async clearUserFlag(runId: string, txEm?: EntityManager): Promise<boolean> {
     const em = txEm ?? this.em.fork();
@@ -2004,34 +2299,28 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /**
-   * Take the summary this run is owed, clearing it in the SAME statement, and
-   * report what was taken.
-   *
-   * Read-then-clear rather than a read followed by a write: the column is
-   * consumed exactly once, and two turns racing for it — a follow-up delivered
-   * as another opens — would otherwise both read the summary and both prepend
-   * it. `nativeUpdate` reports how many rows the predicate matched, so the
-   * loser is told it took nothing rather than being handed a copy.
-   */
-  async takePendingContext(
+  /** The summary this run is owed, left in place until {@link clearPendingContext}. */
+  async readPendingContext(
     runId: string,
     txEm?: EntityManager,
   ): Promise<string | null> {
-    const repo = this.getRepo(txEm);
-    const run = await repo.findOne(
+    const run = await this.getRepo(txEm).findOne(
       { id: runId },
       { disableIdentityMap: true, fields: ['pendingContext'] },
     );
-    const pending = run?.pendingContext ?? null;
-    if (pending === null) {
-      return null;
-    }
-    const cleared = await repo.nativeUpdate(
-      { id: runId, pendingContext: pending },
+    return run?.pendingContext ?? null;
+  }
+
+  /** Forget a summary its agent has read; one written since stays owed. */
+  async clearPendingContext(
+    runId: string,
+    context: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId, pendingContext: context },
       { pendingContext: null },
     );
-    return cleared > 0 ? pending : null;
   }
 
   /**
@@ -2231,6 +2520,33 @@ export class RunDao extends BaseDao<Run> {
   }
 }
 
+const USAGE_FACT_FIELDS = [
+  'id',
+  'teamId',
+  'agentKind',
+  'createdAt',
+  'projectId',
+  'analysisPurpose',
+  'analysisSourceRunId',
+  'analysisTeamSlug',
+  'editsTeamSlug',
+  'editsProjectId',
+  'commandCenter',
+] as const;
+
+function usageFactsOf(
+  run: Pick<Run, (typeof USAGE_FACT_FIELDS)[number]>,
+): RunUsageFacts {
+  return {
+    id: run.id,
+    teamId: run.teamId,
+    agentKind: run.agentKind,
+    createdAt: run.createdAt,
+    projectId: run.projectId,
+    kind: agentFlagRunKindOf(run),
+  };
+}
+
 const DIGEST_RUN_FIELDS = [
   'id',
   'title',
@@ -2258,6 +2574,17 @@ const QUEUE_RUN_FIELDS = [
   'teamId',
   'createdAt',
 ] as const;
+
+const PLACED_RUN_FIELDS = [
+  'id',
+  'status',
+  'cwd',
+  'title',
+  'taskIdentifier',
+] as const;
+
+/** What {@link RunDao.placedUnder} reads of a run. */
+export type PlacedRunFacts = Pick<Run, (typeof PLACED_RUN_FIELDS)[number]>;
 
 /** What {@link RunDao.queueFactsOf} reads of a run. */
 export type QueueRunFacts = Pick<Run, (typeof QUEUE_RUN_FIELDS)[number]>;

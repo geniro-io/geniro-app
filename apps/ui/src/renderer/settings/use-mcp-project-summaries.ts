@@ -6,6 +6,8 @@ import { useCoalescedRead } from '../components/use-coalesced-read';
 import type { DaemonClient } from '../daemon-client';
 
 export interface McpProjectSummary {
+  /** The servers the project has of its own. */
+  own: number;
   /** The servers an agent in the project gets on a turn. */
   on: number;
   /** The global servers the project switched off for itself, by name. */
@@ -28,6 +30,7 @@ export function summaryOf(list: {
       !ownNames.has(server.name),
   );
   return {
+    own: own.length,
     on: own.filter(usable).length + shared.filter(usable).length,
     disabled: list.projectDisabled,
   };

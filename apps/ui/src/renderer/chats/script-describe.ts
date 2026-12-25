@@ -4,7 +4,7 @@ import type {
   ScriptCallView,
   ScriptView,
 } from './script-payload';
-import { recordOf } from './tool-result-text';
+import { knowledgeHandleArg, recordOf } from './tool-result-text';
 
 /**
  * What a code-mode script did, in words, read from the calls it made: a title
@@ -99,8 +99,8 @@ export function maskSecrets(value: unknown, depth = 0): unknown {
  * the end from the start of a line after a note; else null.
  *
  * TWIN PARSER: `readScriptResult` in
- * `apps/daemon/src/v1/mcp/code-mode/script-result.ts`, which hands a script
- * the same value.
+ * `apps/daemon/src/v1/mcp/code-mode/script-result.ts`. It reads a tail only
+ * from an answer its tool marked; a row holds no mark, so any tail reads here.
  */
 export function answerValueOf(text: string | null): unknown {
   if (text === null) {
@@ -180,10 +180,13 @@ export function summarizeCall(call: ScriptCallView): ScriptCallSummary {
     call.state === 'done' || (call.state === 'unknown' && call.tool === 'Bash');
   const answer = answered ? answerValueOf(call.text) : null;
   const describe = DESCRIBERS[call.tool];
-  const told = describe?.(input, answer, call.state) ?? {
-    kind: 'generic' as const,
-    phrase: `Called ${spaced(call.tool)}`,
-  };
+  const told: Told =
+    call.state === 'notSent'
+      ? { kind: 'generic', phrase: unsentPhrase(call.tool, input) }
+      : (describe?.(input, answer, call.state) ?? {
+          kind: 'generic',
+          phrase: `Called ${spaced(call.tool)}`,
+        });
   return {
     kind: told.kind,
     state: call.state,
@@ -192,6 +195,15 @@ export function summarizeCall(call: ScriptCallView): ScriptCallSummary {
     note: told.note ?? null,
     refs: uniqueRefs([...(told.refs ?? []), ...pullRequestRefs(answer)]),
   };
+}
+
+/** Names the call without saying it did anything. */
+function unsentPhrase(tool: string, input: Record<string, unknown>): string {
+  if (tool === 'Bash') {
+    return named('Command', input.command);
+  }
+  const name = spaced(tool);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
 interface Told {
@@ -537,7 +549,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   }),
   knowledge_read: (input) => ({
     kind: 'read',
-    phrase: named('Read knowledge', input.handle),
+    phrase: named('Read knowledge', knowledgeHandleArg(input)),
   }),
   knowledge_save: (input) => ({
     kind: 'create',

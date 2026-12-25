@@ -21,6 +21,7 @@ export const APP_SETTINGS_MASK = {
   keptSessionIdleMinutes: true,
   keptSessionLimit: true,
   semanticSearch: true,
+  commitAttribution: true,
 } as const satisfies Partial<Record<keyof Settings, true>>;
 
 export type AppSettingsField = keyof typeof APP_SETTINGS_MASK;
@@ -49,6 +50,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'sharing',
   'toolCallLogRetentionDays',
   'updateChannel',
+  'voiceInput',
 ] as const;
 
 export interface AppSettingsSnapshot {

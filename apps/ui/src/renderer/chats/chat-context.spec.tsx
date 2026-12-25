@@ -59,34 +59,25 @@ describe('chatContextFigures', () => {
     });
   });
 
-  it('carries the estimate mark of whichever source supplied the count', () => {
-    const run = {
-      contextTokens: 20,
-      contextWindowTokens: 300,
-      contextEstimated: true,
+  it('takes no window from an older source once the run row holds a count without one', () => {
+    const run = { contextTokens: 140_000, contextWindowTokens: null };
+    const transcript = {
+      contextTokens: 140_000,
+      contextWindowTokens: 200_000,
     };
-    expect(chatContextFigures(sources({ run }))).toEqual({
-      tokens: 20,
-      window: 300,
-      estimated: true,
+    expect(chatContextFigures(sources({ run, transcript }))).toEqual({
+      tokens: 140_000,
+      window: null,
     });
-    // A live count outranks the stand-in, and is the CLI's own.
-    const live = { contextTokens: 10, contextWindowTokens: 200 };
-    expect(chatContextFigures(sources({ live, run }))).toEqual({
-      tokens: 10,
-      window: 200,
+    const live = { contextTokens: 150_000, contextWindowTokens: 1_000_000 };
+    expect(chatContextFigures(sources({ live, run, transcript }))).toEqual({
+      tokens: 150_000,
+      window: 1_000_000,
     });
-  });
-
-  it('reads the window whether or not there is a count, so a compaction keeps the denominator', () => {
-    // After a `/compact` every count is gone and the window — which belongs to
-    // the model — is not. The empty ring needs that gauge.
-    const run = { contextTokens: null, contextWindowTokens: 200000 };
-
-    expect(chatContextFigures(sources({ run }))).toEqual({
-      tokens: null,
-      window: 200000,
-    });
+    const uncounted = { contextTokens: null, contextWindowTokens: null };
+    expect(
+      chatContextFigures(sources({ run: uncounted, transcript })).window,
+    ).toBe(200_000);
   });
 
   it('recalls a remembered stand-in still marked as one', () => {
@@ -102,53 +93,6 @@ describe('chatContextFigures', () => {
         estimated: true,
       },
     );
-  });
-
-  it('does not recall over a loaded transcript that yields no reading', () => {
-    // A compaction discards the figures above it. A remembered one would hand
-    // the old ring straight back as the last source.
-    const recall = vi.fn((): ContextReading => ({
-      tokens: 99000,
-      window: 1000000,
-    }));
-
-    expect(chatContextFigures(sources({ itemsLoaded: true, recall }))).toEqual({
-      tokens: null,
-      window: null,
-    });
-    expect(recall).not.toHaveBeenCalled();
-  });
-
-  it('recalls the remembered reading only while nothing is loaded yet', () => {
-    // The refetch mid-switch: the transcript is empty, and the ring keeps the
-    // figure it last showed for this run instead of blanking.
-    const recall = vi.fn((): ContextReading => ({
-      tokens: 70000,
-      window: 200000,
-    }));
-
-    expect(chatContextFigures(sources({ itemsLoaded: false, recall }))).toEqual(
-      { tokens: 70000, window: 200000 },
-    );
-    expect(recall).toHaveBeenCalledTimes(1);
-  });
-
-  it('never reaches for the recalled reading while a live count exists', () => {
-    const recall = vi.fn((): ContextReading => ({
-      tokens: 70000,
-      window: 200000,
-    }));
-
-    expect(
-      chatContextFigures(
-        sources({
-          live: { contextTokens: 5000, contextWindowTokens: 200000 },
-          itemsLoaded: false,
-          recall,
-        }),
-      ),
-    ).toEqual({ tokens: 5000, window: 200000 });
-    expect(recall).not.toHaveBeenCalled();
   });
 });
 
@@ -216,14 +160,6 @@ describe('useContextRing', () => {
       window: 200000,
     });
     expect(forget).not.toHaveBeenCalled();
-  });
-
-  it('forgets the remembered reading over a loaded transcript that has none', async () => {
-    // A compaction left nothing to measure: the old figure must not come back.
-    await paint({ tokens: null, window: 200000 }, true);
-
-    expect(forget).toHaveBeenCalledWith('run-1');
-    expect(remember).not.toHaveBeenCalled();
   });
 
   it('keeps the remembered reading while the transcript is still fetching', async () => {

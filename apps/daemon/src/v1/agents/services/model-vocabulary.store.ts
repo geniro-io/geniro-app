@@ -13,15 +13,15 @@ export const MODEL_VOCABULARIES_FILE_NAME = 'model-vocabularies.json';
  * How old an entry may get before it is SERVED AND REFRESHED behind the answer
  * — see {@link StoredAnswer.stale}.
  *
- * An hour, and the number is a trade rather than a guess: the refresh is a real
- * CLI handshake that launches the user's own MCP servers, so revalidating on
- * every read would spend seconds of machine per panel open; an hour bounds
- * staleness by an hour of ACTIVE USE, which is the only clock a user
- * experiences. It matches nothing else on purpose — the in-memory TTL beside it
- * answers "may I skip the disk", this answers "is what the disk holds worth
- * re-asking".
+ * Half an hour, and the number is a trade rather than a guess. A model the
+ * vendor releases reaches the pickers within this plus the ten-minute in-memory
+ * TTL beside it, without a restart. The refresh is a real CLI process — seconds
+ * long, and an ACP handshake launches the user's own MCP servers — so it costs
+ * at most two an hour per CLI and account somebody has on screen (four for
+ * cursor, whose per-model options are a second handshake), and nothing while no
+ * screen asks.
  */
-const REVALIDATE_AFTER_MS = 60 * 60_000;
+const REVALIDATE_AFTER_MS = 30 * 60_000;
 
 /**
  * How old an entry may get before it is not served at all.

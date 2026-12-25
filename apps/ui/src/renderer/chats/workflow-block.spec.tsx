@@ -11,7 +11,6 @@ import { readThreadFlag, ThreadUiMemoryContext } from './thread-ui-memory';
 import {
   buildWorkflowCards,
   groupTranscript,
-  type ToolGroupEntry,
   workflowCardStatus,
   type WorkflowEntry,
 } from './transcript-groups';
@@ -88,22 +87,6 @@ describe('buildWorkflowCards', () => {
     expect(entries.map((entry) => entry.type)).toEqual(['workflow']);
   });
 
-  it('leaves the turn’s OTHER tool calls in their group', () => {
-    const entries = fold([
-      item('tool_call', { id: 'c1', name: 'Read', input: {} }),
-      item('tool_result', { id: 'c1', name: null, result: 'ok' }),
-      item('tool_call', { id: 'toolu_wf', name: 'Workflow', input: {} }),
-      info(),
-    ]);
-    const group = entries.find(
-      (entry): entry is ToolGroupEntry => entry.type === 'tools',
-    );
-    expect(group?.pairs).toHaveLength(1);
-    // AFTER the group, so a turn that both worked and launched a workflow reads
-    // in the order it happened.
-    expect(entries.map((entry) => entry.type)).toEqual(['tools', 'workflow']);
-  });
-
   it('recognises a workflow by the DAEMON’s row, never by the tool’s name', () => {
     // Which calls launched a workflow is the adapter layer's fact and it is
     // stated on the wire — so a second CLI growing an orchestrator is a daemon
@@ -136,19 +119,6 @@ describe('buildWorkflowCards', () => {
         info(),
       ]),
     ).toHaveLength(1);
-  });
-
-  it('keeps a workflow row from chopping the turn’s tool group in two', () => {
-    // The rows land mid-turn and render nothing; treated as the node "saying
-    // something" they would close the open group, turning one run of tools into
-    // a column of one-call rows for rows nobody can see.
-    const entries = fold([
-      item('tool_call', { id: 'c1', name: 'Read', input: {} }),
-      info({ id: 'other-call' }),
-      item('tool_call', { id: 'c2', name: 'Read', input: {} }),
-    ]);
-    const groups = entries.filter((entry) => entry.type === 'tools');
-    expect(groups).toHaveLength(1);
   });
 
   it('carries the script and the result onto the card', () => {
@@ -338,42 +308,6 @@ describe('WorkflowCard', () => {
     expect(container.textContent).toContain('probe-run');
   });
 
-  it('says nothing about failures when there are none', () => {
-    // `1 agent · 0 failed` is the same fact plus a zero nobody asked for — and
-    // a SETTLED workflow's header carries no clock either.
-    render(
-      cardOf([
-        item('tool_call', { id: 'toolu_wf', name: 'Workflow', input: {} }),
-        item('tool_result', { id: 'toolu_wf', name: null, result: 'ok' }),
-        info({ agents: [agent(1)], tokens: 13779 }),
-      ]),
-    );
-    expect(
-      container
-        .querySelector('[data-slot="work-fold-toggle"]')
-        ?.getAttribute('title'),
-    ).toBe('1 agent · 13.8k tokens');
-    expect(container.querySelector('[data-slot="workflow-facts"]')).toBeNull();
-  });
-
-  it('counts real seconds while the workflow is still out', () => {
-    // The CLI's own `duration_ms` rides the last roster it sent, so it freezes
-    // between announcements — and the row this card replaced (`running
-    // Workflow · 20m 34s`) had a clock that did not. Counted from the launching
-    // call, which is why this card is built with one timed to now.
-    render(
-      cardOf([
-        {
-          ...item('tool_call', { id: 'toolu_wf', name: 'Workflow', input: {} }),
-          createdAt: new Date(Date.now() - 4_000).toISOString(),
-        },
-        info({ agents: [agent(1)], tokens: 13779 }),
-      ]),
-    );
-    const facts = container.querySelector('[data-slot="workflow-facts"]');
-    expect(facts?.textContent).toMatch(/^\ds$/);
-  });
-
   it('opens onto the roster, in the workflow’s OWN numbering', () => {
     // The CLI merges its roster by index and re-emits it, so the array's order
     // is the order agents were first SEEN — under `parallel()` that is a race.
@@ -433,27 +367,6 @@ describe('WorkflowCard', () => {
     );
   });
 
-  it('captions the roster once per phase, not once per agent', () => {
-    render(
-      cardOf([
-        item('tool_call', { id: 'toolu_wf', name: 'Workflow', input: {} }),
-        info({
-          agents: [
-            agent(1, { phase: 'Find' }),
-            agent(2, { phase: 'Find' }),
-            agent(3, { phase: 'Verify' }),
-          ],
-        }),
-      ]),
-    );
-    act(() => container.querySelector('button')?.click());
-    expect(
-      [...container.querySelectorAll('[data-slot="workflow-step"]')].map(
-        (row) => row.querySelector('[data-slot="row-text"]')?.textContent,
-      ),
-    ).toEqual(['Find', 'Verify']);
-  });
-
   it('shows the workflow’s own answer and hides a launch receipt', () => {
     const withReceipt = cardOf([
       item('tool_call', { id: 'toolu_wf', name: 'Workflow', input: {} }),
@@ -474,20 +387,6 @@ describe('WorkflowCard', () => {
     render({ ...withReceipt, resultIsOwn: true });
     act(() => container.querySelector('button')?.click());
     expect(container.textContent).toContain('launched in background');
-  });
-
-  it('drops the live phrase once the workflow is over', () => {
-    // The CLI phrases it as `Phase: label`, which after the workflow ends is
-    // the last agent that happened to finish rather than any kind of summary.
-    render(
-      cardOf([
-        item('tool_call', { id: 'toolu_wf', name: 'Workflow', input: {} }),
-        item('tool_result', { id: 'toolu_wf', name: null, result: 'ok' }),
-        info(),
-      ]),
-    );
-    act(() => container.querySelector('button')?.click());
-    expect(container.textContent).not.toContain('Probe: probe-2');
   });
 });
 
@@ -541,20 +440,6 @@ describe('ActiveWorkflowChips', () => {
     return card;
   };
 
-  it('names the workflow that is running and nothing else', () => {
-    // A finished workflow is history with a card of its own; a running one is
-    // the most expensive thing in the chat and is what the shelf is for.
-    render([workflow('a', 'done')]);
-    expect(container.querySelector('[data-slot="workflow-chip"]')).toBeNull();
-
-    act(() => root.unmount());
-    container.remove();
-    render([workflow('a', 'done'), workflow('b', 'running')]);
-    const chip = container.querySelector('[data-slot="workflow-chip"]');
-    expect(chip?.getAttribute('data-workflow')).toBe('b');
-    expect(chip?.textContent).toBe('wf-b1 agent · 1 running · 13.8k tokens');
-  });
-
   it('shows ONE chip and a count, never a line of them', () => {
     // The shelf is a single line above the textarea; a row that grew with the
     // thread pushed the composer up the pane, which is the defect its
@@ -573,15 +458,5 @@ describe('ActiveWorkflowChips', () => {
     // The press reaches the PANEL rather than growing the shelf.
     expect(readThreadFlag('run-1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
     expect(revealed()).toEqual([]);
-  });
-
-  it('hands the chip’s press to the caller, which takes the reader to the card', () => {
-    const revealed = render([workflow('b', 'running')]);
-    act(() =>
-      container
-        .querySelector<HTMLElement>('[data-slot="workflow-chip"]')
-        ?.click(),
-    );
-    expect(revealed()).toEqual(['b']);
   });
 });

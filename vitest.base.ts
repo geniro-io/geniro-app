@@ -16,6 +16,19 @@ import swc from 'unplugin-swc';
  */
 export const SUITE_TIMEZONE = 'America/Los_Angeles';
 
+/** `__GENIRO_COMMIT_TRAILERS` empty: inside a Geniro agent shell a spec's own commits would get that agent as co-author. */
+export const SUITE_ENV = {
+  TZ: SUITE_TIMEZONE,
+  __GENIRO_COMMIT_TRAILERS: '',
+};
+
+/**
+ * Half the cores for each app suite: `pnpm test:unit` runs the daemon's and the
+ * UI's at once, and a full pool for each put twice as many busy workers as cores
+ * on the machine.
+ */
+export const APP_SUITE_WORKERS = '50%';
+
 /** See `vitest.tmpdir.ts`: no suite leaves anything in the system temp directory. */
 export const SUITE_GLOBAL_SETUP = [
   resolve(import.meta.dirname, 'vitest.tmpdir.ts'),
@@ -23,7 +36,7 @@ export const SUITE_GLOBAL_SETUP = [
 
 export const defineBaseConfig = () => ({
   test: {
-    env: { TZ: SUITE_TIMEZONE },
+    env: SUITE_ENV,
     globalSetup: SUITE_GLOBAL_SETUP,
   },
   plugins: [

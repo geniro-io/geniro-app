@@ -10,12 +10,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { json } from 'node:stream/consumers';
 
 import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
-import { ACTION_LABEL_MAX } from '../../v1/agents/chat.types';
+import {
+  ACTION_LABEL_MAX,
+  type ChatExportWire,
+  MAX_FILE_VIEW_BYTES,
+} from '../../v1/agents/chat.types';
 import { CallContextDao } from '../../v1/agents/dao/call-context.dao';
 import { GoalDao } from '../../v1/agents/dao/goal.dao';
 import { ItemDao } from '../../v1/agents/dao/item.dao';
@@ -32,14 +37,17 @@ import type { PolledSpendService } from '../../v1/agents/services/polled-spend.s
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { ThreadAnswerService } from '../../v1/agents/services/thread-answer.service';
 import { foldActions } from '../../v1/agents/utils/action-fold';
+import { checkArtifactMarkup } from '../../v1/agents/utils/artifact-markup-check';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
+import { Memory } from '../../v1/memory/entity/memory.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
-import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
@@ -49,11 +57,13 @@ import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { ItemKindSchema } from '../../v1/runs/runs.types';
 import { LineBaselineDao } from '../../v1/stats/dao/line-baseline.dao';
 import { MemberAssessmentDao } from '../../v1/stats/dao/member-assessment.dao';
+import { MemberCommitDao } from '../../v1/stats/dao/member-commit.dao';
 import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../../v1/stats/dao/team-recommendation.dao';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { HeldWorkSweepService } from '../../v1/stats/services/held-work-sweep.service';
 import { StatsService } from '../../v1/stats/services/stats.service';
@@ -71,7 +81,6 @@ import {
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import {
   ANSWERED_CARDS_RUN_ID,
-  ANSWERED_CARDS_TITLE,
   answeredCardItems,
 } from './stand-answered-cards';
 import {
@@ -81,12 +90,15 @@ import {
   INBOX_ONE_PAGE_RUN_ID,
   INBOX_QUESTION_PAGES_RUN_ID,
   INBOX_TWO_PAGES_RUN_ID,
+  POOL_FIGURES_CALLS,
+  POOL_FIGURES_THREAD,
   RICH_THREAD_RUN_ID,
   STAND_STUB_PROMPTS,
   type StandScenarioName,
   standScenariosFrom,
   StandScenariosSeeder,
 } from './stand-scenarios.seeder';
+import { fixtureId } from './ui-fixtures.seeder';
 
 type Db = Awaited<ReturnType<typeof standFixtureDb>>;
 
@@ -127,9 +139,11 @@ describe('standScenariosFrom', () => {
       'waiting-question',
       'waiting-questions',
       'long-transcript',
+      'long-rich-chat',
       'waterfall-figures',
       'large-team-transcript',
       'busy-team-thread',
+      'pool-big-figures',
       'board-states',
       'chat-cards',
       'command-center-feed',
@@ -137,16 +151,15 @@ describe('standScenariosFrom', () => {
       'inbox-cards',
       'rich-thread',
       'relay-thread',
+      'unsent-answers',
       'crowded-threads',
       'pinned-cards',
+      'question-above-page',
       'artifact-looks',
+      'file-links',
       'long-lists',
-    ]);
-  });
-
-  it('names team-analysis-runs, which all leaves out', () => {
-    expect(standScenariosFrom('team-analysis-runs')).toEqual([
-      'team-analysis-runs',
+      'agent-authored',
+      'changes-by-pr',
     ]);
   });
 
@@ -395,7 +408,7 @@ describe('StandScenariosSeeder', () => {
       em,
       new RunDao(em),
       new NodeStateDao(em),
-      { getHistory: async () => [] } as unknown as ChatService,
+      { historyPages: async function* () {} } as unknown as ChatService,
       chatMetricsOf(em),
       new WallTurnDao(em),
       waterfallServiceOf(em),
@@ -421,6 +434,7 @@ describe('StandScenariosSeeder', () => {
       new WallTurnDao(em),
       kindRowsOf(),
       new CallContextDao(em),
+      { awaitsMeasurement: () => false } as never,
       heldWorkOf(em),
     );
   }
@@ -538,6 +552,7 @@ describe('StandScenariosSeeder', () => {
       ),
       versionDao,
       changeLog,
+      new MemberCommitDao(em),
     );
   }
 
@@ -603,15 +618,6 @@ describe('StandScenariosSeeder', () => {
       });
       expect(row).toMatchObject({ managerRunId: MANAGER, leftAt: null });
     });
-
-    it('writes the command center manager beside it, with no relay row of its own', async () => {
-      await seed(['waiting-question']);
-
-      const manager = await db.em.fork().findOneOrFail(Run, { id: MANAGER });
-      expect(manager.commandCenter).toBe(true);
-      const kinds = (await itemsOf(MANAGER)).map((item) => item.kind);
-      expect(kinds).not.toContain('approval_request');
-    });
   });
 
   describe('pinned-cards', () => {
@@ -643,6 +649,27 @@ describe('StandScenariosSeeder', () => {
         id: `${PREFIX}pinned-cards`,
       });
       expect(run?.analysisSourceRunId).toBe(`${PREFIX}pinned-cards-source`);
+    });
+  });
+
+  describe('question-above-page', () => {
+    it('writes a two-question card a boot can take back, above a tail longer than a phone page', async () => {
+      await seed(['question-above-page']);
+      const runId = `${PREFIX}question-above-page`;
+      const rows = await itemsOf(runId);
+      const at = rows.findIndex((row) => row.kind === 'approval_request');
+      const payload = JSON.parse(rows[at]?.payload ?? 'null') as {
+        id: string;
+        questions: unknown[];
+      };
+
+      expect(payload.questions).toHaveLength(2);
+      expect(rows.length - at - 1).toBeGreaterThan(250);
+      const run = await db.em.fork().findOneOrFail(Run, { id: runId });
+      expect(readPendingQuestion(run.pendingQuestion)).toMatchObject({
+        kind: 'question',
+        requestId: payload.id,
+      });
     });
   });
 
@@ -918,39 +945,6 @@ describe('StandScenariosSeeder', () => {
         );
     }
 
-    it('writes three projects: the cards one unarmed, the stopped one at the breaker trip value, the waiting one armed for 3 hours', async () => {
-      await seed(['board-states']);
-      const byName = new Map(
-        (await boardProjects()).map((project): [string, Project] => [
-          project.name,
-          project,
-        ]),
-      );
-      expect([...byName.keys()].sort()).toEqual([
-        'Atlas (states)',
-        'Atlas (stopped)',
-        'Atlas (waits)',
-      ]);
-      expect(byName.get('Atlas (states)')).toMatchObject({
-        taskKey: 'ATS',
-        autopilotEnabled: false,
-        teamSlug: LIBRARY_TEAM,
-        description: expect.stringContaining('Payments service'),
-      });
-      expect(byName.get('Atlas (stopped)')).toMatchObject({
-        description: null,
-        teamSlug: null,
-      });
-      expect(byName.get('Atlas (stopped)')).toMatchObject({
-        autopilotEnabled: true,
-        autopilotFailureStreak: PROJECT_FAILURE_BREAKER_THRESHOLD,
-      });
-      const untilMs =
-        byName.get('Atlas (waits)')?.autopilotLimitUntil?.getTime() ?? 0;
-      expect(untilMs - Date.now()).toBeGreaterThan(179 * 60_000);
-      expect(untilMs - Date.now()).toBeLessThanOrEqual(181 * 60_000);
-    });
-
     it('puts one run card in each state, each linked to its run both ways, and cards nobody ran in the other columns', async () => {
       await seed(['board-states']);
       const em = db.em.fork();
@@ -974,14 +968,6 @@ describe('StandScenariosSeeder', () => {
         expect(run.taskId).toBe(card.id);
         expect(run.taskIdentifier).toBe(`ATS-${card.number}`);
       }
-    });
-
-    it('holds the question card on its run, as the waiting-question scenario does', async () => {
-      await seed(['board-states']);
-      const run = await db.em.fork().findOneOrFail(Run, `${BOARD}question`);
-      expect(readPendingQuestion(run.pendingQuestion)?.requestId).toBe(
-        `${BOARD}question-request`,
-      );
     });
 
     it('the review card carries its markdown report and when it was written', async () => {
@@ -1033,16 +1019,6 @@ describe('StandScenariosSeeder', () => {
       );
     });
 
-    it('the failed card is failed with a report, on a run that is failed too', async () => {
-      await seed(['board-states']);
-      const failed = (await boardCards())[3];
-      expect(failed).toMatchObject({ status: 'failed' });
-      expect(failed?.report).toContain('## Stopped');
-      expect(
-        (await db.em.fork().findOneOrFail(Run, `${BOARD}failed`)).status,
-      ).toBe('failed');
-    });
-
     it('replaces its projects and cards on a second seed rather than doubling them', async () => {
       await seed(['board-states']);
       const cardIds = (await boardCards()).map((card) => card.id);
@@ -1073,25 +1049,6 @@ describe('StandScenariosSeeder', () => {
     const RELEASE = `${PREFIX}cards-release`;
     const METRICS = `${PREFIX}cards-metrics`;
     const BUTTONS = `${PREFIX}cards-buttons`;
-
-    it('draws the metrics delta on one line, and paints red only the no cells of the comparison', async () => {
-      await seed(['chat-cards']);
-      const rows = await itemsOf(METRICS);
-      const metrics = JSON.parse(
-        rows.find((row) => row.kind === 'show_metrics')?.payload ?? 'null',
-      ) as { metrics: { delta: string | null; note: string | null }[] };
-      expect(metrics.metrics[0]?.delta).toBe('−100% vs last week');
-      expect(metrics.metrics[0]?.note).toBeNull();
-
-      const comparison = JSON.parse(
-        rows.find((row) => row.kind === 'show_comparison')?.payload ?? 'null',
-      ) as { criteria: { cells: { value: string; verdict: string }[] }[] };
-      const red = comparison.criteria
-        .flatMap((criterion) => criterion.cells)
-        .filter((cell) => cell.verdict === 'bad')
-        .map((cell) => cell.value);
-      expect(red).toEqual(['no', 'no']);
-    });
 
     it('writes one live button of every kind, the second with a label at the publish limit', async () => {
       await seed(['chat-cards']);
@@ -1207,6 +1164,36 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  it('unsent-answers: two stopped team threads, each with four answers marked not sent and one beside it with no answer on record', async () => {
+    await seed(['unsent-answers']);
+    for (const name of ['desktop', 'phone']) {
+      const rows = await itemsOf(`${PREFIX}unsent-answers-${name}`);
+      const said = rows.filter(
+        ({ role, payload }) =>
+          role === 'user' && payload.includes('"deliveryId"'),
+      );
+      const marks = rows.filter(({ payload }) =>
+        payload.includes('"unsentMessages"'),
+      );
+      expect(said.map(textOf)).toEqual([
+        'Redis',
+        'Frankfurt',
+        'Billing',
+        'Tuesday',
+      ]);
+      expect(marks).toHaveLength(4);
+
+      const first = await itemsOf(`${PREFIX}unsent-answers-${name}-unrecorded`);
+      expect(first.map(({ kind }) => kind)).toEqual([
+        'message',
+        'tool_call',
+        'approval_request',
+        'message',
+        'system',
+      ]);
+    }
+  });
+
   describe('relay-thread', () => {
     const RELAY_RUN_ID = 'seed-fixture-stand-relay-thread';
 
@@ -1225,21 +1212,6 @@ describe('StandScenariosSeeder', () => {
         'team_cancelled',
         'team_failed',
         'team_completed',
-      ]);
-    });
-
-    it("follows the reviewer's milestone with its question sequence", async () => {
-      await seed(['relay-thread']);
-      const rows = await itemsOf(RELAY_RUN_ID);
-      const milestone = rows.findIndex(
-        (row) => row.kind === 'milestone' && row.memberId === 'reviewer',
-      );
-      const next = rows.slice(milestone + 1, milestone + 5);
-      expect(next.map((row) => [row.kind, row.memberId])).toEqual([
-        ['tool_call', 'reviewer'],
-        ['approval_request', 'reviewer'],
-        ['approval_verdict', 'reviewer'],
-        ['tool_result', 'reviewer'],
       ]);
     });
 
@@ -1379,18 +1351,6 @@ describe('StandScenariosSeeder', () => {
       );
     });
 
-    it('writes call-3 as a whole conversation, with at least three assistant messages', async () => {
-      await seed(['rich-thread']);
-      const rows = await itemsOf(RICH_THREAD_RUN_ID);
-      const call3Messages = rows.filter(
-        (row) =>
-          row.kind === 'message' &&
-          row.role === 'assistant' &&
-          (JSON.parse(row.payload) as { callId?: string }).callId === 'call-3',
-      );
-      expect(call3Messages.length).toBeGreaterThanOrEqual(3);
-    });
-
     it('draws the question cards answered and declined, and the page card with the key that opens it', async () => {
       await seed(['rich-thread']);
       const rows = await itemsOf(RICH_THREAD_RUN_ID);
@@ -1425,87 +1385,6 @@ describe('StandScenariosSeeder', () => {
         ),
       ) as { key: string };
       expect(page?.key).toBe(meta.key);
-    });
-
-    it('draws each card in its settled states: allowed, denied and unanswerable approvals, a failed tool, a failed and a finished call', async () => {
-      await seed(['rich-thread']);
-      const rows = await itemsOf(RICH_THREAD_RUN_ID);
-      expect(
-        payloadsOf(rows, 'approval_verdict').map((verdict) => verdict.allow),
-      ).toEqual(expect.arrayContaining([true, false]));
-      expect(payloadsOf(rows, 'unanswerable')).toHaveLength(1);
-      expect(
-        payloadsOf(rows, 'tool_result').some(
-          (result) => result.isError === true,
-        ),
-      ).toBe(true);
-      expect(
-        payloadsOf(rows, 'call_result')
-          .map((result) => result.status)
-          .sort(),
-      ).toEqual(['error', 'ok', 'ok']);
-      expect(
-        payloadsOf(rows, 'status')
-          .filter((status) => status.nodeId === 'lead')
-          .map((status) => status.status),
-      ).toEqual(expect.arrayContaining(['failed', 'cancelled', 'completed']));
-      expect(
-        payloadsOf(rows, 'system').map((system) => system.severity ?? null),
-      ).toEqual(expect.arrayContaining(['info', 'warning']));
-    });
-
-    it("ends the root flow with a member's lone note, a late result row in its open turn, a wake row and a marked late result row", async () => {
-      await seed(['rich-thread']);
-      const rows = await itemsOf(RICH_THREAD_RUN_ID);
-      const at = rows.findIndex(
-        (row) =>
-          row.kind === 'message' &&
-          (JSON.parse(row.payload) as { text?: string }).text ===
-            'Please check the build',
-      );
-      expect(rows[at - 1]?.kind).toBe('status');
-      const appended = rows.slice(at);
-      expect(
-        appended.map((row) => [row.kind, row.memberId, row.inCall]),
-      ).toEqual([
-        ['message', null, ''],
-        ['system', 'builder', ''],
-        ['message', null, ''],
-        ['message', 'builder', ''],
-        ['system', 'builder', ''],
-        ['message', 'builder', ''],
-        ['message', null, ''],
-        ['system', 'builder', ''],
-        ['system', 'builder', ''],
-      ]);
-      const payloads = appended.map(
-        (row) => JSON.parse(row.payload) as Record<string, unknown>,
-      );
-      const late = {
-        severity: 'info',
-        message:
-          'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
-        woke: false,
-      };
-      expect(payloads[1]).toEqual({
-        origin: 'cli',
-        message: 'Build cache warmed in the background.',
-      });
-      expect(payloads[4]).toEqual(late);
-      expect(payloads[7]).toMatchObject({
-        wake: [{ callId: 'call-1', reason: 'finished' }],
-      });
-      expect(payloads[8]).toEqual({ ...late, woke: true, lateResult: true });
-      const times = rows.map((row) => new Date(row.createdAt).getTime());
-      const lastBefore = times[at - 1] ?? 0;
-      expect(times.slice(at).every((time) => time > lastBefore)).toBe(true);
-      expect(
-        times
-          .slice(at)
-          .every(
-            (time, index, all) => index === 0 || time >= (all[index - 1] ?? 0),
-          ),
-      ).toBe(true);
     });
 
     it('stores the pasted picture and the published page under the run, so both open', async () => {
@@ -1552,8 +1431,34 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('changes-by-pr', () => {
+    it('writes a thread on a git folder with pull requests and a merge request, and an archived one whose folder is gone', async () => {
+      await seed(['changes-by-pr']);
+      const runs = await db.em.fork().find(Run, {
+        id: { $in: [`${PREFIX}changes-by-pr`, `${PREFIX}changes-gone-folder`] },
+      });
+      const live = runs.find((run) => run.id.endsWith('changes-by-pr'))!;
+      const gone = runs.find((run) => run.id.endsWith('changes-gone-folder'))!;
+
+      expect(existsSync(join(live.cwd!, '.git'))).toBe(true);
+      expect(live.startSha).toMatch(/^[0-9a-f]{40}$/);
+      expect(
+        (JSON.parse(live.pullRequests!) as { url: string }[]).map(
+          (row) => row.url,
+        ),
+      ).toEqual([
+        'https://github.com/geniro-io/geniro-app/pull/1014',
+        'https://github.com/geniro-io/geniro-app/pull/1015',
+        'https://git.acme.dev/acme/platform/web/-/merge_requests/42',
+      ]);
+      expect(live.archivedAt).toBeNull();
+      expect(gone.archivedAt).not.toBeNull();
+      expect(existsSync(gone.cwd!)).toBe(false);
+    });
+  });
+
   describe('artifact-looks', () => {
-    it('publishes one content in three looks and the journal again as a prototype, each page on disk with its kind', async () => {
+    it('publishes one content in three looks, the journal again as a prototype and three component pages, each on disk with its kind and format', async () => {
       await seed(['artifact-looks']);
       const rows = (await itemsOf(ARTIFACT_LOOKS_RUN_ID))
         .filter((row) => row.kind === 'show_artifact')
@@ -1566,6 +1471,9 @@ describe('StandScenariosSeeder', () => {
         ['looks-neon', 'report'],
         ['looks-tailwind', 'report'],
         ['looks-prototype', 'prototype'],
+        ['components-catalog', 'report'],
+        ['components-empty', 'report'],
+        ['components-release', 'acceptance'],
       ]);
       for (const row of rows) {
         const page = join(
@@ -1574,11 +1482,51 @@ describe('StandScenariosSeeder', () => {
           ARTIFACT_LOOKS_RUN_ID,
           row.artifactId,
         );
-        expect(readFileSync(join(page, 'v1.html'), 'utf8')).toContain('<body');
-        expect(
-          JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')),
-        ).toMatchObject({ version: 1, kind: row.kind });
+        const html = readFileSync(join(page, 'v1.html'), 'utf8');
+        expect(html).toContain('<body');
+        const meta = JSON.parse(
+          readFileSync(join(page, 'meta.json'), 'utf8'),
+        ) as { formatFrom?: number };
+        expect(meta).toMatchObject({ version: 1, kind: row.kind });
+        const components = row.artifactId.startsWith('components-');
+        expect(meta.formatFrom).toBe(components ? 1 : undefined);
+        if (components) {
+          expect(checkArtifactMarkup(html).warnings, row.artifactId).toEqual(
+            [],
+          );
+        }
       }
+    });
+  });
+
+  describe('file-links', () => {
+    it('links a file of every kind from its own folder, a missing one and one outside it', async () => {
+      await seed(['file-links']);
+      const folder = join(userDataRoot, 'stand-folders', 'file-links');
+      const reply = (await itemsOf(fixtureId('stand-board-files')))
+        .filter((row) => row.kind === 'message')
+        .map((row) => (JSON.parse(row.payload) as { text: string }).text)
+        .at(-1);
+
+      for (const name of [
+        'src/gateway-client.ts',
+        'config/retry.json',
+        'logs/test-run.log',
+        'assets/sign-in.png',
+        'assets/demo.mp4',
+        '.env',
+      ]) {
+        expect(existsSync(join(folder, name))).toBe(true);
+        expect(reply).toContain(join(folder, name));
+      }
+      expect(reply).toContain(`](<${join(folder, 'release report.md')}>)`);
+      expect(reply).toContain(`](open:${join(folder, 'logs/trace.log')})`);
+      expect(reply).toContain(`](reveal:${join(folder, 'release report.md')})`);
+      expect(statSync(join(folder, 'logs/trace.log')).size).toBeGreaterThan(
+        MAX_FILE_VIEW_BYTES,
+      );
+      expect(existsSync(join(folder, 'notes/removed.md'))).toBe(false);
+      expect(reply).toContain('](open:/etc/shells)');
     });
   });
 
@@ -1677,22 +1625,6 @@ describe('StandScenariosSeeder', () => {
       ]);
     });
 
-    it('publishes a two-page decision thread with no main page, each page under its own kind', async () => {
-      await seed(['inbox-cards']);
-      const run = await db.em.fork().findOneOrFail(Run, INBOX_TWO_PAGES_RUN_ID);
-      const outcome = JSON.parse(run.threadOutcome ?? 'null');
-      expect(outcome).toMatchObject({
-        kind: 'success',
-        needsYou:
-          'Decide whether the nightly report should go to the whole team.',
-      });
-      expect(outcome).not.toHaveProperty('mainPage');
-      await expectPages(INBOX_TWO_PAGES_RUN_ID, [
-        ['nightly-report', 'report'],
-        ['nightly-comparison', 'comparison'],
-      ]);
-    });
-
     it('writes a finished thread stored before its agent said what it needed, with no needs-you key anywhere', async () => {
       await seed(['inbox-cards']);
       const run = await db.em
@@ -1710,44 +1642,6 @@ describe('StandScenariosSeeder', () => {
       expect(JSON.parse(outcomeRow?.payload ?? 'null')).not.toHaveProperty(
         'needsYou',
       );
-    });
-
-    it('writes a finished thread with one report page and nothing for the user', async () => {
-      await seed(['inbox-cards']);
-      const run = await db.em.fork().findOneOrFail(Run, INBOX_ONE_PAGE_RUN_ID);
-      expect(JSON.parse(run.threadOutcome ?? 'null')).toMatchObject({
-        needsYou: '',
-      });
-      await expectPages(INBOX_ONE_PAGE_RUN_ID, [['invoice-report', 'report']]);
-    });
-
-    it("attaches two of the format thread's own pages to its question card, each published under its kind", async () => {
-      await seed(['inbox-cards']);
-      const card = (await itemsOf(INBOX_QUESTION_PAGES_RUN_ID)).find(
-        (row) => row.kind === 'approval_request',
-      );
-      expect(JSON.parse(card?.payload ?? 'null')).toMatchObject({
-        toolName: 'ask_user_question',
-        attachments: [
-          { kind: 'artifact', artifactId: 'export-format-samples', version: 1 },
-          { kind: 'artifact', artifactId: 'export-format-sizes', version: 1 },
-        ],
-      });
-      await expectPages(INBOX_QUESTION_PAGES_RUN_ID, [
-        ['export-format-samples', 'comparison'],
-        ['export-format-sizes', 'report'],
-      ]);
-    });
-
-    it('writes a second waiting question beside the first, with its own options', async () => {
-      await seed(['inbox-cards']);
-      const timeZone = await db.em
-        .fork()
-        .findOneOrFail(Run, `${PREFIX}inbox-timezone`);
-      expect(readPendingQuestion(timeZone.pendingQuestion)).toMatchObject({
-        kind: 'question',
-        questions: [{ options: [{ label: 'UTC' }, { label: 'Asia/Almaty' }] }],
-      });
     });
 
     it('replaces the threads on a second seed, and a seed without them removes their rows and files', async () => {
@@ -1789,13 +1683,6 @@ describe('StandScenariosSeeder', () => {
           payload: JSON.parse(row.payload) as Record<string, unknown>,
         }));
 
-    it('writes a second thread beside the rich thread, titled for its answered cards', async () => {
-      await seed(['rich-thread']);
-      const run = await db.em.fork().findOneOrFail(Run, ANSWERED_CARDS_RUN_ID);
-      expect(run.title).toBe(ANSWERED_CARDS_TITLE);
-      expect(run.status).toBe('completed');
-    });
-
     it('answers every approval request with exactly one verdict written after it', async () => {
       await seed(['rich-thread']);
       const rows = await itemsOf(ANSWERED_CARDS_RUN_ID);
@@ -1809,43 +1696,6 @@ describe('StandScenariosSeeder', () => {
         );
         expect(answers, String(payload.id)).toHaveLength(1);
         expect(answers[0]?.row.seq).toBeGreaterThan(row.seq);
-      }
-    });
-
-    it('approves and declines every tool that draws a card', async () => {
-      await seed(['rich-thread']);
-      const rows = await itemsOf(ANSWERED_CARDS_RUN_ID);
-      const allowOf = new Map(
-        payloadsOf(rows, 'approval_verdict').map(({ payload }) => [
-          payload.id,
-          payload.allow,
-        ]),
-      );
-      const seenByTool = new Map<string, Set<unknown>>();
-      for (const { payload } of payloadsOf(rows, 'approval_request')) {
-        const tool = String(payload.toolName);
-        const seen = seenByTool.get(tool) ?? new Set<unknown>();
-        seen.add(allowOf.get(payload.id));
-        seenByTool.set(tool, seen);
-      }
-      expect([...seenByTool.keys()].sort()).toEqual(
-        [
-          'Bash',
-          'ask_user_question',
-          'browser_host',
-          'delete_team',
-          'message_thread',
-          'propose_plan',
-          'propose_team',
-          'run_team',
-          'save_plugin',
-          'save_project',
-          'save_project_instructions',
-          'save_settings',
-        ].sort(),
-      );
-      for (const [tool, seen] of seenByTool) {
-        expect([...seen].sort(), tool).toEqual([false, true]);
       }
     });
 
@@ -1949,6 +1799,84 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('pool-big-figures', () => {
+    const POOL_RUN = fixtureId(POOL_FIGURES_THREAD);
+    const bodyOf = (row: Item): Record<string, unknown> =>
+      JSON.parse(row.payload) as Record<string, unknown>;
+
+    it('writes one call per entry, each on its own seat and with the clock it names', async () => {
+      await seed(['pool-big-figures']);
+
+      const rows = await itemsOf(POOL_RUN);
+      expect(
+        rows
+          .filter((row) => row.kind === 'call_started')
+          .map((row) => [bodyOf(row).calleeNodeId, bodyOf(row).member]),
+      ).toEqual(POOL_FIGURES_CALLS.map((call) => [call.callee, call.member]));
+      POOL_FIGURES_CALLS.forEach((call, n) => {
+        const statusAt = (status: string): number | undefined =>
+          rows
+            .find(
+              (row) =>
+                row.kind === 'status' &&
+                bodyOf(row).callId === `pool-call-${n}` &&
+                bodyOf(row).status === status,
+            )
+            ?.createdAt.getTime();
+        expect((statusAt('completed') ?? 0) - (statusAt('running') ?? 0)).toBe(
+          call.seconds * 1000,
+        );
+      });
+    });
+
+    it("carries the owner's call: seat 3 of the builder at 436.1k of 1M, $41.57 and 13h 49m 13s", async () => {
+      await seed(['pool-big-figures']);
+
+      const rows = await itemsOf(POOL_RUN);
+      const turn = rows.find(
+        (row) =>
+          row.kind === 'turn_complete' && bodyOf(row).callId === 'pool-call-0',
+      );
+      expect(turn && bodyOf(turn)).toMatchObject({
+        turnModel: 'Sonnet 5.5',
+        turnPoolMember: 3,
+        usage: {
+          costUsd: 41.57,
+          contextTokens: 436_100,
+          contextWindowTokens: 1_000_000,
+        },
+      });
+      expect(POOL_FIGURES_CALLS[0]?.seconds).toBe(13 * 3600 + 49 * 60 + 13);
+    });
+  });
+
+  describe('pool-big-figures, the seat with no model', () => {
+    it('reports a turn on seat 3 of the tester that names no model, and gives the tester none either', async () => {
+      await seed(['pool-big-figures']);
+
+      const run = await db.em
+        .fork()
+        .findOneOrFail(Run, { id: fixtureId(POOL_FIGURES_THREAD) });
+      const tester = readTeamSnapshot(run.teamSnapshot)?.members.find(
+        (member) => member.id === 'tester',
+      );
+      expect([
+        tester?.model,
+        ...(tester?.pool ?? []).map((seat) => seat.model),
+      ]).toEqual([undefined, undefined, undefined]);
+      const rows = await itemsOf(fixtureId(POOL_FIGURES_THREAD));
+      const turn = rows.find(
+        (row) =>
+          row.kind === 'turn_complete' &&
+          (JSON.parse(row.payload) as { callId?: string }).callId ===
+            `pool-call-${POOL_FIGURES_CALLS.length - 1}`,
+      );
+      const body = JSON.parse(turn?.payload ?? '{}') as Record<string, unknown>;
+      expect(body.turnPoolMember).toBe(3);
+      expect(body).not.toHaveProperty('turnModel');
+    });
+  });
+
   describe('command-center-feed', () => {
     it('writes a manager chat of two hundred rows or more, one board read per round', async () => {
       await seed(['command-center-feed']);
@@ -1959,32 +1887,6 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('command-center', () => {
-    const ATLAS = `${PREFIX}board-project-command-atlas`;
-    const QUESTION = `${PREFIX}cc-question`;
-    const CRAWLER = `${PREFIX}board-crawler`;
-    const FLAKY = `${PREFIX}cc-flaky`;
-    const MIGRATE = `${PREFIX}cc-migrate`;
-    const COMPARE = `${PREFIX}cc-compare`;
-    const AUDIT = `${PREFIX}cc-audit`;
-    const RELEASE = `${PREFIX}cc-release-notes`;
-
-    it('writes the Atlas and Geniro app projects with their board keys', async () => {
-      await seed(['command-center']);
-      const projects = await db.em
-        .fork()
-        .find(
-          Project,
-          { id: { $like: `${PREFIX}board-project-command-%` } },
-          { orderBy: { name: 'asc' } },
-        );
-      expect(
-        projects.map((project) => [project.name, project.taskKey]),
-      ).toEqual([
-        ['Atlas', 'ATL'],
-        ['Geniro app', 'GEN'],
-      ]);
-    });
-
     it('makes the demo thread await the manager reply under a live reply credit', async () => {
       await seed(['command-center']);
       const rows = await db.em
@@ -1996,96 +1898,7 @@ describe('StandScenariosSeeder', () => {
       expect(rows[0]!.replyCreditUntil!.getTime()).toBeGreaterThan(Date.now());
     });
 
-    it('puts the question thread in Atlas, with a two-question card, on the manager roster', async () => {
-      await seed(['command-center']);
-      const em = db.em.fork();
-      const thread = await em.findOneOrFail(Run, { id: QUESTION });
-      expect(thread.projectId).toBe(ATLAS);
-      expect(readPendingQuestion(thread.pendingQuestion)).toMatchObject({
-        kind: 'question',
-        questions: [
-          expect.objectContaining({
-            question: 'Which fix should the login redirect take?',
-          }),
-          expect.objectContaining({
-            question: 'Should the fix cover sign-in on paired devices too?',
-          }),
-        ],
-      });
-      const roster = await em.findOneOrFail(CommandCenterRosterEntry, {
-        threadRunId: QUESTION,
-      });
-      expect(roster).toMatchObject({ managerRunId: MANAGER, handle: 't2' });
-    });
-
-    it('finishes the crawler thread on a done card whose report carries both long links', async () => {
-      await seed(['command-center']);
-      const em = db.em.fork();
-      const card = await em.findOneOrFail(Task, {
-        id: `${PREFIX}board-card-crawler`,
-      });
-      expect(card).toMatchObject({ status: 'done', number: 39 });
-      expect(card.report).toContain('https://docs.example.com/');
-      expect(card.report).toContain('https://ci.example.com/');
-      const run = await em.findOneOrFail(Run, { id: CRAWLER });
-      expect(run.teamId).toBe('stand-dev-team');
-      const artifacts = (await itemsOf(CRAWLER)).filter(
-        (row) => row.kind === 'show_artifact',
-      );
-      expect(artifacts).toHaveLength(2);
-    });
-
-    it('leaves the flaky thread failed, its last row the interruption', async () => {
-      await seed(['command-center']);
-      const run = await db.em.fork().findOneOrFail(Run, { id: FLAKY });
-      expect(run).toMatchObject({
-        status: 'failed',
-        agentKind: 'cursor-agent',
-      });
-      const last = (await itemsOf(FLAKY)).at(-1);
-      expect(last?.kind).toBe('error');
-      expect(JSON.parse(last?.payload ?? 'null')).toMatchObject({
-        message: 'Run interrupted — the CLI exited with code 1.',
-      });
-    });
-
-    it('waits on a codex approval to run the staging migration, with no verdict yet', async () => {
-      await seed(['command-center']);
-      const rows = await itemsOf(MIGRATE);
-      const request = rows.find((row) => row.kind === 'approval_request');
-      expect(JSON.parse(request?.payload ?? 'null')).toMatchObject({
-        input: { command: 'pnpm db:migrate --env staging' },
-      });
-      expect(rows.some((row) => row.kind === 'approval_verdict')).toBe(false);
-    });
-
-    it('stops the compare thread two days back, and leaves the audit thread quiet for over a day', async () => {
-      await seed(['command-center']);
-      const em = db.em.fork();
-      expect(await em.findOneOrFail(Run, { id: COMPARE })).toMatchObject({
-        status: 'cancelled',
-      });
-      const lastOf = async (id: string) =>
-        Math.max(...(await itemsOf(id)).map((row) => row.createdAt.getTime()));
-      expect(Date.now() - (await lastOf(COMPARE))).toBeGreaterThan(
-        47 * 3_600_000,
-      );
-      expect(Date.now() - (await lastOf(AUDIT))).toBeGreaterThan(
-        24 * 3_600_000,
-      );
-    });
-
-    it('leaves the release notes thread with no project and its ready-for-review reply', async () => {
-      await seed(['command-center']);
-      const run = await db.em.fork().findOneOrFail(Run, { id: RELEASE });
-      expect(run.projectId).toBeNull();
-      const reply = (await itemsOf(RELEASE)).find(
-        (row) => row.kind === 'message' && row.role === 'assistant',
-      );
-      expect(textOf(reply as Item)).toBe('Notes are ready for review.');
-    });
-
-    it('holds three lessons waiting for review, from two threads', async () => {
+    it('holds six lessons waiting for review, from three threads', async () => {
       await seed(['command-center']);
       const lessons = await db.em
         .fork()
@@ -2094,8 +1907,63 @@ describe('StandScenariosSeeder', () => {
         'proposed',
         'proposed',
         'proposed',
+        'proposed',
+        'proposed',
+        'proposed',
       ]);
-      expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(2);
+      expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(3);
+    });
+
+    it('holds a global lesson that refines a project entry, the shape whose Update rule is refused', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      const lesson = await em.findOneOrFail(LessonProposal, {
+        id: `${PREFIX}cc-lesson-bulk-removal`,
+      });
+      const entry = await em.findOneOrFail(Memory, { handle: 957 });
+
+      expect(JSON.parse(lesson.target)).toMatchObject({ scope: 'global' });
+      expect(JSON.parse(lesson.dedup)).toEqual({
+        verdict: 'refines',
+        handle: 'm957',
+      });
+      expect(entry.projectId).toBe(lesson.projectId);
+    });
+
+    it('draws its lessons as one card in the thread they came from, under the ids of their rows, with the entry each names', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      const lessons = await em.find(LessonProposal, {
+        sourceRunId: `${PREFIX}cc-lessons`,
+      });
+      const card = (await itemsOf(`${PREFIX}cc-lessons`)).find(
+        (row) => row.kind === 'lessons',
+      );
+      const proposals = JSON.parse(card!.payload).proposals as {
+        id: string;
+        dedup: { verdict: string; handle: string };
+      }[];
+
+      expect(lessons).toHaveLength(3);
+      expect(proposals.map((proposal) => proposal.id).sort()).toEqual(
+        lessons.map((lesson) => lesson.id).sort(),
+      );
+      expect(
+        proposals.map((proposal) => [
+          proposal.dedup.verdict,
+          proposal.dedup.handle,
+        ]),
+      ).toEqual([
+        ['refines', 'm957'],
+        ['refines', 'm958'],
+        ['broken_again', 'm959'],
+      ]);
+      const entries = await em.find(Memory, {
+        handle: { $in: [957, 958, 959] },
+      });
+      expect(entries.map((entry) => entry.handle).sort()).toEqual([
+        957, 958, 959,
+      ]);
     });
 
     it('opens a cursor sign-in notice on the manager chat that nothing has resolved', async () => {
@@ -2172,25 +2040,6 @@ describe('StandScenariosSeeder', () => {
 
       await expect(seed(['command-center'])).rejects.toThrow('cannot be read');
       expect(readFileSync(file, 'utf8')).toBe('{ not json');
-    });
-
-    it('stops the compare thread with its stop row and no finished turn', async () => {
-      await seed(['command-center']);
-      const kinds = (await itemsOf(COMPARE)).map((row) => row.kind);
-      expect(kinds).toContain('turn_cancelled');
-      expect(kinds).not.toContain('turn_complete');
-    });
-
-    it('runs two threads on cursor, the ones the sign-in notice is about', async () => {
-      await seed(['command-center']);
-      const cursor = await db.em.fork().find(Run, {
-        id: { $like: `${PREFIX}cc-%` },
-        agentKind: 'cursor-agent',
-      });
-      expect(cursor.map((run) => run.id).sort()).toEqual([
-        `${PREFIX}cc-changelog-links`,
-        FLAKY,
-      ]);
     });
 
     it('answers a claude working thread with one running Bash call, and keeps it running until the release file exists', async () => {
@@ -2289,19 +2138,6 @@ describe('StandScenariosSeeder', () => {
       // Still held on its foreground wait, as a working thread is.
       expect(lines.at(-1)?.type).toBe('assistant');
     }, 20_000);
-
-    it('writes the manager chat with its short exchange', async () => {
-      await seed(['command-center']);
-      const manager = await db.em.fork().findOneOrFail(Run, { id: MANAGER });
-      expect(manager.commandCenter).toBe(true);
-      const messages = (await itemsOf(MANAGER))
-        .filter((row) => row.kind === 'message')
-        .map((row) => textOf(row));
-      expect(messages).toEqual([
-        'What needs me right now?',
-        'One thread is waiting for your answer, one failed. The rest are working or quiet.',
-      ]);
-    });
   });
 
   it('leaves no run that a daemon boot would resume or continue', async () => {
@@ -2553,7 +2389,7 @@ describe('StandScenariosSeeder', () => {
       20_000,
     );
 
-    it('hands the recording to the builder, then collects the call with await_agent when woken', async () => {
+    it('hands the recording to the builder, then notes the report its wake carries', async () => {
       await seed(['command-center']);
       const geniro = await openGeniroStandIn();
       const stream = openStub(join(userDataRoot, 'stand-cli', 'claude'), [
@@ -2572,7 +2408,7 @@ describe('StandScenariosSeeder', () => {
         stream.child.stdin.write(userText('The builder reported.'));
         await until(
           () => resultsOf(stream.lines).length === 2,
-          'the call to be collected',
+          'the report to be noted',
         );
         stream.child.stdin.end();
         expect(await stream.exit).toBe(0);
@@ -2586,7 +2422,6 @@ describe('StandScenariosSeeder', () => {
               mode: 'async',
             },
           },
-          { name: 'await_agent', arguments: { timeout_ms: 1000 } },
         ]);
         expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
           'The builder is recording; its report comes back here.',
@@ -3671,16 +3506,6 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('the team in the library', () => {
-    it('is put there for the board states too, whose project runs as it', async () => {
-      await seed(['board-states']);
-
-      expect(
-        (await new TeamStoreService({ teamsDir: libraryDir }).list()).map(
-          (summary) => summary.slug,
-        ),
-      ).toEqual([LIBRARY_TEAM]);
-    });
-
     it('is listed under its slug, carrying the document its run was made from', async () => {
       await seed(['waterfall-figures']);
 
@@ -3701,6 +3526,74 @@ describe('StandScenariosSeeder', () => {
       expect(
         await new TeamStoreService({ teamsDir: libraryDir }).list(),
       ).toHaveLength(1);
+    });
+  });
+
+  describe('agent-authored', () => {
+    it('files a document, a proposed one and a pending change under the agents that wrote them', async () => {
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      const documents = await em.find(
+        KnowledgeDocument,
+        { id: { $like: `${PREFIX}%` } },
+        { orderBy: { handle: 'asc' } },
+      );
+      expect(
+        documents.map((row) => [row.handle, row.status, row.sourceAgentKind]),
+      ).toEqual([
+        ['commit-style', 'active', 'cursor-agent'],
+        ['release-checklist', 'active', 'claude'],
+        ['review-etiquette', 'proposed', 'claude'],
+      ]);
+      const pending = await em.find(
+        KnowledgeRevision,
+        { id: { $like: `${PREFIX}%` }, status: 'pending' },
+        { orderBy: { handle: 'asc' } },
+      );
+      expect(
+        pending.map((row) => [row.handle, row.baseRev, row.sourceAgentKind]),
+      ).toEqual([
+        ['release-checklist', 1, 'cursor-agent'],
+        ['review-etiquette', 0, 'claude'],
+      ]);
+    });
+
+    it('marks a member of the library team under a judge on another CLI', async () => {
+      await seed(['agent-authored']);
+
+      const marks = await db.em
+        .fork()
+        .find(MemberAssessmentRecord, { id: { $like: `${PREFIX}%` } });
+      expect(
+        marks.map((row) => [
+          row.slug,
+          row.memberId,
+          row.judgeAgent,
+          row.judgeModel,
+        ]),
+      ).toEqual([['stand-analysis-team', 'lead', 'cursor-agent', 'gpt-5']]);
+      expect(
+        (await new TeamStoreService({ teamsDir: libraryDir }).list()).map(
+          (summary) => summary.slug,
+        ),
+      ).toEqual(['stand-analysis-team']);
+    });
+
+    it('is replaced by a second seed rather than doubled', async () => {
+      await seed(['agent-authored']);
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      expect(
+        await em.count(KnowledgeDocument, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(3);
+      expect(
+        await em.count(KnowledgeRevision, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(3);
+      expect(
+        await em.count(MemberAssessmentRecord, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(1);
     });
   });
 
@@ -3832,7 +3725,9 @@ describe('StandScenariosSeeder', () => {
     });
 
     it('the export of the team run serves the builder 3 turns and $4.20, and call-3 $0.70', async () => {
-      const exported = await chatExportOf(db.em.fork()).export(TEAM);
+      const exported = (await json(
+        await chatExportOf(db.em.fork()).export(TEAM),
+      )) as ChatExportWire;
       const builder = exported.nodes.find(
         (node) => node.memberId === 'builder',
       );

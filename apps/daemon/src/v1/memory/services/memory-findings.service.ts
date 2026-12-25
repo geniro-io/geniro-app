@@ -1,8 +1,7 @@
-import { setImmediate } from 'node:timers/promises';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
+import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
 import { type MemoryActiveText, MemoryDao } from '../dao/memory.dao';
 import { MemoryReviewFindingDao } from '../dao/memory-review-finding.dao';
 import type { Memory } from '../entity/memory.entity';
@@ -81,7 +80,7 @@ export class MemoryFindingsService {
     const pairs: MemoryCandidatePair[] = [];
     for (const [n, entry] of entries.entries()) {
       if (n > 0 && n % WINDOW === 0) {
-        await setImmediate();
+        await yieldToEventLoop();
       }
       const query = rareTermsQuery(termsById.get(entry.id)!, entriesWith);
       if (query === null) {
@@ -259,7 +258,7 @@ export class MemoryFindingsService {
         return entries;
       }
       after = window.at(-1)!.handle;
-      await setImmediate();
+      await yieldToEventLoop();
     }
   }
 }

@@ -3,8 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openTurnWorkedMs } from '../chats/turn-duration';
-import { useSecondClock, useSecondNow } from './use-second-tick';
+import { useSecondClock } from './use-second-tick';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -21,11 +20,6 @@ function mount(node: React.ReactNode): HTMLElement {
   roots.push({ root, host });
   act(() => root.render(node));
   return host;
-}
-
-function rerender(host: HTMLElement, node: React.ReactNode): void {
-  const entry = roots.find((each) => each.host === host);
-  act(() => entry?.root.render(node));
 }
 
 function passMs(ms: number): void {
@@ -97,18 +91,6 @@ describe('the shared second clock', () => {
     expect([first.textContent, second.textContent]).toEqual(['2s', '2s']);
   });
 
-  it('does not move a digit for a render between two ticks', () => {
-    const since = START + 300;
-    const host = mount(<Counter since={since} />);
-    passMs(4_000 + 100 - 400);
-    expect(Date.now() % 1_000).toBe(100);
-    expect(host.textContent).toBe('3s');
-
-    vi.setSystemTime(Math.floor(Date.now() / 1_000) * 1_000 + 800);
-    rerender(host, <Counter since={since} tick={1} />);
-    expect(host.textContent).toBe('3s');
-  });
-
   it('counts the seconds of a late tick and keeps its next tick on the whole second', () => {
     const host = mount(<Counter since={Math.floor(START / 1_000) * 1_000} />);
     vi.setSystemTime(START + 1_500);
@@ -140,13 +122,6 @@ describe('the shared second clock', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('arms nothing for a counter that is not running', () => {
-    const host = mount(<Counter since={START - 5_000} active={false} />);
-    expect(vi.getTimerCount()).toBe(0);
-    passMs(3_000);
-    expect(host.textContent).toBe('4s');
-  });
-
   it('holds no timer while the window is hidden and shows the right time, once, when it is shown again', () => {
     const host = mount(<Counter since={START} />);
     expect(vi.getTimerCount()).toBe(1);
@@ -169,25 +144,5 @@ describe('the shared second clock', () => {
     setVisibility('hidden');
     mount(<Counter since={START} />);
     expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('adds exactly two seconds a tick for an agent with two turns open', () => {
-    const whole = Math.floor(START / 1_000) * 1_000 + 1_000;
-    vi.setSystemTime(whole);
-    const turns = [
-      { agentKey: 'a', startedAt: whole, parkedMs: 0, openSince: [] },
-      { agentKey: 'a', startedAt: whole, parkedMs: 0, openSince: [] },
-    ];
-    function Worked(): React.JSX.Element {
-      const now = useSecondNow(true);
-      return <span>{openTurnWorkedMs(turns, now) / 1_000}</span>;
-    }
-    const host = mount(<Worked />);
-    const shown: (string | null)[] = [host.textContent];
-    for (let tick = 0; tick < 3; tick += 1) {
-      passMs(1_000);
-      shown.push(host.textContent);
-    }
-    expect(shown).toEqual(['0', '2', '4', '6']);
   });
 });

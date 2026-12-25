@@ -45,9 +45,13 @@ function mount(
       <ProjectInstructionsForm
         project={project}
         api={api}
+        addSlot={null}
         sizes={createLiveValue(UNMEASURED_INSTRUCTION_SIZES)}
         onStatus={vi.fn()}
+        onBlocksToFix={vi.fn()}
+        onHeld={vi.fn()}
         onError={vi.fn()}
+        onErrorCleared={vi.fn()}
       />,
     );
   });
@@ -69,42 +73,6 @@ function typeText(
 }
 
 describe('project instructions — typing redraws the field, not the list', () => {
-  it('leaves the block list alone while the description is typed, and saves the text', async () => {
-    vi.useFakeTimers();
-    try {
-      const updateProject = vi
-        .fn()
-        .mockResolvedValue({ instructionsRevision: 2 });
-      mount(
-        aProject({ id: 'p1', description: 'Old', instructionsRevision: 1 }),
-        updateProject,
-      );
-      const field = document.body.querySelector<HTMLTextAreaElement>(
-        '#project-description',
-      )!;
-      const before = renders.blockList;
-
-      for (const text of ['Olda', 'Oldab', 'Oldabc']) {
-        typeText(field, text);
-      }
-
-      expect(renders.blockList).toBe(before);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
-      expect(updateProject).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'p1',
-          updateProjectDto: expect.objectContaining({
-            description: 'Oldabc',
-          }),
-        }),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('leaves the block list alone while a block text is typed, and saves the text', async () => {
     vi.useFakeTimers();
     try {

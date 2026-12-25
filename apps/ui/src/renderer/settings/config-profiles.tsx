@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef } from 'react';
 
 import {
   type CliAccount,
+  type CliDetection,
   type CliKind,
   type ConfigProfile,
   MAX_CONFIG_PROFILE_NAME,
@@ -28,7 +29,35 @@ import { Button } from '../components/ui/button';
 import { PALETTE_LABEL } from '../components/ui/palette';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
+import { cn } from '../components/ui/utils';
 import { randomId } from '../random-id';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
+
+/** An edit of one CLI's configurations, made on the list as it is stored when it is written. */
+export type ConfigProfileEdit = (
+  own: readonly ConfigProfile[],
+) => ConfigProfile[];
+
+/** The whole list with one CLI's configurations edited. */
+export function withAgentProfiles(
+  profiles: readonly ConfigProfile[],
+  agent: CliKind,
+  edit: ConfigProfileEdit,
+): ConfigProfile[] {
+  return [
+    ...profiles.filter((profile) => profile.agent !== agent),
+    ...edit(profiles.filter((profile) => profile.agent === agent)),
+  ];
+}
+
+/** Whether this Mac has the CLI's program, whatever it answered about its version. */
+export function hasCliProgram(
+  clis: readonly CliDetection[] | null | undefined,
+  kind: CliKind,
+): boolean {
+  return clis?.some((cli) => cli.kind === kind && cli.path !== null) === true;
+}
 
 /**
  * The user's named agent configurations, as a list they can keep in order.
@@ -58,12 +87,13 @@ import { randomId } from '../random-id';
  */
 export function ConfigProfileList({
   agent,
+  installed,
   profiles,
   onChange,
   onPickDirectory,
-  onSignIn,
-  onSignOut,
-  onCreateNew,
+  onSignIn: signIn,
+  onSignOut: signOut,
+  onCreateNew: createNew,
   signingIn = null,
   busy = false,
   logins = {},
@@ -78,17 +108,18 @@ export function ConfigProfileList({
    * its files into the claude profile).
    */
   agent: CliKind;
+  /** Whether this Mac has the CLI: without it no row offers to sign in or out. */
+  installed: boolean;
   /** Already narrowed to {@link agent}'s own — the caller filters the whole list. */
   /** The short form onboarding draws: the rows alone, its own row carrying Add profile ({@link addConfigProfile}). */
   compact?: boolean;
   profiles: readonly ConfigProfile[];
   /**
-   * The whole list, after an edit. WHOLE rather than one entry, because adding,
-   * removing and reordering are all edits to the list itself — a per-entry
-   * callback would need three more beside it, and the caller writes one key
-   * either way.
+   * An edit of the entry `id` names. An EDIT rather than the finished list:
+   * the list drawn here may be older than the stored one, and writing it whole
+   * would erase what another screen or device added since.
    */
-  onChange: (next: ConfigProfile[]) => void;
+  onChange: (id: string, edit: ConfigProfileEdit) => void;
   /**
    * Open the OS directory picker; resolves to null when the user cancels.
    *
@@ -158,9 +189,12 @@ export function ConfigProfileList({
   /** Which account each signed-in configuration holds, keyed by directory (`CliDetection.profileAccounts`). */
   accounts?: Readonly<Record<string, CliAccount | null>>;
 }): React.JSX.Element {
+  const onSignIn = installed ? signIn : undefined;
+  const onSignOut = installed ? signOut : undefined;
+  const onCreateNew = installed ? createNew : undefined;
   const replace = (id: string, patch: Partial<ConfigProfile>): void => {
-    onChange(
-      profiles.map((profile) =>
+    onChange(id, (own) =>
+      own.map((profile) =>
         profile.id === id ? { ...profile, ...patch } : profile,
       ),
     );
@@ -169,6 +203,7 @@ export function ConfigProfileList({
   const add = (): Promise<void> =>
     addConfigProfile(agent, profiles, onPickDirectory, onChange);
   const agentName = agentShortName(useContext(AgentIdentityContext), agent);
+  const macOnly = isRemoteRuntime();
 
   return (
     <div data-slot="config-profiles" className="flex flex-col gap-[8px]">
@@ -240,24 +275,34 @@ export function ConfigProfileList({
                   />
                   {/* The path is the identity and cannot be typed — a hand-edited
                     one is a directory that may not exist, and the picker is the
-                    only thing that can answer that. Pressing it re-picks. */}
-                  <button
-                    type="button"
-                    title={`${profile.dir} — press to point this configuration somewhere else`}
-                    aria-label={`Change the directory for ${profile.name}`}
-                    className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
-                    onClick={() => {
-                      void onPickDirectory().then((dir) => {
-                        if (
-                          dir !== null &&
-                          !isListed(profiles, dir, profile.id)
-                        ) {
-                          replace(profile.id, { dir });
-                        }
-                      });
-                    }}>
-                    <DirectoryPath path={shortenPath(profile.dir, 2)} />
-                  </button>
+                    only thing that can answer that. Pressing it re-picks, on the
+                    Mac; a paired phone only reads it. */}
+                  {macOnly ? (
+                    <span className={PATH_CLASS} title={profile.dir}>
+                      <DirectoryPath path={shortenPath(profile.dir, 2)} />
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      title={`${profile.dir} — press to point this configuration somewhere else`}
+                      aria-label={`Change the directory for ${profile.name}`}
+                      className={cn(
+                        PATH_CLASS,
+                        'rounded-md is-hover:bg-accent is-hover:text-muted-foreground',
+                      )}
+                      onClick={() => {
+                        void onPickDirectory().then((dir) => {
+                          if (
+                            dir !== null &&
+                            !isListed(profiles, dir, profile.id)
+                          ) {
+                            replace(profile.id, { dir });
+                          }
+                        });
+                      }}>
+                      <DirectoryPath path={shortenPath(profile.dir, 2)} />
+                    </button>
+                  )}
                   {problem !== null ? (
                     <span
                       data-slot="config-login-state"
@@ -289,7 +334,9 @@ export function ConfigProfileList({
                         onSignOut?.(profile.dir);
                         return;
                       }
-                      onChange(profiles.filter((row) => row.id !== profile.id));
+                      onChange(profile.id, (own) =>
+                        own.filter((row) => row.id !== profile.id),
+                      );
                     }}
                   />
                 </div>
@@ -330,7 +377,7 @@ export function ConfigProfileList({
               size="sm"
               className="w-fit max-sm:h-touch"
               disabled={busy}
-              title={`Makes a new folder for ${agent} in Geniro's data folder and opens the ${agent} sign-in there, in your browser.`}
+              title={`Makes a new folder for ${agentName} in Geniro's data folder and opens the ${agentName} sign-in there, in your browser.`}
               onClick={onCreateNew}>
               <Plus className="size-[14px] shrink-0" />
               Sign in to a new configuration
@@ -341,7 +388,13 @@ export function ConfigProfileList({
             variant="ghost"
             size="sm"
             className="w-fit max-sm:h-touch"
-            title={`Choose a folder ${agent} already uses as a configuration and add it to this list.`}
+            disabled={macOnly}
+            caption={macOnly ? ON_YOUR_MAC : undefined}
+            title={
+              macOnly
+                ? undefined
+                : `Choose a folder ${agentName} already uses as a configuration and add it to this list.`
+            }
             onClick={() => void add()}>
             <FolderPlus className="size-[14px] shrink-0" />
             {onCreateNew ? 'Add existing folder' : 'Add configuration'}
@@ -383,7 +436,7 @@ export async function addConfigProfile(
   agent: CliKind,
   profiles: readonly ConfigProfile[],
   onPickDirectory: () => Promise<string | null>,
-  onChange: (next: ConfigProfile[]) => void,
+  onChange: (id: string, edit: ConfigProfileEdit) => void,
 ): Promise<void> {
   const dir = await onPickDirectory();
   if (
@@ -393,10 +446,10 @@ export async function addConfigProfile(
   ) {
     return;
   }
-  onChange([
-    ...profiles,
-    newConfigProfile(agent, defaultName(dir), dir, profiles.length),
-  ]);
+  const added = newConfigProfile(agent, defaultName(dir), dir, profiles.length);
+  onChange(added.id, (own) =>
+    isListed(own, dir) ? [...own] : [...own, added],
+  );
 }
 
 /**
@@ -435,6 +488,9 @@ export function defaultName(dir: string): string {
     MAX_CONFIG_PROFILE_NAME,
   );
 }
+
+const PATH_CLASS =
+  'type-mono flex min-w-0 flex-1 items-center gap-[6px] px-[6px] py-[2px] text-left text-hint';
 
 /**
  * A configuration's folder with its last segment always whole: the head gives

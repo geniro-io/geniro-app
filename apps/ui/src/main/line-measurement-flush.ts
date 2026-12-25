@@ -50,46 +50,50 @@ export type FlushReport = (
 export class LineMeasurementFlush {
   private readonly awaiting = new Map<
     string,
-    { windows: Set<number>; settle: () => void }
+    { windows: Set<number>; unsaved: string[]; settle: () => void }
   >();
+
+  /** `job` is what a window is asked to do, as the reports word it. */
+  constructor(private readonly job = 'post its line measurements') {}
 
   /**
    * Ask each target to flush, and resolve once every one has answered or the timeout has passed. A target
    * that cannot be asked — a window already destroyed — is not waited for, since it has nothing left to
-   * post. Never rejects.
+   * post. Answers what the windows named as still unsaved. Never rejects.
    */
   request(
     targets: readonly FlushTarget[],
     report: FlushReport,
     timeoutMs: number = LINE_FLUSH_TIMEOUT_MS,
-  ): Promise<void> {
+  ): Promise<string[]> {
     if (targets.length === 0) {
-      return Promise.resolve();
+      return Promise.resolve([]);
     }
     const requestId = randomUUID();
-    return new Promise<void>((resolve) => {
+    return new Promise<string[]>((resolve) => {
       const windows = new Set<number>();
+      const unsaved: string[] = [];
       const settle = (): void => {
         clearTimeout(timer);
         this.awaiting.delete(requestId);
-        resolve();
+        resolve(unsaved);
       };
       // It fires only while a window has not answered, so the measurements still outstanding are the ones
       // the quit is about to lose.
       const timer = setTimeout(() => {
-        report(
-          'a window did not post its line measurements before the daemon was stopped',
-          { windows: String(windows.size), timeoutMs: String(timeoutMs) },
-        );
+        report(`a window did not ${this.job} before the daemon was stopped`, {
+          windows: String(windows.size),
+          timeoutMs: String(timeoutMs),
+        });
         settle();
       }, timeoutMs);
-      this.awaiting.set(requestId, { windows, settle });
+      this.awaiting.set(requestId, { windows, unsaved, settle });
       for (const target of targets) {
         try {
           target.send(requestId);
           windows.add(target.id);
         } catch (error) {
-          report('a window could not be asked to post its line measurements', {
+          report(`a window could not be asked to ${this.job}`, {
             window: String(target.id),
             error: error instanceof Error ? error.message : String(error),
           });
@@ -102,15 +106,21 @@ export class LineMeasurementFlush {
   }
 
   /**
-   * A window has posted what it held. An answer to a request nobody is waiting on is ignored: by then there
-   * is nothing left to wait for.
+   * A window has posted what it held, all but what it names in `unsaved`. An answer to a request nobody is
+   * waiting on is ignored: by then there is nothing left to wait for.
    */
-  acknowledge(windowId: number, requestId: string): void {
+  acknowledge(
+    windowId: number,
+    requestId: string,
+    unsaved: readonly string[] = [],
+  ): void {
     const pending = this.awaiting.get(requestId);
     if (pending === undefined) {
       return;
     }
-    pending.windows.delete(windowId);
+    if (pending.windows.delete(windowId)) {
+      pending.unsaved.push(...unsaved);
+    }
     if (pending.windows.size === 0) {
       pending.settle();
     }

@@ -5,6 +5,7 @@ import {
   notifySinkFor,
 } from '../__tests__/notify-broker';
 import type { ItemWire, RunStatusEvent } from '../chat.types';
+import { writeUserFlag } from '../utils/user-flag';
 import { AgentEventBus } from './agent-events.bus';
 
 function userMessage(extra: Partial<ItemWire> = {}): ItemWire {
@@ -34,14 +35,6 @@ describe('NotifyBroker', () => {
     expect(notices.canNotify('run-1', 'other', null)).toBe(false);
     expect(notices.holdsSink('run-1', 'lead')).toBe(true);
     expect(notices.holdsSink('run-1', 'other')).toBe(false);
-  });
-
-  it('offers a sink registered without a predicate in every conversation', () => {
-    const notices = notifyBrokerForSpecs();
-    notices.register('run-1', 'agent', notifySinkFor([]));
-
-    expect(notices.canNotify('run-1', 'agent', null)).toBe(true);
-    expect(notices.canNotify('run-1', 'agent', 'call-1')).toBe(true);
   });
 
   it('writes the flag row, raises the flag on the run and announces both', async () => {
@@ -143,6 +136,25 @@ describe('NotifyBroker', () => {
 
     expect(clearUserFlag).not.toHaveBeenCalled();
     notices.onModuleDestroy();
+  });
+
+  it('lowers only the flag raised at the seq it is given', async () => {
+    const clearUserFlag = vi.fn(async () => true);
+    const notices = notifyBrokerForSpecs(new AgentEventBus(), {
+      userFlagOf: async () =>
+        writeUserFlag({
+          message: 'Look',
+          seq: 9,
+          at: new Date(0).toISOString(),
+          memberId: null,
+        }),
+      clearUserFlag,
+    });
+
+    await notices.clear('run-1', 7);
+    expect(clearUserFlag).not.toHaveBeenCalled();
+    await notices.clear('run-1', 9);
+    expect(clearUserFlag).toHaveBeenCalledTimes(1);
   });
 
   it('logs a failed lowering and never throws', async () => {

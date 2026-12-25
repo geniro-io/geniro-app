@@ -84,6 +84,16 @@ describe('ReviewCommentsService — the comments of a review', () => {
     expect(other.changed[0]!.number).toBe(1);
   });
 
+  it('keeps the pull request a comment was made on', async () => {
+    const on = ok(
+      await db.service.add('run-1', { ...DRAFT, pullRequest: 'acme/web#2' }),
+    );
+    const outside = ok(await db.service.add('run-1', DRAFT));
+
+    expect(on.changed[0]?.pullRequest).toBe('acme/web#2');
+    expect(outside.changed[0]?.pullRequest).toBeNull();
+  });
+
   it('changes the body of a draft', async () => {
     const added = ok(await db.service.add('run-1', DRAFT));
     const id = added.changed[0]!.id;
@@ -290,6 +300,36 @@ describe('ReviewCommentsService — sending the review', () => {
       ['sent', 9],
       ['sent', 9],
     ]);
+  });
+
+  it('marks the drafts the screen read as outdated in the message the agent gets', async () => {
+    ok(await db.service.add('run-1', DRAFT));
+    const second = ok(
+      await db.service.add('run-1', {
+        ...DRAFT,
+        startLine: 40,
+        endLine: 40,
+        quote: 'gone()',
+        body: 'Was this kept?',
+      }),
+    );
+    const deliver = accepting(9);
+
+    await db.service.send(
+      'run-1',
+      {
+        clientMessageId: 'm-1',
+        note: null,
+        outdated: [second.changed[0]!.id],
+      },
+      deliver,
+    );
+
+    const text = deliver.mock.calls[0]![0].text;
+    expect(text).toContain(
+      '#2 · line 40 (new) · outdated, no longer in the diff:',
+    );
+    expect(text).not.toContain('#1 · line 12 (new) · outdated');
   });
 
   it('leaves every draft a draft when the turn is busy, and lets the refusal through', async () => {

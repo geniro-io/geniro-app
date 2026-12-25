@@ -1,0 +1,73 @@
+# A local stand (macOS)
+
+A worktree's own Electron app and daemon on a scratch profile, beside the installed Geniro. Each script prints its options with no arguments; this file holds what they do not say.
+
+```bash
+node scripts/stand/boot.mjs <worktree> [options]                          # prints one JSON line: launchId, pids, ports, profile, …
+node scripts/stand/cdp.mjs <launch id> <command> [then <command> …]
+node scripts/stand/phone.mjs start --launch <stand launch id> [--width 390|360]
+node scripts/stand/phone.mjs stop <pid> [--dry-run]
+node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
+```
+
+## Launch ids
+
+- Every start records its launch id with the pid, start time and browser id of the process on its CDP port. `cdp.mjs`, `shoot.mjs`, `phone.mjs` and `stop.mjs --launch` check all of it, and the page's own proof, before every command, and refuse a mismatch before anything is sent. A port is never proof: stands of other sessions take the same slots (daemon 47625+10k, CDP 9333+10k; `boot.mjs` takes the lowest free one).
+- `stop.mjs` refuses the main checkout and any path that is not a linked worktree, and signals only processes started in the worktree and their children, never its caller, an agent CLI or anything under `/Applications`. `--launch` narrows it to what that launch recorded; a plain stop is for leftovers. A stopped or failed launch id stays refused.
+
+## The profile
+
+- It lives under `$TMPDIR/geniro-stands/`, never the real one; `--profile` elsewhere is refused. Onboarding, the Geniro guide, the MCP migration offer and the practice offer are already put away.
+- Every process runs under its own HOME (`<profile>/home`), so the daemon and every agent CLI see only the MCP servers of that folder, never the Mac's. This hides config; it is no sandbox.
+- **No real agent starts by default.** A message, Move stage or Run now that a person presses starts the run's agent, and a team's lead starts its members, so `boot.mjs` pins every agent CLI to a stub that fails each turn with `Geniro stand: real agents are off`. `--real-agents` leaves them real, links the Mac's Keychain folder and codex login into the stand's home (writes through those links reach the real stores), and spends the user's own account: press nothing that sends a turn but a throwaway chat with a minimal message.
+- The daemon runs with `GENIRO_STAND=1`: it continues or wakes no run after a stop, the autopilot starts no card, no schedule fires by itself, no monitor is restored, and every run of a database it did not create is read-only. `--no-stand-mode` drops that, to check what a real profile does; the agent CLIs stay stubbed there too, or continued runs, the autopilot and schedules would start real agents by themselves.
+- Headless by default: no window, no Dock icon, no focus taken, yet the page paints and answers every `cdp.mjs` command. A packaged app (`--app`) ignores headless and never passes `GENIRO_STAND` to its daemon.
+
+## Dictation
+
+- `GENIRO_FAKE_MICROPHONE=<file.wav>%noloop` before `boot.mjs` plays a 16-bit PCM WAV as the microphone each time a recording starts; `denied` is macOS refusing it. Without it a stand is refused too: it never asks macOS for the user's own microphone.
+- `node scripts/fetch-search-model.mjs --model speech --serve` serves the speech model from this Mac; boot with the `GENIRO_SPEECH_MODEL_URL` it prints and press Download in the app.
+
+## The paired phone
+
+- It needs a stand booted with `--remote-access` and `--built` or `--app`: a dev stand's gateway answers the phone page 403.
+- Read the pairing code with `cdp.mjs <stand launch id> eval "window.geniro.getRemoteAccess().then(a => a.pairingCode)"`, then start every `cdp.mjs` call with the `drive` that `phone.mjs` printed.
+- A Chrome started by hand or from a script needs the two Keychain flags (root `AGENTS.md` → _A local stand_); `BROWSER_KEYCHAIN_FLAGS` in `lib.mjs` is their one list.
+
+## Seeds
+
+`boot.mjs --seed <list>`, or without a stand:
+
+```bash
+GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCENARIOS=<list> \
+  pnpm --filter @geniro/daemon seed
+```
+
+No list writes the default fixtures; `all` is every scenario but `readme` and `team-analysis-runs`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+
+| Scenario | For |
+| --- | --- |
+| `rich-thread` | every transcript element in one thread |
+| `long-transcript`, `long-rich-chat`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list; `long-rich-chat` is past one page of formatted answers |
+| `long-lists` | the lists that fold |
+| `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards` | cards that wait, the dock above the composer |
+| `chat-cards`, `artifact-looks`, `file-links` | cards, published pages, the file viewer |
+| `relay-thread` | a hand-off row and the three run-level turn ends |
+| `unsent-answers` | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents` |
+| `waterfall-figures`, `pool-big-figures` | the run waterfall; the widest call-row figures, for 360px |
+| `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed` | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`) |
+| `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs` | the board, the review screen's roots, what agents wrote, an analysis's run limit |
+| `readme` | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh` |
+
+- Live states need a running daemon. `command-center` writes a stub claude into the profile that plays one behaviour per prompt (`STAND_STUB_PROMPTS` in `apps/daemon/src/db/seeders/stand-scenarios.seeder.ts`: sub-agents, team calls in each state, monitors, outcomes, a usage limit, a streaming thread): start one with `POST /v1/chats` or `POST /v1/teams/:slug/runs` and that message, or with `--seed command-center,working-subagents`, `working-team` or `working-terminals`.
+- `working-threads` starts real turns, so it needs `--real-agents` unless a seed stubs that agent.
+
+## README and brand images
+
+```bash
+node scripts/stand/boot.mjs <worktree> --seed readme
+node scripts/brand/shoot.mjs <launch id>      # docs/screenshots and docs/brand/linkedin/shots
+node scripts/brand/render.mjs                 # slides, carousel PDF and covers into docs/brand/linkedin/out
+```
+
+The templates are `docs/brand/linkedin/slide.html`, drawn once per entry of `slides.json`, and the shared `brand.css`. A new slide is a new entry.

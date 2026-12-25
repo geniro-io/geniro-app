@@ -3,17 +3,21 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
+import type { AgentEvent } from '../adapters/adapter.types';
+import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { itemToWire } from '../utils/item-wire';
 import { AgentEventBus } from './agent-events.bus';
+import { AgentSessionRegistry } from './agent-session.registry';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { RunNoticeWriter } from './run-notice.writer';
 
@@ -82,6 +86,161 @@ describe('RunNoticeWriter', () => {
         caption: 'Monitor',
       }),
     ]);
+  });
+
+  it('writes pictures that were not sent as the user message a "not sent" row names', async () => {
+    const pictures = [{ id: 'a.png', mediaType: 'image/png' as const }];
+
+    await writer.notSent('run-1', pictures, undefined);
+
+    const rows = await itemDao.rowsOfKinds('run-1', ['message', 'system']);
+    const [message, mark] = rows.map((row) => itemToWire(row));
+    expect(message).toMatchObject({
+      kind: 'message',
+      role: 'user',
+      payload: { text: '', images: pictures },
+    });
+    expect(mark).toMatchObject({
+      kind: 'system',
+      payload: {
+        caption: 'Not sent',
+        unsentMessages: [
+          (message!.payload as { deliveryId: string }).deliveryId,
+        ],
+      },
+    });
+    expect(mark!.seq).toBe(message!.seq + 1);
+  });
+
+  it('names the member an answer that was not sent is for', async () => {
+    await writer.notSent('run-1', [], undefined, 'Amber', 'card-1', 'worker');
+
+    const [message] = await itemDao.rowsOfKinds('run-1', ['message']);
+    expect(itemToWire(message!).payload).toMatchObject({
+      cardIds: ['card-1'],
+      answerFor: 'worker',
+    });
+  });
+
+  it('writes an answer that was not sent with its words and no pictures', async () => {
+    await writer.notSent('run-1', [], 'the folder is gone', 'Amber', 'card-1');
+
+    const [message, mark] = (
+      await itemDao.rowsOfKinds('run-1', ['message', 'system'])
+    ).map((row) => itemToWire(row).payload as Record<string, unknown>);
+    expect(message).toEqual({
+      text: 'Amber',
+      cardIds: ['card-1'],
+      deliveryId: expect.any(String) as unknown,
+    });
+    expect(mark).toMatchObject({
+      unsentMessages: [message!['deliveryId']],
+      unsentReason: 'the folder is gone',
+    });
+  });
+
+  describe('a notice true of the whole run', () => {
+    const NOTICE = {
+      type: 'notice',
+      message: 'GitKraken plugin off',
+      severity: 'info',
+      oncePerRun: 'answering-plugin-off:gk',
+    } as const;
+
+    /** One daemon launch, whose every process says the notice as it starts. */
+    function launch(): (key: string) => AgentEvent[] {
+      const sessions = new AgentSessionRegistry();
+      new RunNoticeWriter(
+        orm.em,
+        new RunDao(orm.em),
+        itemDao,
+        bus,
+        NO_CALL_INDEX,
+        new ItemSeqAllocator(orm.em, itemDao),
+        sessions,
+      );
+      const adapter = {
+        getConfig: () => ({ kind: 'claude' }),
+        startSession: () => ({
+          alive: true,
+          closed: new Promise<never>(() => {}),
+          close: () => undefined,
+          startTurn: (
+            _input: unknown,
+            onEvent: (event: AgentEvent) => void,
+          ) => {
+            onEvent(NOTICE);
+            onEvent({ type: 'notice', message: 'ordinary' });
+            return { done: Promise.resolve(), cancel: () => undefined };
+          },
+        }),
+      } as unknown as AgentAdapter;
+      return (key) => {
+        const own: AgentEvent[] = [];
+        sessions.startTurn(key, adapter, { prompt: 'p', cwd: '/p' }, (event) =>
+          own.push(event),
+        );
+        return own;
+      };
+    }
+
+    const messages = async (): Promise<unknown[]> =>
+      (await itemDao.rowsOfKinds('run-1', ['system'])).map((row) => [
+        row.memberId,
+        (itemToWire(row).payload as { message: string }).message,
+      ]);
+
+    it('is one row of the thread for a whole team, and none after a restart', async () => {
+      const start = launch();
+      const ordinary = [{ type: 'notice', message: 'ordinary' }];
+      expect(start('run-1::node:lead')).toEqual(ordinary);
+      expect(start('run-1::call:call-1')).toEqual(ordinary);
+      await expect.poll(messages).toEqual([[null, NOTICE.message]]);
+
+      const asked = vi.spyOn(itemDao, 'rowsByPayloadId');
+      launch()('run-1');
+      await asked.mock.results[0]!.value;
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(await messages()).toHaveLength(1);
+    });
+
+    it('is neither repeated nor lost when the thread could not be asked', async () => {
+      launch()('run-1');
+      await expect.poll(messages).toHaveLength(1);
+      const asked = vi
+        .spyOn(itemDao, 'rowsByPayloadId')
+        .mockRejectedValueOnce(new Error('database is locked'));
+      const logged = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const start = launch();
+      start('run-1');
+      await expect
+        .poll(() => logged.mock.calls)
+        .toEqual([[expect.stringContaining('database is locked')]]);
+      logged.mockRestore();
+      expect(await messages()).toHaveLength(1);
+
+      start('run-1');
+      expect(asked).toHaveBeenCalledTimes(2);
+    });
+
+    it('is said by the next process when its row could not be written', async () => {
+      const start = launch();
+      const create = vi
+        .spyOn(itemDao, 'create')
+        .mockRejectedValueOnce(new Error('disk full'));
+      start('run-1');
+      await expect.poll(() => create.mock.calls.length).toBe(1);
+      await expect
+        .poll(async () => {
+          start('run-1');
+          return messages();
+        })
+        .toEqual([[null, NOTICE.message]]);
+    });
   });
 
   it('writes nothing for a run that is gone', async () => {

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 
-import { createLiveValue, type LiveValue } from './live-value';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
@@ -47,9 +46,6 @@ function readWidth(
   return Math.min(max, Math.max(min, value));
 }
 
-/** True while any resize handle is being dragged, for a surface that eases its own layout meanwhile. */
-export const panelDragging: LiveValue<boolean> = createLiveValue(false);
-
 export function usePanelWidth({
   storageKey,
   defaultWidth,
@@ -62,6 +58,7 @@ export function usePanelWidth({
   maxWidth: number;
   startResize: (event: React.MouseEvent) => void;
   resizeTo: (next: number) => void;
+  reset: () => void;
 } {
   const [width, setWidth] = useState(() =>
     readWidth(storageKey, defaultWidth, minWidth, maxWidth),
@@ -110,7 +107,6 @@ export function usePanelWidth({
           frame = null;
         }
         setWidth(latestWidth);
-        panelDragging.set(false);
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
         // Persist once, at drag-end — NOT on every mousemove-driven render.
@@ -122,12 +118,16 @@ export function usePanelWidth({
       document.body.style.userSelect = 'none';
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
-      panelDragging.set(true);
     },
     [width, handleEdge, minWidth, maxWidth, storageKey],
   );
 
-  return { width, minWidth, maxWidth, startResize, resizeTo };
+  const reset = useLatestCallback(() => {
+    setWidth(defaultWidth);
+    localStorage.removeItem(storageKey);
+  }, [defaultWidth, storageKey]);
+
+  return { width, minWidth, maxWidth, startResize, resizeTo, reset };
 }
 
 /** Width change per arrow-key press on a focused resize handle. */
@@ -148,6 +148,7 @@ export function PanelResizeHandle({
   min,
   max,
   onResize,
+  onReset,
 }: {
   edge: PanelEdge;
   label: string;
@@ -158,6 +159,8 @@ export function PanelResizeHandle({
   max: number;
   /** Keyboard resize — the hook's clamped `resizeTo`. */
   onResize: (next: number) => void;
+  /** A double click puts the panel back to its default size — the hook's `reset`. */
+  onReset?: () => void;
 }): React.JSX.Element {
   const vertical = edge === 'left' || edge === 'right';
   return (
@@ -172,6 +175,7 @@ export function PanelResizeHandle({
       aria-valuemax={max}
       tabIndex={0}
       onMouseDown={onMouseDown}
+      onDoubleClick={onReset}
       onKeyDown={(event) => {
         // Arrow keys move the SEPARATOR (not "grow/shrink"): with the handle
         // on the panel's right/bottom edge, moving away from the panel grows

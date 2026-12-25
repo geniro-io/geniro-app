@@ -1,4 +1,5 @@
 import type { AgentKind } from '../../runs/runs.types';
+import { executableOnPath, isExecutableOnPath } from './executable-on-path';
 import { asRecord } from './json-util';
 
 /**
@@ -14,9 +15,28 @@ import { asRecord } from './json-util';
  */
 export const CLI_PATHS_ENV = 'GENIRO_CLI_PATHS';
 
+type IsForeignBinary = (path: string) => boolean;
+
+const foreignChecks = new Map<AgentKind, IsForeignBinary>();
+
+export function registerForeignBinaryCheck(
+  kind: AgentKind,
+  isForeign: IsForeignBinary,
+): void {
+  foreignChecks.set(kind, isForeign);
+}
+
+/** Resolved when only another program holds the name: no PATH has it, so it spawns as a CLI that is not installed. */
+export function absentAgentBinary(kind: AgentKind): string {
+  return `${kind}-not-installed`;
+}
+
 /**
  * The binary to spawn for an agent kind: the override path, else the bare name
- * the kind is spelled with (every shipped CLI's binary IS its kind).
+ * the kind is spelled with (every shipped CLI's binary IS its kind). A file the
+ * kind's adapter calls foreign is passed over, as an override and on PATH, and
+ * so is an override that no longer runs while PATH has the CLI, as main's
+ * `resolveBinary` does.
  *
  * Read per call rather than once, so a test stubbing the env and a daemon whose
  * env is rewritten both see the value that is actually set. A malformed value
@@ -25,7 +45,24 @@ export const CLI_PATHS_ENV = 'GENIRO_CLI_PATHS';
  */
 export function resolveAgentBinary(kind: AgentKind): string {
   const override = cliPathOverrides()[kind]?.trim();
-  return override ? override : kind;
+  const isForeign = foreignChecks.get(kind) ?? (() => false);
+  if (override && isExecutableOnPath(override) && !isForeign(override)) {
+    return override;
+  }
+  const first = executableOnPath(kind);
+  if (first === null && override) {
+    return isForeign(override) ? absentAgentBinary(kind) : override;
+  }
+  if (first === null || !isForeign(first)) {
+    return override && first !== null ? first : kind;
+  }
+  return (
+    executableOnPath(
+      kind,
+      process.env.PATH,
+      (candidate) => !isForeign(candidate),
+    ) ?? absentAgentBinary(kind)
+  );
 }
 
 function cliPathOverrides(): Record<string, string | undefined> {

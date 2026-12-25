@@ -119,6 +119,7 @@ describe('TeamActionsService (in-memory sqlite)', () => {
     pressMessage = {
       text: 'Release\n<payload secret=hunter22>',
       storedText: 'Release\n<payload secret=••••>',
+      withheld: true,
       clientMessageId: 'press-1',
       title: 'Release',
       publisher: {
@@ -137,6 +138,7 @@ describe('TeamActionsService (in-memory sqlite)', () => {
         NO_STOPS,
         NO_COMMANDS,
         new ActionCommandRegistry(),
+        items,
       ),
       { sendMessage, sendCallMessage } as unknown as TeamExecutorService,
       surfaces,

@@ -1,6 +1,8 @@
+import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -42,7 +44,11 @@ import type {
   DaemonInfo,
   DaemonStopCause,
 } from './daemon-pidfile';
-import { DAEMON_MIGRATION_EXIT_CODE } from './daemon-pidfile';
+import {
+  DAEMON_EXIT_NOTE_NAME,
+  DAEMON_MIGRATION_EXIT_CODE,
+  writeExitNote,
+} from './daemon-pidfile';
 import {
   daemonBaseEnv,
   DaemonMigrationFailedError,
@@ -51,7 +57,9 @@ import {
   defaultCheckBusy,
   defaultCheckHealth,
   defaultCheckIdentity,
+  defaultReadStartTime,
   SYSTEM_LOCALE_ENV,
+  TASKPOLICY_PATH,
 } from './daemon-supervisor';
 
 class FakeChild extends EventEmitter {
@@ -103,7 +111,7 @@ function info(overrides: Partial<DaemonInfo> = {}): DaemonInfo {
 interface Harness {
   supervisor: DaemonSupervisor;
   child: FakeChild;
-  spawned: { env?: NodeJS.ProcessEnv; args: string[] }[];
+  spawned: { command: string; env?: NodeJS.ProcessEnv; args: string[] }[];
   kills: { pid: number; signal: NodeJS.Signals }[];
   removed: string[];
   /** Each stop cause recorded, with how many signals the child had seen by then. */
@@ -135,7 +143,7 @@ function harness(opts: {
 }): Harness {
   let pidfile = opts.pidfile;
   const child = new FakeChild();
-  const spawned: { env?: NodeJS.ProcessEnv; args: string[] }[] = [];
+  const spawned: Harness['spawned'] = [];
   const kills: { pid: number; signal: NodeJS.Signals }[] = [];
   const killedPids = new Set<number>();
   const removed: string[] = [];
@@ -143,10 +151,9 @@ function harness(opts: {
   const exits: DaemonExitNote[] = [];
   const options: DaemonSupervisorOptions = {
     spawn: ((cmd: string, args: string[], o: { env?: NodeJS.ProcessEnv }) => {
-      void cmd;
       // argv is recorded, not discarded: the daemon's inspector is a LAUNCH
       // flag, so argv is the only place the debugger toggle is observable.
-      spawned.push({ ...o, args });
+      spawned.push({ ...o, command: cmd, args });
       // The spawned daemon "writes" its pidfile with the child's own pid.
       pidfile = info({ pid: child.pid, version: '0.2.0' });
       return child;
@@ -183,6 +190,7 @@ function harness(opts: {
     readStartTime: opts.startTime ?? (() => RECORDED_START),
     ...(opts.stopWaitMs === undefined ? {} : { stopWaitMs: opts.stopWaitMs }),
     ...(opts.onStarted ? { onStarted: opts.onStarted } : {}),
+    platform: 'linux',
     ...opts.extra,
   };
   return {
@@ -662,6 +670,112 @@ describe('DaemonSupervisor.start', () => {
     }
   });
 
+  it('gives a start a fresh deadline at each boot step it reports', async () => {
+    vi.useFakeTimers();
+    try {
+      let ready = false;
+      const h = harness({
+        pidfile: null,
+        healthy: () => ready,
+        graceMs: 50,
+        pollMs: 1_000,
+      });
+      let settled = false;
+      const started = h.supervisor.start().finally(() => {
+        settled = true;
+      });
+      for (const step of ['modules', 'migrations', 'team-ledger']) {
+        await vi.advanceTimersByTimeAsync(80_000);
+        // Split mid-line, as a pipe may deliver it.
+        h.child.stdout.emit('data', Buffer.from('GENIRO_DAEMON_BOO'));
+        h.child.stdout.emit('data', Buffer.from(`TING ${step}\n`));
+      }
+      await vi.advanceTimersByTimeAsync(80_000);
+
+      expect(settled).toBe(false);
+      expect(h.child.signals).toEqual([]);
+      ready = true;
+      await vi.advanceTimersByTimeAsync(1_000);
+      await started;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends a start that stops reporting boot steps a deadline after the last one', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness({
+        pidfile: null,
+        healthy: false,
+        graceMs: 50,
+        pollMs: 1_000,
+      });
+      let settled = false;
+      const started = h.supervisor
+        .start()
+        .catch((err: unknown) => err)
+        .finally(() => {
+          settled = true;
+        });
+      await vi.advanceTimersByTimeAsync(10_000);
+      h.child.stdout.emit(
+        'data',
+        Buffer.from('GENIRO_DAEMON_BOOTING migrations\n'),
+      );
+      await vi.advanceTimersByTimeAsync(89_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(String(await started)).toMatch(/did not become healthy/);
+      expect(h.child.signals[0]).toBe('SIGTERM');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['the same step printed again', 'modules', 'modules'],
+    ['a step the daemon has already passed', 'schema', 'modules'],
+    ['a step it does not know', 'modules', 'still-busy'],
+  ])(
+    'gives no more time for %s, so a hung start still ends',
+    async (_case, first, then) => {
+      vi.useFakeTimers();
+      try {
+        const h = harness({
+          pidfile: null,
+          healthy: false,
+          graceMs: 50,
+          pollMs: 1_000,
+        });
+        let settled = false;
+        const started = h.supervisor
+          .start()
+          .catch((err: unknown) => err)
+          .finally(() => {
+            settled = true;
+          });
+        await vi.advanceTimersByTimeAsync(10_000);
+        h.child.stdout.emit(
+          'data',
+          Buffer.from(`GENIRO_DAEMON_BOOTING ${first}\n`),
+        );
+        await vi.advanceTimersByTimeAsync(60_000);
+        h.child.stdout.emit(
+          'data',
+          Buffer.from(`GENIRO_DAEMON_BOOTING ${then}\n`),
+        );
+        await vi.advanceTimersByTimeAsync(32_000);
+
+        expect(settled).toBe(true);
+        expect(String(await started)).toMatch(/did not become healthy/);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('reports work a restart would kill, and none without a daemon', async () => {
     const idle = harness({ pidfile: null });
     expect(await idle.supervisor.isServingWork()).toBe(false);
@@ -961,6 +1075,7 @@ describe('DaemonSupervisor — a rebuilt daemon must not be adopted', () => {
     const killed = new Set<number>();
     let pidfile = initial;
     return new DaemonSupervisor({
+      platform: 'linux',
       readStartTime: () => RECORDED_START,
       spawn: ((): FakeChild => {
         spawned.count += 1;
@@ -1134,6 +1249,7 @@ describe('DaemonSupervisor — guards on replacing a daemon we do not own', () =
     const killed = new Set<number>();
     let current = pidfile;
     return new DaemonSupervisor({
+      platform: 'linux',
       spawn: ((): FakeChild => {
         sink.spawned.count += 1;
         const child = new FakeChild();
@@ -1329,6 +1445,7 @@ describe('DaemonSupervisor — start() is safe to call on a daemon it already ho
     const child = new FakeChild();
     const logs: string[] = [];
     const supervisor = new DaemonSupervisor({
+      platform: 'linux',
       readStartTime: () => RECORDED_START,
       spawn: (() => child) as unknown as DaemonSupervisorOptions['spawn'],
       readDaemonInfo: () => info({ pid: child.pid, version: '0.2.0' }),
@@ -1388,6 +1505,40 @@ describe('DaemonSupervisor — start() is safe to call on a daemon it already ho
 
     await h.supervisor.stop();
     expect(h.child.signals[0]).toBe('SIGTERM');
+  });
+
+  it('waits for its OWN daemon that is shutting down, then starts a new one', async () => {
+    // A Retry pressed while the daemon is still draining its stop: it would
+    // fail with "not answering" and need a second press.
+    let answering = true;
+    let exited = false;
+    const h = harness({
+      pidfile: null,
+      healthy: () => answering,
+      alive: () => !exited,
+      graceMs: 1_000,
+    });
+    await h.supervisor.start();
+    answering = false;
+
+    const retry = h.supervisor.start();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    exited = true;
+    h.child.exitCode = 0;
+    h.child.emit('exit', 0, null);
+    h.child.exitCode = null;
+    answering = true;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    exited = false;
+
+    const handle = await retry;
+    expect(handle).toBe(h.supervisor.getHandle());
+    expect(h.spawned).toHaveLength(2);
+    expect(h.child.signals).toEqual([]);
   });
 
   it('stops calling an adopted daemon that no longer answers CONNECTED, even when nothing can replace it', async () => {
@@ -1518,6 +1669,7 @@ function respawner(
   };
   const die = (child: FakeChild): void => exit(child, 1, null);
   const supervisor = new DaemonSupervisor({
+    platform: 'linux',
     readStartTime: () => RECORDED_START,
     spawn: ((): FakeChild => {
       const index = children.length;
@@ -1577,6 +1729,172 @@ const settleRespawns = (): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, 60);
   });
+
+describe('DaemonSupervisor — a daemon that ran out of memory', () => {
+  const HEAP_LINE =
+    'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n';
+  const HEAP_OOM = `${HEAP_LINE}----- Native stack trace -----\n`;
+  const says = (child: FakeChild, text: string): void => {
+    child.stderr.emit('data', Buffer.from(text));
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('says so in the exit note, and respawns', async () => {
+    const r = respawner();
+    await r.supervisor.start();
+
+    says(r.children[0]!, HEAP_OOM);
+    r.exit(r.children[0]!, null, 'SIGABRT');
+    await settleRespawns();
+
+    expect(r.children).toHaveLength(2);
+    expect(r.exits).toEqual([
+      {
+        pid: r.children[0]!.pid,
+        code: null,
+        signal: 'SIGABRT',
+        at: expect.any(Date),
+        outOfMemory: true,
+      },
+    ]);
+  });
+
+  it.each([
+    ['ran out of memory', HEAP_OOM, true],
+    ['aborted for another reason', '', undefined],
+  ])(
+    'writes no text from inside a line shaped like a V8 report when the daemon %s',
+    async (_case, last, outOfMemory) => {
+      const dir = mkdtempSync(join(tmpdir(), 'geniro-last-words-'));
+      mocks.app.getPath.mockReturnValue(dir);
+      try {
+        const note = join(dir, DAEMON_EXIT_NOTE_NAME);
+        const r = respawner({
+          writeExitNote: (exit) => writeExitNote(note, exit),
+        });
+        await r.supervisor.start();
+
+        says(
+          r.children[0]!,
+          [
+            '<--- synthetic-secret --->',
+            '[1:0x1] 5 ms: synthetic-secret',
+            'FATAL ERROR: synthetic-secret',
+            'FATAL ERROR: synthetic-secret Allocation failed - JavaScript heap out of memory',
+            '----- synthetic-secret -----',
+            ' 1: 0xabc synthetic-secret',
+            last,
+          ].join('\n'),
+        );
+        r.exit(r.children[0]!, null, 'SIGABRT');
+        says(r.children[0]!, ' 2: 0xabc synthetic-secret\n');
+        r.children[0]!.emit('close', null, 'SIGABRT');
+        await settleRespawns();
+
+        const written = readdirSync(dir, {
+          recursive: true,
+          withFileTypes: true,
+        })
+          .filter((entry) => entry.isFile())
+          .map((entry) =>
+            readFileSync(join(entry.parentPath, entry.name), 'utf8'),
+          );
+        expect(written.join('\n')).not.toContain('synthetic-secret');
+        expect(
+          (JSON.parse(readFileSync(note, 'utf8')) as { outOfMemory?: boolean })
+            .outOfMemory,
+        ).toBe(outOfMemory);
+      } finally {
+        mocks.app.getPath.mockReturnValue('/tmp/geniro-supervisor-spec');
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    ['Retry', (s: DaemonSupervisor) => s.start()],
+    ['a restart', (s: DaemonSupervisor) => s.restart()],
+  ])(
+    'holds the daemon %s starts until the words that came after the exit are on record',
+    async (_case, again) => {
+      vi.useFakeTimers();
+      const r = respawner({ delays: [60_000] });
+      await Promise.all([
+        r.supervisor.start(),
+        vi.advanceTimersByTimeAsync(10),
+      ]);
+
+      r.exit(r.children[0]!, null, 'SIGABRT');
+      const next = again(r.supervisor);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(r.children).toHaveLength(1);
+
+      says(r.children[0]!, HEAP_OOM);
+      r.children[0]!.emit('close', null, 'SIGABRT');
+      await Promise.all([next, vi.advanceTimersByTimeAsync(10)]);
+
+      expect(r.children).toHaveLength(2);
+      expect(r.exits.at(-1)).toMatchObject({
+        pid: r.children[0]!.pid,
+        outOfMemory: true,
+      });
+    },
+  );
+
+  it('starts the next daemon anyway when stderr is never closed, and keeps words later still from its record', async () => {
+    vi.useFakeTimers();
+    const r = respawner();
+    await Promise.all([r.supervisor.start(), vi.advanceTimersByTimeAsync(10)]);
+
+    r.exit(r.children[0]!, null, 'SIGABRT');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(r.children).toHaveLength(2);
+
+    says(r.children[0]!, HEAP_OOM);
+    r.children[0]!.emit('close', null, 'SIGABRT');
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(r.exits).toHaveLength(1);
+    expect(r.exits[0]).not.toHaveProperty('outOfMemory');
+  });
+
+  it.each([
+    ['an abort with no word of memory', 'SIGABRT', 'Abort trap\n'],
+    ['another fatal error', 'SIGABRT', 'FATAL ERROR: v8::ToLocalChecked\n'],
+    [
+      'an abort after the daemon printed the same line out of a file',
+      'SIGABRT',
+      `${HEAP_LINE}name: my skill\n`,
+    ],
+    ['a kill after a child process said so', 'SIGKILL', HEAP_OOM],
+  ] as const)('notes %s as before', async (_case, signal, said) => {
+    const r = respawner();
+    await r.supervisor.start();
+
+    says(r.children[0]!, said);
+    r.exit(r.children[0]!, null, signal);
+    r.children[0]!.emit('close', null, signal);
+    await settleRespawns();
+
+    expect(r.children).toHaveLength(2);
+    expect(r.exits).toEqual([
+      { pid: r.children[0]!.pid, code: null, signal, at: expect.any(Date) },
+    ]);
+  });
+
+  it('writes nothing for a stop the app asked for', async () => {
+    const r = respawner();
+    await r.supervisor.start();
+
+    says(r.children[0]!, HEAP_OOM);
+    await r.supervisor.stop();
+
+    expect(r.exits).toEqual([]);
+  });
+});
 
 describe('DaemonSupervisor — a daemon it OWNS that dies on its own', () => {
   it('is respawned, and the new one is announced', async () => {
@@ -1654,6 +1972,7 @@ describe('DaemonSupervisor — a daemon it OWNS that dies on its own', () => {
     const crashMarksRead: number[] = [];
     let spawned = false;
     const supervisor = new DaemonSupervisor({
+      platform: 'linux',
       readStartTime: () => RECORDED_START,
       spawn: (() => {
         spawned = true;
@@ -1880,6 +2199,12 @@ describe('defaultCheckBusy', () => {
     await expect(defaultCheckBusy(HANDLE)).resolves.toBe(true);
   });
 
+  it('does not read a chat nobody has sent anything in as busy, so Compact can restart', async () => {
+    answering({ '/v1/chats': [{ status: 'pending' }], '/v1/teams/runs': [] });
+
+    await expect(defaultCheckBusy(HANDLE)).resolves.toBe(false);
+  });
+
   it('asks a daemon built before the rename for its runs where it serves them', async () => {
     const asked = answering({
       '/v1/chats': [],
@@ -1905,6 +2230,411 @@ describe('defaultCheckBusy', () => {
     await expect(defaultCheckBusy(HANDLE)).rejects.toThrow(
       '/v1/workflows/runs answered 404',
     );
+  });
+});
+
+describe('the priority the daemon is started at', () => {
+  const ENTRY = '/bundle/daemon/dist/main.js';
+  const INSPECT = `--inspect=127.0.0.1:${DAEMON_INSPECT_PORT}`;
+  const WARNING = 'warn starting the daemon at the ordinary priority — ';
+  const NO_TARGET = 'taskpolicy: posix_spawn: No such file or directory';
+  const NO_FLAG = '/usr/sbin/taskpolicy: illegal option -- a';
+
+  /** What happens to one spawned child; a child with none comes up healthy. */
+  type Fate = (child: FakeChild, write: () => void) => void;
+
+  /** Exits, and only then says why — the order a real child may take. */
+  const exits =
+    (code: number, stderr: string, stdout = ''): Fate =>
+    (child) => {
+      setTimeout(() => {
+        if (stdout) {
+          child.stdout.emit('data', Buffer.from(stdout));
+        }
+        child.exitCode = code;
+        child.emit('exit', code, null);
+        setTimeout(() => {
+          child.stderr.emit('data', Buffer.from(stderr));
+          child.emit('close', code, null);
+        }, 20);
+      }, 0);
+    };
+
+  const spawnFails: Fate = (child) => {
+    Object.assign(child, { pid: undefined });
+    setTimeout(() => {
+      child.emit('error', new Error('spawn ENOENT'));
+    }, 0);
+  };
+
+  function starting(
+    fates: (Fate | null)[] = [],
+    platform: NodeJS.Platform = 'darwin',
+    extra: Partial<DaemonSupervisorOptions> = {},
+  ): {
+    h: Harness;
+    children: FakeChild[];
+    spawned: { command: string; args: string[] }[];
+    logs: string[];
+  } {
+    let pidfile: DaemonInfo | null = null;
+    const children: FakeChild[] = [];
+    const spawned: { command: string; args: string[] }[] = [];
+    const logs: string[] = [];
+    const h = harness({
+      pidfile: null,
+      extra: {
+        platform,
+        readDaemonInfo: () => pidfile,
+        spawn: ((command: string, args: string[]) => {
+          const child = new FakeChild(6_000 + children.length);
+          const write = (): void => {
+            pidfile = info({ pid: child.pid, version: '0.2.0' });
+          };
+          const fate = fates[children.length];
+          spawned.push({ command, args });
+          children.push(child);
+          if (fate) {
+            fate(child, write);
+          } else {
+            write();
+          }
+          return child;
+        }) as unknown as DaemonSupervisorOptions['spawn'],
+        log: (level, message) => logs.push(`${level} ${message}`),
+        ...extra,
+      },
+    });
+    return { h, children, spawned, logs };
+  }
+
+  it('starts the daemon through taskpolicy on macOS, its own flags after the program', async () => {
+    const h = harness({ pidfile: null, extra: { platform: 'darwin' } });
+
+    await h.supervisor.start();
+
+    expect(h.spawned).toHaveLength(1);
+    expect(h.spawned[0]?.command).toBe(TASKPOLICY_PATH);
+    expect(h.spawned[0]?.args).toEqual([
+      '-a',
+      process.execPath,
+      INSPECT,
+      ENTRY,
+    ]);
+    expect(h.spawned[0]?.env?.ELECTRON_RUN_AS_NODE).toBe('1');
+  });
+
+  it('starts it plainly on another platform', async () => {
+    const { h, spawned } = starting([], 'linux');
+
+    await h.supervisor.start();
+
+    expect(spawned).toEqual([
+      { command: process.execPath, args: [INSPECT, ENTRY] },
+    ]);
+  });
+
+  it.each([
+    ['cannot run the daemon', exits(66, `${NO_TARGET}\n`), NO_TARGET],
+    [
+      'does not know the flag',
+      exits(64, `${NO_FLAG}\nUsage: taskpolicy\n`),
+      NO_FLAG,
+    ],
+    ['cannot be spawned', spawnFails, 'spawn ENOENT'],
+  ])(
+    'starts it plainly once when taskpolicy %s, and stays plain',
+    async (_case, fate, said) => {
+      const { h, spawned, logs } = starting([fate]);
+
+      await h.supervisor.start();
+      await h.supervisor.restart();
+
+      expect(spawned.map((s) => s.command)).toEqual([
+        TASKPOLICY_PATH,
+        process.execPath,
+        process.execPath,
+      ]);
+      expect(spawned[1]?.args).toEqual([INSPECT, ENTRY]);
+      expect(logs.filter((line) => line.startsWith(WARNING))).toEqual([
+        `${WARNING}${said}`,
+      ]);
+    },
+  );
+
+  it.each<[string, Fate, Partial<DaemonSupervisorOptions>]>([
+    ['exits with another code', exits(1, `${NO_TARGET}\n`), {}],
+    ['exits 66 without a word from taskpolicy', exits(66, 'boom\n'), {}],
+    [
+      'had printed before it exited',
+      exits(66, `${NO_TARGET}\n`, 'booting\n'),
+      {},
+    ],
+    [
+      'had written its pidfile',
+      (child, write) => {
+        write();
+        exits(66, `${NO_TARGET}\n`)(child, write);
+      },
+      { checkHealth: async () => false },
+    ],
+  ])(
+    'starts no second daemon when the first one %s',
+    async (_case, fate, extra) => {
+      const { h, spawned } = starting([fate], 'darwin', extra);
+
+      await expect(h.supervisor.start()).rejects.toThrow(
+        /exited during startup/,
+      );
+
+      expect(spawned).toHaveLength(1);
+    },
+  );
+
+  it('ends the start on a plain spawn that fails', async () => {
+    const { h, spawned } = starting([spawnFails], 'linux');
+
+    await expect(h.supervisor.start()).rejects.toThrow('spawn ENOENT');
+
+    expect(spawned).toHaveLength(1);
+  });
+
+  it('tries the plain start no more than once', async () => {
+    const { h, spawned } = starting([exits(66, `${NO_TARGET}\n`), spawnFails]);
+
+    await expect(h.supervisor.start()).rejects.toThrow('spawn ENOENT');
+
+    expect(spawned).toHaveLength(2);
+  });
+
+  it('keeps a live daemon that reports an error while starting', async () => {
+    const { h, children, spawned, logs } = starting([
+      (child, write) => {
+        setTimeout(() => {
+          child.emit('error', new Error('kill EPERM'));
+          write();
+        }, 0);
+      },
+    ]);
+
+    await h.supervisor.start();
+    await h.supervisor.stop();
+
+    expect(spawned).toHaveLength(1);
+    expect(children[0]?.signals).toContain('SIGTERM');
+    expect(logs).toContain(
+      'warn the daemon process reported an error: kill EPERM',
+    );
+  });
+
+  it('does not fall back on a message it could not read to the end', async () => {
+    vi.useFakeTimers();
+    try {
+      const { h, spawned } = starting([
+        (child) => {
+          setTimeout(() => {
+            child.exitCode = 66;
+            child.emit('exit', 66, null);
+            child.stderr.emit('data', Buffer.from(`${NO_TARGET}\n`));
+          }, 0);
+        },
+      ]);
+      const rejected = expect(h.supervisor.start()).rejects.toThrow(
+        /exited during startup/,
+      );
+
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      await rejected;
+      expect(spawned).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['a program that does not exist', ['-a', '/nonexistent/geniro'], NO_TARGET],
+    [
+      'a flag it does not know',
+      ['-Q', '/usr/bin/true'],
+      '/usr/sbin/taskpolicy: illegal option -- Q',
+    ],
+  ])('reads what taskpolicy itself says of %s', async (_case, argv, said) => {
+    // Elsewhere a shell stands in, with the same code and the same words.
+    const code = argv[0] === '-a' ? 66 : 64;
+    const real = (): ChildProcess =>
+      process.platform === 'darwin'
+        ? nodeSpawn(TASKPOLICY_PATH, argv, { stdio: 'pipe' })
+        : nodeSpawn('/bin/sh', ['-c', `echo "${said}" >&2; exit ${code}`], {
+            stdio: 'pipe',
+          });
+    let pidfile: DaemonInfo | null = null;
+    const commands: string[] = [];
+    const logs: string[] = [];
+    const h = harness({
+      pidfile: null,
+      extra: {
+        platform: 'darwin',
+        readDaemonInfo: () => pidfile,
+        spawn: ((command: string) => {
+          commands.push(command);
+          if (command === TASKPOLICY_PATH) {
+            return real();
+          }
+          const child = new FakeChild(6_100);
+          pidfile = info({ pid: child.pid, version: '0.2.0' });
+          return child;
+        }) as unknown as DaemonSupervisorOptions['spawn'],
+        log: (level, message) => logs.push(`${level} ${message}`),
+      },
+    });
+
+    await h.supervisor.start();
+
+    expect(commands).toEqual([TASKPOLICY_PATH, process.execPath]);
+    expect(logs).toEqual([`${WARNING}${said}`]);
+  });
+});
+
+describe('quitting when the daemon being started has already ended', () => {
+  const ends: [string, NodeJS.Platform, (child: FakeChild) => void][] = [
+    [
+      'exited',
+      'linux',
+      (child) => {
+        child.exitCode = 1;
+        child.emit('exit', 1, null);
+      },
+    ],
+    [
+      'was killed',
+      'linux',
+      (child) => {
+        Object.assign(child, { signalCode: 'SIGKILL' });
+        child.emit('exit', null, 'SIGKILL');
+      },
+    ],
+    [
+      'was refused by taskpolicy',
+      'darwin',
+      (child) => {
+        child.exitCode = 66;
+        child.emit('exit', 66, null);
+        child.stderr.emit('data', Buffer.from('taskpolicy: posix_spawn: x\n'));
+        child.emit('close', 66, null);
+      },
+    ],
+    [
+      'could not be spawned',
+      'darwin',
+      (child) => {
+        Object.assign(child, { pid: undefined });
+        child.emit('error', new Error('spawn ENOENT'));
+      },
+    ],
+  ];
+
+  it.each(ends)(
+    'returns at once, signalling nothing, when the child %s',
+    async (_case, platform, end) => {
+      vi.useFakeTimers();
+      try {
+        const h = harness({
+          pidfile: null,
+          graceMs: 7_000,
+          pollMs: 10,
+          extra: { platform, readDaemonInfo: () => null },
+        });
+        const rejected = expect(h.supervisor.start()).rejects.toThrow();
+        end(h.child);
+
+        let stopped = false;
+        const stopping = h.supervisor.stop().then(() => {
+          stopped = true;
+        });
+        await vi.advanceTimersByTimeAsync(10);
+
+        expect(stopped).toBe(true);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await stopping;
+        await rejected;
+        expect(h.child.signals).toEqual([]);
+        expect(h.exits).toEqual([]);
+        expect(h.spawned).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+describe('a daemon that wrote node’s own start into its pidfile', () => {
+  const older = info({
+    pid: 1111,
+    version: '0.1.0',
+    pidStartedAtMs: RECORDED_START + 3_000,
+  });
+  const vouching: Partial<DaemonSupervisorOptions> = {
+    readLockStartTime: (pid) => (pid === 1111 ? RECORDED_START : null),
+  };
+  const silent = (current: DaemonInfo | null): boolean => current?.pid !== 1111;
+
+  it('is replaced when its lock holds the kernel’s start', async () => {
+    const h = harness({ pidfile: older, extra: vouching });
+
+    await h.supervisor.start();
+
+    expect(h.kills[0]).toEqual({ pid: 1111, signal: 'SIGTERM' });
+    expect(h.spawned).toHaveLength(1);
+  });
+
+  it('is left alone when nothing vouches for the pid', async () => {
+    const h = harness({
+      pidfile: older,
+      extra: { readLockStartTime: () => null },
+    });
+
+    await h.supervisor.start();
+
+    expect(h.kills).toEqual([]);
+    expect(h.spawned).toEqual([]);
+  });
+
+  it('is not taken for a recycled pid while it does not answer', async () => {
+    const h = harness({ pidfile: older, healthy: silent, extra: vouching });
+
+    await expect(h.supervisor.start()).rejects.toThrow(
+      /refusing to signal or start a second daemon/,
+    );
+
+    expect(h.removed).toEqual([]);
+    expect(h.spawned).toEqual([]);
+    expect(h.kills).toEqual([]);
+  });
+
+  it('is swept, unsignalled, when its pid is another process now', async () => {
+    const h = harness({
+      pidfile: older,
+      healthy: silent,
+      startTime: () => RECORDED_START + 60_000,
+      extra: vouching,
+    });
+
+    await h.supervisor.start();
+
+    expect(h.kills).toEqual([]);
+    expect(h.spawned).toHaveLength(1);
+  });
+});
+
+describe('defaultReadStartTime', () => {
+  it('reads a start time under a locale whose dates cannot be parsed', () => {
+    vi.stubEnv('LC_ALL', 'ru_RU.UTF-8');
+    try {
+      expect(defaultReadStartTime(process.pid)).toEqual(expect.any(Number));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

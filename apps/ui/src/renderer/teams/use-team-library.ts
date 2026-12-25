@@ -8,8 +8,9 @@ const NOT_READ: TeamSummaryDto[] = [];
 
 /**
  * The team library as a screen's pickers draw it, read while `enabled` and
- * again on every library write. A failed read keeps the list already read;
- * `loaded` stays false until one has succeeded.
+ * again on every library write and after a lost connection. A failed read keeps
+ * the list already read; `loaded` stays false until one has succeeded, and
+ * `failed` says the last one did not.
  */
 export function useTeamLibrary(
   api: Pick<TeamsApi, 'listTeams'> | null,
@@ -17,8 +18,9 @@ export function useTeamLibrary(
     enabled = true,
     onFocus = false,
   }: { enabled?: boolean; onFocus?: boolean } = {},
-): { teams: TeamSummaryDto[]; loaded: boolean } {
+): { teams: TeamSummaryDto[]; loaded: boolean; failed: boolean } {
   const [read, setRead] = useState<TeamSummaryDto[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!enabled || api === null) {
       return;
@@ -32,9 +34,14 @@ export function useTeamLibrary(
             setRead((held) =>
               held === null ? listed : keepIfSame(held, listed),
             );
+            setFailed(false);
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (live) {
+            setFailed(true);
+          }
+        });
     };
     load();
     const offLibrary = teamLibraryWrites.subscribe(load);
@@ -47,5 +54,5 @@ export function useTeamLibrary(
       window.removeEventListener('focus', load);
     };
   }, [api, enabled, onFocus]);
-  return { teams: read ?? NOT_READ, loaded: read !== null };
+  return { teams: read ?? NOT_READ, loaded: read !== null, failed };
 }

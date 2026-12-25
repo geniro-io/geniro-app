@@ -16,29 +16,44 @@ import {
   Send,
   SquareArrowOutUpRight,
 } from 'lucide-react';
-import { memo, useContext } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { AttentionBar } from '../components/attention-bar';
+import { watchClampedBody } from '../components/clamp-overflow';
+import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import {
   bareThreadIdentity,
   ThreadActionButton,
   ThreadHead,
   type ThreadIdentity,
 } from '../components/thread-head';
-import type { ThreadLabelsView } from '../components/thread-labels';
+import type {
+  ThreadAttention,
+  ThreadLabelsView,
+} from '../components/thread-labels';
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { WarnPill } from '../components/warn-pill';
+import { plural } from '../plural';
 import { formatDuration } from '../stats/stats-format';
+import { type AgentStanding, isStandingLive } from './agent-standing';
 import { BlockShell, type BlockStatus } from './block-shell';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
 import { useMonitorStillRunning } from './running-monitors-context';
 import { StoppedMonitorStrip } from './stopped-monitor-strip';
+import { useThreadFlag } from './thread-ui-memory';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
 /** What happened between this thread and another one. */
@@ -245,6 +260,8 @@ export function EventLine({
 export interface EventOutcome {
   text: string;
   tone?: 'muted' | 'destructive';
+  /** The whole text behind `text`, opened by a Details press; null or absent when `text` says it all. */
+  detail?: string | null;
 }
 
 export interface AgentEventCardProps {
@@ -392,20 +409,78 @@ export function AgentEventCard({
       )}
       {body}
       {outcome === null ? null : (
-        <p
-          data-slot={`${slot}-outcome`}
-          className={cn(
-            'flex min-w-0 items-center gap-1.5 text-xs',
-            outcome.tone === 'destructive'
-              ? 'text-destructive'
-              : 'text-muted-foreground',
-          )}>
-          <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{outcome.text}</span>
-        </p>
+        <EventOutcomeLine outcome={outcome} slot={slot} memoryKey={memoryKey} />
       )}
       {foot}
     </article>
+  );
+}
+
+/**
+ * What became of an event, at the card's foot: its words held to two lines, and
+ * the whole text behind Details when the words leave any of it out or the
+ * lines cut them.
+ */
+function EventOutcomeLine({
+  outcome,
+  slot,
+  memoryKey,
+}: {
+  outcome: EventOutcome;
+  slot: string;
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(
+    memoryKey === undefined ? undefined : `${memoryKey}:outcome`,
+    false,
+  );
+  const wordsRef = useRef<HTMLSpanElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const words = wordsRef.current;
+    return words === null ? undefined : watchClampedBody(words, setCut);
+  }, [outcome.text]);
+  const detail = outcome.detail ?? (cut ? outcome.text : null);
+  return (
+    <>
+      <p
+        data-slot={`${slot}-outcome`}
+        className={cn(
+          'flex min-w-0 items-start gap-1.5 text-xs',
+          outcome.tone === 'destructive'
+            ? 'text-destructive'
+            : 'text-muted-foreground',
+        )}>
+        <CornerDownRight
+          aria-hidden="true"
+          className="mt-px size-3.5 shrink-0"
+        />
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 max-sm:gap-y-[2px]">
+          <span
+            ref={wordsRef}
+            data-slot={`${slot}-outcome-words`}
+            className="line-clamp-2 min-w-0 break-words">
+            {outcome.text}
+          </span>
+          {detail === null ? null : (
+            <DetailsToggle
+              data-slot={`${slot}-outcome-details`}
+              open={open}
+              onClick={() => setOpen((was) => !was)}
+            />
+          )}
+        </span>
+      </p>
+      {detail !== null && open ? (
+        <div className="min-w-0 pl-5">
+          <CopyableDetails
+            text={detail}
+            slot={`${slot}-outcome-detail`}
+            textClassName="text-[12px]"
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -464,6 +539,26 @@ function OpenCallButton({
   );
 }
 
+/**
+ * Each call's standing now, by the call it was last continued in: a Done card
+ * of that call reads it while its agent works on after the call returned.
+ */
+export const CallStandingsContext = createContext<ReadonlyMap<
+  string,
+  AgentStanding
+> | null>(null);
+
+function standingAttention(standing: AgentStanding): ThreadAttention {
+  switch (standing.status) {
+    case 'needs-input':
+      return 'question';
+    case 'stalled':
+      return 'blocked';
+    default:
+      return 'working';
+  }
+}
+
 export interface MemberEventCardProps {
   kind: MemberEventKind;
   /** The member's name as the row recorded it. */
@@ -500,21 +595,33 @@ export const MemberEventCard = memo(function MemberEventCard({
 }: MemberEventCardProps): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const reveal = useContext(RevealCallContext);
+  const standings = useContext(CallStandingsContext);
   const open = callId === null ? null : (reveal?.(callId) ?? null);
   const agentLabel =
     meta?.agent === null || meta?.agent === undefined
       ? null
       : agentShortName(identities, meta.agent);
+  const now =
+    kind === 'finished' && callId !== null
+      ? (standings?.get(callId) ?? null)
+      : null;
+  const workingOn = now !== null && isStandingLive(now) ? now : null;
   return (
     <AgentEventCard
-      kind={kind}
+      kind={workingOn === null ? kind : 'resumed'}
       slot="agent-event"
       identity={memberIdentity(
         name,
         memberId,
         meta,
         agentLabel,
-        CALL_STATUS[kind] ?? null,
+        workingOn === null
+          ? (CALL_STATUS[kind] ?? null)
+          : {
+              attention: standingAttention(workingOn),
+              text: workingOn.words,
+              glyph: workingOn.status,
+            },
       )}
       handle={callId}
       member={tail}
@@ -636,10 +743,6 @@ export function monitorStatusOf(end: MonitorEnd | null): ThreadStatusView {
   }
 }
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
-}
-
 /** What the folded line says after the state: how much it printed. */
 export function monitorOutputSize(entry: MonitorEntry): string {
   const count = entry.lines.length + entry.omitted;
@@ -652,7 +755,6 @@ const MONITOR_BLOCK_STATUS: Record<ThreadStatusView['attention'], BlockStatus> =
     done: 'done',
     blocked: 'error',
     question: 'waiting',
-    monitoring: 'waiting',
     inactive: 'stopped',
     quiet: 'stopped',
   };

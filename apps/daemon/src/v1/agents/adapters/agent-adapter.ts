@@ -17,6 +17,7 @@ import {
   turnInstructionParts,
 } from '../utils/agent-instructions';
 import { spawnAgentVersion } from '../utils/agent-version';
+import { answerLaneOf } from '../utils/answer-lane';
 import { buildChildEnv, registerIsolatedEnvKeys } from '../utils/child-env';
 import { childProcessHandle } from '../utils/child-handle';
 import { trackDetachedChild } from '../utils/child-journal';
@@ -107,13 +108,16 @@ import type {
   HandoffResult,
   InstalledApprovalSupport,
   LiveStreamSupport,
+  LoadedHooks,
   NativeMemoryReading,
+  NextTurnExtras,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptHook,
   ScriptHookedAction,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -129,6 +133,7 @@ import {
   scanCommandFiles,
   scanSkillDirs,
 } from './utils/skill-scan.utils';
+import { withWithheldCommandDefused } from './utils/withheld-command.utils';
 
 /** Utility commands (`models`, `--version`) answer fast or not at all. */
 const UTILITY_COMMAND_TIMEOUT_MS = 10_000;
@@ -689,6 +694,16 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * Whether the CLI's own store proves this conversation holds the user's
+   * message, by the id its turn was given. False when it does not, when the
+   * store cannot be read, and for a CLI that keeps no id: the default. Must
+   * NEVER throw.
+   */
+  sessionHoldsMessage(_input: SessionHoldsMessageInput): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  /**
    * Remove one conversation a DELETED run held from this CLI's own store, so
    * the user's "delete permanently" reaches the transcript the CLI kept as well
    * as geniro's copy of it.
@@ -1075,14 +1090,20 @@ export abstract class AgentAdapter {
    *
    * Every CLI answers this differently — one has a subcommand, another only a
    * documented alias set — so the shape is fixed here and each subclass
-   * decides how to obtain it. An implementation must NEVER throw or hang: a
-   * CLI that cannot be asked returns its built-in set, so the picker always
-   * offers something.
+   * decides how to obtain it. An implementation must NEVER throw or hang, and
+   * answers what the CLI says NOW: `ModelsService` keeps the answer and dates
+   * it, so one served from an adapter's own cache is filed as new. A CLI that
+   * could not be asked returns `[]`, which keeps the last good list.
    */
   abstract listModels(
     input: AgentModelsInput,
     options?: AgentCommandOptions,
   ): Promise<AgentModel[]>;
+
+  /** What the picker offers while the CLI has never answered {@link listModels}. */
+  fallbackModels(_configDir: string | null): AgentModel[] {
+    return [];
+  }
 
   /**
    * The MCP servers this CLI loads in a given folder, with the health it
@@ -1196,7 +1217,7 @@ export abstract class AgentAdapter {
       servers: null,
       path: null,
       version: null,
-      unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from geniro`,
+      unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
     });
   }
 
@@ -1214,7 +1235,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpServerSources> {
     return Promise.resolve({
       sources: [],
-      unavailableReason: `Geniro does not read ${this.getConfig().kind}'s MCP configuration`,
+      unavailableReason: `Geniro does not read ${this.getConfig().identity.shortName}'s MCP configuration`,
       unreadable: [],
     });
   }
@@ -1276,7 +1297,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have its MCP servers edited from geniro`,
+      reason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
     });
   }
 
@@ -1298,7 +1319,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have MCP servers added from geniro`,
+      reason: `${this.getConfig().kind} cannot have MCP servers added from Geniro`,
     });
   }
 
@@ -1883,6 +1904,23 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * Whether the `/` list must never offer a skill or command of this name:
+   * one {@link listGeniroCommands} shadows (exact by default; an adapter that
+   * matches names more loosely when it runs them answers with that same rule,
+   * so the list offers only what can run), or one Geniro withholds
+   * (`withheldCommands`, any letter case). An override keeps this answer.
+   */
+  reservesCommandName(name: string): boolean {
+    const lower = name.toLowerCase();
+    return (
+      this.listGeniroCommands().some((command) => command.name === name) ||
+      this.getConfig().withheldCommands.some(
+        (command) => command.name === lower,
+      )
+    );
+  }
+
+  /**
    * The geniro command a composer message INVOKES, or null when it is ordinary
    * prose.
    *
@@ -1901,6 +1939,26 @@ export abstract class AgentAdapter {
     return (
       this.listGeniroCommands().find((command) => command.name === name) ?? null
     );
+  }
+
+  private withWithheldCommandsDefused<T extends { prompt: string }>(
+    input: T,
+  ): T {
+    const prompt = withWithheldCommandDefused(
+      input.prompt,
+      this.getConfig().withheldCommands,
+    );
+    return prompt === input.prompt ? input : { ...input, prompt };
+  }
+
+  private withWithheldFollowUpDefused(
+    message: FollowUpMessage,
+  ): FollowUpMessage {
+    const text = withWithheldCommandDefused(
+      message.text,
+      this.getConfig().withheldCommands,
+    );
+    return text === message.text ? message : { ...message, text };
   }
 
   /**
@@ -2513,6 +2571,13 @@ export abstract class AgentAdapter {
       systemPrompt: input.systemPrompt,
       characterPrompt: input.characterPrompt,
       answeringACallPrompt: input.answeringACallPrompt,
+      answerLane: answerLaneOf(
+        {
+          answeringACall: Boolean(input.answeringACallPrompt?.trim()),
+          lessons: input.lessonsLane,
+        },
+        granted,
+      ),
       callSurfacePrompt: granted ? input.callSurfacePrompt : null,
     });
   }
@@ -2793,6 +2858,7 @@ export abstract class AgentAdapter {
   protected buildNextTurnPayload(
     _message: FollowUpMessage,
     _sessionContext: string | null = null,
+    _extras: NextTurnExtras = {},
   ): string | undefined {
     return undefined;
   }
@@ -3163,6 +3229,7 @@ export abstract class AgentAdapter {
       runTag?: Readonly<Record<string, string>>;
     } = {},
   ): AgentSession {
+    input = this.withWithheldCommandsDefused(input);
     const runScoped = opts.runScoped === true && this.canHostSession(input);
     // Turn-scoped resources become SESSION-scoped once the process outlives
     // the turn: claude's `--mcp-config` file is named in argv, so it has to
@@ -3189,6 +3256,8 @@ export abstract class AgentAdapter {
     let session: CliSession;
     let driver: TurnDriver;
     let sessionContext: SessionContextDelivery | null = null;
+    let loadedHooks: LoadedHooks | null = null;
+    let scratchpad: string | null = null;
     let rememberRecovery = (events: AgentEvent[]): AgentEvent[] => events;
     try {
       // Resolved once, INSIDE the try: `command` re-reads the binary override
@@ -3210,6 +3279,8 @@ export abstract class AgentAdapter {
           sessionContext?.observe(event);
           if (event.type === 'session') {
             recoverySessionId = event.sessionId;
+            loadedHooks = event.loadedHooks ?? null;
+            scratchpad = event.scratchpad ?? null;
           }
           if (event.type === 'subagent_info' && event.recovery === null) {
             recoveryDisabled.add(event.id);
@@ -3286,6 +3357,9 @@ export abstract class AgentAdapter {
         askFinalSpend: driver.askFinalSpend
           ? () => driver.askFinalSpend!()
           : undefined,
+        takeUnrecordedUsage: driver.takeUnrecordedUsage
+          ? () => driver.takeUnrecordedUsage!()
+          : undefined,
         spawn: this.options.spawn,
         logger: this.options.logger,
         questionToolName: this.getConfig().questionToolName,
@@ -3335,7 +3409,8 @@ export abstract class AgentAdapter {
       // The out-of-band question channel, forwarded as-is: an adapter that
       // answers from its running process reaches it through here.
       ask: (request) => session.ask(request),
-      startTurn: (turnInput, onEvent) => {
+      startTurn: (requestedInput, onEvent) => {
+        const turnInput = this.withWithheldCommandsDefused(requestedInput);
         // A turn needing different argv cannot run on this process, whatever
         // its stdin can carry. Checked before anything is written, so the
         // caller gets the same null it gets for a dead session.
@@ -3372,6 +3447,7 @@ export abstract class AgentAdapter {
           ? this.buildNextTurnPayload(
               { text: opening.prompt, images: turnInput.images },
               opening.context,
+              turnInput,
             )
           : this.buildStdinPayload(
               { ...turnInput, prompt: opening.prompt },
@@ -3450,16 +3526,21 @@ export abstract class AgentAdapter {
               option,
               denyMessage,
             ),
-          buildFollowUpPayload: (message) => this.buildFollowUpPayload(message),
+          buildFollowUpPayload: (message) =>
+            this.buildFollowUpPayload(
+              this.withWithheldFollowUpDefused(message),
+            ),
           followUpConsumptionReported:
             this.getConfig().followUp.consumptionReported,
           promptText: opening.prompt,
+          onPromptTaken: turnInput.onPromptTaken,
           // A driver that owns the channel wins over the adapter's payload
           // builder — the two are alternatives, not a pair, and `sendUserMessage`
           // consults this one first. Bound only when the driver defines it, so
           // a CLI without one keeps the stdin-line path untouched.
           sendFollowUp: driver.sendFollowUp
-            ? (message) => driver.sendFollowUp!(message)
+            ? (message) =>
+                driver.sendFollowUp!(this.withWithheldFollowUpDefused(message))
             : undefined,
           subagentsAFollowUpCancels: () =>
             driver.subagentsAFollowUpCancels?.() ?? 0,
@@ -3595,6 +3676,12 @@ export abstract class AgentAdapter {
       },
       get pid() {
         return session.pid;
+      },
+      get loadedHooks() {
+        return loadedHooks;
+      },
+      get scratchpad() {
+        return scratchpad;
       },
       subagentRecoveryBlocked: (id) =>
         session.subagentRecoveryBlocked?.(id) ?? false,

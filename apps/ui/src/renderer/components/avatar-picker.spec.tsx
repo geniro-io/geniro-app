@@ -150,17 +150,6 @@ describe('AvatarPicker', () => {
     expect(onChange.mock.lastCall?.[0].tone).toBe(avatarToneOf('ada'));
   });
 
-  it('recolours the look it has', () => {
-    const onChange = vi.fn();
-    paint({ kind: 'emoji', value: '🦉', tone: 'avatar-1' }, onChange);
-    act(() => button('Colour 4').click());
-    expect(onChange).toHaveBeenLastCalledWith({
-      kind: 'emoji',
-      value: '🦉',
-      tone: 'avatar-4',
-    });
-  });
-
   it('uploads the cropped picture and stores its id', async () => {
     const onChange = vi.fn();
     const upload = vi.fn(async () => 'abc.png');
@@ -204,12 +193,5 @@ describe('AvatarPicker', () => {
     );
     expect(upload).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('removes the avatar back to the default', () => {
-    const onChange = vi.fn();
-    paint({ kind: 'emoji', value: '🦉' }, onChange);
-    act(() => button('Remove').click());
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
   });
 });

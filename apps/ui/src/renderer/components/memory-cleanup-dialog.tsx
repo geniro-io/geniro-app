@@ -12,7 +12,7 @@ import { EmptyState } from './empty-state';
 import { ErrorText } from './error-text';
 import { DataState, LoadingState } from './load-state';
 import { MemoryRow } from './memory-row';
-import { deletedForGood } from './memory-row-text';
+import { deletedForGood, shownMemoryTitle } from './memory-row-text';
 import type { MemorySortVerdict } from './memory-sort-panel';
 import { ShowAllButton, useShowAll } from './show-all';
 import { tabId, tabPanelId, TabStrip } from './tab-strip';
@@ -65,6 +65,7 @@ const WARNING_LABEL: Record<MemoryReviewRowWarningEnum, string> = {
 };
 
 const SUGGESTIONS_SHOWN = 6;
+const NOTHING_UNDONE: readonly string[] = [];
 
 function count(n: number, one: string, many: string): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -72,6 +73,13 @@ function count(n: number, one: string, many: string): string {
 
 function entries(n: number): string {
   return count(n, 'entry', 'entries');
+}
+
+/** The batch's one entry by its title, or how many entries it holds. */
+function batchTitle(batch: MemoryForgetBatch): string {
+  return batch.title === null
+    ? entries(batch.count)
+    : shownMemoryTitle(batch.title);
 }
 
 /** A cleanup batch in one line: what it forgot, when, and when it is deleted for good. */
@@ -86,7 +94,7 @@ function batchHeadline(batch: MemoryForgetBatch): string {
   const forgot = `Forgot ${entries(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
   switch (batch.kind) {
     case 'marks':
-      return `Forgotten by agents' marks — ${batch.title ?? entries(batch.count)}`;
+      return `Forgotten by agents' marks — ${batchTitle(batch)}`;
     case 'expired_lesson':
       return `Auto lessons nobody confirmed in 90 days · ${entries(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
     case 'automatic':
@@ -164,9 +172,7 @@ export function passLabel(batches: readonly MemoryForgetBatch[]): string {
 
 /** A cleanup pass's batch titles, in the order the batches are listed; an untitled batch reads as its entry count. */
 export function passTitles(batches: readonly MemoryForgetBatch[]): string {
-  return batches
-    .map((batch) => batch.title ?? entries(batch.count))
-    .join(' · ');
+  return batches.map(batchTitle).join(' · ');
 }
 
 /** A cleanup pass of several batches as the Last cleanup row draws it: its line, then the titles it forgot. */
@@ -323,11 +329,10 @@ function Suggestions({
           <Button
             type="button"
             size="sm"
-            disabled={picked.length === 0 || forgetting}
+            busy={forgetting}
+            disabled={picked.length === 0}
             onClick={() => onForget(picked)}>
-            {forgetting
-              ? 'Forgetting…'
-              : `Forget ${picked.length.toLocaleString('en-US')}`}
+            {`Forget ${picked.length.toLocaleString('en-US')}`}
           </Button>
         )}
       </div>
@@ -350,7 +355,7 @@ function Suggestions({
                 </button>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="min-w-0 truncate text-sm">
-                    {row.entry.title}
+                    {shownMemoryTitle(row.entry.title)}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {reason === '' ? null : (
@@ -402,6 +407,8 @@ export function MemoryCleanupDialog({
   answered,
   onRetry,
   error,
+  actionError = null,
+  undoing = NOTHING_UNDONE,
   selected,
   tickSkipped,
   ticking,
@@ -443,7 +450,12 @@ export function MemoryCleanupDialog({
   loading: boolean;
   answered: boolean;
   onRetry: () => void;
+  /** Why the list could not be read. */
   error: string | null;
+  /** Why the last press here did nothing. */
+  actionError?: string | null;
+  /** The batches an Undo is bringing back right now: no other Undo is taken meanwhile. */
+  undoing?: readonly string[];
   selected: ReadonlySet<string>;
   /** How many entries that look like a rule the last Select all left out. */
   tickSkipped: number | null;
@@ -477,6 +489,10 @@ export function MemoryCleanupDialog({
   verdicts?: ReadonlyMap<string, MemorySortVerdict>;
 }): React.JSX.Element {
   const picked = selected.size;
+  const undoState = (batchId: string) => ({
+    busy: undoing.includes(batchId),
+    disabled: undoing.length > 0 && !undoing.includes(batchId),
+  });
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
   );
@@ -582,7 +598,7 @@ export function MemoryCleanupDialog({
       open={open}
       onClose={() => onOpenChange(false)}
       title="Clean up memory"
-      className="max-w-3xl">
+      className="h-[min(640px,100%)] max-w-3xl">
       <div data-slot="memory-cleanup" className="flex min-w-0 flex-col gap-4">
         <div className="border-b border-border">
           <TabStrip
@@ -614,11 +630,19 @@ export function MemoryCleanupDialog({
                   type="button"
                   size="sm"
                   variant="outline"
+                  {...undoState(notice.batchId)}
                   onClick={() => onUndo(notice.batchId ?? '')}>
                   Undo
                 </Button>
               )}
             </div>
+          )}
+          {actionError === null ? null : (
+            <ErrorText
+              data-slot="memory-cleanup-refused"
+              className="sticky -top-[12px] z-10 -mx-[16px] bg-background px-[16px] py-[8px]">
+              {actionError}
+            </ErrorText>
           )}
           {tab === 'cold' ? sortPanel : null}
           {tab === 'cold' && recommendation !== null ? (
@@ -647,6 +671,7 @@ export function MemoryCleanupDialog({
                       type="button"
                       size="sm"
                       variant="outline"
+                      {...undoState(batch.batchId)}
                       onClick={() => onUndo(batch.batchId)}>
                       Undo
                     </Button>
@@ -696,7 +721,7 @@ export function MemoryCleanupDialog({
                         size="sm"
                         variant="ghost"
                         title="Tick every entry in this list, except the ones that look like a rule."
-                        disabled={ticking}
+                        busy={ticking}
                         onClick={onSelectAll}>
                         Select all
                       </Button>
@@ -711,7 +736,7 @@ export function MemoryCleanupDialog({
                       size="sm"
                       variant="outline"
                       className="self-start"
-                      disabled={loading}
+                      busy={loading}
                       onClick={onLoadMore}>
                       Show more ({(total - rows.length).toLocaleString('en-US')}{' '}
                       left)
@@ -740,11 +765,9 @@ export function MemoryCleanupDialog({
               <Button
                 type="button"
                 size="sm"
-                disabled={forgetting}
+                busy={forgetting}
                 onClick={() => onForgetNow([...selected])}>
-                {forgetting
-                  ? 'Forgetting…'
-                  : `Forget ${picked.toLocaleString('en-US')}`}
+                {`Forget ${picked.toLocaleString('en-US')}`}
               </Button>
             </div>
           ) : null}

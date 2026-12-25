@@ -1,18 +1,21 @@
-import type { Session } from 'electron';
+import type { Session, WebContents } from 'electron';
 
 import type { BrowserTabLabel } from '../../shared/contracts';
+import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import {
   AGENT_STOP_SENTENCE,
   AgentOp,
   navigationNeedsApproval,
 } from './browser-agent-op';
 import {
+  type ArtifactPreviewPages,
   BROWSER_SCREENSHOT_MAX_BASE64,
   type BrowserCookieInput,
   type BrowserOp,
   type BrowserReply,
   type BrowserRequest,
   browserRequestSchema,
+  type PreviewShot,
 } from './browser-agent-wire';
 import {
   type BrowserTab,
@@ -20,6 +23,7 @@ import {
   isWebUrl,
   NAVIGATION_ABORTED,
   type OpenTabOptions,
+  webHostOf,
 } from './browser-service';
 import {
   type AxNode,
@@ -29,17 +33,33 @@ import {
   formatAxTree,
 } from './browser-snapshot';
 import { proxyConnectFailure } from './egress-proxy';
+import {
+  type PageDocument,
+  PageDocuments,
+  type RemoteObject,
+} from './page-documents';
 
 const OP_TIMEOUT_MS = 18_000;
 const LOAD_WAIT_MS = 15_000;
 const RESIZE_SETTLE_MS = 150;
 const SETTLE_MS = 150;
 const SETTLE_LOAD_WAIT_MS = 5_000;
-const CONSOLE_LIMIT = 200;
-const CONSOLE_ENTRY_MAX = 1_000;
+const CONSOLE_HOSTS_WAIT_MS = 1_000;
 const EVALUATE_MAX_BYTES = 20 * 1024;
 const FULL_PAGE_MAX_HEIGHT = 10_000;
 const DEFAULT_SCROLL = 600;
+const WAIT_POLL_MS = 250;
+/** How long past the limit the last check, sent at it, may still answer. */
+const WAIT_LAST_CHECK_MS = 1_000;
+/** What a wait may take past its own limit to word its answer. */
+const WAIT_ANSWER_MS = 3_000;
+/** How long a load the page began under a wait may hold its answer, inside `WAIT_ANSWER_MS`. */
+const WAIT_LOAD_MS = 1_500;
+const WAIT_OBJECT_GROUP = 'geniro-wait';
+const QUOTE_MAX = 120;
+/** How long the commands that put a page back may take: one that a page's dialog stopped answers none. */
+const END_COMMANDS_MS = 1_000;
+const DIALOGS_NAMED = 3;
 
 export const SCREENSHOT_TOO_LARGE =
   'The screenshot is too large to send — take one without fullPage, or scroll and take several.';
@@ -67,6 +87,11 @@ export interface BrowserAgentHost {
   ): BrowserTabLabelField[];
   /** Hosts the user opened in the chat themselves. */
   userHosts(runId: string): readonly string[];
+  /** A page `show_artifact` previews, drawn in the transcript's frame once per theme until `signal` trips. */
+  previewArtifact(
+    pages: ArtifactPreviewPages,
+    signal: AbortSignal,
+  ): Promise<PreviewShot[]>;
 }
 
 class AgentError extends Error {}
@@ -89,6 +114,7 @@ const stepOf = (method: string): string =>
     : (DOMAIN_STEPS[method.split('.', 1)[0]!] ?? `waiting for ${method}`);
 
 const LOADING_STEP = 'waiting for the page to load';
+const LOCATING_STEP = 'finding the page the tab shows';
 
 const pageState = (tab: BrowserTab): string => {
   const contents = tab.view.webContents;
@@ -103,15 +129,49 @@ interface Done {
   png?: string;
   viewPng?: string;
   tab?: string;
+  shots?: PreviewShot[];
 }
 
 interface TabState {
   bound: boolean;
   enabled: boolean;
-  console: string[];
+  hearsDialogs: boolean;
+  documents: PageDocuments;
 }
 
 const tabStates = new WeakMap<BrowserTab, TabState>();
+
+/** Each running operation that can be given up, by its request, so the daemon can end it. */
+const operations = new Map<string, { abort: () => void }>();
+
+export function cancelBrowserAgentRequest(id: string): void {
+  operations.get(id)?.abort();
+}
+
+/**
+ * Gives a request up when the window that asked for it reloads, closes or
+ * crashes, taking with it the socket the answer would travel on. Returns what
+ * stops watching.
+ */
+function cancelWithSender(sender: WebContents, id: string): () => void {
+  const abort = (): void => cancelBrowserAgentRequest(id);
+  const navigated = (details: {
+    isMainFrame: boolean;
+    isSameDocument: boolean;
+  }): void => {
+    if (details.isMainFrame && !details.isSameDocument) {
+      abort();
+    }
+  };
+  sender.on('did-start-navigation', navigated);
+  sender.on('destroyed', abort);
+  sender.on('render-process-gone', abort);
+  return () => {
+    sender.removeListener('did-start-navigation', navigated);
+    sender.removeListener('destroyed', abort);
+    sender.removeListener('render-process-gone', abort);
+  };
+}
 
 interface Ctx {
   host: BrowserAgentHost;
@@ -136,35 +196,47 @@ const sleep = (ms: number): Promise<void> =>
 function stateOf(tab: BrowserTab): TabState {
   let state = tabStates.get(tab);
   if (state === undefined) {
-    state = { bound: false, enabled: false, console: [] };
+    state = {
+      bound: false,
+      enabled: false,
+      hearsDialogs: false,
+      documents: new PageDocuments((method, params) =>
+        tab.view.webContents.debugger.sendCommand(method, params),
+      ),
+    };
     tabStates.set(tab, state);
   }
   return state;
 }
 
-function remember(state: TabState, line: string): void {
-  state.console.push(line.slice(0, CONSOLE_ENTRY_MAX));
-  if (state.console.length > CONSOLE_LIMIT) {
-    state.console.shift();
+/**
+ * Closes a dialog the page opened while an agent drives the tab: until it is
+ * answered the page runs nothing, so neither the operation nor Stop could end.
+ * One that opens at any other time, or under an operation that only watches,
+ * is the user's, and leaving a page has its own guard (`will-prevent-unload`).
+ */
+function closeDialog(tab: BrowserTab, params: Record<string, unknown>): void {
+  const { op } = tab;
+  const type = String(params.type);
+  if (op === null || op.observes || type === 'beforeunload') {
+    return;
   }
+  // The text is the page's own: an agent may read it only where it may read the page.
+  const message = op.approves(webHostOf(String(params.url ?? '')))
+    ? String(params.message ?? '')
+    : null;
+  op.dialogs.push({ type, message });
+  const contents = tab.view.webContents;
+  contents.debugger
+    .sendCommand('Page.handleJavaScriptDialog', { accept: false })
+    .then(() => {
+      // Electron leaves its own box for the answered dialog open until told; only it listens to this event.
+      setImmediate(() => contents.emit('-cancel-dialogs'));
+    })
+    .catch(() => undefined);
 }
 
-interface RemoteObject {
-  value?: unknown;
-  description?: string;
-}
-
-function describeRemote(object: RemoteObject): string {
-  if (typeof object.value === 'string') {
-    return object.value;
-  }
-  if (object.value !== undefined) {
-    return JSON.stringify(object.value);
-  }
-  return object.description ?? '';
-}
-
-async function ensureAttached(tab: BrowserTab): Promise<void> {
+function attach(tab: BrowserTab): TabState {
   const contents = tab.view.webContents;
   if (contents.isDevToolsOpened()) {
     throw new AgentError(
@@ -176,27 +248,21 @@ async function ensureAttached(tab: BrowserTab): Promise<void> {
   if (!state.bound) {
     state.bound = true;
     dbg.on('message', (_event, method, params: Record<string, unknown>) => {
-      if (method === 'Runtime.consoleAPICalled') {
-        const args = (params.args as RemoteObject[] | undefined) ?? [];
-        remember(
-          state,
-          `[${String(params.type)}] ${args.map(describeRemote).join(' ')}`,
-        );
-      } else if (method === 'Runtime.exceptionThrown') {
-        const details = params.exceptionDetails as
-          { text?: string; exception?: RemoteObject } | undefined;
-        remember(
-          state,
-          `[exception] ${details?.exception?.description ?? details?.text ?? 'Uncaught'}`,
-        );
+      state.documents.hear(method, params);
+      if (method === 'Page.javascriptDialogOpening') {
+        closeDialog(tab, params);
       }
     });
     dbg.on('detach', () => {
       state.enabled = false;
+      state.hearsDialogs = false;
+      state.documents.forget();
     });
   }
   if (!dbg.isAttached()) {
     state.enabled = false;
+    state.hearsDialogs = false;
+    state.documents.forget();
     try {
       dbg.attach('1.3');
     } catch (error) {
@@ -206,9 +272,64 @@ async function ensureAttached(tab: BrowserTab): Promise<void> {
       }
     }
   }
+  if (!state.hearsDialogs) {
+    state.hearsDialogs = true;
+    // Not awaited: it takes effect at once, and a page not loaded yet answers late.
+    dbg.sendCommand('Page.enable').catch(() => {
+      state.hearsDialogs = false;
+    });
+  }
+  return state;
+}
+
+async function ensureAttached(tab: BrowserTab): Promise<void> {
+  const state = attach(tab);
   if (!state.enabled) {
-    await dbg.sendCommand('Runtime.enable');
+    await tab.view.webContents.debugger.sendCommand('Runtime.enable');
     state.enabled = true;
+  }
+}
+
+/** Before a load, which needs no debugger: with DevTools open the page still loads, its dialogs left to the user. */
+function hearDialogs(tab: BrowserTab): void {
+  try {
+    attach(tab);
+  } catch {
+    return;
+  }
+}
+
+/** What the agent is told of the dialogs closed under its operation. */
+function dialogNotes({ dialogs }: AgentOp): string {
+  const named = dialogs
+    .slice(0, DIALOGS_NAMED)
+    .map(({ type, message }) =>
+      message === null
+        ? `${type} from a page of a site this chat has not approved`
+        : `${type} ${quoted(message)}`,
+    )
+    .join(', ');
+  const more = dialogs.length - DIALOGS_NAMED;
+  return dialogs.length === 0
+    ? ''
+    : `The page opened a dialog, which was dismissed (a confirm answers Cancel): ${named}${more > 0 ? ` and ${more} more` : ''}.`;
+}
+
+/** Runs an operation's work and adds to its answer, a refusal included, what the page asked meanwhile. */
+async function tellingDialogs(
+  op: AgentOp,
+  work: () => Promise<Done>,
+): Promise<Done> {
+  try {
+    const done = await work();
+    return op.dialogs.length === 0
+      ? done
+      : { ...done, text: `${done.text}\n${dialogNotes(op)}` };
+  } catch (error) {
+    if (error instanceof AgentError && op.dialogs.length > 0) {
+      error.message = `${error.message}\n${dialogNotes(op)}`;
+    }
+    throw error;
   }
 }
 
@@ -216,6 +337,7 @@ async function guarded<T>(
   op: AgentOp,
   work: () => Promise<T>,
   timeoutDetail: () => string,
+  limitMs = OP_TIMEOUT_MS,
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let onAbort: (() => void) | undefined;
@@ -228,11 +350,11 @@ async function guarded<T>(
     timer = setTimeout(() => {
       reject(
         new AgentTimeoutError(
-          `The browser operation took longer than ${OP_TIMEOUT_MS / 1000} s ${timeoutDetail()}`,
+          `The browser operation took longer than ${limitMs / 1000} s ${timeoutDetail()}`,
         ),
       );
       op.abort();
-    }, OP_TIMEOUT_MS);
+    }, limitMs);
   });
   const running = work();
   running.catch(() => undefined);
@@ -311,7 +433,8 @@ function watchNavigation(
     isMainFrame: boolean,
   ): void => {
     if (isMainFrame && code !== NAVIGATION_ABORTED) {
-      failure = description;
+      // The tab's own error, set first, may know the cause Chromium does not say.
+      failure = tab.error?.description ?? description;
     }
   };
   contents.on('did-navigate', onNavigate);
@@ -339,6 +462,7 @@ async function navigateTab(
   ctx.op.leavesGuardedPage = force;
   const commit = watchNavigation(ctx.tab, !reload);
   const deadline = Date.now() + LOAD_WAIT_MS;
+  hearDialogs(ctx.tab);
   try {
     const loaded = waitForLoad(ctx.tab, LOAD_WAIT_MS);
     if (reload) {
@@ -483,7 +607,12 @@ const TWO_FRAMES =
  */
 async function drawn(ctx: Ctx): Promise<void> {
   const step = 'waiting for the page to draw';
-  ctx.atEnd('Emulation.setFocusEmulationEnabled', { enabled: false });
+  // Told it is out of view, a page off every window never draws again: it stays told until its tab is shown.
+  if (ctx.tab.attachedTo === null) {
+    ctx.tab.toldInView = true;
+  } else {
+    ctx.atEnd('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
   await ctx.send('Emulation.setFocusEmulationEnabled', { enabled: true }, step);
   await ctx.send(
     'Runtime.evaluate',
@@ -497,7 +626,42 @@ interface KeySpec {
   code: string;
   keyCode: number;
   text?: string;
+  modifiers?: number;
+  /** Editing commands the page carries out with the key. */
+  commands?: string[];
 }
+
+const SHIFT_MODIFIER = 8;
+
+/** The modifier keys a chord may hold, as DevTools counts them. */
+const MODIFIERS: ReadonlyMap<string, number> = new Map([
+  ['Alt', 1],
+  ['Option', 1],
+  ['Control', 2],
+  ['Ctrl', 2],
+  ['Meta', 4],
+  ['Command', 4],
+  ['Cmd', 4],
+  ['Shift', SHIFT_MODIFIER],
+]);
+
+/** A US keyboard's punctuation keys: the physical key, its Windows virtual key code, what it types bare and with Shift. */
+const PUNCTUATION_KEYS: readonly (readonly [string, number, string])[] = [
+  ['Backquote', 192, '`~'],
+  ['Minus', 189, '-_'],
+  ['Equal', 187, '=+'],
+  ['BracketLeft', 219, '[{'],
+  ['BracketRight', 221, ']}'],
+  ['Backslash', 220, '\\|'],
+  ['Semicolon', 186, ';:'],
+  ['Quote', 222, '\'"'],
+  ['Comma', 188, ',<'],
+  ['Period', 190, '.>'],
+  ['Slash', 191, '/?'],
+];
+
+/** What Shift types on the digit keys, in the digits' order from 0. */
+const SHIFTED_DIGITS = ')!@#$%^&*(';
 
 const NAMED_KEYS: Record<string, KeySpec> = {
   Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
@@ -516,38 +680,111 @@ const NAMED_KEYS: Record<string, KeySpec> = {
   Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
 };
 
+/**
+ * A typed character as a key press. A character's own code is not its key's
+ * ('.' is 46, which is Delete), so one with no key here goes under none.
+ */
+function characterSpec(key: string): KeySpec {
+  const typed = { key, text: key };
+  if (/^[a-z]$/i.test(key)) {
+    const upper = key.toUpperCase();
+    return { ...typed, code: `Key${upper}`, keyCode: upper.charCodeAt(0) };
+  }
+  if (/^\d$/.test(key)) {
+    return { ...typed, code: `Digit${key}`, keyCode: key.charCodeAt(0) };
+  }
+  const digit = SHIFTED_DIGITS.indexOf(key);
+  if (digit >= 0) {
+    return {
+      ...typed,
+      code: `Digit${digit}`,
+      keyCode: `${digit}`.charCodeAt(0),
+      modifiers: SHIFT_MODIFIER,
+    };
+  }
+  const found = PUNCTUATION_KEYS.find(([, , both]) => both.includes(key));
+  if (found === undefined) {
+    return { ...typed, code: '', keyCode: 0 };
+  }
+  const [code, keyCode, both] = found;
+  return {
+    ...typed,
+    code,
+    keyCode,
+    ...(both.indexOf(key) === 1 ? { modifiers: SHIFT_MODIFIER } : {}),
+  };
+}
+
+/** What the key types with Shift held, so `Shift+1` is the `!` a keyboard gives. */
+function shifted(key: string): string {
+  if (/^\d$/.test(key)) {
+    return SHIFTED_DIGITS[Number(key)] ?? key;
+  }
+  const both = PUNCTUATION_KEYS.find(([, , pair]) => pair[0] === key)?.[2];
+  return both?.[1] ?? key.toUpperCase();
+}
+
+function chordSpec(chord: string): KeySpec {
+  const [, held, key] = /^((?:[A-Za-z]+\+)+)(.+)$/.exec(chord) ?? [];
+  if (held === undefined || key === undefined) {
+    return keySpec(chord);
+  }
+  const names = held.split('+').slice(0, -1);
+  let modifiers = 0;
+  for (const name of names) {
+    const modifier = MODIFIERS.get(name);
+    if (modifier === undefined) {
+      throw new AgentError(
+        `Unsupported key "${name}" in "${chord}" — hold Control, Shift, Alt or Meta`,
+      );
+    }
+    modifiers |= modifier;
+  }
+  const withShift = (modifiers & SHIFT_MODIFIER) !== 0;
+  const single = [...key].length === 1;
+  const { text, ...spec } = keySpec(
+    single ? (withShift ? shifted(key) : key.toLowerCase()) : key,
+  );
+  const typesNothing = (modifiers & ~SHIFT_MODIFIER) !== 0;
+  return {
+    ...spec,
+    modifiers: modifiers | (spec.modifiers ?? 0),
+    ...(typesNothing || text === undefined ? {} : { text }),
+    // A key sent from here reaches no menu, where macOS keeps Select All.
+    ...(spec.code === 'KeyA' && (modifiers === 2 || modifiers === 4)
+      ? { commands: ['selectAll'] }
+      : {}),
+  };
+}
+
 function keySpec(key: string): KeySpec {
   const named = NAMED_KEYS[key];
   if (named !== undefined) {
     return named;
   }
   if ([...key].length === 1) {
-    const upper = key.toUpperCase();
-    const code = /[a-z]/i.test(key)
-      ? `Key${upper}`
-      : /\d/.test(key)
-        ? `Digit${key}`
-        : '';
-    return { key, code, keyCode: upper.charCodeAt(0), text: key };
+    return characterSpec(key);
   }
   throw new AgentError(
-    `Unsupported key "${key}" — use Enter, Tab, Escape, Backspace, Delete, an arrow, Home, End, PageUp, PageDown, Space or a single character`,
+    `Unsupported key "${key}" — use Enter, Tab, Escape, Backspace, Delete, an arrow, Home, End, PageUp, PageDown, Space or a single character, with Control+, Shift+, Alt+ or Meta+ before it for a chord`,
   );
 }
 
 async function pressKey(ctx: Ctx, key: string): Promise<void> {
-  const spec = keySpec(key);
+  const spec = chordSpec(key);
   await drawn(ctx);
   const base = {
     key: spec.key,
     code: spec.code,
     windowsVirtualKeyCode: spec.keyCode,
     nativeVirtualKeyCode: spec.keyCode,
+    ...(spec.modifiers === undefined ? {} : { modifiers: spec.modifiers }),
   };
   await ctx.send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     ...base,
     ...(spec.text === undefined ? {} : { text: spec.text }),
+    ...(spec.commands === undefined ? {} : { commands: spec.commands }),
   });
   await ctx.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
 }
@@ -624,14 +861,18 @@ const TITLE_MAX = 200;
 const shortTitle = (title: string): string =>
   title.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX);
 
-const describeTab = (tab: BrowserTab): string => {
-  const contents = tab.view.webContents;
+function describeTab(tab: BrowserTab, reader: AgentOp): string {
+  const { url, title, host } = shownPage(tab);
   const label = [
     tab.name === null ? null : `"${tab.name}"`,
     tab.color === null ? null : `[${tab.color}]`,
   ].filter((part) => part !== null);
-  return `${tab.id}${label.length === 0 ? '' : ` ${label.join(' ')}`} — ${contents.getTitle() || '(untitled)'} — ${contents.getURL() || '(blank)'}`;
-};
+  const page =
+    host === null || reader.approves(host)
+      ? `${title || '(untitled)'} — ${url || '(blank)'}`
+      : `on ${host}, so its title and address are left out. ${navigationNeedsApproval(host)}`;
+  return `${tab.id}${label.length === 0 ? '' : ` ${label.join(' ')}`} — ${page}`;
+}
 
 function labelReply(
   tabId: string,
@@ -680,58 +921,61 @@ async function openOp(
   };
   agentOp.step = 'opening the tab';
   try {
-    return await guarded(
-      agentOp,
-      async () => {
-        const id = await host.openTab(req.runId, null, {
-          openedBy: req.memberName,
-          agentOp,
-          ...(op.name === undefined ? {} : { name: op.name }),
-          ...(op.color === undefined ? {} : { color: op.color }),
-          ...(op.ownCookies === undefined
-            ? {}
-            : {
-                ownCookiesLabel: op.ownCookies.label,
-                beforeLoad: (session: Session) =>
-                  putCookies(session, op.ownCookies?.cookies ?? []),
-              }),
-        });
-        const tab = host.getTab(req.runId, id);
-        if (tab === undefined) {
-          throw new AgentError('The tab was closed before it loaded');
-        }
-        const giveUpIfAborted = async (): Promise<void> => {
-          if (!agentOp.signal.aborted) {
-            return;
+    return await tellingDialogs(agentOp, () =>
+      guarded(
+        agentOp,
+        async () => {
+          const id = await host.openTab(req.runId, null, {
+            openedBy: req.memberName,
+            agentOp,
+            ...(op.name === undefined ? {} : { name: op.name }),
+            ...(op.color === undefined ? {} : { color: op.color }),
+            ...(op.ownCookies === undefined
+              ? {}
+              : {
+                  ownCookiesLabel: op.ownCookies.label,
+                  beforeLoad: (session: Session) =>
+                    putCookies(session, op.ownCookies?.cookies ?? []),
+                }),
+          });
+          const tab = host.getTab(req.runId, id);
+          if (tab === undefined) {
+            throw new AgentError('The tab was closed before it loaded');
           }
-          if (kept === undefined) {
-            await host.closeTab(req.runId, id);
+          const giveUpIfAborted = async (): Promise<void> => {
+            if (!agentOp.signal.aborted) {
+              return;
+            }
+            if (kept === undefined) {
+              await host.closeTab(req.runId, id);
+            }
+            throw new AgentError(AGENT_STOP_SENTENCE);
+          };
+          await giveUpIfAborted();
+          const deadline = Date.now() + LOAD_WAIT_MS;
+          const loaded = waitForLoad(tab, LOAD_WAIT_MS);
+          agentOp.step = LOADING_STEP;
+          hearDialogs(tab);
+          host.loadUrl(tab, url);
+          await loaded;
+          await loadsEnd(popupsOf(host, tab), deadline - Date.now());
+          await giveUpIfAborted();
+          checkOp(agentOp);
+          const contents = tab.view.webContents;
+          const title = shortTitle(contents.getTitle());
+          if (tab.error !== null) {
+            return {
+              text: `Opened ${url} as tab ${id}, but it did not load: ${tab.error.description}`,
+              tab: id,
+            };
           }
-          throw new AgentError(AGENT_STOP_SENTENCE);
-        };
-        await giveUpIfAborted();
-        const deadline = Date.now() + LOAD_WAIT_MS;
-        const loaded = waitForLoad(tab, LOAD_WAIT_MS);
-        agentOp.step = LOADING_STEP;
-        host.loadUrl(tab, url);
-        await loaded;
-        await loadsEnd(popupsOf(host, tab), deadline - Date.now());
-        await giveUpIfAborted();
-        checkOp(agentOp);
-        const contents = tab.view.webContents;
-        const title = shortTitle(contents.getTitle());
-        if (tab.error !== null) {
           return {
-            text: `Opened ${url} as tab ${id}, but it did not load: ${tab.error.description}`,
+            text: `Opened ${contents.getURL() || url} as tab ${id}${title === '' ? '' : ` — ${title}`}`,
             tab: id,
           };
-        }
-        return {
-          text: `Opened ${contents.getURL() || url} as tab ${id}${title === '' ? '' : ` — ${title}`}`,
-          tab: id,
-        };
-      },
-      timeoutDetail,
+        },
+        timeoutDetail,
+      ),
     );
   } finally {
     kept?.view.webContents.stop();
@@ -748,7 +992,16 @@ async function tabOp(
   {
     readsCurrentPage = true,
     action,
-  }: { readsCurrentPage?: boolean; action?: PageAction } = {},
+    observes = false,
+    waits = false,
+    limitMs,
+  }: {
+    readsCurrentPage?: boolean;
+    action?: PageAction;
+    observes?: boolean;
+    waits?: boolean;
+    limitMs?: number;
+  } = {},
 ): Promise<Done> {
   const tab = host.getTab(req.runId, tabId);
   if (tab === undefined) {
@@ -763,15 +1016,35 @@ async function tabOp(
     memberName: req.memberName,
     allowedHosts: req.allowedHosts,
     vettedHosts: [...vettedHosts, ...host.userHosts(req.runId)],
+    observes,
+    waits,
   });
-  const current = tab.view.webContents.getURL();
-  if (readsCurrentPage && isWebUrl(current) && !op.permitsNavigation(current)) {
-    throw new AgentError(navigationNeedsApproval(op.blockedHost ?? current));
+  const { host: shown } = shownPage(tab);
+  if (readsCurrentPage && shown !== null && !op.approves(shown)) {
+    throw new AgentError(navigationNeedsApproval(shown));
   }
   host.attachAgentOp(tab, op);
+  if (waits) {
+    operations.set(req.id, op);
+  }
   let attached: Promise<void> | null = null;
   const endCommands: { method: string; params?: Record<string, unknown> }[] =
     [];
+  const effect = (): string[] =>
+    action === undefined
+      ? []
+      : [
+          op.sent
+            ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
+            : 'Nothing was sent to the page, so repeating is safe.',
+        ];
+  /** A load begun before the operation can still bring a host nobody approved. A wait judges each document itself. */
+  const refuseUnread = (): void => {
+    const unread = waits ? null : unreadableHost(ctx);
+    if (unread !== null) {
+      throw new AgentError([onUnreadHost(tab, unread), ...effect()].join(' '));
+    }
+  };
   const ctx: Ctx = {
     host,
     runId: req.runId,
@@ -788,41 +1061,49 @@ async function tabOp(
       if (op.signal.aborted) {
         throw new AgentError(AGENT_STOP_SENTENCE);
       }
+      refuseUnread();
       op.step = step ?? stepOf(method);
       op.sent ||= method.startsWith('Input.');
-      return (await tab.view.webContents.debugger.sendCommand(
-        method,
-        params,
-      )) as T;
+      try {
+        return (await tab.view.webContents.debugger.sendCommand(
+          method,
+          params,
+        )) as T;
+      } finally {
+        refuseUnread();
+      }
     },
     atEnd: (method, params) => {
       endCommands.push(params === undefined ? { method } : { method, params });
     },
   };
   const timeoutDetail = (): string => {
-    const effect =
-      action === undefined
-        ? []
-        : [
-            op.sent
-              ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
-              : 'Nothing was sent to the page, so repeating is safe.',
-          ];
-    return [`while ${op.step}.`, ...effect, pageState(tab)].join(' ');
+    const unread = unreadableHost(ctx);
+    return [
+      `while ${op.step}.`,
+      ...effect(),
+      unread === null ? pageState(tab) : onUnreadHost(tab, unread),
+    ].join(' ');
   };
   try {
-    const done = await guarded(op, () => work(ctx), timeoutDetail);
+    const done = await tellingDialogs(op, () =>
+      guarded(op, () => work(ctx), timeoutDetail, limitMs),
+    );
     return { ...done, tab: done.tab ?? tab.id };
   } finally {
+    operations.delete(req.id);
     const contents = tab.view.webContents;
-    if (!contents.isDestroyed()) {
-      for (const { method, params } of endCommands.splice(0)) {
-        await contents.debugger
-          .sendCommand(method, params)
-          .catch(() => undefined);
-      }
+    if (!contents.isDestroyed() && endCommands.length > 0) {
+      const ended = Promise.allSettled(
+        endCommands
+          .splice(0)
+          .map(({ method, params }) =>
+            contents.debugger.sendCommand(method, params),
+          ),
+      );
+      await Promise.race([ended, sleep(END_COMMANDS_MS)]);
     }
-    if (op.signal.aborted && !contents.isDestroyed()) {
+    if (op.stopsLoad && op.signal.aborted && !contents.isDestroyed()) {
       contents.stop();
     }
     op.end();
@@ -860,11 +1141,11 @@ async function snapshot(
     pageText =
       typeof evaluated.result?.value === 'string' ? evaluated.result.value : '';
   }
-  const contents = ctx.tab.view.webContents;
+  const { url, title } = shownPage(ctx.tab);
   return {
     text: composeSnapshot({
-      url: contents.getURL(),
-      title: contents.getTitle(),
+      url,
+      title,
       tree,
       pageText,
     }),
@@ -872,15 +1153,25 @@ async function snapshot(
 }
 
 async function evaluate(ctx: Ctx, expression: string): Promise<Done> {
-  const response = await ctx.send<{
-    exceptionDetails?: { text?: string; exception?: RemoteObject };
-    result?: RemoteObject & { type?: string };
-  }>('Runtime.evaluate', {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-    userGesture: true,
-  });
+  const document = await shownDocument(ctx);
+  const response = await ctx
+    .send<{
+      exceptionDetails?: { text?: string; exception?: RemoteObject };
+      result?: RemoteObject & { type?: string };
+    }>('Runtime.evaluate', {
+      expression,
+      ...(document === null ? {} : { uniqueContextId: document.uniqueId }),
+      returnByValue: true,
+      awaitPromise: true,
+      userGesture: true,
+    })
+    .catch((error: unknown) => {
+      throw error instanceof Error && /uniqueContextId/.test(error.message)
+        ? new AgentError(
+            'The page changed before the expression ran, so nothing was run — call it again',
+          )
+        : error;
+    });
   if (response.exceptionDetails !== undefined) {
     const details = response.exceptionDetails;
     throw new AgentError(
@@ -901,6 +1192,325 @@ async function evaluate(ctx: Ctx, expression: string): Promise<Done> {
     };
   }
   return { text: rendered };
+}
+
+type WaitOp = Extract<BrowserOp, { kind: 'waitFor' }>;
+
+const comparable = (text: string): string =>
+  text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+const quoted = (text: string): string =>
+  `"${text.length > QUOTE_MAX ? `${text.slice(0, QUOTE_MAX)}…` : text}"`;
+
+const TEXT_IS_AS_WANTED = 'met';
+
+/** Answers which of a wait's two texts is not yet as wanted, or that both are. */
+function textProbe({ text, gone }: WaitOp): string {
+  const literal = (value: string | undefined): string =>
+    JSON.stringify(value === undefined ? null : comparable(value));
+  return `((wanted, unwanted) => {
+    const body = document.body;
+    if (!body || document.readyState === 'loading') { return 'loading'; }
+    const shown = body.innerText.replace(/\\s+/g, ' ').toLowerCase();
+    if (wanted !== null && !shown.includes(wanted)) { return 'absent'; }
+    return unwanted !== null && shown.includes(unwanted) ? 'present' : ${JSON.stringify(TEXT_IS_AS_WANTED)};
+  })(${literal(text)}, ${literal(gone)})`;
+}
+
+interface Evaluated {
+  result?: RemoteObject & {
+    type?: string;
+    subtype?: string;
+    unserializableValue?: string;
+  };
+  exceptionDetails?: { text?: string; exception?: RemoteObject };
+}
+
+const thrown = (details: NonNullable<Evaluated['exceptionDetails']>): string =>
+  details.exception?.description ?? details.text ?? 'unknown error';
+
+function truthy(result: NonNullable<Evaluated['result']>): boolean {
+  if (result.unserializableValue !== undefined) {
+    return !['NaN', '-0', '0n'].includes(result.unserializableValue);
+  }
+  if (result.type === 'object') {
+    return result.subtype !== 'null';
+  }
+  return result.type === 'function' || result.type === 'symbol'
+    ? true
+    : Boolean(result.value);
+}
+
+/**
+ * What the document still lacks for the wait's condition, or null when it
+ * holds. Every command names the document, so none runs in the one after it.
+ */
+async function lackingIn(
+  ctx: Ctx,
+  document: PageDocument,
+  wait: WaitOp,
+): Promise<string | null> {
+  if (wait.text !== undefined || wait.gone !== undefined) {
+    const { result, exceptionDetails } = await ctx.send<Evaluated>(
+      'Runtime.evaluate',
+      {
+        expression: textProbe(wait),
+        uniqueContextId: document.uniqueId,
+        returnByValue: true,
+      },
+    );
+    if (exceptionDetails !== undefined) {
+      return `reading the page's text threw ${quoted(thrown(exceptionDetails))}`;
+    }
+    switch (result?.value) {
+      case TEXT_IS_AS_WANTED:
+        break;
+      case 'loading':
+        return 'the page was still loading';
+      case 'absent':
+        return `the text ${quoted(wait.text ?? '')} was not on the page`;
+      case 'present':
+        return `the text ${quoted(wait.gone ?? '')} was still on the page`;
+      default:
+        return "the page's text could not be read";
+    }
+  }
+  if (wait.expression === undefined) {
+    return null;
+  }
+  const { result, exceptionDetails } = await ctx.send<Evaluated>(
+    'Runtime.evaluate',
+    {
+      expression: wait.expression,
+      uniqueContextId: document.uniqueId,
+      awaitPromise: true,
+      objectGroup: WAIT_OBJECT_GROUP,
+    },
+  );
+  if (exceptionDetails !== undefined) {
+    return `the expression threw ${quoted(thrown(exceptionDetails))}`;
+  }
+  return result !== undefined && truthy(result)
+    ? null
+    : 'the expression was not truthy';
+}
+
+/**
+ * The page a tab shows, never one still on its way. A blank window belongs to
+ * the page that opened it, which may have written into it.
+ */
+function shownPage(tab: BrowserTab): {
+  url: string;
+  title: string;
+  host: string | null;
+} {
+  const contents = tab.view.webContents;
+  try {
+    const { url: shown, origin } = contents.mainFrame;
+    // A page that failed to load goes by the address it was asked for.
+    const url = isWebUrl(shown) ? shown : (tab.error?.url ?? shown);
+    return {
+      url,
+      title: contents.getTitle(),
+      host: webHostOf(url) ?? webHostOf(origin),
+    };
+  } catch {
+    // With the page gone the address may already be the next one's, the title not.
+    const url = contents.getURL();
+    return { url, title: '', host: webHostOf(url) };
+  }
+}
+
+const mayRead = (ctx: Ctx, host: string | null): boolean =>
+  ctx.op.approves(host) ||
+  (host !== null && ctx.host.userHosts(ctx.runId).includes(host));
+
+/** The tab's host when the chat may not read it, else null. */
+function unreadableHost(ctx: Ctx): string | null {
+  const { host } = shownPage(ctx.tab);
+  return host === null || mayRead(ctx, host) ? null : host;
+}
+
+/** The document the tab shows, or null while it has none that runs scripts. */
+async function shownDocument(ctx: Ctx): Promise<PageDocument | null> {
+  const { frameTree } = await ctx.send<{
+    frameTree: { frame: { id: string } };
+  }>('Page.getFrameTree', undefined, LOCATING_STEP);
+  return stateOf(ctx.tab).documents.inFrame(frameTree.frame.id);
+}
+
+/** The document the tab shows, when the chat may read it, else why it cannot be read now. */
+async function readableDocument(ctx: Ctx): Promise<PageDocument | string> {
+  const unread = unreadableHost(ctx);
+  if (unread !== null) {
+    return `the tab was on ${unread}`;
+  }
+  const document = await shownDocument(ctx);
+  if (document === null) {
+    return 'the page was still loading';
+  }
+  if (mayRead(ctx, document.host)) {
+    return document;
+  }
+  return document.host === null
+    ? 'the tab showed no web page'
+    : `the tab was on ${document.host}`;
+}
+
+const onUnreadHost = (tab: BrowserTab, host: string): string =>
+  `Tab ${tab.id} is on ${host}. ${navigationNeedsApproval(host)}.`;
+
+function waitedOn(ctx: Ctx): string {
+  const unread = unreadableHost(ctx);
+  if (unread !== null) {
+    return onUnreadHost(ctx.tab, unread);
+  }
+  const { url, title, host } = shownPage(ctx.tab);
+  const failed =
+    ctx.tab.error === null
+      ? ''
+      : ` The page did not load: ${ctx.tab.error.description}.`;
+  const shown = mayRead(ctx, host)
+    ? `shows ${url || '(blank)'} — ${shortTitle(title) || '(untitled)'}`
+    : 'shows no page of a known site, so its address and title are left out';
+  return `Tab ${ctx.tab.id} ${shown}.${failed}`;
+}
+
+async function refuseUnparsable(
+  ctx: Ctx,
+  document: PageDocument,
+  expression: string,
+): Promise<void> {
+  const { exceptionDetails } = await ctx.send<Evaluated>(
+    'Runtime.compileScript',
+    {
+      expression,
+      sourceURL: '',
+      persistScript: false,
+      executionContextId: document.contextId,
+    },
+  );
+  if (exceptionDetails !== undefined) {
+    throw new AgentError(
+      `The expression does not parse: ${thrown(exceptionDetails)}`,
+    );
+  }
+}
+
+/** A load a wait's expression began still answers to the wait, so a redirect in it meets the guard. */
+async function ownLoadsEnd(ctx: Ctx): Promise<void> {
+  await sleep(SETTLE_MS);
+  await loadsEnd(
+    [...(ctx.op.startedLoad ? [ctx.tab] : []), ...popupsOf(ctx.host, ctx.tab)],
+    WAIT_LOAD_MS,
+  );
+  checkOp(ctx.op);
+}
+
+/**
+ * Asks the page again and again from here, so a page's own timers, which a
+ * hidden tab slows, play no part in how soon the condition is seen.
+ */
+async function waitFor(ctx: Ctx, wait: WaitOp): Promise<Done> {
+  const started = Date.now();
+  const deadline = started + wait.timeoutMs;
+  const answer = async (lacking: string | null): Promise<Done> => {
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    const outcome =
+      lacking === null
+        ? `Met after ${seconds} s.`
+        : `Not met after ${seconds} s: ${lacking}.`;
+    if (!ctx.op.observes) {
+      await ownLoadsEnd(ctx);
+    }
+    return { text: `${outcome} ${waitedOn(ctx)}` };
+  };
+  let parses = wait.expression === undefined;
+  const check = async (): Promise<string | null> => {
+    const document = await readableDocument(ctx);
+    if (typeof document === 'string') {
+      return document;
+    }
+    if (!parses && wait.expression !== undefined) {
+      await refuseUnparsable(ctx, document, wait.expression);
+      parses = true;
+    }
+    return lackingIn(ctx, document, wait);
+  };
+  let expiry: NodeJS.Timeout | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    expiry = setTimeout(
+      resolve,
+      wait.timeoutMs + WAIT_LAST_CHECK_MS,
+      undefined,
+    );
+  });
+  const contents = ctx.tab.view.webContents;
+  let lacking = 'the page did not answer';
+  try {
+    for (;;) {
+      const checked = check().catch((error: unknown) => {
+        if (
+          error instanceof AgentError ||
+          contents.isDestroyed() ||
+          !contents.debugger.isAttached()
+        ) {
+          throw error;
+        }
+        // A page that is navigating answers no question; ask the next one.
+        return `the last check failed: ${error instanceof Error ? error.message : String(error)}`;
+      });
+      checked.catch(() => undefined);
+      const found = await Promise.race([checked, expired]);
+      if (!ctx.op.observes) {
+        checkOp(ctx.op);
+      }
+      if (found === null) {
+        return await answer(null);
+      }
+      lacking = found ?? lacking;
+      const left = deadline - Date.now();
+      if (found === undefined || left <= 0) {
+        return await answer(lacking);
+      }
+      await sleep(Math.min(WAIT_POLL_MS, left));
+      if (ctx.op.signal.aborted) {
+        throw new AgentError(AGENT_STOP_SENTENCE);
+      }
+    }
+  } finally {
+    clearTimeout(expiry);
+    if (wait.expression !== undefined && !contents.isDestroyed()) {
+      void contents.debugger
+        .sendCommand('Runtime.releaseObjectGroup', {
+          objectGroup: WAIT_OBJECT_GROUP,
+        })
+        .catch(() => undefined);
+    }
+  }
+}
+
+async function readConsole(ctx: Ctx): Promise<Done> {
+  await ctx.send('Runtime.enable');
+  const { documents } = stateOf(ctx.tab);
+  await Promise.race([documents.hostsAsked(), sleep(CONSOLE_HOSTS_WAIT_MS)]);
+  const { shown, withheld } = documents.consoleLines((host) =>
+    mayRead(ctx, host),
+  );
+  const lines =
+    shown.length === 0 && withheld === 0
+      ? ['No console messages since the browser attached to this tab.']
+      : shown;
+  return {
+    text: [
+      ...lines,
+      ...(withheld === 0
+        ? []
+        : [
+            `Not shown: ${withheld} message(s) from pages or frames of hosts this chat has not approved.`,
+          ]),
+    ].join('\n'),
+  };
 }
 
 interface ScreenshotOptions {
@@ -952,13 +1562,12 @@ async function screenshot(ctx: Ctx, options: ScreenshotOptions): Promise<Done> {
   ) {
     throw new AgentError(SCREENSHOT_TOO_LARGE);
   }
-  const contents = ctx.tab.view.webContents;
   const size =
     area === null
       ? ''
       : ` (${Math.round(area.width)}×${Math.round(area.height)} CSS px)`;
   return {
-    text: `Screenshot of tab ${ctx.tab.id}${size} — ${contents.getURL()}`,
+    text: `Screenshot of tab ${ctx.tab.id}${size} — ${shownPage(ctx.tab).url}`,
     png: full,
     ...(viewPng === undefined ? {} : { viewPng }),
   };
@@ -1142,11 +1751,60 @@ async function typeInto(
   return { text: `Typed ${text.length} character(s) into ${ref}` };
 }
 
+/** Scrolls the element, or the nearest thing around it that scrolls: a snapshot names a list's rows more often than the list. */
+async function scrollElement(ctx: Ctx, ref: string, dy: number): Promise<Done> {
+  const backendNodeId = backendIdOf(ctx.tab, ref);
+  let moved: unknown;
+  try {
+    const { object } = await ctx.send<{ object: { objectId?: string } }>(
+      'DOM.resolveNode',
+      { backendNodeId },
+    );
+    const answer = await ctx.send<{ result?: RemoteObject }>(
+      'Runtime.callFunctionOn',
+      {
+        objectId: object.objectId,
+        functionDeclaration: `function (dy) {
+          const page = document.scrollingElement;
+          let box = this.nodeType === Node.ELEMENT_NODE ? this : this.parentElement;
+          while (box && box !== page && !(box.scrollHeight > box.clientHeight && /auto|scroll|overlay/.test(getComputedStyle(box).overflowY))) {
+            box = box.parentElement;
+          }
+          box ??= page;
+          if (!box) { return null; }
+          const before = box.scrollTop;
+          box.scrollBy({ top: dy, behavior: 'instant' });
+          return { by: box.scrollTop - before, page: box === page };
+        }`,
+        arguments: [{ value: dy }],
+        returnByValue: true,
+      },
+    );
+    moved = answer.result?.value;
+  } catch (error) {
+    throw nodeError(error, ref);
+  }
+  await settle(ctx);
+  if (typeof moved !== 'object' || moved === null || !('by' in moved)) {
+    throw new AgentError(`Nothing around ${ref} scrolls`);
+  }
+  const what =
+    'page' in moved && moved.page === true
+      ? `the page, since nothing around ${ref} scrolls by itself,`
+      : ref;
+  return {
+    text: `Scrolled ${what} by ${String(moved.by)} px (asked for ${dy})`,
+  };
+}
+
 async function scroll(
   ctx: Ctx,
   ref: string | undefined,
   dy: number | undefined,
 ): Promise<Done> {
+  if (ref !== undefined && dy !== undefined) {
+    return scrollElement(ctx, ref, dy);
+  }
   if (ref !== undefined) {
     await centreOf(ctx, backendIdOf(ctx.tab, ref), ref);
     await settle(ctx);
@@ -1191,6 +1849,23 @@ async function execute(
   op: BrowserOp,
 ): Promise<Done> {
   switch (op.kind) {
+    case 'artifactPreview': {
+      const given = new AbortController();
+      operations.set(req.id, given);
+      try {
+        return {
+          text: '',
+          shots: await host.previewArtifact(op.pages, given.signal),
+        };
+      } catch (error) {
+        if (error instanceof ArtifactPreviewTimeoutError) {
+          throw new AgentTimeoutError(error.message);
+        }
+        throw error;
+      } finally {
+        operations.delete(req.id);
+      }
+    }
     case 'open':
       return openOp(host, req, op);
     case 'navigate': {
@@ -1285,26 +1960,28 @@ async function execute(
         }),
       );
     case 'console':
-      return tabOp(host, req, op.tab, [], async (ctx) => {
-        await ctx.send('Runtime.enable');
-        const entries = stateOf(ctx.tab).console;
-        return {
-          text:
-            entries.length === 0
-              ? 'No console messages since the browser attached to this tab.'
-              : entries.join('\n'),
-        };
-      });
+      return tabOp(host, req, op.tab, [], readConsole);
     case 'evaluate':
       return tabOp(host, req, op.tab, [], (ctx) =>
         evaluate(ctx, op.expression),
       );
+    case 'waitFor':
+      return tabOp(host, req, op.tab, [], (ctx) => waitFor(ctx, op), {
+        observes: op.expression === undefined,
+        waits: true,
+        limitMs: op.timeoutMs + WAIT_ANSWER_MS,
+      });
     case 'tabs': {
       const tabs = host.listTabs(req.runId);
       if (tabs.length === 0) {
         return { text: 'No tabs are open in this chat.' };
       }
       const active = host.activeTabId(req.runId);
+      const reader = new AgentOp({
+        memberName: req.memberName,
+        allowedHosts: req.allowedHosts,
+        vettedHosts: host.userHosts(req.runId),
+      });
       return {
         text: tabs
           .map((tab) => {
@@ -1315,7 +1992,7 @@ async function execute(
                 ? null
                 : `own cookies: ${tab.ownCookiesLabel}`,
             ].filter((note) => note !== null);
-            return `${describeTab(tab)}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`;
+            return `${describeTab(tab, reader)}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`;
           })
           .join('\n'),
       };
@@ -1394,10 +2071,11 @@ function requestIdOf(raw: unknown): string {
   return '';
 }
 
-/** Runs one operation the daemon relayed and answers the reply it sends back. */
+/** Runs one operation the daemon relayed and answers the reply it sends back to `sender`. */
 export async function runBrowserAgentRequest(
   host: BrowserAgentHost,
   raw: unknown,
+  sender?: WebContents,
 ): Promise<BrowserReply> {
   const parsed = browserRequestSchema.safeParse(raw);
   if (!parsed.success) {
@@ -1412,6 +2090,11 @@ export async function runBrowserAgentRequest(
     };
   }
   const request = parsed.data;
+  const unwatch =
+    sender !== undefined &&
+    (request.op.kind === 'waitFor' || request.op.kind === 'artifactPreview')
+      ? cancelWithSender(sender, request.id)
+      : null;
   try {
     const done = await execute(host, request, request.op);
     return { id: request.id, ok: true, ...done };
@@ -1433,5 +2116,7 @@ export async function runBrowserAgentRequest(
       error: `The browser operation failed: ${error instanceof Error ? error.message : String(error)}`,
       failure: 'internal',
     };
+  } finally {
+    unwatch?.();
   }
 }

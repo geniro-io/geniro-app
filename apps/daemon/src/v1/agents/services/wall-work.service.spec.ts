@@ -303,6 +303,34 @@ describe('WallWorkService (in-memory sqlite)', () => {
       expect((await turns.chatSums(['run-1'])).get('run-1')).toBe(6_000);
     });
 
+    it('lets a waiting request run while a long chat is read as its turn settles', async () => {
+      const chat = { runId: 'run-1', memberId: null };
+      await write('message', 0, {}, { ...chat, role: 'user', seq: 1_999 });
+      await write(
+        'turn_complete',
+        7_000,
+        { usage: null },
+        { ...chat, seq: 2_002 },
+      );
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+      const read = items.chatWallClockRows.bind(items);
+      let answered = false;
+      const answeredBefore: boolean[] = [];
+      vi.spyOn(items, 'chatWallClockRows').mockImplementation((...args) => {
+        answeredBefore.push(answered);
+        return read(...args);
+      });
+      setImmediate(() => {
+        answered = true;
+      });
+
+      await ledger.catchUpChat('run-1');
+
+      expect(answeredBefore).toEqual([false, true]);
+      expect((await turns.chatSums(['run-1'])).get('run-1')).toBe(7_000);
+    });
+
     it('records nothing for a chat turn its CLI timed', async () => {
       await chatTurn(0, 9_000, { durationMs: 4_000 });
 
@@ -347,6 +375,111 @@ describe('WallWorkService (in-memory sqlite)', () => {
       expect((await turns.nodeSums('run-1')).get('eng')).toBe(11_000);
       expect(await recorded()).toHaveLength(2);
       // Neither writer met a conflict it could not absorb: the sweep finished.
+      expect(existsSync(marker)).toBe(true);
+    });
+
+    it('lets a waiting callback run between runs', async () => {
+      await runs.create({ id: 'chat-1' });
+      await runs.create({ id: 'chat-2' });
+      await chatTurn(0, 3_000, { runId: 'chat-1' });
+      await chatTurn(0, 3_000, { runId: 'chat-2' });
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => clock);
+      const read = items.chatWallClockRows.bind(items);
+      const ranBeforeRead: boolean[] = [];
+      let ran = false;
+      vi.spyOn(items, 'chatWallClockRows').mockImplementation((...args) => {
+        clock += 60;
+        ranBeforeRead.push(ran);
+        setImmediate(() => {
+          ran = true;
+        });
+        return read(...args);
+      });
+
+      await ledger.sweepAllQuietly();
+
+      expect(ranBeforeRead).toEqual([false, true]);
+    });
+
+    it('measures a turn whose rows fall on both sides of a read window', async () => {
+      await runs.create({ id: 'chat-1' });
+      const chat = { runId: 'chat-1', memberId: null };
+      await write('message', 0, {}, { ...chat, role: 'user', seq: 1_999 });
+      await write(
+        'turn_complete',
+        7_000,
+        { usage: null },
+        { ...chat, seq: 2_002 },
+      );
+      const read = vi.spyOn(items, 'chatWallClockRows');
+
+      await ledger.sweepAllQuietly();
+
+      expect((await turns.chatSums(['chat-1'])).get('chat-1')).toBe(7_000);
+      expect(read.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it('leaves no turn of a thread deleted between reading it and writing it', async () => {
+      await runs.create({ id: 'chat-1' });
+      await chatTurn(0, 3_000, { runId: 'chat-1' });
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => clock);
+      const read = items.chatWallClockRows.bind(items);
+      vi.spyOn(items, 'chatWallClockRows').mockImplementation(
+        async (...args) => {
+          const rows = await read(...args);
+          clock += 60;
+          // The delete runs in the turn of the loop the sweep gives up next,
+          // in the order the teardown destroys: transcript, then wall turns.
+          setImmediate(() => {
+            void items
+              .hardDeleteIncludingSoftDeleted({ runId: 'chat-1' })
+              .then(() =>
+                turns.hardDeleteIncludingSoftDeleted({ runId: 'chat-1' }),
+              )
+              .then(() =>
+                runs.hardDeleteIncludingSoftDeleted({ id: 'chat-1' }),
+              );
+          });
+          return rows;
+        },
+      );
+
+      await ledger.sweepAllQuietly();
+
+      expect(await recorded()).toEqual([]);
+    });
+
+    it('records the same figures, each turn once, after a restart in the middle', async () => {
+      await runs.create({ id: 'run-1', teamId: 'dev-team' });
+      await runs.create({ id: 'run-2', teamId: 'dev-team' });
+      await nodes.createPending('run-1', 'eng');
+      await nodes.createPending('run-2', 'eng');
+      await turn(0, 9_000);
+      await turn(0, 3_000, { runId: 'run-2' });
+      const listByRun = nodes.listByRun.bind(nodes);
+      vi.spyOn(nodes, 'listByRun').mockImplementation((runId, em) =>
+        runId === 'run-2'
+          ? Promise.reject(new Error('killed'))
+          : listByRun(runId, em),
+      );
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      await ledger.sweepAllQuietly();
+      vi.restoreAllMocks();
+
+      await new WallWorkService(
+        items,
+        nodes,
+        runs,
+        turns,
+        orm.em.fork(),
+        marker,
+      ).sweepAllQuietly();
+
+      expect((await turns.nodeSums('run-1')).get('eng')).toBe(9_000);
+      expect((await turns.nodeSums('run-2')).get('eng')).toBe(3_000);
+      expect(await recorded()).toHaveLength(2);
       expect(existsSync(marker)).toBe(true);
     });
 

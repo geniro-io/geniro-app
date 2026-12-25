@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GoalStatus, ThreadOutcomeKind } from '../chat.types';
 import {
+  openGoalsRefusal,
   outcomeDivergesFromGoals,
   outcomeKindFromGoals,
   readThreadOutcome,
@@ -154,5 +155,19 @@ describe('outcomeDivergesFromGoals', () => {
         goals('not_achieved'),
       ),
     ).toBe(false);
+  });
+});
+
+describe('openGoalsRefusal', () => {
+  it('lists each id with its text and says how to close it', () => {
+    const text = openGoalsRefusal([
+      { id: 'g1', text: 'Cover the board' },
+      { id: 'g7', text: '  Report  ' },
+    ]);
+
+    expect(text).toContain(
+      'goals g1 ("Cover the board"), g7 ("Report") are still open',
+    );
+    expect(text).toContain('goals complete');
   });
 });

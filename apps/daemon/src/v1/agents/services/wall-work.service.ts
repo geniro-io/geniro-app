@@ -9,7 +9,9 @@ import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
-import { wallMeasuredTurns } from '../utils/wall-worked';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { type WallClockRow, wallMeasuredTurns } from '../utils/wall-worked';
+import { READ_WINDOW_SEQS } from './run-kind-rows.cache';
 
 /**
  * Bumped to have the boot sweep run again. A bump re-runs catch-up over every
@@ -72,15 +74,48 @@ export class WallWorkService {
     runId: string,
     memberId: string,
     txEm?: EntityManager,
+    slice: () => Promise<void> = eventLoopSlicer(),
   ): Promise<void> {
-    const rows = await this.itemDao.nodeWallClockRows(runId, memberId, txEm);
+    const rows = await this.clockRows(runId, txEm, slice, (window) =>
+      this.itemDao.nodeWallClockRows(runId, memberId, txEm, window),
+    );
     await this.wallTurns.record(runId, wallMeasuredTurns(rows, 'nodes'), txEm);
   }
 
   /** {@link catchUpNode} for a 1:1 chat's agent (its rows with no member). */
-  async catchUpChat(runId: string, txEm?: EntityManager): Promise<void> {
-    const rows = await this.itemDao.chatWallClockRows(runId, txEm);
+  async catchUpChat(
+    runId: string,
+    txEm?: EntityManager,
+    slice: () => Promise<void> = eventLoopSlicer(),
+  ): Promise<void> {
+    const rows = await this.clockRows(runId, txEm, slice, (window) =>
+      this.itemDao.chatWallClockRows(runId, txEm, window),
+    );
     await this.wallTurns.record(runId, wallMeasuredTurns(rows, 'chat'), txEm);
+  }
+
+  /** A run's clock rows, a window of seqs at a time with the event loop turning between slices. */
+  private async clockRows(
+    runId: string,
+    txEm: EntityManager | undefined,
+    slice: () => Promise<void>,
+    read: (window: {
+      after: number;
+      through: number;
+    }) => Promise<WallClockRow[]>,
+  ): Promise<WallClockRow[]> {
+    const through = await this.itemDao.maxSeq(runId, txEm);
+    const rows: WallClockRow[] = [];
+    for (let after = -1; after < through; after += READ_WINDOW_SEQS) {
+      rows.push(
+        ...(await read({
+          after,
+          through: Math.min(after + READ_WINDOW_SEQS, through),
+        })),
+      );
+      await slice();
+    }
+    return rows;
   }
 
   /**
@@ -97,6 +132,7 @@ export class WallWorkService {
       const teams = await this.runDao.listTeamRuns('all', this.em.fork());
       const chats = await this.runDao.listChatRunIds(this.em.fork());
       let failed = 0;
+      const slice = eventLoopSlicer();
       const each = async (runId: string, work: () => Promise<void>) => {
         try {
           await work();
@@ -111,12 +147,12 @@ export class WallWorkService {
         await each(run.id, async () => {
           const em = this.em.fork();
           for (const node of await this.nodeStateDao.listByRun(run.id, em)) {
-            await this.catchUpNode(run.id, node.memberId, em);
+            await this.catchUpNode(run.id, node.memberId, em, slice);
           }
         });
       }
       for (const runId of chats) {
-        await each(runId, () => this.catchUpChat(runId, this.em.fork()));
+        await each(runId, () => this.catchUpChat(runId, this.em.fork(), slice));
       }
       if (failed === 0) {
         await this.markSwept();

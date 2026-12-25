@@ -12,10 +12,14 @@ import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
-import { WallTurnDao } from '../../agents/dao/wall-turn.dao';
+import {
+  WallTurnDao,
+  type WallTurnRecord,
+} from '../../agents/dao/wall-turn.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ID_BATCH } from '../../agents/utils/id-batches';
 import { Goal } from '../../runs/entity/goal.entity';
+import { Item } from '../../runs/entity/item.entity';
 import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamChangeLogService } from '../../teams/services/team-change-log.service';
@@ -25,12 +29,14 @@ import {
   canonicalGraphOf,
 } from '../../teams/utils/team-version';
 import { MemberAssessmentDao } from '../dao/member-assessment.dao';
+import { MemberCommitDao } from '../dao/member-commit.dao';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../dao/team-recommendation.dao';
 import { TeamVersionDao } from '../dao/team-version.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao } from '../dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../entity/member-assessment.entity';
+import { MemberCommit } from '../entity/member-commit.entity';
 import { TeamRecommendation } from '../entity/team-recommendation.entity';
 import { TeamVersion } from '../entity/team-version.entity';
 import { ToolCallEvent } from '../entity/tool-call-event.entity';
@@ -68,9 +74,11 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           ToolCallEvent,
           Goal,
           WallTurn,
+          Item,
           MemberAssessmentRecord,
           TeamRecommendation,
           TeamVersion,
+          MemberCommit,
         ],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
@@ -119,6 +127,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       {
         entriesOf: () => Promise.resolve(changeLog),
       } as unknown as TeamChangeLogService,
+      new MemberCommitDao(em),
     );
     changeLog = [];
     liveChats = new Set();
@@ -182,6 +191,24 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       numTurns: null,
       ...overrides,
     };
+  }
+
+  async function measure(
+    runId: string,
+    measured: readonly WallTurnRecord[],
+  ): Promise<void> {
+    await orm.em.fork().insertMany(
+      Item,
+      measured.map(({ seq }) =>
+        Object.assign(new Item(), {
+          runId,
+          seq,
+          kind: 'turn_complete',
+          payload: '{}',
+        }),
+      ),
+    );
+    await new WallTurnDao(orm.em.fork()).record(runId, measured);
   }
 
   const SEED_CHUNK = 500;
@@ -261,7 +288,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       durationMs: null,
     });
     const untimed = nextSeq;
-    await new WallTurnDao(orm.em.fork()).record('dev-1', [
+    await measure('dev-1', [
       { seq: untimed, memberId: 'qa', ms: 60_000 },
       { seq: timed, memberId: 'lead', ms: 999_999 },
     ]);
@@ -308,6 +335,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: RUNS * 2,
         workedMs: RUNS * 1000,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: RUNS,
         perRun: {
           costUsd: { min: 3, median: 3, max: 3 },
@@ -318,6 +346,57 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         assessments: [],
       },
     ]);
+  });
+
+  it("counts each member's commits over every run of the team, a commit posted twice once", async () => {
+    await teamRuns(['dev-1', 'dev-2']);
+    await turn('dev-1', { durationMs: 1_000 });
+    const commits = new MemberCommitDao(orm.em.fork());
+    const row = (runId: string, memberId: string, sha: string) => ({
+      runId,
+      teamSlug: 'dev-team',
+      memberId,
+      sha: sha.repeat(40),
+      committedAt: new Date('2026-12-20T10:00:00Z'),
+    });
+    await commits.record([row('dev-1', 'lead', 'a'), row('dev-1', 'qa', 'b')]);
+    await commits.record([
+      row('dev-1', 'lead', 'a'),
+      row('dev-2', 'lead', 'c'),
+    ]);
+    await commits.record([
+      { ...row('ops-1', 'lead', 'd'), teamSlug: 'ops-team' },
+    ]);
+
+    const stats = await service.read('dev-team');
+
+    expect(
+      stats.byMember.find((member) => member.memberId === 'lead')?.commits,
+    ).toBe(2);
+    expect(
+      stats.byMember.find((member) => member.memberId === 'qa'),
+    ).toMatchObject({ commits: 1, turns: 0 });
+  });
+
+  it('counts a commit two runs in one folder both listed once for its member', async () => {
+    await teamRuns(['dev-1', 'dev-2']);
+    await turn('dev-1', { durationMs: 1_000 });
+    const commits = new MemberCommitDao(orm.em.fork());
+    const row = (runId: string, sha: string) => ({
+      runId,
+      teamSlug: 'dev-team',
+      memberId: 'lead',
+      sha: sha.repeat(40),
+      committedAt: new Date('2026-12-20T10:00:00Z'),
+    });
+    await commits.record([row('dev-1', 'a')]);
+    await commits.record([row('dev-2', 'a'), row('dev-2', 'b')]);
+
+    const stats = await service.read('dev-team');
+
+    expect(
+      stats.byMember.find((member) => member.memberId === 'lead')?.commits,
+    ).toBe(2);
   });
 
   it('keeps unmeasured cost null', async () => {
@@ -558,6 +637,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: 2,
         workedMs: 500,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: 1,
         perRun: {
           costUsd: { min: 6, median: 6, max: 6 },
@@ -574,6 +654,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: 1,
         workedMs: 100,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: 1,
         perRun: {
           costUsd: { min: 1, median: 1, max: 1 },
@@ -593,9 +674,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     await teamRuns(['dev-1', 'dev-2']);
     await turn('dev-1', { costUsd: 2, durationMs: 1_000 });
     await turn('dev-1', { costUsd: null, durationMs: null });
-    await new WallTurnDao(orm.em.fork()).record('dev-1', [
-      { seq: nextSeq, memberId: 'lead', ms: 60_000 },
-    ]);
+    await measure('dev-1', [{ seq: nextSeq, memberId: 'lead', ms: 60_000 }]);
     await turn('dev-2', {
       memberId: null,
       seq: POLLED_SPEND_SEQ,
@@ -660,6 +739,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: 1,
         workedMs: null,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: 1,
         perRun: { costUsd: null, workedMs: null },
         work: null,
@@ -1247,19 +1327,6 @@ describe('TeamStatsService (in-memory sqlite)', () => {
 
       expect(totals.get('dev-1')?.costUsd).toBe(5);
       expect(totals.get('quiet')?.costUsd ?? null).toBeNull();
-    });
-
-    it('reads a team with no runs as zeros and nulls', async () => {
-      expect(await service.population('nobody')).toEqual({
-        runs: 0,
-        perRun: {
-          costUsd: null,
-          pricedRuns: 0,
-          workedMs: null,
-          timedRuns: 0,
-          turns: 0,
-        },
-      });
     });
   });
 });

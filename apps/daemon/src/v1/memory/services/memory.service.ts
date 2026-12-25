@@ -31,7 +31,12 @@ import {
 import { EmbeddingIndexService } from '../../embeddings/services/embedding-index.service';
 import { fuseRanks } from '../../embeddings/utils/rrf';
 import { ProjectDao } from '../../projects/dao/project.dao';
-import type { RunPlace, RunPlaceFacts } from '../../projects/projects.types';
+import type {
+  ProjectMemoryFate,
+  ProjectMemoryRemoval,
+  RunPlace,
+  RunPlaceFacts,
+} from '../../projects/projects.types';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { MemoryDao, type MemoryRankedMatch } from '../dao/memory.dao';
 import { MemoryReviewFindingDao } from '../dao/memory-review-finding.dao';
@@ -551,20 +556,51 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       }
       const now = new Date();
       const em = this.em.fork();
+      const team = { column: 'team_slug', id: slug } as const;
       const changed =
         fate === 'forget'
-          ? await this.memories.forgetTeam(slug, now, em)
-          : await this.memories.refileTeamAsGlobal(slug, now, em);
+          ? await this.memories.forgetFiled(team, now, em)
+          : await this.memories.refileAsGlobal(team, now, em);
       if (changed > 0) {
-        this.events.publish({
-          memoryId: null,
-          change: 'bulk',
-          status: fate === 'forget' ? 'forgotten' : 'active',
-          projectId: null,
-          teamSlug: null,
-        });
+        this.publishSettled(fate);
       }
       return changed;
+    });
+  }
+
+  /**
+   * A removed project's entries, inside the removal's transaction: every
+   * statement is on `tx`, and no write queue, because a queued write awaited
+   * here would wait on the lock this transaction holds. A forgotten entry is
+   * filed as global too, or a restore would bring it back where nothing reads it.
+   */
+  async settleRemovedProject(
+    projectId: string,
+    fate: ProjectMemoryFate,
+    tx: EntityManager,
+  ): Promise<ProjectMemoryRemoval> {
+    const now = new Date();
+    const project = { column: 'project_id', id: projectId } as const;
+    if (fate === 'forget') {
+      await this.memories.forgetFiled(project, now, tx);
+    }
+    const settled = await this.memories.refileAsGlobal(project, now, tx);
+    return {
+      announce: () => {
+        if (settled > 0) {
+          this.publishSettled(fate);
+        }
+      },
+    };
+  }
+
+  private publishSettled(fate: 'global' | 'forget'): void {
+    this.events.publish({
+      memoryId: null,
+      change: 'bulk',
+      status: fate === 'forget' ? 'forgotten' : 'active',
+      projectId: null,
+      teamSlug: null,
     });
   }
 
@@ -610,6 +646,12 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   async scopeOf(runId: string): Promise<RunPlace> {
     const run = await this.runs.getById(runId, this.em.fork());
     return run ? this.scope.placeOf(run) : { projectId: null, teamSlug: null };
+  }
+
+  /** One entry by its id, whatever its scope and status; null once it is purged. */
+  async entryById(id: string): Promise<MemoryEntry | null> {
+    const row = await this.memories.getById(id, this.em.fork());
+    return row ? toEntry(row) : null;
   }
 
   /** {@link scopeOf} for a run whose row does not exist yet. */
@@ -1361,7 +1403,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         return { kind: 'stale', current: toEntry(row) };
       }
       const unknown =
-        (await this.refuseUnknownProject(input.projectId, em)) ??
+        (await this.refuseUnknownProject(input.projectId, em, row.projectId)) ??
         (await this.refuseUnknownTeam(input.teamSlug ?? null, row.teamSlug));
       return (
         unknown ??
@@ -1430,12 +1472,22 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
 
   /**
    * Forget these entries as one cleanup batch, each restorable on its own or
-   * with the batch. An entry already forgotten or gone is left as it is and
-   * named.
+   * with the batch. An entry already forgotten or gone, or one the user keeps
+   * unless `includeKept` is set, is left as it is and named.
    */
-  forgetBatch(ids: readonly string[]): Promise<MemoryForgetBatchResult> {
+  forgetBatch(
+    ids: readonly string[],
+    includeKept = false,
+  ): Promise<MemoryForgetBatchResult> {
     return this.serialize(() =>
-      this.forgetAsBatch(ids, new Date(), this.em.fork()),
+      this.forgetAsBatch(
+        ids,
+        new Date(),
+        this.em.fork(),
+        '',
+        null,
+        !includeKept,
+      ),
     );
   }
 
@@ -1482,8 +1534,8 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   /**
    * Write one new entry of the user's in place of several and forget those as
    * one cleanup batch, each linked to the new one. All or nothing: a refusal
-   * of the new entry — a near-duplicate of a third entry included — forgets
-   * nothing. The user saw and edited the whole text, so the new entry is the
+   * of the new entry — a near-duplicate of a third entry the user did not
+   * vouch past included — forgets nothing. The user saw and edited the whole text, so the new entry is the
    * user's own and reaches every run's index.
    */
   merge(input: MemoryMergeRequest): Promise<MemoryMergeOutcome> {
@@ -1517,7 +1569,10 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         title: input.title,
         body: input.body,
         type: input.type,
-        notDuplicateOf: sources.map((row) => memoryHandle(row.handle)),
+        notDuplicateOf: [
+          ...sources.map((row) => memoryHandle(row.handle)),
+          ...(input.notDuplicateOf ?? []),
+        ],
       };
       let written: Memory;
       try {
@@ -1749,11 +1804,20 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     return refused('NO_TEAM', `no team ${teamSlug}`);
   }
 
+  /**
+   * Refuse filing an entry under a project that is not there. An entry still
+   * filed under a deleted project can be edited where it stands.
+   */
   private async refuseUnknownProject(
     projectId: string | null,
     em: EntityManager,
+    current: string | null = null,
   ): Promise<Refusal | null> {
-    if (projectId === null || (await this.projects.getById(projectId, em))) {
+    if (
+      projectId === null ||
+      projectId === current ||
+      (await this.projects.getById(projectId, em))
+    ) {
       return null;
     }
     return refused('NO_PROJECT', `no project ${projectId}`);
@@ -2044,11 +2108,20 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     em: EntityManager,
     batchPrefix = '',
     reason: string | null = null,
+    spareKept = false,
   ): Promise<MemoryForgetBatchResult> {
     const wanted = [...new Set(ids)];
     const batchId = `${batchPrefix}${randomUUID()}`;
     const taken = new Set(
-      await this.memories.forgetBatch(wanted, batchId, at, em, null, reason),
+      await this.memories.forgetBatch(
+        wanted,
+        batchId,
+        at,
+        em,
+        null,
+        reason,
+        spareKept,
+      ),
     );
     const left = wanted.filter((id) => !taken.has(id));
     const known = new Map(
@@ -2059,7 +2132,12 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       return {
         id,
         handle: row ? memoryHandle(row.handle) : null,
-        reason: row ? `already ${row.status}` : 'no such entry',
+        reason:
+          row === undefined
+            ? 'no such entry'
+            : row.status === 'forgotten'
+              ? 'already forgotten'
+              : 'kept by the user',
       };
     });
     if (taken.size === 0) {

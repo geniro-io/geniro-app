@@ -10,6 +10,7 @@ export const MCP_SERVERS_DIR_NAME = 'mcp-servers';
 export const MCP_SERVER_SUFFIX = '.mcp.yaml';
 export const MCP_GLOBAL_DIR = 'global';
 export const MCP_PROJECTS_DIR = 'projects';
+export const MCP_NPX_DIR = 'npx';
 export const MCP_KEYCHAIN_SERVICE = 'geniro.mcp';
 
 /** No `__`, so `mcp__geniro_<name>__<tool>` splits at the right place; codex's safe-name rule holds. */
@@ -427,6 +428,13 @@ const ValueInputSchema = z.strictObject({
     .nullable()
     .describe('Null keeps a secret already stored'),
   secret: z.boolean(),
+  storedAs: z
+    .string()
+    .max(128)
+    .optional()
+    .describe(
+      'The name a kept secret is stored under, when the edit renames it',
+    ),
 });
 
 export const McpServerInputSchema = z.strictObject({
@@ -654,3 +662,13 @@ export interface McpAgentRefusal {
 
 /** The answer a move card's ticked Copy keys press sends with its verdict. */
 export const MCP_MOVE_COPY_KEYS_ANSWER = 'copy-keys';
+
+/**
+ * Which connection of a command server one agent's call was served by, and
+ * whether it is not the one that agent's previous call was: the process was
+ * started again, so whatever it held — a browser's page and its refs — is gone.
+ */
+export interface McpSessionReading {
+  generation: number;
+  changed: boolean;
+}

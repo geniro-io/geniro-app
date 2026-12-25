@@ -34,6 +34,18 @@ export abstract class ResourceCardTool<TArgs> extends BaseMcpTool {
   /** The tool's own argument reader (its `.reader.ts`). */
   protected abstract readArgs(args: Record<string, unknown>): ToolArgs<TArgs>;
 
+  /**
+   * What the card is prepared from: the arguments read, with what only the
+   * call knows (whose places it reaches) added by a tool that needs it, or
+   * why the call is refused before any card.
+   */
+  protected async withCaller(
+    query: TArgs,
+    _context: McpCallContext,
+  ): Promise<ToolArgs<TArgs>> {
+    return { ok: true, query };
+  }
+
   protected isOffered({
     runId,
     memberId,
@@ -63,14 +75,18 @@ export abstract class ResourceCardTool<TArgs> extends BaseMcpTool {
       return this.invalidArgs(read.error);
     }
     try {
-      const prepared = await this.resources.prepare(this.name, read.query, {
+      const called = await this.withCaller(read.query, context);
+      if (!called.ok) {
+        return this.text(called.error, true);
+      }
+      const prepared = await this.resources.prepare(this.name, called.query, {
         runId,
         memberId,
       });
       if (!prepared.ok) {
         return this.text(`${prepared.code}: ${prepared.message}`, true);
       }
-      const outcome = await context.whileCancellable((signal) =>
+      const outcome = await this.waiting(context, (signal) =>
         this.cards.propose(
           runId,
           memberId,

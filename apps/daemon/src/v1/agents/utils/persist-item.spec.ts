@@ -12,6 +12,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import type { ItemWire, RunStatusEvent } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { itemToWire } from './item-wire';
 import { persistItemAndEmit, runToWire } from './persist-item';
 
 /**
@@ -300,6 +301,21 @@ describe('runToWire', () => {
     expect(runToWire(new Run()).teamHash).toBeNull();
   });
 
+  it("serves the address template of the run's own commit marking, null without one", () => {
+    const run = new Run();
+    run.commitIdentity = JSON.stringify({
+      mode: 'coauthor',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}@old.example',
+      agentTrailer: false,
+    });
+
+    expect(runToWire(run).commitAddressTemplate).toBe('{member}@old.example');
+    expect(runToWire(new Run()).commitAddressTemplate).toBeNull();
+    run.commitIdentity = '{not json';
+    expect(runToWire(run).commitAddressTemplate).toBeNull();
+  });
+
   it('projects the run an analysis chat analyses, and the seq it stops at', () => {
     const run = new Run();
     run.analysisSourceRunId = 'source-run';
@@ -444,6 +460,42 @@ describe('persistItemAndEmit', () => {
       false,
       true,
     ]);
+  });
+
+  it('publishes a call_started row with the title itemToWire serves for it, the stored payload kept as written', async () => {
+    const { deps, created, wires } = fakeDeps();
+    const payload = {
+      callId: 'call-1',
+      calleeNodeId: 'reviewer',
+      title: 'Language: Russian',
+      message: 'Language: Russian\n\nПроверь PR #3005 на телефоне.',
+    };
+
+    await persistItemAndEmit(deps, em, {
+      runId: 'run-1',
+      memberId: 'manager',
+      seq: 3,
+      kind: 'call_started',
+      role: null,
+      payload,
+    });
+
+    const stored = itemToWire({
+      id: 'item-1',
+      runId: 'run-1',
+      memberId: 'manager',
+      seq: 3,
+      kind: 'call_started',
+      role: null,
+      payload: created[0]!.payload as string,
+      createdAt: new Date(0),
+      inCall: '',
+    });
+    expect(JSON.parse(created[0]!.payload as string)).toEqual(payload);
+    expect(wires[0]!.payload).toEqual(stored.payload);
+    expect(wires[0]!.payload).toMatchObject({
+      title: 'Проверь PR #3005 на телефоне',
+    });
   });
 
   it("flattens a tool call's name and command into searchText", async () => {

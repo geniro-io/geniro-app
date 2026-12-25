@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentTurnInput } from '../adapters/adapter.types';
 import {
-  deferredMcpChangeNote,
   endedCommandsNote,
   isSlashCommand,
   stoppedCommandsNote,
@@ -96,23 +95,6 @@ describe('endedCommandsNote', () => {
     expect(note.prompt).toContain('- pnpm dev');
     expect(note.prompt).toContain('Check whether each is still running');
     expect(note.prompt).not.toContain('Start again');
-  });
-});
-
-describe('deferredMcpChangeNote', () => {
-  it('names every change and says both what is missing and what is still loaded', () => {
-    const note = deferredMcpChangeNote([
-      'claude.ai Figma is connected now',
-      'its MCP servers changed',
-    ]);
-
-    for (const text of [note.transcript, note.prompt]) {
-      expect(text).toContain(
-        'claude.ai Figma is connected now; its MCP servers changed',
-      );
-      expect(text).toContain('not available');
-      expect(text).toContain('still loaded');
-    }
   });
 });
 

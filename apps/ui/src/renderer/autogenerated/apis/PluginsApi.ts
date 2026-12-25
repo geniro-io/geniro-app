@@ -21,8 +21,8 @@ import type {
   PluginFileSaveRequestDto,
   PluginListDto,
   PluginPatchRequestDto,
+  PluginPress,
   PluginPressRequestDto,
-  PluginPressResultDto,
   PluginRemovedDto,
   PluginRunRequestDto,
   PluginRunResult,
@@ -257,7 +257,7 @@ export class PluginsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async pressPluginButtonRaw(requestParameters: PluginsApiPressPluginButtonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginPressResultDto>> {
+    async pressPluginButtonRaw(requestParameters: PluginsApiPressPluginButtonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginPress>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
                 'slug',
@@ -312,7 +312,7 @@ export class PluginsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async pressPluginButton(requestParameters: PluginsApiPressPluginButtonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginPressResultDto> {
+    async pressPluginButton(requestParameters: PluginsApiPressPluginButtonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginPress> {
         const response = await this.pressPluginButtonRaw(requestParameters, initOverrides);
         return await response.value();
     }

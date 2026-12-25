@@ -14,12 +14,16 @@ import { z } from 'zod';
 
 import {
   type DaemonHandle,
+  type DaemonStartPhase,
   IPC,
+  type MicrophoneAccess,
   type Settings,
   type SettingsChangeResult,
+  type TaskStartPlaceResult,
 } from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
 import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
+import { SERVICE_UNREACHABLE } from '../shared/service-words';
 import { shareAccountReadings } from './account-readings-push';
 import {
   appSettingsSnapshotOf,
@@ -27,13 +31,18 @@ import {
   REMOTE_REFUSED_SETTINGS_KEYS,
 } from './app-settings';
 import { clearBrowserCache, readAppStorage } from './app-storage';
-import { runBrowserAgentRequest } from './browser/browser-agent';
+import { refusingPreviewSenders } from './artifact-preview';
+import {
+  cancelBrowserAgentRequest,
+  runBrowserAgentRequest,
+} from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
 import { lastDetection, readClis } from './cli-detect';
 import { runCliInstall } from './cli-install';
 import { detectionExpectsNewer, runCliUpdate } from './cli-update';
 import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
+import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
@@ -42,6 +51,7 @@ import {
   readChangesTotals,
   readLinkedWorktrees,
 } from './git-changes';
+import { readCommits } from './git-commits';
 import {
   carryChangesToBranch,
   pullBranch,
@@ -108,6 +118,8 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  unsavedEditsSchema,
+  voiceInputEnabledSchema,
   workFolderFlagSchema,
 } from './ipc-schemas';
 import {
@@ -121,15 +133,22 @@ import {
   NotificationService,
   type NotificationTarget,
 } from './notifications/notifications.service';
+import { openInTextEditor } from './open-in-text-editor';
 import { openInTerminal } from './open-terminal';
 import {
   createPracticeFolder,
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
-import { readPullRequestChanges, readPullRequestsByRef } from './pull-requests';
+import {
+  readPullRequestChanges,
+  readPullRequestCommits,
+  readPullRequestsByRef,
+} from './pull-requests';
 import { readFileLines } from './read-file-lines';
+import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
+import { isExecutable } from './resolve-binary';
 import { revealPath } from './reveal-path';
 import { readFoldersInUse } from './run-folders';
 import { saveArtifact } from './save-artifact';
@@ -145,13 +164,21 @@ import {
   updateSettingsIfHeld,
 } from './settings';
 import { showInFinder } from './show-in-finder';
-import { type RunStartDeps, startCardPress } from './task-run-start';
+import type { SpeechModelService } from './speech-model/speech-model.service';
+import { readStandLaunch } from './stand-launch';
+import {
+  readStartPlace,
+  refusalTextOf,
+  type RunStartDeps,
+  startCardPress,
+} from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
+import { unsavedEdits } from './unsaved-edits';
 import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
 import { reportMainLog } from './window-diagnostics';
 import {
-  pruneWorktreeForTask,
+  pruneDeletedCardWorktree,
   removeWorktreeOnRequest,
   settleFinishedWorktree,
   worktreesRoot,
@@ -258,6 +285,7 @@ function redactRemoteAccessForRemote(value: unknown): unknown {
 type SettingsWriteFields = Pick<
   Partial<Settings>,
   | 'semanticSearch'
+  | 'voiceInput'
   | 'cliPaths'
   | 'daemonInspect'
   | 'checkForUpdates'
@@ -265,6 +293,13 @@ type SettingsWriteFields = Pick<
   | 'remoteAccessEnabled'
   | 'theme'
 > & { practice?: { sample?: { folder: string | null } } };
+
+/** Voice input as the renderer reaches it: the model, and what macOS says about the microphone. */
+export interface VoiceInputDeps {
+  model: SpeechModelService;
+  askMicrophoneAccess: () => Promise<MicrophoneAccess>;
+  openMicrophoneSettings: () => Promise<void>;
+}
 
 export function registerIpc(
   supervisor: DaemonSupervisor,
@@ -280,6 +315,9 @@ export function registerIpc(
   cardRuns?: RunStartDeps,
   /** Looks for due scheduled fires now; the schedules page asks after a save or a run-now. */
   nudgeSchedules?: () => void,
+  /** Sweeps the armed projects now; the window asks on every project change it hears. */
+  nudgeAutopilot?: () => void,
+  voiceInput?: VoiceInputDeps,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -311,7 +349,7 @@ export function registerIpc(
     policy: RemotePolicy,
     fn: IpcChannelHandler,
   ): void => {
-    ipcMain.handle(channel, fn);
+    ipcMain.handle(channel, refusingPreviewSenders(fn));
     registry.register(channel, policy, fn);
   };
 
@@ -380,6 +418,7 @@ export function registerIpc(
       },
       isPackaged: app.isPackaged,
       appVersion: app.getVersion(),
+      standLaunch: readStandLaunch(process.env),
     };
   });
 
@@ -408,8 +447,26 @@ export function registerIpc(
   // changing a setting that needs one (`updateSettings`). This is strictly
   // less — it starts a daemon only where none answers, and never replaces or
   // reconfigures one that does.
-  handle(IPC.ensureDaemon, allowRemotelyRedacted(redactHandleCredential), () =>
-    supervisor.start(),
+  // Every window and every paired device hears how the start stands, so one
+  // asked for anywhere reads as starting everywhere.
+  const announceStart = (phase: DaemonStartPhase): void => {
+    notifyDaemonStarting(BrowserWindow.getAllWindows(), phase);
+    remoteAccess?.().daemonStarting(phase);
+  };
+  handle(
+    IPC.ensureDaemon,
+    allowRemotelyRedacted(redactHandleCredential),
+    async () => {
+      announceStart('starting');
+      try {
+        const started = await supervisor.start();
+        announceStart('started');
+        return started;
+      } catch (err) {
+        announceStart('failed');
+        throw err;
+      }
+    },
   );
 
   handle(
@@ -570,6 +627,17 @@ export function registerIpc(
     [...REMOTE_REFUSED_SETTINGS_KEYS],
     'sets a field the desktop alone may set',
   );
+  // A path saved earlier may have gone since; only a changed one is checked.
+  const assertNewCliPathsRun = (paths: Settings['cliPaths']): void => {
+    const saved: Partial<Record<string, string>> = readSettings().cliPaths;
+    for (const [kind, path] of Object.entries(paths)) {
+      if (path !== saved[kind] && !isExecutable(path)) {
+        throw new Error(
+          `${path} is not a program Geniro can run. Check the path, or clear it and Geniro looks for the agent by itself.`,
+        );
+      }
+    }
+  };
   const settingsWrite =
     <P extends SettingsWriteFields>(
       schema: z.ZodType<P>,
@@ -577,6 +645,7 @@ export function registerIpc(
     ): IpcChannelHandler =>
     async (_event, patch: unknown) => {
       const parsed = schema.parse(patch);
+      assertNewCliPathsRun(parsed.cliPaths ?? {});
       const practiceFolder = parsed.practice?.sample?.folder;
       if (
         typeof practiceFolder === 'string' &&
@@ -589,16 +658,26 @@ export function registerIpc(
         );
       }
       const settings = write(
-        parsed.semanticSearch === undefined
-          ? parsed
-          : {
-              ...parsed,
-              // The switch is setSearchByMeaning's: a failed download turns it off between the page's read and this write.
-              semanticSearch: {
-                ...parsed.semanticSearch,
-                enabled: readSettings().semanticSearch.enabled,
-              },
-            },
+        // Both switches are main's: a download that fails turns one off between the page's read and this write.
+        {
+          ...parsed,
+          ...(parsed.semanticSearch === undefined
+            ? {}
+            : {
+                semanticSearch: {
+                  ...parsed.semanticSearch,
+                  enabled: readSettings().semanticSearch.enabled,
+                },
+              }),
+          ...(parsed.voiceInput === undefined
+            ? {}
+            : {
+                voiceInput: {
+                  ...parsed.voiceInput,
+                  mode: readSettings().voiceInput.mode,
+                },
+              }),
+        },
       );
       // Both are read when the daemon PROCESS is launched — CLI paths ride its
       // env, the inspector is a launch flag — so neither can take effect on the
@@ -622,7 +701,11 @@ export function registerIpc(
       // reason `getRemoteAccess` above throws instead of no-op-ing — every
       // existing caller of `registerIpc` omits it and never sends this key.
       if (parsed.remoteAccessEnabled !== undefined && remoteAccess) {
-        await remoteAccess().sync();
+        const apply = (): Promise<void> => remoteAccess().sync();
+        // Off closes the connection a paired device's answer rides on.
+        if (parsed.remoteAccessEnabled || !afterRemoteAnswer(apply)) {
+          await apply();
+        }
       }
       // Applied on the spot, and applied HERE rather than in the renderer: this
       // one write themes the OS chrome the app does not paint AND, through
@@ -794,6 +877,60 @@ export function registerIpc(
     () => searchModel.deleteModel(),
   );
 
+  const voice = (): VoiceInputDeps => {
+    if (voiceInput === undefined) {
+      throw new Error('voice input is not set up');
+    }
+    return voiceInput;
+  };
+  handle(
+    IPC.getSpeechModelState,
+    denyRemotely('reads the speech model of the computer running geniro'),
+    () => voice().model.getState(),
+  );
+  handle(
+    IPC.setVoiceInputEnabled,
+    denyRemotely('turns voice input on or off on the computer running geniro'),
+    async (_event, enabled: unknown) => {
+      await voice().model.setEnabled(voiceInputEnabledSchema.parse(enabled));
+      return readSettings();
+    },
+  );
+  handle(
+    IPC.downloadSpeechModel,
+    denyRemotely('downloads the speech model to the computer running geniro'),
+    () => voice().model.download(),
+  );
+  handle(
+    IPC.updateSpeechModel,
+    denyRemotely('updates the speech model on the computer running geniro'),
+    () => voice().model.update(),
+  );
+  handle(
+    IPC.cancelSpeechModelDownload,
+    denyRemotely(
+      'cancels the speech model download on the computer running geniro',
+    ),
+    () => voice().model.cancel(),
+  );
+  handle(
+    IPC.deleteSpeechModel,
+    denyRemotely('deletes the speech model on the computer running geniro'),
+    () => voice().model.deleteModel(),
+  );
+  handle(
+    IPC.askMicrophoneAccess,
+    denyRemotely('asks for the microphone of the computer running geniro'),
+    () => voice().askMicrophoneAccess(),
+  );
+  handle(
+    IPC.openMicrophoneSettings,
+    denyRemotely(
+      'opens the macOS Microphone settings pane on the computer running geniro',
+    ),
+    () => voice().openMicrophoneSettings(),
+  );
+
   handle(IPC.getGitInfo, ALLOW_REMOTELY, (_event, dir: unknown) =>
     readGitInfo(gitDirSchema.parse(dir)),
   );
@@ -859,6 +996,17 @@ export function registerIpc(
   );
   handle(IPC.getPullRequestChanges, ALLOW_REMOTELY, (_event, refs: unknown) =>
     readPullRequestChanges(pullRequestChangesRefsSchema.parse(refs)),
+  );
+  // Read-only and through the read-side safe config: a paired phone draws the
+  // commits list from the same answer.
+  handle(
+    IPC.listCommits,
+    ALLOW_REMOTELY,
+    (_event, dir: unknown, baseSha: unknown) =>
+      readCommits(gitDirSchema.parse(dir), commitShaSchema.parse(baseSha)),
+  );
+  handle(IPC.getPullRequestCommits, ALLOW_REMOTELY, (_event, refs: unknown) =>
+    readPullRequestCommits(pullRequestChangesRefsSchema.parse(refs)),
   );
 
   // Shape-validated here rather than trusted: this ends in an executable
@@ -928,6 +1076,16 @@ export function registerIpc(
         lineFlushRequestIdSchema.parse(requestId),
       ),
   );
+  handle(
+    IPC.editsSaved,
+    lineFlushDeny,
+    (event, requestId: unknown, unsaved: unknown) =>
+      unsavedEdits.acknowledge(
+        event.sender.id,
+        lineFlushRequestIdSchema.parse(requestId),
+        unsavedEditsSchema.parse(unsaved),
+      ),
+  );
 
   // The name is what reaches a PATH here (the dialog's starting point), so it
   // is validated as a bare filename; the content is only ever written to what
@@ -967,12 +1125,33 @@ export function registerIpc(
     const parsed = cardPressSchema.parse(press);
     const daemon = supervisor.getHandle();
     if (daemon === null || cardRuns === undefined) {
-      return { ok: false, error: 'the daemon is not running' };
+      return { ok: false, error: SERVICE_UNREACHABLE };
     }
     return startCardPress(cardRuns, daemon, parsed, (line) => {
       void reportMainLog(daemon, 'warn', line, { source: 'worktree' });
     });
   });
+
+  // ALLOW_REMOTELY: read before the press above, and names only the card too.
+  handle(
+    IPC.getTaskStartPlace,
+    ALLOW_REMOTELY,
+    async (_event, taskId: unknown): Promise<TaskStartPlaceResult> => {
+      const parsed = taskIdSchema.parse(taskId);
+      const daemon = supervisor.getHandle();
+      if (daemon === null || cardRuns === undefined) {
+        return { ok: false, error: SERVICE_UNREACHABLE };
+      }
+      try {
+        return {
+          ok: true,
+          place: await readStartPlace(cardRuns, daemon, parsed),
+        };
+      } catch (error) {
+        return { ok: false, error: refusalTextOf(error) };
+      }
+    },
+  );
 
   // Which cards' work the daemon calls finished, asked right before a removal.
   const finishedCards = (
@@ -994,8 +1173,15 @@ export function registerIpc(
   handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
     nudgeSchedules?.();
   });
+  handle(
+    IPC.nudgeAutopilot,
+    denyRemotely('the Mac window hears every project change and asks itself'),
+    () => {
+      nudgeAutopilot?.();
+    },
+  );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
-    pruneWorktreeForTask(taskIdSchema.parse(taskId)),
+    pruneDeletedCardWorktree(taskIdSchema.parse(taskId), finishedCards),
   );
 
   handle(IPC.settleTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
@@ -1048,6 +1234,14 @@ export function registerIpc(
     IPC.showInFinder,
     denyRemotely('opens a Finder window on the computer running geniro'),
     (_event, path: unknown) => showInFinder(finderPathSchema.parse(path)),
+  );
+
+  // A text file an agent named, in the user's text editor (`open -t`), which
+  // shows a script as text rather than running it.
+  handle(
+    IPC.openInTextEditor,
+    denyRemotely('opens an editor on the computer running geniro'),
+    (_event, path: unknown) => openInTextEditor(finderPathSchema.parse(path)),
   );
 
   // Settings → Storage. Every name is one segment the schema bounds, joined
@@ -1373,6 +1567,15 @@ export function registerIpc(
       getBrowser().focusActiveTab(browserRunIdSchema.parse(runId)),
   );
   handle(
+    IPC.browserPaneInUse,
+    denyRemotely(browserDenial),
+    (event, runId: unknown) =>
+      getBrowser().setPaneInUse(
+        browserRunIdSchema.nullable().parse(runId),
+        event.sender,
+      ),
+  );
+  handle(
     IPC.browserForgetRun,
     denyRemotely(browserDenial),
     (_event, runId: unknown) =>
@@ -1403,7 +1606,17 @@ export function registerIpc(
   handle(
     IPC.browserAgentRequest,
     denyRemotely(browserDenial),
-    (_event, request: unknown) => runBrowserAgentRequest(getBrowser(), request),
+    (event, request: unknown) =>
+      runBrowserAgentRequest(getBrowser(), request, event.sender),
+  );
+  handle(
+    IPC.browserAgentCancel,
+    denyRemotely(browserDenial),
+    (_event, id: unknown) => {
+      if (typeof id === 'string') {
+        cancelBrowserAgentRequest(id);
+      }
+    },
   );
 
   handle(

@@ -7,6 +7,13 @@ import {
 
 type CallDelivery = 'told' | 'woke';
 
+/**
+ * The key of a row this renderer lays in for a call that ended without telling
+ * its caller (`withQuietEndings`): never written by the daemon. Its entry is a
+ * wake entry of a finished call.
+ */
+export const QUIET_ENDING_KEY = 'quietEnding';
+
 /** One thing that happened to a call an agent made, as its transcript row says it. */
 export interface AgentCallEvent {
   kind: 'finished' | 'asked' | 'no-answer';
@@ -16,6 +23,8 @@ export interface AgentCallEvent {
   calleeMemberId: string | null;
   status: WakeStatus | null;
   result: string | null;
+  /** Why the call did not complete, as its caller's envelope words it; null when it completed or the row does not say. */
+  error: string | null;
   question: string | null;
   options: string[];
   noAnswer: 'continues' | 'stopped' | null;
@@ -49,6 +58,11 @@ const STOPPED_WITHOUT_ANSWER =
 export function readAgentCallEvents(payload: unknown): AgentCallEvent[] | null {
   if (!payload || typeof payload !== 'object') {
     return null;
+  }
+  const quiet = (payload as Record<string, unknown>)[QUIET_ENDING_KEY];
+  if (typeof quiet === 'object' && quiet !== null) {
+    const reason = readWakeReason({ ...quiet, reason: 'finished' });
+    return reason === null ? null : [eventOfReason(reason, null)];
   }
   const wake = readWakeNotice(payload);
   if (wake !== null) {
@@ -95,7 +109,7 @@ export function memberIdOfEvent(
 
 function eventOfReason(
   reason: WakeReason,
-  delivery: CallDelivery,
+  delivery: CallDelivery | null,
 ): AgentCallEvent {
   return {
     kind: reason.reason,
@@ -104,6 +118,7 @@ function eventOfReason(
     calleeMemberId: reason.calleeNodeId ?? null,
     status: reason.status ?? null,
     result: reason.result ?? null,
+    error: reason.error ?? null,
     question: reason.question ?? null,
     options: reason.options ?? [],
     noAnswer: null,
@@ -217,6 +232,7 @@ function unnamedEvent(
     calleeMemberId: null,
     status: null,
     result: null,
+    error: null,
     question: null,
     options: [],
     noAnswer: null,

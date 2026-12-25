@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MILESTONE_TEXT_MAX_CHARS } from '../../../agents/chat.types';
-import { milestoneResultText, readMilestone } from './milestone.reader';
+import { readMilestone } from './milestone.reader';
 
 describe('readMilestone', () => {
   it('reads a step onto one line, kind progress by default', () => {
@@ -42,16 +42,17 @@ describe('readMilestone', () => {
   });
 });
 
-describe('milestoneResultText', () => {
-  it('words each outcome', () => {
-    expect(milestoneResultText({ status: 'recorded', seq: 12 })).toBe(
-      'Step recorded (12).',
-    );
-    expect(milestoneResultText({ status: 'unchanged', seq: 9 })).toMatch(
-      /^Unchanged: step 9/,
-    );
-    expect(
-      milestoneResultText({ status: 'unavailable', reason: 'no turn' }),
-    ).toBe('Not recorded: no turn.');
+describe('readMilestone, another name for the text', () => {
+  it('reads title as the text', () => {
+    expect(readMilestone({ title: 'Found the cause' })).toEqual({
+      text: 'Found the cause',
+      kind: 'progress',
+    });
+  });
+
+  it('refuses a text and a title that disagree', () => {
+    expect(readMilestone({ text: 'One step', title: 'Another' })).toEqual({
+      error: expect.stringContaining('send text once'),
+    });
   });
 });

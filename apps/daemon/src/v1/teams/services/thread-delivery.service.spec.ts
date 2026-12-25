@@ -1461,3 +1461,60 @@ describe('ThreadDeliveryService: the reply credit', () => {
     expect(managerWakes(h)).toHaveLength(1);
   });
 });
+
+describe('ThreadDeliveryService: a message the user sends through the command center', () => {
+  function fromCommandCenter(h: ReturnType<typeof harness>): void {
+    h.runs.set(SENDER, { ...h.runs.get(SENDER)!, commandCenter: true });
+  }
+
+  it('wakes a chat whose last turn failed, and the wake stays due while it is still failed', async () => {
+    const h = harness({ status: 'failed' });
+    fromCommandCenter(h);
+
+    const answer = await h.send('the network is back, carry on');
+
+    expect(answer).toEqual({ outcome: 'woken', title: 'Target' });
+    expect(h.published).toHaveLength(1);
+    expect(await h.published[0]!.stale?.()).toBe(false);
+  });
+
+  it('wakes a team whose lead’s pass failed', async () => {
+    const h = harness({ status: 'failed', teamId: 'dev-team' });
+    fromCommandCenter(h);
+
+    const answer = await h.send('the network is back, carry on');
+
+    expect(answer).toEqual({ outcome: 'woken', title: 'Target' });
+    expect(h.executor.wakeLeadForThreadMessage).toHaveBeenCalledWith(
+      TARGET,
+      THREAD_WAKE_PROMPT,
+      expect.anything(),
+      expect.any(Function),
+      true,
+    );
+  });
+
+  it('starts nothing again on its own when the woken turn fails too', async () => {
+    const h = harness({ status: 'failed' });
+    fromCommandCenter(h);
+    await h.send();
+
+    await h.settle('failed');
+
+    expect(h.published).toHaveLength(1);
+    expect(h.messages[0]!.reason).toBe('failed');
+  });
+
+  it('leaves a message from another thread waiting on a failed thread', async () => {
+    const h = harness({ status: 'failed' });
+
+    const answer = await h.send();
+
+    expect(answer).toEqual({
+      outcome: 'waiting',
+      reason: 'failed',
+      title: 'Target',
+    });
+    expect(h.published).toHaveLength(0);
+  });
+});

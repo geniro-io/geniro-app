@@ -11,9 +11,12 @@ import type {
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
-import { readToolArgs } from '../tool-args';
-import { executeInstructions } from './execute.instructions';
-import { ExecuteArgsSchema, executeSchema } from './execute.schema';
+import {
+  answerLaneOfListing,
+  executeInstructions,
+} from './execute.instructions';
+import { readExecute } from './execute.reader';
+import { executeSchema } from './execute.schema';
 
 /**
  * `execute` — code mode's one tool: runs an agent-written script whose
@@ -45,15 +48,21 @@ export class ExecuteTool extends BaseMcpTool {
 
   protected instructions(context: McpListContext): string {
     const capabilities = this.codeMode.offeredCapabilities(context);
+    const functions = offeredFunctions(this.api(), context);
     const index = [
-      apiIndex(offeredFunctions(this.api(), context)),
+      apiIndex(functions),
       ...capabilities.flatMap((capability) =>
         [...capability.functions.values()].map(capabilityIndexLine),
       ),
     ]
       .filter((lines) => lines !== '')
       .join('\n');
-    return executeInstructions(index, capabilities, context);
+    return executeInstructions(
+      index,
+      capabilities,
+      context,
+      answerLaneOfListing(functions, context.conversationId !== null),
+    );
   }
 
   protected inputSchema(): Record<string, unknown> {
@@ -64,7 +73,7 @@ export class ExecuteTool extends BaseMcpTool {
     args: Record<string, unknown>,
     context: McpCallContext,
   ): Promise<McpToolResult> {
-    const read = readToolArgs(ExecuteArgsSchema.strict(), args);
+    const read = readExecute(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }

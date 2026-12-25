@@ -100,12 +100,6 @@ async function pressStart(): Promise<void> {
 }
 
 describe('ChangeChatDialog', () => {
-  it('names what the new chat changes', async () => {
-    await render(vi.fn());
-
-    expect(document.body.textContent).toContain('New chat about Dev Team');
-  });
-
   it('starts a new chat on the setup last used in these chats, with their own approval mode, and remembers it', async () => {
     settings = {
       lastAnalysisConfig: REMEMBERED,
@@ -133,6 +127,18 @@ describe('ChangeChatDialog', () => {
     });
     expect(updates.at(-1)?.lastChangeChatApproval).toBe('ask');
     expect(updates.at(-1)?.lastAnalysisConfig?.agent).toBe('codex');
+  });
+
+  it('holds its close while the chat is being started', async () => {
+    await render(vi.fn(() => new Promise<RunDto>(() => {})));
+
+    await pressStart();
+
+    expect(
+      document
+        .querySelector('[role="dialog"] button[aria-label="Close"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('true');
   });
 
   it('keeps the dialog open with the daemon’s sentence when the start is refused', async () => {

@@ -31,6 +31,12 @@ import { AgentEventBus } from './agent-events.bus';
 
 export type ReviewDelivery = (message: ReviewMessage) => Promise<ItemWire>;
 
+export interface ReviewSendInput {
+  clientMessageId: string;
+  note: string | null;
+  outdated?: readonly string[];
+}
+
 interface Refusal {
   code: ReviewCommentRefusalCode;
   reason: string;
@@ -95,6 +101,7 @@ export class ReviewCommentsService implements OnModuleInit {
           number: (await this.comments.highestNumber(runId, em)) + 1,
           folder: draft.folder,
           path: draft.path,
+          pullRequest: draft.pullRequest ?? null,
           side: draft.side,
           startLine,
           endLine: lineless ? null : (draft.endLine ?? startLine),
@@ -218,7 +225,7 @@ export class ReviewCommentsService implements OnModuleInit {
    */
   send(
     runId: string,
-    input: { clientMessageId: string; note: string | null },
+    input: ReviewSendInput,
     deliver: ReviewDelivery,
   ): Promise<ReviewSendWire> {
     return this.writes.run(runId, async () => {
@@ -267,7 +274,17 @@ export class ReviewCommentsService implements OnModuleInit {
       }
       const note = input.note?.trim() || null;
       const snapshots = drafts.map(snapshotOf);
-      const text = composeReviewText(note, snapshots, run.cwd ?? '');
+      const outdated = new Set(input.outdated ?? []);
+      const text = composeReviewText(
+        note,
+        snapshots,
+        run.cwd ?? '',
+        new Set(
+          drafts
+            .filter((draft) => outdated.has(draft.id))
+            .map((draft) => draft.number),
+        ),
+      );
       const item = await deliver({
         text,
         storedText: text,
@@ -339,6 +356,7 @@ function toWire(comment: ReviewComment): ReviewCommentWire {
     number: comment.number,
     folder: comment.folder,
     path: comment.path,
+    pullRequest: comment.pullRequest,
     side: comment.side,
     startLine: comment.startLine,
     endLine: comment.endLine,

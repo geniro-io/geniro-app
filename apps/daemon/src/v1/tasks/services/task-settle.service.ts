@@ -340,6 +340,9 @@ export class TaskSettleService implements OnModuleInit {
     if (!task || task.runId !== runId) {
       return;
     }
+    if (this.tasks.holdSettle(task.id, { runId, status, from })) {
+      return;
+    }
     // The ending the thread already had when the card was attached to it.
     if (task.attachedRunEnding === status) {
       return;
@@ -620,7 +623,29 @@ export class TaskSettleService implements OnModuleInit {
       projectId === null
         ? await this.taskDao.listAll(em)
         : await this.taskDao.listForProject(projectId, em);
-    for (const task of tasks) {
+    const worked = tasks.filter(
+      (task) => task.runId !== null && task.status === 'in_progress',
+    );
+    const statusOf = new Map(
+      (
+        await this.runDao.queueFactsOf(
+          worked.map((task) => task.runId as string),
+          em,
+        )
+      ).map((run) => [run.id, run.status]),
+    );
+    for (const task of worked) {
+      // A run that completed moves nothing, and a card held between turns can
+      // sit on one for days, so its whole row is not read on every board load.
+      // One being started is still owed its reconcile.
+      const status = statusOf.get(task.runId as string);
+      if (
+        status === undefined ||
+        !isTerminalRunStatus(status) ||
+        (status === 'completed' && !this.tasks.isStarting(task.id))
+      ) {
+        continue;
+      }
       // Per card, on the subscriber's own terms: `settle` ends in a
       // compare-and-set that throws when the row moved since it was read, and
       // `reconcileTasks` is the board's ONLY listing call — so one contested

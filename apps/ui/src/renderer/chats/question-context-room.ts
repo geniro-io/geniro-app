@@ -1,6 +1,8 @@
 import { useLayoutEffect } from 'react';
 
+import { focusBringsKeyboard } from '../components/hardware-keyboard';
 import { cssZoomOf } from '../components/ui/css-zoom';
+import { KEYBOARD_RISE_MS } from '../components/use-soft-keyboard-open';
 import { watchPress } from '../components/watch-press';
 import { CARD_SCROLLERS, footerOver } from './use-keep-field-in-view';
 
@@ -156,6 +158,7 @@ export function capRegion(region: HTMLElement): void {
   }
   const messages = region.querySelector<HTMLElement>(MESSAGES);
   const read = [region.scrollTop, messages?.scrollTop ?? 0] as const;
+  const scrolled = scroller.scrollTop;
   reset(region);
   const asked =
     shownIn(scroller, QUESTION, (element) => follows(region, element)) ??
@@ -175,6 +178,10 @@ export function capRegion(region: HTMLElement): void {
   region.scrollTop = read[0];
   if (messages) {
     messages.scrollTop = read[1];
+  }
+  // Measured at its smallest the block leaves the box less to scroll, and the browser holds it there.
+  if (scroller.scrollTop < scrolled) {
+    scroller.scrollTop = scrolled;
   }
 }
 
@@ -242,8 +249,16 @@ export function useContextRoom(
         recap();
       }
     });
-    const focusMoved = (): void => {
-      if (press.held()) {
+    // A keyboard on its way resizes the box, which caps the block then: capped
+    // at the focus too, the question would move twice.
+    let rising: ReturnType<typeof setTimeout> | undefined;
+    const focusMoved = (event: FocusEvent): void => {
+      clearTimeout(rising);
+      if (focusBringsKeyboard(event)) {
+        owed = false;
+        cancelAnimationFrame(frame);
+        rising = setTimeout(recap, KEYBOARD_RISE_MS);
+      } else if (press.held()) {
         owed = true;
       } else {
         recap();
@@ -251,7 +266,17 @@ export function useContextRoom(
     };
     scroller.addEventListener('focusin', focusMoved);
     scroller.addEventListener('focusout', focusMoved);
-    const observer = new ResizeObserver(recap);
+    const observer = new ResizeObserver((entries) => {
+      // In the frame its box is resized, or the question moves once for the
+      // box and once more for the block.
+      if (entries.some((entry) => entry.target === scroller)) {
+        cancelAnimationFrame(frame);
+        clearTimeout(rising);
+        capRegion(region);
+      } else {
+        recap();
+      }
+    });
     observer.observe(scroller);
     observer.observe(region);
     // A tab of another question changes what the block must leave room for.
@@ -260,6 +285,7 @@ export function useContextRoom(
       .forEach((body) => observer.observe(body));
     return () => {
       press.stop();
+      clearTimeout(rising);
       scroller.removeEventListener('focusin', focusMoved);
       scroller.removeEventListener('focusout', focusMoved);
       observer.disconnect();

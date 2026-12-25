@@ -4,7 +4,6 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  CHECK_FOOTER,
   LESSON_BROKEN_AGAIN,
   LESSON_CORRECTION,
   LESSON_KNOWLEDGE_PROCEDURE,
@@ -16,6 +15,11 @@ import {
   PROJECT_PLACES,
   REFLECTION_FOOTER,
 } from '../__fixtures__/lessons';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { formatUsd } from '../chats/agent-activity';
 import { formatDuration } from '../stats/stats-format';
@@ -158,80 +162,43 @@ describe('LessonsCard — a lesson with no decision yet', () => {
       expect.objectContaining({ title: 'Use pnpm for tests' }),
     );
   });
+});
 
-  it('sends the reject reason when one is typed, and none when it is left empty', async () => {
-    const onReject = vi.fn(async () => undefined);
-    const el = await render({ lessons: [LESSON_REFINES], onReject });
+describe('LessonsCard — a lesson with a title longer than 120 characters', () => {
+  const title = `WHEN ${'a'.repeat(138)}`;
 
-    await press(buttonNamed(el, 'Reject'));
-    typeInto(
-      el.querySelector<HTMLInputElement>('input[aria-label="Reject reason"]')!,
-      'Not a rule',
-    );
-    await press(buttonNamed(el, 'Reject'));
+  it('shows the whole title on the thread row, and Edit opens it in a field with no HTML length limit', async () => {
+    const el = await render({
+      lessons: [{ ...LESSON_CORRECTION, title }],
+      onSave: async () => undefined,
+    });
 
-    expect(onReject).toHaveBeenCalledWith(LESSON_REFINES.id, 'Not a rule');
+    expect(el.textContent).toContain(title);
+
+    await press(buttonNamed(el, 'Edit'));
+    const field = el.querySelector<HTMLInputElement>(
+      'input[aria-label="Lesson title"]',
+    )!;
+    expect(field.value).toBe(title);
+    expect(field.getAttribute('maxlength')).toBeNull();
+  });
+
+  it('shows a saved lesson’s whole title on the thread row too', async () => {
+    const el = await render({
+      lessons: [{ ...LESSON_CORRECTION, title }],
+      outcomes: {
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, {
+          by: 'auto',
+          title,
+        }),
+      },
+    });
+
+    expect(el.textContent).toContain(title);
   });
 });
 
 describe('LessonsCard — a lesson saved to memory', () => {
-  it('reads saved automatically as searchable only, with Undo and Edit', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      outcomes: {
-        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, { by: 'auto' }),
-      },
-      onUndo: vi.fn(async () => undefined),
-      onEdit: vi.fn(async () => undefined),
-    });
-
-    expect(shownText(el)).toContain(
-      'Saved to memory · project · Searchable only',
-    );
-    expect(buttonNamed(el, 'Undo')).toBeTruthy();
-    expect(buttonNamed(el, 'Edit')).toBeTruthy();
-  });
-
-  it('offers Undo, but no Edit, on an agent note a lesson updated by itself', async () => {
-    const onUndo = vi.fn(async () => undefined);
-    const el = await render({
-      lessons: [LESSON_REFINES],
-      outcomes: {
-        [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, {
-          by: 'auto',
-          memoryHandle: 'm12',
-          resultRef: 'm12',
-        }),
-      },
-      onUndo,
-      onEdit: vi.fn(async () => undefined),
-    });
-
-    expect(shownText(el)).toContain('Updated m12 by itself');
-    expect(() => buttonNamed(el, 'Edit')).toThrow();
-    await press(buttonNamed(el, 'Undo'));
-
-    expect(onUndo).toHaveBeenCalledWith(LESSON_REFINES.id);
-  });
-
-  it('names the entry an Update rule changed, and offers no Undo or Edit on it', async () => {
-    const el = await render({
-      lessons: [LESSON_REFINES],
-      outcomes: {
-        [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, {
-          memoryHandle: 'm12',
-          resultRef: 'm12',
-        }),
-      },
-      onUndo: vi.fn(async () => undefined),
-      onEdit: vi.fn(async () => undefined),
-    });
-
-    expect(shownText(el)).toContain('Updated m12');
-    expect(() => buttonNamed(el, 'Undo')).toThrow();
-    expect(() => buttonNamed(el, 'Edit')).toThrow();
-  });
-
   it('undoes the lesson when Undo is pressed', async () => {
     const onUndo = vi.fn(async () => undefined);
     const el = await render({
@@ -272,6 +239,43 @@ describe('LessonsCard — a lesson saved to memory', () => {
     expect(shownText(el)).not.toContain('Searchable only');
   });
 
+  it('saves a rule-only edit of a 153-character title with emoji, and takes 160 characters but not 161', async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const long = `${'a'.repeat(143)}${'🧪'.repeat(10)}`;
+    const el = await render({
+      lessons: [LESSON_CORRECTION],
+      outcomes: {
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, {
+          by: 'auto',
+          title: long,
+        }),
+      },
+      onEdit,
+    });
+
+    await press(buttonNamed(el, 'Edit'));
+    const title = el.querySelector<HTMLInputElement>(
+      'input[aria-label="Lesson title"]',
+    )!;
+    expect(title.getAttribute('maxlength')).toBeNull();
+    typeInto(title, `${'a'.repeat(160)}🧪`);
+    expect(isHeldButton(buttonNamed(el, 'Save'))).toBe(true);
+    expect(el.textContent).toContain('161 / 160 characters');
+    typeInto(title, `${'a'.repeat(159)}🧪`);
+    expect(isHeldButton(buttonNamed(el, 'Save'))).toBe(false);
+    typeInto(title, long);
+    typeInto(
+      el.querySelector<HTMLTextAreaElement>('[data-slot="textarea"]')!,
+      'Run pnpm test.',
+    );
+    await press(buttonNamed(el, 'Save'));
+
+    expect(onEdit).toHaveBeenCalledWith(LESSON_CORRECTION.id, {
+      title: long,
+      rule: 'Run pnpm test.',
+    });
+  });
+
   it('names the similar entries an Edit was refused for, and saves again past exactly those', async () => {
     const onEdit = vi
       .fn<NonNullable<LessonsCardProps['onEdit']>>()
@@ -300,122 +304,9 @@ describe('LessonsCard — a lesson saved to memory', () => {
     });
     expect(shownText(el)).toContain('Saved to memory · project');
   });
-
-  it('reads saved by the user as saved, with no searchable note', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      outcomes: { [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id) },
-    });
-
-    expect(shownText(el)).toContain('Saved to memory · project');
-    expect(shownText(el)).not.toContain('Searchable only');
-  });
-});
-
-describe('LessonsCard — a lesson waiting for review', () => {
-  it('reads waiting for review, with Approve and Undo', async () => {
-    const onApprove = vi.fn(async () => undefined);
-    const el = await render({
-      lessons: [LESSON_REFINES],
-      outcomes: {
-        [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, { status: 'pending' }),
-      },
-      onApprove,
-      onUndo: vi.fn(async () => undefined),
-    });
-
-    expect(shownText(el)).toContain('Waiting for review');
-    await press(buttonNamed(el, 'Approve'));
-
-    expect(onApprove).toHaveBeenCalledWith(LESSON_REFINES.id);
-  });
-});
-
-describe('LessonsCard — decided lessons with no actions left', () => {
-  it('reads an undone lesson as undone, with no buttons', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION, LESSON_REFINES],
-      outcomes: {
-        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, {
-          status: 'undone',
-        }),
-        [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, {
-          status: 'rejected',
-          reason: 'Too broad',
-        }),
-      },
-    });
-
-    await press(buttonContaining(el, 'Lessons:'));
-
-    expect(shownText(el)).toContain('Undone');
-    expect(shownText(el)).toContain('✗ Rejected — Too broad');
-    expect(el.querySelectorAll('button')).toHaveLength(1);
-  });
-
-  it('reads a duplicate as already in memory under its handle', async () => {
-    const el = await render({
-      lessons: [LESSON_BROKEN_AGAIN],
-      outcomes: {
-        [LESSON_BROKEN_AGAIN.id]: outcome(LESSON_BROKEN_AGAIN.id, {
-          status: 'skipped_duplicate',
-          memoryHandle: 'm7',
-        }),
-      },
-    });
-
-    await press(buttonContaining(el, 'Lessons:'));
-
-    expect(shownText(el)).toContain('Already in memory as m7');
-  });
-});
-
-describe('LessonsCard — lessons the check dropped', () => {
-  it('collapses them under one muted line that names the count', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION, LESSON_REFINES],
-      outcomes: {
-        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, {
-          status: 'dropped_by_check',
-          reason: 'Only a restatement of the repo docs',
-        }),
-        [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, {
-          status: 'dropped_by_check',
-          reason: 'The user never corrected this',
-        }),
-      },
-    });
-
-    expect(shownText(el)).toContain('2 dropped by the check');
-    expect(shownText(el)).not.toContain('Only a restatement of the repo docs');
-
-    await press(buttonContaining(el, '2 dropped by the check'));
-
-    expect(shownText(el)).toContain('Only a restatement of the repo docs');
-    expect(shownText(el)).toContain('The user never corrected this');
-  });
 });
 
 describe('LessonsCard — the footer', () => {
-  it('reads the reflection with its CLI, model, effort, duration and cost', async () => {
-    const el = await render({ lessons: [LESSON_CORRECTION] });
-
-    expect(shownText(el)).toContain(
-      `Reflection: Claude · claude-haiku-5-5 · high · ${formatDuration(38_000)} · ${formatUsd(0.02)}`,
-    );
-  });
-
-  it('adds a second line for the check when one ran', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      check: CHECK_FOOTER,
-    });
-
-    expect(shownText(el)).toContain(
-      `Check: Claude · claude-opus-5-5 · high · ${formatDuration(21_000)} · ${formatUsd(0.27)}`,
-    );
-  });
-
   it('says the cost was not reported where the run reports none, never $0', async () => {
     const el = await render({
       lessons: [LESSON_CORRECTION],
@@ -427,56 +318,6 @@ describe('LessonsCard — the footer', () => {
 
     expect(shownText(el)).toContain('cost not reported');
     expect(shownText(el)).not.toContain('$0');
-  });
-
-  it('says it is working while the run is still going', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      reflection: {
-        ...REFLECTION_FOOTER,
-        figures: { working: true, durationMs: null, costUsd: null },
-      },
-    });
-
-    expect(shownText(el)).toContain(
-      'Reflection: Claude · claude-haiku-5-5 · high · working…',
-    );
-  });
-});
-
-describe('LessonsCard — header', () => {
-  it('counts undecided lessons as waiting for you', async () => {
-    const el = await render({ lessons: [LESSON_CORRECTION, LESSON_REFINES] });
-
-    expect(shownText(el)).toContain(
-      'Lessons from this thread 2 waiting for you',
-    );
-  });
-
-  it('counts a saved lesson as saved, not waiting', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      outcomes: {
-        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, { by: 'auto' }),
-      },
-    });
-
-    expect(shownText(el)).toContain('Lessons from this thread 1 saved');
-    expect(shownText(el)).not.toContain('waiting for you');
-  });
-
-  it('counts saved first, then the lessons waiting for the user, as the reference reads', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION, LESSON_REFINES],
-      outcomes: {
-        [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, { status: 'pending' }),
-        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, { by: 'auto' }),
-      },
-    });
-
-    expect(shownText(el)).toContain(
-      'Lessons from this thread 1 saved · 1 waiting for you',
-    );
   });
 });
 
@@ -498,17 +339,6 @@ describe('LessonsCard — settled', () => {
     expect(shownText(el)).not.toContain('Reflection:');
 
     await press(buttonContaining(el, 'Lessons: 2 rejected'));
-
-    expect(shownText(el)).toContain('Reflection:');
-  });
-
-  it('stays open while a saved lesson can still be undone or edited', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      outcomes: {
-        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, { by: 'auto' }),
-      },
-    });
 
     expect(shownText(el)).toContain('Reflection:');
   });
@@ -534,88 +364,7 @@ function targetTrigger(el: HTMLElement): HTMLElement {
   return trigger;
 }
 
-describe('LessonsCard — what each choice means', () => {
-  it('says under every target who reads the lesson and where it ends up', async () => {
-    const el = await render({
-      lessons: [LESSON_PROJECT_RULE],
-      places: PROJECT_PLACES,
-      onSave: vi.fn(async () => undefined),
-    });
-
-    await press(targetTrigger(el));
-
-    const sub = (label: string): string | null | undefined =>
-      optionNamed(label).querySelector('[data-slot="menu-item-sublabel"]')
-        ?.textContent;
-    expect(sub('Project instructions')).toBe(
-      'Every agent in this project reads it each chat.',
-    );
-    expect(sub('Memory · project')).toBe(
-      'Agents in this project find it by searching.',
-    );
-    expect(sub('Memory · global')).toBe(
-      'Agents in any chat find it by searching.',
-    );
-    expect(sub('Instructions of Reviewer')).toBe(
-      'Only this team member reads it.',
-    );
-    expect(sub('Knowledge · new document')).toBe(
-      'Starts a new document agents can open.',
-    );
-  });
-
-  it('explains Edit, Reject and Why with a title', async () => {
-    const el = await render({
-      lessons: [LESSON_PROJECT_RULE],
-      places: PROJECT_PLACES,
-      onSave: vi.fn(async () => undefined),
-    });
-
-    expect(buttonNamed(el, 'Edit').title).toBe(
-      'Change the title and rule before saving.',
-    );
-    expect(buttonNamed(el, 'Reject').title).toBe(
-      'Throw this lesson away; nothing is saved.',
-    );
-    expect(el.querySelector('[title^="Why the reflection"]')).not.toBeNull();
-  });
-});
-
 describe('LessonsCard — the target a waiting lesson goes to', () => {
-  it('names a project-instructions lesson in words, and saves it there', async () => {
-    const onSave = vi.fn(async () => undefined);
-    const el = await render({
-      lessons: [LESSON_PROJECT_RULE],
-      places: PROJECT_PLACES,
-      onSave,
-    });
-
-    expect(primaryButton(el).textContent).toBe('Save');
-    expect(shownText(el)).toContain('Project instructions');
-    await press(primaryButton(el));
-
-    expect(onSave).toHaveBeenCalledWith(LESSON_PROJECT_RULE.id, {
-      target: { kind: 'project_instructions' },
-    });
-  });
-
-  it('names a member lesson by the member, and saves it to that member', async () => {
-    const onSave = vi.fn(async () => undefined);
-    const el = await render({
-      lessons: [LESSON_MEMBER_RULE],
-      places: PROJECT_PLACES,
-      onSave,
-    });
-
-    expect(primaryButton(el).textContent).toBe('Save');
-    expect(shownText(el)).toContain('Instructions of Reviewer');
-    await press(primaryButton(el));
-
-    expect(onSave).toHaveBeenCalledWith(LESSON_MEMBER_RULE.id, {
-      target: { kind: 'member_instructions', memberId: 'member-reviewer' },
-    });
-  });
-
   it('sends the target picked in the picker, not the one proposed', async () => {
     const onSave = vi.fn(async () => undefined);
     const el = await render({
@@ -631,23 +380,6 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     expect(onSave).toHaveBeenCalledWith(LESSON_CORRECTION.id, {
       target: { kind: 'project_instructions' },
     });
-  });
-
-  it('offers no project or member targets for a thread with no project', async () => {
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      places: LESSON_NO_PROJECT_PLACES,
-      onSave: vi.fn(async () => undefined),
-    });
-
-    await press(targetTrigger(el));
-
-    expect(optionNamed('Memory · global')).toBeTruthy();
-    expect(
-      [...document.querySelectorAll('[role="option"]')].some((option) =>
-        option.textContent?.includes('Project instructions'),
-      ),
-    ).toBe(false);
   });
 
   it('requires an explicit choice before an unavailable project lesson can go to global memory', async () => {
@@ -695,23 +427,6 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     expect(readDocuments).toHaveBeenCalledWith('proj-1');
     expect(primaryButton(el).textContent).toBe('Save');
     expect(shownText(el)).toContain('Knowledge · new document');
-  });
-
-  it('never reads documents for a thread with no project', async () => {
-    const readDocuments = vi.fn(async () => PROJECT_DOCUMENTS);
-    const el = await render({
-      lessons: [LESSON_KNOWLEDGE_PROCEDURE],
-      places: LESSON_NO_PROJECT_PLACES,
-      readDocuments,
-    });
-
-    await act(async () => {
-      targetTrigger(el).dispatchEvent(
-        new Event('pointerdown', { bubbles: true }),
-      );
-    });
-
-    expect(readDocuments).not.toHaveBeenCalled();
   });
 
   it('distinguishes the same document handle in the project and the team', async () => {
@@ -772,20 +487,6 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
       target: { kind: 'knowledge', handle: 'k-release' },
     });
   });
-
-  it('shows the daemon message in the card when Save is refused', async () => {
-    const el = await render({
-      lessons: [LESSON_MEMBER_RULE],
-      places: PROJECT_PLACES,
-      onSave: vi.fn(async () => {
-        throw new Error('the member is gone from this team');
-      }),
-    });
-
-    await press(primaryButton(el));
-
-    expect(shownText(el)).toContain('the member is gone from this team');
-  });
 });
 
 describe('LessonsCard — a save refused as like other entries', () => {
@@ -820,29 +521,153 @@ describe('LessonsCard — a save refused as like other entries', () => {
       notDuplicateOf: ['m30', 'm31', 'm40'],
     });
   });
-
-  it('vouches for nothing after a refusal of another kind', async () => {
-    const onSave = vi
-      .fn<NonNullable<LessonsCardProps['onSave']>>()
-      .mockRejectedValueOnce(new NearDuplicateError(['m30']))
-      .mockRejectedValueOnce(new Error('the entry changed since it was read'))
-      .mockResolvedValueOnce(undefined);
-    const el = await render({
-      lessons: [LESSON_CORRECTION],
-      places: PROJECT_PLACES,
-      onSave,
-    });
-
-    await press(primaryButton(el));
-    await press(primaryButton(el));
-    expect(shownText(el)).toContain('the entry changed since it was read');
-    await press(primaryButton(el));
-
-    expect(onSave.mock.calls[2]?.[1]).not.toHaveProperty('notDuplicateOf');
-  });
 });
 
 describe('LessonsCard — a refines or broken-again lesson in memory', () => {
+  const scopeProps = {
+    look: LOOK,
+    outcomes: {},
+    reflection: REFLECTION_FOOTER,
+  };
+
+  async function rerender(
+    props: Partial<LessonsCardProps> & Pick<LessonsCardProps, 'lessons'>,
+  ): Promise<void> {
+    await act(async () => {
+      root!.render(<LessonsCard {...scopeProps} {...props} />);
+    });
+  }
+
+  async function mount(
+    props: Partial<LessonsCardProps> & Pick<LessonsCardProps, 'lessons'>,
+  ): Promise<HTMLDivElement> {
+    ({ root, container } = openRoot());
+    await rerender(props);
+    return container;
+  }
+
+  function menuLabels(): string[] {
+    return [...document.querySelectorAll('[role="option"]')].map(
+      (option) => option.textContent?.trim() ?? '',
+    );
+  }
+
+  it('offers Save, never Update rule, once the daemon says the entry it refines is filed in another scope', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const onUpdateRule = vi.fn(async () => undefined);
+    const el = await render({
+      lessons: [LESSON_REFINES],
+      entryScopes: { [LESSON_REFINES.id]: 'other' },
+      onSave,
+      onUpdateRule,
+    });
+
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).not.toContain('Update m12');
+    await press(primaryButton(el));
+
+    expect(onSave).toHaveBeenCalledWith(LESSON_REFINES.id, {
+      target: LESSON_REFINES.target,
+    });
+    expect(onUpdateRule).not.toHaveBeenCalled();
+  });
+
+  it('offers no Update and no Move up, and takes no press, while the daemon has not said where the entry is filed', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const onUpdateRule = vi.fn(async () => undefined);
+    const onMoveUp = vi.fn(async () => undefined);
+    const el = await mount({
+      lessons: [LESSON_REFINES, LESSON_BROKEN_AGAIN],
+      moveUps: { [LESSON_BROKEN_AGAIN.id]: 'memory_index' },
+      entryScopes: {
+        [LESSON_REFINES.id]: 'checking',
+        [LESSON_BROKEN_AGAIN.id]: 'checking',
+      },
+      onSave,
+      onUpdateRule,
+      onMoveUp,
+    });
+
+    const primaries = [
+      ...el.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="split-button"] > button:first-child',
+      ),
+    ];
+    expect(primaries).toHaveLength(2);
+    for (const primary of primaries) {
+      expect(isBusyButton(primary)).toBe(true);
+      expect(primary.textContent).toBe('Save');
+      await press(primary);
+    }
+    expect(shownText(el)).not.toContain('Update m12');
+    expect(shownText(el)).not.toContain('Move up');
+    for (const trigger of el.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="Choose where it goes"]',
+    )) {
+      await press(trigger);
+    }
+    expect(menuLabels()).toEqual([]);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onUpdateRule).not.toHaveBeenCalled();
+    expect(onMoveUp).not.toHaveBeenCalled();
+  });
+
+  it('turns the held Save into Update m12 when the daemon confirms the scope, and into a working Save when it does not', async () => {
+    const onUpdateRule = vi.fn(async () => undefined);
+    const onSave = vi.fn(async () => undefined);
+    const lessons = [LESSON_REFINES];
+    const checking = { [LESSON_REFINES.id]: 'checking' as const };
+
+    await mount({ lessons, entryScopes: checking, onSave, onUpdateRule });
+    expect(isBusyButton(primaryButton(container!))).toBe(true);
+    await rerender({
+      lessons,
+      entryScopes: { [LESSON_REFINES.id]: 'same' },
+      onSave,
+      onUpdateRule,
+    });
+    expect(primaryButton(container!).textContent).toBe('Update m12');
+    expect(isBusyButton(primaryButton(container!))).toBe(false);
+    await press(primaryButton(container!));
+    expect(onUpdateRule).toHaveBeenCalledTimes(1);
+
+    await rerender({ lessons, entryScopes: checking, onSave, onUpdateRule });
+    await rerender({
+      lessons,
+      entryScopes: { [LESSON_REFINES.id]: 'other' },
+      onSave,
+      onUpdateRule,
+    });
+    expect(primaryButton(container!).textContent).toBe('Save');
+    expect(isBusyButton(primaryButton(container!))).toBe(false);
+    await press(primaryButton(container!));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the Move up of a rule broken again until the scope is confirmed, then offers it', async () => {
+    const onMoveUp = vi.fn(async () => undefined);
+    const lessons = [LESSON_BROKEN_AGAIN];
+    const moveUps = { [LESSON_BROKEN_AGAIN.id]: 'memory_index' as const };
+
+    await mount({
+      lessons,
+      moveUps,
+      entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'checking' },
+      onMoveUp,
+    });
+    expect(shownText(container!)).not.toContain('Move up');
+    await rerender({
+      lessons,
+      moveUps,
+      entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'same' },
+      onMoveUp,
+    });
+
+    expect(primaryButton(container!).textContent).toBe(
+      'Move up to the memory index',
+    );
+  });
+
   it('names the similar entries an Update was refused for, and updates again past exactly those', async () => {
     const onUpdateRule = vi
       .fn<NonNullable<LessonsCardProps['onUpdateRule']>>()
@@ -859,30 +684,6 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     expect(onUpdateRule).toHaveBeenLastCalledWith(LESSON_REFINES.id, {
       notDuplicateOf: ['m1106'],
     });
-  });
-
-  it('saves on the third Update when a second similar entry is named after the first', async () => {
-    const onUpdateRule = vi
-      .fn<NonNullable<LessonsCardProps['onUpdateRule']>>()
-      .mockRejectedValueOnce(new NearDuplicateError(['m2']))
-      .mockRejectedValueOnce(new NearDuplicateError(['m31']))
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValue(new NearDuplicateError(['m2']));
-    const el = await render({ lessons: [LESSON_REFINES], onUpdateRule });
-
-    await press(buttonNamed(el, 'Update m12'));
-    await press(buttonNamed(el, 'Update m12'));
-    expect(shownText(el)).toContain(
-      'Similar entries exist: m31. Update again to keep this one anyway.',
-    );
-    await press(buttonNamed(el, 'Update m12'));
-
-    expect(onUpdateRule.mock.calls.map((call) => call[1])).toEqual([
-      {},
-      { notDuplicateOf: ['m2'] },
-      { notDuplicateOf: ['m2', 'm31'] },
-    ]);
-    expect(shownText(el)).not.toContain('Similar entries exist');
   });
 
   it('drops the vouch and its line when the target changes after a refusal', async () => {
@@ -929,15 +730,6 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     expect(onUpdateRule.mock.calls[1]?.[1]).not.toHaveProperty(
       'notDuplicateOf',
     );
-  });
-
-  it('offers Update rule naming the entry, and calls onUpdateRule', async () => {
-    const onUpdateRule = vi.fn(async () => undefined);
-    const el = await render({ lessons: [LESSON_REFINES], onUpdateRule });
-
-    await press(buttonNamed(el, 'Update m12'));
-
-    expect(onUpdateRule).toHaveBeenCalledWith(LESSON_REFINES.id, {});
   });
 
   it('sends the edited title and rule with Update rule', async () => {
@@ -1018,56 +810,27 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
   });
 });
 
-describe('LessonsCard — saved outside memory', () => {
-  it('reads a project-instructions save as saved there, with no Undo or Edit', async () => {
+describe('LessonsCard — a press still on its way', () => {
+  it('spins on Undo of a saved lesson, keeping its focus, and holds Edit', async () => {
+    const pending = unsettled();
     const el = await render({
-      lessons: [LESSON_PROJECT_RULE],
-      places: PROJECT_PLACES,
+      lessons: [LESSON_CORRECTION],
       outcomes: {
-        [LESSON_PROJECT_RULE.id]: outcome(LESSON_PROJECT_RULE.id, {
-          target: { kind: 'project_instructions' },
-          memoryHandle: null,
-        }),
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, { by: 'auto' }),
       },
-      onUndo: vi.fn(async () => undefined),
+      onUndo: vi.fn(() => pending.promise),
       onEdit: vi.fn(async () => undefined),
     });
+    const undo = buttonNamed(el, 'Undo');
+    undo.focus();
 
-    expect(shownText(el)).toContain('Saved to project instructions');
-    expect(el.querySelector('button')).toBeNull();
-  });
+    await press(undo);
 
-  it('names the member a member-instructions save went to', async () => {
-    const el = await render({
-      lessons: [LESSON_MEMBER_RULE],
-      places: PROJECT_PLACES,
-      outcomes: {
-        [LESSON_MEMBER_RULE.id]: outcome(LESSON_MEMBER_RULE.id, {
-          target: { kind: 'member_instructions', memberId: 'member-reviewer' },
-          memoryHandle: null,
-        }),
-      },
-    });
-
-    expect(shownText(el)).toContain('Saved to Reviewer instructions');
-  });
-
-  it('names the document a knowledge save was appended to', async () => {
-    const el = await render({
-      lessons: [LESSON_KNOWLEDGE_PROCEDURE],
-      places: PROJECT_PLACES,
-      outcomes: {
-        [LESSON_KNOWLEDGE_PROCEDURE.id]: outcome(
-          LESSON_KNOWLEDGE_PROCEDURE.id,
-          {
-            target: { kind: 'knowledge', handle: 'k-release' },
-            resultRef: 'k-release',
-            memoryHandle: null,
-          },
-        ),
-      },
-    });
-
-    expect(shownText(el)).toContain('Saved to knowledge · k-release');
+    expect(isBusyButton(undo)).toBe(true);
+    expect(undo.textContent).toBe('Undo');
+    expect(document.activeElement).toBe(undo);
+    expect(isHeldButton(buttonNamed(el, 'Edit'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+    expect(isBusyButton(undo)).toBe(false);
   });
 });

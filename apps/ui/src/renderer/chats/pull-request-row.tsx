@@ -1,4 +1,5 @@
 import {
+  CircleDashed,
   ExternalLink,
   GitMerge,
   GitPullRequest,
@@ -10,9 +11,11 @@ import {
 import type {
   PullRequestChecks,
   PullRequestInfo,
+  PullRequestRef,
   PullRequestRefResult,
 } from '../../shared/contracts';
 import {
+  GITHUB_HOST,
   parsePullRequestUrl,
   pullRequestKey,
   pullRequestLabel,
@@ -22,14 +25,23 @@ import { DiffFigures } from '../components/diff-figures';
 import { type MarkState, StateGlyph } from '../components/state-mark';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useSeen } from '../components/use-seen';
 import { ChatLink, ChatPanelLinkRow } from './browser/chat-link';
 import { pullRequestAccessText } from './pull-request-access';
+import { PullRequestCommitters } from './pull-request-committers';
+import { useRunCommitMembersContext } from './run-commit-members';
 import {
   AcceptanceIcon,
   AcceptanceLabel,
   outcomeSentence,
 } from './run-outcome';
-import { shelfChip } from './shelf-chip';
+import {
+  SHELF_COMPACT_ONLY_CLASS,
+  SHELF_LABEL_CLASS,
+  SHELF_WIDE_ONLY_CLASS,
+  shelfChip,
+} from './shelf-chip';
+import { ShelfFoldable } from './shelf-foldable';
 
 /**
  * How one state is drawn — the single mapping, so the panel's list, the sidebar
@@ -80,6 +92,10 @@ function lookOf(
     className: 'text-info',
     dot: 'bg-info',
   };
+}
+
+export function pullRequestStateWord(pullRequest: PullRequestInfo): string {
+  return lookOf(pullRequest).word;
 }
 
 /**
@@ -153,15 +169,20 @@ function sizeSentence(pullRequest: PullRequestInfo): string {
  */
 function PullRequestMeta({
   name,
+  pullRequestRef,
   pullRequest,
   outcome,
 }: {
   name: string;
+  pullRequestRef: PullRequestRef;
   pullRequest: PullRequestInfo;
   outcome: PullRequestOutcome | null;
 }): React.JSX.Element {
+  const { ref, seen } = useSeen<HTMLSpanElement>(
+    useRunCommitMembersContext() !== null,
+  );
   return (
-    <span className="flex items-baseline gap-2">
+    <span ref={ref} className="flex items-baseline gap-2">
       <span className="tabular-nums text-foreground/80">{name}</span>
       {outcome === null ? null : (
         <span className="self-center">
@@ -178,6 +199,7 @@ function PullRequestMeta({
       {pullRequest.state === 'open' ? (
         <PullRequestChecksMark checks={pullRequest.checks} />
       ) : null}
+      <PullRequestCommitters pullRequest={pullRequestRef} active={seen} />
     </span>
   );
 }
@@ -240,11 +262,82 @@ export function PullRequestBadge({
   );
 }
 
+/** Why a read the host was asked for gave no state. */
+const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed', string> = {
+  'rate-limit': 'the request limit is spent for now',
+  failed: 'the host did not answer',
+};
+
 /** A tooltip with the sentence on what is missing under it, when the state could not be read. */
+const UNREAD_WORDS: Record<
+  Exclude<NonNullable<PullRequestRefResult['unread']>, 'not-found'>,
+  string
+> = {
+  pending: 'Reading its status…',
+  'rate-limit': `Status unavailable: ${NO_ANSWER_REASONS['rate-limit']}`,
+  failed: 'Status unavailable',
+};
+
+function notFoundSentence({ ref }: PullRequestRefResult): string {
+  const noun = ref.kind === 'gitlab' ? 'merge request' : 'pull request';
+  return `No such ${noun} on ${ref.host ?? GITHUB_HOST}`;
+}
+
+/** Why a pull request's state is not shown: being read, a missing CLI or access, a host that did not answer or one that has no such pull request. */
+export function pullRequestUnreadText(result: PullRequestRefResult): string {
+  if (result.access !== undefined) {
+    return pullRequestAccessText(result.access);
+  }
+  return result.unread === 'not-found'
+    ? notFoundSentence(result)
+    : UNREAD_WORDS[result.unread ?? 'failed'];
+}
+
+/** The short word a row stands in its title's place with while its state is unknown. */
+function unreadWord(result: PullRequestRefResult): string {
+  switch (result.unread) {
+    case 'pending':
+      return 'Reading…';
+    case 'not-found':
+      return 'Not found';
+    default:
+      return 'Status unavailable';
+  }
+}
+
+/** Whether anything says why the state is missing; a surface that asked nothing has a bare number. */
+function saysWhyUnread(result: PullRequestRefResult): boolean {
+  return result.access !== undefined || result.unread !== undefined;
+}
+
 function withAccess(text: string, result: PullRequestRefResult): string {
-  return result.access === undefined
+  if (result.pullRequest === null) {
+    return saysWhyUnread(result)
+      ? `${text}\n${pullRequestUnreadText(result)}`
+      : text;
+  }
+  return result.unread === undefined ||
+    result.unread === 'pending' ||
+    result.unread === 'not-found'
     ? text
-    : `${text}\n${pullRequestAccessText(result.access)}`;
+    : `${text}\nNot refreshed — ${NO_ANSWER_REASONS[result.unread]}`;
+}
+
+/** The glyph of a pull request whose state is not known: never the draft or open glyph. */
+function UnknownStateIcon({
+  result,
+}: {
+  result: PullRequestRefResult;
+}): React.JSX.Element {
+  return (
+    <>
+      <CircleDashed
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-hint"
+      />
+      <span className="sr-only">{unreadWord(result)}</span>
+    </>
+  );
 }
 
 /**
@@ -281,11 +374,13 @@ export function ThreadPullRequestRow({
         href={ref.url}
         title={name}
         tooltip={withAccess(pullRequestKey(ref), result)}
-        icon={
-          <GitPullRequest
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
+        icon={<UnknownStateIcon result={result} />}
+        detail={
+          saysWhyUnread(result) ? (
+            <span data-slot="pull-request-unread" className="text-hint">
+              {unreadWord(result)}
+            </span>
+          ) : undefined
         }
       />
     );
@@ -294,11 +389,15 @@ export function ThreadPullRequestRow({
     <ChatPanelLinkRow
       href={pullRequest.url}
       title={pullRequest.title}
-      tooltip={`${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`}
+      tooltip={withAccess(
+        `${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`,
+        result,
+      )}
       icon={<PullRequestStateIcon pullRequest={pullRequest} />}
       detail={
         <PullRequestMeta
           name={name}
+          pullRequestRef={ref}
           pullRequest={pullRequest}
           outcome={outcome}
         />
@@ -372,10 +471,12 @@ export function PullRequestListRow({
 }): React.JSX.Element {
   const { ref, pullRequest } = result;
   const name = pullRequestLabel(ref, showRepo);
-  const identity =
+  const identity = withAccess(
     pullRequest === null
-      ? withAccess(pullRequestKey(ref), result)
-      : `${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`;
+      ? pullRequestKey(ref)
+      : `${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`,
+    result,
+  );
   return (
     <ChatLink
       data-slot="pull-request-list-row"
@@ -383,12 +484,9 @@ export function PullRequestListRow({
       title={
         outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`
       }
-      className="group flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted">
+      className="group flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted max-sm:h-auto max-sm:min-h-touch max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1">
       {pullRequest === null ? (
-        <GitPullRequest
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
+        <UnknownStateIcon result={result} />
       ) : (
         <>
           <span
@@ -412,15 +510,27 @@ export function PullRequestListRow({
           <AcceptanceLabel acceptance={outcome.acceptance} />
         )}
       </span>
-      <span className="min-w-0 flex-1 truncate text-foreground">
-        {pullRequest?.title}
-      </span>
+      {pullRequest === null ? (
+        <span
+          data-slot="pull-request-unread"
+          className="min-w-0 flex-1 truncate text-hint max-sm:order-last max-sm:basis-full">
+          {saysWhyUnread(result) ? unreadWord(result) : null}
+        </span>
+      ) : (
+        <span
+          data-slot="pull-request-list-title"
+          className="min-w-0 flex-1 truncate text-foreground max-sm:order-last max-sm:basis-full">
+          {pullRequest.title}
+        </span>
+      )}
       {pullRequest === null ? null : (
-        <PullRequestListEnd pullRequest={pullRequest} />
+        <span className="flex shrink-0 items-center max-sm:ml-auto">
+          <PullRequestListEnd pullRequest={pullRequest} />
+        </span>
       )}
       <ExternalLink
         aria-hidden="true"
-        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 max-sm:hidden"
       />
     </ChatLink>
   );
@@ -454,41 +564,79 @@ export function ThreadPullRequestChip({
 }): React.JSX.Element {
   const { ref, pullRequest } = result;
   const name = pullRequestLabel(ref, showRepo);
-  const identity =
+  const identity = withAccess(
     pullRequest === null
-      ? withAccess(pullRequestKey(ref), result)
-      : `${name} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`;
+      ? pullRequestKey(ref)
+      : `${name} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`,
+    result,
+  );
   const label =
     outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`;
-  return (
-    <ChatLink
-      data-slot="pull-request-chip"
-      href={ref.url}
-      title={label}
-      className={cn(
-        shelfChip({
-          role: 'counter',
-          tone: failingChecks(result) ? 'destructive' : 'neutral',
-        }),
-        'shrink-0',
-      )}>
+  const className = cn(
+    shelfChip({
+      role: 'counter',
+      tone: failingChecks(result) ? 'destructive' : 'neutral',
+    }),
+    'shrink-0',
+  );
+  const face = (
+    <>
       {pullRequest === null ? (
-        <GitPullRequest
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
+        <>
+          <span className={cn('contents', SHELF_WIDE_ONLY_CLASS)}>
+            <UnknownStateIcon result={result} />
+          </span>
+          {/* A dashed circle alone would not say this is a pull request. */}
+          <GitPullRequest
+            aria-hidden="true"
+            className={cn(
+              'size-3.5 shrink-0 text-muted-foreground',
+              SHELF_COMPACT_ONLY_CLASS,
+            )}
+          />
+        </>
       ) : (
         <PullRequestStateIcon pullRequest={pullRequest} />
       )}
-      <span className="tabular-nums">{name}</span>
+      <span className={cn('tabular-nums', SHELF_LABEL_CLASS)}>{name}</span>
       {pullRequest === null ? null : (
-        <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+        <span
+          className={cn(
+            'shrink-0 whitespace-nowrap text-muted-foreground',
+            SHELF_LABEL_CLASS,
+          )}>
           {lookOf(pullRequest).word}
         </span>
       )}
       {outcome === null ? null : (
-        <AcceptanceIcon acceptance={outcome.acceptance} />
+        <span className={SHELF_LABEL_CLASS}>
+          <AcceptanceIcon acceptance={outcome.acceptance} />
+        </span>
       )}
-    </ChatLink>
+    </>
+  );
+  return (
+    <ShelfFoldable
+      slot="pull-request-chip"
+      label={label}
+      panelLabel="Pull request"
+      className={className}
+      panelClassName="w-[24rem] p-1.5"
+      face={face}
+      wide={
+        <ChatLink
+          data-slot="pull-request-chip"
+          href={ref.url}
+          title={label}
+          className={className}>
+          {face}
+        </ChatLink>
+      }>
+      <PullRequestListRow
+        result={result}
+        showRepo={showRepo}
+        outcome={outcome}
+      />
+    </ShelfFoldable>
   );
 }

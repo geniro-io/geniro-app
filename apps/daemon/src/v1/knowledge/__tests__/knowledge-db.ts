@@ -31,6 +31,7 @@ import { LabelInstruction } from '../../tasks/entity/label-instruction.entity';
 import { Task } from '../../tasks/entity/task.entity';
 import { KnowledgeDocumentDao } from '../dao/knowledge-document.dao';
 import { KnowledgeRevisionDao } from '../dao/knowledge-revision.dao';
+import { KnowledgeAddress } from '../entity/knowledge-address.entity';
 import { KnowledgeDocument } from '../entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../entity/knowledge-revision.entity';
 import { KnowledgeService } from '../services/knowledge.service';
@@ -46,6 +47,7 @@ export async function knowledgeDb(options: { configured?: boolean } = {}) {
       entities: [
         KnowledgeDocument,
         KnowledgeRevision,
+        KnowledgeAddress,
         Memory,
         Run,
         RunGroup,

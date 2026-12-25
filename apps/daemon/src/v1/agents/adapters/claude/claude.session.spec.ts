@@ -1,6 +1,11 @@
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeChild, fakeSpawn } from '../../__tests__/fake-child';
+import type { SpawnFn } from '../../utils/spawn-cli';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from './claude.adapter';
 import {
@@ -65,6 +70,49 @@ describe('a run-scoped claude session', () => {
     });
     // One spawn, two turns — the whole claim, asserted on the process itself.
     expect(child.kills).toBe(0);
+  });
+
+  it('names each of the user’s messages on its line, which the transcript keeps', async () => {
+    const { spawn, child } = fakeSpawn();
+    const session = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+    }).startSession(CHAT, { runScoped: true });
+    const first = session.startTurn({ ...CHAT, messageId: 'row-1' }, () => {});
+    endTurn(child);
+    await first?.done;
+    session.startTurn({ ...CHAT, messageId: 'row-2' }, () => {});
+
+    expect(
+      child.stdin.written
+        .trim()
+        .split('\n')
+        .map((sent) => (JSON.parse(sent) as { uuid?: string }).uuid),
+    ).toEqual(['row-1', 'row-2']);
+  });
+
+  it('names the plugins its process loaded, as the latest init listed them', async () => {
+    const { spawn, child } = fakeSpawn();
+    const session = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+    }).startSession(CHAT, { runScoped: true });
+    const init = (plugins?: unknown[]): void =>
+      child.stdout.emitData(
+        `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', plugins })}\n`,
+      );
+    session.startTurn(CHAT, () => {});
+    expect(session.loadedHooks).toBeNull();
+
+    init([{ name: 'guard', source: 'guard@market', path: '/p/guard' }]);
+    expect(session.loadedHooks?.plugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
+    ]);
+
+    init();
+    expect(session.loadedHooks?.plugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
+    ]);
   });
 
   it('refuses a turn whose argv would differ, so the caller spawns afresh', async () => {
@@ -784,5 +832,119 @@ describe('a claude session holds its first prompt for the MCP servers', () => {
 
     expect(child.stdin.written).toContain('first');
     expect(child.polls).toBe(0);
+  });
+});
+
+describe("a claude session's scratchpad", () => {
+  const TEMP = realpathSync(tmpdir());
+  const TEMP_ROOT = join(TEMP, `claude-${process.getuid?.()}`);
+  const padOf = (id: string, root = TEMP_ROOT): string =>
+    join(root, '-proj', id, 'scratchpad');
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  let current: SpawnFn;
+  const newAdapter = (): ClaudeAdapter =>
+    new ClaudeAdapter({
+      spawn: (command, args, options) => current(command, args, options),
+      waitForMcpServers: false,
+    });
+
+  /** A process started for a turn, with the id geniro opened its session under. */
+  function started(
+    input: Partial<AgentTurnInput> = {},
+    adapter: ClaudeAdapter = newAdapter(),
+  ) {
+    vi.stubEnv('CLAUDE_CODE_TMPDIR', TEMP);
+    const { spawn, child, captured } = fakeSpawn();
+    current = spawn;
+    const turn = { ...CHAT, ...input };
+    const session = adapter.startSession(turn, { runScoped: true });
+    const handle = session.startTurn(turn, () => {});
+    const args = captured.args ?? [];
+    return {
+      child,
+      session,
+      handle,
+      held:
+        input.resumeSessionId ?? args[args.indexOf('--session-id') + 1] ?? '',
+      init: (id: string, scratchpadPath?: string): void =>
+        child.stdout.emitData(
+          `${JSON.stringify({ type: 'system', subtype: 'init', session_id: id, scratchpad_path: scratchpadPath })}\n`,
+        ),
+    };
+  }
+
+  it('is the one named for the id geniro opened the session under, on every turn of a kept process', async () => {
+    const { session, child, handle, held, init } = started();
+    expect(session.scratchpad ?? null).toBeNull();
+    init(held, padOf(held));
+    expect(session.scratchpad).toBe(padOf(held));
+    endTurn(child);
+    await handle?.done;
+
+    session.startTurn({ ...CHAT, prompt: 'second' }, () => {});
+    init(held, padOf(held));
+    expect(session.scratchpad).toBe(padOf(held));
+  });
+
+  it('is none once the CLI moved to a session geniro did not open, until a process is started on it', () => {
+    const { session, held, init } = started();
+    init(held, padOf(held));
+    init('moved-on', padOf('moved-on'));
+    expect(session.scratchpad ?? null).toBeNull();
+
+    const resumed = started({ resumeSessionId: 'moved-on' });
+    resumed.init('moved-on', padOf('moved-on'));
+    expect(resumed.session.scratchpad).toBe(padOf('moved-on'));
+  });
+
+  it('leaves the plugins its process loaded named when the scratchpad is not taken', () => {
+    const { child, session } = started();
+    child.stdout.emitData(
+      `${JSON.stringify({
+        type: 'system',
+        subtype: 'init',
+        session_id: 'moved-on',
+        scratchpad_path: padOf('moved-on'),
+        plugins: [{ name: 'guard', source: 'guard@market', path: '/p/guard' }],
+      })}\n`,
+    );
+    expect(session.scratchpad ?? null).toBeNull();
+    expect(session.loadedHooks?.plugins).toEqual([
+      { key: 'guard@market', installPath: '/p/guard', hooks: null },
+    ]);
+  });
+
+  it('is none for a fork, which answers under an id of its own', () => {
+    const { session, init } = started({ resumeSessionId: 'parent' });
+    init('forked', padOf('forked'));
+    expect(session.scratchpad ?? null).toBeNull();
+  });
+
+  it("is each process's own where one adapter serves two members", () => {
+    const adapter = newAdapter();
+    const first = started({}, adapter);
+    const second = started({}, adapter);
+    first.init(first.held, padOf(first.held));
+    second.init(first.held, padOf(first.held));
+
+    expect(first.session.scratchpad).toBe(padOf(first.held));
+    expect(second.session.scratchpad ?? null).toBeNull();
+  });
+
+  it("is none outside the folder Claude Code keeps its user's temporary files in", () => {
+    const { session, held, init } = started();
+    for (const path of [
+      padOf(held, '/Users/someone'),
+      padOf(held, join(TEMP, 'claude-0')),
+      join(TEMP_ROOT, held, 'scratchpad'),
+      join(TEMP_ROOT, 'a', 'b', held, 'scratchpad'),
+    ]) {
+      init(held, path);
+      expect(session.scratchpad ?? null).toBeNull();
+    }
   });
 });

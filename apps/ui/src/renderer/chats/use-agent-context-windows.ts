@@ -8,7 +8,11 @@ import {
   requestAgentVocabulary,
   vocabularyPart,
 } from './agent-vocabulary-request';
-import { useAgentVocabulary, vocabularyVariant } from './use-agent-vocabulary';
+import {
+  PICKER_REFRESH_MS,
+  useAgentVocabulary,
+  vocabularyVariant,
+} from './use-agent-vocabulary';
 
 /** The listing plus whether it is still being fetched — see `AgentEffortsState`. */
 export type AgentContextWindowsState = AgentContextWindowListing & {
@@ -72,6 +76,7 @@ export function useAgentContextWindows(
     // The cache key's second half: without it a model switch serves the
     // previous model's sizes, which is the defect this whole shape prevents.
     vocabularyVariant(model, configDir),
+    PICKER_REFRESH_MS,
   );
   const listing = items[0] ?? NOTHING_YET;
   return useMemo(() => ({ ...listing, loading }), [listing, loading]);

@@ -1,13 +1,13 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext } from 'react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
-import { localPathOfHref } from './browser/chat-link';
+import { localPathOfHref } from './file-link';
 import {
   imageSizeOf,
-  KnownImageContext,
   LocalImageLoaderContext,
   refusalFor,
 } from './local-image-loader';
+import { PictureFrame, useLocalPicture } from './local-picture';
 import { localPathOf, namesPicture } from './markdown-paths';
 import { TranscriptLink } from './transcript-link';
 
@@ -41,6 +41,32 @@ export function MarkdownImage({
   return <PictureOf key={written} written={written} alt={alt} />;
 }
 
+function readReference(written: string): {
+  reference: string;
+  inline: boolean;
+  notPicture: boolean;
+  refusal: string | null;
+} {
+  const reference = localPathOf(written);
+  const schemeRefusal =
+    reference === '' ? 'no image source' : refusalFor(reference);
+  const inline = reference.startsWith('data:');
+  const notPicture =
+    schemeRefusal === null && !inline && !namesPicture(reference);
+  return {
+    reference,
+    inline,
+    notPicture,
+    refusal: schemeRefusal ?? (notPicture ? 'not a picture' : null),
+  };
+}
+
+/** Whether a caption stands in for a picture's path where no loader reads the file. */
+export function captionHidesPath(src: string, alt: string): boolean {
+  const { inline, refusal } = readReference(src.trim());
+  return alt !== '' && !inline && refusal === null;
+}
+
 function PictureOf({
   written,
   alt,
@@ -49,46 +75,16 @@ function PictureOf({
   alt?: string;
 }): React.JSX.Element {
   const load = useContext(LocalImageLoaderContext);
-  const reference = localPathOf(written);
-  const schemeRefusal =
-    reference === '' ? 'no image source' : refusalFor(reference);
-  const inline = reference.startsWith('data:');
-  const notPicture =
-    schemeRefusal === null && !inline && !namesPicture(reference);
-  const refusal = schemeRefusal ?? (notPicture ? 'not a picture' : null);
-  const known = useContext(KnownImageContext);
-  const [resolved, setResolved] = useState<string | null>(
-    () => known?.(reference)?.url ?? null,
+  const {
+    reference,
+    inline,
+    notPicture,
+    refusal: refused,
+  } = readReference(written);
+  const picture = useLocalPicture(
+    refused !== null || inline || reference === '' ? null : reference,
   );
-  const [failed, setFailed] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (
-      !load ||
-      refusal !== null ||
-      inline ||
-      reference === '' ||
-      (known?.(reference) ?? null) !== null
-    ) {
-      return;
-    }
-    let live = true;
-    setFailed(null);
-    void load(reference)
-      .then((url) => {
-        if (live) {
-          setResolved(url);
-        }
-      })
-      .catch((err: unknown) => {
-        if (live) {
-          setFailed(err instanceof Error ? err.message : 'could not be read');
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [load, reference, refusal, inline]);
+  const refusal = refused ?? picture.refusal;
 
   if (notPicture && localPathOfHref(written) !== null) {
     return (
@@ -108,20 +104,7 @@ function PictureOf({
       </span>
     );
   }
-  if (failed !== null) {
-    return (
-      <span
-        data-slot="markdown-image-unavailable"
-        className="my-1 block w-fit rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
-        could not read {reference}
-      </span>
-    );
-  }
-  const url = inline ? reference : resolved;
-  const size = url === null ? null : imageSizeOf(url);
-  if (url === null) {
-    // Nothing yet — a bare box would be indistinguishable from the failure
-    // above, so the reference itself stands in until the bytes land.
+  if (!inline && picture.value === null && load === null) {
     return (
       <span
         data-slot="markdown-image-loading"
@@ -130,19 +113,35 @@ function PictureOf({
       </span>
     );
   }
-  return (
-    <ZoomableImage
-      imgSlot="markdown-image"
-      src={url}
-      alt={alt}
-      // The reference the agent wrote, not the resolved `data:` URL — a
-      // 200KB base64 string is not a caption. `alt` is preferred where the
-      // agent supplied one, and the inline case has no path to fall back on.
-      title={alt || (inline ? undefined : reference)}
-      className="my-1 block w-fit max-w-full"
-      imgClassName="h-auto max-h-96 max-w-full rounded-lg border border-border object-contain"
-      width={size?.width}
-      height={size?.height}
-    />
-  );
+  const ownSize = (url: string): React.JSX.Element => {
+    const size = imageSizeOf(url);
+    return (
+      <ZoomableImage
+        imgSlot="markdown-image"
+        src={url}
+        alt={alt}
+        // The reference the agent wrote, not the resolved `data:` URL — a
+        // 200KB base64 string is not a caption. `alt` is preferred where the
+        // agent supplied one, and the inline case has no path to fall back on.
+        title={alt || (inline ? undefined : reference)}
+        className="my-1 block w-fit max-w-full"
+        imgClassName="h-auto max-h-96 max-w-full rounded-lg border border-border object-contain"
+        width={size?.width}
+        height={size?.height}
+      />
+    );
+  };
+  if (!inline && (picture.framed || picture.value === null)) {
+    return (
+      <PictureFrame
+        picture={picture}
+        path={reference}
+        name={alt || reference}
+        slot="markdown-image"
+        className="my-1"
+        ownSize={ownSize}
+      />
+    );
+  }
+  return ownSize(inline ? reference : picture.value!);
 }

@@ -5,7 +5,15 @@ import { LiveTextarea } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { SHELF_ACTION_CLASS, SHELF_STATIC_COUNTER_CLASS } from './shelf-chip';
+import { goesByItself } from './queued-message-store';
+import {
+  SHELF_ACTION_CLASS,
+  SHELF_LABEL_CLASS,
+  SHELF_STATIC_COUNTER_CLASS,
+  shelfChip,
+} from './shelf-chip';
+import { useShelfCompact } from './shelf-fit';
+import { ShelfFoldable } from './shelf-foldable';
 import type { SteerOutcomes } from './use-message-queue';
 
 /**
@@ -22,6 +30,8 @@ export interface QueuedStripMessage {
   clientMessageId?: string;
   text: string;
   images: readonly unknown[];
+  /** How many of its pictures a reload lost: the row says so, and waits to be sent by hand. */
+  lostImages?: number;
 }
 
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
@@ -72,6 +82,7 @@ export function QueuedStrip({
   onReorder,
   onSteer,
   advancing = true,
+  awaitsAnswer = false,
   postingIds = NONE_POSTING,
   failedId = null,
 }: {
@@ -148,6 +159,8 @@ export function QueuedStrip({
    * caller whose queue moves on a schedule of its own.
    */
   advancing?: boolean;
+  /** A question card is open: the head goes out after its answer, turn running or not. */
+  awaitsAnswer?: boolean;
   /**
    * The rows whose send is in the air right now. Such a row says so, and its
    * Edit and Remove are withheld: the POST already carries its text, so an
@@ -169,7 +182,10 @@ export function QueuedStrip({
   const steerBlocked = turnInFlight && steerUnavailableReason !== null;
   // Nothing will release the head by itself: paused, or with no turn running
   // whose ending would. Both read the same on a row, so they are drawn alike.
-  const waitsForUser = paused || !advancing;
+  const waitsForUser = paused || (!advancing && !awaitsAnswer);
+  const headNote = awaitsAnswer
+    ? 'kept — a question card is waiting for you'
+    : 'sends when the turn ends';
 
   useEffect(() => {
     if (!steerBlocked) {
@@ -211,6 +227,8 @@ export function QueuedStrip({
     setEditingId(null);
   };
 
+  const headId = messages.find(goesByItself)?.id;
+
   return (
     // `role="group"` is what makes the label below stick: ARIA ignores an
     // accessible name on a generic element.
@@ -221,10 +239,23 @@ export function QueuedStrip({
       className="flex min-w-0 flex-col">
       {messages.map((message, index) => {
         const imageCount = message.images.length;
+        const lostCount = message.lostImages ?? 0;
+        const drawnCount = imageCount || lostCount;
         const label =
           message.text ||
-          (imageCount === 1 ? '1 image' : `${imageCount} images`);
+          (drawnCount === 1 ? '1 image' : `${drawnCount} images`);
+        const nothingLeft = message.text === '' && imageCount === 0;
+        const lostNote =
+          lostCount === 0
+            ? null
+            : `${lostCount === 1 ? 'Its picture was' : 'Its pictures were'} too large to keep when the page reloaded. ${
+                nothingLeft
+                  ? 'Remove it and attach the picture again.'
+                  : 'Send it without, or remove it and write it again.'
+              }`;
         const position = index + 1;
+        const isHead = message.id === headId;
+        const rowWaits = waitsForUser || !goesByItself(message);
         // A POST in the air reads exactly as a Send-now in progress does —
         // which it may well be — so it takes that state's word and outranks
         // whatever the press last reported.
@@ -331,9 +362,11 @@ export function QueuedStrip({
                 <span className="flex items-center gap-1.5">
                   <Clock aria-hidden="true" className="size-3 shrink-0" />
                   Editing message {position} —{' '}
-                  {waitsForUser
+                  {rowWaits
                     ? 'it waits for you to send it'
-                    : 'it goes out when this turn ends'}
+                    : awaitsAnswer
+                      ? 'it goes out after you answer the question'
+                      : 'it goes out when this turn ends'}
                 </span>
                 <LiveTextarea
                   ref={inputRef}
@@ -403,6 +436,9 @@ export function QueuedStrip({
                   className={cn(
                     'flex min-h-[34px] items-center gap-2 pl-2 pr-1.5',
                     index > 0 && 'border-t border-border',
+                    // A phone's row cannot hold a failed message beside its
+                    // words, and Retry is pressed on the whole of it.
+                    failed && 'max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-1',
                   )}>
                   {/* The grip REPLACES the clock rather than joining it. The
                     clock said "this is waiting", which the strip's own heading,
@@ -444,7 +480,11 @@ export function QueuedStrip({
                     <GripVertical className="size-3 shrink-0" />
                   </Button>
                   <span
-                    className="min-w-[2.5rem] flex-auto truncate"
+                    className={cn(
+                      'min-w-[2.5rem] flex-auto truncate',
+                      failed &&
+                        'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
+                    )}
                     title={message.text}>
                     {label}
                   </span>
@@ -463,12 +503,15 @@ export function QueuedStrip({
                     one-line box clips, rather than shrinking to an ellipsis
                     that reads as a stray mark (the empty first item is what
                     lets it wrap at all). A stated note stays whole. */}
-                  {stated || !waitsForUser ? (
+                  {stated || !rowWaits ? (
                     <span
                       data-slot="queued-note"
                       className={cn(
                         'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
                         stated ? 'shrink-0' : 'shrink-[1000]',
+                        failed && 'max-sm:mr-auto max-sm:pl-10',
+                        // Never fits a phone's row; the shelf's count says it.
+                        !stated && awaitsAnswer && isHead && 'max-sm:hidden',
                       )}>
                       <span aria-hidden="true" className="h-full w-0" />
                       {/* The outcome of a Send-now outranks the standing "sends
@@ -491,7 +534,7 @@ export function QueuedStrip({
                         <span className="whitespace-nowrap">
                           sending failed
                         </span>
-                      ) : !waitsForUser ? (
+                      ) : !rowWaits ? (
                         // The when-note is a PROMISE, and a queue that waits for the
                         // user — paused, or with no turn running whose ending would
                         // send it — does not make it. There this note is gone rather
@@ -501,15 +544,12 @@ export function QueuedStrip({
                         // fact is the queue strip saying it twice on one line.
                         <span
                           data-slot="queued-when"
-                          title={
-                            index === 0
-                              ? 'sends when the turn ends'
-                              : 'after the first'
-                          }
-                          className="whitespace-nowrap">
-                          {index === 0
-                            ? 'sends when the turn ends'
-                            : 'after the first'}
+                          title={isHead ? headNote : 'after the first'}
+                          className={cn(
+                            'whitespace-nowrap',
+                            awaitsAnswer && isHead && 'text-attention',
+                          )}>
+                          {isHead ? headNote : 'after the first'}
                         </span>
                       ) : null}
                     </span>
@@ -536,24 +576,33 @@ export function QueuedStrip({
                     // stays hoverable (see above), and a second press would send
                     // the same message twice.
                     aria-disabled={
-                      steerBlocked || steer === 'sending' || refusal !== null
+                      steerBlocked ||
+                      steer === 'sending' ||
+                      refusal !== null ||
+                      nothingLeft
                     }
                     title={
                       refusal !== null
                         ? refusal
-                        : !turnInFlight
-                          ? `${sendWord} — it starts the next turn`
-                          : (steerUnavailableReason ??
-                            (steerInterrupts
-                              ? `${sendWord} — this stops what the agent is doing and answers this instead`
-                              : `${sendWord} — into the turn already running`))
+                        : nothingLeft && lostNote !== null
+                          ? lostNote
+                          : !turnInFlight
+                            ? `${sendWord} — it starts the next turn`
+                            : (steerUnavailableReason ??
+                              (steerInterrupts
+                                ? `${sendWord} — this stops what the agent is doing and answers this instead`
+                                : `${sendWord} — into the turn already running`))
                     }
                     onClick={() => {
                       if (steerBlocked) {
                         setExplainedId(message.id);
                         return;
                       }
-                      if (steer === 'sending' || refusal !== null) {
+                      if (
+                        steer === 'sending' ||
+                        refusal !== null ||
+                        nothingLeft
+                      ) {
                         return;
                       }
                       onSteer(message.id);
@@ -608,11 +657,16 @@ export function QueuedStrip({
                 </div>
                 {/* Below the controls rather than among them, so a row with no
                     reason keeps its one line at every width. */}
-                {(heldReason ?? blockedReason) !== null ? (
+                {(heldReason ?? blockedReason ?? lostNote) !== null ? (
                   <p
                     data-slot="queued-refusal"
-                    className="break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug text-hint">
-                    {heldReason ?? blockedReason}
+                    className={cn(
+                      'break-words pb-[6px] pl-[42px] pr-1.5 text-[11.5px] leading-snug',
+                      (heldReason ?? blockedReason) === null
+                        ? 'text-warning'
+                        : 'text-hint',
+                    )}>
+                    {heldReason ?? blockedReason ?? lostNote}
                   </p>
                 ) : null}
               </>
@@ -633,72 +687,109 @@ export function QueuedStrip({
  */
 export function QueueSummary({
   count,
-  paused,
+  paused: pausedByUser,
   onTogglePause,
   flowingNote = 'the next goes out when this turn ends',
   waitingNote = 'nothing is running, so the next waits for you to send it',
   advancing = true,
+  awaitsAnswer = false,
 }: {
   count: number;
   paused: boolean;
-  /** Hold the queue, or let it flow again. */
-  onTogglePause: () => void;
+  /** Hold the queue, or let it flow again; null where no message of it goes by itself. */
+  onTogglePause: (() => void) | null;
   /** When the next message leaves an unpaused queue, after the count. */
   flowingNote?: string;
   /** Why nothing leaves an unpaused queue by itself, after the count. */
   waitingNote?: string;
   /** Whether a running turn's ending will release the head (`QueuedStrip`'s). */
   advancing?: boolean;
+  /** `QueuedStrip`'s. */
+  awaitsAnswer?: boolean;
 }): React.JSX.Element | null {
+  const compact = useShelfCompact();
   if (count === 0) {
     return null;
   }
   // Both forms spelled out rather than derived with an `s`: this app has
   // shipped `2 categorys` to the screen once already.
   const waiting = count === 1 ? '1 message' : `${count} messages`;
-  const explanation = paused
-    ? `Queue paused — ${waiting} held until you send them`
-    : advancing
-      ? `${waiting} queued — ${flowingNote}`
-      : `${waiting} queued — ${waitingNote}`;
-  const summary = paused
-    ? `${count} held`
-    : advancing
-      ? `${count} queued`
-      : `${count} waiting for you`;
+  const paused = pausedByUser || onTogglePause === null;
+  const explanation =
+    onTogglePause === null
+      ? `${waiting} held until you send or remove ${count === 1 ? 'it' : 'them'}`
+      : paused
+        ? `Queue paused — ${waiting} held until you send them`
+        : awaitsAnswer
+          ? `${waiting} queued — the next goes out after you answer the question`
+          : advancing
+            ? `${waiting} queued — ${flowingNote}`
+            : `${waiting} queued — ${waitingNote}`;
+  const word = paused
+    ? 'held'
+    : awaitsAnswer
+      ? 'waiting for your answer'
+      : advancing
+        ? 'queued'
+        : 'waiting for you';
+  // Folded, the words that say the queue waits for the user are gone: the fill says it.
+  const waitingOnUser = compact && !paused && (awaitsAnswer || !advancing);
+  const summaryClass = waitingOnUser
+    ? shelfChip({ role: 'counter', tone: 'attention', interactive: false })
+    : SHELF_STATIC_COUNTER_CLASS;
+  const face = (
+    <>
+      <Clock aria-hidden="true" className="shrink-0 text-muted-foreground" />
+      <span aria-hidden="true" className="tabular-nums">
+        {count}
+        <span className={SHELF_LABEL_CLASS}> {word}</span>
+      </span>
+      <span className="sr-only">{explanation}</span>
+    </>
+  );
   return (
     <>
-      <span
-        data-slot="queue-summary"
-        title={explanation}
-        className={SHELF_STATIC_COUNTER_CLASS}>
-        <Clock aria-hidden="true" className="shrink-0 text-muted-foreground" />
-        <span aria-hidden="true" className="tabular-nums">
-          {summary}
-        </span>
-        <span className="sr-only">{explanation}</span>
-      </span>
+      <ShelfFoldable
+        slot="queue-summary"
+        label={explanation}
+        panelLabel="Queued messages"
+        className={summaryClass}
+        face={face}
+        wide={
+          <span
+            data-slot="queue-summary"
+            title={explanation}
+            className={summaryClass}>
+            {face}
+          </span>
+        }>
+        <p className="m-0 max-w-[20rem] text-xs">{explanation}</p>
+      </ShelfFoldable>
       {/* A toggle button rather than a Switch: a switch belongs to a settings
           row with a label beside it, and this states its own action in the
           word on it. `aria-pressed` makes it a toggle to a screen reader. */}
-      <button
-        type="button"
-        data-slot="queue-pause"
-        aria-pressed={paused}
-        className={cn(SHELF_ACTION_CLASS, 'shrink-0 cursor-pointer')}
-        title={
-          paused
-            ? 'Resume — the queue empties itself again as turns end'
-            : 'Pause — nothing leaves the queue until you send it'
-        }
-        onClick={onTogglePause}>
-        {paused ? (
-          <Play aria-hidden="true" className="shrink-0" />
-        ) : (
-          <Pause aria-hidden="true" className="shrink-0" />
-        )}
-        {paused ? 'Resume' : 'Pause'}
-      </button>
+      {onTogglePause === null ? null : (
+        <button
+          type="button"
+          data-slot="queue-pause"
+          aria-pressed={paused}
+          className={cn(SHELF_ACTION_CLASS, 'shrink-0 cursor-pointer')}
+          title={
+            paused
+              ? 'Resume — the queue empties itself again as turns end'
+              : 'Pause — nothing leaves the queue until you send it'
+          }
+          onClick={onTogglePause}>
+          {paused ? (
+            <Play aria-hidden="true" className="shrink-0" />
+          ) : (
+            <Pause aria-hidden="true" className="shrink-0" />
+          )}
+          <span className={SHELF_LABEL_CLASS}>
+            {paused ? 'Resume' : 'Pause'}
+          </span>
+        </button>
+      )}
     </>
   );
 }

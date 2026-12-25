@@ -6,6 +6,7 @@ import { TeamsModule } from '../teams/teams.module';
 import { StatsController } from './controllers/stats.controller';
 import { LineBaselineDao } from './dao/line-baseline.dao';
 import { MemberAssessmentDao } from './dao/member-assessment.dao';
+import { MemberCommitDao } from './dao/member-commit.dao';
 import { MetricLedgerDao } from './dao/metric-ledger.dao';
 import { TeamRecommendationDao } from './dao/team-recommendation.dao';
 import { TeamVersionDao } from './dao/team-version.dao';
@@ -13,6 +14,7 @@ import { UsageActivityDao } from './dao/usage-activity.dao';
 import { UsageCounterDao } from './dao/usage-counter.dao';
 import { UsageEventDao } from './dao/usage-event.dao';
 import { HeldWorkSweepService } from './services/held-work-sweep.service';
+import { MemberCommitsService } from './services/member-commits.service';
 import { RecommendationLedgerService } from './services/recommendation-ledger.service';
 import { RunOutcomeLedgerService } from './services/run-outcome-ledger.service';
 import { ScriptTurnsService } from './services/script-turns.service';
@@ -25,6 +27,7 @@ import { ThreadMetricsLedgerService } from './services/thread-metrics-ledger.ser
 import { ToolCallLogRetentionService } from './services/tool-call-log-retention.service';
 import { ToolUsageService } from './services/tool-usage.service';
 import { UsageActivityRecorderService } from './services/usage-activity-recorder.service';
+import { UsageAnalysisReconcileService } from './services/usage-analysis-reconcile.service';
 import { UsageBackfillService } from './services/usage-backfill.service';
 import { UsageCounterService } from './services/usage-counter.service';
 import { UsageCounterBackfillService } from './services/usage-counter-backfill.service';
@@ -55,6 +58,8 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
   imports: [AgentsModule, TeamsModule, ProjectsModule],
   controllers: [StatsController],
   providers: [
+    MemberCommitDao,
+    MemberCommitsService,
     UsageEventDao,
     UsageActivityDao,
     LineBaselineDao,
@@ -81,6 +86,7 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     UsageRegistryService,
     UsageCounterBackfillService,
     UsageOriginRecountService,
+    UsageAnalysisReconcileService,
     UsageObserverService,
     ToolCallLogRetentionService,
     ToolUsageService,

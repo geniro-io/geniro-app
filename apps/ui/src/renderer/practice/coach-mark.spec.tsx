@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubTopLayer } from '../__tests__/stub-top-layer';
 import { CoachMark } from './coach-mark';
 
 (
@@ -62,15 +63,6 @@ async function mount(onStop: () => void): Promise<void> {
 }
 
 describe('CoachMark', () => {
-  it('asks to find the thread when it is not on screen', async () => {
-    await mount(vi.fn());
-
-    expect(
-      container.querySelector('[data-slot="practice-coach-bubble"]')
-        ?.textContent,
-    ).toContain('Open Chats and find “Fix the login bug” in the list.');
-  });
-
   it('ends on Escape', async () => {
     const onStop = vi.fn();
     await mount(onStop);
@@ -84,28 +76,40 @@ describe('CoachMark', () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
-  it('ends on Stop', async () => {
-    const onStop = vi.fn();
-    await mount(onStop);
-
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="practice-coach-bubble"] button',
-        )
-        ?.click();
-    });
-
-    expect(onStop).toHaveBeenCalledOnce();
-  });
-
-  it('names the step and its number above the text', async () => {
-    await mount(vi.fn());
-
-    expect(
-      container.querySelector('[data-slot="practice-coach-heading"]')
-        ?.textContent,
-    ).toBe('1 of 7 · Pin a thread');
+  it('stands over a dialog that opened after it once its target is there', async () => {
+    const layer = stubTopLayer();
+    const dialog = document.createElement('div');
+    const create = document.createElement('button');
+    create.dataset.tour = 'project-create';
+    create.checkVisibility = () => true;
+    create.getBoundingClientRect = () => rectAt(300, 30);
+    dialog.append(create);
+    try {
+      await act(async () => {
+        root.render(
+          <CoachMark
+            step="project"
+            context={{
+              runId: null,
+              title: null,
+              projectName: null,
+              runsAsTeam: false,
+              teamName: null,
+            }}
+            onStop={vi.fn()}
+          />,
+        );
+      });
+      document.body.append(dialog);
+      dialog.showPopover();
+      await vi.waitFor(() =>
+        expect(layer.shown.at(-1)?.dataset.slot).toBe('practice-coach'),
+      );
+      expect(layer.shown.indexOf(dialog)).toBeGreaterThan(0);
+    } finally {
+      dialog.remove();
+      layer.restore();
+    }
   });
 
   it('keeps the bubble out of the practice column when its target sits beside it', async () => {

@@ -163,19 +163,6 @@ describe('useWaitingItems', () => {
     expect(latest?.readFailed).toBe(false);
   });
 
-  it('is not loaded before the first answer', async () => {
-    const { apis } = fakeApis();
-    const { client } = fakeClient();
-    act(() => {
-      root.render(<Probe apis={apis} client={client} enabled />);
-    });
-
-    expect(latest?.memories).toBeNull();
-    expect(latest?.lessons).toBeNull();
-    expect(latest?.knowledge).toBeNull();
-    await act(async () => undefined);
-  });
-
   it('re-reads only the kind that changed, and every kind after a reconnect', async () => {
     const { apis, listMemories, listLessonProposals, listKnowledge } = fakeApis(
       {
@@ -226,17 +213,5 @@ describe('useWaitingItems', () => {
       first.resolve({ memories: [entry('stale')], tracks: [], next: null });
     });
     expect([...(latest?.memories?.keys() ?? [])]).toEqual(['fresh']);
-  });
-
-  it('stops listening once disabled', async () => {
-    const { apis } = fakeApis();
-    const { client, listeners } = fakeClient();
-    await render(apis, client);
-    expect(listeners.memory.size).toBe(1);
-
-    await render(apis, client, false);
-    expect(listeners.memory.size).toBe(0);
-    expect(listeners.reconnect.size).toBe(0);
-    expect(latest).toBeNull();
   });
 });

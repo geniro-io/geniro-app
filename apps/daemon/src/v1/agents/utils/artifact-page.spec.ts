@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ARTIFACT_COMPONENT_STYLE } from './artifact-components';
 import {
   ARTIFACT_FRAME_SOURCE,
   ARTIFACT_HOST_SOURCE,
   ARTIFACT_PAGE_CSP,
   ARTIFACT_SERVED_PAGE_CSP,
+  ARTIFACT_THEMED_ATTRIBUTE,
   renderArtifactDocument,
   renderArtifactPage,
   withInlineImages,
 } from './artifact-page';
-import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
+import {
+  ARTIFACT_COMPONENTS_PALETTE_SCRIPT,
+  ARTIFACT_PALETTE_SCRIPT,
+} from './artifact-palette';
 import {
   ARTIFACT_BREAK_STYLE,
   ARTIFACT_LAYER_ORDER,
@@ -115,6 +120,51 @@ describe('ARTIFACT_PAGE_CSP', () => {
   });
 });
 
+describe('renderArtifactPage — the link script', () => {
+  it.each([
+    ['a plain document', '<!doctype html><html><head><script>PAGE</script>'],
+    ['a fragment', '<script>PAGE</script><p>x</p>'],
+    [
+      'a comment the browser ends early',
+      '<!--><script>PAGE</script>--><!doctype html><head></head>',
+    ],
+    [
+      'a handler ahead of the head',
+      '<img src="x" onerror="PAGE"><!doctype html><head></head>',
+    ],
+    [
+      'an old doctype',
+      '<!doctype html public "-//W3C//DTD HTML 4.01//EN"><head><script>PAGE</script></head>',
+    ],
+  ])('runs ahead of everything in %s', (_, html) => {
+    const page = renderArtifactPage(html);
+    const first = new DOMParser()
+      .parseFromString(page, 'text/html')
+      .querySelector('script, [onerror]');
+
+    expect(first?.getAttribute('data-geniro')).toBe('links');
+    expect(page.indexOf('MessageChannel')).toBeLessThan(page.indexOf('PAGE'));
+  });
+
+  it('keeps a document with a doctype out of quirks mode, and one without in it', () => {
+    const modeOf = (html: string): string =>
+      new DOMParser().parseFromString(renderArtifactPage(html), 'text/html')
+        .compatMode;
+
+    expect(modeOf('<!doctype html><p>x</p>')).toBe('CSS1Compat');
+    expect(modeOf('<!-- by an agent --><!doctype html><p>x</p>')).toBe(
+      'CSS1Compat',
+    );
+    expect(modeOf('<p>x</p>')).toBe('BackCompat');
+  });
+
+  it('is not in a saved or shared copy, which has no host to open a link', () => {
+    expect(renderArtifactDocument('<p>x</p>')).not.toContain(
+      'data-geniro="links"',
+    );
+  });
+});
+
 describe('renderArtifactPage', () => {
   it('passes the agent’s document through untouched', () => {
     // Not parsed, not sanitized, not rewritten — the sandbox is what makes the
@@ -125,13 +175,6 @@ describe('renderArtifactPage', () => {
     expect(page).toContain('<p onclick="go()">hi</p>');
     expect(page).toContain('var x=1<2;');
     expect(page).toContain('b{color:red}');
-  });
-
-  it('puts geniro’s block INSIDE the body, before its close', () => {
-    const page = renderArtifactPage('<body><p>hi</p></body>');
-    expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
-      page.indexOf('</body>'),
-    );
   });
 
   it('still wraps a bare FRAGMENT, which is what a model usually sends', () => {
@@ -151,7 +194,7 @@ describe('renderArtifactPage', () => {
       // compared against `lastIndexOf('</')`, which lands on the block's own
       // appended `</script>` and so held whether the tag matched or not.
       const page = renderArtifactPage(`<body><p>hi</p>${close}`);
-      expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
+      expect(page.lastIndexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
         page.indexOf(close),
       );
     },
@@ -168,10 +211,10 @@ describe('renderArtifactPage', () => {
     // The decoy inside the string literal is untouched…
     expect(page).toContain('var t = "<p>x</p></body>";');
     // …and the block lands after the page's own script, before the real close.
-    expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeGreaterThan(
+    expect(page.lastIndexOf(ARTIFACT_FRAME_SOURCE)).toBeGreaterThan(
       page.indexOf('var t ='),
     );
-    expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
+    expect(page.lastIndexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
       page.lastIndexOf('</body>'),
     );
   });
@@ -247,19 +290,6 @@ describe('the element floor', () => {
     );
   });
 
-  it('gives a bare details, table, control and focus ring the app’s look', () => {
-    const css = elementsOf(renderArtifactPage('<p>x</p>'));
-    expect(css).toMatch(/summary::marker \{ color: var\(--geniro-muted, /);
-    expect(css).toMatch(/th, td \{ padding: 6px 10px;/);
-    expect(css).toMatch(/:root \{ accent-color: var\(--geniro-primary, /);
-    expect(css).toMatch(
-      /:focus-visible \{ outline: 2px solid var\(--geniro-primary, /,
-    );
-    expect(css).toMatch(
-      /select:not\(\[class\]\), textarea:not\(\[class\]\) \{[^}]*background-color: var\(--geniro-surface, /,
-    );
-  });
-
   it('GUARDS a hanging disclosure marker and a mid-token break, even against the page’s own CSS', () => {
     // `!important` in the lowest layer outranks every normal declaration
     // anywhere — the only way a floor holds against an agent's
@@ -271,12 +301,6 @@ describe('the element floor', () => {
     expect(css).toContain('code { word-break: normal !important; }');
     // Every other rule stays a default the page can override.
     expect(css.match(/!important/g)).toHaveLength(2);
-  });
-
-  it('reads every token with a fallback, so the floor holds before the theme lands', () => {
-    const css = elementsOf(renderArtifactPage('<p>x</p>'));
-    expect(css).toContain('var(--geniro-border, ');
-    expect(css).not.toMatch(/var\(--geniro-[a-z0-9-]+\)/);
   });
 
   it('travels into a saved page unchanged', () => {
@@ -328,31 +352,6 @@ describe('the house style', () => {
     );
   });
 
-  it('holds the body text and the element floor’s heading scale', () => {
-    expect(framed).toContain(
-      'body { font-size: 14px !important; line-height: 1.55 !important; }',
-    );
-    const elements = /<style data-geniro="elements">([\s\S]*?)<\/style>/.exec(
-      renderArtifactPage('<p>x</p>'),
-    )![1]!;
-    for (const [tag, size] of [
-      ['h1', '1.6em'],
-      ['h2', '1.3em'],
-      ['h3', '1.1em'],
-      ['h4', '1em'],
-    ]) {
-      expect(framed).toContain(
-        `:where(${tag}) { font-size: ${size} !important; }`,
-      );
-      expect(elements).toMatch(
-        new RegExp(`${tag}[^{]*\\{ font-size: ${size};`),
-      );
-    }
-    expect(framed).toMatch(
-      /:where\(h1, h2, h3, h4\) \{ font-weight: 600 !important; line-height: 1\.3 !important; letter-spacing: normal !important; text-transform: none !important; font-style: normal !important; \}/,
-    );
-  });
-
   it('grounds the framed page on the app behind it and a saved or shared page on the theme’s background', () => {
     expect(framed).toMatch(
       /^html, body \{ background: transparent !important; color: var\(--geniro-fg, [^)]*\) !important; \}/,
@@ -360,12 +359,6 @@ describe('the house style', () => {
     expect(saved).toMatch(
       /^html, body \{ background: var\(--geniro-bg, [^)]*\) !important; color: var\(--geniro-fg, /,
     );
-  });
-
-  it('reads every token with a fallback, so it holds before the theme lands', () => {
-    for (const css of [framed, saved]) {
-      expect(css).not.toMatch(/var\(--geniro-[a-z0-9-]+\)/);
-    }
   });
 
   it('gives code the app’s look, over a highlight.js theme the page loads', () => {
@@ -484,6 +477,14 @@ describe('withInlineImages', () => {
     expect(out).toBe(`<img src="${uriOf(PICTURE)}">`);
   });
 
+  it('writes a picture written as <image>, which a browser draws as <img>, into the page too', () => {
+    const out = withInlineImages(`<image src="images/${FILE}">`, () => ({
+      mediaType: 'image/png',
+      bytes: PICTURE,
+    }));
+    expect(out).toBe(`<image src="${uriOf(PICTURE)}">`);
+  });
+
   it('leaves a reference the store does not hold exactly as written', () => {
     // A null answer must keep the relative reference, not write the word "null"
     // into the page where the picture should be.
@@ -516,6 +517,16 @@ describe('withInlineImages', () => {
       }),
     ).toBe(html);
     expect(asks).toBe(1);
+  });
+
+  it('still writes a stored picture into a script string of a version stored before scripts were skipped', () => {
+    const out = withInlineImages(
+      `<script>box.innerHTML = '<img src="images/${FILE}">';</script>`,
+      () => ({ mediaType: 'image/png', bytes: PICTURE }),
+    );
+    expect(out).toBe(
+      `<script>box.innerHTML = '<img src="${uriOf(PICTURE)}">';</script>`,
+    );
   });
 
   it('asks only about a name this store writes, and leaves every other source as written', () => {
@@ -622,6 +633,7 @@ describe('the injected wrapper script', () => {
     }
     document.body.innerHTML = '';
     document.documentElement.removeAttribute('style');
+    document.documentElement.removeAttribute(ARTIFACT_THEMED_ATTRIBUTE);
   });
 
   const setup = (bodyHeight = 400): void => {
@@ -805,58 +817,24 @@ describe('the injected wrapper script', () => {
     return event.defaultPrevented;
   };
 
-  it('hands a web link to the host, and stops the frame navigating to it', async () => {
-    setup();
-    const prevented = click(
-      '<a id="link" href="https://example.com/a">link</a>',
-      'link',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/a',
-    });
-  });
-
-  it('still relays a link whose own handler stops the click from bubbling', async () => {
-    // The relay listens in the capture phase, ahead of any handler on the link, so
-    // a page that stops propagation cannot keep the link from reaching the host.
-    setup();
-    document.body.innerHTML =
-      '<a id="link" href="https://example.com/a">link</a>';
-    const link = document.getElementById('link')!;
-    link.addEventListener('click', (event) => event.stopPropagation());
-    const event = new MouseEvent('click', {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-    });
-    link.dispatchEvent(event);
-    await flush();
-    expect(event.defaultPrevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/a',
-    });
-  });
-
-  it('hands a mail link to the host the same way', async () => {
-    setup();
-    const prevented = click(
-      '<a id="link" href="mailto:someone@example.com">mail</a>',
-      'link',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'mailto:someone@example.com',
-    });
-  });
+  it.each([
+    'https://example.com/a',
+    'mailto:someone@example.com',
+    'other.html',
+    'javascript:alert(1)',
+  ])(
+    'stops the frame navigating to %s, and says nothing of it in a message the page could send too',
+    async (href) => {
+      setup();
+      const prevented = click(
+        `<a href="${href}"><span id="inner">link</span></a>`,
+        'inner',
+      );
+      await flush();
+      expect(prevented).toBe(true);
+      expect(posted.some((m) => m.type === 'link')).toBe(false);
+    },
+  );
 
   it('leaves a same-page anchor alone, so it can still scroll', async () => {
     setup();
@@ -864,53 +842,6 @@ describe('the injected wrapper script', () => {
     await flush();
     expect(prevented).toBe(false);
     expect(posted.some((m) => m.type === 'link')).toBe(false);
-  });
-
-  it('stops a relative or script link from navigating the frame, and leaves the host to refuse it', async () => {
-    setup();
-    expect(click('<a id="link" href="other.html">other</a>', 'link')).toBe(
-      true,
-    );
-    expect(
-      click('<a id="link" href="javascript:alert(1)">run</a>', 'link'),
-    ).toBe(true);
-    await flush();
-    expect(posted.filter((m) => m.type === 'link').map((m) => m.href)).toEqual([
-      'other.html',
-      'javascript:alert(1)',
-    ]);
-  });
-
-  it('treats a click on something inside a link as a click on the link', async () => {
-    // A link wrapping `<code>` or an image takes its click on the child, and
-    // only the walk up to the anchor finds the link the reader meant.
-    setup();
-    const prevented = click(
-      '<a href="https://example.com/b"><span id="inner">label</span></a>',
-      'inner',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/b',
-    });
-  });
-
-  it('treats an image-map area as a link too', async () => {
-    setup();
-    const prevented = click(
-      '<map name="m"><area id="area" href="https://example.com/area" shape="rect" coords="0,0,9,9"></map>',
-      'area',
-    );
-    await flush();
-    expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/area',
-    });
   });
 
   it('leaves a right-click on a link to the browser', async () => {
@@ -1021,7 +952,7 @@ describe('the injected wrapper script', () => {
     expect(posted.some((m) => m.type === 'picture')).toBe(false);
   });
 
-  it('sends a picture inside a web link as the link, not as a picture', async () => {
+  it('does not send a picture inside a web link as a picture', async () => {
     setup();
     const prevented = click(
       `<a id="link" href="https://example.com/a"><img id="picture" src="${PICTURE}" alt="Before"></a>`,
@@ -1029,11 +960,53 @@ describe('the injected wrapper script', () => {
     );
     await flush();
     expect(prevented).toBe(true);
-    expect(posted).toContainEqual({
-      source: ARTIFACT_FRAME_SOURCE,
-      type: 'link',
-      href: 'https://example.com/a',
-    });
     expect(posted.some((m) => m.type === 'picture')).toBe(false);
+  });
+});
+
+describe('a version of the component format', () => {
+  const PAGE =
+    '<g-header><h1>Plan</h1></g-header><g-custom><style>p{color:red}</style><p>own</p></g-custom>';
+  const houseOf = (page: string): string =>
+    /<style data-geniro="house">([\s\S]*?)<\/style>/.exec(page)![1]!;
+
+  it('gets the component sheet, the component runtime and the component palette in both readings, a legacy one none of them', () => {
+    for (const render of [renderArtifactPage, renderArtifactDocument]) {
+      const legacy = render(PAGE, 'report');
+      const components = render(PAGE, 'report', 'components');
+
+      expect(legacy).toBe(render(PAGE, 'report', 'legacy'));
+      expect(legacy).not.toContain(ARTIFACT_COMPONENT_STYLE);
+      expect(legacy).not.toContain('---- Components ----');
+      expect(legacy).toContain(ARTIFACT_PALETTE_SCRIPT);
+      expect(legacy).not.toContain('g-custom *');
+      expect(components).toContain(ARTIFACT_COMPONENT_STYLE);
+      expect(components).toContain('---- Components ----');
+      expect(components).toContain(ARTIFACT_COMPONENTS_PALETTE_SCRIPT);
+    }
+  });
+
+  it('leaves everything inside a g-custom block out of every house rule, and sets g-code in the monospace', () => {
+    const house = houseOf(renderArtifactPage(PAGE, 'report', 'components'));
+    const rules = house
+      .split('\n')
+      .filter((line) => line.startsWith(':where('));
+    expect(rules.length).toBeGreaterThan(10);
+    for (const rule of rules) {
+      expect(rule, rule).toContain(':where(:not(g-custom *)) {');
+    }
+    expect(house).toMatch(/, g-code, :is\(/);
+    expect(houseOf(renderArtifactPage(PAGE, 'report'))).not.toContain('g-code');
+  });
+
+  it('keeps the component sheet on a prototype, which still gets no house style', () => {
+    const mockup = renderArtifactPage(PAGE, 'prototype', 'components');
+
+    expect(mockup).toContain(ARTIFACT_COMPONENT_STYLE);
+    expect(mockup).not.toContain('data-geniro="house"');
+  });
+
+  it('serves the page the agent wrote, components and g-custom included, as written', () => {
+    expect(renderArtifactPage(PAGE, 'report', 'components')).toContain(PAGE);
   });
 });

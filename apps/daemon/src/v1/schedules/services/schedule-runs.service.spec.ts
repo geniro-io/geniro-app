@@ -89,6 +89,7 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
       state: 'started',
       runId: 'r1',
       dueAt: new Date(2030, 0, 15, 9),
+      createdAt: new Date(Date.now() - 60_000),
     });
     await expect(h.fires.runNow(scheduleId)).rejects.toMatchObject({
       errorCode: 'SCHEDULE_RUN_ACTIVE',
@@ -202,7 +203,7 @@ describe('ScheduleRunsService.archiveBeyondKept (in-memory sqlite)', () => {
     await db.seedFire(scheduleId, { state: 'done', runId: id });
   };
 
-  it('archives only the settled, idle, seen chats past the newest five', async () => {
+  it('archives only the settled, idle, seen, unpinned chats past the newest five', async () => {
     await chat('r1', { status: 'running' });
     await chat('r2', { attentionAt: new Date(2030, 0, 15, 11), seenAt: null });
     await chat('r3', { archivedAt: new Date(2030, 0, 15, 11) });
@@ -213,6 +214,7 @@ describe('ScheduleRunsService.archiveBeyondKept (in-memory sqlite)', () => {
       seenAt: new Date(2030, 0, 15, 11, 30),
     });
     await chat('r6');
+    await chat('pinned', { pinnedPosition: 0 });
     for (const id of ['r7', 'r8', 'r9', 'r10', 'r11']) {
       await chat(id);
     }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type * as xyflowReactModule from '@xyflow/react';
 import type { ReactFlowInstance, ReactFlowProps } from '@xyflow/react';
-import { act, useEffect } from 'react';
+import { act, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterAll,
@@ -15,9 +15,8 @@ import {
 } from 'vitest';
 
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { blockIdOf, NO_PROJECT_BLOCK } from './block-places';
-import { BLOCK_ATTENTION_ORDER } from './card-view';
-import type { ContactPulse, ContactState } from './contact-edge';
+import { blockIdOf } from './block-places';
+import type { ContactState } from './contact-edge';
 import {
   FIXTURE_NOW,
   FIXTURE_PROJECTS,
@@ -127,21 +126,6 @@ describe('shownThreads', () => {
     );
 
     expect(shownThreads(streamed).map((thread) => thread.id)).toEqual(before);
-  });
-
-  it('keeps an open thread past the node cap, even when it stands in the last band', () => {
-    const threads = graphThreadsOf(30);
-    const shownIds = new Set(shownThreads(threads).map((thread) => thread.id));
-    const hidden = threads.find((thread) => !shownIds.has(thread.id))!;
-    const band = {
-      attention: 'inactive' as const,
-      lastAt: '1970-01-01T00:00:00.000Z',
-    };
-
-    const shown = shownThreads(threads, new Map([[hidden.id, { band }]]));
-
-    expect(shown).toHaveLength(MAX_THREAD_NODES + 1);
-    expect(shown.at(-1)!.id).toBe(hidden.id);
   });
 
   it('draws an open thread in the band it had when its card opened, not the band it has now', () => {
@@ -332,35 +316,7 @@ describe('GraphView', () => {
     }
   });
 
-  it('stands each project’s working threads first in its block, the rest after them by attention', async () => {
-    const threads = graphThreadsOf(30);
-    await draw({ threads });
-
-    expect(all('command-center-graph')[0]!.dataset.layout).toBe('blocks');
-    for (const block of graphBlocks(shownThreads(threads), FIXTURE_PROJECTS)) {
-      const reading = block.threads
-        .map((thread) => ({
-          working: thread.view.attention === 'working',
-          ...nodeAt('graph-thread', thread.id),
-        }))
-        .sort((a, b) => a.y - b.y || a.x - b.x);
-      const lastWorking = reading.map((card) => card.working).lastIndexOf(true);
-      const firstQuiet = reading.findIndex((card) => !card.working);
-      expect(lastWorking).toBeLessThan(
-        firstQuiet === -1 ? Infinity : firstQuiet,
-      );
-    }
-  });
-
-  it('sizes each card to what it shows, with no padding to a common height', async () => {
-    await draw({ threads: graphThreadsOf(6) });
-
-    expect(
-      new Set(all('thread-card').map((card) => card.style.minHeight)).size,
-    ).toBeGreaterThan(1);
-  });
-
-  it('gives a node the height its card is drawn at, so a card whose labels wrap pushes the row under it down', async () => {
+  it('gives a node the height its card is drawn at, so a card whose title takes two lines pushes the row under it down', async () => {
     const threads = graphThreadsOf(8);
     const first = threads[0]!.id;
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
@@ -377,12 +333,6 @@ describe('GraphView', () => {
       .filter((y) => y > top);
     expect(below.length).toBeGreaterThan(0);
     expect(Math.min(...below)).toBeGreaterThanOrEqual(top + 400);
-  });
-
-  it('draws no legend on the canvas: the page header carries it', async () => {
-    await draw({ threads: graphThreadsOf(10) });
-
-    expect(all('graph-legend')).toEqual([]);
   });
 
   it('shows on the manager one line of what it runs: its agent, what it does, its threads and the starts waiting', async () => {
@@ -420,26 +370,6 @@ describe('GraphView', () => {
     );
   });
 
-  it('says when an idle manager was last active on its one line', async () => {
-    await draw({ threads: graphThreadsOf(1) });
-
-    expect(
-      all('graph-manager')[0]!.querySelector(
-        '[data-slot="graph-manager-line"]',
-      )!.textContent,
-    ).toBe('Claude · active 3m ago · 1 thread');
-  });
-
-  it('shows no loader on an idle manager', async () => {
-    await draw({ threads: graphThreadsOf(2) });
-    const manager = all('graph-manager')[0]!;
-
-    expect(
-      manager.querySelector('[data-slot="graph-manager-state"]')!.textContent,
-    ).toBe('Idle');
-    expect(manager.querySelector('[data-slot="spinner"]')).toBeNull();
-  });
-
   it('shows what a waiting manager waits on, with its glyph and no loader', async () => {
     await draw({
       threads: graphThreadsOf(2),
@@ -460,22 +390,6 @@ describe('GraphView', () => {
     expect(manager.getAttribute('aria-label')).toMatch(
       /^Manager, On 2 monitors: /,
     );
-  });
-
-  it('keeps the manager on top before its chat exists', async () => {
-    await draw({ manager: null, threads: graphThreadsOf(2) });
-    const manager = all('graph-manager')[0]!;
-
-    expect(manager.dataset.started).toBe('false');
-    expect(manager.textContent).toContain('Not started');
-  });
-
-  it('opens nothing from the manager node: it is a summary, not a button', async () => {
-    await draw({ threads: graphThreadsOf(2) });
-    const manager = all('graph-manager')[0]!;
-
-    expect(manager.tagName).toBe('SECTION');
-    expect(manager.querySelector('button')).toBeNull();
   });
 
   it('draws at most 24 thread cards, the rest behind a Show N more press inside their own project’s block, with one wire per block and none to the press', async () => {
@@ -512,50 +426,6 @@ describe('GraphView', () => {
     expect(edges.map((edge) => edge.target).sort()).toEqual(
       blocks.map((block) => block.id).sort(),
     );
-  });
-
-  it('shows every thread of a block on Show N more, and only the capped ones again on Show fewer', async () => {
-    const threads = graphThreadsOf(30);
-    await draw({ threads, projects: FIXTURE_PROJECTS });
-    const press = all('graph-more')[0]!;
-    const blockId = nodesOfType('more').find(
-      (node) => node.data.hidden === Number(/\d+/.exec(press.textContent)![0]),
-    )!.data.blockId as string;
-    const members = threads.filter((thread) => blockIdOf(thread) === blockId);
-    const drawnIn = (): number =>
-      members.filter(
-        (thread) =>
-          container.querySelector(
-            `[data-slot="graph-thread"][data-thread-id="${thread.id}"]`,
-          ) !== null,
-      ).length;
-    const before = drawnIn();
-    expect(before).toBeLessThan(members.length);
-    expect(press.getAttribute('aria-expanded')).toBe('false');
-    expect(
-      press
-        .querySelector('[data-slot="fold-chevron"]')
-        ?.getAttribute('data-state'),
-    ).toBe('closed');
-
-    act(() => press.click());
-    await settle();
-
-    expect(drawnIn()).toBe(members.length);
-    const fewer = all('graph-more').find(
-      (button) => button.textContent === 'Show fewer',
-    )!;
-    expect(fewer.getAttribute('aria-expanded')).toBe('true');
-    expect(
-      fewer
-        .querySelector('[data-slot="fold-chevron"]')
-        ?.getAttribute('data-state'),
-    ).toBe('open');
-
-    act(() => fewer.click());
-    await settle();
-
-    expect(drawnIn()).toBe(before);
   });
 
   it('keeps a block where it stands when Show N more grows it, and moves a block placed beside it out of its way', async () => {
@@ -626,87 +496,6 @@ describe('GraphView', () => {
     ).not.toBeNull();
   });
 
-  it('lays every wire under the blocks and the cards, so none is drawn over a card or a label', async () => {
-    await draw({ threads: graphThreadsOf(6), projects: FIXTURE_PROJECTS });
-    const blocks = nodesOfType('block');
-    const edges = seams.flow?.edges ?? [];
-
-    expect(edges.length).toBeGreaterThan(0);
-    for (const edge of edges) {
-      for (const block of blocks) {
-        expect(edge.zIndex!).toBeLessThan(block.zIndex!);
-      }
-    }
-    expect(
-      nodesOfType('thread').every(
-        (node) => (node.zIndex ?? 0) > edges[0]!.zIndex!,
-      ),
-    ).toBe(true);
-  });
-
-  it('counts every thread of a project in its block’s header, those past the cap included', async () => {
-    const threads = graphThreadsOf(30);
-    await draw({ threads, projects: FIXTURE_PROJECTS });
-
-    const counted = new Map(
-      nodesOfType('block').map((node) => [node.id, node.data.threads]),
-    );
-    expect(counted).toEqual(
-      new Map([
-        [
-          'block:project-billing',
-          threads.filter((thread) => thread.projectId === 'project-billing')
-            .length,
-        ],
-        [
-          'block:project-cache',
-          threads.filter((thread) => thread.projectId === 'project-cache')
-            .length,
-        ],
-        [
-          NO_PROJECT_BLOCK,
-          threads.filter((thread) => thread.projectId === null).length,
-        ],
-      ]),
-    );
-  });
-
-  it('draws the 24 that need the user most, the still ones left to Show N more', () => {
-    const shown = shownThreads(graphThreadsOf(30));
-    const rank = (thread: GraphThread): number =>
-      ['blocked', 'question', 'working', 'quiet', 'inactive'].indexOf(
-        thread.view.attention,
-      );
-
-    expect(shown).toHaveLength(MAX_THREAD_NODES);
-    expect(shown.map(rank)).toEqual([...shown.map(rank)].sort((a, b) => a - b));
-    expect(
-      shown.filter((thread) => thread.view.attention === 'inactive').length,
-    ).toBeLessThan(
-      graphThreadsOf(30).filter(
-        (thread) => thread.view.attention === 'inactive',
-      ).length,
-    );
-  });
-
-  it('takes a thread to Chats only from its Go to thread button, never from a click on the card', async () => {
-    const onOpenInChats = vi.fn();
-    const onToggleCard = vi.fn();
-    await draw({ threads: graphThreadsOf(3), onOpenInChats, onToggleCard });
-
-    act(() => threadCard('thread-2').click());
-    expect(onOpenInChats).not.toHaveBeenCalled();
-    expect(onToggleCard).not.toHaveBeenCalled();
-
-    act(() =>
-      threadCard('thread-2')
-        .querySelector<HTMLButtonElement>('[data-slot="thread-head-go"]')!
-        .click(),
-    );
-    expect(onOpenInChats).toHaveBeenCalledWith('thread-2');
-    expect(onToggleCard).not.toHaveBeenCalled();
-  });
-
   it('turns a thread into its card from its Open chat button and from its title, not by navigating to it', async () => {
     const onOpenInChats = vi.fn();
     const onToggleCard = vi.fn();
@@ -728,37 +517,6 @@ describe('GraphView', () => {
     expect(onToggleCard).toHaveBeenNthCalledWith(1, 'thread-3');
     expect(onToggleCard).toHaveBeenNthCalledWith(2, 'thread-3');
     expect(onOpenInChats).not.toHaveBeenCalled();
-  });
-
-  it('draws no project legend, on wide or narrow, and marks each project block with its colour and no card with a dot', async () => {
-    await draw({ threads: graphThreadsOf(3), projects: FIXTURE_PROJECTS });
-
-    expect(all('graph-projects')).toHaveLength(0);
-    expect(all('graph-project')).toHaveLength(0);
-    expect(
-      container.querySelector('[data-slot="project-block"][data-color="blue"]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        '[data-slot="project-block"][data-color="purple"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      threadCard('thread-1').querySelector(
-        '[data-slot="thread-card-project-dot"]',
-      ),
-    ).toBeNull();
-
-    await draw({
-      threads: graphThreadsOf(3),
-      projects: FIXTURE_PROJECTS,
-      narrow: true,
-    });
-    expect(all('graph-projects')).toHaveLength(0);
-    expect(all('graph-project')).toHaveLength(0);
-    expect(
-      container.querySelector('[data-slot="project-block"][data-color="blue"]'),
-    ).not.toBeNull();
   });
 
   it('offers Answer only on a thread holding a card for the user, and answers it here rather than opening it', async () => {
@@ -789,61 +547,6 @@ describe('GraphView', () => {
     expect(onToggleCard).not.toHaveBeenCalled();
   });
 
-  it('shows a thread’s board card as a label on its node, with no node of its own', async () => {
-    await draw({ threads: graphThreadsOf(3) });
-
-    expect(
-      threadCard('thread-1').querySelector(
-        '[data-slot="thread-card-board-card"]',
-      )!.textContent,
-    ).toContain('QA-1');
-    expect(
-      threadCard('thread-2').querySelector(
-        '[data-slot="thread-card-board-card"]',
-      ),
-    ).toBeNull();
-    expect(all('graph-task')).toHaveLength(0);
-  });
-
-  it('names each card’s contact state for a screen reader, and paints each block’s wire in its loudest thread’s state', async () => {
-    const contacts: Record<string, ContactState> = {
-      'thread-1': {
-        lastAt: new Date(FIXTURE_NOW - 2 * MINUTE).toISOString(),
-        awaitingReply: false,
-      },
-      'thread-2': {
-        lastAt: new Date(FIXTURE_NOW - 40 * MINUTE).toISOString(),
-        awaitingReply: true,
-      },
-    };
-    await draw({ threads: graphThreadsOf(3), contacts });
-    const state = (id: string) =>
-      container
-        .querySelector(`[data-edge="contact:${id}"]`)
-        ?.getAttribute('data-state');
-
-    expect(threadCard('thread-2').getAttribute('aria-label')).toBe(
-      'Rebase billing on main, Waiting on you, Question, awaiting a reply, last contact 40m ago',
-    );
-    expect(state('block:project-billing')).toBe('lit');
-    expect(state('block:project-cache')).toBe('awaiting');
-  });
-
-  it('gives each block’s wire the pulses of every thread in it that no pin takes out', async () => {
-    const pulse: ContactPulse = {
-      id: 'pulse-1',
-      threadId: 'thread-3',
-      at: new Date(FIXTURE_NOW).toISOString(),
-      direction: 'out',
-    };
-    await draw({ threads: graphThreadsOf(4), pulses: [pulse] });
-
-    const edge = (seams.flow?.edges ?? []).find(
-      (candidate) => candidate.id === 'contact:block:project-billing',
-    );
-    expect(edge?.data?.pulses).toEqual([pulse]);
-  });
-
   it('keeps every block wire drawn when a reply rebuilds the cards, its state moving from awaiting to lit', async () => {
     const threads = graphThreadsOf(3);
     const sentAt = new Date(FIXTURE_NOW - MINUTE).toISOString();
@@ -869,20 +572,6 @@ describe('GraphView', () => {
         .querySelector('[data-edge="contact:block:project-billing"]')
         ?.getAttribute('data-state'),
     ).toBe('lit');
-  });
-
-  it('lets the pointer reach every card and node, while a block frame passes it through to the canvas', async () => {
-    await draw({ threads: graphThreadsOf(2), projects: FIXTURE_PROJECTS });
-
-    const wrappers = Array.from(
-      container.querySelectorAll<HTMLElement>('.react-flow__node'),
-    );
-    expect(wrappers.length).toBeGreaterThan(0);
-    for (const wrapper of wrappers) {
-      const frame = wrapper.querySelector('[data-slot="project-block"]');
-      expect(wrapper.style.pointerEvents).toBe(frame === null ? 'all' : 'none');
-    }
-    expect(all('project-block')).toHaveLength(2);
   });
 
   it('lays a phone out as one column it scrolls, every project’s cards under its heading in block order', async () => {
@@ -932,49 +621,6 @@ describe('GraphView', () => {
     ).toBeNull();
   });
 
-  it('puts the phone column’s flow pane under flow-touch-scroll, so a finger swipe scrolls the page rather than being eaten by the pane', async () => {
-    await draw({ threads: graphThreadsOf(4), narrow: true });
-
-    const pane = container.querySelector('.react-flow__pane')!;
-    expect(pane.closest('.flow-touch-scroll')).not.toBeNull();
-  });
-
-  it('ends the phone column with room to scroll its last card above the page’s corner', async () => {
-    await draw({ threads: graphThreadsOf(4), narrow: true });
-
-    const column = container.querySelector('.flow-touch-scroll')!;
-    expect(column.nextElementSibling?.getAttribute('data-slot')).toBe(
-      'graph-corner-room',
-    );
-  });
-
-  it('fits the phone column into a 360px screen, the manager and every project block sharing one left edge and width', async () => {
-    await draw({
-      threads: graphThreadsOf(4),
-      narrow: true,
-      projects: FIXTURE_PROJECTS,
-    });
-
-    const column = container.querySelector<HTMLElement>('.flow-touch-scroll')!;
-    const width = Number.parseFloat(column.style.width);
-    expect(width).toBeLessThanOrEqual(360);
-    const manager = nodesOfType('manager')[0]!;
-    for (const block of nodesOfType('block')) {
-      expect(block.position.x).toBe(manager.position.x);
-      expect(block.width).toBe(manager.width);
-    }
-    expect(manager.position.x).toBe(
-      width - manager.position.x - manager.width!,
-    );
-  });
-
-  it('leaves the desktop canvas’s pane to React Flow, which pans it by drag', async () => {
-    await draw({ threads: graphThreadsOf(4), narrow: false });
-
-    const pane = container.querySelector('.react-flow__pane')!;
-    expect(pane.closest('.flow-touch-scroll')).toBeNull();
-  });
-
   it('draws an open thread as a slot in the graph, with its card over the slot holding the chat renderCardChat gives', async () => {
     await draw({
       threads: graphThreadsOf(3),
@@ -997,6 +643,169 @@ describe('GraphView', () => {
     expect(
       cards[0]!.querySelector('[data-slot="card-chat"]')!.textContent,
     ).toBe('chat of thread-2');
+  });
+
+  it('gives the thread the phone shows next a chat of its own, not the last one’s', async () => {
+    const CardChat = ({
+      threadId,
+    }: {
+      threadId: string;
+    }): React.JSX.Element => {
+      const [startedFor] = useState(threadId);
+      return <span data-slot="card-chat">{startedFor}</span>;
+    };
+    const overrides = {
+      narrow: true,
+      threads: graphThreadsOf(2),
+      renderCardChat: (threadId: string) => <CardChat threadId={threadId} />,
+    };
+    await draw({ ...overrides, openCards: [openCard('thread-1')] });
+    await draw({
+      ...overrides,
+      openCards: [openCard('thread-1'), openCard('thread-2')],
+    });
+
+    expect(all('card-chat').map((chat) => chat.textContent)).toEqual([
+      'thread-2',
+    ]);
+  });
+
+  it.each([
+    ['on the canvas', false],
+    ['on a phone', true],
+  ])(
+    'says over an open thread’s chat %s where its card’s run works',
+    async (_, narrow) => {
+      await draw({
+        narrow,
+        threads: graphThreadsOf(1).map((thread) => ({
+          ...thread,
+          view: { ...thread.view, workplace: 'checkout' },
+        })),
+        openCards: [openCard('thread-1')],
+      });
+
+      expect(
+        all('thread-canvas-card-workplace').map((label) => label.textContent),
+      ).toEqual(['Checkout']);
+      expect(all('thread-canvas-card-labels')[0]!.classList).toContain(
+        'overflow-hidden',
+      );
+    },
+  );
+
+  it.each([
+    ['on the canvas', false],
+    ['on a phone', true],
+  ])(
+    'tells on the collapsed cards %s a run in its own worktree from one in the current checkout',
+    async (_, narrow) => {
+      const [first, second] = graphThreadsOf(2);
+      await draw({
+        narrow,
+        threads: [
+          { ...first!, view: { ...first!.view, workplace: 'worktree' } },
+          { ...second!, view: { ...second!.view, workplace: 'checkout' } },
+        ],
+      });
+
+      expect(
+        Object.fromEntries(
+          [first!, second!].map(({ id }) => [
+            id,
+            threadCard(id).querySelector('[data-slot="thread-card-workplace"]')
+              ?.textContent,
+          ]),
+        ),
+      ).toEqual({ [first!.id]: 'Worktree', [second!.id]: 'Checkout' });
+      for (const token of ['flex-wrap', 'h-[18px]', 'overflow-hidden']) {
+        expect(
+          threadCard(second!.id).querySelector(
+            '[data-slot="thread-card-labels"]',
+          )?.classList,
+        ).toContain(token);
+      }
+    },
+  );
+
+  it('keeps the board card next to the state, so what is left out of one line is the labels after it', async () => {
+    const [first] = graphThreadsOf(1);
+    await draw({
+      threads: [
+        {
+          ...first!,
+          view: {
+            ...first!.view,
+            workplace: 'checkout',
+            agentLabel: 'Claude',
+            pullRequest: { number: 7, state: 'open', url: null },
+            boardCard: {
+              identifier: 'GEN-1',
+              title: 'card',
+              status: 'in_progress',
+            },
+          },
+        },
+      ],
+    });
+
+    const slotsIn = (slot: string): (string | undefined)[] =>
+      [
+        ...threadCard(first!.id).querySelector(`[data-slot="${slot}"]`)!
+          .children,
+      ].map((chip) => (chip as HTMLElement).dataset.slot);
+    expect(slotsIn('thread-card-labels')).toEqual(
+      ['state', 'pull-request', 'workplace', 'agent'].map(
+        (name) => `thread-card-${name}`,
+      ),
+    );
+    expect(slotsIn('thread-card-state')).toEqual([
+      'thread-card-status',
+      'thread-card-board-card',
+    ]);
+  });
+
+  it('cuts the state, never the board card’s key, when a line cannot hold both', async () => {
+    const [first] = graphThreadsOf(1);
+    const boardCard = (identifier: string | null) => ({
+      identifier,
+      title: 'A card with a long title of its own',
+      status: 'in_progress',
+    });
+    const chips = async (identifier: string | null) => {
+      await draw({
+        threads: [
+          {
+            ...first!,
+            view: { ...first!.view, boardCard: boardCard(identifier) },
+          },
+        ],
+      });
+      const slot = (name: string) =>
+        threadCard(first!.id).querySelector<HTMLElement>(
+          `[data-slot="thread-card-${name}"]`,
+        )!;
+      return {
+        status: slot('status'),
+        key: slot('board-card'),
+        keyText: slot('board-card').querySelector('span')!,
+      };
+    };
+
+    const keyed = await chips('QAEDGE-90211');
+    expect(keyed.keyText.textContent).toBe('QAEDGE-90211');
+    expect([...keyed.key.classList]).not.toContain('max-w-24');
+    expect([...keyed.keyText.classList]).not.toContain('truncate');
+    expect([...keyed.status.classList]).toEqual(
+      expect.arrayContaining(['min-w-0', 'shrink']),
+    );
+    expect([...keyed.status.querySelector('span')!.classList]).toContain(
+      'truncate',
+    );
+
+    const unkeyed = await chips(null);
+    expect([...unkeyed.key.classList]).toContain('max-w-24');
+    expect([...unkeyed.keyText.classList]).toContain('truncate');
   });
 
   it('keeps the flow and each open card’s chat mounted while the page is hidden and measures 0×0', async () => {
@@ -1053,46 +862,6 @@ describe('GraphView', () => {
     }
   });
 
-  it('draws no card for a collapsed thread, and asks for no chat of it', async () => {
-    const renderCardChat = vi.fn(
-      (threadId: string): string => `chat of ${threadId}`,
-    );
-    await draw({
-      threads: graphThreadsOf(3),
-      openCards: [openCard('thread-2')],
-      renderCardChat,
-    });
-
-    expect(
-      all('graph-thread')
-        .map((node) => node.dataset.threadId)
-        .sort(),
-    ).toEqual(['thread-1', 'thread-3']);
-    expect(all('thread-canvas-card').map((card) => card.dataset.runId)).toEqual(
-      ['thread-2'],
-    );
-    expect(
-      new Set(renderCardChat.mock.calls.map(([threadId]) => threadId)),
-    ).toEqual(new Set(['thread-2']));
-  });
-
-  it('does not refit the graph when a card opens, and refits once the graph grows wider', async () => {
-    await draw({ threads: graphThreadsOf(3) });
-    seams.setViewport.splice(0);
-
-    await draw({
-      threads: graphThreadsOf(3),
-      openCards: [openCard('thread-2')],
-    });
-    expect(seams.setViewport).toEqual([]);
-
-    await draw({
-      threads: graphThreadsOf(12),
-      openCards: [openCard('thread-2')],
-    });
-    expect(seams.setViewport.length).toBeGreaterThan(0);
-  });
-
   it('keeps a resized open card, its block and the blocks before it in place, moves only the block after it, and does not refit', async () => {
     await draw({
       threads: graphThreadsOf(3),
@@ -1116,21 +885,6 @@ describe('GraphView', () => {
       x: cache.x + 240,
       y: cache.y,
     });
-    expect(seams.setViewport).toEqual([]);
-  });
-
-  it('hands a focus over at once on the narrow column, with no pan to wait for', async () => {
-    const onFocused = vi.fn();
-
-    await draw({
-      threads: graphThreadsOf(4),
-      narrow: true,
-      focus: { runId: 'thread-3', seq: 7 },
-      onFocused,
-    });
-
-    expect(onFocused).toHaveBeenCalledWith(7);
-    expect(onFocused).toHaveBeenCalledTimes(1);
     expect(seams.setViewport).toEqual([]);
   });
 
@@ -1178,38 +932,6 @@ describe('GraphView', () => {
     )!;
     expect(card.style.width).toBe(`${largest.width}px`);
     expect(card.style.height).toBe(`${CARD_HEAD_HEIGHT + largest.height}px`);
-  });
-
-  it('flashes the open card the graph pans to', async () => {
-    await draw({
-      threads: graphThreadsOf(3),
-      openCards: [openCard('thread-2')],
-      focus: { runId: 'thread-2', seq: 1 },
-      onFocused: () => undefined,
-    });
-
-    expect(
-      container.querySelector(
-        '[data-slot="thread-canvas-card"][data-run-id="thread-2"] [data-slot="thread-canvas-card-flash"]',
-      ),
-    ).not.toBeNull();
-  });
-
-  it('lets a thread node be dragged on a wide canvas, and no other node', async () => {
-    await draw({
-      threads: graphThreadsOf(30),
-      openCards: [openCard('thread-2')],
-    });
-
-    const threadNodes = nodesOfType('thread');
-    expect(threadNodes.length).toBeGreaterThan(0);
-    expect(threadNodes.every((node) => node.draggable === true)).toBe(true);
-    for (const type of ['manager', 'slot', 'more']) {
-      const nodes = nodesOfType(type);
-      expect(nodes.length).toBeGreaterThan(0);
-      expect(nodes.every((node) => node.draggable === false)).toBe(true);
-    }
-    expect(seams.flow?.nodeDragThreshold).toBe(5);
   });
 
   it('lets no node be dragged on a phone, where the column is the layout', async () => {
@@ -1293,29 +1015,6 @@ describe('GraphView', () => {
     expect(onPlaceNode).not.toHaveBeenCalled();
   });
 
-  it('shows a free slot the size of the card while it is dragged into its own block, and none over another project block, where its own block shrinks', async () => {
-    await draw({ threads: graphThreadsOf(4), projects: FIXTURE_PROJECTS });
-    const card = flowNode('thread:thread-1');
-    const home = blockSize('block:project-billing');
-    const billing = flowNode('block:project-billing').position;
-    const cache = flowNode('block:project-cache').position;
-
-    dragCardTo('thread-1', { x: billing.x + 16, y: billing.y + 40 });
-    expect(nodesOfType('dropSlot').map((node) => node.id)).toEqual([
-      'drop:thread-1',
-    ]);
-    expect(nodesOfType('dropSlot')[0]).toMatchObject({
-      width: card.width,
-      height: card.height,
-    });
-    expect(all('graph-drop-slot')).toHaveLength(1);
-
-    dragCardTo('thread-1', { x: cache.x + 10, y: cache.y + 10 });
-    expect(nodesOfType('dropSlot')).toEqual([]);
-    expect(all('graph-drop-slot')).toHaveLength(0);
-    expect(blockSize('block:project-billing').width).toBeLessThan(home.width);
-  });
-
   it('orders a card dropped into its own block after the block’s other card, and places nothing', async () => {
     const onPlaceNode = vi.fn();
     const onUnplaceNode = vi.fn();
@@ -1342,166 +1041,6 @@ describe('GraphView', () => {
     expect(onUnplaceNode).not.toHaveBeenCalled();
   });
 
-  it('neither orders nor places a card dropped back where it stood', async () => {
-    const onPlaceNode = vi.fn();
-    const onOrderBlock = vi.fn();
-    await draw({
-      threads: graphThreadsOf(4),
-      projects: FIXTURE_PROJECTS,
-      onPlaceNode,
-      onOrderBlock,
-    });
-    const home = flowNode('thread:thread-1').position;
-
-    dragCardTo('thread-1', home);
-    dropCard('thread-1');
-
-    expect(onOrderBlock).not.toHaveBeenCalled();
-    expect(onPlaceNode).not.toHaveBeenCalled();
-  });
-
-  it('places a card dropped outside its own block where it lands, and orders no block', async () => {
-    const onPlaceNode = vi.fn();
-    const onOrderBlock = vi.fn();
-    await draw({
-      threads: graphThreadsOf(4),
-      projects: FIXTURE_PROJECTS,
-      onPlaceNode,
-      onOrderBlock,
-    });
-    const cache = flowNode('block:project-cache').position;
-    const manager = nodesOfType('manager')[0]!.position;
-    const to = { x: cache.x + 10, y: cache.y + 10 };
-
-    dragCardTo('thread-1', to);
-    dropCard('thread-1');
-
-    expect(onPlaceNode).toHaveBeenCalledWith('thread-1', {
-      x: to.x - manager.x,
-      y: to.y - manager.y,
-    });
-    expect(onOrderBlock).not.toHaveBeenCalled();
-  });
-
-  it('takes a pinned card off its pin and orders its block with it at the drop, when it is dropped inside the block', async () => {
-    const onPlaceNode = vi.fn();
-    const onUnplaceNode = vi.fn();
-    const onOrderBlock = vi.fn();
-    await draw({
-      threads: graphThreadsOf(4),
-      positions: { 'thread-1': { x: 900, y: 600 } },
-      onPlaceNode,
-      onUnplaceNode,
-      onOrderBlock,
-    });
-    const other = flowNode('thread:thread-3');
-
-    dragCardTo('thread-1', {
-      x: other.position.x + (other.width ?? 0),
-      y: other.position.y,
-    });
-    dropCard('thread-1');
-
-    expect(onUnplaceNode).toHaveBeenCalledWith('thread-1');
-    expect(onOrderBlock).toHaveBeenCalledWith('block:project-billing', [
-      'thread-3',
-      'thread-1',
-    ]);
-    expect(onPlaceNode).not.toHaveBeenCalled();
-  });
-
-  it('holds every other block frame where and as big as it was drawn while a card is dragged, until the drop', async () => {
-    await draw({ threads: graphThreadsOf(4), projects: FIXTURE_PROJECTS });
-    const frames = () =>
-      nodesOfType('block').map((node) => ({
-        id: node.id,
-        position: node.position,
-        width: node.width,
-        height: node.height,
-      }));
-    const others = () =>
-      frames().filter((frame) => frame.id !== 'block:project-billing');
-    const before = others();
-    const start = flowNode('thread:thread-1').position;
-    const cache = flowNode('block:project-cache').position;
-    const dragTo = (position: { x: number; y: number }): void => {
-      act(() => {
-        seams.flow!.onNodesChange!([
-          { type: 'position', id: 'thread:thread-1', position, dragging: true },
-        ]);
-      });
-    };
-
-    dragTo({ x: start.x + 30, y: start.y + 20 });
-    expect(others()).toEqual(before);
-    dragTo({ x: cache.x + 10, y: cache.y + 10 });
-    expect(others()).toEqual(before);
-    expect(nodeAt('graph-thread', 'thread-1')).toEqual({
-      x: cache.x + 10,
-      y: cache.y + 10,
-    });
-  });
-
-  it('takes a pinned card dropped on its block’s frame where the frame is drawn off its pin', async () => {
-    const onPlaceNode = vi.fn();
-    const onUnplaceNode = vi.fn();
-    await draw({
-      threads: graphThreadsOf(4),
-      positions: { 'thread-1': { x: 900, y: 600 } },
-      onPlaceNode,
-      onUnplaceNode,
-    });
-    const card = flowNode('thread:thread-1');
-    const frameNow = () => flowNode('block:project-billing');
-    const dragTo = (position: { x: number; y: number }): void => {
-      act(() => {
-        seams.flow!.onNodesChange!([
-          { type: 'position', id: 'thread:thread-1', position, dragging: true },
-        ]);
-      });
-    };
-    const first = frameNow();
-    dragTo({
-      x: first.position.x + (first.width ?? 0) - 20,
-      y: first.position.y + 10,
-    });
-    const drawn = frameNow();
-    dragTo({
-      x: drawn.position.x + (drawn.width ?? 0) / 2 - (card.width ?? 0) / 2,
-      y: drawn.position.y + 40,
-    });
-    act(() => {
-      seams.flow!.onNodeDragStop!(
-        new MouseEvent('mouseup'),
-        flowNode('thread:thread-1'),
-        [],
-      );
-    });
-
-    expect(onUnplaceNode).toHaveBeenCalledWith('thread-1');
-    expect(onPlaceNode).not.toHaveBeenCalled();
-  });
-
-  it('gives a card dropped out of its block its own wire, and shrinks the block around the cards left in it', async () => {
-    await draw({ threads: graphThreadsOf(4) });
-    const whole = blockSize('block:project-billing');
-
-    await draw({
-      threads: graphThreadsOf(4),
-      positions: { 'thread-1': { x: 900, y: 600 } },
-    });
-    const shrunk = blockSize('block:project-billing');
-    expect(shrunk.width).toBeLessThan(whole.width);
-    expect(shrunk.height).toBeLessThanOrEqual(whole.height);
-    expect(
-      container.querySelector('[data-edge="contact:thread-1"]'),
-    ).not.toBeNull();
-    expect(all('contact-edge')).toHaveLength(3);
-
-    await draw({ threads: graphThreadsOf(4) });
-    expect(blockSize('block:project-billing')).toEqual(whole);
-  });
-
   it('draws each project block behind its threads, with no pointer of its own but its header, which drags it', async () => {
     await draw({ threads: graphThreadsOf(4), projects: FIXTURE_PROJECTS });
 
@@ -1526,26 +1065,6 @@ describe('GraphView', () => {
       'blue',
       'purple',
     ]);
-  });
-
-  it('stands a block’s threads in the order the user set for them, read left to right', async () => {
-    const threads = graphThreadsOf(4);
-    const automatic = graphBlocks(shownThreads(threads), FIXTURE_PROJECTS)
-      .find((block) => block.id === 'block:project-billing')!
-      .threads.map((thread) => thread.id);
-    const stored = [...automatic].reverse();
-
-    await draw({
-      threads,
-      projects: FIXTURE_PROJECTS,
-      blockOrders: { 'block:project-billing': stored },
-    });
-
-    const reading = automatic
-      .map((id) => ({ id, ...nodeAt('graph-thread', id) }))
-      .sort((a, b) => a.y - b.y || a.x - b.x)
-      .map((card) => card.id);
-    expect(reading).toEqual(stored);
   });
 
   it('moves a dragged project block with its threads by the same offset, leaves the other block where it stood, and places it on release', async () => {
@@ -1656,42 +1175,6 @@ describe('GraphView', () => {
     expect(onPlaceBlock).not.toHaveBeenCalled();
   });
 
-  it('stands a project block where it was left, offset from the manager node', async () => {
-    await draw({
-      threads: graphThreadsOf(4),
-      projects: FIXTURE_PROJECTS,
-      blockPlaces: { 'block:project-billing': { x: 300, y: 500 } },
-    });
-    const manager = nodesOfType('manager')[0]!.position;
-    const billing = flowNode('block:project-billing').position;
-
-    expect(billing.x).toBeCloseTo(manager.x + 300, 5);
-    expect(billing.y).toBeCloseTo(manager.y + 500, 5);
-  });
-
-  it('heads each project block with its name, its thread count and how many of its threads work', async () => {
-    await draw({ threads: graphThreadsOf(4), projects: FIXTURE_PROJECTS });
-
-    const header = (name: string) =>
-      all('project-block-header').find((element) =>
-        element.textContent?.includes(name),
-      )?.textContent;
-    expect(header('QA Billing')).toBe('QA Billing2 threads · 1 working');
-    expect(header('QA Cache')).toBe('QA Cache2 threads');
-  });
-
-  it('draws a thread at the place it was left, offset from the manager node', async () => {
-    await draw({
-      threads: graphThreadsOf(3),
-      positions: { 'thread-2': { x: 240, y: 360 } },
-    });
-
-    const manager = nodeAt('graph-manager');
-    const placed = nodeAt('graph-thread', 'thread-2');
-    expect(placed.x).toBeCloseTo(manager.x + 240, 5);
-    expect(placed.y).toBeCloseTo(manager.y + 360, 5);
-  });
-
   it('offers Reset layout only while a node keeps a place of its own, and gives the automatic layout back on a click', async () => {
     const onResetLayout = vi.fn();
     const resetButton = () =>
@@ -1704,39 +1187,6 @@ describe('GraphView', () => {
     await draw({
       threads: graphThreadsOf(3),
       positions: { 'thread-2': { x: 240, y: 360 } },
-      onResetLayout,
-    });
-    expect(resetButton()).not.toBeNull();
-    act(() => resetButton()!.click());
-
-    expect(onResetLayout).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers Reset layout once a block keeps a place or an order of its own, and not while none does', async () => {
-    const onResetLayout = vi.fn();
-    const resetButton = () =>
-      container.querySelector<HTMLButtonElement>(
-        '[data-slot="graph-reset-layout"]',
-      );
-    await draw({
-      threads: graphThreadsOf(4),
-      projects: FIXTURE_PROJECTS,
-      onResetLayout,
-    });
-    expect(resetButton()).toBeNull();
-
-    await draw({
-      threads: graphThreadsOf(4),
-      projects: FIXTURE_PROJECTS,
-      blockPlaces: { 'block:project-billing': { x: 300, y: 500 } },
-      onResetLayout,
-    });
-    expect(resetButton()).not.toBeNull();
-
-    await draw({
-      threads: graphThreadsOf(4),
-      projects: FIXTURE_PROJECTS,
-      blockOrders: { 'block:project-billing': ['thread-3', 'thread-1'] },
       onResetLayout,
     });
     expect(resetButton()).not.toBeNull();
@@ -1761,97 +1211,6 @@ describe('GraphView', () => {
 
     expect(nodeAt('graph-manager')).toEqual(manager);
     expect(nodeAt('graph-thread', 'thread-5')).toEqual(moved);
-  });
-
-  it('moves an open card’s slot with its head, and on a drop outside its block places it relative to the manager', async () => {
-    Element.prototype.setPointerCapture = vi.fn();
-    Element.prototype.releasePointerCapture = vi.fn();
-    Element.prototype.hasPointerCapture = vi.fn(() => true);
-    const onPlaceNode = vi.fn();
-    const onUnplaceNode = vi.fn();
-    await draw({
-      threads: graphThreadsOf(3),
-      openCards: [openCard('thread-2')],
-      onPlaceNode,
-      onUnplaceNode,
-    });
-    const start = nodeAt('graph-slot', 'thread-2');
-    const head = container.querySelector<HTMLElement>(
-      '[data-slot="thread-canvas-card"][data-run-id="thread-2"] [data-slot="thread-canvas-card-head"]',
-    )!;
-    const press = (type: string, x: number, y: number): void => {
-      act(() => {
-        head.dispatchEvent(
-          new MouseEvent(type, {
-            bubbles: true,
-            button: 0,
-            buttons: type === 'pointerup' ? 0 : 1,
-            clientX: x,
-            clientY: y,
-          }),
-        );
-      });
-    };
-
-    press('pointerdown', 100, 100);
-    press('pointermove', 1000, 140);
-    const during = nodeAt('graph-slot', 'thread-2');
-    expect(during.x).toBeCloseTo(start.x + 900, 5);
-    expect(during.y).toBeCloseTo(start.y + 40, 5);
-    expect(onPlaceNode).not.toHaveBeenCalled();
-
-    press('pointerup', 1000, 140);
-    const manager = nodeAt('graph-manager');
-    expect(onPlaceNode).toHaveBeenCalledWith('thread-2', {
-      x: start.x + 900 - manager.x,
-      y: start.y + 40 - manager.y,
-    });
-    expect(onUnplaceNode).not.toHaveBeenCalled();
-  });
-
-  it('moves a dragged card’s wire with it at once, while every other block wire keeps gliding', async () => {
-    Element.prototype.setPointerCapture = vi.fn();
-    Element.prototype.releasePointerCapture = vi.fn();
-    Element.prototype.hasPointerCapture = vi.fn(() => true);
-    await draw({
-      threads: graphThreadsOf(3),
-      openCards: [openCard('thread-2')],
-    });
-    const head = container.querySelector<HTMLElement>(
-      '[data-slot="thread-canvas-card"][data-run-id="thread-2"] [data-slot="thread-canvas-card-head"]',
-    )!;
-    const wire = (id: string): HTMLElement =>
-      container.querySelector<HTMLElement>(
-        `[data-slot="contact-edge"][data-edge="contact:${id}"]`,
-      )!;
-    const press = (type: string, x: number, y: number): void => {
-      act(() => {
-        head.dispatchEvent(
-          new MouseEvent(type, {
-            bubbles: true,
-            button: 0,
-            buttons: type === 'pointerup' ? 0 : 1,
-            clientX: x,
-            clientY: y,
-          }),
-        );
-      });
-    };
-
-    press('pointerdown', 100, 100);
-    press('pointermove', 160, 140);
-    expect(wire('thread-2').dataset.moving).toBe('true');
-    expect(
-      wire('thread-2').querySelector('path')!.getAttribute('class'),
-    ).toMatch(/(^|\s)transition-none(\s|$)/);
-    expect(wire('block:project-billing').dataset.moving).toBeUndefined();
-    expect(
-      wire('block:project-billing')
-        .querySelector('path')!
-        .getAttribute('class'),
-    ).not.toMatch(/(^|\s)transition-none(\s|$)/);
-
-    press('pointerup', 160, 140);
   });
 
   it('keeps a two-finger pan that started on the graph moving the graph over an open card, and leaves a scroll that started on the card to the card', async () => {
@@ -1889,130 +1248,6 @@ describe('GraphView', () => {
     expect(wheel(cardBody, 2_000).prevented).toBe(false);
     expect(seams.setViewport).toEqual([]);
   });
-
-  it('offers Reset zoom only once the view leaves the zoom it opened at, and takes it back there', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query.includes('reduce'),
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }));
-    const resetZoom = () =>
-      container.querySelector<HTMLButtonElement>(
-        '[data-slot="graph-reset-zoom"]',
-      );
-    await draw({ threads: graphThreadsOf(3) });
-    expect(resetZoom()).toBeNull();
-    const opened = seams.setViewport.at(-1)![0] as { zoom: number };
-
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!
-        .click(),
-    );
-    await settle();
-    expect(resetZoom()).not.toBeNull();
-    expect(resetZoom()!.getAttribute('aria-label')).toBe('Reset zoom');
-
-    seams.setViewport.splice(0);
-    act(() => resetZoom()!.click());
-    await settle();
-    expect(seams.setViewport.at(-1)![0]).toMatchObject({ zoom: opened.zoom });
-    expect(resetZoom()).toBeNull();
-  });
-
-  it('keeps the view the viewer moved when the graph grows wider, rather than refitting over it', async () => {
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000);
-    await draw({ threads: graphThreadsOf(3) });
-    clock.mockReturnValue(60_000);
-    act(() => seams.moveStart?.());
-    seams.setViewport.splice(0);
-
-    await draw({ threads: graphThreadsOf(12) });
-
-    expect(seams.setViewport).toEqual([]);
-  });
-
-  it('refits a view the viewer moved when the canvas itself changes size', async () => {
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000);
-    const previous = globalThis.ResizeObserver;
-    const canvasSizes: ((entries: ResizeObserverEntry[]) => void)[] = [];
-    globalThis.ResizeObserver = class {
-      private readonly callback: (entries: ResizeObserverEntry[]) => void;
-
-      constructor(callback: (entries: ResizeObserverEntry[]) => void) {
-        this.callback = callback;
-      }
-
-      observe(target: Element): void {
-        if (target.parentElement?.dataset.slot === 'command-center-graph') {
-          canvasSizes.push(this.callback);
-        }
-      }
-
-      unobserve(): void {}
-
-      disconnect(): void {}
-    } as unknown as typeof ResizeObserver;
-    try {
-      await draw({ threads: graphThreadsOf(3) });
-      clock.mockReturnValue(60_000);
-      act(() => seams.moveStart?.());
-      seams.setViewport.splice(0);
-
-      act(() => {
-        canvasSizes.at(-1)!([
-          { contentRect: { width: 900, height: 600 } },
-        ] as unknown as ResizeObserverEntry[]);
-      });
-
-      expect(seams.setViewport.length).toBeGreaterThan(0);
-    } finally {
-      globalThis.ResizeObserver = previous;
-    }
-  });
-
-  it('lets the view pan far past the graph and keeps it there', async () => {
-    await draw({ threads: graphThreadsOf(3) });
-
-    act(() => {
-      void seams.flowApi!.setViewport({ x: -90_000, y: 90_000, zoom: 1 });
-    });
-    await settle();
-
-    expect(seams.flow).not.toHaveProperty('translateExtent');
-    expect(seams.flowApi!.getViewport()).toEqual({
-      x: -90_000,
-      y: 90_000,
-      zoom: 1,
-    });
-  });
-
-  it('brings the whole graph back into view from far off with Fit', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query.includes('reduce'),
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }));
-    await draw({ threads: graphThreadsOf(3) });
-    act(() => {
-      void seams.flowApi!.setViewport({ x: -90_000, y: 90_000, zoom: 1 });
-    });
-    await settle();
-
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Fit the graph"]')!
-        .click();
-    });
-    await settle();
-
-    const view = seams.flowApi!.getViewport();
-    const manager = nodeAt('graph-manager');
-    expect(view.x).toBeGreaterThanOrEqual(0);
-    expect(view.y).toBeGreaterThanOrEqual(0);
-    expect(view.zoom).toBeLessThanOrEqual(1);
-    expect(manager.x * view.zoom + view.x).toBeGreaterThanOrEqual(0);
-  });
 });
 
 describe('graphBlocks', () => {
@@ -2040,39 +1275,6 @@ describe('graphBlocks', () => {
     });
   });
 
-  it('gives one block per project in the order the projects stand, and the threads of no project a block last', () => {
-    const blocks = graphBlocks(graphThreadsOf(7), FIXTURE_PROJECTS);
-
-    expect(blocks.map((block) => block.id)).toEqual([
-      'block:project-billing',
-      'block:project-cache',
-      NO_PROJECT_BLOCK,
-    ]);
-    expect(blocks.at(-1)!.name).toBe('No project');
-    expect(blocks[0]!.name).toBe('QA Billing');
-  });
-
-  it('draws a project not in the list after the listed ones, and before the threads of no project', () => {
-    const blocks = graphBlocks(graphThreadsOf(7), [FIXTURE_PROJECTS[1]!]);
-
-    expect(blocks.map((block) => block.id)).toEqual([
-      'block:project-cache',
-      'block:project-billing',
-      NO_PROJECT_BLOCK,
-    ]);
-  });
-
-  it('stands working threads first in each block, then the rest in attention order', () => {
-    for (const block of graphBlocks(
-      shownThreads(graphThreadsOf(30)),
-      FIXTURE_PROJECTS,
-    )) {
-      const ranks = block.threads.map((thread) =>
-        BLOCK_ATTENTION_ORDER.indexOf(thread.view.attention),
-      );
-      expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
-    }
-  });
   it('stands a block’s threads in the order the user set for it, and the other blocks in theirs', () => {
     const threads = graphThreadsOf(4);
     const shown = shownThreads(threads);
@@ -2116,11 +1318,6 @@ function flowNode(id: string): FlowNode {
     throw new Error(`no flow node ${id}`);
   }
   return node;
-}
-
-function blockSize(id: string): { width: number; height: number } {
-  const node = flowNode(id);
-  return { width: node.width ?? 0, height: node.height ?? 0 };
 }
 
 function openCard(

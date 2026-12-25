@@ -29,6 +29,7 @@ const EXPLAIN_AFTER_MS = 12_000;
 export function StartupScreen({
   since,
   reason = null,
+  unreachable = false,
   migrating = null,
   onRetry,
   className,
@@ -37,6 +38,8 @@ export function StartupScreen({
   since: number;
   /** The supervisor's own words for why the start failed; null while starting. */
   reason?: string | null;
+  /** `reason` is why a paired device got no answer from its Mac, not why a start failed. */
+  unreachable?: boolean;
   /** The data migration the starting engine is running; null for an ordinary start. */
   migrating?: DaemonMigration | null;
   /** Starts again; the caller puts the screen back in its starting state. */
@@ -103,11 +106,16 @@ export function StartupScreen({
                 aria-hidden="true"
                 className="size-[14px] shrink-0 text-destructive"
               />
-              <span className="text-sm">The local engine didn’t start</span>
+              <span className="text-sm">
+                {unreachable
+                  ? 'No answer from your Mac'
+                  : 'The local engine didn’t start'}
+              </span>
             </Row>
             <p className="mt-[8px] text-sm leading-relaxed text-muted-foreground">
-              Everything in Geniro runs through it, so nothing can load until it
-              does.
+              {unreachable
+                ? 'Everything here comes from it. Geniro tries again when this device is back online.'
+                : 'Everything in Geniro runs through it, so nothing can load until it does.'}
             </p>
             {/* The reason carries a pid, a path or a port, so it wraps. */}
             <ErrorDetails text={reason} className="mt-[14px] w-full" />

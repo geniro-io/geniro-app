@@ -74,6 +74,20 @@ export class ProjectInstructionChangeDao extends BaseDao<ProjectInstructionChang
     return rows.map(recordOf);
   }
 
+  /** The recommendation ids one chat's writes logged under one card. */
+  async idsWrittenBy(
+    chatRunId: string,
+    cardSeq: number,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const rows = await this.getAll(
+      { chatRunId, cardSeq },
+      undefined,
+      txEm ?? this.em.fork(),
+    );
+    return rows.flatMap((row) => idsOf(row.recommendationIds));
+  }
+
   /** Serialize the recommendation ids an analysis carried out. */
   static idsJson(ids: readonly string[]): string | null {
     return ids.length === 0 ? null : JSON.stringify(ids);

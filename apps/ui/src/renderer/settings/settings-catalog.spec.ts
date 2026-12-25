@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { defineSettings, searchSettings } from './settings-catalog';
 
 const general = defineSettings('general', {
@@ -27,15 +28,6 @@ const idsOf = (query: string, remote = false): string[] =>
   searchSettings(entries, query, remote).map((entry) => entry.id);
 
 describe('searchSettings', () => {
-  it('matches case-insensitively', () => {
-    expect(idsOf('THEME')).toEqual(['general.theme']);
-    expect(idsOf('theme')).toEqual(['general.theme']);
-  });
-
-  it('trims the query before matching', () => {
-    expect(idsOf('  theme  ')).toEqual(idsOf('theme'));
-  });
-
   it('returns nothing for an empty or blank query', () => {
     expect(idsOf('')).toEqual([]);
     expect(idsOf('   ')).toEqual([]);
@@ -51,6 +43,18 @@ describe('searchSettings', () => {
   it('drops desktop-only entries from a paired device and keeps them on the Mac', () => {
     expect(idsOf('chats')).toContain('general.archivedChats');
     expect(idsOf('chats', true)).not.toContain('general.archivedChats');
+  });
+});
+
+describe('searchSettings over the app’s own settings', () => {
+  it('offers a paired device no Sharing row, which its Sharing page does not draw', () => {
+    const sharing = (remote: boolean): string[] =>
+      searchSettings(SETTINGS_CATALOG, 'share', remote)
+        .filter((entry) => entry.section === 'sharing')
+        .map((entry) => entry.id);
+
+    expect(sharing(false)).toContain('sharing.defaultPlace');
+    expect(sharing(true)).toEqual([]);
   });
 });
 

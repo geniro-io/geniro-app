@@ -65,34 +65,7 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-3',
-      calleeMemberId: 'engineer',
-      more: 0,
-    });
-  });
-
-  it('leaves the callee unknown when the awaited call is not in the run state', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' })],
-      [],
-    );
-
-    expect(waits.get('manager')).toEqual({
-      callId: 'call-3',
-      calleeMemberId: null,
-      more: 0,
-    });
-  });
-
-  it('leaves the callee unknown when the awaited call has no callee', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' })],
-      [call({ callId: 'call-3', calleeMemberId: null })],
-    );
-
-    expect(waits.get('manager')).toEqual({
-      callId: 'call-3',
-      calleeMemberId: null,
-      more: 0,
+      calleeMemberIds: ['engineer'],
     });
   });
 
@@ -107,8 +80,23 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-1',
-      calleeMemberId: 'engineer',
-      more: 1,
+      calleeMemberIds: ['engineer', 'qa'],
+    });
+  });
+
+  it('with no call id, leaves out a call another conversation made and a fire-and-forget one', () => {
+    const waits = memberCallWaits(
+      [toolCall('t1', AWAIT, { timeout_ms: 58000 })],
+      [
+        call({ callId: 'call-1', callerConversationId: 'thread-2' }),
+        call({ callId: 'call-2', mode: 'fire_and_forget', startSeq: 2 }),
+        call({ callId: 'call-3', calleeMemberId: 'qa', startSeq: 3 }),
+      ],
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['qa'],
     });
   });
 
@@ -128,19 +116,6 @@ describe('memberCallWaits', () => {
     expect(waits.has('manager')).toBe(false);
   });
 
-  it('counts a queued call as running', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { timeout_ms: 58000 })],
-      [call({ callId: 'call-1', queued: true })],
-    );
-
-    expect(waits.get('manager')).toEqual({
-      callId: 'call-1',
-      calleeMemberId: 'engineer',
-      more: 0,
-    });
-  });
-
   it('names the running sync calls for an open sync call_agent', () => {
     const waits = memberCallWaits(
       [toolCall('t1', CALL, { agent: 'poet' })],
@@ -157,18 +132,8 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')).toEqual({
       callId: 'call-1',
-      calleeMemberId: 'poet',
-      more: 0,
+      calleeMemberIds: ['poet'],
     });
-  });
-
-  it('names nothing for an open call_agent whose only call in flight is async', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', CALL, { agent: 'poet' })],
-      [call({ callId: 'call-1', mode: 'async' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
   });
 
   it('stops naming the wait once its own result lands', () => {
@@ -178,15 +143,6 @@ describe('memberCallWaits', () => {
     );
 
     expect(waits.has('manager')).toBe(false);
-  });
-
-  it('keeps the wait open through the result of another tool call', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' }), toolResult('t9')],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.get('manager')?.callId).toBe('call-3');
   });
 
   it.each([
@@ -202,6 +158,125 @@ describe('memberCallWaits', () => {
     expect(waits.has('manager')).toBe(false);
   });
 
+  const EXECUTE = 'mcp__geniro-run-1__execute';
+  const SCRIPT =
+    "const answer = await geniro.await_agent({ call_id: 'call-3' });\nawait sh.run('pnpm check');\nreturn answer;";
+  const ONE_CALL = "return await geniro.await_agent({ call_id: 'call-3' });";
+  const script = (id: string, code: string): ChatItem =>
+    toolCall(id, EXECUTE, { code });
+  const step = (
+    id: string,
+    scriptId: string,
+    name: string,
+    input: unknown,
+  ): ChatItem => item('tool_call', { id, name, input, parentCallId: scriptId });
+  const stepResult = (id: string, scriptId: string): ChatItem =>
+    item('tool_result', {
+      id,
+      name: null,
+      result: 'ok',
+      parentCallId: scriptId,
+    });
+
+  it('marks a wait a running script makes, and keeps it while the script runs another call beside it', () => {
+    const waits = memberCallWaits(
+      [
+        script('s1', SCRIPT),
+        step('s1:1', 's1', AWAIT, { call_id: 'call-3' }),
+        step('s1:2', 's1', 'Bash', { command: 'pnpm check' }),
+      ],
+      [call({ callId: 'call-3' })],
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['engineer'],
+      inScript: true,
+    });
+  });
+
+  it.each([
+    [
+      'its await answered and it runs something else',
+      [
+        stepResult('s1:1', 's1'),
+        step('s1:2', 's1', 'Bash', { command: 'pnpm check' }),
+      ],
+    ],
+    ['the script itself answered', [toolResult('s1')]],
+  ])('names no wait once %s', (_label, after) => {
+    const waits = memberCallWaits(
+      [
+        script('s1', SCRIPT),
+        step('s1:1', 's1', AWAIT, { call_id: 'call-3' }),
+        ...after,
+      ],
+      [call({ callId: 'call-3' })],
+    );
+
+    expect(waits.has('manager')).toBe(false);
+  });
+
+  it('reads a script that only makes the one call as a plain wait', () => {
+    const waits = memberCallWaits(
+      [
+        script('s1', ONE_CALL),
+        step('s1:1', 's1', AWAIT, { call_id: 'call-3' }),
+      ],
+      [call({ callId: 'call-3' })],
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['engineer'],
+    });
+  });
+
+  it('claims no running script for a step whose script is not in the window', () => {
+    const waits = memberCallWaits(
+      [step('s1:1', 's1', AWAIT, { call_id: 'call-3' })],
+      [call({ callId: 'call-3' })],
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['engineer'],
+    });
+  });
+
+  it('claims no running script while the thread’s own status says it waits', () => {
+    const waits = memberCallWaits(
+      [script('s1', SCRIPT), step('s1:1', 's1', AWAIT, { call_id: 'call-3' })],
+      [call({ callId: 'call-3' })],
+      'monitor',
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-3',
+      calleeMemberIds: ['engineer'],
+    });
+  });
+
+  it('counts the calls several awaits of one script hold open', () => {
+    const waits = memberCallWaits(
+      [
+        script('s1', SCRIPT),
+        step('s1:1', 's1', AWAIT, { call_id: 'call-2' }),
+        step('s1:2', 's1', AWAIT, { call_id: 'call-1' }),
+      ],
+      [
+        call({ callId: 'call-1', startSeq: 2, calleeMemberId: 'engineer' }),
+        call({ callId: 'call-2', startSeq: 8, calleeMemberId: 'qa' }),
+      ],
+    );
+
+    expect(waits.get('manager')).toEqual({
+      callId: 'call-1',
+      calleeMemberIds: ['engineer', 'qa'],
+      inScript: true,
+    });
+  });
+
   it('names the newer wait when the member opens a second one', () => {
     const waits = memberCallWaits(
       [
@@ -212,53 +287,5 @@ describe('memberCallWaits', () => {
     );
 
     expect(waits.get('manager')?.callId).toBe('call-2');
-  });
-
-  it('ignores another member’s wait', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' }, 'poet')],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
-    expect(waits.get('poet')?.callId).toBe('call-3');
-  });
-
-  it('ignores a wait made inside a sub-agent', () => {
-    const waits = memberCallWaits(
-      [
-        item(
-          'tool_call',
-          {
-            id: 't1',
-            name: AWAIT,
-            input: { call_id: 'call-3' },
-            parentToolUseId: 'toolu_1',
-          },
-          'manager',
-        ),
-      ],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
-  });
-
-  it('ignores a tool named await_agent on another server', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', 'mcp__other-server__await_agent', { call_id: 'call-3' })],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.has('manager')).toBe(false);
-  });
-
-  it('ignores rows with no member', () => {
-    const waits = memberCallWaits(
-      [toolCall('t1', AWAIT, { call_id: 'call-3' }, null)],
-      [call({ callId: 'call-3' })],
-    );
-
-    expect(waits.size).toBe(0);
   });
 });

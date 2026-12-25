@@ -16,10 +16,12 @@ import {
   TASK_TITLE_MAX,
   TaskAttachmentSchema,
   TaskAwaitingMergeSchema,
+  TaskPrepareCauseSchema,
   TaskPrioritySchema,
   TaskSourceSchema,
   TaskStatusSchema,
   TaskWireSchema,
+  TaskWorkplaceSchema,
 } from '../tasks.types';
 
 /**
@@ -109,6 +111,7 @@ export const createTaskSchema = z.object({
   approval: ChatApprovalModeSchema.optional(),
   configDir: z.string().min(1).optional(),
   teamSlug: z.string().min(1).optional(),
+  createWorktree: z.boolean().optional(),
   source: TaskSourceSchema.optional(),
   sourceRef: z.string().min(1).max(TASK_SOURCE_REF_MAX).optional(),
 });
@@ -134,6 +137,13 @@ export const updateTaskSchema = z
     title: taskTitleSchema.optional(),
     /** Explicit null clears the description; an omitted key leaves it alone. */
     description: z.string().max(TASK_DESCRIPTION_MAX).nullable().optional(),
+    /**
+     * The description the writer started from (null or empty for none). A card
+     * whose description is another one by now refuses the patch
+     * `409 TASK_DESCRIPTION_CHANGED` with nothing written; omitted, nothing is
+     * checked.
+     */
+    expectedDescription: z.string().nullable().optional(),
     labels: labelsSchema.optional(),
     /** REPLACES the whole list; [] clears it. */
     blockedBy: blockedBySchema.optional(),
@@ -158,9 +168,11 @@ export const updateTaskSchema = z
     approval: ChatApprovalModeSchema.nullable().optional(),
     configDir: z.string().min(1).nullable().optional(),
     teamSlug: z.string().min(1).nullable().optional(),
+    createWorktree: z.boolean().nullable().optional(),
   })
   .refine(
-    (dto) => Object.values(dto).some((value) => value !== undefined),
+    ({ expectedDescription: _, ...fields }) =>
+      Object.values(fields).some((value) => value !== undefined),
     'a task patch must change at least one field',
   );
 export class UpdateTaskDto extends createZodDto(updateTaskSchema) {}
@@ -237,8 +249,8 @@ export class ReportPullRequestMergedDto extends createZodDto(
 ) {}
 
 /**
- * The autopilot could not prepare this card's worktree — see
- * `Task.prepareFailedAt`.
+ * The autopilot could not prepare this card's worktree, or its start was
+ * refused for good — see `Task.prepareFailedAt` and `RefusedStartsService`.
  *
  * TWIN PARSER: sent by `reportPrepareFailure` in
  * `apps/ui/src/main/autopilot-conductor.ts`, which cuts `reason` to the same
@@ -252,8 +264,11 @@ export const reportPrepareFailureSchema = z.object({
     .min(1)
     .max(1000)
     .describe(
-      "git's own line for why the worktree could not be made, shown on the board as the reason the card is held",
+      "git's own line for why the worktree could not be made, what is uncommitted in the checkout, or the refusal of the start, shown on the board as the reason the card is held",
     ),
+  cause: TaskPrepareCauseSchema.optional().describe(
+    'What was not ready; absent is the worktree',
+  ),
 });
 export class ReportPrepareFailureDto extends createZodDto(
   reportPrepareFailureSchema,
@@ -264,12 +279,25 @@ export class ReportPrepareFailureDto extends createZodDto(
 /** One task. */
 export class TaskDto extends createZodDto(TaskWireSchema) {}
 
+/** Where a card's next run works, and who works there now. */
+export class TaskWorkplaceDto extends createZodDto(TaskWorkplaceSchema) {}
+
 /** One card in review, with the pull requests that could end it. */
 export class TaskAwaitingMergeDto extends createZodDto(
   TaskAwaitingMergeSchema,
 ) {}
 
 /** Acknowledgement of a task delete. */
+export const deleteTaskQuerySchema = z.object({
+  stopAgent: z
+    .stringbool()
+    .optional()
+    .describe(
+      'stop the agent working the task first; without it such a delete is refused 409 TASK_AGENT_WORKING',
+    ),
+});
+export class DeleteTaskQueryDto extends createZodDto(deleteTaskQuerySchema) {}
+
 export class TaskDeletedDto extends createZodDto(
   z.object({
     deleted: z.boolean().describe('True when the task row was removed'),

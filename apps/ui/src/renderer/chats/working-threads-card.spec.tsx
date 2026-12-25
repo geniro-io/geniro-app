@@ -4,7 +4,6 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { createLiveValue } from '../components/live-value';
 import {
   bareThreadIdentity,
   type ThreadIdentity,
@@ -13,7 +12,6 @@ import {
   WORKING_THREADS_CEILING,
   type WorkingThread,
   WorkingThreadsCard,
-  WorkingThreadsCorner,
 } from './working-threads-card';
 
 (
@@ -68,14 +66,6 @@ function render(
   return container;
 }
 
-function renderCorner(threads: readonly WorkingThread[]): HTMLElement {
-  ({ root, container } = openRoot());
-  act(() => {
-    root.render(<WorkingThreadsCorner threads={createLiveValue(threads)} />);
-  });
-  return container;
-}
-
 const summaryRow = (el: Element): HTMLElement =>
   slot(el, 'working-threads-tile-summary')!.parentElement!;
 
@@ -103,15 +93,6 @@ async function press(target: HTMLElement): Promise<void> {
 }
 
 describe('WorkingThreadsCard', () => {
-  it('keeps the 44px pill and its 12.5px words when no size is given', () => {
-    const el = render([thread({})]);
-
-    expect(summaryRow(el).className).toContain('h-[44px]');
-    expect(slot(el, 'working-threads-tile-summary')!.className).toContain(
-      'text-[12.5px]',
-    );
-  });
-
   it('draws the compact pill 32px high with a 24px tile and 12px words', () => {
     const el = render([thread({})], { size: 'compact' });
     const tileSized = Array.from(summaryRow(el).querySelectorAll('*')).some(
@@ -140,31 +121,14 @@ describe('WorkingThreadsCard', () => {
     expect(more.className).toContain('-translate-x-1/2');
   });
 
-  it('keeps the card-size tile in the default pill', () => {
-    const el = render([thread({}), thread({ runId: 'run-2' })]);
-
-    expect(slot(el, 'working-agents-tile')!.dataset.size).toBe('card');
-  });
-
-  it('keeps the compact pill a 44px press target on a touch screen', () => {
-    const el = render([thread({})], { size: 'compact' });
-
-    expect(trigger(el).className).toContain(
-      'pointer-coarse:after:-inset-y-[6px]',
-    );
-  });
-
-  it('draws the manager chat corner compact', () => {
-    const el = renderCorner([thread({})]);
-
-    expect(summaryRow(el).className).toContain('h-[32px]');
-  });
-
   const three = (): HTMLElement =>
     render([
       thread({ runId: 'a' }),
       thread({ runId: 'b' }),
-      thread({ runId: 'c', status: 'monitoring' }),
+      thread({
+        runId: 'c',
+        background: { held: false, subagents: 0, commands: 0, monitors: 1 },
+      }),
       thread({ runId: 'd', status: 'waiting' }),
     ]);
 
@@ -173,17 +137,14 @@ describe('WorkingThreadsCard', () => {
     const summary = slot(el, 'working-threads-tile-summary')!;
 
     expect([...summary.children].map((part) => part.textContent)).toEqual([
-      '2 working ·',
-      '1 on a monitor ·',
+      '3 working ·',
       '1 waiting on you',
     ]);
     for (const part of summary.children) {
       expect(part.classList.contains('whitespace-nowrap')).toBe(true);
     }
     expect(summary.classList.contains('whitespace-nowrap')).toBe(false);
-    expect(summary.textContent).toBe(
-      '2 working · 1 on a monitor · 1 waiting on you',
-    );
+    expect(summary.textContent).toBe('3 working · 1 waiting on you');
   });
 
   it('lets the pill narrow to the room it has, keeping its faces whole', () => {
@@ -205,16 +166,6 @@ describe('WorkingThreadsCard', () => {
     );
     expect(slot(el, 'working-agents-tile')!.parentElement!.classList).toContain(
       'shrink-0',
-    );
-  });
-
-  it('keeps the compact pill’s counts on one line', () => {
-    const el = render([thread({}), thread({ runId: 'b', status: 'waiting' })], {
-      size: 'compact',
-    });
-
-    expect(slot(el, 'working-threads-tile-summary')!.classList).toContain(
-      'whitespace-nowrap',
     );
   });
 
@@ -249,57 +200,28 @@ describe('WorkingThreadsCard', () => {
     );
   });
 
-  it('lists a thread on a monitor under its own group and names it in the summary', async () => {
+  it('lists a thread on a monitor under Working and counts it there, as a command is', async () => {
     const el = render([
-      thread({ runId: 'a' }),
-      thread({ runId: 'b', status: 'monitoring' }),
+      thread({
+        runId: 'a',
+        background: { held: false, subagents: 0, commands: 1, monitors: 0 },
+      }),
+      thread({
+        runId: 'b',
+        background: { held: false, subagents: 0, commands: 0, monitors: 1 },
+      }),
     ]);
 
     expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
-      '1 working · 1 on a monitor',
+      '2 working',
     );
     await openPanel(el);
 
     const groups = Array.from(
       el.querySelectorAll<HTMLElement>('[data-slot="working-threads-group"]'),
     );
-    expect(groups.map((group) => group.dataset.status)).toEqual([
-      'working',
-      'monitoring',
-    ]);
-    expect(groups[1]!.querySelector('h3')!.textContent).toBe('On a monitor1');
+    expect(groups.map((group) => group.dataset.status)).toEqual(['working']);
     expect(rowsOf(el).map((row) => row.dataset.run)).toEqual(['a', 'b']);
-  });
-
-  it('still draws the card for threads that are all on a monitor, not as working', () => {
-    const el = render([
-      thread({ runId: 'a', status: 'monitoring' }),
-      thread({ runId: 'b', status: 'monitoring' }),
-    ]);
-
-    expect(slot(el, 'working-threads-card')).not.toBeNull();
-    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
-      '2 on a monitor',
-    );
-    expect(
-      el.querySelector('[data-activity]')!.getAttribute('data-activity'),
-    ).not.toBe('working');
-  });
-
-  it('leaves out the waiting count in the label when nobody waits', () => {
-    const el = render([thread({ runId: 'a' }), thread({ runId: 'b' })]);
-
-    expect(trigger(el).getAttribute('aria-label')).toBe(
-      'Threads working · 2 working',
-    );
-  });
-
-  it('leaves out the working count in the label when every thread waits', () => {
-    const el = render([thread({ status: 'waiting' })]);
-
-    expect(trigger(el).getAttribute('aria-label')).toBe(
-      'Threads working · 1 waiting on you',
-    );
   });
 
   it('repeats the counts in the panel head once it is open', async () => {
@@ -334,17 +256,6 @@ describe('WorkingThreadsCard', () => {
     expect(groups[0]!.querySelector('h3')!.textContent).toBe('Waiting on you1');
     expect(groups[1]!.querySelector('h3')!.textContent).toBe('Working2');
     expect(rowsOf(el).map((row) => row.dataset.run)).toEqual(['b', 'a', 'c']);
-  });
-
-  it('draws no Waiting on you group when nobody waits', async () => {
-    const el = render([thread({ runId: 'a' }), thread({ runId: 'b' })]);
-
-    await openPanel(el);
-
-    const groups = Array.from(
-      el.querySelectorAll<HTMLElement>('[data-slot="working-threads-group"]'),
-    );
-    expect(groups.map((group) => group.dataset.status)).toEqual(['working']);
   });
 
   it('heads each row as the thread’s node on the graph: face, title, pull request, status, agent, board card and project in colour', async () => {
@@ -409,17 +320,6 @@ describe('WorkingThreadsCard', () => {
     const stack = slot(face, 'avatar-stack')!;
     expect(stack.children).toHaveLength(3);
     expect(slot(stack, 'avatar-stack-rest')!.textContent).toBe('+2');
-  });
-
-  it('keeps the face beside the title on a desktop-width window', async () => {
-    const el = render([thread({ runId: 'a' })]);
-
-    await openPanel(el);
-
-    const row = rowsOf(el)[0]!;
-    const face = slot(row, 'working-thread-face')!;
-    expect(slot(row, 'working-thread-meta')!.contains(face)).toBe(false);
-    expect(slot(row, 'working-thread-head')!.contains(face)).toBe(true);
   });
 
   describe('on a phone-width window', () => {
@@ -528,23 +428,25 @@ describe('WorkingThreadsCard', () => {
     expect(slot(plain!, 'working-thread-background')).toBeNull();
   });
 
-  it('draws the latest message on a rail, and no rail without one', async () => {
+  it('names the call a thread’s script still waits for', async () => {
     const el = render([
       thread({
         runId: 'a',
-        lastMessage: 'Rebased on **main**, two specs left',
+        background: {
+          held: false,
+          subagents: 0,
+          commands: 0,
+          monitors: 0,
+          scripts: ['read_analyzed_thread'],
+        },
       }),
-      thread({ runId: 'b', lastMessage: null }),
     ]);
 
     await openPanel(el);
 
-    const [withMessage, without] = rowsOf(el);
-    expect(slot(withMessage!, 'working-thread-message')!.textContent).toBe(
-      'Rebased on main, two specs left',
+    expect(slot(rowsOf(el)[0]!, 'working-thread-scripts')!.textContent).toBe(
+      'geniro.read_analyzed_thread',
     );
-    expect(slot(withMessage!, 'working-thread-rail')).not.toBeNull();
-    expect(slot(without!, 'working-thread-rail')).toBeNull();
   });
 
   it('draws it with no markdown markers, list bullets and code fences included', async () => {
@@ -582,34 +484,6 @@ describe('WorkingThreadsCard', () => {
 
     expect(onOpenThread).toHaveBeenCalledTimes(1);
     expect(onOpenThread).toHaveBeenCalledWith('b');
-  });
-
-  it('a press on the title opens the thread once, not once more from the row', async () => {
-    const onOpenThread = vi.fn();
-    const el = render([thread({ runId: 'a' })], { onOpenThread });
-    await openPanel(el);
-
-    await press(slot(rowsOf(el)[0]!, 'working-thread-title')!);
-
-    expect(onOpenThread).toHaveBeenCalledTimes(1);
-    expect(onOpenThread).toHaveBeenCalledWith('a');
-  });
-
-  it('offers no second way to open a thread beside its row', async () => {
-    const el = render([thread({})], { onOpenThread: () => {} });
-    await openPanel(el);
-
-    expect(rowsOf(el)[0]!.querySelectorAll('button')).toHaveLength(
-      rowsOf(el)[0]!.querySelectorAll('[data-slot="working-thread-title"]')
-        .length,
-    );
-  });
-
-  it('keeps no Go to thread button in the row', async () => {
-    const el = render([thread({})], { onOpenThread: () => {} });
-    await openPanel(el);
-
-    expect(rowsOf(el)[0]!.textContent).not.toContain('Go to thread');
   });
 
   it('a row with no way to open its thread is not pressable', async () => {

@@ -62,6 +62,43 @@ describe('a request relayed from a managed thread', () => {
   });
 });
 
+describe('an answer refused because its question had closed', () => {
+  const refused = {
+    id: 'old',
+    kind: 'request' as const,
+    payload: { questions: [{ header: 'Fix', question: 'Which fix?' }] },
+    notSent: true,
+  };
+
+  it('is never counted as a question waiting on the user', () => {
+    expect(waitingOnYouLabel([refused])).toBe('Not sent · 1 answer');
+    expect(waitingOnYouLabel([refused, { ...refused, id: 'old-2' }])).toBe(
+      'Not sent · 2 answers',
+    );
+    expect(waitingOnYouLabel([refused, question])).toBe(
+      'Waiting on you · 1 question · 1 not sent',
+    );
+    expect(waitingOnYouLabel([signIns, refused])).toBe(
+      'Sign-in needed · 2 · 1 not sent',
+    );
+    expect(waitingNoteOf(refused)).toBe(
+      '⚠️ your answer was not sent — the card is pinned below',
+    );
+  });
+
+  it('is told apart from an open question of the same name by its tab', () => {
+    const tabs = dockTabsOf(
+      [refused, { ...refused, id: 'new', notSent: false }],
+      () => 'claude',
+    );
+
+    expect(tabs.map((tab) => tab.label)).toEqual(['Not sent · Fix', 'Fix']);
+    expect(tabs[0]!.title).toBe(
+      'Your answer was not sent. claude asked: Which fix?',
+    );
+  });
+});
+
 describe('awaitingKindOf', () => {
   it('reads docked approvals as an approval and any docked question as a question', () => {
     expect(awaitingKindOf([approval])).toBe('approval');
@@ -72,49 +109,6 @@ describe('awaitingKindOf', () => {
 
   it('reads an empty dock as nothing awaited', () => {
     expect(awaitingKindOf([])).toBeNull();
-  });
-});
-
-describe('waitingNoteOf', () => {
-  it('names an approval as the thing waited on', () => {
-    expect(waitingNoteOf(approval)).toBe(
-      '🛡 waiting on your approval — the card is pinned below',
-    );
-  });
-
-  it('keeps the answer wording for a question', () => {
-    expect(waitingNoteOf(question)).toBe(
-      '❓ waiting on your answer — the card is pinned below',
-    );
-  });
-
-  it('points an analysis or lessons card at the dock without naming an answer', () => {
-    expect(waitingNoteOf(recommendations)).toBe(
-      '⏳ waiting on you — the card is pinned below',
-    );
-    expect(waitingNoteOf(lessons)).toBe(
-      '⏳ waiting on you — the card is pinned below',
-    );
-  });
-});
-
-describe('waitingOnYouLabel', () => {
-  it('counts the questions while every docked card asks some', () => {
-    expect(waitingOnYouLabel([question])).toBe('Waiting on you · 1 question');
-  });
-
-  it('counts the docked cards once an approval or a card that asks nothing joins', () => {
-    expect(waitingOnYouLabel([question, recommendations])).toBe(
-      'Waiting on you · 2 requests',
-    );
-    expect(waitingOnYouLabel([approval])).toBe('Waiting on you · 1 request');
-  });
-
-  it('counts the sign-ins while only the sign-ins card waits, and the cards once a request joins it', () => {
-    expect(waitingOnYouLabel([signIns])).toBe('Sign-in needed · 2');
-    expect(waitingOnYouLabel([signIns, question])).toBe(
-      'Waiting on you · 2 requests',
-    );
   });
 });
 

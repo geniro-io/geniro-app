@@ -1,5 +1,6 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 
+import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
 import { AgentsModule } from '../agents/agents.module';
 import { RunDao } from '../agents/dao/run.dao';
 import { AccountSignIns } from '../agents/services/account-sign-ins.service';
@@ -8,6 +9,7 @@ import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { ProjectResourceCards } from '../projects/services/project-resource-cards';
+import { AnswerImagesController } from './controllers/answer-images.controller';
 import { CapabilitiesController } from './controllers/capabilities.controller';
 import { HeldRunsController } from './controllers/held-runs.controller';
 import { ProjectChatController } from './controllers/project-chat.controller';
@@ -17,6 +19,7 @@ import { TeamsController } from './controllers/teams.controller';
 import { ThreadMessageDeliveryController } from './controllers/thread-message-delivery.controller';
 import { TeamChangeLogDao } from './dao/team-change-log.dao';
 import { AnalysisJudgeService } from './services/analysis-judge.service';
+import { AnswerImagesService } from './services/answer-images.service';
 import { AvatarStoreService } from './services/avatar-store.service';
 import { CallBroker } from './services/call-broker.service';
 import { CapabilitiesService } from './services/capabilities.service';
@@ -33,6 +36,8 @@ import {
 import { ProjectChatService } from './services/project-chat.service';
 import { ProjectInstructionSizesService } from './services/project-instruction-sizes.service';
 import { RestartContinuationService } from './services/restart-continuation.service';
+import { RuleMoveCheckService } from './services/rule-move-check.service';
+import { RunMemberSettingsService } from './services/run-member-settings.service';
 import { RunTeamService } from './services/run-team.service';
 import { StageService } from './services/stage.service';
 import { StageWakeService } from './services/stage-wake.service';
@@ -80,10 +85,12 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     ProjectInstructionSizesController,
     ProjectChatController,
     ThreadMessageDeliveryController,
+    AnswerImagesController,
     HeldRunsController,
     RecommendationsTextController,
   ],
   providers: [
+    DesktopOnlyGuard,
     DeleteTeamCard,
     ImportTeamCard,
     ExportTeamCard,
@@ -116,6 +123,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     MonitorGraphDelivery,
     HostWakeGraphDelivery,
     ThreadDeliveryService,
+    AnswerImagesService,
     TeamLiveWorkSources,
     {
       // One record for the daemon: a limit belongs to an account, whichever
@@ -129,6 +137,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     CallBroker,
     TaskBoardBroker,
     RunTeamService,
+    RunMemberSettingsService,
     StageService,
     StageWakeService,
     TeamChatService,
@@ -139,6 +148,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamInstructionReviewService,
     TeamChangeLogDao,
     TeamChangeLogService,
+    RuleMoveCheckService,
     TeamActionsService,
     TeamReviewService,
     TeamProposalService,

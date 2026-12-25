@@ -119,3 +119,15 @@ export function formatClockTime(iso: string): string {
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+/** "14:07" today, "Dec 24, 14:07" on another day. Empty when unparseable. */
+export function formatDayAndClock(
+  iso: string,
+  now: number = Date.now(),
+): string {
+  const clock = formatClockTime(iso);
+  return clock === '' ||
+    new Date(iso).toDateString() === new Date(now).toDateString()
+    ? clock
+    : `${formatShortDate(iso, now)}, ${clock}`;
+}

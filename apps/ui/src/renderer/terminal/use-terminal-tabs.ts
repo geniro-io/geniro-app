@@ -42,6 +42,7 @@ export type TerminalTabsAction =
   | { type: 'rename'; key: string; name: string }
   | { type: 'recolor'; key: string; color: ProfileColor | null }
   | { type: 'toggle'; key: string; cwd: string | null }
+  | { type: 'toggle-folder'; key: string; cwd: string }
   | { type: 'hide' };
 
 export const INITIAL_TERMINAL_TABS: TerminalTabsState = {
@@ -139,6 +140,23 @@ export function terminalTabsReducer(
             cwd: action.cwd,
           })
         : { ...state, open: true };
+    case 'toggle-folder': {
+      if (state.open) {
+        return { ...state, open: false };
+      }
+      const here = state.tabs.filter(
+        (tab) => tab.cwd === action.cwd && tab.exitCode === null,
+      );
+      const shown =
+        here.find((tab) => tab.key === state.activeKey) ?? here.at(-1);
+      return shown === undefined
+        ? terminalTabsReducer(state, {
+            type: 'open-tab',
+            key: action.key,
+            cwd: action.cwd,
+          })
+        : { ...state, activeKey: shown.key, open: true };
+    }
     case 'hide':
       return { ...state, open: false };
   }
@@ -176,6 +194,8 @@ export interface TerminalTabs extends TerminalTabsState {
   renameTab(key: string, name: string): void;
   setTabColor(key: string, color: ProfileColor | null): void;
   toggle(cwd: string | null): void;
+  /** Hides the panel, or shows it on a shell running in `cwd`, started when there is none. */
+  toggleFolder(cwd: string): void;
   hide(): void;
 }
 
@@ -218,6 +238,9 @@ export function useTerminalTabs(): TerminalTabs {
   const toggle = useLatestCallback((cwd: string | null) => {
     dispatch({ type: 'toggle', key: randomId(), cwd });
   }, []);
+  const toggleFolder = useLatestCallback((cwd: string) => {
+    dispatch({ type: 'toggle-folder', key: randomId(), cwd });
+  }, []);
   const hide = useLatestCallback(() => {
     dispatch({ type: 'hide' });
   }, []);
@@ -231,6 +254,7 @@ export function useTerminalTabs(): TerminalTabs {
     renameTab,
     setTabColor,
     toggle,
+    toggleFolder,
     hide,
   };
 }

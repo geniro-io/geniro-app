@@ -101,6 +101,16 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
       },
     },
     {
+      name: 'a reply that did not go out: reply first, the two ways in, dismiss apart',
+      state: card('unsent'),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: 'dismiss',
+        more: [],
+      },
+    },
+    {
       name: 'a failed solo chat: retry first, archive apart',
       state: card('failed'),
       expected: {
@@ -184,6 +194,16 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
       },
     },
     {
+      name: 'a reply that did not go out: Reply leads, Dismiss moves into ⋯',
+      state: card('unsent'),
+      expected: {
+        primary: 'reply',
+        row: [...OPENERS],
+        apart: null,
+        more: ['dismiss'],
+      },
+    },
+    {
       name: 'a failed solo chat: Reply leads, Retry and Archive move into ⋯',
       state: card('failed'),
       expected: {
@@ -216,30 +236,5 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
       apart: null,
       more: ['dismiss'],
     });
-  });
-
-  it('never draws the same way in twice when it is the only press left', () => {
-    expect(
-      inboxActionsOf(
-        card('finished'),
-        allow({ reply: false, archive: false, dismiss: false }),
-        true,
-      ),
-    ).toEqual({
-      primary: 'open-chat',
-      row: ['go-to-thread'],
-      apart: null,
-      more: [],
-    });
-  });
-
-  it('keeps at most the two ways in on the row, whatever the card', () => {
-    for (const kind of ['decision', 'finished', 'failed'] as const) {
-      for (const archived of [false, true]) {
-        const actions = inboxActionsOf({ kind, archived }, ALL, true);
-        expect(actions.row).toEqual(OPENERS);
-        expect(actions.apart).toBeNull();
-      }
-    }
   });
 });

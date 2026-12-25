@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -15,8 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   carryChangesToBranch,
+  countChangedFiles,
   pullBranch,
-  pullStashIsOurs,
   readGitHead,
   readGitInfo,
   readGitStamp,
@@ -449,6 +450,24 @@ describe('a folder’s own FILTER drivers do not run on a read', () => {
   });
 });
 
+describe('countChangedFiles', () => {
+  it('counts every changed and untracked file of the checkout from a folder inside it, though git is set to hide untracked ones', async () => {
+    initRepo();
+    run(['config', 'status.showUntrackedFiles', 'no']);
+    expect(await countChangedFiles(dir)).toBe(0);
+    writeFileSync(join(dir, 'README.md'), 'edited\n');
+    mkdirSync(join(dir, 'drafts'));
+    writeFileSync(join(dir, 'drafts', 'a.txt'), 'a\n');
+    writeFileSync(join(dir, 'drafts', 'b.txt'), 'b\n');
+
+    expect(await countChangedFiles(join(dir, 'drafts'))).toBe(3);
+  });
+
+  it('answers null, never 0, where git could not say', async () => {
+    expect(await countChangedFiles(dir)).toBeNull();
+  });
+});
+
 describe('readGitStamp', () => {
   it('answers both fields null for a plain folder', async () => {
     // NOT `dirty: false`, which is what `readGitInfo` answers here and would be
@@ -682,6 +701,63 @@ describe('switchBranch', () => {
   });
 });
 
+describe('a switch the repository makes slow or fails', () => {
+  /** `feature` holds one file whose checkout runs a filter taking `seconds`. */
+  function slowFeature(seconds: number): void {
+    initRepo();
+    run(['checkout', '-q', '-b', 'feature']);
+    writeFileSync(join(dir, '.gitattributes'), '*.bin filter=slow\n');
+    writeFileSync(join(dir, 'big.bin'), 'x\n');
+    run(['add', '.']);
+    run(['commit', '-q', '-m', 'feature']);
+    run(['checkout', '-q', 'main']);
+    run(['config', 'filter.slow.clean', 'cat']);
+    run(['config', 'filter.slow.smudge', `sleep ${seconds}; cat`]);
+  }
+
+  it('waits for a checkout that takes longer than the chip may', async () => {
+    slowFeature(6);
+
+    expect(await switchBranch(dir, 'feature')).toEqual({
+      ok: true,
+      branch: 'feature',
+      error: null,
+      dirty: false,
+      worktree: null,
+    });
+    expect(run(['status', '--porcelain'])).toBe('');
+  });
+
+  it('says in words that a checkout ran out of time and where the folder is', async () => {
+    slowFeature(5);
+
+    const result = await switchBranch(dir, 'feature', 500);
+
+    expect(result.ok).toBe(false);
+    expect(result.branch).toBe('main');
+    expect(result.error).toContain('took too long and was stopped');
+    expect(result.error).toContain('still on main');
+  });
+
+  it('reports the branch the folder is on when only the hook after it failed', async () => {
+    initRepo();
+    run(['branch', 'dev']);
+    const hook = join(dir, '.git', 'hooks', 'post-checkout');
+    mkdirSync(join(dir, '.git', 'hooks'), { recursive: true });
+    writeFileSync(hook, '#!/bin/sh\nexit 3\n');
+    chmodSync(hook, 0o755);
+
+    const result = await switchBranch(dir, 'dev');
+
+    expect(result.ok).toBe(true);
+    expect(result.branch).toBe('dev');
+    expect(result.error).toBe(
+      "Switched to dev, but this repository's post-checkout hook failed",
+    );
+    expect(run(['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('dev');
+  });
+});
+
 describe('pullBranch', () => {
   /**
    * A real upstream: an `origin` repo with a second commit in it, and `dir`
@@ -777,6 +853,82 @@ describe('pullBranch', () => {
     expect(result.stashLeft).toBeNull();
     expect(run(['status', '--porcelain'])).toContain('README.md');
     expect(run(['stash', 'list'])).toBe('');
+  });
+
+  it('says a branch with no remote pair has nothing to pull', async () => {
+    initClone();
+    run(['checkout', '-q', '-b', 'local-only']);
+    writeFileSync(join(dir, 'README.md'), 'work in progress\n');
+
+    expect(await pullBranch(dir)).toEqual({
+      ok: false,
+      branch: 'local-only',
+      error: 'local-only has no remote branch to pull from',
+      stashLeft: null,
+    });
+    expect(run(['status', '--porcelain'])).toContain('README.md');
+  });
+
+  /** Another worktree of the clone, holding work its agent is about to stash. */
+  function agentWorktree(): string {
+    const other = `${dir}-agent`;
+    run(['worktree', 'add', '-q', '-b', 'agent', other]);
+    worktrees.push(other);
+    writeFileSync(join(other, 'AGENT.md'), 'the agent’s work\n');
+    return other;
+  }
+
+  /** An executable script beside the clone, removed with it. */
+  function script(name: string, body: string): string {
+    const bin = `${dir}-bin`;
+    mkdirSync(bin, { recursive: true });
+    worktrees.push(bin);
+    const path = join(bin, name);
+    writeFileSync(path, `#!/bin/sh\n${body}\n`);
+    chmodSync(path, 0o755);
+    return bin;
+  }
+
+  it('restores its own work when another worktree stashes during the pull', async () => {
+    initClone();
+    advanceOrigin();
+    const other = agentWorktree();
+    const bin = script(
+      'upload-pack',
+      `unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_CONFIG_PARAMETERS
+git -C '${other}' stash push -q -u -m agent
+exec git-upload-pack "$@"`,
+    );
+    run(['config', 'remote.origin.uploadpack', join(bin, 'upload-pack')]);
+    writeFileSync(join(dir, 'MINE.md'), 'work in progress\n');
+
+    expect((await pullBranch(dir)).ok).toBe(true);
+
+    expect(existsSync(join(dir, 'MINE.md'))).toBe(true);
+    expect(existsSync(join(dir, 'AGENT.md'))).toBe(false);
+    expect(run(['stash', 'list'])).toMatch(/^stash@\{0\}: On agent: agent$/);
+  });
+
+  it('never loses an entry another worktree stashes just before its own is dropped', async () => {
+    initClone();
+    advanceOrigin();
+    const other = agentWorktree();
+    const real = join(run(['--exec-path']), 'git');
+    const bin = script(
+      'git',
+      `case "$*" in *"stash drop"*) '${real}' -C '${other}' stash push -q -u -m agent;; esac
+exec '${real}' "$@"`,
+    );
+    writeFileSync(join(dir, 'MINE.md'), 'work in progress\n');
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    try {
+      expect((await pullBranch(dir)).ok).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(existsSync(join(dir, 'MINE.md'))).toBe(true);
+    expect(run(['stash', 'list'])).toContain('On agent: agent');
   });
 
   it('refuses a folder that is not a repository', async () => {
@@ -964,36 +1116,5 @@ describe('carryChangesToBranch', () => {
       error: 'Not a git repository',
       stashLeft: null,
     });
-  });
-});
-
-describe('pullStashIsOurs', () => {
-  // The two mistakes this guards, each of which pops work the pull never moved.
-  it('refuses a LEFTOVER entry the push did not create', () => {
-    // `git stash push` on a tree that is not really dirty exits 0 and creates
-    // nothing — reachable because a FAILED `git status` is reported as dirty. If
-    // an earlier run's pop conflicted, its entry is still the tip and still
-    // carries the message, so the subject alone says "mine".
-    expect(pullStashIsOurs('abc123', 'abc123', 'On main: geniro: pull')).toBe(
-      false,
-    );
-  });
-
-  it('refuses a tip somebody ELSE pushed', () => {
-    // A concurrent `git stash` in the user's own terminal moves the ref, so the
-    // ref alone says "mine" too.
-    expect(pullStashIsOurs('abc123', 'def456', 'On main: WIP')).toBe(false);
-  });
-
-  it('accepts only a moved ref carrying this pull’s own message', () => {
-    expect(pullStashIsOurs('abc123', 'def456', 'On main: geniro: pull')).toBe(
-      true,
-    );
-    // First stash in the repo: nothing before, something after.
-    expect(pullStashIsOurs(null, 'def456', 'On main: geniro: pull')).toBe(true);
-  });
-
-  it('refuses when there is no stash at all', () => {
-    expect(pullStashIsOurs(null, null, null)).toBe(false);
   });
 });

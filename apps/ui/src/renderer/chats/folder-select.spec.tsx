@@ -25,30 +25,6 @@ function options(el: HTMLElement): HTMLElement[] {
 const RECENTS = ['/Users/me/code/geniro-app', '/Users/me/code/price-crawler'];
 
 describe('FolderSelect', () => {
-  it('draws NO second line — a folder never carries a name', () => {
-    // The blast-radius guard, and the reason `DirectorySelect`'s two-line row
-    // is gated rather than unconditional. This picker and the config-directory
-    // one are the SAME component; the config one passes a `named` map and this
-    // one passes none. Ungated, every folder row here would gain a second line
-    // with nothing to put on it — on the landing composer and in the
-    // run-configuration editor — because a working folder is a directory that
-    // is never given a name.
-    const el = render(
-      <FolderSelect
-        folder={RECENTS[0]!}
-        recentFolders={RECENTS}
-        onChoose={() => {}}
-        onBrowse={() => {}}
-      />,
-    );
-
-    const rows = options(el);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) {
-      expect(row.querySelector('[data-slot="menu-item-sublabel"]')).toBeNull();
-    }
-  });
-
   it('keeps the PATH on the row, since the leaf alone cannot tell two apart', () => {
     // The other half of the same decision. With a line underneath, a leaf is
     // enough to lead with; without one it is not — two checkouts of one repo

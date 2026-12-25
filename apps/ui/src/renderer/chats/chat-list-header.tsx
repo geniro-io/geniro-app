@@ -3,7 +3,13 @@ import * as React from 'react';
 
 import { type QuickFilter, QuickFilters } from '../components/quick-filters';
 import { Button } from '../components/ui/button';
-import { Menu } from '../components/ui/menu';
+import { Menu, type MenuGroup } from '../components/ui/menu';
+import {
+  PHONE_TOUCH_BAR_CLASS,
+  PHONE_TOUCH_REACH_TIGHT_CLASS,
+} from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 
 export type ChatListFilter = 'all' | 'waiting' | 'working';
 
@@ -13,7 +19,9 @@ const CONTINUE_SESSION = 'continue-session';
 /**
  * The chat list's 46px header: "Chats", the archive scope as a removable chip
  * beside it, then the filter, the rare actions behind ⋯ and the new-chat split
- * button; under it the quick filters All / Waiting N / Working N.
+ * button; under it the quick filters All / Waiting N / Working N. On a phone
+ * each action is a 40px tile and the ⋯ sheet also holds the saved
+ * configurations, which the new-chat tile there leaves out.
  */
 export function ChatListHeader({
   archived,
@@ -23,6 +31,7 @@ export function ChatListHeader({
   newChat,
   onNewGroup,
   onContinueSession,
+  savedConfigurations,
   filter,
   onFilter,
   waitingCount,
@@ -37,6 +46,11 @@ export function ChatListHeader({
   newChat: React.ReactNode;
   onNewGroup: () => void;
   onContinueSession: () => void;
+  /** The new-chat button's saved configurations, listed in the ⋯ sheet on a phone. */
+  savedConfigurations?: {
+    groups: readonly MenuGroup[];
+    onPick: (value: string) => void;
+  };
   filter: ChatListFilter;
   onFilter: (filter: ChatListFilter) => void;
   waitingCount: number;
@@ -44,6 +58,11 @@ export function ChatListHeader({
 }): React.JSX.Element {
   const [moreOpen, setMoreOpen] = React.useState(false);
   const moreRef = React.useRef<HTMLButtonElement | null>(null);
+  const narrow = useNarrowViewport();
+  const phoneConfigs =
+    narrow && savedConfigurations !== undefined
+      ? savedConfigurations.groups
+      : [];
   const filters: QuickFilter<ChatListFilter>[] = [
     { id: 'all', label: 'All' },
     {
@@ -56,7 +75,11 @@ export function ChatListHeader({
   ];
   return (
     <div data-slot="chat-list-header" className="flex shrink-0 flex-col">
-      <div className="flex h-page-header items-center gap-[2px] pr-[8px] pl-[16px]">
+      <div
+        className={cn(
+          'flex h-page-header items-center gap-[2px] pr-[8px] pl-[16px]',
+          PHONE_TOUCH_BAR_CLASS,
+        )}>
         <span className="flex min-w-0 flex-1 items-center gap-[8px]">
           <span className="truncate text-[14px] font-semibold text-foreground">
             Chats
@@ -71,7 +94,10 @@ export function ChatListHeader({
                 aria-label="Leave the archive"
                 title="Show active chats"
                 onClick={onLeaveArchive}
-                className="flex size-[16px] cursor-pointer items-center justify-center rounded-full text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground">
+                className={cn(
+                  'flex size-[16px] cursor-pointer items-center justify-center rounded-full text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground',
+                  PHONE_TOUCH_REACH_TIGHT_CLASS,
+                )}>
                 <X aria-hidden="true" className="size-[11px]" />
               </button>
             </span>
@@ -111,6 +137,7 @@ export function ChatListHeader({
                 },
               ],
             },
+            ...phoneConfigs,
           ]}
           side="bottom"
           align="end"
@@ -122,6 +149,8 @@ export function ChatListHeader({
               onNewGroup();
             } else if (value === CONTINUE_SESSION) {
               onContinueSession();
+            } else {
+              savedConfigurations?.onPick(value);
             }
           }}
           onClose={() => setMoreOpen(false)}
@@ -133,7 +162,7 @@ export function ChatListHeader({
         filters={filters}
         value={filter}
         onSelect={onFilter}
-        className="pr-[10px] pb-[6px] pl-[12px] max-sm:px-[14px] max-sm:pt-[2px]"
+        className="pr-[10px] pb-[6px] pl-[12px] max-sm:-mt-[3px] max-sm:px-[14px] max-sm:pt-[5px] max-sm:pb-[11px]"
       />
     </div>
   );

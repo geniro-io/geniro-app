@@ -8,8 +8,11 @@ import { SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { useLatestCallback } from '../components/use-latest-callback';
+import {
+  type LessonsChangeClient,
+  useLessonsChanges,
+} from '../components/use-lessons-changes';
 import type { DaemonApis } from '../daemon-api';
-import type { DaemonClient } from '../daemon-client';
 import { LessonProposalRow } from './waiting-lessons';
 
 const HISTORY_PAGE = 20;
@@ -47,7 +50,7 @@ export function useLessonHistory({
   open,
 }: {
   lessonsApi: Lessons | null;
-  client: Pick<DaemonClient, 'onLessonsChanged'> | null;
+  client: LessonsChangeClient | null;
   open: boolean;
 }): LessonHistoryState {
   const [counts, setCounts] = useState<LessonHistoryCounts | null>(null);
@@ -116,7 +119,7 @@ export function useLessonHistory({
     );
   }, [lessonsApi, open, generation]);
 
-  useEffect(() => client?.onLessonsChanged(reload), [client, reload]);
+  useLessonsChanges(client, reload);
 
   const loadMore = useLatestCallback((): void => {
     const before = pages?.nextBefore ?? null;
@@ -184,7 +187,7 @@ export function LessonsHistory({
 }: {
   lessonsApi: Lessons | null;
   knowledgeApi: DaemonApis['knowledge'] | null;
-  client: Pick<DaemonClient, 'onLessonsChanged'> | null;
+  client: LessonsChangeClient | null;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const history = useLessonHistory({ lessonsApi, client, open });
@@ -274,9 +277,9 @@ export function LessonsHistory({
                   size="sm"
                   variant="outline"
                   title="Read the next older lessons."
-                  disabled={history.loading}
+                  busy={history.loading}
                   onClick={history.loadMore}>
-                  {history.loading ? 'Loading…' : 'Show more'}
+                  Show more
                 </Button>
               </div>
             )}

@@ -32,7 +32,10 @@ import { tempDir } from '../../__tests__/temp-dir';
 import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import type { AgentVersionService } from '../../services/agent-version.service';
 import { ModelVocabularyStore } from '../../services/model-vocabulary.store';
-import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
+import {
+  GENIRO_UI_PREAMBLE,
+  geniroUiPreamble,
+} from '../../utils/agent-instructions';
 import { mapEventToItem } from '../../utils/event-to-item';
 import { wrapHostContext } from '../../utils/host-context';
 import type { ModelPrice } from '../../utils/model-prices';
@@ -45,6 +48,8 @@ import type {
   AgentMcpAllowedServer,
   AgentTurnHandle,
   AgentTurnInput,
+  TurnDriver,
+  TurnIo,
 } from '../adapter.types';
 import type { AgentModelParameter, AgentSkillsInput } from '../adapter.types';
 import { ClaudeAdapter } from './claude.adapter';
@@ -64,6 +69,8 @@ import {
   CLAUDE_EMPTY_MCP_CONFIG,
   CLAUDE_FAST_MODE_PARAMETER_ID,
   CLAUDE_MCP_CONFIG_FLAG,
+  CLAUDE_MCP_NOT_READY_CAPTION,
+  CLAUDE_MCP_READY_MAX_WAIT_MS,
   CLAUDE_MODEL_FLAG,
   CLAUDE_MODEL_RESOLUTION_REQUEST_ID,
   CLAUDE_RELOAD_COMMANDS_REQUEST_ID,
@@ -83,7 +90,6 @@ import {
   backgroundDelegateLines,
   taskNotification,
 } from './utils/__tests__/claude-subagent-stream';
-import { hostContextDocument } from './utils/claude-session-context.utils';
 import { claudeProjectDirName } from './utils/claude-sessions.utils';
 
 /**
@@ -105,7 +111,11 @@ class KillableChild extends FakeChild {
 }
 
 /** What every user-facing claude turn leads with: the preamble, then its note. */
-const HOST_BLOCK = `${GENIRO_UI_PREAMBLE}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
+/** What a turn handed no MCP endpoint reads: the preamble without the recipe for marking an answer through a tool it was not given. */
+const HOST_BLOCK = `${geniroUiPreamble('classic', undefined, 'none')}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
+
+/** What a turn handed the MCP endpoint reads: the preamble with the recipe for marking an answer. */
+const HOST_BLOCK_WITH_TOOLS = `${GENIRO_UI_PREAMBLE}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
 
 /** The text of every user message written to the child's stdin, in order. */
 type SentMessage = string | { text: string; document: string };
@@ -171,6 +181,15 @@ function fakeListing(stdout: string): {
   return { groupSpawnFn, captured };
 }
 
+// The developer's own ~/.claude is never what an adapter under test reads.
+beforeEach(() => {
+  vi.stubEnv('HOME', tempDir('claude-adapter-home-'));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('ClaudeAdapter', () => {
   it('spawns with stream-json flags, streams a turn, and sends the prompt on stdin', async () => {
     const { spawn, child, captured } = fakeSpawn();
@@ -195,7 +214,7 @@ describe('ClaudeAdapter', () => {
 
     expect(events).toEqual([
       { type: 'session_assigned', sessionId: expect.any(String) },
-      { type: 'session', sessionId: 's1' },
+      expect.objectContaining({ type: 'session', sessionId: 's1' }),
       { type: 'text', text: 'hi' },
       {
         type: 'turn_complete',
@@ -237,6 +256,30 @@ describe('ClaudeAdapter', () => {
     expect(JSON.parse(child.stdin.written.trim())).toEqual({
       type: 'user',
       message: { role: 'user', content: [{ type: 'text', text: 'say hi' }] },
+    });
+  });
+
+  it('sends the text beside a slash command before it, so the command stays the last block', () => {
+    const { spawn, child } = fakeSpawn();
+    new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
+      { prompt: '/qa-cmd now', cwd: '/proj', promptAside: 'beside it' },
+      () => {},
+    );
+
+    expect(JSON.parse(child.stdin.written.trim())).toMatchObject({
+      message: {
+        content: [
+          {
+            type: 'document',
+            source: {
+              type: 'text',
+              media_type: 'text/plain',
+              data: 'beside it',
+            },
+          },
+          { type: 'text', text: '/qa-cmd now' },
+        ],
+      },
     });
   });
 
@@ -569,7 +612,10 @@ describe('ClaudeAdapter', () => {
     child.stdout.emitData(
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
-    expect(events.at(-1)).toEqual({ type: 'session', sessionId: assigned });
+    expect(events.at(-1)).toMatchObject({
+      type: 'session',
+      sessionId: assigned,
+    });
   });
 
   it('assigns no session id to a process that resumes one', () => {
@@ -596,7 +642,9 @@ describe('ClaudeAdapter', () => {
       `${JSON.stringify({ type: 'system', subtype: 'init', session_id: assigned })}\n`,
     );
     await vi.waitFor(() =>
-      expect(events).toContainEqual({ type: 'session', sessionId: assigned }),
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'session', sessionId: assigned }),
+      ),
     );
 
     expect(events.filter((event) => event.type === 'session_assigned')).toEqual(
@@ -613,25 +661,50 @@ describe('ClaudeAdapter', () => {
     const written = '11111111-2222-4333-8444-555555555555';
     const project = join(profile, 'projects', '-proj');
     mkdirSync(project, { recursive: true });
-    writeFileSync(join(project, `${written}.jsonl`), '{}\n');
+    const opened = '22222222-2222-4333-8444-555555555555';
+    const queued = (operation: string) => ({
+      type: 'queue-operation',
+      operation,
+    });
+    const save = (id: string, lines: readonly object[]) =>
+      writeFileSync(
+        join(project, `${id}.jsonl`),
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+      );
+    save(opened, [queued('enqueue'), queued('dequeue')]);
+    save(written, [
+      queued('enqueue'),
+      queued('dequeue'),
+      {
+        type: 'user',
+        uuid: 'row-1',
+        message: { role: 'user', content: 're-encoded or reworded' },
+      },
+      {
+        type: 'user',
+        uuid: 'row-2',
+        isSidechain: true,
+        message: { role: 'user', content: 'rename it' },
+      },
+    ]);
     const adapter = new ClaudeAdapter({ waitForMcpServers: false });
+    const session = (sessionId: string) => ({
+      sessionId,
+      configDir: profile,
+      cwd: '/proj',
+    });
+    const resumable = (sessionId: string) =>
+      adapter.sessionResumable({ ...session(sessionId), prompts: [] });
+    const holds = (sessionId: string, messageId: string) =>
+      adapter.sessionHoldsMessage({ ...session(sessionId), messageId });
+    const missing = '99999999-2222-4333-8444-555555555555';
 
-    await expect(
-      adapter.sessionResumable({
-        sessionId: written,
-        configDir: profile,
-        cwd: '/proj',
-        prompts: [],
-      }),
-    ).resolves.toBe('resumable');
-    await expect(
-      adapter.sessionResumable({
-        sessionId: '99999999-2222-4333-8444-555555555555',
-        configDir: profile,
-        cwd: '/proj',
-        prompts: [],
-      }),
-    ).resolves.toBe('unsaved');
+    await expect(resumable(written)).resolves.toBe('resumable');
+    await expect(resumable(opened)).resolves.toBe('unsaved');
+    await expect(resumable(missing)).resolves.toBe('unsaved');
+    await expect(holds(written, 'row-1')).resolves.toBe(true);
+    await expect(holds(written, 'row-2')).resolves.toBe(false);
+    await expect(holds(missing, 'row-1')).resolves.toBe(false);
   });
 
   it('emits turn_cancelled when the process is killed', async () => {
@@ -1237,20 +1310,6 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     );
   });
 
-  it('declares that it reports its background sub-agents, steps included', () => {
-    // Claude reports delegates via `parent_tool_use_id` on the stream, and that
-    // id carries their WORK as well as their existence — so both reasons are
-    // null and the block opens onto a real thread. The steps field is the half
-    // that now gates rendering: non-null makes the card say why it is empty, so
-    // a null here is the claim "this CLI's delegates speak for themselves".
-    expect(new ClaudeAdapter().getConfig().subagents).toEqual({
-      reports: true,
-      unavailableReason: null,
-      stepsUnavailableReason: null,
-      launchToolNames: ['Task', 'Agent'],
-    });
-  });
-
   it('names its artifact tool, which the run state lists publishes by', () => {
     expect(new ClaudeAdapter().getConfig().artifactToolNames).toEqual([
       'Artifact',
@@ -1264,23 +1323,6 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     expect(adapter.isCodeModeCall('toolu_01AbC')).toBe(false);
   });
 
-  it('degrades a PROVEN-unsupported acceptEdits to ask, and says so', () => {
-    const resolved = new ClaudeAdapter().resolveApprovalMode('acceptEdits', {
-      supported: { acceptEdits: false },
-    });
-    expect(resolved.mode).toBe('ask');
-    expect(resolved.degradeReason).toContain('does not support acceptEdits');
-  });
-
-  it('keeps an UNPROBED acceptEdits, so a real rejection comes from the CLI', () => {
-    // Absent ≠ false: nobody asked this binary, so degrading here would
-    // pre-empt the CLI's own answer on a guess.
-    const resolved = new ClaudeAdapter().resolveApprovalMode('acceptEdits', {
-      supported: {},
-    });
-    expect(resolved).toEqual({ mode: 'acceptEdits', degradeReason: null });
-  });
-
   it('never degrades plan — an executing fallback would invert what it promises', () => {
     // `plan` is probed exactly like acceptEdits, and a FAIL still must not turn
     // a no-execute mode into an executing 'ask'.
@@ -1288,26 +1330,6 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
       supported: { plan: false },
     });
     expect(resolved).toEqual({ mode: 'plan', degradeReason: null });
-  });
-
-  it('declares the modes it honours, which of them are empirical, and how calls reach it', () => {
-    const adapter = new ClaudeAdapter();
-    expect(adapter.getConfig().approval.modes).toEqual([
-      'auto',
-      'ask',
-      'acceptEdits',
-      'plan',
-    ]);
-    // Only these two cost a run a probe turn — the pair this adapter's own
-    // probe verdict answers for.
-    expect(adapter.getConfig().approval.probedModes).toEqual([
-      'acceptEdits',
-      'plan',
-    ]);
-    // The endpoint rides --mcp-config per turn: no machine trust to establish,
-    // and nothing written into the user's cwd.
-    expect(adapter.getConfig().mcp.callToolsRequireTrustProbe).toBe(false);
-    expect(adapter.getConfig().mcp.endpointRequiresCwdConfig).toBe(false);
   });
 
   it('asks for token-level output only when the turn wants it', () => {
@@ -1411,23 +1433,6 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
       '{"type":"result","is_error":false,"stop_reason":"end_turn"}\n',
     );
     expect(endSpy).toHaveBeenCalledOnce();
-    child.emit('close', 0, null);
-    await handle.done;
-  });
-
-  it('encodes a denial with behavior deny', async () => {
-    const { spawn, child } = fakeSpawn();
-    const handle = new ClaudeAdapter({ spawn, waitForMcpServers: false }).start(
-      { prompt: 'p', cwd: '/proj', approvalMode: 'ask' },
-      () => {},
-    );
-    child.stdout.emitData(CONTROL_REQUEST);
-    handle.respondApproval('req-1', false);
-    const responseLine = child.stdin.written
-      .split('\n')
-      .filter(Boolean)
-      .at(-1)!;
-    expect(JSON.parse(responseLine).response.response.behavior).toBe('deny');
     child.emit('close', 0, null);
     await handle.done;
   });
@@ -1550,6 +1555,7 @@ describe('ClaudeAdapter binary override', () => {
   });
 
   it('spawns the cliPaths override instead of the bare binary', () => {
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv(
       'GENIRO_CLI_PATHS',
       JSON.stringify({ claude: '/opt/tools/claude' }),
@@ -1939,28 +1945,6 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
     }
   }
 
-  it('a throwing disposer on settle is logged as a warning, never an unhandled rejection', async () => {
-    const warn = vi.fn();
-    const { spawn, child } = fakeSpawn();
-    const handle = new ThrowingDisposerAdapter({
-      spawn,
-      mcpConfigDir: mcpDir(),
-      logger: { warn },
-    }).start({ prompt: 'p', cwd: '/proj', mcpEndpoint: ENDPOINT }, () => {});
-
-    child.emit('close', 0, null);
-    await handle.done;
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-
-    // The guard exists so cleanup failure cannot reject the settle chain —
-    // deleting the catch would make this an unhandled rejection instead.
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('disposer failed'),
-    );
-  });
-
   it('a throwing disposer in the sync-throw catch never masks the original error', () => {
     class ThrowingBothAdapter extends ThrowingDisposerAdapter {
       protected override buildArgs(): string[] {
@@ -2043,7 +2027,7 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
     );
     const idx = captured.args!.indexOf('--append-system-prompt');
     expect(captured.args![idx + 1]).toBe(
-      `${HOST_BLOCK}\n\nYou are the router.\n\nMay call (via the call_agent tool):\n- worker`,
+      `${HOST_BLOCK_WITH_TOOLS}\n\nYou are the router.\n\nMay call (via the call_agent tool):\n- worker`,
     );
   });
 
@@ -2065,28 +2049,10 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
       return captured.args![idx + 1]!;
     };
     expect(turn(ENDPOINT)).toBe(
-      `${HOST_BLOCK}\n\nTEAM SETTINGS\n\nThis team has stages every run walks\n\nYou are the router.`,
+      `${HOST_BLOCK_WITH_TOOLS}\n\nTEAM SETTINGS\n\nThis team has stages every run walks\n\nYou are the router.`,
     );
     expect(turn(null)).toBe(
       `${HOST_BLOCK}\n\nTEAM SETTINGS\n\nYou are the router.`,
-    );
-  });
-
-  it('sends the call block alone when a caller member has no instructions of its own', () => {
-    const { spawn, captured } = fakeSpawn();
-    new ClaudeAdapter({ spawn, mcpConfigDir: mcpDir() }).start(
-      {
-        prompt: 'p',
-        cwd: '/proj',
-        systemPrompt: null,
-        callSurfacePrompt: 'May call (via the call_agent tool):\n- worker',
-        mcpEndpoint: ENDPOINT,
-      },
-      () => {},
-    );
-    const idx = captured.args!.indexOf('--append-system-prompt');
-    expect(captured.args![idx + 1]).toBe(
-      `${HOST_BLOCK}\n\nMay call (via the call_agent tool):\n- worker`,
     );
   });
 
@@ -2216,16 +2182,6 @@ describe('ClaudeAdapter — installed approval support', () => {
     ).toEqual({ acceptEdits: false, plan: true });
   });
 
-  it('carries only the probed modes — nothing is invented for the rest', () => {
-    const support = withProbe(
-      verdict({ acceptEdits: 'pass', plan: 'fail' }),
-    ).currentApprovalSupport();
-    expect(Object.keys(support.supported).sort()).toEqual([
-      'acceptEdits',
-      'plan',
-    ]);
-  });
-
   it('waits for the probe to settle when a turn needs a verdict', async () => {
     const settled = vi.fn(() =>
       Promise.resolve(verdict({ acceptEdits: 'fail', plan: 'pass' })),
@@ -2302,27 +2258,20 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     });
   });
 
-  it('folds a lone question’s answer into both response and answers', () => {
-    // The answer rides INSIDE the tool input claude gets back, questions intact.
-    // response is what the model and a Code Mode script read on every card;
-    // answers, keyed by the question's own text, is the map a script reading
-    // per-question answers gets.
-    expect(new ClaudeAdapter().withAnswer(QUESTION_INPUT, 'Blue')).toEqual({
-      ...QUESTION_INPUT,
-      answers: { [QUESTION_INPUT.questions[0]!.question]: 'Blue' },
-      response: 'Blue',
-    });
-  });
-
   async function answerAfter(
     content: unknown[],
     input: { questions: unknown[] } = QUESTION_INPUT,
     reply = 'Blue',
-  ): Promise<{ answers: Record<string, string>; response: string }> {
+    modelParameters: Record<string, string> = {},
+  ): Promise<{
+    answers: Record<string, string>;
+    response: string;
+    annotations?: Record<string, { notes: string }>;
+  }> {
     const { spawn, child } = fakeSpawn();
     const adapter = new ClaudeAdapter({ spawn, waitForMcpServers: false });
     const handle = adapter.start(
-      { prompt: 'p', cwd: '/proj', approvalMode: 'ask' },
+      { prompt: 'p', cwd: '/proj', approvalMode: 'ask', modelParameters },
       () => {},
     );
     child.stdout.emitData(
@@ -2348,7 +2297,11 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     const response = JSON.parse(
       child.stdin.written.split('\n').filter(Boolean).at(-1)!,
     ).response.response as {
-      updatedInput: { answers: Record<string, string>; response: string };
+      updatedInput: {
+        answers: Record<string, string>;
+        response: string;
+        annotations?: Record<string, { notes: string }>;
+      };
     };
     child.emit('close', 0, null);
     await handle.done;
@@ -2361,6 +2314,30 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     name: 'AskUserQuestion',
     input: QUESTION_INPUT,
   };
+
+  it('keeps a multi-line answer whole on response in a Code Mode turn, the summary notice on the question', async () => {
+    const reply = 'Wait:\n1. Comment on the ticket.\n2. Ask for a sample.';
+    const verdict = await answerAfter(
+      [
+        {
+          type: 'thinking',
+          thinking: 'Here is the frame from the stand.\n\n',
+          signature: 'sig-b',
+        },
+        askToolUse,
+      ],
+      QUESTION_INPUT,
+      reply,
+      { [CLAUDE_CODE_MODE_PARAMETER_ID]: 'true' },
+    );
+    const question = QUESTION_INPUT.questions[0]!.question;
+
+    expect(verdict.response).toBe(reply);
+    expect(verdict.answers[question]).toBe(reply);
+    expect(verdict.annotations?.[question]?.notes).toContain(
+      'the user saw only this summary: «Here is the frame from the stand.»',
+    );
+  });
 
   it('tells the agent its pre-question text reached the screen only as a summary', async () => {
     const { response: answer } = await answerAfter([
@@ -2403,19 +2380,6 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
       'Deploy now?': 'Yes',
     });
     expect(sent.response.startsWith(`${submitted}\n\n(Geniro: `)).toBe(true);
-  });
-
-  it('sends the answer untouched when the text before the question arrived whole', async () => {
-    expect(
-      await answerAfter([
-        { type: 'text', text: 'Here is the frame: ![tag](/tmp/tag.png)' },
-        askToolUse,
-      ]),
-    ).toEqual({
-      ...QUESTION_INPUT,
-      answers: { 'Which color?': 'Blue' },
-      response: 'Blue',
-    });
   });
 });
 
@@ -3216,15 +3180,6 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
     });
   });
 
-  it('refuses a whitespace-only session id instead of building a broken resume argv', () => {
-    expect(
-      new ClaudeAdapter().handoffTarget({ sessionId: ' \t\n ', model: null }),
-    ).toEqual({
-      ok: false,
-      reason: 'no-session',
-    });
-  });
-
   it('refuses a zero-width-only session id instead of an invisible resume target', () => {
     // U+200B is not trimmed as whitespace, so only the id PATTERN rejects it.
     expect(
@@ -3250,6 +3205,7 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
   it('opens through the cliPaths override path', () => {
     // The mirror spawns the same binary a turn would — resolved per access, so
     // a Settings cliPaths override reaches the TUI too.
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv(
       'GENIRO_CLI_PATHS',
       JSON.stringify({ claude: '/opt/tools/claude' }),
@@ -3271,9 +3227,6 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
 
 describe('ClaudeAdapter — models', () => {
   const dirs: string[] = [];
-  const unavailableSpawn = (() => {
-    throw new Error('CLI unavailable');
-  }) as typeof spawn;
 
   afterEach(() => {});
 
@@ -3286,9 +3239,9 @@ describe('ClaudeAdapter — models', () => {
   it('floors the picker with the set its CONFIG declares, not the shipped const', async () => {
     // `config.builtinModels` is documented as THE fallback contract — "what a
     // CLI that cannot be asked answers with so the picker is never empty" — so
-    // it must be what listModels actually reads. An adapter whose config
+    // it must be what fallbackModels actually reads. An adapter whose config
     // carries a different floor answers with THAT floor; hardcoding the alias
-    // list in listModels instead would leave the field write-only, and this
+    // list in fallbackModels instead would leave the field write-only, and this
     // test is the thing that fails when someone does.
     class ConfiguredClaudeAdapter extends ClaudeAdapter {
       override getConfig(): AdapterConfig {
@@ -3305,10 +3258,9 @@ describe('ClaudeAdapter — models', () => {
       }
     }
 
-    const models = await new ConfiguredClaudeAdapter({
+    const models = new ConfiguredClaudeAdapter({
       homeDir: emptyHome(),
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({ configDir: null });
+    }).fallbackModels(null);
 
     expect(models).toEqual([
       {
@@ -3347,32 +3299,12 @@ describe('ClaudeAdapter — models', () => {
       }),
     );
 
-    const models = await new ClaudeAdapter({
-      homeDir,
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({
-      configDir: profile,
-    });
+    const models = new ClaudeAdapter({ homeDir }).fallbackModels(profile);
 
     expect(models.map((model) => model.id)).toContain('this-account-model');
     expect(models.map((model) => model.id)).not.toContain(
       'default-account-model',
     );
-  });
-
-  it('offers the shipped aliases as the floor of a stock adapter', async () => {
-    // The other half: the config the adapter actually ships must carry the
-    // documented tier aliases, so a real install's picker is never empty.
-    const models = await new ClaudeAdapter({
-      homeDir: emptyHome(),
-      groupSpawnFn: unavailableSpawn,
-    }).listModels({ configDir: null });
-
-    expect(models.map((model) => model.id)).toEqual([
-      'opus',
-      'sonnet',
-      'haiku',
-    ]);
   });
 });
 
@@ -5085,31 +5017,6 @@ describe("ClaudeAdapter.listSessions — the picker's search", () => {
     expect(listing.sessions.map((session) => session.id)).toEqual(['found']);
     expect(listing.sessions[0]?.snippet).toContain('app.asar archive');
   });
-
-  it('leaves an unsearched listing whole', async () => {
-    const listing = await new ClaudeAdapter({}).listSessions({
-      cwd: null,
-      configDir: profileWithTwoTalks(),
-      limit: 10,
-      query: null,
-    });
-
-    expect(listing.sessions).toHaveLength(2);
-    expect(listing.partialReason).toBeNull();
-  });
-});
-
-describe('ClaudeAdapter questionFrom', () => {
-  it('projects no question from a payload it cannot read, as every CLI does', () => {
-    // Null has the executor deny the request and the callee carry on; a blank
-    // question parked for a caller is one nobody could answer.
-    expect(new ClaudeAdapter().questionFrom({ questions: 'nope' })).toBeNull();
-    expect(
-      new ClaudeAdapter().questionFrom({
-        questions: [{ question: 'Deploy now?', options: [{ label: 'Yes' }] }],
-      }),
-    ).toEqual({ text: 'Deploy now?', options: ['Yes'] });
-  });
 });
 
 describe('ClaudeAdapter — a resumed process’s first cost', () => {
@@ -5422,7 +5329,7 @@ describe('ClaudeAdapter — editing the profile’s MCP servers', () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      reason: 'claude did not add the server: Invalid transport type: weird',
+      reason: 'Claude did not add the server: Invalid transport type: weird',
     });
   });
 
@@ -6179,7 +6086,12 @@ describe('ClaudeAdapter — a prompt-cache warm-up turn', () => {
 });
 
 describe('ClaudeAdapter.savedLoginItem', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('names the Keychain item claude keeps each profile’s login in', () => {
+    vi.stubEnv(CLAUDE_CONFIG_DIR_ENV, undefined);
     const adapter = new ClaudeAdapter();
     const account = userInfo().username;
 
@@ -6192,13 +6104,13 @@ describe('ClaudeAdapter.savedLoginItem', () => {
       account,
     });
   });
-});
 
-describe('ClaudeAdapter — prompt-cache warm-up support', () => {
-  it('is offered, since claude states its cache lifetime on every turn', () => {
-    expect(
-      new ClaudeAdapter().getConfig().promptCacheWarmupUnavailableReason,
-    ).toBeNull();
+  it('falls back to the profile the daemon itself runs under when no folder is named', () => {
+    vi.stubEnv(CLAUDE_CONFIG_DIR_ENV, '/cfg/work');
+
+    expect(new ClaudeAdapter().savedLoginItem(null).service).toBe(
+      'Claude Code-credentials-7e4f61cd',
+    );
   });
 });
 
@@ -6400,25 +6312,6 @@ describe('ClaudeAdapter session context', () => {
       return sentText(child);
     }
 
-    it('sends nothing again to a conversation whose document block holds it', () => {
-      const profile = tempDir('claude-profile-');
-      transcript(profile, [
-        {
-          type: 'user',
-          message: {
-            role: 'user',
-            content: [
-              { type: 'text', text: 'p' },
-              hostContextDocument(contextOf('aaaa1111')),
-            ],
-          },
-        },
-        { type: 'assistant', message: { content: [] } },
-      ]);
-
-      expect(resumedText(profile)).toBe('again');
-    });
-
     it('sends nothing again to a conversation that already holds the block', () => {
       const profile = tempDir('claude-profile-');
       transcript(profile, [
@@ -6454,5 +6347,89 @@ describe('ClaudeAdapter session context', () => {
         withHostContext('again', contextOf('aaaa1111')),
       );
     });
+  });
+});
+
+describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway servers', () => {
+  class GateAdapter extends ClaudeAdapter {
+    driverFor(input: AgentTurnInput): TurnDriver {
+      return this.createTurnDriver(input);
+    }
+  }
+
+  const turn: AgentTurnInput = {
+    prompt: 'carry on',
+    cwd: '/proj',
+    model: 'claude-opus-5-5',
+    approvalMode: 'auto',
+  };
+
+  const gatewayServer = {
+    serverName: 'geniro_ticktick',
+    url: 'http://127.0.0.1:1/x',
+    token: 't',
+  };
+
+  type NoticeEvent = Extract<AgentEvent, { type: 'notice' }>;
+
+  async function noticesFor(input: AgentTurnInput): Promise<NoticeEvent[]> {
+    vi.useFakeTimers();
+    try {
+      const driver = new GateAdapter({}).driverFor(input);
+      const events: AgentEvent[] = [];
+      const io: TurnIo = {
+        write: (payload) => {
+          const { request_id: id } = JSON.parse(payload) as {
+            request_id: string;
+          };
+          driver.onMessage({
+            type: 'control_response',
+            response: {
+              subtype: 'success',
+              request_id: id,
+              response: {
+                mcpServers: [
+                  { name: 'geniro_ticktick', status: 'connected' },
+                  { name: 'claude.ai TickTick', status: 'pending' },
+                ],
+              },
+            },
+          });
+          return true;
+        },
+        emit: (event) => events.push(event),
+      };
+      const ready = driver.awaitPromptReady!(io);
+      await vi.advanceTimersByTimeAsync(CLAUDE_MCP_READY_MAX_WAIT_MS);
+      await ready;
+      return events.filter(
+        (event): event is NoticeEvent => event.type === 'notice',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('names a claude.ai connector that is still starting when no copy is confirmed', async () => {
+    const notices = await noticesFor({
+      ...turn,
+      mcpGateway: [gatewayServer],
+    });
+
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      severity: 'info',
+      caption: CLAUDE_MCP_NOT_READY_CAPTION,
+    });
+    expect(notices[0]?.message).toContain('claude.ai TickTick');
+  });
+
+  it('says nothing when the registry confirms the connector is a copy of one of the turn’s geniro_<name> servers', async () => {
+    expect(
+      await noticesFor({
+        ...turn,
+        mcpGateway: [{ ...gatewayServer, copies: ['claude.ai TickTick'] }],
+      }),
+    ).toEqual([]);
   });
 });

@@ -143,17 +143,6 @@ describe('readPullRequestsByRef for GitLab', () => {
     expect(results[0]?.access).toBeUndefined();
   });
 
-  it('hands on the branch a merge request targets as its base', async () => {
-    installGlabShim(
-      authStatus([{ host: HOST, state: 'success' }]),
-      answerOf([mergeRequest(7, { targetBranch: 'release/2.4' })]),
-    );
-
-    const results = await readPullRequestsByRef([ref('group/web', 7)]);
-
-    expect(results[0]?.pullRequest?.baseRefName).toBe('release/2.4');
-  });
-
   it('runs no glab api for a host that is signed out', async () => {
     installGlabShim(
       authStatus([{ host: HOST, state: 'error' }]),
@@ -251,22 +240,6 @@ describe('readPullRequestsByRef for GitLab', () => {
     );
   });
 
-  it('runs glab auth status once per resolve', async () => {
-    installGlabShim(
-      authStatus([{ host: HOST, state: 'success' }]),
-      answerOf([]),
-    );
-
-    await readPullRequestsByRef([
-      ref('group/web', 1),
-      ref('other/app', 2, 'other.example.com'),
-    ]);
-
-    expect(glabCalls().filter((call) => call.startsWith('auth '))).toEqual([
-      'auth status --all --output json',
-    ]);
-  });
-
   it('says glab is missing for every GitLab ref when it is not installed', async () => {
     binary.missing = true;
 
@@ -305,6 +278,33 @@ describe('readPullRequestsByRef for GitLab', () => {
     });
   });
 
+  it('asks for the wanted host alone when the status of every host never came, and blames no old glab', async () => {
+    const signedIn = authStatus([{ host: HOST, state: 'success' }]);
+    installGlabShim(signedIn, answerOf([mergeRequest(1)]));
+    writeFileSync(
+      join(binDir, 'glab'),
+      `#!/bin/sh
+printf '%s\\n' "$*" >> "${argsLog}"
+case "$*" in
+  *--all*) exit 1 ;;
+  "auth status --hostname ${HOST} "*) cat "${join(binDir, 'auth.json')}" ;;
+  auth*) exit 1 ;;
+  *) cat "${join(binDir, 'api.json')}" ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+
+    const results = await readPullRequestsByRef([
+      ref('group/web', 1),
+      ref('group/app', 2, 'gitlab.behind-vpn.example'),
+    ]);
+
+    expect(results[0]?.pullRequest?.number).toBe(1);
+    expect(results[1]).toMatchObject({ pullRequest: null, unread: 'failed' });
+    expect(results.map((row) => row.access)).toEqual([undefined, undefined]);
+  });
+
   it('says the host is signed out when glab has no login at all', async () => {
     installGlabShim(
       'No GitLab instances have been authenticated with glab. Run `glab auth login` to authenticate.',
@@ -322,37 +322,15 @@ describe('readPullRequestsByRef for GitLab', () => {
     });
   });
 
-  it('gives no access note and no retry when glab api answers nothing readable', async () => {
-    installGlabShim(authStatus([{ host: HOST, state: 'success' }]), '');
-
-    const results = await readPullRequestsByRef([ref('group/web', 1)]);
-
-    expect(glabCalls().filter((call) => call.startsWith('api '))).toHaveLength(
-      1,
-    );
-    expect(results[0]?.pullRequest).toBeNull();
-    expect(results[0]?.access).toBeUndefined();
-  });
-
-  it('says there is no access when a signed-in host returns no merge request', async () => {
+  it('says there is no access when a signed-in host cannot show the project', async () => {
     installGlabShim(
       authStatus([{ host: HOST, state: 'success' }]),
-      answerOf([{ mergeRequest: null }, null]),
+      answerOf([null]),
     );
 
-    const results = await readPullRequestsByRef([
-      ref('group/web', 1),
-      ref('private/app', 2),
-    ]);
+    const results = await readPullRequestsByRef([ref('private/app', 2)]);
 
     expect(results.map((row) => row.access)).toEqual([
-      {
-        reason: 'no-access',
-        cli: 'glab',
-        host: HOST,
-        path: 'group/web',
-        command: null,
-      },
       {
         reason: 'no-access',
         cli: 'glab',
@@ -361,7 +339,73 @@ describe('readPullRequestsByRef for GitLab', () => {
         command: null,
       },
     ]);
-    expect(results.map((row) => row.pullRequest)).toEqual([null, null]);
+    expect(results.map((row) => row.pullRequest)).toEqual([null]);
+    expect(results.map((row) => row.unread)).toEqual([undefined]);
+  });
+
+  it('says the merge request was not found when its project answers with none', async () => {
+    installGlabShim(
+      authStatus([{ host: HOST, state: 'success' }]),
+      answerOf([{ mergeRequest: null }]),
+    );
+
+    const results = await readPullRequestsByRef([ref('group/web', 1)]);
+
+    expect(results).toEqual([
+      { ref: ref('group/web', 1), pullRequest: null, unread: 'not-found' },
+    ]);
+  });
+
+  it('says a merge request was not read, not that it was not found, when an error names its path or its field is missing', async () => {
+    installGlabShim(
+      authStatus([{ host: HOST, state: 'success' }]),
+      JSON.stringify({
+        data: {
+          m0: { mergeRequest: null },
+          m1: null,
+          m2: {},
+          m3: { mergeRequest: null },
+        },
+        errors: [
+          { message: 'Forbidden', path: ['m0', 'mergeRequest'] },
+          { message: 'Internal error', path: ['m1'] },
+        ],
+      }),
+    );
+
+    const results = await readPullRequestsByRef([
+      ref('group/web', 1),
+      ref('group/api', 2),
+      ref('group/docs', 3),
+      ref('group/site', 4),
+    ]);
+
+    expect(
+      results.map(({ pullRequest, unread, access }) => ({
+        pullRequest,
+        unread,
+        access: access?.reason,
+      })),
+    ).toEqual([
+      { pullRequest: null, unread: 'failed', access: undefined },
+      { pullRequest: null, unread: 'failed', access: undefined },
+      { pullRequest: null, unread: 'failed', access: undefined },
+      { pullRequest: null, unread: 'not-found', access: undefined },
+    ]);
+  });
+
+  it('reads every merge request as not read when an error names no path', async () => {
+    installGlabShim(
+      authStatus([{ host: HOST, state: 'success' }]),
+      JSON.stringify({
+        data: { m0: { mergeRequest: null } },
+        errors: [{ message: 'Timeout' }],
+      }),
+    );
+
+    const results = await readPullRequestsByRef([ref('group/web', 1)]);
+
+    expect(results.map((row) => row.unread)).toEqual(['failed']);
   });
 
   it('retries without pipeline and size when an older GitLab refuses those fields', async () => {

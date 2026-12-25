@@ -282,6 +282,65 @@ export const WithPopulation: Story = {
   ),
 };
 
+export const PartlyRead: Story = {
+  render: () => (
+    <div className="w-[560px]">
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        teamStats={SAMPLED_TEAM_STATS}
+        notFolded={32}
+        hotspots={HOTSPOTS}
+        team
+        items={ITEMS}
+        applied={null}
+        outcomes={{}}
+        onApply={() => undefined}
+      />
+    </div>
+  ),
+};
+
+export const NoneRead: Story = {
+  render: () => (
+    <div className="w-[560px]">
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        teamStats={null}
+        notFolded={140}
+        team
+        items={ITEMS}
+        applied={null}
+        outcomes={{}}
+        onApply={() => undefined}
+      />
+    </div>
+  ),
+};
+
+export const PartlyReadPhone: Story = {
+  render: () => (
+    <div className="w-[360px]">
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        teamStats={SAMPLED_TEAM_STATS}
+        notFolded={32}
+        hotspots={HOTSPOTS}
+        team
+        items={ITEMS}
+        applied={null}
+        outcomes={{}}
+        onApply={() => undefined}
+      />
+    </div>
+  ),
+};
+
 export const Phone: Story = {
   render: () => (
     <div className="w-[360px]">

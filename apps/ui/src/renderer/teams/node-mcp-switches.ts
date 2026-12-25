@@ -277,18 +277,6 @@ export function withoutAccountConnectors(
   return current.filter((name) => !isAccountConnector(name, prefix));
 }
 
-/** A member's allow list in a few words, for the team value an overridden row names. */
-export function mcpAllowedWords(
-  allowed: readonly string[] | undefined,
-): string {
-  if (allowed === undefined) {
-    return 'every server';
-  }
-  return allowed.length === 0
-    ? 'Geniro’s own server only'
-    : `only ${allowed.join(', ')}`;
-}
-
 /**
  * What the builder's MCP dialog says above a team member's (or a pool member's) rows:
  * whose servers these are, and what a switch here does and does NOT do — the
@@ -302,15 +290,6 @@ export function nodeMcpHint(subject: 'member', hasProfile: boolean): string {
 /** The same dialog's words on a project's page, where a switch overrides the team's for that project. */
 export function projectMemberMcpHint(hasProfile: boolean): string {
   return `${whoseServers('member', hasProfile)} A switch here applies only to this member's turns in this project — the team's own switches and the CLI's own config stay as they are. The project folder's own servers are listed too.`;
-}
-
-/** A member's switches in a few words, for the team value an overridden row names. */
-export function mcpSwitchesWords(
-  disabled: readonly string[] | undefined,
-): string {
-  return disabled === undefined || disabled.length === 0
-    ? 'every server on'
-    : `off: ${disabled.join(', ')}`;
 }
 
 const RUN_FOLDER_SERVERS =
@@ -330,9 +309,9 @@ export const OFF_IN_PROFILE =
 export const COPY_OF_GENIRO =
   "Copy of a Geniro server · switched on Geniro's side";
 
-/** grok has no per-turn switch and Geniro cannot read its MCP config, so a server it also has runs twice. */
+/** Grok has no per-turn switch and Geniro cannot read its MCP config, so a server it also has runs twice. */
 export const GROK_MOVED_TWICE_WARNING =
-  'grok has no per-turn switch: a Geniro server grok also has on its own appears twice, once under its own name and once under Geniro servers.';
+  'Grok has no per-turn switch: a Geniro server Grok also has on its own appears twice, once under its own name and once under Geniro servers.';
 
 /** The registry servers a member window can offer, or why none could be read. */
 export interface RegistryServers {

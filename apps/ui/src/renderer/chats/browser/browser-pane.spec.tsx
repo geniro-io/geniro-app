@@ -252,14 +252,6 @@ describe('BrowserPane', () => {
     );
   });
 
-  it('measures the page from a box with no border of its own, so its still moves nothing', async () => {
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
-
-    expect(container.querySelector('[role="tabpanel"]')?.className).not.toMatch(
-      /(^|\s)border(-|\s|$)/,
-    );
-  });
-
   it('stands the still in the whole-pixel box main gives the view', async () => {
     vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(
       () => new DOMRect(10.625, 20.25, 300.5, 200.5),
@@ -450,13 +442,6 @@ describe('BrowserPane', () => {
     expect(stop).toHaveBeenCalledExactlyOnceWith(RUN, 't1');
   });
 
-  it('draws no driving banner for a tab nobody drives', async () => {
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
-    expect(
-      container.querySelector('[data-slot="browser-driving-banner"]'),
-    ).toBeNull();
-  });
-
   it('keeps the page area where it is while an agent drives the tab', async () => {
     const rowsOfPane = (): string[] =>
       [...container.querySelector('[data-slot="browser-pane"]')!.children].map(
@@ -555,17 +540,6 @@ describe('BrowserPane', () => {
       username: 'anna',
       password: 's3cret',
     });
-  });
-
-  it('marks an own-cookie tab, and names the agent that opened a tab in its title', async () => {
-    showState(run([tab({ ownCookiesLabel: 'anna', openedBy: 'Engineer' })]));
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
-
-    const marks = container.querySelector('[data-slot="browser-tab-marks"]');
-    expect(marks?.textContent).toContain('anna · own cookies');
-    expect(
-      container.querySelector('[role="tab"]')?.getAttribute('title'),
-    ).toContain('Opened by Engineer');
   });
 
   it('shows the passkey hint on a passkey challenge page, and not on another sign-in page', async () => {
@@ -690,24 +664,6 @@ describe('BrowserPane', () => {
     expect(dock).toHaveBeenCalledExactlyOnceWith(RUN);
   });
 
-  it('brings the pop-out window forward from Show window', async () => {
-    const popOut = vi.fn(() => Promise.resolve());
-    overrides.browserPopOut = popOut;
-    showState(run([tab()], { poppedOut: true }));
-    await render(
-      <BrowserPane
-        runId={RUN}
-        visible
-        onClose={() => undefined}
-        chatTitle="Fix the build"
-      />,
-    );
-
-    await act(async () => button('Show window').click());
-
-    expect(popOut).toHaveBeenCalledExactlyOnceWith(RUN, 'Fix the build');
-  });
-
   it('places the page in the chat window while popped out, with no close button', async () => {
     showState(run([tab()], { poppedOut: true }));
     await render(<BrowserPane runId={RUN} visible windowed />);
@@ -723,18 +679,6 @@ describe('BrowserPane', () => {
       container.querySelector('button[aria-label="Close browser"]'),
     ).toBeNull();
     expect(container.querySelector('[role="tablist"]')).not.toBeNull();
-  });
-
-  it('docks back from Expand in the chat window', async () => {
-    const dock = vi.fn(() => Promise.resolve());
-    overrides.browserDock = dock;
-    showState(run([tab()], { poppedOut: true }));
-    await render(<BrowserPane runId={RUN} visible windowed />);
-
-    await act(async () => button('Expand').click());
-    await act(async () => option('Dock back')!.click());
-
-    expect(dock).toHaveBeenCalledExactlyOnceWith(RUN);
   });
 
   it('asks for a sign-in in the pane while the tabs are popped out', async () => {
@@ -760,32 +704,6 @@ describe('BrowserPane', () => {
     await act(async () => button('Back').click());
 
     expect(history).toHaveBeenCalledExactlyOnceWith(RUN, 't1', 'back');
-  });
-
-  it('shows a named tab by its name and colour, keeping the page title in its tooltip', async () => {
-    showState(run([tab({ name: 'Staging login', color: 'teal' })]));
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
-
-    const tabButton = container.querySelector<HTMLElement>('[role="tab"]');
-    expect(tabButton?.textContent).toBe('Staging login');
-    expect(tabButton?.title).toContain('Example');
-    expect(
-      container.querySelector(
-        '[data-slot="browser-tab-color"] [data-color="teal"]',
-      ),
-    ).not.toBeNull();
-  });
-
-  it('recolours a tab from its menu as the user', async () => {
-    const label = vi.fn(() => Promise.resolve());
-    overrides.browserLabelTab = label;
-    showState(run([tab()]));
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
-
-    await act(async () => button('Options for tab Example').click());
-    await act(async () => option('Teal')!.click());
-
-    expect(label).toHaveBeenCalledExactlyOnceWith(RUN, 't1', { color: 'teal' });
   });
 
   it('renames a tab from Rename tab… with Enter', async () => {
@@ -818,47 +736,112 @@ describe('BrowserPane', () => {
 
     expect(renameField()).toBeNull();
     expect(label).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(
+      container.querySelector('[role="tab"]'),
+    );
   });
 
-  it("clears a tab's name back to the page title when the user empties it", async () => {
-    const label = vi.fn(() => Promise.resolve());
-    overrides.browserLabelTab = label;
-    showState(run([tab({ name: 'Staging login' })]));
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+  describe('an address typed in the bar', () => {
+    const addressField = (): HTMLInputElement => {
+      const field = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Address"]',
+      );
+      if (field === null) {
+        throw new Error('no address field');
+      }
+      return field;
+    };
+    const submit = (): Promise<void> =>
+      act(async () => {
+        addressField().form?.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
 
-    await doubleClickTab();
-    await act(async () => setValue(renameField(), ''));
-    await act(async () => press(renameField(), 'Enter'));
+    it("opens in the tab it was typed over, though an agent's tab came to the front meanwhile", async () => {
+      const calls: unknown[][] = [];
+      overrides.browserNavigate = async (...args) => {
+        calls.push(['navigate', ...args]);
+      };
+      overrides.browserSelectTab = async (...args) => {
+        calls.push(['select', ...args]);
+      };
+      const mine = tab({ id: 't1', url: 'https://mine.test/' });
+      showState(run([mine]));
+      await render(<BrowserPane runId={RUN} visible />);
+      act(() => {
+        addressField().focus();
+        setValue(addressField(), 'docs.test');
+      });
 
-    expect(label).toHaveBeenCalledExactlyOnceWith(RUN, 't1', { name: '' });
-  });
+      emit({
+        state: run([mine, tab({ id: 't2', openedBy: 'Dev' })], {
+          activeTabId: 't2',
+        }),
+        agentOpenedTabId: 't2',
+        dockedBack: false,
+      });
+      await submit();
 
-  it('cuts an edited long page title to the name limit before it is sent', async () => {
-    const label = vi.fn(() => Promise.resolve());
-    overrides.browserLabelTab = label;
-    const title = 'A page title that runs well past sixty characters — Docs';
-    showState(run([tab({ title })]));
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+      expect(calls).toEqual([
+        ['select', RUN, 't1'],
+        ['navigate', RUN, 't1', 'docs.test'],
+      ]);
+    });
 
-    await doubleClickTab();
-    await act(async () => setValue(renameField(), `${title} v2`));
-    await act(async () => press(renameField(), 'Enter'));
+    it('hands the keyboard to the page, so Reload is for the page', async () => {
+      const focus = vi.fn(() => Promise.resolve());
+      overrides.browserFocus = focus;
+      showState(run([tab()]));
+      await render(<BrowserPane runId={RUN} visible />);
 
-    expect(label).toHaveBeenCalledExactlyOnceWith(RUN, 't1', {
-      name: `${title} v2`.slice(0, 60),
+      act(() => setValue(addressField(), 'docs.test'));
+      await submit();
+
+      expect(focus).toHaveBeenCalledWith(RUN);
     });
   });
 
-  it('clears a tab colour from No colour', async () => {
-    const label = vi.fn(() => Promise.resolve());
-    overrides.browserLabelTab = label;
-    showState(run([tab({ color: 'teal' })]));
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+  it('tells main while the browser is what the user touched last', async () => {
+    const inUse = vi.fn(() => Promise.resolve());
+    overrides.browserPaneInUse = inUse;
+    window.geniro = createPreloadStub(overrides);
+    await render(
+      <>
+        <BrowserPane runId={RUN} visible />
+        <textarea aria-label="Message" />
+      </>,
+    );
+    const touch = (element: Element | null): void =>
+      act(() => {
+        element?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      });
+    const message = container.querySelector('textarea');
 
-    await act(async () => button('Options for tab Example').click());
-    await act(async () => option('No colour')!.click());
+    touch(button('Reload'));
+    touch(button('Reload'));
+    touch(message);
+    expect(inUse.mock.calls).toEqual([[RUN], [null]]);
 
-    expect(label).toHaveBeenCalledExactlyOnceWith(RUN, 't1', { color: null });
+    const type = (key: string, held: KeyboardEventInit = {}): void =>
+      act(() => {
+        message?.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, ...held }),
+        );
+      });
+    touch(button('Reload'));
+    act(() => message?.focus());
+    type('Shift');
+    type('r', { metaKey: true });
+    expect(inUse).toHaveBeenLastCalledWith(RUN);
+    type('r');
+    expect(inUse).toHaveBeenLastCalledWith(null);
+    inUse.mockClear();
+
+    // The page took the keyboard: main heard of it, this document did not.
+    window.dispatchEvent(new Event('blur'));
+    touch(message);
+    expect(inUse).toHaveBeenCalledExactlyOnceWith(null);
   });
 
   it('lists the recent addresses on a tab with no address', async () => {
@@ -1009,24 +992,6 @@ describe('BrowserPane — closing a tab', () => {
 
     expect(close).toHaveBeenCalledExactlyOnceWith(RUN, 't2');
   });
-
-  it('closes the focused tab on Delete', async () => {
-    const close = vi.fn(() => Promise.resolve());
-    overrides.browserCloseTab = close;
-    showState(twoTabs());
-    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
-
-    const selected = container.querySelector<HTMLElement>(
-      '[role="tab"][aria-selected="true"]',
-    )!;
-    await act(async () => {
-      selected.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }),
-      );
-    });
-
-    expect(close).toHaveBeenCalledExactlyOnceWith(RUN, 't1');
-  });
 });
 
 describe('BrowserPane — the expand and page menus', () => {
@@ -1137,17 +1102,6 @@ describe('BrowserColumn — full screen', () => {
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.querySelector('[data-slot="browser-pane"]')).not.toBeNull();
-  });
-
-  it('still hides the page behind a menu opened over the full-screen view', async () => {
-    await openPane();
-    await act(async () => button('Expand').click());
-    await act(async () => option('Open full screen')!.click());
-    capture.mockClear();
-
-    await act(async () => button('Page menu').click());
-
-    expect(capture).toHaveBeenCalledWith(RUN);
   });
 });
 

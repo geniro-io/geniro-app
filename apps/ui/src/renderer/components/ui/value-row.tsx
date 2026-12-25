@@ -1,0 +1,179 @@
+import { cva } from 'class-variance-authority';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import * as React from 'react';
+
+import { SettingsPanel } from '../settings-panel';
+import { MenuAnchorContext } from './menu-anchor';
+import { cn } from './utils';
+
+/** The box of a value row: 44px, 52px on a phone, its label at the left and its value at the right. */
+export const VALUE_ROW_CLASS =
+  'flex min-h-row w-full min-w-0 items-center gap-[12px] px-[14px] py-[9px] text-left text-[13px] font-normal text-foreground max-sm:min-h-[52px] max-sm:py-[10px] max-sm:text-[15px]';
+
+export const VALUE_ROW_PRESS_CLASS =
+  'cursor-pointer transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline-inset disabled:cursor-not-allowed disabled:opacity-45';
+
+const valueVariants = cva(
+  'ml-auto flex min-w-0 shrink-[3] items-center justify-end gap-[6px] text-right',
+  {
+    variants: {
+      ink: { true: 'text-foreground', false: 'text-muted-foreground' },
+    },
+    defaultVariants: { ink: false },
+  },
+);
+
+export interface ValueRowContent {
+  label: React.ReactNode;
+  /** A 16px glyph before the label. */
+  icon?: React.ReactNode;
+  value?: React.ReactNode;
+  /** The value in the ink rather than the secondary text. */
+  ink?: boolean;
+  /** Two lines of a longer text under the label, in place of a value. */
+  text?: string;
+  /** What a press does: opens a page, or a menu in place. */
+  opens?: 'page' | 'menu' | 'none';
+}
+
+/** What stands inside a value row, for a control that is the row itself. */
+export function ValueRowBody({
+  label,
+  icon,
+  value,
+  ink = false,
+  text,
+  opens,
+}: ValueRowContent): React.JSX.Element {
+  const hasText = text !== undefined && text.trim() !== '';
+  const Chevron = opens === 'menu' ? ChevronDown : ChevronRight;
+  return (
+    <>
+      {icon === undefined ? null : (
+        <span
+          aria-hidden="true"
+          className="flex shrink-0 text-muted-foreground [&>svg]:size-[16px]">
+          {icon}
+        </span>
+      )}
+      <span
+        className={cn(
+          'flex min-w-0 flex-col gap-[3px]',
+          hasText ? 'flex-1' : 'max-w-[60%] shrink-0',
+        )}>
+        <span data-slot="value-row-label" className="truncate">
+          {label}
+        </span>
+        {hasText ? (
+          <span className="line-clamp-2 break-words text-muted-foreground max-sm:text-[13px]">
+            {text}
+          </span>
+        ) : null}
+      </span>
+      {value === undefined || value === null ? null : (
+        <span data-slot="value-row-value" className={valueVariants({ ink })}>
+          {typeof value === 'string' ? (
+            <span className="min-w-0 truncate tabular-nums max-sm:line-clamp-2 max-sm:whitespace-normal">
+              {value}
+            </span>
+          ) : (
+            value
+          )}
+        </span>
+      )}
+      {opens === undefined || opens === 'none' ? null : (
+        <Chevron
+          aria-hidden="true"
+          className={cn(
+            'size-[14px] shrink-0 text-hint',
+            (value === undefined || value === null) && !hasText && 'ml-auto',
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * One setting of a page or a panel as a row that states its value: the whole
+ * row is the press that opens it.
+ */
+export function ValueRow({
+  label,
+  icon,
+  value,
+  ink,
+  text,
+  opens = 'page',
+  className,
+  ...props
+}: ValueRowContent &
+  Omit<React.ComponentProps<'button'>, 'value'>): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      data-slot="value-row"
+      className={cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS, className)}
+      {...props}>
+      <ValueRowBody
+        label={label}
+        icon={icon}
+        value={value}
+        ink={ink}
+        text={text}
+        opens={opens}
+      />
+    </button>
+  );
+}
+
+/** A value row that holds a control of its own (a switch) instead of opening anything. */
+export function ValueRowControl({
+  label,
+  icon,
+  children,
+  htmlFor,
+  hint,
+}: Pick<ValueRowContent, 'label' | 'icon'> & {
+  children: React.ReactNode;
+  htmlFor?: string;
+  /** A `HelpHint` after the label. */
+  hint?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div data-slot="value-row" className={VALUE_ROW_CLASS}>
+      <ValueRowBody
+        icon={icon}
+        label={
+          htmlFor === undefined ? (
+            label
+          ) : (
+            <label htmlFor={htmlFor} className="cursor-pointer [font:inherit]">
+              {label}
+            </label>
+          )
+        }
+      />
+      {hint}
+      <span className="ml-auto flex shrink-0 items-center">{children}</span>
+    </div>
+  );
+}
+
+/** The block value rows stand in: one card, a hairline between rows, menus inside it free of its rounded corners. */
+export function ValueRows({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <MenuAnchorContext.Provider value="viewport">
+      <SettingsPanel
+        className={cn('overflow-hidden shadow-panel-sm', className)}>
+        {children}
+      </SettingsPanel>
+    </MenuAnchorContext.Provider>
+  );
+}

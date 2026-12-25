@@ -83,14 +83,12 @@ function fakeRows() {
   return { rows, ends };
 }
 
-function until(check: () => boolean, ms = 5000): Promise<void> {
-  const started = Date.now();
-  return new Promise((resolve, reject) => {
+/** Polls until `check` holds; one that never does ends at the test's own limit. */
+function until(check: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
     const tick = (): void => {
       if (check()) {
         resolve();
-      } else if (Date.now() - started > ms) {
-        reject(new Error('timed out waiting'));
       } else {
         setTimeout(tick, 20);
       }
@@ -200,10 +198,12 @@ describe('MonitorChatDelivery', () => {
 
   it('holds again when a turn claimed the chat in between, and goes out at that turn’s end', async () => {
     const chat = fakeChat();
-    chat.sendMessage.mockRejectedValueOnce(
-      new ConflictException('RUN_BUSY', 'a turn is running'),
-    );
-    delivery(chat);
+    chat.sendMessage.mockImplementationOnce(async () => {
+      // The turn that refused it holds the chat until it settles.
+      chat.setHold('wait');
+      throw new ConflictException('RUN_BUSY', 'a turn is running');
+    });
+    const { takeBack } = delivery(chat);
     registry.start({
       owner,
       command: 'echo hi',
@@ -211,11 +211,16 @@ describe('MonitorChatDelivery', () => {
       timeoutMs: 5000,
     });
     await registry.settled(owner.runId, 5000);
-    await until(() => chat.sendMessage.mock.calls.length === 1);
+    await until(() => takeBack.mock.calls.length > 0);
+    expect(chat.sendMessage).toHaveBeenCalledTimes(1);
 
+    chat.setHold(null);
     chat.settle();
     await until(() => chat.sendMessage.mock.calls.length === 2);
-    expect(chat.sendMessage.mock.calls[1]![1]).toContain('hi');
+    expect(chat.sendMessage.mock.calls[1]![1]).toContain('\nhi\n');
+    expect(chat.sendMessage.mock.calls[1]![3]?.hostRow).toMatchObject({
+      monitors: [{ id: 'm1', event: 'end', lines: ['hi'] }],
+    });
   });
 
   it("starts no turn for the user's Stop, and hands over the output the agent never got", async () => {
@@ -277,7 +282,7 @@ describe('MonitorChatDelivery', () => {
   it('tells the agent a monitor that printed has not ended, and names its others', async () => {
     const chat = fakeChat();
     chat.setHold('wait');
-    delivery(chat);
+    const { service } = delivery(chat);
     registry.start({
       owner,
       command: `echo SEED_EXIT=0; ${FOREVER}`,
@@ -290,9 +295,7 @@ describe('MonitorChatDelivery', () => {
       description: 'quiet one',
       timeoutMs: 60_000,
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 500);
-    });
+    await until(() => service.owesOutput(owner.runId));
     chat.setHold(null);
     chat.settle();
     await until(() => chat.sendMessage.mock.calls.length === 1);
@@ -322,16 +325,15 @@ describe('MonitorChatDelivery', () => {
   it("sends nothing more once the agent's own stop or the thread's Stop ended the monitor", async () => {
     const chat = fakeChat();
     chat.setHold('wait');
-    delivery(chat);
+    const { service } = delivery(chat);
     registry.start({
       owner,
       command: `echo early; ${FOREVER}`,
       description: 'loop',
       timeoutMs: 60_000,
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 500);
-    });
+    // A Stop before the output arrived would leave nothing to hold back.
+    await until(() => service.owesOutput(owner.runId));
     registry.stopRun(owner.runId, 'thread-stop');
     await registry.settled(owner.runId, 5000);
 
@@ -564,12 +566,12 @@ describe('MonitorChatDelivery', () => {
   it("sends nothing more when the thread's Stop came while a send that then failed was out", async () => {
     const chat = fakeChat();
     let fail: (err: Error) => void = () => undefined;
-    chat.sendMessage.mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          fail = reject;
-        }),
-    );
+    chat.sendMessage.mockImplementationOnce(() => {
+      chat.setHold('wait');
+      return new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    });
     delivery(chat);
     registry.start({
       owner,
@@ -577,12 +579,16 @@ describe('MonitorChatDelivery', () => {
       description: 'once',
       timeoutMs: 5000,
     });
-    await until(() => chat.sendMessage.mock.calls.length === 1);
+    // The line and the exit reach the chat as one event or two, so the send
+    // is awaited by its count of at least one and the monitor by its end.
+    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await registry.settled(owner.runId, 5000);
     chat.stop();
     fail(new Error('the folder is gone'));
     await new Promise((resolve) => {
       setTimeout(resolve, 50);
     });
+    chat.setHold(null);
     chat.settle();
     await new Promise((resolve) => {
       setTimeout(resolve, 50);
@@ -613,8 +619,23 @@ describe('MonitorChatDelivery', () => {
       description: 'next',
       timeoutMs: 5000,
     });
-    await until(() => chat.sendMessage.mock.calls.length === 2);
-    expect(chat.sendMessage.mock.calls[1]![1]).toContain('again');
+    // Its line and its exit can reach the chat as one send or, on a loaded
+    // machine, as two: what is pinned is what the sends after the failed one
+    // carry together, each line once.
+    const monitorsSent = () =>
+      chat.sendMessage.mock.calls
+        .slice(1)
+        .flatMap(([, , , options]) => options?.hostRow?.monitors ?? []);
+    await until(() => monitorsSent().some((entry) => entry.event === 'end'));
+
+    expect(monitorsSent().flatMap((entry) => entry.lines)).toEqual(['again']);
+    expect(monitorsSent().every((entry) => entry.id === 'm2')).toBe(true);
+    expect(
+      chat.sendMessage.mock.calls
+        .slice(1)
+        .map(([, sent]) => sent)
+        .join('\n'),
+    ).not.toContain('monitor="m1"');
   }, 20_000);
 
   it('records the end of output whose sends never wrote their opening row', async () => {

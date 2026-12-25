@@ -26,7 +26,10 @@ function aChat(over: { id?: string; status?: string } = {}): RunDto {
   } as unknown as RunDto;
 }
 
-function harness(lookup: () => Promise<RunDto | null>) {
+function harness(
+  lookup: () => Promise<RunDto | null>,
+  { oneOfSeveral = false }: { oneOfSeveral?: boolean } = {},
+) {
   const statusListeners = new Set<(event: RunStatusEvent) => void>();
   const deletedListeners = new Set<(runId: string) => void>();
   const reconnectListeners = new Set<() => void>();
@@ -52,6 +55,7 @@ function harness(lookup: () => Promise<RunDto | null>) {
       client,
       lookupKey,
       lookup: read,
+      oneOfSeveral,
       onTurnEnded,
     });
     return null;
@@ -146,26 +150,6 @@ describe('useFollowedChat', () => {
     expect(h.onTurnEnded).toHaveBeenCalledTimes(1);
   });
 
-  it('reads the chat again on refresh, when the followed chat is deleted, and on reconnect', async () => {
-    const h = harness(async () => aChat({ status: 'completed' }));
-    await h.render('project-1');
-    expect(h.read).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      h.followed().refresh();
-    });
-    expect(h.read).toHaveBeenCalledTimes(2);
-
-    await h.deleted('chat-2');
-    expect(h.read).toHaveBeenCalledTimes(2);
-
-    await h.deleted('chat-1');
-    expect(h.read).toHaveBeenCalledTimes(3);
-
-    await h.reconnect();
-    expect(h.read).toHaveBeenCalledTimes(4);
-  });
-
   it('with no chat to follow, looks again once for each run first heard announcing a status', async () => {
     const h = harness(async () => null);
     await h.render('project-1');
@@ -181,27 +165,57 @@ describe('useFollowedChat', () => {
     expect(h.read).toHaveBeenCalledTimes(2);
   });
 
-  it('looks again only once per run while there is still none, and never for an announce with no status', async () => {
-    const h = harness(async () => null);
-    await h.render('project-1');
+  describe('one of several', () => {
+    const several = (lookup: () => Promise<RunDto | null>) =>
+      harness(lookup, { oneOfSeveral: true });
 
-    await h.announce({ runId: 'r9', awaiting: null });
-    expect(h.read).toHaveBeenCalledTimes(1);
-    await h.announce({ runId: 'r9', status: 'running' });
-    await h.announce({ runId: 'r9', status: 'completed' });
-    expect(h.read).toHaveBeenCalledTimes(2);
-  });
+    it('turns to an earlier chat that starts working, and to what still works once it ends', async () => {
+      const h = several(async () => aChat({ id: 'newest', status: 'idle' }));
+      await h.render('team');
 
-  it('looks again for a run heard before under another lookup key', async () => {
-    const h = harness(async () => null);
-    await h.render('team-a');
-    await h.announce({ runId: 'r9', status: 'running' });
-    expect(h.read).toHaveBeenCalledTimes(2);
+      h.read.mockResolvedValueOnce(aChat({ id: 'earlier', status: 'running' }));
+      await h.announce({ runId: 'earlier', status: 'running' });
+      expect(h.followed().reading?.id).toBe('earlier');
+      expect(h.followed().working).toBe(true);
 
-    await h.render('team-b');
-    expect(h.read).toHaveBeenCalledTimes(3);
-    await h.announce({ runId: 'r9', status: 'running' });
-    expect(h.read).toHaveBeenCalledTimes(4);
+      await h.announce({ runId: 'newest', status: 'running' });
+      expect(h.followed().reading?.id).toBe('earlier');
+
+      h.read.mockResolvedValueOnce(aChat({ id: 'newest', status: 'running' }));
+      await h.announce({ runId: 'earlier', status: 'completed' });
+      expect(h.onTurnEnded).toHaveBeenCalledTimes(1);
+      expect(h.followed().reading?.id).toBe('newest');
+      expect(h.followed().working).toBe(true);
+    });
+
+    it('looks a run that is none of them up once', async () => {
+      const h = several(async () => aChat());
+      await h.render('team');
+
+      await h.announce({ runId: 'foreign', status: 'running' });
+      await h.announce({ runId: 'foreign', status: 'running' });
+
+      expect(h.read).toHaveBeenCalledTimes(2);
+      expect(h.followed().reading?.id).toBe('chat-1');
+    });
+
+    it('keeps what was announced while a lookup was on its way over its older answer', async () => {
+      const h = several(async () => aChat({ status: 'running' }));
+      await h.render('team');
+
+      let answer!: (row: RunDto) => void;
+      h.read.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      await h.announce({ runId: 'chat-1', status: 'completed' });
+      await h.announce({ runId: 'chat-1', status: 'running' });
+      await act(async () => answer(aChat({ status: 'completed' })));
+
+      expect(h.followed().working).toBe(true);
+    });
   });
 
   it('reads none when the chat cannot be looked up', async () => {

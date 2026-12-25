@@ -60,14 +60,6 @@ function press(input: HTMLInputElement, init: KeyboardEventInit): void {
 }
 
 describe('InlineRenameInput', () => {
-  it('opens focused with the current name selected', async () => {
-    const { field } = await mount();
-
-    expect(document.activeElement).toBe(field);
-    expect(field.selectionStart).toBe(0);
-    expect(field.selectionEnd).toBe(3);
-  });
-
   it('saves on Enter', async () => {
     const { field, onCommit } = await mount();
 
@@ -75,6 +67,21 @@ describe('InlineRenameInput', () => {
     act(() => press(field, { key: 'Enter' }));
 
     expect(onCommit).toHaveBeenCalledWith('dev server');
+  });
+
+  it('uses up the Enter that saves, so it cannot press what focus moves to', async () => {
+    const { field } = await mount();
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => {
+      field.dispatchEvent(enter);
+    });
+
+    expect(enter.defaultPrevented).toBe(true);
   });
 
   it('saves on leaving the field', async () => {
@@ -136,11 +143,5 @@ describe('InlineRenameInput', () => {
     act(() => press(container.querySelector('input')!, { key: 'a' }));
 
     expect(onRowKey).not.toHaveBeenCalled();
-  });
-
-  it('passes its length limit to the field', async () => {
-    const { field } = await mount({ maxLength: 60 });
-
-    expect(field.maxLength).toBe(60);
   });
 });

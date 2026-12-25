@@ -1,17 +1,23 @@
 import {
   AlarmClock,
+  ArchiveRestore,
+  ChevronLeft,
+  ChevronRight,
+  FileDiff,
   FolderGit2,
   GitCompare,
   GitPullRequest,
   Mail,
-  MessageSquare,
   NotebookPen,
   Workflow as WorkflowIcon,
 } from 'lucide-react';
 import { useContext, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
-import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
+import {
+  pullRequestLabel,
+  pullRequestRepositoryKey,
+} from '../../shared/pull-request-ref';
 import type {
   OpenMonitor,
   PullRequestOutcome,
@@ -24,9 +30,10 @@ import { DiffFigures } from '../components/diff-figures';
 import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
-import { FoldChevron } from '../components/ui/fold-chevron';
+import { pointerWasLastInput } from '../components/ui/last-input';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
 import type { AgentThread } from './agent-activity';
 import { SectionLabel } from './block-shell';
@@ -44,6 +51,11 @@ import {
   ThreadPullRequestChip,
 } from './pull-request-row';
 import { formatClockTime, formatRelativeTime } from './relative-time';
+import {
+  type CommentCounts,
+  commentsPhrase,
+  ReviewCommentsMark,
+} from './review-comments-mark';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
   RunStatusIcon,
@@ -52,17 +64,17 @@ import {
 } from './run-status';
 import {
   SHELF_CHIP_WRAPPER_CLASS,
+  SHELF_COMPACT_ONLY_CLASS,
   SHELF_COUNTER_CLASS,
   SHELF_COUNTER_TRIGGER_CLASS,
+  SHELF_LABEL_CLASS,
   SHELF_STATIC_COUNTER_CLASS,
   SHELF_STATUS_GROUP_CLASS,
+  SHELF_WIDE_ONLY_CLASS,
   shelfChip,
 } from './shelf-chip';
-import {
-  SHELF_MORE_SIZER_SLOT,
-  SHELF_MORE_SLOT,
-  useShelfFit,
-} from './shelf-fit';
+import { ShelfCompactProvider, useShelfFit } from './shelf-fit';
+import { ShelfFoldable } from './shelf-foldable';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
 import { ShelfPanelHeader } from './shelf-panel-header';
 import type { ShellRun } from './shell-activity';
@@ -85,10 +97,9 @@ import { isActiveTeamNote, teamNoteCount } from './team-note-count';
 import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 import { teamNoteSubjectLabels } from './team-note-subject';
 import { waitingMessageReasonWords } from './thread-message-payload';
-import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
+import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
-import type { HostReading } from './use-changes-source';
-import { unsentCommentsPhrase } from './use-review-comments';
+import type { ChangesReading } from './use-changes-source';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
 import { WorkflowChip, workflowShellStatus } from './workflow-block';
@@ -100,34 +111,23 @@ import { WorkflowChip, workflowShellStatus } from './workflow-block';
 const SHELF_FOCUS_INSIDE_CLASS =
   '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset [&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]';
 
-/** Whether the reader unfolded the shelf into every chip it holds, per thread. */
-const SHELF_UNFOLDED_KEY = 'shelf:unfolded';
-
-/**
- * An item the folded row has no room for leaves the flow, unseen, so it can
- * still be measured; it stays inside the row, from the edge its group stands at.
- */
-const SHELF_HIDDEN_ITEM_CLASS =
-  '[&>[data-shelf-hidden]]:pointer-events-none [&>[data-shelf-hidden]]:invisible [&>[data-shelf-hidden]]:absolute [&>[data-shelf-hidden]]:top-0 [&>[data-shelf-hidden]]:w-max [&>[data-shelf-squeezed]]:min-w-0 [&>[data-shelf-squeezed]]:shrink';
-
-/** Unfolded, the groups give their items to the row, which wraps them; a touch line is 44px apart. */
-const SHELF_UNFOLDED_CLASS =
-  'flex-wrap gap-y-1.5 py-1 pointer-coarse:gap-y-[20px] pointer-coarse:py-[10px]';
+/** Chips scroll sideways only when even their glyphs do not fit; a side with more fades out, under its arrow or, on a phone, to the very edge. */
+const SHELF_SCROLLER_CLASS =
+  '-mx-[3px] flex min-w-0 flex-1 scroll-px-[40px] items-center gap-[6px] overflow-x-auto overflow-y-hidden px-[3px] [scrollbar-width:none] data-[more=both]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))] data-[more=left]:[mask-image:linear-gradient(to_right,transparent_10px,var(--foreground)_40px)] data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-40px),transparent_calc(100%-10px))] max-sm:data-[more=both]:[mask-image:linear-gradient(to_right,transparent,var(--foreground)_40px,var(--foreground)_calc(100%-40px),transparent)] max-sm:data-[more=left]:[mask-image:linear-gradient(to_right,transparent,var(--foreground)_40px)] max-sm:data-[more=right]:[mask-image:linear-gradient(to_right,var(--foreground)_calc(100%-40px),transparent)]';
 
 /**
  * The row of small cards directly above the composer.
  *
- * ONE LINE while folded. What sits here is whatever the thread has produced
- * that the user might want to reach without scrolling the transcript, and
- * anything added later is another chip in this row, not another line above the
- * composer. Each KIND of thing is one short chip — one pull request shows
- * itself, several are one chip with the list behind it.
+ * ONE LINE. What sits here is whatever the thread has produced that the user
+ * might want to reach without scrolling the transcript, and anything added
+ * later is another chip in this row, not another line above the composer. Each
+ * KIND of thing is one short chip — one pull request shows itself, several are
+ * one chip with the list behind it.
  *
- * The row shows only WHOLE chips. When they do not all fit, the content chips
- * are kept from the left and the status counters from the right end, and an
- * "N more" chip after the shown content chips counts the rest (`useShelfFit`).
- * Its press unfolds the shelf into wrapped lines holding every chip, each with
- * its own press and panel, until Show less; the choice is the thread's.
+ * When the chips do not fit with their words, every one folds to its glyph and
+ * figure (`useShelfFit`), and a chip that then says too little to act on opens
+ * its data first (`ShelfFoldable`). Glyphs that still do not fit scroll
+ * sideways, with an arrow on each side that has more; a phone swipes instead.
  *
  * Every item is a `shelfChip` (`shelf-chip.ts`): a COUNTER for a reading, an
  * ACTION for a press, separate, with one gap between any two.
@@ -140,115 +140,220 @@ const SHELF_UNFOLDED_CLASS =
  * `trailing` follows the content chips: the message queue's summary and its
  * Pause, while anything is queued. `status` is the compact counter cluster at
  * the row's right end. It runs VOLATILE → DURABLE left to right: the chip that
- * comes and goes most sits furthest from the edge.
+ * comes and goes most sits furthest from the edge. `pinned` stands after it
+ * and never scrolls away: who is working on the thread.
  */
 export function ComposerShelf({
   children,
   trailing,
   status,
+  pinned,
 }: {
   children: React.ReactNode;
   trailing?: React.ReactNode;
   status?: React.ReactNode;
+  pinned?: React.ReactNode;
 }): React.JSX.Element {
   const row = useRef<HTMLDivElement>(null);
-  const [unfoldedFlag, setUnfolded] = useThreadFlag(SHELF_UNFOLDED_KEY, false);
-  const fit = useShelfFit(row, !unfoldedFlag);
-  const unfolded = unfoldedFlag && fit.hidden > 0;
+  const scroller = useRef<HTMLDivElement>(null);
+  const fit = useShelfFit(row, scroller);
+  const { left, right } = fit.more;
   return (
-    <div
-      ref={row}
-      data-slot="composer-shelf"
-      data-unfolded={unfolded ? '' : undefined}
-      className={cn(
-        'flex min-h-7 items-center gap-1.5 px-1 pointer-coarse:min-h-[44px]',
-        SHELF_FOCUS_INSIDE_CLASS,
-        unfolded && SHELF_UNFOLDED_CLASS,
-      )}>
+    <ShelfCompactProvider value={fit.compact}>
       <div
-        data-slot="composer-shelf-chips"
+        ref={row}
+        data-slot="composer-shelf"
         className={cn(
-          'relative flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-hidden *:shrink-0',
-          SHELF_HIDDEN_ITEM_CLASS,
-          '[&>[data-shelf-hidden]]:left-0',
-          unfolded && 'contents',
+          'flex min-h-7 items-center gap-[6px] px-1 pointer-coarse:min-h-[44px]',
+          SHELF_FOCUS_INSIDE_CLASS,
         )}>
-        {children}
-        {trailing}
-        <ShelfFoldChip
-          hidden={fit.hidden}
-          needsUser={fit.needsUser}
-          unfolded={unfolded}
-          onToggle={() => setUnfolded(!unfolded)}
-        />
-        {[9, 99].map((count) => (
-          <span
-            key={count}
-            aria-hidden="true"
-            data-slot={SHELF_MORE_SIZER_SLOT}
-            data-digits={String(count).length}
-            className={cn(
-              shelfChip({ role: 'action', tone: 'neutral' }),
-              'pointer-events-none invisible absolute top-0 left-0 tabular-nums',
-            )}>
-            <FoldChevron open={false} />
-            {count} more
-          </span>
-        ))}
-      </div>
-      {status === undefined ? null : (
-        <div
-          data-slot="shelf-status"
-          className={cn(
-            SHELF_STATUS_GROUP_CLASS,
-            'relative',
-            SHELF_HIDDEN_ITEM_CLASS,
-            '[&>[data-shelf-hidden]]:right-0',
-            unfolded && 'contents',
-          )}>
-          {status}
+        <div className="relative flex min-w-0 flex-1 self-stretch">
+          <div
+            ref={scroller}
+            data-slot="shelf-scroller"
+            // Focusing scrolls a chip into the box, not out from under an arrow.
+            onFocus={(event) => {
+              if (!pointerWasLastInput()) {
+                event.target.scrollIntoView?.({
+                  block: 'nearest',
+                  inline: 'nearest',
+                });
+              }
+            }}
+            data-more={
+              left && right
+                ? 'both'
+                : left
+                  ? 'left'
+                  : right
+                    ? 'right'
+                    : undefined
+            }
+            className={SHELF_SCROLLER_CLASS}>
+            <div
+              data-slot="composer-shelf-chips"
+              className="flex shrink-0 items-center gap-[6px] *:shrink-0 empty:hidden">
+              {children}
+              {trailing}
+            </div>
+            {status === undefined ? null : (
+              <div
+                data-slot="shelf-status"
+                className={SHELF_STATUS_GROUP_CLASS}>
+                {status}
+              </div>
+            )}
+          </div>
+          {left ? (
+            <ShelfEdge
+              side="left"
+              needsUser={fit.needsUser.left}
+              scroller={scroller}
+            />
+          ) : null}
+          {right ? (
+            <ShelfEdge
+              side="right"
+              needsUser={fit.needsUser.right}
+              scroller={scroller}
+            />
+          ) : null}
         </div>
-      )}
-    </div>
+        {pinned === undefined ? null : (
+          <div
+            data-slot="shelf-pinned"
+            className="flex shrink-0 items-center empty:hidden">
+            {pinned}
+          </div>
+        )}
+      </div>
+    </ShelfCompactProvider>
   );
 }
 
-/** "N more" while the folded row hides chips, Show less while the shelf is unfolded. */
-function ShelfFoldChip({
-  hidden,
+/** How far in from each edge of the scrolled row its chips fade out. */
+const SHELF_FADE_PX = 40;
+
+/**
+ * That chips stand out of sight on one side of the scrolled row, in the
+ * attention hue while one of them needs the user. A press scrolls to them, and
+ * the arrow covers the fade, so a press there never lands on a chip under it. A
+ * phone swipes the row and draws no arrow (user decision): only a wash over the
+ * fade while a chip needs the user, which takes no press from the chip under it.
+ */
+function ShelfEdge({
+  side,
   needsUser,
-  unfolded,
-  onToggle,
+  scroller,
 }: {
-  hidden: number;
+  side: 'left' | 'right';
   needsUser: boolean;
-  unfolded: boolean;
-  onToggle: () => void;
+  scroller: React.RefObject<HTMLDivElement | null>;
 }): React.JSX.Element | null {
-  if (hidden === 0) {
-    return null;
+  const phone = useNarrowViewport();
+  const left = side === 'left';
+  const Glyph = left ? ChevronLeft : ChevronRight;
+  const label = left ? 'Scroll the row left' : 'Scroll the row right';
+  const scroll = (): void => {
+    const box = scroller.current;
+    if (box === null) {
+      return;
+    }
+    const page = Math.max(
+      box.clientWidth - 2 * SHELF_FADE_PX,
+      box.clientWidth / 2,
+    );
+    box.scrollLeft += left ? -page : page;
+  };
+  if (phone) {
+    return needsUser ? (
+      <span
+        aria-hidden="true"
+        data-slot="shelf-edge"
+        data-side={side}
+        data-needs-user=""
+        className={cn(
+          'pointer-events-none absolute top-1/2 h-[24px] w-[40px] -translate-y-1/2 from-attention/50 to-transparent',
+          left ? '-left-[3px] bg-linear-to-r' : '-right-[3px] bg-linear-to-l',
+        )}
+      />
+    ) : null;
   }
-  const label = unfolded
-    ? 'Fold the shelf to one line'
-    : `Show ${hidden} more ${hidden === 1 ? 'item' : 'items'} on the shelf`;
   return (
     <button
       type="button"
-      data-slot={SHELF_MORE_SLOT}
-      aria-expanded={unfolded}
+      tabIndex={-1}
+      data-slot="shelf-edge"
+      data-side={side}
+      data-needs-user={needsUser ? '' : undefined}
       aria-label={label}
       title={label}
-      onClick={onToggle}
+      // Focus stays put, so a phone keeps its keyboard up over the composer.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={scroll}
       className={cn(
-        shelfChip({
-          role: 'action',
-          tone: needsUser && !unfolded ? 'attention' : 'neutral',
-        }),
-        'shrink-0 tabular-nums',
+        'absolute inset-y-0 flex w-[40px] cursor-pointer items-center',
+        left ? '-left-[3px] justify-start' : '-right-[3px] justify-end',
+        needsUser ? 'text-attention' : 'text-muted-foreground',
       )}>
-      <FoldChevron open={unfolded} />
-      {unfolded ? 'Show less' : `${hidden} more`}
+      <Glyph aria-hidden="true" className="size-3.5 shrink-0" />
     </button>
+  );
+}
+
+const ARCHIVED_WORDS = 'Archived — unarchive to continue';
+
+/** The archived chat's one way back to its composer: a press unarchives, or on the folded shelf opens a panel that says so and does. */
+export function UnarchiveChip({
+  onUnarchive,
+}: {
+  onUnarchive: () => void;
+}): React.JSX.Element {
+  const className = cn(
+    shelfChip({ role: 'counter', className: 'shrink-0' }),
+    'cursor-pointer bg-transparent text-muted-foreground shadow-none in-data-shelf-compact:bg-card in-data-shelf-compact:shadow-[inset_0_0_0_1px_var(--border)]',
+  );
+  const face = (
+    <>
+      <ArchiveRestore aria-hidden="true" className="shrink-0" />
+      <span className={cn('whitespace-nowrap', SHELF_LABEL_CLASS)}>
+        {ARCHIVED_WORDS}
+      </span>
+    </>
+  );
+  return (
+    <ShelfFoldable
+      slot="unarchive-chip"
+      label={ARCHIVED_WORDS}
+      panelLabel="Archived chat"
+      className={className}
+      face={face}
+      wide={
+        <button
+          type="button"
+          data-slot="unarchive-chip"
+          className={className}
+          onClick={onUnarchive}>
+          {face}
+        </button>
+      }>
+      {(close) => (
+        <div className="flex flex-col gap-2 text-xs">
+          <p className="m-0">{ARCHIVED_WORDS}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={() => {
+              close();
+              onUnarchive();
+            }}>
+            Unarchive
+          </Button>
+        </div>
+      )}
+    </ShelfFoldable>
   );
 }
 
@@ -305,6 +410,14 @@ export function formatContinueTime(at: number, now: number): string {
  * whenever a promise is made, kept or called off — so the chip goes away the
  * moment the continue happens, and survives a reload and a daemon restart.
  */
+/** What one promised continue picks up: each agent's own turn, then each call. */
+export function resetWakeSubjects(wake: RunResetWake): string[] {
+  return [
+    ...wake.members.map((member) => `${member.name}'s turn`),
+    ...wake.callIds,
+  ];
+}
+
 export function ResetWakeChip({
   wakes,
   onCancel,
@@ -321,13 +434,13 @@ export function ResetWakeChip({
   }
   const next = Math.min(...wakes.map((wake) => wake.continuesAt));
   const at = formatContinueTime(next, now);
-  const callIds = wakes.flatMap((wake) => wake.callIds);
+  const subjects = wakes.flatMap(resetWakeSubjects);
   return (
     <HoverPopover
       slot="reset-wake"
       openOn="click"
-      label={`geniro continues ${callIds.join(', ')} at ${at}, when the usage limit resets`}
-      title={`Continues at ${at}, when the usage limit resets`}
+      label={`Geniro continues ${subjects.join(', ')} at ${at}, right after the usage limit resets`}
+      title={`Continues at ${at}, right after the usage limit resets`}
       panelLabel="Continue after the usage limit"
       side="top"
       align="start"
@@ -337,19 +450,25 @@ export function ResetWakeChip({
       trigger={
         <>
           <AlarmClock className="size-3.5 text-muted-foreground" />
-          <span className="font-medium">Continues at {at}</span>
+          <span className="font-medium">
+            <span className={SHELF_LABEL_CLASS}>Continues at </span>
+            {at}
+          </span>
         </>
       }>
       {(close) => (
         <div className="flex flex-col gap-2 p-3 text-xs">
-          {wakes.map((wake) => (
-            <p key={wake.instant} className="text-foreground">
-              {wake.callIds.join(', ')} stopped at the usage limit (resets{' '}
-              {wake.resetsAt}). geniro continues{' '}
-              {wake.callIds.length === 1 ? 'it' : 'them'} at{' '}
-              {formatContinueTime(wake.continuesAt, now)}.
-            </p>
-          ))}
+          {wakes.map((wake) => {
+            const stopped = resetWakeSubjects(wake);
+            return (
+              <p key={wake.instant} className="text-foreground">
+                {stopped.join(', ')} stopped at the usage limit, which resets at{' '}
+                {formatContinueTime(wake.instant, now)}. Geniro continues{' '}
+                {stopped.length === 1 ? 'it' : 'them'} right after, at{' '}
+                {formatContinueTime(wake.continuesAt, now)}.
+              </p>
+            );
+          })}
           <Button
             type="button"
             size="sm"
@@ -389,31 +508,36 @@ export function ResetWakeChip({
  * to stay reachable: this row is a row of what EXISTS, so an empty folder is
  * said by the chip's absence, exactly as a thread with no pull requests is.
  */
+const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
+
 export function FolderChangesChip({
-  summary,
-  truncated = false,
-  unsentComments = 0,
-  host = null,
+  reading,
+  comments = NO_COMMENTS,
+  reviewWaiting = false,
   onOpen,
 }: {
-  summary: ChangesSummary | null;
-  /** More files changed than were read, so every figure here is a floor. */
-  truncated?: boolean;
-  /** Review comments written on these changes and not sent to the agent yet. */
-  unsentComments?: number;
-  host?: HostReading | null;
+  reading: ChangesReading | null;
+  /** The open review comments on these changes: drafts not sent to the agent yet, and those sent. */
+  comments?: CommentCounts;
+  /** A review of these changes was sent and waits for the turn to end. */
+  reviewWaiting?: boolean;
   onOpen: () => void;
 }): React.JSX.Element | null {
-  const figures = host === null ? summary : host.summary;
-  const note = host?.note ?? null;
-  const floor = host === null ? truncated : host.partial;
-  if (note === null && (figures === null || figures.files === 0)) {
+  const figures = reading?.summary ?? null;
+  const note = reading?.note ?? null;
+  if (
+    reading === null ||
+    (note === null && (figures === null || figures.files === 0))
+  ) {
     return null;
   }
+  const floor = reading.partial;
   const noun = figures?.files === 1 ? 'file' : 'files';
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
-  const label = `${changesSentence(figures, floor, host !== null)}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list${note === null ? '' : `. ${note}`}`;
+  const parts =
+    reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
+  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -423,36 +547,45 @@ export function FolderChangesChip({
       onClick={onOpen}
       className={shelfChip({
         role: 'counter',
-        tone: unsentComments > 0 ? 'attention' : 'neutral',
+        tone: comments.drafts > 0 ? 'attention' : 'neutral',
         className: 'shrink-0',
       })}>
-      <GitCompare aria-hidden="true" className="size-3.5 shrink-0" />
+      <GitCompare
+        aria-hidden="true"
+        className={cn('size-3.5 shrink-0', SHELF_WIDE_ONLY_CLASS)}
+      />
+      {/* Folded, GitCompare reads as the pull request's glyph. */}
+      <FileDiff
+        aria-hidden="true"
+        className={cn('size-3.5 shrink-0', SHELF_COMPACT_ONLY_CLASS)}
+      />
       {figures === null ? (
-        <span className="shrink-0 whitespace-nowrap">Changes</span>
+        <span className={cn('shrink-0 whitespace-nowrap', SHELF_LABEL_CLASS)}>
+          Changes
+        </span>
       ) : (
         <>
           <span className="shrink-0 whitespace-nowrap tabular-nums">
             {figures.files}
-            {floor ? '+' : ''} {noun}
+            {floor ? '+' : ''}
+            <span className={SHELF_LABEL_CLASS}> {noun}</span>
           </span>
-          <DiffFigures
-            added={figures.added}
-            removed={figures.removed}
-            className="text-[11px]"
-          />
+          <span className={cn('empty:hidden', SHELF_LABEL_CLASS)}>
+            <DiffFigures
+              added={figures.added}
+              removed={figures.removed}
+              className="text-[11px]"
+            />
+          </span>
         </>
       )}
-      {unsentComments > 0 ? (
-        <span
-          data-slot="folder-changes-unsent"
-          className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
-          <MessageSquare
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-attention"
-          />
-          {unsentComments} not sent
-        </span>
-      ) : null}
+      <span className={cn('empty:hidden', SHELF_LABEL_CLASS)}>
+        <ReviewCommentsMark
+          counts={comments}
+          slot="folder-changes-comments"
+          size="header"
+        />
+      </span>
     </button>
   );
 }
@@ -460,14 +593,21 @@ export function FolderChangesChip({
 function changesSentence(
   figures: ChangesSummary | null,
   floor: boolean,
-  fromPullRequests: boolean,
+  reading: ChangesReading,
 ): string {
+  const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
   if (figures === null) {
-    return 'The changes of this thread’s pull requests are not counted';
+    return `The changes of this thread’s ${requests} are not counted`;
   }
   const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
-  if (fromPullRequests) {
-    return `${floor ? 'At least ' : ''}${count} changed in this thread’s pull requests`;
+  if (reading.pullRequests > 0) {
+    const where =
+      reading.folders > 0
+        ? 'in this thread’s work'
+        : reading.pullRequests === 1
+          ? `in this thread’s ${requests}`
+          : `in this thread’s ${reading.pullRequests} ${requests}`;
+    return `${floor ? 'At least ' : ''}${count} changed ${where}`;
   }
   return floor
     ? `More than ${figures.files} files changed since this chat started, and the line counts cover only those`
@@ -493,6 +633,8 @@ export interface PullRequestGroup {
   /** The thread's own status beside its name, in the words its chat header and command center card use — so its pull requests' CI is not read as the thread's state. */
   status?: ThreadStatusReading | null;
   results: readonly PullRequestRefResult[];
+  /** A team run's group, whose review goes through the team's route. */
+  teamRun?: boolean;
 }
 
 const isOpenPullRequest = (row: PullRequestRefResult): boolean =>
@@ -509,11 +651,19 @@ function openFirst(
 
 function PullRequestListChip({
   results,
+  onOpen,
   children,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens. */
+  onOpen?: () => void;
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
 }): React.JSX.Element {
+  const reportOpen = useLatestCallback((opened: boolean): void => {
+    if (opened) {
+      onOpen?.();
+    }
+  }, []);
   const open = results.filter(isOpenPullRequest).length;
   const count = `${results.length} ${results.length === 1 ? 'pull request' : 'pull requests'}`;
   const summary = open === 0 ? count : `${count} · ${open} open`;
@@ -523,6 +673,7 @@ function PullRequestListChip({
     <HoverPopover
       slot="thread-pull-requests"
       openOn="click"
+      onOpenChange={reportOpen}
       label={`${summary} — show the list`}
       title={`Pull requests · ${open} open of ${results.length}`}
       panelLabel="Pull requests"
@@ -544,7 +695,12 @@ function PullRequestListChip({
               open > 0 ? 'text-info' : 'text-muted-foreground',
             )}
           />
-          <span className="tabular-nums">{count}</span>
+          <span className="tabular-nums">
+            {results.length}
+            <span className={SHELF_LABEL_CLASS}>
+              {count.slice(String(results.length).length)}
+            </span>
+          </span>
         </>
       }>
       {(close) => (
@@ -572,8 +728,12 @@ export function ThreadPullRequestChips({
   results,
   outcomes = new Map(),
   groups,
+  onReview,
+  onOpen,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens, to read the states again. */
+  onOpen?: () => void;
   /** The thread's newest recorded outcome per pull request, as the daemon states it. */
   outcomes?: ReadonlyMap<string, PullRequestOutcome>;
   /**
@@ -582,13 +742,17 @@ export function ThreadPullRequestChips({
    * its threads opened. Empty groups are left out.
    */
   groups?: readonly PullRequestGroup[];
+  /** Opens the review screen on one pull request of a group. */
+  onReview?: (group: PullRequestGroup, result: PullRequestRefResult) => void;
 }): React.JSX.Element | null {
   const runId = useContext(ThreadUiMemoryContext);
   if (groups !== undefined) {
     const shown = groups.filter((group) => group.results.length > 0);
     return shown.length === 0 ? null : (
-      <PullRequestListChip results={shown.flatMap((group) => group.results)}>
-        {(_close, showRepo) => (
+      <PullRequestListChip
+        results={shown.flatMap((group) => group.results)}
+        onOpen={onOpen}>
+        {(close, showRepo) => (
           <div className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5">
             {shown.map((group) => {
               const open = group.results.filter(isOpenPullRequest).length;
@@ -621,13 +785,43 @@ export function ThreadPullRequestChips({
                     </span>
                   </SectionLabel>
                   <div className="flex flex-col gap-0.5">
-                    {openFirst(group.results).map((result) => (
-                      <PullRequestListRow
-                        key={result.ref.url}
-                        result={result}
-                        showRepo={showRepo}
-                      />
-                    ))}
+                    {openFirst(group.results).map((result) =>
+                      onReview === undefined ? (
+                        <PullRequestListRow
+                          key={result.ref.url}
+                          result={result}
+                          showRepo={showRepo}
+                        />
+                      ) : (
+                        <div
+                          key={result.ref.url}
+                          className="flex min-w-0 items-center gap-0.5">
+                          <div className="min-w-0 flex-1">
+                            <PullRequestListRow
+                              result={result}
+                              showRepo={showRepo}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            data-slot="pull-request-review"
+                            aria-label={`Review the changes of ${pullRequestLabel(result.ref, true)}`}
+                            title="Review changes"
+                            className="max-sm:size-[40px]"
+                            onClick={() => {
+                              close();
+                              onReview(group, result);
+                            }}>
+                            <GitCompare
+                              aria-hidden="true"
+                              className="size-3.5"
+                            />
+                          </Button>
+                        </div>
+                      ),
+                    )}
                   </div>
                 </section>
               );
@@ -653,7 +847,7 @@ export function ThreadPullRequestChips({
     );
   }
   return (
-    <PullRequestListChip results={results}>
+    <PullRequestListChip results={results} onOpen={onOpen}>
       {(close, showRepo) => (
         <>
           <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain">
@@ -982,12 +1176,18 @@ export function TaskListChip({
   if (total === 0) {
     return null;
   }
+  const lists = groups === undefined || groups.length < 2 ? 0 : groups.length;
+  const across = lists === 0 ? '' : ` across ${lists} task lists`;
   return (
     <HoverPopover
       slot="open-tasks"
       openOn="click"
-      label={`${done} of ${total} ${total === 1 ? 'task' : 'tasks'} done`}
-      title={`Tasks · ${done} of ${total} done`}
+      label={`${done} of ${total} ${total === 1 ? 'task' : 'tasks'} done${across}`}
+      title={
+        lists === 0
+          ? `Tasks · ${done} of ${total} done`
+          : `Tasks of every agent · ${done} of ${total} done${across}`
+      }
       panelLabel="Task list"
       side="top"
       align="end"
@@ -1006,7 +1206,10 @@ export function TaskListChip({
           <TaskCount done={done} total={total} />
         </StatusFigure>
       }>
-      <ShelfPanelHeader title="Tasks" summary={`${done} of ${total} done`} />
+      <ShelfPanelHeader
+        title={lists === 0 ? 'Tasks' : 'Tasks of every agent'}
+        summary={`${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`}
+      />
       {groups === undefined ? (
         <TaskScrollRows tasks={tasks} live={live} />
       ) : (
@@ -1031,17 +1234,40 @@ export function ThreadProjectChip({
   if (!project) {
     return null;
   }
-  return (
-    <span
-      data-slot="project-chip"
-      title={`Project: ${project.name} (fixed for this thread)`}
-      className={cn(SHELF_STATIC_COUNTER_CLASS, 'max-w-[14rem]')}>
+  const title = `Project: ${project.name} (fixed for this thread)`;
+  const className = cn(SHELF_STATIC_COUNTER_CLASS, 'max-w-[14rem]');
+  const face = (
+    <>
       <FolderGit2
         aria-hidden="true"
         className="size-3 shrink-0 text-muted-foreground"
       />
-      <span className="min-w-0 truncate text-foreground">{project.name}</span>
-    </span>
+      <span
+        className={cn('min-w-0 truncate text-foreground', SHELF_LABEL_CLASS)}>
+        {project.name}
+      </span>
+    </>
+  );
+  return (
+    <ShelfFoldable
+      slot="project-chip"
+      label={`Project: ${project.name}`}
+      title={title}
+      panelLabel="Project"
+      className={className}
+      face={face}
+      wide={
+        <span data-slot="project-chip" title={title} className={className}>
+          {face}
+        </span>
+      }>
+      <p className="m-0 max-w-[20rem] text-xs break-words">
+        {project.name}
+        <span className="block text-muted-foreground">
+          Fixed for this thread
+        </span>
+      </p>
+    </ShelfFoldable>
   );
 }
 
@@ -1223,7 +1449,7 @@ function WaitingMessageRow({
           variant="ghost"
           size="sm"
           className="shrink-0"
-          disabled={removing}
+          busy={removing}
           onClick={() => void remove()}>
           Remove
         </Button>
@@ -1279,7 +1505,11 @@ export function ActiveWorkflowChips({
   }
   return (
     <>
-      <WorkflowChip entry={current} onReveal={onReveal} />
+      <WorkflowChip
+        entry={current}
+        onReveal={onReveal}
+        folded={running.length > 1}
+      />
       {running.length > 1 ? (
         <button
           type="button"
@@ -1297,7 +1527,10 @@ export function ActiveWorkflowChips({
           )}
           onClick={() => revealWorkflows(runId)}>
           <WorkflowIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          All {running.length}
+          <span>
+            <span className={SHELF_LABEL_CLASS}>All </span>
+            {running.length}
+          </span>
         </button>
       ) : null}
     </>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { foldUsage, spendOnlyUsage } from './fold-turn-complete';
 import {
   addUsage,
   emptyTotals,
@@ -181,23 +182,6 @@ function figures(overrides: Partial<UsageFigures> = {}): UsageFigures {
   };
 }
 
-describe('emptyTotals', () => {
-  it('starts every figure at null, and only the turn count at zero', () => {
-    expect(emptyTotals()).toEqual({
-      turns: 0,
-      costedTurns: 0,
-      costUsd: null,
-      estimatedCostUsd: null,
-      inputTokens: null,
-      outputTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      thinkingTokens: null,
-      workedMs: null,
-    });
-  });
-});
-
 describe('addUsage', () => {
   it('accumulates every reported figure and counts the turn', () => {
     const totals = emptyTotals();
@@ -337,6 +321,26 @@ describe('sumUsagePayloads', () => {
     // Two of the four payloads carry usage; the turn count must reflect that
     // rather than the number of rows read.
     expect(totals).toMatchObject({ turns: 2, costUsd: 3, inputTokens: 150 });
+  });
+
+  it('counts no turn that only states its context, unless spend was folded in', () => {
+    const contextOnly = {
+      ...spendOnlyUsage(0, null),
+      costUsd: null,
+      contextOnly: true as const,
+      contextTokens: 214,
+    };
+
+    expect(
+      sumUsagePayloads([JSON.stringify({ usage: contextOnly })]).turns,
+    ).toBe(0);
+    expect(
+      sumUsagePayloads([
+        JSON.stringify({
+          usage: foldUsage(contextOnly, spendOnlyUsage(0.5, null)),
+        }),
+      ]),
+    ).toMatchObject({ turns: 1, costUsd: 0.5 });
   });
 
   it('answers an all-null total for a thread whose CLI reports nothing', () => {

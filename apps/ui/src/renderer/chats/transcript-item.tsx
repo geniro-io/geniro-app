@@ -23,6 +23,7 @@ import {
   errorReportText,
 } from './error-payload';
 import { ErrorReason } from './error-reason';
+import type { ExpiryCause } from './expired-note';
 import { FolderTrustContext, readUntrustedFolder } from './folder-trust';
 import {
   CallFolderTrustAction,
@@ -30,6 +31,7 @@ import {
 } from './folder-trust-action';
 import { isGeniroCardKind } from './geniro-tool';
 import { KeychainErrorRow } from './keychain-error-row';
+import { LateResultDivider } from './late-result-divider';
 import {
   ComposingRow,
   liveRowKind,
@@ -51,6 +53,8 @@ import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
 import { readReviewPayload } from './review-payload';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
+import { MemberSettingsContext, memberWayOn } from './run-member-settings';
+import { ChangeMemberSettingsAction } from './run-member-settings-action';
 import { pullRequestOutcomeKey, RunOutcomesContext } from './run-outcome';
 import { readRunOutcomePayload } from './run-outcome-payload';
 import { RunOutcomeRow } from './run-outcome-row';
@@ -71,6 +75,7 @@ import {
 import { billsStoppedWork, StoppedBillsContext } from './stopped-bill';
 import { NestedThreadContext } from './subagent-context';
 import { subagentIdOf } from './subagent-payload';
+import { SystemLineRow } from './system-line-row';
 import { unsentMessageIds } from './system-payload';
 import { readSystemRowView } from './system-row-view';
 import { readTeamNotePayload } from './team-note-payload';
@@ -174,14 +179,7 @@ export function errorRecovery(
     return {
       label: 'Retry',
       icon: <RotateCw aria-hidden="true" className="size-3.5 shrink-0" />,
-      // Says what is true of BOTH CLIs. It used to promise "your message is not
-      // sent again", which is the resume-only turn's behaviour and holds on
-      // cursor alone: claude has no way to reopen a conversation without a
-      // prompt, so its retry re-sends the interrupted message and the reader
-      // watches a second copy of it appear. Naming the per-CLI difference here
-      // would mean branching on the agent, which is the daemon's fact to state
-      // through a capability rather than the renderer's to guess.
-      title: 'Carry on from this failure — the conversation is kept',
+      title: 'Run this failed turn again — the conversation is kept',
       onClick: retry,
     };
   }
@@ -213,8 +211,9 @@ export const TranscriptItem = memo(function TranscriptItem({
   const shownOnCards = useContext(RowsShownOnCardsContext);
   const notSent = useContext(NotSentMessagesContext);
   const resolveSignIn = useContext(CliLoginContext);
-  const retry = useContext(RetryContext);
+  const retryOffer = useContext(RetryContext);
   const openRefusedTurn = useContext(FolderTrustContext)?.turnSeq ?? null;
+  const changeMemberSettings = useContext(MemberSettingsContext);
   const nested = useContext(NestedThreadContext);
   const memberTurnEnds = useContext(MemberTurnEndsContext);
   const durations = useContext(TurnDurationContext);
@@ -287,6 +286,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           {bubble}
           <NotSentNotice
             reason={notSent.unsent.get(deliveryId) ?? null}
+            again={notSent.again?.get(deliveryId) ?? null}
             onResend={resend === null ? null : () => resend(item)}
           />
         </>
@@ -315,8 +315,9 @@ export const TranscriptItem = memo(function TranscriptItem({
                 ? null
                 : {
                     callee: nodeName(payloadString(item.payload, 'waitCallee')),
-                    callId: waitCallId,
                     more: payloadNumber(item.payload, 'waitMore') ?? 0,
+                    inScript:
+                      payloadBoolean(item.payload, 'waitInScript') === true,
                   }
             }
           />
@@ -423,9 +424,18 @@ export const TranscriptItem = memo(function TranscriptItem({
       // account to sign in.
       const account = resolveSignIn?.(item) ?? null;
       const untrusted = readUntrustedFolder(item);
+      const failedMember = item.memberId;
+      const wayOn =
+        failedMember === null || changeMemberSettings === null
+          ? null
+          : memberWayOn(changeMemberSettings, failedMember, item.seq);
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
+      const retry =
+        retryOffer === null || retryOffer.tried.has(item.seq)
+          ? null
+          : () => retryOffer.retry(item.seq);
       return (
         <DisclosureRow
           memoryKey={`disclosure:${item.id}`}
@@ -443,12 +453,20 @@ export const TranscriptItem = memo(function TranscriptItem({
               : undefined
           }
           action={
-            untrusted === null || openRefusedTurn !== item.seq ? undefined : (
+            untrusted !== null && openRefusedTurn === item.seq ? (
               <FolderTrustAction
                 target={{ kind: 'turn', seq: item.seq }}
                 folder={untrusted}
               />
-            )
+            ) : untrusted === null &&
+              changeMemberSettings !== null &&
+              failedMember !== null &&
+              wayOn !== null ? (
+              <ChangeMemberSettingsAction
+                memberId={failedMember}
+                resetsAt={wayOn.resetsAt}
+              />
+            ) : undefined
           }
         />
       );
@@ -589,6 +607,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (view.kind === 'empty') {
         return null;
       }
+      if (view.kind === 'late-result') {
+        return <LateResultDivider tools={view.tools} />;
+      }
       if (view.kind === 'settings-notice') {
         return <SettingsNoticeCard row={view.row} />;
       }
@@ -675,6 +696,15 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (view.kind === 'info-note') {
         return <MessageBubble variant="note">{view.message}</MessageBubble>;
       }
+      if (view.kind === 'system-line') {
+        return (
+          <SystemLineRow
+            caption={view.caption}
+            message={view.message}
+            time={formatClockTime(item.createdAt)}
+          />
+        );
+      }
       // A DEGRADE: a setting the user chose that the agent could not apply. It
       // has to be seen — the turn is not doing what they asked — and it must not
       // be red, because nothing failed and the turn carried on. Captioned for
@@ -743,7 +773,11 @@ export const TranscriptItem = memo(function TranscriptItem({
       const toolName = payloadString(item.payload, 'toolName') ?? 'tool';
       return (
         <MessageBubble variant="note">
-          {tag(`⊘ ${toolName} — the turn ended before this was answered`)}
+          {tag(
+            expiryCauseOf(item.payload) === 'withdrawn'
+              ? `⊘ ${toolName} — the agent stopped waiting before this was answered`
+              : `⊘ ${toolName} — the turn ended before this was answered`,
+          )}
         </MessageBubble>
       );
     }
@@ -774,7 +808,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         );
       }
       if (callResultStatus(item.payload) === 'cancelled') {
-        const reason = callStopReasonOf(payloadString(item.payload, 'error'));
+        const stopError = payloadString(item.payload, 'error');
         return (
           <div data-slot="call-stopped" className="flex min-w-0 flex-col">
             <TurnEndLine tone="stopped">
@@ -784,10 +818,15 @@ export const TranscriptItem = memo(function TranscriptItem({
                 worked={undefined}
               />
             </TurnEndLine>
-            {reason === null ? null : (
-              <p className="m-0 pl-[21px] text-[12px] break-words text-hint">
-                {reason}
-              </p>
+            {stopError === null ||
+            callStopReasonOf(stopError) === null ? null : (
+              <div className="flex min-w-0 flex-wrap gap-y-[4px] pl-[21px] text-[12px] break-words text-hint">
+                <ErrorReason
+                  error={callErrorOf(stopError)}
+                  slot="call-stopped-reason"
+                  memoryKey={`call-stopped:${item.id}`}
+                />
+              </div>
             )}
           </div>
         );
@@ -1038,18 +1077,24 @@ function StageChangeItem({
  */
 export function unanswerableRequestIds(
   items: readonly ChatItem[],
-): Set<string> {
-  const dead = new Set<string>();
+): ReadonlyMap<string, ExpiryCause> {
+  const dead = new Map<string, ExpiryCause>();
   for (const item of items) {
     if (item.kind !== 'unanswerable') {
       continue;
     }
     const requestId = payloadString(item.payload, 'id');
     if (requestId) {
-      dead.add(requestId);
+      dead.set(requestId, expiryCauseOf(item.payload));
     }
   }
   return dead;
+}
+
+function expiryCauseOf(payload: unknown): ExpiryCause {
+  return payloadString(payload, 'cause') === 'withdrawn'
+    ? 'withdrawn'
+    : 'turn-ended';
 }
 
 /**

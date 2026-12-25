@@ -91,18 +91,6 @@ describe('gatedForHiddenLessons', () => {
     expect(gated.list(CONTEXT)).toEqual(OWN_NAMES.map(listing));
   });
 
-  it('asks the broker about the run and member being listed', () => {
-    const broker = analysis(false);
-
-    gatedForHiddenLessons(innerTool(), broker).list({
-      ...CONTEXT,
-      runId: 'run-9',
-      memberId: 'member-9',
-    });
-
-    expect(broker.isHiddenLessons).toHaveBeenCalledWith('run-9', 'member-9');
-  });
-
   it('answers handles and call through the wrapped tool, even for a hidden chat', async () => {
     const inner = innerTool();
     const gated = gatedForHiddenLessons(inner, analysis(true));

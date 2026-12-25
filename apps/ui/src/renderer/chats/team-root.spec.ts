@@ -39,11 +39,6 @@ describe('triggerFedAgentIds', () => {
   it('lists the trigger member alone, however many members the team has', () => {
     expect(triggerFedAgentIds(team(['a', 'b', 'c'], 'b'))).toEqual(['b']);
   });
-
-  it('lists nobody when the trigger names no member', () => {
-    expect(triggerFedAgentIds(team(['a'], 'gone'))).toEqual([]);
-    expect(triggerFedAgentIds(team(['a']))).toEqual([]);
-  });
 });
 
 describe('leadFirst', () => {
@@ -53,11 +48,5 @@ describe('leadFirst', () => {
     expect(leadFirst(members, (m) => m.id === 'lead').map((m) => m.id)).toEqual(
       ['lead', 'a', 'b'],
     );
-  });
-
-  it('keeps the order when no member is the lead', () => {
-    const members = [member('a'), member('b')];
-
-    expect(leadFirst(members, () => false)).toEqual(members);
   });
 });

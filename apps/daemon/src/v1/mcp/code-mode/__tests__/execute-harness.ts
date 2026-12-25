@@ -19,6 +19,7 @@ import type { GeniroToolsModeService } from '../../../agents/services/geniro-too
 import { HostToolResultLedger } from '../../../agents/services/host-tool-result.ledger';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
 import type { RunNamedPathsService } from '../../../agents/services/run-named-paths.service';
+import type { RunScripts } from '../../../agents/services/run-scripts.registry';
 import type { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
 import type { ItemKind } from '../../../runs/runs.types';
 import type { UsageRegistryService } from '../../../stats/services/usage-registry.service';
@@ -80,6 +81,7 @@ export const FAKE_TOOLS: BaseMcpTool[] = [
       },
     ],
     isError: false,
+    noteThenJson: true,
   })),
   new FakeTool('update_task', 'Changes one task on the board.', (args) => ({
     content: [{ type: 'text', text: JSON.stringify({ updated: args.id }) }],
@@ -191,8 +193,14 @@ export function buildExecuteServer(
   sandbox: ScriptSandbox,
   modes: GeniroToolsModeService,
   extra: readonly BaseMcpTool[] = [],
-  gateway?: { service: McpGatewayService; grants: ChatGrants },
+  gateway?: {
+    service: McpGatewayService;
+    grants: ChatGrants;
+    /** The `mcp` namespace to serve; a new one over `service` when not given. */
+    capability?: McpCapability;
+  },
   flags: ToolFailureFlagsService = NO_TOOL_FLAGS,
+  runScripts?: RunScripts,
 ) {
   const approvals = new ApprovalRegistry();
   const bus = new AgentEventBus();
@@ -206,10 +214,14 @@ export function buildExecuteServer(
     bus,
     NAMES_EVERY_PATH,
     new FilesCapability(modes, processes),
-    gateway === undefined ? noMcpServers() : new McpCapability(gateway.service),
+    gateway === undefined
+      ? noMcpServers()
+      : (gateway.capability ?? new McpCapability(gateway.service)),
     new ShellCapability(modes, processes),
     processes,
     gateway?.grants,
+    undefined,
+    runScripts,
   );
   const listed: BaseMcpTool[] = [...FAKE_TOOLS, ...extra];
   const tools: McpTool[] = [
@@ -229,9 +241,19 @@ export function buildExecuteServer(
 
 export interface SinkOptions {
   decide?: (toolName: string) => boolean | null;
+  /** Whether a late result reaches the caller's running turn; false when not given. */
+  lateResultJoinsTurn?: boolean;
+  /** Whether the caller's CLI works by itself with no turn running; false when not given. */
+  betweenTurns?: boolean;
+  /** The turn the caller's CLI runs now; one lasting turn when not given. */
+  turn?: () => object | null;
+  /** The id of the execute call a script belongs to; {@link EXECUTE_CALL} when not given, null for a sub-agent's. */
+  executeCall?: string | null;
   toolOutputLimitChars?: number;
   toolCallDeadlineMs?: number;
   folder?: string | null;
+  /** The scratchpad the caller's CLI named for its session; none when not given. */
+  scratchpad?: () => string | null;
   /** The run's approval mode for calls beside `geniro`; `ask` when not given. */
   mode?: ChatApprovalMode;
   readOnly?: boolean;
@@ -248,6 +270,7 @@ const HOOKED_TOOL_NAMES: Record<ScriptHookedAction, string> = {
   command: 'Bash',
   edit: 'Edit',
   write: 'Write',
+  read: 'Read',
 };
 
 /** A CLI as the policy reads it: its rules, its hooks (each for the tool it names), its word on commands. */
@@ -277,7 +300,8 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     Promise.resolve(),
   );
   const openExecuteCall = vi.fn(
-    (_caller: string, _code: string): string | null => EXECUTE_CALL,
+    (_caller: string, _code: string): string | null =>
+      options.executeCall === undefined ? EXECUTE_CALL : options.executeCall,
   );
   let seq = 0;
   const sink: CodeModeSink = {
@@ -292,7 +316,11 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     announceAwaiting: () => {},
     openExecuteCall,
     deliverLater,
+    lateResultJoinsTurn: () => options.lateResultJoinsTurn ?? false,
+    betweenTurns: () => options.betweenTurns ?? false,
+    turnOf: () => (options.turn === undefined ? sink : options.turn()),
     folder: () => options.folder ?? null,
+    scratchpad: () => options.scratchpad?.() ?? null,
     policy: () => ({
       mode: options.mode ?? 'ask',
       readOnly: options.readOnly ?? false,

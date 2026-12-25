@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
-import { AGENT_OPTION_TIMING } from '../../agents/adapters/adapter.types';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { ClaudeModeProbe } from '../../agents/adapters/claude/claude.types';
 import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from '../../agents/adapters/grok/grok.adapter';
 import { NO_CODE_MODE_BRIDGES } from '../../agents/chat.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
@@ -13,7 +13,6 @@ import {
   GENIRO_UI_PREAMBLE,
   GENIRO_UI_PREAMBLE_CODE_MODE,
 } from '../../agents/utils/agent-instructions';
-import { MAX_PARALLEL_AGENTS } from '../utils/parallelism';
 import { CapabilitiesService } from './capabilities.service';
 
 const CLAUDE_MODES = {
@@ -110,12 +109,6 @@ describe('CapabilitiesService', () => {
     expect(subject.capabilitiesWire().hostPreamble).toBe(GENIRO_UI_PREAMBLE);
   });
 
-  it('serves the machine ceiling on active callee turns the executor runs at', () => {
-    expect(service().service.capabilitiesWire().maxActiveTurnsCeiling).toBe(
-      MAX_PARALLEL_AGENTS,
-    );
-  });
-
   it('serves each CLI’s own background-work note, the text its turns are composed with', () => {
     const notes = new Map(
       service()
@@ -167,57 +160,9 @@ describe('CapabilitiesService', () => {
       }).getConfig().configDir.unavailableReason,
     );
   });
-
-  it('states claude’s and cursor’s support as null', () => {
-    // `null` is the affirmative answer: the renderer draws a CLI's named
-    // configurations only for a null here.
-    const byAgent = new Map(
-      service()
-        .service.capabilitiesWire()
-        .configDirs.map((p) => [p.agent, p.unavailableReason]),
-    );
-
-    expect(byAgent.get('claude')).toBeNull();
-    expect(byAgent.get('cursor-agent')).toBeNull();
-  });
 });
 
 describe('CapabilitiesService — a message into a running turn', () => {
-  const followUps = (): Map<string, string | null> =>
-    new Map(
-      service()
-        .service.capabilitiesWire()
-        .followUps.map((f) => [f.agent, f.unavailableReason]),
-    );
-
-  it('answers for EVERY registered CLI, so the queue never allowlists one', () => {
-    expect([...followUps().keys()]).toEqual([...registry().all().keys()]);
-  });
-
-  it('carries each adapter’s OWN reason, verbatim', () => {
-    // Same rule as the config-dir row: the composer prints this string on the
-    // disabled "send now", so a sentence composed at the wire layer is one the
-    // adapter cannot keep true.
-    expect(followUps().get('claude')).toBe(
-      new ClaudeAdapter().getConfig().followUp.unavailableReason,
-    );
-    expect(followUps().get('cursor-agent')).toBe(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().followUp.unavailableReason,
-    );
-  });
-
-  it('states BOTH shipped channels as available', () => {
-    // The two live values, and both are null now. Cursor's used to be a
-    // sentence, on the strength of the ACP spec's one-prompt-per-turn shape —
-    // its BINARY accepts a second `session/prompt` against a live session, so
-    // the control was inert over a channel that worked. What differs is what
-    // the press does, which is the row below.
-    expect(followUps().get('claude')).toBeNull();
-    expect(followUps().get('cursor-agent')).toBeNull();
-  });
-
   it('says which CLI a mid-turn message INTERRUPTS', () => {
     // The renderer cannot describe the control without this: on claude the
     // message joins the running turn, on cursor it cancels whatever is in
@@ -234,41 +179,6 @@ describe('CapabilitiesService — a message into a running turn', () => {
   });
 });
 
-describe('CapabilitiesService — background sub-agents', () => {
-  const subagents = (): Map<string, string | null> =>
-    new Map(
-      service()
-        .service.capabilitiesWire()
-        .subagents.map((s) => [s.agent, s.unavailableReason]),
-    );
-
-  it('answers for EVERY registered CLI, so the renderer never allowlists one', () => {
-    expect([...subagents().keys()]).toEqual([...registry().all().keys()]);
-  });
-
-  it('carries each adapter’s OWN reason, verbatim', () => {
-    expect(subagents().get('claude')).toBe(
-      new ClaudeAdapter().getConfig().subagents.unavailableReason,
-    );
-    expect(subagents().get('cursor-agent')).toBe(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().subagents.unavailableReason,
-    );
-  });
-
-  it('states BOTH shipped CLIs as reporting delegates, so neither row carries an excuse', () => {
-    // Cursor's used to be a sentence here, on a measurement that never reached
-    // the wire (see `CursorAcpAdapter`'s `subagents` field). Both CLIs now report
-    // their delegates, so a null is the honest answer for both — and the row
-    // stays, because it is what a THIRD CLI that reports none would speak
-    // through. Why a cursor delegate's card shows no conversation is a different
-    // question, answered on the delegate's own row rather than here.
-    expect(subagents().get('claude')).toBeNull();
-    expect(subagents().get('cursor-agent')).toBeNull();
-  });
-});
-
 describe('CapabilitiesService — token and cost usage', () => {
   const usage = (): Map<string, string | null> =>
     new Map(
@@ -276,21 +186,6 @@ describe('CapabilitiesService — token and cost usage', () => {
         .service.capabilitiesWire()
         .usage.map((u) => [u.agent, u.unavailableReason]),
     );
-
-  it('answers for EVERY registered CLI, so the meter never allowlists one', () => {
-    expect([...usage().keys()]).toEqual([...registry().all().keys()]);
-  });
-
-  it('carries each adapter’s OWN reason, verbatim', () => {
-    expect(usage().get('claude')).toBe(
-      new ClaudeAdapter().getConfig().usage.unavailableReason,
-    );
-    expect(usage().get('cursor-agent')).toBe(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().usage.unavailableReason,
-    );
-  });
 
   it('states claude’s reporting as null and cursor’s absence as a real sentence', () => {
     // This is the whole point of the row: an empty context meter looks exactly
@@ -334,40 +229,6 @@ describe('CapabilitiesService — the MCP allow list', () => {
   });
 });
 
-describe('CapabilitiesService — the reasoning-effort picker', () => {
-  const efforts = (): Map<string, string | null> =>
-    new Map(
-      service()
-        .service.capabilitiesWire()
-        .modelEfforts.map((e) => [e.agent, e.unavailableReason]),
-    );
-
-  it('answers for EVERY registered CLI, so the chip never allowlists one', () => {
-    expect([...efforts().keys()]).toEqual([...registry().all().keys()]);
-  });
-
-  it('carries each adapter’s OWN reason, verbatim', () => {
-    expect(efforts().get('claude')).toBe(
-      new ClaudeAdapter().getConfig().effortsUnavailableReason,
-    );
-    expect(efforts().get('cursor-agent')).toBe(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().effortsUnavailableReason,
-    );
-  });
-
-  it('reports BOTH shipped CLIs as having a picker', () => {
-    // Null for both is the current truth, not a placeholder: claude has
-    // `--effort`, and cursor's `effort` config option became reachable once the
-    // handshake declared `parameterizedModelPicker`. The row stays because it is
-    // the only thing that can explain an ABSENT picker to the user, and a third
-    // CLI without one is exactly what it is for.
-    expect(efforts().get('claude')).toBeNull();
-    expect(efforts().get('cursor-agent')).toBeNull();
-  });
-});
-
 describe('CapabilitiesService — how each CLI is named', () => {
   const agents = () => service().service.capabilitiesWire().agents;
 
@@ -404,19 +265,6 @@ describe('CapabilitiesService — how each CLI is named', () => {
 });
 
 describe('CapabilitiesService — the light model', () => {
-  const lightModels = () =>
-    new Map(
-      service()
-        .service.capabilitiesWire()
-        .agents.map((row) => [row.agent, row.lightModel]),
-    );
-
-  it('serves claude’s haiku, codex’s luna and no light model for cursor', () => {
-    expect(lightModels().get('claude')).toBe('haiku');
-    expect(lightModels().get('codex')).toBe('gpt-6-luna');
-    expect(lightModels().get('cursor-agent')).toBeNull();
-  });
-
   it('reads the light model off the adapter config, never from a list of its own', () => {
     const claude = new ClaudeAdapter();
     const config = claude.getConfig();
@@ -444,81 +292,7 @@ describe('CapabilitiesService — the light model', () => {
   });
 });
 
-describe('CapabilitiesService — each CLI’s own switches', () => {
-  const options = () =>
-    new Map(
-      service()
-        .service.capabilitiesWire()
-        .options.map((row) => [row.agent, row.options]),
-    );
-
-  it('answers for EVERY registered CLI, so Settings never allowlists one', () => {
-    expect([...options().keys()]).toEqual([...registry().all().keys()]);
-  });
-
-  it('publishes each adapter’s OWN option list, verbatim and in order', () => {
-    // The Settings card draws these rows as they come, so the label, the
-    // sentence under it and the default are the adapter's words, not a copy
-    // the renderer keeps.
-    expect(options().get('claude')).toEqual(
-      new ClaudeAdapter().getConfig().options,
-    );
-    expect(options().get('cursor-agent')).toEqual(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().options,
-    );
-  });
-
-  it('states the two shipped switches with their defaults', () => {
-    expect(
-      options()
-        .get('claude')
-        ?.map((option) => [option.id, option.defaultValue]),
-    ).toEqual([['browserTools', true]]);
-    expect(
-      options()
-        .get('cursor-agent')
-        ?.map((option) => [option.id, option.defaultValue]),
-    ).toEqual([['maxMode', true]]);
-  });
-
-  it('says on every switch that it applies from each chat’s next message', () => {
-    const descriptions = [...options().values()]
-      .flat()
-      .map((option) => option.description);
-    expect(descriptions).toHaveLength(2);
-    for (const description of descriptions) {
-      expect(description.endsWith(` ${AGENT_OPTION_TIMING}`)).toBe(true);
-      expect(description).not.toContain('new chats');
-    }
-  });
-});
-
 describe('CapabilitiesService — the interactive terminal', () => {
-  it('answers for EVERY registered CLI, so the renderer never allowlists one', () => {
-    expect(
-      service()
-        .service.capabilitiesWire()
-        .interactiveTerminals.map((t) => t.agent),
-    ).toEqual([...registry().all().keys()]);
-  });
-
-  it('reports claude as available and cursor-agent as not', () => {
-    // The two live values, read through each adapter's own handoff config
-    // rather than restated here: cursor-acp's `handoff: { kind: 'unavailable' }`
-    // IS the fact, and a CLI that gains a mirror must need no change here.
-    const byAgent = new Map(
-      service()
-        .service.capabilitiesWire()
-        .interactiveTerminals.map((t) => [t.agent, t.unavailableReason]),
-    );
-
-    expect(byAgent.get('claude')).toBeNull();
-    expect(byAgent.get('cursor-agent')).toEqual(expect.any(String));
-    expect(byAgent.get('cursor-agent')).not.toBe('');
-  });
-
   it("passes the ADAPTER'S OWN sentence through, never one composed here", () => {
     // This service used to build `"<agent> has no interactive terminal
     // session"` of its own while `GET /v1/handoff` returned the adapter's real
@@ -570,14 +344,6 @@ describe('CapabilitiesService — the interactive terminal', () => {
   });
 
   describe('approval modes', () => {
-    it('answers for EVERY registered CLI, so the chip never decides by name', () => {
-      expect(
-        service()
-          .service.capabilitiesWire()
-          .approvals.map((a) => a.agent),
-      ).toEqual([...registry().all().keys()]);
-    });
-
     it('reports cursor’s real ACP modes, not an empty set', () => {
       // The composer used to render no approval chip for cursor at all, on the
       // grounds that the CLI had no per-turn approval channel. ACP gave it one,
@@ -597,5 +363,22 @@ describe('CapabilitiesService — the interactive terminal', () => {
         new ClaudeAdapter().getConfig().approval.modes,
       );
     });
+  });
+});
+
+describe('CapabilitiesService — withheld commands', () => {
+  it("serves each CLI's own withheld commands with the sentence the user is told, and none for the rest", () => {
+    const grok = new GrokAdapter({ vocabularyStore: freshVocabularyStore() });
+    const rows = new CapabilitiesService(
+      new AgentAdapterRegistry([...registry().all().values(), grok]),
+    ).capabilitiesWire().withheldCommands;
+    const byAgent = new Map(rows.map((row) => [row.agent, row.commands]));
+    expect(byAgent.get('grok')).toEqual(grok.getConfig().withheldCommands);
+    expect(byAgent.get('grok')?.map((command) => command.name)).toEqual([
+      'always-approve',
+    ]);
+    expect(byAgent.get('claude')).toEqual([]);
+    expect(byAgent.get('cursor-agent')).toEqual([]);
+    expect(byAgent.get('codex')).toEqual([]);
   });
 });

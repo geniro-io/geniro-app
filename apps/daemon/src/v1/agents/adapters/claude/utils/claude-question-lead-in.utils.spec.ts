@@ -71,6 +71,27 @@ describe('ClaudeQuestionLeadIn', () => {
     expect(verdict.answers[QUESTION]).toBe('Show me the picture');
   });
 
+  it('keeps a multi-line answer whole on response and puts the notice on the question in a Code Mode turn', () => {
+    const answer = 'Подожди:\n1. Напиши в тикет.\n2. Спроси пример письма.';
+    const leadIn = new ClaudeQuestionLeadIn(true);
+    feed(leadIn, reasoning('Plan.'), askCall(), askRequest());
+
+    const verdict = leadIn.withNotice('req-1', true, {
+      ...ONE,
+      answers: { [QUESTION]: answer },
+      response: answer,
+    }) as {
+      answers: Record<string, string>;
+      response: string;
+      annotations: Record<string, { notes: string }>;
+    };
+
+    expect(verdict.response).toBe(answer);
+    expect(verdict.answers[QUESTION]).toBe(answer);
+    expect(verdict.annotations[QUESTION]?.notes).toMatch(/^\(Geniro: /);
+    expect(verdict.annotations[QUESTION]?.notes).toContain('«Plan.»');
+  });
+
   it('quotes every summary chunk since the last visible text or tool call', () => {
     const leadIn = new ClaudeQuestionLeadIn();
     feed(

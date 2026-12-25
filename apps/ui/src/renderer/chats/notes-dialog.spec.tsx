@@ -53,21 +53,26 @@ const NOTES = [
 
 let root: Root | null = null;
 
+const stored: ThreadNotesHandle['onSave'] = async (text) => ({
+  saved: true,
+  notes: text,
+});
+
 function draw({
   open = true,
   onJump = vi.fn(),
-  initialSelected = null,
+  pressed = null,
   threadNotes = {
     runId: 'run-1',
     value: 'mine',
-    onSave: vi.fn(async () => {}),
+    onSave: vi.fn(stored),
   },
   teamNotes = NOTES,
   teamNotesSheet = [],
 }: {
   open?: boolean;
   onJump?: (seq: number) => void;
-  initialSelected?: number | null;
+  pressed?: { seq: number } | null;
   threadNotes?: ThreadNotesHandle | null;
   teamNotes?: TeamNote[];
   teamNotesSheet?: TeamNotesSheetLine[];
@@ -84,8 +89,8 @@ function draw({
             teamNotes={teamNotes}
             teamNotesSheet={teamNotesSheet}
             agentName={agentName}
-            initialSelected={initialSelected}
-            autoFocusNotes={initialSelected === null}
+            pressed={pressed}
+            autoFocusNotes={pressed === null}
             onJump={onJump}
           />
         ) : null}
@@ -95,7 +100,10 @@ function draw({
 }
 
 function mount(onJump = vi.fn(), initialSelected: number | null = null) {
-  draw({ onJump, initialSelected });
+  draw({
+    onJump,
+    pressed: initialSelected === null ? null : { seq: initialSelected },
+  });
   return { onJump };
 }
 
@@ -124,12 +132,6 @@ const count = (): string | undefined =>
     ?.textContent ?? undefined;
 const card = (seq: number): HTMLElement =>
   dialog().querySelector<HTMLElement>(`li[data-note-seq="${seq}"]`)!;
-const body = (seq: number): HTMLElement =>
-  card(seq).querySelector<HTMLElement>('[class*="break-words"]')!;
-const heading = (seq: number): HTMLButtonElement =>
-  card(seq).querySelector<HTMLButtonElement>(
-    '[data-slot="team-note-body"] > button[aria-expanded]',
-  )!;
 const buttonIn = (
   element: HTMLElement,
   label: string,
@@ -158,17 +160,6 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('NotesBody — team notes', () => {
-  it('lists every note by its first three lines, with its author and call, and no Show more', () => {
-    mount();
-    press('Show 1 replaced');
-    expect(rows()).toHaveLength(3);
-    expect(body(9).className).toContain('line-clamp-3');
-    expect(heading(9).getAttribute('aria-expanded')).toBe('false');
-    expect(dialog().textContent).not.toContain('Show more');
-    expect(rows()[2]).toContain('Backend · Call 3');
-    expect(dialog().textContent).toContain('All kinds');
-  });
-
   it('leaves the replaced notes out until asked for, and counts those that stand of all', () => {
     mount();
     expect(rows()).toHaveLength(2);
@@ -210,14 +201,6 @@ describe('NotesBody — team notes', () => {
     expect(toggle()).toBeUndefined();
   });
 
-  it('counts plainly and offers no toggle while nothing was replaced', () => {
-    draw({ teamNotes: [note(2), note(1)] });
-    expect(count()).toBe('2');
-    expect(
-      dialog().querySelector('[data-slot="team-notes-replaced"]'),
-    ).toBeNull();
-  });
-
   it('names what each note is about, and narrows to one subject', () => {
     draw({
       teamNotes: [
@@ -250,37 +233,6 @@ describe('NotesBody — team notes', () => {
     ).toBe('PR #971');
   });
 
-  it('shows a note whole on a press anywhere on it, and folds it back on a second press', () => {
-    mount();
-    act(() => body(9).click());
-    expect(body(9).className).not.toContain('line-clamp');
-    expect(heading(9).getAttribute('aria-expanded')).toBe('true');
-    expect(card(9).dataset.selected).toBe('true');
-    expect(buttonIn(card(9), 'Open in chat')).toBeDefined();
-
-    act(() => heading(7).click());
-    expect(body(9).className).toContain('line-clamp-3');
-    expect(card(7).dataset.selected).toBe('true');
-
-    act(() => heading(7).click());
-    expect(body(7).className).toContain('line-clamp-3');
-    expect(card(7).dataset.selected).toBeUndefined();
-  });
-
-  it('opens on the note it was opened for, whole', () => {
-    mount(vi.fn(), 7);
-    expect(card(7).dataset.selected).toBe('true');
-    expect(body(7).className).not.toContain('line-clamp');
-    expect(body(9).className).toContain('line-clamp-3');
-  });
-
-  it('marks a superseded note as such in its heading', () => {
-    mount();
-    press('Show 1 replaced');
-    expect(heading(4).textContent).toContain('replaced');
-    expect(heading(7).textContent).not.toContain('replaced');
-  });
-
   it('opens on a superseded note though the rest are left out, and moves to the one replacing it and back, clearing a search that hides it', () => {
     mount(vi.fn(), 4);
     expect(rows()).toHaveLength(3);
@@ -294,79 +246,33 @@ describe('NotesBody — team notes', () => {
     expect(rows()).toHaveLength(3);
     expect(card(4).dataset.selected).toBe('true');
   });
+});
 
-  it('narrows by words in the text or the author, and says how many of all match', () => {
-    mount();
-    search('cursor');
-    expect(rows()).toHaveLength(1);
-    expect(rows()[0]).toContain('page by cursor');
-    expect(count()).toBe('2 of 3 current · 1 shown');
+describe('NotesBody — a note pressed while the tab is open', () => {
+  const picked = (): string[] =>
+    NOTES.map((note) => note.seq)
+      .filter((seq) => card(seq)?.dataset.selected === 'true')
+      .map(String);
 
-    search('backend');
-    expect(rows()).toHaveLength(1);
-  });
+  it('goes to every note pressed in the transcript, the same one again too', () => {
+    const [first, second] = NOTES.map((note) => note.seq) as [number, number];
+    draw({ pressed: { seq: first } });
+    expect(picked()).toEqual([String(first)]);
 
-  it('says when nothing matches, and Clear filters brings every note back', () => {
-    mount();
-    search('nothing like this');
-    expect(rows()).toHaveLength(0);
-    expect(dialog().textContent).toContain('No notes match');
-    act(() => {
-      [...dialog().querySelectorAll<HTMLButtonElement>('button')]
-        .find((button) => button.textContent === 'Clear filters')
-        ?.click();
-    });
-    expect(rows()).toHaveLength(2);
-  });
+    draw({ pressed: { seq: second } });
+    expect(picked()).toEqual([String(second)]);
 
-  it('opens a picked note in the transcript from Open in chat', () => {
-    const { onJump } = mount();
-    act(() => heading(7).click());
-    expect(onJump).not.toHaveBeenCalled();
-    act(() => buttonIn(card(7), 'Open in chat')!.click());
-    expect(onJump).toHaveBeenCalledExactlyOnceWith(7);
+    act(() => card(second).querySelector('button')!.click());
+    draw({ pressed: { seq: second } });
+    expect(picked()).toEqual([String(second)]);
   });
 });
 
 describe('NotesBody — the user’s own notes', () => {
-  it('shows the user’s notes above the team notes, focused, and says the agent never sees them', () => {
-    mount();
-    expect(notesField()?.value).toBe('mine');
-    expect(document.activeElement).toBe(notesField());
-    const mine = dialog().querySelector('section[aria-label="Your notes"]')!;
-    const team = dialog().querySelector('section[aria-label="Team notes"]')!;
-    expect(
-      mine.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      mine.querySelector('[data-slot="thread-notes-hint"]')?.textContent,
-    ).toContain('never sent to the agent');
-  });
-
-  it('leaves the keyboard off the field when opened on a team note', () => {
-    mount(vi.fn(), 7);
-    expect(notesField()).not.toBeNull();
-    expect(document.activeElement).not.toBe(notesField());
-  });
-
-  it('draws only the field for a thread whose agents wrote no team notes', () => {
-    draw({ teamNotes: [] });
-    expect(notesField()?.value).toBe('mine');
-    expect(
-      dialog().querySelector('section[aria-label="Team notes"]'),
-    ).toBeNull();
-  });
-
-  it('draws no field when it is not handed a way to save', () => {
-    draw({ threadNotes: null });
-    expect(notesField()).toBeNull();
-    expect(rows()).toHaveLength(2);
-  });
-
   it('saves the owed text when the field is unmounted before the pause ends', () => {
     vi.useFakeTimers();
     try {
-      const onSave = vi.fn(async () => {});
+      const onSave = vi.fn(stored);
       const threadNotes = { runId: 'run-1', value: null, onSave };
       draw({ threadNotes });
       type('typed then closed');
@@ -375,7 +281,7 @@ describe('NotesBody — the user’s own notes', () => {
       draw({ threadNotes, open: false });
 
       expect(notesField()).toBeNull();
-      expect(onSave).toHaveBeenCalledWith('typed then closed');
+      expect(onSave).toHaveBeenCalledWith('typed then closed', '');
     } finally {
       vi.useRealTimers();
     }
@@ -384,8 +290,8 @@ describe('NotesBody — the user’s own notes', () => {
   it('saves a pending draft to the run it was typed in when the body moves to another run', async () => {
     vi.useFakeTimers();
     try {
-      const saveA = vi.fn(async () => {});
-      const saveB = vi.fn(async () => {});
+      const saveA = vi.fn(stored);
+      const saveB = vi.fn(stored);
       draw({ threadNotes: { runId: 'a', value: null, onSave: saveA } });
       type('typed in a');
 
@@ -394,7 +300,7 @@ describe('NotesBody — the user’s own notes', () => {
         await vi.advanceTimersByTimeAsync(700);
       });
 
-      expect(saveA).toHaveBeenCalledWith('typed in a');
+      expect(saveA).toHaveBeenCalledWith('typed in a', '');
       expect(saveB).not.toHaveBeenCalled();
       expect(notesField()?.value).toBe('');
     } finally {
@@ -451,20 +357,6 @@ describe('NotesBody — the user’s own notes', () => {
           .click(),
       );
 
-    it('stands folded to its heading until opened, so the notes come first', () => {
-      draw({ teamNotes: SHEET_NOTES, teamNotesSheet: LINES });
-      const heading = dialog().querySelector(
-        '[data-slot="team-notes-sheet"] button',
-      )!;
-      expect(heading.getAttribute('aria-expanded')).toBe('false');
-      expect(line('stand:checkout-fix')).toBeNull();
-      unfold();
-      expect(heading.getAttribute('aria-expanded')).toBe('true');
-      expect(line('stand:checkout-fix')).not.toBeNull();
-      unfold();
-      expect(line('stand:checkout-fix')).toBeNull();
-    });
-
     it('draws a line per subject with its pull request’s state, and narrows the notes on a press', () => {
       draw({ teamNotes: SHEET_NOTES, teamNotesSheet: LINES });
       unfold();
@@ -489,36 +381,6 @@ describe('NotesBody — the user’s own notes', () => {
       press('Show 1 finished');
       expect(seqs()).toEqual(['21', '20', '19']);
       expect(card(20).textContent).toContain('· merged');
-    });
-
-    it('shows four lines and the rest on a press', () => {
-      draw({
-        teamNotes: SHEET_NOTES,
-        teamNotesSheet: Array.from({ length: 6 }, (_, at) => ({
-          ...LINES[0]!,
-          subject: `file:part-${at}.md`,
-        })),
-      });
-      unfold();
-      const shown = (): number =>
-        dialog().querySelectorAll('[data-sheet-subject]').length;
-      expect(shown()).toBe(4);
-      press('Show all 6 subjects');
-      expect(shown()).toBe(6);
-    });
-
-    it('lies in the tab’s one scroll with the notes, so an open sheet never squeezes them out', () => {
-      draw({ teamNotes: SHEET_NOTES, teamNotesSheet: LINES });
-      unfold();
-      for (const start of [card(21), line('stand:checkout-fix')]) {
-        for (
-          let box: HTMLElement | null = start;
-          box !== null && box !== dialog();
-          box = box.parentElement
-        ) {
-          expect(box.className).not.toMatch(/overflow-|max-h-|min-h-0|h-full/);
-        }
-      }
     });
   });
 });

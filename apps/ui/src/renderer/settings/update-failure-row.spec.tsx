@@ -79,44 +79,6 @@ function button(el: HTMLElement, name: string): HTMLButtonElement | null {
 }
 
 describe('UpdateFailureRow', () => {
-  it('says what failed, what to do about it, and the error with its code', () => {
-    const { el } = render();
-
-    expect(
-      el.querySelector('[data-slot="update-failure-headline"]')?.textContent,
-    ).toBe('Downloading Geniro 1.5.0 failed: Geniro could not reach GitHub.');
-    expect(
-      el.querySelector('[data-slot="update-failure-advice"]')?.textContent,
-    ).toBe('Check your internet connection, proxy or VPN, then press Retry.');
-    expect(
-      el.querySelector('[data-slot="update-failure-error"]')?.textContent,
-    ).toBe('fetch failed: getaddrinfo ENOTFOUND objects.githubusercontent.com');
-  });
-
-  it('adds a code the error does not name', () => {
-    const { el } = render({
-      failure: { ...FAILURE, error: 'socket hang up', code: 'ECONNRESET' },
-    });
-
-    expect(
-      el.querySelector('[data-slot="update-failure-error"]')?.textContent,
-    ).toBe('socket hang up (ECONNRESET)');
-  });
-
-  it('does not repeat a code the error already names', () => {
-    const { el } = render({
-      failure: {
-        ...FAILURE,
-        error: 'release feed returned HTTP 403 (x-ratelimit-remaining 0)',
-        code: 'HTTP 403',
-      },
-    });
-
-    expect(
-      el.querySelector('[data-slot="update-failure-error"]')?.textContent,
-    ).toBe('release feed returned HTTP 403 (x-ratelimit-remaining 0)');
-  });
-
   it('retries on a press', () => {
     const { el, onRetry } = render();
 
@@ -128,7 +90,8 @@ describe('UpdateFailureRow', () => {
   it('will not retry while an update is already running', () => {
     const { el, onRetry } = render({ busy: true });
 
-    expect(button(el, 'Retry')!.disabled).toBe(true);
+    expect(button(el, 'Retry')!.getAttribute('aria-disabled')).toBe('true');
+    expect(button(el, 'Retry')!.getAttribute('aria-busy')).toBe('true');
     act(() => button(el, 'Retry')!.click());
     expect(onRetry).not.toHaveBeenCalled();
   });

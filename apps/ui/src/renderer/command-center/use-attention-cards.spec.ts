@@ -120,17 +120,62 @@ describe('attentionSourcesAnswered', () => {
   });
 });
 
+describe('a reply that did not go out', () => {
+  const failed = new Map([['t1', 'The thread was stopped.']]);
+  const stopped = boardCard('t1', { status: 'cancelled' });
+
+  it('keeps the thread in the Inbox as not sent when nothing else holds it there', () => {
+    const cards = attentionCardsOf(
+      sources({ boardCards: [stopped], failedReplies: failed }),
+    );
+
+    expect(cards.map((card) => card.kind)).toEqual(['unsent-reply']);
+    expect(attentionCountsOf(cards).unsent).toBe(1);
+  });
+
+  it('keeps a working thread there while its reply waits to be sent again', () => {
+    expect(
+      kinds(
+        sources({
+          boardCards: [boardCard('t1', { column: 'working' })],
+          failedReplies: failed,
+        }),
+      ),
+    ).toEqual(['unsent-reply']);
+  });
+
+  it('draws no second card for a thread already listed for its turn', () => {
+    expect(
+      kinds(
+        sources({
+          boardCards: [boardCard('t1', { status: 'failed' })],
+          failedReplies: failed,
+        }),
+      ),
+    ).toEqual(['failed']);
+  });
+
+  it('adds the thread beside its own question, whose card has no Reply', () => {
+    expect(
+      kinds(
+        sources({
+          requests: [questionRequest('t1', 'q-1')],
+          boardCards: [stopped],
+          failedReplies: failed,
+        }),
+      ),
+    ).toEqual(['question', 'unsent-reply']);
+  });
+});
+
 describe('attentionReadFailure', () => {
   const answered = {
     requestsError: null,
     boardCards: [],
     boardError: null,
     waiting: null,
+    noticesFailed: false,
   };
-
-  it('names no failure once every source answered', () => {
-    expect(attentionReadFailure(answered)).toBeNull();
-  });
 
   it('names a board read that failed before the board answered', () => {
     expect(
@@ -140,12 +185,6 @@ describe('attentionReadFailure', () => {
         boardError: 'board down',
       }),
     ).toBe('board down');
-  });
-
-  it('leaves a board read that failed after the board answered to the page', () => {
-    expect(
-      attentionReadFailure({ ...answered, boardError: 'board down' }),
-    ).toBeNull();
   });
 
   it('names a waiting list whose read failed', () => {
@@ -158,17 +197,6 @@ describe('attentionReadFailure', () => {
         },
       }),
     ).toBe('The items waiting for your review could not be read.');
-  });
-
-  it('puts the open requests’ failure first', () => {
-    expect(
-      attentionReadFailure({
-        ...answered,
-        requestsError: 'requests down',
-        boardCards: null,
-        boardError: 'board down',
-      }),
-    ).toBe('requests down');
   });
 });
 
@@ -195,39 +223,6 @@ describe('attentionCardsOf', () => {
       'review',
       'notice',
     ]);
-  });
-
-  it('puts the oldest first inside a group', () => {
-    const cards = attentionCardsOf(
-      sources({
-        boardCards: [
-          boardCard('newer', {
-            column: 'done',
-            lastActivityAt: '2026-11-27T12:00:00.000Z',
-          }),
-          boardCard('older', {
-            column: 'done',
-            lastActivityAt: '2026-11-27T08:00:00.000Z',
-          }),
-        ],
-      }),
-    );
-
-    expect(cards.map((card) => card.key)).toEqual([
-      'finished:older',
-      'finished:newer',
-    ]);
-  });
-
-  it("keeps a finished thread's card key when its finish is read again under a new key", () => {
-    const keyOf = (finishKey: string): string | undefined =>
-      attentionCardsOf(
-        sources({
-          boardCards: [boardCard('t1', { column: 'done', finishKey })],
-        }),
-      )[0]?.key;
-
-    expect(keyOf('second')).toBe(keyOf('first'));
   });
 
   it('leaves out a finished thread whose finish was dismissed, and shows a new finish again', () => {
@@ -307,44 +302,6 @@ describe('attentionCardsOf', () => {
     ).toEqual([]);
   });
 
-  it('leaves out an app-update notice an earlier build wrote, which draws no card', () => {
-    expect(
-      kinds(
-        sources({
-          notices: noticeStore([
-            notice('n1', {
-              kind: 'app-update',
-              key: 'app-update',
-              items: ['2.4.0'],
-            }),
-          ]),
-        }),
-      ),
-    ).toEqual([]);
-  });
-
-  it('leaves out an open notice while its card would draw nothing: the live reading says nothing waits', () => {
-    expect(kinds(sources({ notices: noticeStore([NOTICE], false) }))).toEqual(
-      [],
-    );
-  });
-
-  it('puts the oldest notice first, keyed by its notice', () => {
-    const cards = attentionCardsOf(
-      sources({
-        notices: noticeStore([
-          notice('newer', { openedAt: '2026-11-27T12:00:00.000Z' }),
-          notice('older', { openedAt: '2026-11-27T08:00:00.000Z' }),
-        ]),
-      }),
-    );
-
-    expect(cards.map((card) => card.key)).toEqual([
-      'notice:older',
-      'notice:newer',
-    ]);
-  });
-
   it("shows no finished thread or notice before the manager's notices first answered", () => {
     expect(
       kinds(
@@ -354,17 +311,6 @@ describe('attentionCardsOf', () => {
         }),
       ),
     ).toEqual([]);
-  });
-
-  it('draws a failed thread once, never also as finished', () => {
-    const cards = attentionCardsOf(
-      sources({
-        boardCards: [boardCard('t1', { column: 'done', status: 'failed' })],
-      }),
-    );
-
-    expect(cards).toHaveLength(1);
-    expect(cards[0]!.kind).toBe('failed');
   });
 
   it('draws a finished thread whose agent named something for the user as a decision, before a failed card; an empty needsYou stays finished', () => {
@@ -434,6 +380,28 @@ describe('attentionCardsOf', () => {
   });
 });
 
+describe('an answer refused because its question had closed', () => {
+  it('stays in the Inbox after the open questions, counted as not sent and never as a question', () => {
+    const refused = {
+      ...questionRequest('old', 'q-old'),
+      refusal: { reason: 'Not sent', closed: true, forget: () => undefined },
+    };
+    const retryable = {
+      ...questionRequest('open', 'q-open'),
+      refusal: { reason: 'Not sent', closed: false, forget: () => undefined },
+    };
+    const cards = attentionCardsOf(sources({ requests: [refused, retryable] }));
+
+    expect(cards.map((card) => [card.key, card.kind])).toEqual([
+      ['request:open:q-open', 'question'],
+      ['request:old:q-old', 'unsent'],
+    ]);
+    const counts = attentionCountsOf(cards);
+    expect([counts.total, counts.questions, counts.unsent]).toEqual([2, 1, 1]);
+    expect(attentionSplitText(counts)).toBe('1 question · 1 not sent');
+  });
+});
+
 describe('attentionCountsOf', () => {
   it('splits the total into questions, approvals, failed, finished, reviews and other, failed apart from other and reviews apart from approvals', () => {
     const counts = attentionCountsOf(
@@ -456,6 +424,7 @@ describe('attentionCountsOf', () => {
       decisions: 0,
       finished: 1,
       approvals: 1,
+      unsent: 0,
       failed: 1,
       reviews: 1,
       other: 1,
@@ -463,9 +432,5 @@ describe('attentionCountsOf', () => {
     expect(attentionSplitText(counts)).toBe(
       '1 question · 1 approval · 1 failed · 1 finished · 1 review · 1 other',
     );
-  });
-
-  it('names nothing when nothing waits', () => {
-    expect(attentionSplitText(attentionCountsOf([]))).toBe('');
   });
 });

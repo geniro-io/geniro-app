@@ -461,7 +461,7 @@ describe('LessonFilingService.file', () => {
   });
 
   it.each([
-    ['title', { title: 'a'.repeat(121) }],
+    ['title', { title: 'a'.repeat(161) }],
     ['rule', { rule: 'a'.repeat(301) }],
     ['why', { why: 'a'.repeat(301) }],
   ])('refuses a %s over its limit', async (_, override) => {
@@ -476,8 +476,8 @@ describe('LessonFilingService.file', () => {
   it.each([
     [
       'title',
-      { title: 'a'.repeat(134) },
-      'title is 134 characters, 14 over the 120 limit',
+      { title: 'a'.repeat(174) },
+      'title is 174 characters, 14 over the 160 limit',
     ],
     [
       'rule',
@@ -502,11 +502,11 @@ describe('LessonFilingService.file', () => {
     },
   );
 
-  it('accepts a title of exactly 120 characters', async () => {
+  it.each([143, 160])('accepts a title of %d characters', async (chars) => {
     const fixture = build();
 
     const result = await fixture.service.file(fixture.turn, [
-      lesson({ title: 'a'.repeat(120) }),
+      lesson({ title: 'a'.repeat(chars) }),
     ]);
 
     expect(result).toEqual({ status: 'recorded', count: 1 });

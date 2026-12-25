@@ -20,7 +20,7 @@ import { probeUpdate, UNKNOWN_CLI_UPDATE } from './cli-update';
 import { probeVersion } from './cli-version';
 import { neutralEnv, probeEnv } from './probe-env';
 import { loginShellPathSettled } from './process-path';
-import { resolveBinary } from './resolve-binary';
+import { foreignNotice, resolveCli } from './resolve-cli';
 
 const KEYCHAIN_READ_TIMEOUT_MS = 5000;
 const KEYCHAIN_ITEM_NOT_FOUND_EXIT = 44;
@@ -411,9 +411,11 @@ export async function detectClis(
   await loginShellPathSettled();
   return Promise.all(
     CLI_KINDS.map(async (kind): Promise<CliDetection> => {
-      const path = resolveBinary(kind, settings.cliPaths[kind]);
+      const path = resolveCli(kind, settings.cliPaths[kind]);
       if (!path) {
+        const notice = foreignNotice(kind, settings.cliPaths[kind]);
         return {
+          ...(notice ? { notice } : {}),
           kind,
           found: false,
           path: null,

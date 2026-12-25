@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { Popover, POPOVER_PANEL_SELECTOR } from './ui/popover';
 import { cn } from './ui/utils';
@@ -40,6 +40,9 @@ if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', pointer, true);
   document.addEventListener('mousedown', pointer, true);
 }
+
+/** The panels a press holds open now: while one stands, a hover or a key focus elsewhere opens none over it. */
+const pinnedPanels = new Set<string>();
 
 /** The panel of a hint that says a sentence or two: the look `HelpHint` and `ErrorLine` share. */
 export const HINT_PANEL_CLASS =
@@ -138,6 +141,7 @@ export function HoverPopover({
   children: React.ReactNode | ((close: () => void) => React.ReactNode);
 }): React.JSX.Element {
   const hoverOpens = openOn === 'hover';
+  const id = useId();
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -155,6 +159,17 @@ export function HoverPopover({
     }
   }, []);
   useEffect(() => cancelHoverOpen, [cancelHoverOpen]);
+  useEffect(() => {
+    if (!pinned) {
+      return;
+    }
+    pinnedPanels.add(id);
+    return () => {
+      pinnedPanels.delete(id);
+    };
+  }, [pinned, id]);
+  const otherPinned = (): boolean =>
+    [...pinnedPanels].some((other) => other !== id);
   useEffect(
     () => () => {
       if (blurClose.current !== null) {
@@ -197,7 +212,9 @@ export function HoverPopover({
         cancelHoverOpen();
         hoverTimer.current = setTimeout(() => {
           hoverTimer.current = null;
-          setHovered(true);
+          if (!otherPinned()) {
+            setHovered(true);
+          }
         }, HOVER_OPEN_DELAY_MS);
       }}
       onMouseLeave={(event) => {
@@ -291,7 +308,7 @@ export function HoverPopover({
             clearTimeout(blurClose.current);
             blurClose.current = null;
           }
-          if (hoverOpens && lastInputWasKey) {
+          if (hoverOpens && lastInputWasKey && !otherPinned()) {
             setHovered(true);
           }
         }}>

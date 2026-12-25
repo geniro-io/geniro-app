@@ -14,7 +14,11 @@ import type {
 } from '../shared/contracts';
 import { GITHUB_HOST } from '../shared/pull-request-ref';
 import { createLimit, mapLimited } from './concurrency-limit';
-import { IGNORE_SUBMODULE_WORKTREES, readSafeConfig } from './git-safe-config';
+import {
+  gitReadEnv,
+  IGNORE_SUBMODULE_WORKTREES,
+  readSafeConfig,
+} from './git-safe-config';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -35,11 +39,9 @@ const DIFF_TIMEOUT_MS = 20_000;
  * a budget for the payload.
  *
  * The distinction decides how this fails. The tracked half is ONE call for the
- * whole diff, so overflowing it is all-or-nothing: node throws
- * `ERR_CHILD_PROCESS_STDIO_MAXBUFFER`, which is not {@link EXIT_DIFFERENT}, so
- * the catch answers null, `bodies` is empty and EVERY row degrades to the "no
- * diff for this file" state at once. The untracked half is one call per file, so
- * each gets its own budget. What bounds what a reader actually receives is
+ * whole diff; when it overflows, the files are read again in parts, so only one
+ * too large by itself goes without its diff ({@link bodiesInParts}). The
+ * untracked half is one call per file, so each gets its own budget. What bounds what a reader actually receives is
  * {@link MAX_DIFF_LINES}, applied per body.
  */
 const DIFF_MAX_BYTES = 8 * 1024 * 1024;
@@ -143,6 +145,7 @@ export async function git(
   try {
     const { stdout } = await execFileAsync('git', [...config, ...args], {
       cwd: dir,
+      env: gitReadEnv(),
       timeout: DIFF_TIMEOUT_MS,
       maxBuffer: DIFF_MAX_BYTES,
     });
@@ -180,6 +183,7 @@ async function gitExitCode(
   try {
     await execFileAsync('git', [...config, ...args], {
       cwd: dir,
+      env: gitReadEnv(),
       timeout: DIFF_TIMEOUT_MS,
       maxBuffer: DIFF_MAX_BYTES,
     });
@@ -651,10 +655,9 @@ async function folderPullRequest(
 /** The remote ref of the base branch of a folder's pull request, when fetched. */
 async function pullRequestBaseRef(
   dir: string,
-  pullRequests: readonly ChangesPullRequest[],
+  pullRequest: ChangesPullRequest | null,
   config: readonly string[],
 ): Promise<string | null> {
-  const pullRequest = await folderPullRequest(dir, pullRequests, config);
   if (pullRequest === null) {
     return null;
   }
@@ -694,10 +697,10 @@ async function upstreamBaseSince(
   dir: string,
   sha: string,
   config: readonly string[],
-  pullRequests: readonly ChangesPullRequest[],
+  pullRequest: ChangesPullRequest | null,
 ): Promise<GitUpstreamBase | null> {
   for (const remote of [
-    await pullRequestBaseRef(dir, pullRequests, config),
+    await pullRequestBaseRef(dir, pullRequest, config),
     await defaultRemoteBranch(dir, config),
   ]) {
     const base =
@@ -793,6 +796,7 @@ async function readChanges(
     movedOffStart: false,
     upstreamBase: null,
     baseSha: null,
+    pullRequest: null,
   });
   const repository = await openRepository(dir);
   if (repository === 'unsafe') {
@@ -830,10 +834,14 @@ async function readChanges(
   // A checkout that PULLED still descends — see `upstreamBaseSince`. A work
   // folder cut from a freshly fetched remote branch is past its fork point the
   // same way, so what upstream gained since is left out of it too.
+  const onPullRequest =
+    descends || forkPoint !== null
+      ? await folderPullRequest(dir, pullRequests, config)
+      : null;
   const upstreamBase = descends
-    ? await upstreamBaseSince(dir, sha, config, pullRequests)
+    ? await upstreamBaseSince(dir, sha, config, onPullRequest)
     : forkPoint !== null
-      ? await upstreamBaseSince(dir, forkPoint, config, pullRequests)
+      ? await upstreamBaseSince(dir, forkPoint, config, onPullRequest)
       : null;
   const base = upstreamBase?.sha ?? (descends ? sha : (forkPoint ?? 'HEAD'));
 
@@ -859,6 +867,7 @@ async function readChanges(
       movedOffStart: false,
       upstreamBase: null,
       baseSha: null,
+      pullRequest: null,
     };
   }
 
@@ -921,6 +930,13 @@ async function readChanges(
     movedOffStart: !descends && forkPoint === null,
     upstreamBase,
     baseSha,
+    pullRequest:
+      onPullRequest === null
+        ? null
+        : {
+            repository: onPullRequest.repository,
+            headRefName: onPullRequest.headRefName,
+          },
   };
 }
 
@@ -935,26 +951,119 @@ const PATCH_PREFIXES = ['--src-prefix=a/', '--dst-prefix=b/'];
 
 type TrackedChange = ChangeEntry & { body: string | null };
 
+/** Whether a git call failed because its output passed {@link DIFF_MAX_BYTES}. */
+function overflowed(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+  );
+}
+
+/** The raw list and the patch of `base` against the tree, whole or of `only` some files. */
+async function trackedPatch(
+  dir: string,
+  base: string,
+  config: readonly string[],
+  only: readonly ChangeEntry[] = [],
+  timeout = DIFF_TIMEOUT_MS,
+): Promise<string | 'too-large' | null> {
+  const paths = only.flatMap(({ path, oldPath }) => [
+    `:(top,literal)${path}`,
+    ...(oldPath === null ? [] : [`:(top,literal)${oldPath}`]),
+  ]);
+  try {
+    const { stdout } = await execFileAsync(
+      'git',
+      [
+        ...config,
+        ...TRACKED_DIFF,
+        '-z',
+        '--raw',
+        '-p',
+        ...PATCH_PREFIXES,
+        base,
+        ...(paths.length === 0 ? [] : ['--', ...paths]),
+      ],
+      { cwd: dir, env: gitReadEnv(), timeout, maxBuffer: DIFF_MAX_BYTES },
+    );
+    return stdout;
+  } catch (error) {
+    return overflowed(error) ? 'too-large' : null;
+  }
+}
+
+/** How long finding the files too large to read may take, over every call it makes. */
+const SPLIT_BUDGET_MS = 20_000;
+
+/**
+ * The bodies of `entries` when all of them together are too much for one call:
+ * halves are read apart until the file that overflows stands alone and goes
+ * without its body. Halving finds a file whose size is in one long line, which a
+ * count of lines would not.
+ */
+async function bodiesInParts(
+  dir: string,
+  base: string,
+  config: readonly string[],
+  entries: readonly ChangeEntry[],
+  deadline: number,
+): Promise<TrackedChange[]> {
+  const without = (): TrackedChange[] =>
+    entries.map((entry) => ({ ...entry, body: null }));
+  const left = deadline - Date.now();
+  if (entries.length === 0 || left <= 0) {
+    return without();
+  }
+  const patch = await trackedPatch(dir, base, config, entries, left);
+  if (patch === null || (patch === 'too-large' && entries.length === 1)) {
+    return without();
+  }
+  if (patch !== 'too-large') {
+    const read = new Map(
+      parseRawDiff(patch).map((change) => [change.path, change.body]),
+    );
+    return entries.map((entry) => ({
+      ...entry,
+      body: read.get(entry.path) ?? null,
+    }));
+  }
+  const middle = Math.ceil(entries.length / 2);
+  return [
+    ...(await bodiesInParts(
+      dir,
+      base,
+      config,
+      entries.slice(0, middle),
+      deadline,
+    )),
+    ...(await bodiesInParts(
+      dir,
+      base,
+      config,
+      entries.slice(middle),
+      deadline,
+    )),
+  ];
+}
+
 /**
  * The tracked half of a folder's changes against `base`, from ONE `git diff`:
  * it walks the whole tree, so asking once for the names and again for the
  * bodies read the folder twice.
  *
- * That one call is all-or-nothing when its output passes {@link DIFF_MAX_BYTES}
- * or it fails, and the names are still worth listing without their bodies, so
- * only then are they asked for alone. Null when even that fails.
+ * When that call fails the names are asked for alone, and null means even that
+ * failed. When it failed for being too large, the files that fit are then read
+ * in parts ({@link bodiesInParts}); only the files the list shows are, since
+ * the rest are cut from it anyway.
  */
 async function readTrackedChanges(
   dir: string,
   base: string,
   config: readonly string[],
 ): Promise<TrackedChange[] | null> {
-  const whole = await git(
-    dir,
-    [...TRACKED_DIFF, '-z', '--raw', '-p', ...PATCH_PREFIXES, base],
-    config,
-  );
-  if (whole !== null) {
+  const whole = await trackedPatch(dir, base, config);
+  if (whole !== null && whole !== 'too-large') {
     return parseRawDiff(whole);
   }
   const names = await git(
@@ -962,9 +1071,24 @@ async function readTrackedChanges(
     [...TRACKED_DIFF, '-z', '--name-status', base],
     config,
   );
-  return names === null
-    ? null
-    : parseChangeList(names).map((entry) => ({ ...entry, body: null }));
+  if (names === null) {
+    return null;
+  }
+  const entries = parseChangeList(names);
+  if (whole === null) {
+    return entries.map((entry) => ({ ...entry, body: null }));
+  }
+  entries.sort((a, b) => a.path.localeCompare(b.path));
+  return [
+    ...(await bodiesInParts(
+      dir,
+      base,
+      config,
+      entries.slice(0, MAX_CHANGES),
+      Date.now() + SPLIT_BUDGET_MS,
+    )),
+    ...entries.slice(MAX_CHANGES).map((entry) => ({ ...entry, body: null })),
+  ];
 }
 
 /**

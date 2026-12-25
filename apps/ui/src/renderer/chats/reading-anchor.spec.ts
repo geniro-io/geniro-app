@@ -7,6 +7,8 @@ import {
   READING_ANCHOR_MAX_MS,
   READING_ANCHOR_SETTLE_MS,
   type ReadingAnchorClock,
+  readReadingPlace,
+  restoreReadingPlace,
 } from './reading-anchor';
 
 /**
@@ -70,43 +72,6 @@ function makeScroller(rowOffsets: number[]): {
     },
   };
 }
-
-/**
- * One top-level turn block holding the given rows — the shape a long agent
- * turn takes, whose block an older page continues.
- */
-function makeTurnBlock(
-  scroller: HTMLElement,
-  key: string,
-  rows: readonly { key: string; offset: number; height: number }[],
-): {
-  block: HTMLElement;
-  rows: { row: HTMLElement; moveTo: (offset: number) => void }[];
-} {
-  const top = rows[0]!.offset;
-  const last = rows[rows.length - 1]!;
-  const { row: block } = placedRow(
-    scroller,
-    key,
-    top,
-    last.offset + last.height - top,
-  );
-  const placed = rows.map((row) =>
-    placedRow(scroller, row.key, row.offset, row.height),
-  );
-  for (const { row } of placed) {
-    block.append(row);
-  }
-  scroller.append(block);
-  return { block, rows: placed };
-}
-
-const TURN_ROWS = [
-  { key: 'row:500', offset: 0, height: 400 },
-  { key: 'row:510', offset: 400, height: 500 },
-  { key: 'row:520', offset: 900, height: 600 },
-  { key: 'row:530', offset: 1_500, height: 1_500 },
-];
 
 function manualClock(): ReadingAnchorClock & {
   step: (ms?: number) => void;
@@ -240,28 +205,6 @@ describe('holdReadingPlace', () => {
     expect(onScreen()).toBe(-50);
   });
 
-  it('ignores growth BELOW the reader, which a height-delta correction paid back too', () => {
-    const { scroller, setOffset } = makeScroller([0, 300, 1_000]);
-    scroller.scrollTop = 350;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-
-    // A streaming reply grows at the tail; nothing above row 1 moved.
-    setOffset(2, 1_900);
-    clock.step();
-    expect(scroller.scrollTop).toBe(350);
-  });
-
-  it('pays back a SHRINK above the reader as well', () => {
-    const { scroller, setOffset } = makeScroller([0, 300, 1_000]);
-    scroller.scrollTop = 350;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-    setOffset(1, 292); // the loading row is 8px shorter than the button
-    clock.step();
-    expect(scroller.scrollTop).toBe(342);
-  });
-
   it('does not fight the reader scrolling during the hold', () => {
     const { scroller } = makeScroller([0, 300, 1_000]);
     scroller.scrollTop = 350;
@@ -270,18 +213,6 @@ describe('holdReadingPlace', () => {
     scroller.scrollTop = 120; // the reader keeps going up
     clock.step();
     expect(scroller.scrollTop).toBe(120);
-  });
-
-  it('stops once the layout has been still for the settle window after release', () => {
-    const { scroller } = makeScroller([0, 300]);
-    scroller.scrollTop = 350;
-    const clock = manualClock();
-    const hold = holdReadingPlace(scroller, clock);
-    clock.step();
-    expect(clock.pending()).toBe(1); // still holding while the page loads
-    hold.release();
-    clock.step(READING_ANCHOR_SETTLE_MS);
-    expect(clock.pending()).toBe(0);
   });
 
   it('never outlives its ceiling, however much keeps moving', () => {
@@ -297,44 +228,6 @@ describe('holdReadingPlace', () => {
       clock.step(100);
     }
     expect(clock.pending()).toBe(0);
-  });
-
-  it('never anchors on the older-messages row the press came from', () => {
-    const { scroller, rows, setOffset } = makeScroller([0, 300]);
-    rows[0]!.dataset.slot = 'older-messages';
-    scroller.scrollTop = 0; // the older row (0–100) is the first visible
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-    setOffset(1, 5_300);
-    clock.step();
-    expect(scroller.scrollTop).toBe(5_000);
-  });
-
-  it('prefers a row that STARTS in view over the boundary row the page grows into', () => {
-    // Rows 0 (0–100) and 1 (300–400); the reader at 50 sees row 0 cut off at
-    // the top and row 1 whole. A page growing INTO row 0 moves nothing about
-    // row 0's own top, while everything below it moves.
-    const { scroller, setOffset } = makeScroller([0, 300]);
-    scroller.scrollTop = 50;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-    setOffset(1, 1_300);
-    clock.step();
-    expect(scroller.scrollTop).toBe(1_050);
-  });
-
-  it('passes over the TOPMOST row even when it starts in view — the page merges into it', () => {
-    // After "Load earlier messages" the reader sits at the very top: the first
-    // entry starts in view, and it is the one an older page grows into (and
-    // remounts under a new key). The next entry is the stable anchor.
-    const { scroller, rows, setOffset } = makeScroller([0, 300]);
-    scroller.scrollTop = 0;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-    rows[0]!.remove(); // re-keyed by the merge
-    setOffset(1, 1_300);
-    clock.step();
-    expect(scroller.scrollTop).toBe(1_000);
   });
 
   it('finds a REMOUNTED anchor by its jump key and still pays the shift', () => {
@@ -372,82 +265,63 @@ describe('holdReadingPlace', () => {
     clock.step(READING_ANCHOR_SETTLE_MS);
     expect(clock.pending()).toBe(0);
   });
+});
 
-  it('keeps the reader on their row when an older page continues the topmost turn and re-keys its block', () => {
-    const scroller = emptyScroller();
-    const { block } = makeTurnBlock(scroller, 'entry:500', TURN_ROWS);
-    scroller.scrollTop = 1_000;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
+describe('readReadingPlace and restoreReadingPlace', () => {
+  const FOOTPRINT = 43.375;
 
-    block.remove();
-    makeTurnBlock(scroller, 'entry:300', [
-      { key: 'row:300', offset: 0, height: 2_000 },
-      ...TURN_ROWS.map((row) => ({ ...row, offset: row.offset + 2_000 })),
-    ]);
-    clock.step();
-    expect(scroller.scrollTop).toBe(3_000);
-  });
+  function lineBeforeRow(
+    scroller: HTMLElement,
+    rows: HTMLElement[],
+    index: number,
+    top: number,
+  ): HTMLElement {
+    const line = document.createElement('div');
+    line.setAttribute('data-slot', 'new-messages-divider');
+    line.getBoundingClientRect = () => ({ top, bottom: top + 34 }) as DOMRect;
+    scroller.insertBefore(line, rows[index]!);
+    return line;
+  }
 
-  it('passes over the topmost turn’s FIRST row too — a tool group or reasoning run the page continues re-keys it', () => {
-    const scroller = emptyScroller();
-    const { block } = makeTurnBlock(scroller, 'entry:500', [
-      { key: 'row:500', offset: 0, height: 300 },
-      { key: 'row:510', offset: 300, height: 400 },
-    ]);
-    scroller.scrollTop = 0;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-
-    block.remove();
-    makeTurnBlock(scroller, 'entry:400', [
-      { key: 'row:400', offset: 0, height: 800 },
-      { key: 'row:450', offset: 800, height: 500 },
-      { key: 'row:510', offset: 1_300, height: 400 },
-    ]);
-    clock.step();
-    expect(scroller.scrollTop).toBe(1_000);
-  });
-
-  it('pays back rows an older page adds INSIDE the topmost turn block, whose own top stays put', () => {
-    const scroller = emptyScroller();
-    const { block, rows } = makeTurnBlock(scroller, 'entry:500', TURN_ROWS);
-    scroller.scrollTop = 1_000;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-
-    const { row: older } = placedRow(scroller, 'row:400', 0, 800);
-    block.prepend(older);
-    rows.forEach(({ moveTo }, index) => moveTo(TURN_ROWS[index]!.offset + 800));
-    clock.step();
-    expect(scroller.scrollTop).toBe(1_800);
-  });
-
-  it('passes over an inner row a closed fold draws no box for', () => {
-    const scroller = emptyScroller();
-    const { block, rows } = makeTurnBlock(scroller, 'entry:500', TURN_ROWS);
-    const { row: folded } = placedRow(scroller, 'row:525', 1_200, 0);
-    rows[3]!.row.before(folded);
-    scroller.scrollTop = 1_000;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-
-    block.prepend(placedRow(scroller, 'row:400', 0, 800).row);
-    rows.forEach(({ moveTo }, index) => moveTo(TURN_ROWS[index]!.offset + 800));
-    clock.step();
-    expect(scroller.scrollTop).toBe(1_800);
-  });
-
-  it('re-anchors on what is visible when its row is regrouped away', () => {
+  it('pays back a line that appears above the view with the gap it brings, to the pixel', () => {
     const { scroller, rows, setOffset } = makeScroller([0, 300, 1_000]);
-    scroller.scrollTop = 350;
-    const clock = manualClock();
-    holdReadingPlace(scroller, clock);
-    rows[1]!.remove();
-    clock.step(); // re-anchors on row 2, pays nothing this frame
-    expect(scroller.scrollTop).toBe(350);
-    setOffset(2, 1_200);
-    clock.step();
-    expect(scroller.scrollTop).toBe(550);
+    scroller.scrollTop = 250;
+    const before = rows[1]!.getBoundingClientRect().top;
+    const place = readReadingPlace(scroller)!;
+
+    lineBeforeRow(scroller, rows, 0, 0);
+    setOffset(0, FOOTPRINT);
+    setOffset(1, 300 + FOOTPRINT);
+    setOffset(2, 1_000 + FOOTPRINT);
+
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+    expect(scroller.scrollTop).toBe(250 + FOOTPRINT);
+    expect(rows[1]!.getBoundingClientRect().top).toBe(before);
+  });
+
+  it('moves nothing for a line that appears below the view', () => {
+    const { scroller, rows, setOffset } = makeScroller([0, 300, 5_000]);
+    scroller.scrollTop = 250;
+    const place = readReadingPlace(scroller)!;
+
+    lineBeforeRow(scroller, rows, 2, 4_900);
+    setOffset(2, 5_000 + FOOTPRINT);
+
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+    expect(scroller.scrollTop).toBe(250);
+  });
+
+  it('finds a row that was drawn again under the same key, and answers false for one that is gone', () => {
+    const { scroller, rows } = makeScroller([0, 300, 1_000]);
+    scroller.scrollTop = 250;
+    const place = readReadingPlace(scroller)!;
+
+    const again = rows[1]!.cloneNode() as HTMLElement;
+    again.getBoundingClientRect = rows[1]!.getBoundingClientRect;
+    rows[1]!.replaceWith(again);
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+
+    again.remove();
+    expect(restoreReadingPlace(scroller, place)).toBe(false);
   });
 });

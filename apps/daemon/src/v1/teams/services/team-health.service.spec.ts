@@ -263,6 +263,7 @@ describe('TeamHealthService', () => {
   });
 
   it('marks a CLI that is nowhere to be found red for the member that leads, amber for a call-only one', async () => {
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ claude: '/nowhere/claude' }));
     const team = teamOf([member('dev'), member('helper')]);
     const h = harness(team, { version: null });
@@ -345,16 +346,8 @@ describe('TeamHealthService', () => {
     ).rejects.toThrow(/no member 'ghost'/);
   });
 
-  it('lists a member’s CLI that is not installed', async () => {
-    vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ claude: '/nowhere/claude' }));
-    const team = teamOf([member('dev')]);
-
-    expect(
-      await harness(team, { version: null }).service.missingClis(team),
-    ).toEqual(['claude']);
-  });
-
   it('lists a CLI several members use once, beside the others that are missing', async () => {
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv(
       CLI_PATHS_ENV,
       JSON.stringify({ claude: '/nowhere/claude', codex: '/nowhere/codex' }),
@@ -374,6 +367,7 @@ describe('TeamHealthService', () => {
     const binary = join(realDir(), 'claude');
     writeFileSync(binary, '#!/bin/sh\nexit 1\n');
     chmodSync(binary, 0o755);
+    vi.stubEnv('PATH', '/nowhere');
     vi.stubEnv(
       CLI_PATHS_ENV,
       JSON.stringify({ claude: binary, codex: '/nowhere/codex' }),

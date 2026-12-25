@@ -215,3 +215,16 @@ export const AllFinished: Story = {
     ],
   },
 };
+
+export const LeadWorksCallsReturned: Story = {
+  args: {
+    leadId: 'manager',
+    runWorking: true,
+    rows: [
+      row({
+        standing: agentStanding({ status: 'completed' }),
+        open: false,
+      }),
+    ],
+  },
+};

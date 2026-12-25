@@ -36,7 +36,19 @@ export const startTaskRunSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      "The branch the card's worktree has checked out; absent when the card's folder is in no git repository and the run works in that folder directly",
+      "The branch the card's worktree has checked out; absent when the run works in the card's folder itself, or continues an attached thread",
+    ),
+  checkout: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the caller cut no worktree because the card works in its folder's current checkout; refused when the card now says otherwise",
+    ),
+  checkoutConfirmed: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the user was shown the threads at work and the uncommitted changes in that checkout and started anyway; ignored for the autopilot',
     ),
   /**
    * The status the caller believes the task is in, on `moveTaskStatus`'s own
@@ -168,7 +180,7 @@ export class FinishedTasksDto extends createZodDto(
     taskIds: z
       .array(z.string())
       .describe(
-        'The subset whose work is finished — Done with no run working in it, or no longer a card at all',
+        'The subset whose work is finished — Done with no run working in it, or no longer a card with no thread working in the worktree it left',
       ),
   }),
 ) {}

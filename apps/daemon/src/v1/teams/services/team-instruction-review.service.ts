@@ -14,6 +14,7 @@ import type {
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { approxInstructionTokens } from '../../agents/utils/agent-instructions';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { notEnglishInEdits } from '../../agents/utils/english-text';
 import { readCard } from '../../agents/utils/recommendations-card';
 import type { Team } from '../teams.types';
@@ -25,6 +26,10 @@ import {
 } from '../utils/card-edits';
 import { editTeam } from '../utils/edit-team';
 import { instructionAudit } from '../utils/instruction-audit';
+import {
+  unknownOverlayKeys,
+  unknownOverlayKeysRefusal,
+} from '../utils/overlay-change-keys';
 import { readTeamSource } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
 import { applyTeamEdits, type TeamEdit } from '../utils/team-edits';
@@ -89,10 +94,14 @@ function labelOf(item: RecommendationItem, variant: Variant): string {
 export class TeamInstructionReviewService {
   constructor(
     private readonly em: EntityManager,
-    private readonly store: TeamStoreService,
-    private readonly itemDao: ItemDao,
-    private readonly sizes: InstructionSizesService,
-  ) {}
+    private store: TeamStoreService,
+    private itemDao: ItemDao,
+    private sizes: InstructionSizesService,
+  ) {
+    this.store = budgetedReads(store);
+    this.itemDao = budgetedReads(itemDao);
+    this.sizes = budgetedReads(sizes);
+  }
 
   /** view=instructions: the library's text, who receives each field and in what order, and what a machine can already see in it. */
   async read(
@@ -173,7 +182,20 @@ export class TeamInstructionReviewService {
     const measured = new Map<string, MeasuredTeamItem>();
     const before = this.memberSizes(team);
     const sound: RecommendationItem[] = [];
-    for (const item of items.filter(({ target }) => target === 'team')) {
+    for (const item of items) {
+      if (item.target !== 'team') {
+        problems.push(...misquotesIn(team, item));
+        const unknown =
+          item.target === 'overlay'
+            ? unknownOverlayKeys(item.change ?? '')
+            : [];
+        if (unknown.length > 0) {
+          problems.push(
+            unknownOverlayKeysRefusal(`${item.id}: \`change\``, unknown),
+          );
+        }
+        continue;
+      }
       const found = this.reviewItem(team, before, item);
       problems.push(...found.problems);
       if (found.problems.length === 0) {

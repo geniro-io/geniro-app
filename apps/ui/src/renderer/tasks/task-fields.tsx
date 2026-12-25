@@ -22,8 +22,10 @@ import { Chip } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { useSharedCapabilities } from '../use-capabilities';
 import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
@@ -44,6 +46,7 @@ import {
   TEAM_APPROVAL_TEXT,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
+import { getsWorktree } from './workplace';
 
 /**
  * A card's properties, drawn the SAME way wherever a card is being written.
@@ -180,6 +183,7 @@ export type TaskFieldsValue = Pick<
   | 'modelParameters'
   | 'approval'
   | 'configDir'
+  | 'createWorktree'
 >;
 
 /**
@@ -203,6 +207,7 @@ export type TaskFieldsPatch = Partial<
     | 'modelParameters'
     | 'approval'
     | 'configDir'
+    | 'createWorktree'
   >
 >;
 
@@ -237,11 +242,25 @@ export interface ProjectDefaults {
    * than guessing.
    */
   folder: string | null;
+  /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
+  createWorktree: boolean;
+}
+
+const WORKTREE_WORDS = {
+  project: 'Project default',
+  create: 'Create',
+  skip: 'Don’t create',
+} as const;
+
+function worktreeChoice(value: boolean | null): keyof typeof WORKTREE_WORDS {
+  return value === null ? 'project' : value ? 'create' : 'skip';
 }
 
 /** What both row groups need the daemon and the app to have answered. */
 export interface TaskFieldsContext {
   project: ProjectDefaults;
+  /** Whether the card's folder can hold worktrees; unset for a card not filed yet. */
+  cutsWorktrees?: boolean;
   /** The team library, for the Agent picker. Empty until it is read. */
   teams?: readonly TargetTeam[];
   /** Per-CLI detection, or null while the probe has not answered. */
@@ -284,9 +303,12 @@ export function runTargetOf(
  */
 function DueDatePicker({
   value,
+  finished,
   onCommit,
 }: {
   value: string | null;
+  /** The card is in Done, where a past day is not late. */
+  finished: boolean;
   onCommit: (next: string | null) => void;
 }): React.JSX.Element {
   return (
@@ -297,7 +319,7 @@ function DueDatePicker({
         value={value ?? ''}
         placeholder="No due date"
         describe={(day) => {
-          const view = dueDateView(day);
+          const view = dueDateView(day, undefined, finished);
           return view === null
             ? null
             : { label: view.label, alert: view.overdue };
@@ -445,6 +467,7 @@ export function TaskBasicRows({
       <PropertyRow name="Due">
         <DueDatePicker
           value={value.dueDate}
+          finished={value.status === TaskStatus.Done}
           onCommit={(dueDate) => {
             onChange({ dueDate });
           }}
@@ -485,6 +508,7 @@ export function TaskRunConfigRows({
 }): React.JSX.Element {
   const {
     project,
+    cutsWorktrees = true,
     teams = [],
     cliDetections = null,
     agentsApi = null,
@@ -492,6 +516,7 @@ export function TaskRunConfigRows({
     recentConfigDirs = {},
     configProfiles = [],
   } = context;
+  const remote = isRemoteRuntime();
   // What this card runs as: its own answer, else the project's. Null from both
   // is the state that makes every start fail, and the row says so.
   const ownTarget = targetOf(value);
@@ -712,23 +737,34 @@ export function TaskRunConfigRows({
             // for task card". The text truncates in a span of its own because
             // `text-overflow` does not apply to text directly inside a flex box.
             className="min-w-0 shrink"
-            triggerClassName="h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground"
+            triggerClassName={cn(
+              'h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground',
+              PHONE_TOUCH_REACH_TALL_CLASS,
+            )}
             panelClassName="w-max max-w-[28rem]"
             trigger={<span className="truncate">{shortenPath(folder)}</span>}
-            onPress={() => {
-              void window.geniro.pickProjectFolder(folder).then((chosen) => {
-                if (chosen) {
-                  onChange({ folder: chosen });
-                }
-              });
-            }}>
+            {...(remote
+              ? {}
+              : {
+                  onPress: () => {
+                    void window.geniro
+                      .pickProjectFolder(folder)
+                      .then((chosen) => {
+                        if (chosen) {
+                          onChange({ folder: chosen });
+                        }
+                      });
+                  },
+                })}>
             <p className="break-all font-mono text-xs text-foreground">
               {folder}
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
               {value.folder === null
-                ? 'The project’s folder — this task names none of its own. Click to choose one.'
-                : 'Click to choose another folder.'}
+                ? `The project’s folder — this task names none of its own. ${remote ? 'Choose one on your Mac.' : 'Click to choose one.'}`
+                : remote
+                  ? 'Choose another folder on your Mac.'
+                  : 'Click to choose another folder.'}
             </p>
           </HoverPopover>
           {value.folder === null ? (
@@ -746,6 +782,50 @@ export function TaskRunConfigRows({
           )}
         </PropertyRow>
       ) : null}
+
+      <PropertyRow name="Worktree">
+        {cutsWorktrees ? (
+          <>
+            <Select
+              aria-label="Worktree for this task"
+              variant="ghost"
+              value={worktreeChoice(value.createWorktree)}
+              triggerLabel={
+                WORKTREE_WORDS[worktreeChoice(getsWorktree(value, project))]
+              }
+              groups={[
+                {
+                  items: [
+                    {
+                      value: 'project',
+                      label: 'Project default',
+                      hint: WORKTREE_WORDS[
+                        worktreeChoice(project.createWorktree)
+                      ],
+                    },
+                    { value: 'create', label: WORKTREE_WORDS.create },
+                    {
+                      value: 'skip',
+                      label: WORKTREE_WORDS.skip,
+                      hint: 'Current checkout',
+                    },
+                  ],
+                },
+              ]}
+              onValueChange={(next) => {
+                onChange({
+                  createWorktree: next === 'project' ? null : next === 'create',
+                });
+              }}
+            />
+            {projectTag(value.createWorktree === null)}
+          </>
+        ) : (
+          <span className={cn('min-w-0 text-muted-foreground', VALUE_INSET)}>
+            None: the folder is not a git repository
+          </span>
+        )}
+      </PropertyRow>
     </>
   );
 }

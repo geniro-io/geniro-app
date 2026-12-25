@@ -28,7 +28,12 @@ export const SAMPLE_PROJECT_NAME = 'Shop website (sample)';
 export const SAMPLE_TEAM_NAME = 'Plan, build, review (sample)';
 
 /** Step 4's card once the sample project exists but names no model yet. */
-export const PROJECT_NEEDS_MODEL = 'Project made. Now pick a model in Runs as.';
+export const PROJECT_NEEDS_MODEL =
+  'Project made. Now pick a model in Runs with.';
+
+/** The card of steps 5 to 7 while there is no sample project to do them in. */
+export const STEP_NEEDS_SAMPLE_PROJECT =
+  'This step works in the sample project. Create it first.';
 
 export const SAMPLE_PROJECT_FAILED =
   'The sample project could not be made in the sample folder. Try again, or choose Use another folder.';
@@ -72,10 +77,10 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     title: 'Create a project',
     rowTitle: 'Create a project',
     sentence: `${PROJECT_MEANING} New chats and cards in it start with the agent and model you pick.`,
-    example: '“Shop website” always uses Claude Code with Sonnet.',
+    example: '“Shop website” always uses Claude with Sonnet.',
     result: 'New cards here now run as your pick, marked “from the project”.',
     resultLine: 'New cards run as your pick',
-    warning: null,
+    warning: 'Keep the sample folder: steps 5 to 7 need this project.',
     sampleTitle: null,
   },
   {

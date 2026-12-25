@@ -13,12 +13,18 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
-import type { LocalImageWire } from '../../agents/chat.types';
-import { LocalImageDto } from '../../agents/dto/chat.dto';
+import type { LocalFileWire, LocalImageWire } from '../../agents/chat.types';
+import {
+  LocalFileDto,
+  LocalFileQueryDto,
+  LocalImageDto,
+} from '../../agents/dto/chat.dto';
+import { LocalFileService } from '../../agents/services/local-file.service';
 import {
   AddTaskAttachmentDto,
   AttachTaskFileDto,
   CreateTaskDto,
+  DeleteTaskQueryDto,
   ListTasksQueryDto,
   MoveTaskStatusDto,
   ReorderTasksDto,
@@ -29,6 +35,7 @@ import {
   TaskDeletedDto,
   TaskDto,
   TaskImageQueryDto,
+  TaskWorkplaceDto,
   UpdateTaskDto,
   UploadTaskFileDto,
 } from '../dto/task.dto';
@@ -42,13 +49,16 @@ import { TaskAttachmentService } from '../services/task-attachment.service';
 import { TaskFilesService } from '../services/task-files.service';
 import { TaskImageService } from '../services/task-image.service';
 import { TaskMergeService } from '../services/task-merge.service';
+import { TaskQueueService } from '../services/task-queue.service';
 import { TaskRunsService } from '../services/task-runs.service';
 import { TaskSettleService } from '../services/task-settle.service';
+import { TaskWorkplaceService } from '../services/task-workplace.service';
 import { TasksService } from '../services/tasks.service';
 import type {
   TaskAttachmentWire,
   TaskAwaitingMergeWire,
   TaskWire,
+  TaskWorkplaceWire,
 } from '../tasks.types';
 
 /**
@@ -67,6 +77,9 @@ export class TasksController {
     private readonly taskRuns: TaskRunsService,
     private readonly settle: TaskSettleService,
     private readonly merges: TaskMergeService,
+    private readonly localFiles: LocalFileService,
+    private readonly workplaces: TaskWorkplaceService,
+    private readonly queue: TaskQueueService,
   ) {}
 
   /**
@@ -193,24 +206,41 @@ export class TasksController {
 
   /**
    * Report that the autopilot could not prepare this card's worktree — a fact
-   * only Electron main sees, since the daemon runs no git. See
-   * `Task.prepareFailedAt`.
+   * only Electron main sees, since the daemon runs no git; see
+   * `Task.prepareFailedAt` — or had its start refused for good, which holds the
+   * card until a person acts (`RefusedStartsService`).
    */
   @Post(':taskId/prepare-failed')
   @ApiOperation({ operationId: 'reportTaskPrepareFailure' })
   @ZodResponse({ status: 200, type: TaskDto })
-  reportPrepareFailure(
+  async reportPrepareFailure(
     @Param('taskId') taskId: string,
     @Body() dto: ReportPrepareFailureDto,
   ): Promise<TaskWire> {
-    return this.tasks.recordPrepareFailure(taskId, dto.reason);
+    if (dto.cause === 'start') {
+      const card = await this.tasks.get(taskId);
+      await this.queue.holdRefusedStart(card, dto.reason);
+      return card;
+    }
+    return this.tasks.recordPrepareFailure(taskId, dto.reason, dto.cause);
+  }
+
+  /** Where this card's next run works, and the threads at work there now. */
+  @Get(':taskId/workplace')
+  @ApiOperation({ operationId: 'readTaskWorkplace' })
+  @ZodResponse({ status: 200, type: TaskWorkplaceDto })
+  workplace(@Param('taskId') taskId: string): Promise<TaskWorkplaceWire> {
+    return this.workplaces.read(taskId);
   }
 
   @Delete(':taskId')
   @ApiOperation({ operationId: 'deleteTask' })
   @ZodResponse({ status: 200, type: TaskDeletedDto })
-  remove(@Param('taskId') taskId: string): Promise<{ deleted: boolean }> {
-    return this.tasks.remove(taskId);
+  remove(
+    @Param('taskId') taskId: string,
+    @Query() query: DeleteTaskQueryDto,
+  ): Promise<{ deleted: boolean }> {
+    return this.taskRuns.removeCard(taskId, query.stopAgent);
   }
 
   /**
@@ -318,5 +348,25 @@ export class TasksController {
     @Query() query: TaskImageQueryDto,
   ): Promise<LocalImageWire> {
     return this.images.read(taskId, query.path);
+  }
+
+  /**
+   * A local file the description or report links, for the file viewer: its
+   * text at once inside the card's folders (`TaskImageService.rootsOf`), else
+   * only after the user confirms. `LocalFileService` holds the rules.
+   */
+  @Get(':taskId/file')
+  @ApiOperation({ operationId: 'readTaskFile' })
+  @ZodResponse({ status: 200, type: LocalFileDto })
+  async readFile(
+    @Param('taskId') taskId: string,
+    @Query() query: LocalFileQueryDto,
+  ): Promise<LocalFileWire> {
+    return this.localFiles.read(
+      `task:${taskId}`,
+      query.path,
+      await this.images.rootsOf(taskId),
+      { confirm: query.confirm, head: query.head },
+    );
   }
 }

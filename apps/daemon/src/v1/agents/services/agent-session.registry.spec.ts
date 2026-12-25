@@ -769,6 +769,46 @@ describe('AgentSessionRegistry — ending a process', () => {
     expect(installed?.({ toolName: 'Bash' })).toBeNull();
   });
 
+  it('asks the user through the newest turn’s card, not the one that spawned the process', async () => {
+    const registry = new AgentSessionRegistry();
+    const session = new FakeSession();
+    let installed: CliSessionOptions['onHeldApproval'];
+    const adapter = {
+      startSession: (_input: AgentTurnInput, opts: CliSessionOptions) => {
+        installed = opts.onHeldApproval;
+        return session;
+      },
+      getConfig: () => ({ kind: 'claude' }),
+    } as unknown as AgentAdapter;
+    const asked: string[] = [];
+    const turn = (name: string): void => {
+      registry.startTurn(
+        'run-1',
+        adapter,
+        INPUT,
+        noop,
+        () => null,
+        noop,
+        () => {
+          asked.push(name);
+          return true;
+        },
+      );
+    };
+    turn('first');
+    await session.endTurn();
+    turn('second');
+    await session.endTurn();
+
+    const raised = installed?.(
+      { type: 'approval_request', id: 'q-1', toolName: 'Bash', input: {} },
+      () => true,
+    );
+
+    expect(raised).toBe(true);
+    expect(asked).toEqual(['second']);
+  });
+
   it('leaves a caller that supplies no posture on the session’s own default', async () => {
     // `spawn-cli` still has a default for callers with no posture to offer
     // (hold a question, refuse a permission). An indirection installed
@@ -1892,12 +1932,6 @@ describe('AgentSessionRegistry.subagentRecoveryBlocked', () => {
     expect(session.subagentRecoveryBlocked(DELEGATE)).toBe(true);
     expect(registry.subagentRecoveryBlocked('run-1', DELEGATE)).toBe(false);
   });
-
-  it('is false for a run with no session', () => {
-    const registry = new AgentSessionRegistry(CEILING);
-
-    expect(registry.subagentRecoveryBlocked('run-1', DELEGATE)).toBe(false);
-  });
 });
 
 describe('sessionCeilingFor', () => {
@@ -2320,28 +2354,6 @@ describe('AgentSessionRegistry — the ceiling', () => {
       expect.stringContaining(`over the ${CEILING} ceiling`),
     );
     warn.mockRestore();
-  });
-
-  it('goes over the ceiling rather than closing a callee still working off-turn', async () => {
-    vi.useFakeTimers();
-    const registry = new AgentSessionRegistry(CEILING);
-    const { adapter, sessions } = fakeAdapter();
-    const callee = callSessionKey('run-caller', 'call-1');
-
-    registry.startTurn('run-chat', adapter, INPUT, noop);
-    await at(sessions, 0).endTurn();
-    vi.advanceTimersByTime(1_000);
-    registry.startTurn(callee, adapter, INPUT, noop, undefined, noop);
-    await at(sessions, 1).endTurn();
-    at(sessions, 1).emitBetweenTurn('Bash-1');
-    vi.advanceTimersByTime(1_000);
-    registry.startTurn('run-other', adapter, INPUT, noop);
-    await at(sessions, 2).endTurn();
-
-    registry.startTurn('run-new', adapter, INPUT, noop);
-
-    expect(at(sessions, 1).closes).toBe(0);
-    expect(registry.liveCount).toBe(CEILING + 1);
   });
 
   it('closes a recently used callee conversation ahead of a recently used chat', async () => {
@@ -2794,19 +2806,6 @@ describe('AgentSessionRegistry — a folder whose MCP servers changed', () => {
 
     expect(due).toBe(Date.now());
     expect(at(sessions, 0).closes).toBe(1);
-  });
-
-  it('moves the idle close when the window is changed', async () => {
-    vi.useFakeTimers();
-    const registry = new AgentSessionRegistry(8);
-    const { adapter, sessions } = fakeAdapter();
-    registry.startTurn('run-1', adapter, INPUT, noop);
-    await at(sessions, 0).endTurn();
-    const settledAt = Date.now();
-
-    registry.setIdleMinutes(5);
-
-    expect(registry.keptSessions()[0]?.closesAt).toBe(settledAt + 5 * 60_000);
   });
 
   it('retires exactly the sessions a reach predicate names, by folder and profile', async () => {

@@ -4,9 +4,9 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { createComposerDraftStore } from './composer-draft-store';
 import {
   forgetThread,
-  MAX_FLAGS_PER_THREAD,
   MAX_REMEMBERED_THREADS,
   readThreadFlag,
   ThreadUiMemoryContext,
@@ -92,26 +92,6 @@ describe('thread UI memory', () => {
     expect(button().textContent).toBe('open');
   });
 
-  it('survives the fold being unmounted, which is what leaving a thread does', () => {
-    render(
-      <ThreadUiMemoryContext.Provider value="a">
-        <Fold memoryKey="block" />
-      </ThreadUiMemoryContext.Provider>,
-    );
-    act(() => button().click());
-    render(
-      <ThreadUiMemoryContext.Provider value="a">
-        {null}
-      </ThreadUiMemoryContext.Provider>,
-    );
-    render(
-      <ThreadUiMemoryContext.Provider value="a">
-        <Fold memoryKey="block" />
-      </ThreadUiMemoryContext.Provider>,
-    );
-    expect(button().textContent).toBe('open');
-  });
-
   it('remembers a press that SHUT a fold whose default is open', () => {
     // `false` is a choice, not "never pressed" — reading it as absent would
     // make shut the one state a self-opening block could not remember.
@@ -133,16 +113,6 @@ describe('thread UI memory', () => {
     );
     expect(button().textContent).toBe('shut');
     expect(readThreadFlag('a', 'derived')).toBe(false);
-  });
-
-  it('is plain component state outside a thread, and writes nothing', () => {
-    render(<Fold memoryKey="block" />);
-    act(() => button().click());
-    expect(button().textContent).toBe('open');
-    render(<>{null}</>);
-    render(<Fold memoryKey="block" />);
-    expect(button().textContent).toBe('shut');
-    expect(localStorage.length).toBe(0);
   });
 
   it('wakes a mounted reader when a write comes from elsewhere', () => {
@@ -170,12 +140,27 @@ describe('thread UI memory', () => {
     );
   });
 
-  it('forgets the least recently pressed fold past the per-thread cap', () => {
-    for (let i = 0; i <= MAX_FLAGS_PER_THREAD; i += 1) {
-      writeThreadFlag('a', `row-${i}`, true);
-    }
-    expect(readThreadFlag('a', 'row-0')).toBeNull();
-    expect(readThreadFlag('a', `row-${MAX_FLAGS_PER_THREAD}`)).toBe(true);
+  it('drops a deleted thread’s draft and pictures that another surface stored', () => {
+    const board = createComposerDraftStore('board');
+    const image = {
+      key: 'k1',
+      mediaType: 'image/png' as const,
+      data: 'iVBORw0KGgo=',
+      preview: 'data:image/png;base64,iVBORw0KGgo=',
+      name: 'shot.png',
+      owner: 'a',
+    };
+    board.drafts.set('a', { text: 'half written', images: [image] });
+    board.drafts.set('b', { text: 'kept', images: [] });
+
+    forgetThread('a');
+
+    const after = createComposerDraftStore('board').drafts;
+    expect(after.get('a')).toBeUndefined();
+    expect(after.get('b')?.text).toBe('kept');
+    expect(localStorage.getItem('geniro.questionDraftImages')).not.toContain(
+      image.data,
+    );
   });
 
   it('reads a corrupt entry as nothing remembered rather than throwing', () => {

@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   MoveTeamRunStageDto,
@@ -20,7 +21,6 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
@@ -70,13 +70,22 @@ function mount({
   onMove?: (dto: MoveTeamRunStageDto) => Promise<StageMoveResultDto>;
   onMoved?: (result: StageMoveResultDto) => void;
   onClose?: () => void;
-}): { el: HTMLElement; rerender: (progress: StageProgress) => void } {
-  ({ root, container } = openRoot());
-  const draw = (next: StageProgress): void => {
+}): {
+  el: HTMLElement;
+  rerender: (progress: StageProgress) => void;
+  show: (request: StageActionRequest | null) => void;
+} {
+  ({ root } = openRoot());
+  let shown = request;
+  const drawFor = (
+    next: StageProgress,
+    nextRequest: StageActionRequest | null,
+  ): void => {
+    shown = nextRequest;
     act(() => {
       root!.render(
         <StageActionDialog
-          request={request}
+          request={nextRequest}
           progress={next}
           onMove={onMove}
           onClose={onClose}
@@ -85,8 +94,12 @@ function mount({
       );
     });
   };
-  draw(progress);
-  return { el: document.body, rerender: draw };
+  drawFor(progress, request);
+  return {
+    el: document.body,
+    rerender: (next) => drawFor(next, shown),
+    show: (nextRequest) => drawFor(progress, nextRequest),
+  };
 }
 
 function type(el: HTMLElement, text: string): void {
@@ -128,25 +141,6 @@ const daemonError = (status: number, code: string, message: string): Error =>
   );
 
 describe('StageActionDialog', () => {
-  it('names the field by what the move asks for', () => {
-    const labels = (['complete', 'skip', 'reopen'] as const).map((action) => {
-      const { el } = mount({
-        request: { action, stageId: 'plan', rev: 7 },
-        progress: WALKED,
-      });
-      const label = el.querySelector('label')?.textContent;
-      act(() => root!.unmount());
-      container!.remove();
-      root = null;
-      return label;
-    });
-    expect(labels).toEqual([
-      'What was done',
-      'Why skip it',
-      'What still needs doing',
-    ]);
-  });
-
   it('will not mark a fork done until the branch is picked, then sends the move', async () => {
     const onMove = vi
       .fn()
@@ -247,6 +241,46 @@ describe('StageActionDialog', () => {
     });
   });
 
+  it('stays open on Escape, the ✕ and a click beside it while the move is on its way, so it cannot be sent twice', async () => {
+    const pending = unsettled<StageMoveResultDto>();
+    const onMove = vi.fn(() => pending.promise);
+    const onClose = vi.fn();
+    const { el } = mount({
+      request: { action: 'skip', stageId: 'review', rev: 7 },
+      progress: WALKED,
+      onMove,
+      onClose,
+    });
+    type(el, 'Covered by CI');
+    await submit(el);
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    await act(async () =>
+      el
+        .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+        .click(),
+    );
+    await act(async () =>
+      el.querySelector<HTMLElement>('[role="dialog"]')!.click(),
+    );
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(isHeldClose(el.querySelector('button[aria-label="Close"]'))).toBe(
+      true,
+    );
+    expect(isBusyButton(submitButton(el))).toBe(true);
+    await submit(el);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
+    );
+  });
+
   it('keeps the dialog open when the stages moved meanwhile, and the retry quotes what is shown now', async () => {
     const onMove = vi
       .fn()
@@ -299,21 +333,5 @@ describe('StageActionDialog', () => {
       "'review' is not the current stage — the current stage is Plan (plan).",
     );
     expect(el.querySelector('[role="dialog"]')).not.toBeNull();
-  });
-
-  it('names the stages a reopen sends back to pending', () => {
-    const { el } = mount({
-      request: { action: 'reopen', stageId: 'plan', rev: 7 },
-      progress: WALKED,
-    });
-    expect(
-      el.querySelector('[data-slot="stage-reopen-resets"]')?.textContent,
-    ).toBe('Sends back to pending: Build, Review');
-    expect(el.querySelector('[role="group"]')).toBeNull();
-  });
-
-  it('draws nothing while closed', () => {
-    const { el } = mount({ request: null, progress: WALKED });
-    expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 });

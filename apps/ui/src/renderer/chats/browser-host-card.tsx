@@ -10,6 +10,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import {
   type CardFold,
   SettledCardHeader,
@@ -90,7 +91,7 @@ export function BrowserHostCard({
     answer?: string,
     images?: SendMessageDtoImagesInner[],
     optionId?: string,
-  ) => void;
+  ) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const gate = useHazardGate(
@@ -123,17 +124,14 @@ export function BrowserHostCard({
             </p>
           </TranscriptCardBody>
           {expired && verdict === null ? (
-            <TranscriptCardFooter>
-              <p className="m-0 text-[12px] text-hint">
-                ⏱ expired — the turn ended before an answer
-              </p>
-            </TranscriptCardFooter>
+            <ExpiredFoot />
           ) : sending ? (
             <TranscriptCardFooter>
               <p className="m-0 text-[12px] text-hint">Sending…</p>
             </TranscriptCardFooter>
           ) : verdict === null ? (
             <TranscriptCardFooter className="flex-col items-stretch">
+              <AnswerRefusalNote />
               {gate.hazards.gates ? (
                 <div className="flex">
                   <HazardAck

@@ -171,3 +171,17 @@ function partsOf(
     second: num('second'),
   };
 }
+
+/**
+ * `instant` as the app's own clock reads it in a sentence geniro writes: the
+ * local `HH:MM` the renderer's `formatClockTime` draws, after the weekday when
+ * it is not today. The CLI's own words keep their own format.
+ */
+export function resetClock(instant: number, now = Date.now()): string {
+  const at = new Date(instant);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return at.toDateString() === new Date(now).toDateString()
+    ? clock
+    : `${at.toLocaleDateString('en-US', { weekday: 'short' })} ${clock}`;
+}

@@ -1,6 +1,7 @@
 import type { ActionBroker } from '../../agents/services/action.broker';
 import type { AnalysisBroker } from '../../agents/services/analysis.broker';
 import type { ArtifactBroker } from '../../agents/services/artifact.broker';
+import type { ArtifactPreviewService } from '../../agents/services/artifact-preview.service';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { BrowserBroker } from '../../agents/services/browser.broker';
 import type { ChartBroker } from '../../agents/services/chart.broker';
@@ -86,6 +87,7 @@ import { FlagIssueTool } from './flag-issue/flag-issue.tool';
 import { GoalsTool } from './goals/goals.tool';
 import { gatedForHiddenLessons } from './hidden-lessons-gate';
 import { ImportTeamTool } from './import-team/import-team.tool';
+import { KnowledgeManageTool } from './knowledge-manage/knowledge-manage.tool';
 import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
 import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
@@ -161,6 +163,7 @@ export interface McpToolDeps {
   surfaces: SurfaceBroker;
   artifacts: ArtifactBroker;
   artifactAnswers: ChatArtifactsService;
+  artifactPreviews: ArtifactPreviewService;
   browser: BrowserBroker;
   attachments: AttachmentStoreService;
   actions: ActionBroker;
@@ -267,7 +270,12 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new ShowComparisonTool(deps.comparisons),
     new ShowGalleryTool(deps.galleries, deps.galleryImages),
     new ShowUiTool(deps.surfaces),
-    new ShowArtifactTool(deps.artifacts, deps.shares),
+    new ShowArtifactTool(
+      deps.artifacts,
+      deps.shares,
+      deps.artifactPreviews,
+      deps.attachments,
+    ),
     new ArtifactAnswersTool(deps.artifacts, deps.artifactAnswers),
     ...createBrowserTools(deps.browser, deps.attachments),
     new ProposePlanTool(deps.plans),
@@ -297,6 +305,16 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new KnowledgeSearchTool(deps.knowledge, deps),
     new KnowledgeReadTool(deps.knowledge, deps),
     new KnowledgeSaveTool(deps.knowledge, deps, deps.knowledgeItems),
+    ...(deps.resourceCards === undefined || deps.resources === undefined
+      ? []
+      : [
+          new KnowledgeManageTool(
+            deps.resourceCards,
+            deps.resources,
+            deps.knowledge,
+            deps,
+          ),
+        ]),
     new ReadTeamsTool(
       deps.teamGate,
       deps.teamStore,

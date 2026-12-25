@@ -160,8 +160,10 @@ export class StageWakeService implements OnModuleInit {
     prompt: string,
     rowMessage: string,
     withdrawn?: () => boolean,
+    onStarted?: () => void,
   ): Promise<boolean> {
     if (lead === null) {
+      onStarted?.();
       return false;
     }
     const reachable = this.executor.canWake(runId);
@@ -172,6 +174,7 @@ export class StageWakeService implements OnModuleInit {
         message: rowMessage,
       }))
     ) {
+      onStarted?.();
       return true;
     }
     const row: HostRowWire = {
@@ -193,6 +196,7 @@ export class StageWakeService implements OnModuleInit {
       note: prompt,
       onDelivered: () => undefined,
       ...(withdrawn !== undefined ? { withdrawn } : {}),
+      ...(onStarted !== undefined ? { onStarted } : {}),
     });
     return reachable;
   }

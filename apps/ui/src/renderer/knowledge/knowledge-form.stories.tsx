@@ -1,7 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { useOwnLiveValue } from '../components/live-value';
-import { KnowledgeForm, type KnowledgeFormValue } from './knowledge-form';
+import { aKnowledgeHead } from '../__fixtures__/knowledge';
+import { createLiveValue, useOwnLiveValue } from '../components/live-value';
+import {
+  KnowledgeForm,
+  type KnowledgeFormValue,
+  type KnowledgeMoveState,
+} from './knowledge-form';
 
 const VALUE: KnowledgeFormValue = {
   title: 'Release checklist',
@@ -61,6 +66,48 @@ export const New: Story = {
 
 export const HandleTaken: Story = {
   args: { errors: { handle: 'This handle is taken in this place.' } },
+};
+
+const MOVING_PREVIEW = {
+  document: aKnowledgeHead(),
+  from: 'project:p1',
+  to: 'global',
+  handle: 'release-checklist',
+  unchanged: false,
+  conflict: { handle: 'release-checklist', suggested: 'release-checklist-2' },
+  gains: [{ places: [], except: ['project:p1'] }],
+  loses: [],
+  shadowedBy: [],
+  hides: [],
+  references: [
+    {
+      kind: 'document' as const,
+      label: 'Deploy guide',
+      id: 'd9',
+      readers: ['project:p1'],
+      effect: 'loses' as const,
+      reach: 'all' as const,
+    },
+  ],
+  incomplete: [],
+  earlierVersions: 2,
+  consent: 'c1',
+};
+
+export const Moving: Story = {
+  args: {
+    initial: { ...VALUE, place: 'global' },
+    move: {
+      saved: { ...VALUE, place: 'project:p1', handle: 'release-checklist' },
+      check: async (to: string, handle: string) => ({
+        ...MOVING_PREVIEW,
+        to,
+        handle,
+      }),
+      state: createLiveValue<KnowledgeMoveState>(null),
+      recheck: createLiveValue(0),
+    },
+  },
 };
 
 export const TitleMissing: Story = {

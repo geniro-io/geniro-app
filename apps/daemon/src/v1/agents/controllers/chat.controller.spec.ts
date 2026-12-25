@@ -1,8 +1,14 @@
+import { Readable } from 'node:stream';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { BadRequestException, NotFoundException } from '@packages/common';
+import { fastify } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
-import { StopDetachedProcessesSchema } from '../chat.types';
+import {
+  ARCHIVED_CARD_NOT_CLOSED,
+  StopDetachedProcessesSchema,
+} from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
 import {
   historyQuerySchema,
@@ -428,7 +434,9 @@ describe('POST /v1/chats/:runId/actions/:seq/press|dismiss', () => {
 });
 
 describe('POST /v1/chats/:runId/archive', () => {
-  function archiveController(archive: (runId: string) => Promise<unknown>) {
+  function archiveController(
+    archive: (runId: string, closeTaskId?: string) => Promise<unknown>,
+  ) {
     const archiveLessons = new ArchiveLessonsRegistry();
     const chatService = { archive: vi.fn(archive) };
     const controller = Object.create(
@@ -474,6 +482,21 @@ describe('POST /v1/chats/:runId/archive', () => {
 
     expect(archiveLessons.take(RUN)).toBeUndefined();
   });
+
+  it('keeps the choice when the thread was filed and only its card was not closed', async () => {
+    const { controller, archiveLessons, chatService } = archiveController(
+      async () => {
+        throw new BadRequestException(ARCHIVED_CARD_NOT_CLOSED, 'not closed');
+      },
+    );
+
+    await expect(
+      controller.archive(RUN, { lessons: 'reflect', closeTaskId: 'task-1' }),
+    ).rejects.toThrow('not closed');
+
+    expect(chatService.archive).toHaveBeenCalledWith(RUN, 'task-1');
+    expect(archiveLessons.take(RUN)).toBe('reflect');
+  });
 });
 
 describe('POST /v1/chats/:runId/messages', () => {
@@ -495,13 +518,18 @@ describe('POST /v1/chats/:runId/messages', () => {
       text: 'hello',
       clientMessageId: 'cm-1',
       pressTrace,
+      resends: ['d-1'],
     });
 
     expect(chatService.sendMessage).toHaveBeenCalledWith(
       RUN,
       'hello',
       undefined,
-      expect.objectContaining({ clientMessageId: 'cm-1', pressTrace }),
+      expect.objectContaining({
+        clientMessageId: 'cm-1',
+        pressTrace,
+        resends: ['d-1'],
+      }),
     );
   });
 
@@ -527,5 +555,42 @@ describe('POST /v1/chats/:runId/messages', () => {
         pressTrace: { ...pressTrace, pressedAt: 'yesterday' },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('GET /v1/chats/:runId/export', () => {
+  function appOver(chatExport: { export: () => Promise<Readable> }) {
+    const controller = Object.create(
+      ChatController.prototype,
+    ) as ChatController;
+    Object.assign(controller, { chatExport });
+    const app = fastify();
+    app.get('/export', async (_request, reply) => {
+      await controller.exportChat(RUN, reply);
+      return reply;
+    });
+    return app;
+  }
+
+  it('sends the document as JSON', async () => {
+    const answer = await appOver({
+      export: async () => Readable.from(['{"items":[', ']}']),
+    }).inject('/export');
+
+    expect(answer.headers['content-type']).toBe(
+      'application/json; charset=utf-8',
+    );
+    expect(answer.json()).toEqual({ items: [] });
+  });
+
+  it('refuses a chat that is gone before it sends anything', async () => {
+    const answer = await appOver({
+      export: async () => {
+        throw new NotFoundException('RUN_NOT_FOUND', 'gone');
+      },
+    }).inject('/export');
+
+    expect(answer.statusCode).not.toBe(200);
+    expect(answer.body).toContain('gone');
   });
 });

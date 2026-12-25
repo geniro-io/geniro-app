@@ -17,12 +17,14 @@ import * as runtime from '../runtime';
 import type {
   ActionPressDto,
   AnalyzeThreadDto,
+  AnswerWithImagesDto,
   AppProcessesDto,
   ApplyRecommendationsDto,
   ArtifactAnswersDto,
   AttachmentDataDto,
   CallMessagesDto,
   CancelledDto,
+  CardVerdictDto,
   ChatDeletedDto,
   ChatExportDto,
   ChatHistoryDto,
@@ -42,7 +44,9 @@ import type {
   GlobalChatSearchResultDto,
   ItemDto,
   KeepRecommendationsDto,
+  LocalFileDto,
   LocalImageDto,
+  MarkRunReadDto,
   NamedPathsDto,
   NamedPathsResultDto,
   PressActionDto,
@@ -53,13 +57,16 @@ import type {
   ResourceAlertConfigDto,
   ResourceAlertsDto,
   RetriedDto,
+  RetryChatDto,
   ReviewCommentsDto,
   ReviewSendDto,
   RunArtifactsDto,
   RunDto,
   RunGoalsDto,
+  RunNotesDto,
   RunOutcomesDto,
   RunProcessesDto,
+  RunReadDto,
   RunSeenDto,
   RunStateDto,
   RunTeamNotesDto,
@@ -105,6 +112,12 @@ export interface ChatsApiAnalyzeThreadRequest {
     analyzeThreadDto: AnalyzeThreadDto;
 }
 
+export interface ChatsApiAnswerWithImagesRequest {
+    runId: string;
+    requestId: string;
+    answerWithImagesDto: AnswerWithImagesDto;
+}
+
 export interface ChatsApiApplyRecommendationsRequest {
     runId: string;
     applyRecommendationsDto: ApplyRecommendationsDto;
@@ -113,6 +126,7 @@ export interface ChatsApiApplyRecommendationsRequest {
 export interface ChatsApiArchiveChatRequest {
     runId: string;
     lessons?: ArchiveChatLessonsEnum;
+    closeTaskId?: string;
 }
 
 export interface ChatsApiCancelChatRequest {
@@ -193,6 +207,8 @@ export interface ChatsApiListChatsRequest {
     scope?: ListChatsScopeEnum;
     limit?: number;
     beforeCreatedAt?: string;
+    order?: ListChatsOrderEnum;
+    beforeActivityAt?: string;
     beforeId?: string;
     runId?: string;
     includeSystem?: ListChatsIncludeSystemEnum;
@@ -224,8 +240,14 @@ export interface ChatsApiListWaitingMessagesRequest {
     runId: string;
 }
 
+export interface ChatsApiMarkRunReadRequest {
+    runId: string;
+    markRunReadDto: MarkRunReadDto;
+}
+
 export interface ChatsApiMarkRunSeenRequest {
     runId: string;
+    attentionAt?: string;
 }
 
 export interface ChatsApiPressChatActionRequest {
@@ -263,6 +285,13 @@ export interface ChatsApiReadChatTimelineRequest {
 
 export interface ChatsApiReadChatTotalsRequest {
     runId: string;
+}
+
+export interface ChatsApiReadLocalFileRequest {
+    runId: string;
+    path: string;
+    confirm?: string;
+    head?: string;
 }
 
 export interface ChatsApiReadLocalImageRequest {
@@ -340,6 +369,7 @@ export interface ChatsApiReorderPinnedRunsRequest {
 
 export interface ChatsApiRetryChatRequest {
     runId: string;
+    retryChatDto: RetryChatDto;
 }
 
 export interface ChatsApiSaveArtifactAnswersRequest {
@@ -368,6 +398,12 @@ export interface ChatsApiSearchChatRequest {
     runId: string;
     query: string;
     limit?: number;
+}
+
+export interface ChatsApiSendCardVerdictRequest {
+    runId: string;
+    requestId: string;
+    cardVerdictDto: CardVerdictDto;
 }
 
 export interface ChatsApiSendChatMessageRequest {
@@ -429,6 +465,7 @@ export interface ChatsApiTrustChatFolderRequest {
 
 export interface ChatsApiUnarchiveChatRequest {
     runId: string;
+    pinnedPosition?: number;
 }
 
 export interface ChatsApiUpdateChatSettingsRequest {
@@ -613,6 +650,68 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async answerWithImagesRaw(requestParameters: ChatsApiAnswerWithImagesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling answerWithImages().'
+            );
+        }
+
+        if (requestParameters['requestId'] == null) {
+            throw new runtime.RequiredError(
+                'requestId',
+                'Required parameter "requestId" was null or undefined when calling answerWithImages().'
+            );
+        }
+
+        if (requestParameters['answerWithImagesDto'] == null) {
+            throw new runtime.RequiredError(
+                'answerWithImagesDto',
+                'Required parameter "answerWithImagesDto" was null or undefined when calling answerWithImages().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/questions/{requestId}/answer`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"requestId"}}`, encodeURIComponent(String(requestParameters['requestId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['answerWithImagesDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async answerWithImages(requestParameters: ChatsApiAnswerWithImagesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.answerWithImagesRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
     async applyRecommendationsRaw(requestParameters: ChatsApiApplyRecommendationsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ItemDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -680,6 +779,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         if (requestParameters['lessons'] != null) {
             queryParameters['lessons'] = requestParameters['lessons'];
+        }
+
+        if (requestParameters['closeTaskId'] != null) {
+            queryParameters['closeTaskId'] = requestParameters['closeTaskId'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -1568,6 +1671,14 @@ export class ChatsApi extends runtime.BaseAPI {
             queryParameters['beforeCreatedAt'] = requestParameters['beforeCreatedAt'];
         }
 
+        if (requestParameters['order'] != null) {
+            queryParameters['order'] = requestParameters['order'];
+        }
+
+        if (requestParameters['beforeActivityAt'] != null) {
+            queryParameters['beforeActivityAt'] = requestParameters['beforeActivityAt'];
+        }
+
         if (requestParameters['beforeId'] != null) {
             queryParameters['beforeId'] = requestParameters['beforeId'];
         }
@@ -1871,6 +1982,61 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async markRunReadRaw(requestParameters: ChatsApiMarkRunReadRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunReadDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling markRunRead().'
+            );
+        }
+
+        if (requestParameters['markRunReadDto'] == null) {
+            throw new runtime.RequiredError(
+                'markRunReadDto',
+                'Required parameter "markRunReadDto" was null or undefined when calling markRunRead().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/read`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['markRunReadDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async markRunRead(requestParameters: ChatsApiMarkRunReadRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunReadDto> {
+        const response = await this.markRunReadRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async markRunSeenRaw(requestParameters: ChatsApiMarkRunSeenRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunSeenDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -1880,6 +2046,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['attentionAt'] != null) {
+            queryParameters['attentionAt'] = requestParameters['attentionAt'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 
@@ -2326,6 +2496,70 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async readChatTotals(requestParameters: ChatsApiReadChatTotalsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChatTotalsDto> {
         const response = await this.readChatTotalsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readLocalFileRaw(requestParameters: ChatsApiReadLocalFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<LocalFileDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readLocalFile().'
+            );
+        }
+
+        if (requestParameters['path'] == null) {
+            throw new runtime.RequiredError(
+                'path',
+                'Required parameter "path" was null or undefined when calling readLocalFile().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['path'] != null) {
+            queryParameters['path'] = requestParameters['path'];
+        }
+
+        if (requestParameters['confirm'] != null) {
+            queryParameters['confirm'] = requestParameters['confirm'];
+        }
+
+        if (requestParameters['head'] != null) {
+            queryParameters['head'] = requestParameters['head'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/file`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readLocalFile(requestParameters: ChatsApiReadLocalFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LocalFileDto> {
+        const response = await this.readLocalFileRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -3146,9 +3380,18 @@ export class ChatsApi extends runtime.BaseAPI {
             );
         }
 
+        if (requestParameters['retryChatDto'] == null) {
+            throw new runtime.RequiredError(
+                'retryChatDto',
+                'Required parameter "retryChatDto" was null or undefined when calling retryChat().'
+            );
+        }
+
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
@@ -3167,6 +3410,7 @@ export class ChatsApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: requestParameters['retryChatDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);
@@ -3441,6 +3685,68 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async sendCardVerdictRaw(requestParameters: ChatsApiSendCardVerdictRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling sendCardVerdict().'
+            );
+        }
+
+        if (requestParameters['requestId'] == null) {
+            throw new runtime.RequiredError(
+                'requestId',
+                'Required parameter "requestId" was null or undefined when calling sendCardVerdict().'
+            );
+        }
+
+        if (requestParameters['cardVerdictDto'] == null) {
+            throw new runtime.RequiredError(
+                'cardVerdictDto',
+                'Required parameter "cardVerdictDto" was null or undefined when calling sendCardVerdict().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/questions/{requestId}/verdict`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"requestId"}}`, encodeURIComponent(String(requestParameters['requestId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['cardVerdictDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async sendCardVerdict(requestParameters: ChatsApiSendCardVerdictRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.sendCardVerdictRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
     async sendChatMessageRaw(requestParameters: ChatsApiSendChatMessageRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ItemDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -3708,7 +4014,7 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async setRunNotesRaw(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
+    async setRunNotesRaw(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunNotesDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
                 'runId',
@@ -3755,7 +4061,7 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async setRunNotes(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
+    async setRunNotes(requestParameters: ChatsApiSetRunNotesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunNotesDto> {
         const response = await this.setRunNotesRaw(requestParameters, initOverrides);
         return await response.value();
     }
@@ -4083,6 +4389,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         const queryParameters: any = {};
 
+        if (requestParameters['pinnedPosition'] != null) {
+            queryParameters['pinnedPosition'] = requestParameters['pinnedPosition'];
+        }
+
         const headerParameters: runtime.HTTPHeaders = {};
 
         if (this.configuration && this.configuration.accessToken) {
@@ -4244,6 +4554,14 @@ export const ListChatsScopeEnum = {
     Archived: 'archived'
 } as const;
 export type ListChatsScopeEnum = typeof ListChatsScopeEnum[keyof typeof ListChatsScopeEnum];
+/**
+ * @export
+ */
+export const ListChatsOrderEnum = {
+    Created: 'created',
+    Activity: 'activity'
+} as const;
+export type ListChatsOrderEnum = typeof ListChatsOrderEnum[keyof typeof ListChatsOrderEnum];
 /**
  * @export
  */

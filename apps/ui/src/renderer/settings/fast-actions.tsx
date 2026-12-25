@@ -17,16 +17,27 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { keepIfSame } from '../components/same-read';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
+} from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 
 /** Everything about an action except its identity. */
 export type FastActionDraft = Omit<FastAction, 'id'>;
+
+/** A save held back because the action was changed elsewhere under the edit. */
+export interface FastActionConflict {
+  /** Puts the version saved elsewhere in the editor, or closes it when that one was deleted. */
+  reload: () => void;
+}
 
 const EMPTY_DRAFT: FastActionDraft = { name: '', description: '' };
 
@@ -51,15 +62,16 @@ const NAME_REQUIRED = 'Give the action a name.';
  */
 export function FastActionsPane({
   actions,
-  loaded = true,
   onSave,
   onDelete,
+  onConflict,
 }: {
   actions: readonly FastAction[];
-  loaded?: boolean;
   /** Create when the id is null, replace when it names an existing entry. */
   onSave: (draft: FastActionDraft, id: string | null) => void;
   onDelete: (id: string) => void;
+  /** Set while the open edit is held back by one saved elsewhere, null once it is not. */
+  onConflict?: (conflict: FastActionConflict | null) => void;
 }): React.JSX.Element {
   /**
    * `null` is the list; anything else is the editor, carrying the id it will
@@ -68,6 +80,9 @@ export function FastActionsPane({
   const [editing, setEditing] = React.useState<{
     id: string | null;
     draft: LiveValue<FastActionDraft>;
+    /** The stored action the edit started from. */
+    opened: FastAction | null;
+    conflict: 'changed' | 'deleted' | null;
   } | null>(null);
   /** The row whose Delete has been pressed once — the second press commits. */
   const [confirmingDelete, setConfirmingDelete] = React.useState<string | null>(
@@ -80,8 +95,41 @@ export function FastActionsPane({
   const openNew = (): void => {
     setError(null);
     setNameError(null);
-    setEditing({ id: null, draft: createLiveValue(EMPTY_DRAFT) });
+    setEditing({
+      id: null,
+      draft: createLiveValue(EMPTY_DRAFT),
+      opened: null,
+      conflict: null,
+    });
   };
+  const openAction = (action: FastAction): void => {
+    const { id, ...draft } = action;
+    setError(null);
+    setNameError(null);
+    setEditing({
+      id,
+      draft: createLiveValue(draft),
+      opened: action,
+      conflict: null,
+    });
+  };
+
+  const conflict = editing?.conflict ?? null;
+  const reload = useLatestCallback((): void => {
+    const stored = actions.find((action) => action.id === editing?.id);
+    if (stored === undefined) {
+      setEditing(null);
+    } else {
+      openAction(stored);
+    }
+  }, []);
+  React.useEffect(() => {
+    if (conflict === null) {
+      return undefined;
+    }
+    onConflict?.({ reload });
+    return () => onConflict?.(null);
+  }, [conflict, reload, onConflict]);
 
   const commit = useLatestCallback((): void => {
     if (!editing) {
@@ -120,6 +168,20 @@ export function FastActionsPane({
       );
       return;
     }
+    if (editing.opened !== null) {
+      const { opened } = editing;
+      const stored = actions.find((action) => action.id === opened.id) ?? null;
+      if (keepIfSame<FastAction | null>(opened, stored) !== opened) {
+        setError(null);
+        setNameError(null);
+        setEditing({
+          ...editing,
+          opened: stored,
+          conflict: stored === null ? 'deleted' : 'changed',
+        });
+        return;
+      }
+    }
     // Clear the refusal this save just resolved. The message renders above the
     // LIST as well as the editor, so a stale one sits over the row that proves
     // it wrong — the user is told to name an action that is on screen carrying
@@ -131,7 +193,7 @@ export function FastActionsPane({
       setExpanded(true);
     }
     setEditing(null);
-  }, [editing, actions.length, onSave, setExpanded]);
+  }, [editing, actions, onSave, setExpanded]);
 
   const listed = actions.length > 0;
 
@@ -140,13 +202,11 @@ export function FastActionsPane({
       <SettingsGroup
         title="Your actions"
         count={
-          editing || !listed || !loaded
-            ? null
-            : `${actions.length} of ${MAX_FAST_ACTIONS}`
+          editing || !listed ? null : `${actions.length} of ${MAX_FAST_ACTIONS}`
         }
-        hint="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
+        help="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
         actions={
-          editing || !listed || !loaded ? undefined : (
+          editing || !listed ? undefined : (
             <Button
               type="button"
               variant="outline"
@@ -159,13 +219,12 @@ export function FastActionsPane({
           )
         }>
         {error ? <ErrorText>{error}</ErrorText> : null}
-        {!loaded ? (
-          <LoadingState className="h-auto">Loading fast actions…</LoadingState>
-        ) : editing ? (
+        {editing ? (
           <FastActionEditor
             draft={editing.draft}
             isNew={editing.id === null}
             nameError={nameError}
+            conflict={conflict}
             onCancel={() => {
               setError(null);
               setNameError(null);
@@ -184,10 +243,8 @@ export function FastActionsPane({
                 action={action}
                 confirmingDelete={confirmingDelete === action.id}
                 onEdit={() => {
-                  setError(null);
                   setConfirmingDelete(null);
-                  const { id: _id, ...draft } = action;
-                  setEditing({ id: action.id, draft: createLiveValue(draft) });
+                  openAction(action);
                 }}
                 onDeletePress={() => setConfirmingDelete(action.id)}
                 onDeleteCancel={() => setConfirmingDelete(null)}
@@ -293,11 +350,17 @@ function FastActionRow({
             </Button>
           </>
         ) : (
-          <>
+          <span
+            data-slot="fast-action-controls"
+            className={cn(
+              'flex shrink-0 items-center gap-[8px]',
+              PHONE_TOUCH_CLUSTER_CLASS,
+            )}>
             <Button
               type="button"
               variant="ghost"
               size="icon"
+              className={PHONE_TOUCH_REACH_CLASS}
               aria-label={`Edit ${action.name}`}
               title="Change this action’s name or text."
               onClick={onEdit}>
@@ -307,12 +370,13 @@ function FastActionRow({
               type="button"
               variant="ghost"
               size="icon"
+              className={PHONE_TOUCH_REACH_CLASS}
               aria-label={`Delete ${action.name}`}
               title="Delete this action. You are asked once more first."
               onClick={onDeletePress}>
               <Trash2 className="size-4" />
             </Button>
-          </>
+          </span>
         )}
       </Row>
     </li>
@@ -324,12 +388,14 @@ function FastActionEditor({
   draft,
   isNew,
   nameError,
+  conflict,
   onCancel,
   onCommit,
 }: {
   draft: LiveValue<FastActionDraft>;
   isNew: boolean;
   nameError: string | null;
+  conflict: 'changed' | 'deleted' | null;
   onCancel: () => void;
   onCommit: () => void;
 }): React.JSX.Element {
@@ -398,7 +464,17 @@ function FastActionEditor({
           />
         </label>
 
-        <div className="flex items-center justify-end gap-[8px] pt-[2px]">
+        {/* Two text lines tall with or without the refusal, so the card never grows. */}
+        <div
+          data-slot="fast-action-footer"
+          className="flex min-h-[32px] items-center justify-end gap-[8px]">
+          {conflict === null ? null : (
+            <ErrorText className="min-w-0 flex-1 text-[12px] leading-[16px] text-attention">
+              {conflict === 'deleted'
+                ? 'Not saved: it was deleted. Save again to put it back.'
+                : 'Not saved: it was changed. Save again to replace it.'}
+            </ErrorText>
+          )}
           <Button
             type="button"
             variant="ghost"

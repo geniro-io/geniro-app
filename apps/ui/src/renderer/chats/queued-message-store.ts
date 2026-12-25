@@ -11,20 +11,47 @@ export interface QueuedMessage {
   clientMessageId?: string;
   text: string;
   images: SendMessageDtoImagesInner[];
+  /** How many of its pictures were too large for the device to keep through a reload. */
+  lostImages?: number;
+  /** The `deliveryId`s of the "not sent" messages it sends again. */
+  resends?: string[];
+  /** The words of the "not sent" row a Resend took: the same as `text` until the user rewrites it. */
+  resentText?: string;
   pressTrace?: SendMessageDtoPressTrace;
+  /** A send of it went unanswered, so the daemon may have taken it already. */
+  answerLost?: boolean;
+  /** The queue scope of the surface that queued it and takes it back. */
+  origin?: string;
+}
+
+/** A message refused for good, its text handed back to the field it came from. */
+export interface ReturnedMessage {
+  id: string;
+  text: string;
+  reason: string;
+}
+
+/**
+ * Whether the queue may send this message itself. One that lost its pictures
+ * goes out only when the user presses Send on it, whatever becomes of the rest.
+ */
+export function goesByItself(message: { lostImages?: number }): boolean {
+  return message.lostImages === undefined;
 }
 
 /** What a reload hands back: the queues, and which of them must not drain. */
 export interface RestoredQueueState {
   queues: Record<string, QueuedMessage[]>;
   /**
-   * Runs whose queue comes back PAUSED — the ones the user paused, and any
-   * whose head was mid-send when the page went away. That message may or may
+   * Runs whose queue comes back PAUSED — the ones the user paused, any whose
+   * pictures the device could not keep, and any whose head was mid-send when the
+   * page went away. That last message may or may
    * not have reached the daemon (the reply is what was lost), so re-sending it
    * unasked risks the agent being told twice; held, the user can see it in the
    * strip beside the transcript that says whether it landed, and release it.
    */
   paused: ReadonlySet<string>;
+  returned: ReadonlyMap<string, ReturnedMessage>;
 }
 
 /** Everything a write needs to say about the composer's queues. */
@@ -33,6 +60,7 @@ export interface QueueStateToStore {
   paused: ReadonlySet<string>;
   /** The message each run's drain has in flight, by run id. */
   sending: Readonly<Record<string, string>>;
+  returned?: ReadonlyMap<string, ReturnedMessage>;
 }
 
 const STORAGE_KEY = 'geniro.queuedMessages';
@@ -44,6 +72,20 @@ const STORAGE_KEY = 'geniro.queuedMessages';
  */
 function storageKeyOf(scope: string | null): string {
   return scope === null ? STORAGE_KEY : `${STORAGE_KEY}:${scope}`;
+}
+
+/** The stored queue scopes that start with `prefix`. */
+export function storedQueueScopes(prefix: string): string[] {
+  const head = storageKeyOf(prefix);
+  try {
+    return Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.key(index),
+    )
+      .filter((key): key is string => key?.startsWith(head) === true)
+      .map((key) => key.slice(STORAGE_KEY.length + 1));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -68,7 +110,11 @@ function storageKeyOf(scope: string | null): string {
 export function readStoredQueueState(
   scope: string | null = null,
 ): RestoredQueueState {
-  const empty: RestoredQueueState = { queues: {}, paused: new Set() };
+  const empty: RestoredQueueState = {
+    queues: {},
+    paused: new Set(),
+    returned: new Map(),
+  };
   let raw: string | null;
   try {
     raw = localStorage.getItem(storageKeyOf(scope));
@@ -91,6 +137,7 @@ export function readStoredQueueState(
     queues?: unknown;
     paused?: unknown;
     sending?: unknown;
+    returned?: unknown;
   };
   const queues: Record<string, QueuedMessage[]> = {};
   if (typeof stored.queues === 'object' && stored.queues !== null) {
@@ -114,18 +161,29 @@ export function readStoredQueueState(
   }
   if (typeof stored.sending === 'object' && stored.sending !== null) {
     for (const [runId, id] of Object.entries(stored.sending)) {
-      if (queues[runId]?.some((message) => message.id === id)) {
+      const sending = queues[runId]?.find((message) => message.id === id);
+      if (sending !== undefined) {
+        sending.answerLost = true;
         paused.add(runId);
       }
     }
   }
-  return { queues, paused };
+  const returned = new Map<string, ReturnedMessage>();
+  if (typeof stored.returned === 'object' && stored.returned !== null) {
+    for (const [runId, value] of Object.entries(stored.returned)) {
+      if (isReturnedMessage(value)) {
+        returned.set(runId, value);
+      }
+    }
+  }
+  return { queues, paused, returned };
 }
 
 /**
  * Save the queues. Images are base64 and can overrun the storage quota, so a
  * write that is refused is retried with the TEXT alone — the words are most of
- * a message, and keeping them beats keeping nothing. A pause is only stored for
+ * a message, and keeping them beats keeping nothing — and with how many
+ * pictures each message lost, so none goes out short of them unasked. A pause is only stored for
  * a run that still has a queue, so it can never outlive the messages it held.
  */
 export function writeStoredQueueState(
@@ -137,31 +195,56 @@ export function writeStoredQueueState(
     Object.entries(state.queues).filter(([, list]) => list.length > 0),
   );
   const paused = [...state.paused].filter((runId) => runId in queues);
+  const losing = Object.keys(queues).filter((runId) =>
+    queues[runId]?.some((message) => message.images.length > 0),
+  );
   const sending = Object.fromEntries(
     Object.entries(state.sending).filter(([runId]) => runId in queues),
   );
+  const returned = state.returned?.size
+    ? Object.fromEntries(state.returned)
+    : undefined;
   try {
-    if (Object.keys(queues).length === 0) {
+    if (Object.keys(queues).length === 0 && returned === undefined) {
       localStorage.removeItem(key);
       return;
     }
-    localStorage.setItem(key, JSON.stringify({ queues, paused, sending }));
+    localStorage.setItem(
+      key,
+      JSON.stringify({ queues, paused, sending, returned }),
+    );
   } catch {
     try {
       const textOnly = Object.fromEntries(
         Object.entries(queues).map(([runId, list]) => [
           runId,
-          list.map((message) => ({ ...message, images: [] })),
+          list.map((message) =>
+            message.images.length === 0
+              ? message
+              : { ...message, images: [], lostImages: message.images.length },
+          ),
         ]),
       );
       localStorage.setItem(
         key,
-        JSON.stringify({ queues: textOnly, paused, sending }),
+        JSON.stringify({
+          queues: textOnly,
+          paused: [...paused, ...losing],
+          sending,
+          returned,
+        }),
       );
     } catch {
       // Storage is unavailable: the in-memory queue still works.
     }
   }
+}
+
+function isReturnedMessage(value: unknown): value is ReturnedMessage {
+  const candidate = value as Partial<ReturnedMessage> | null;
+  return [candidate?.id, candidate?.text, candidate?.reason].every(
+    (field) => typeof field === 'string',
+  );
 }
 
 function isQueuedMessage(value: unknown): value is QueuedMessage {
@@ -174,7 +257,10 @@ function isQueuedMessage(value: unknown): value is QueuedMessage {
     (candidate.clientMessageId === undefined ||
       typeof candidate.clientMessageId === 'string') &&
     typeof candidate.text === 'string' &&
-    Array.isArray(candidate.images)
+    Array.isArray(candidate.images) &&
+    (candidate.lostImages === undefined ||
+      typeof candidate.lostImages === 'number') &&
+    (candidate.resends === undefined || Array.isArray(candidate.resends))
   );
 }
 

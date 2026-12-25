@@ -13,7 +13,6 @@ import {
   AUTOPILOT_PICKUP_SECONDS,
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
-  TASK_AGENT_OWN_STATUSES,
   TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
@@ -189,6 +188,13 @@ function filesArg(adds: boolean): Record<string, unknown> {
  * there `null` clears a field (and hands a run-configuration field back to the
  * project), where create simply omits it.
  */
+/**
+ * How a card's text names a local file, the same rule the preamble's file-link
+ * sentence gives (TWIN: `GENIRO_UI_PREAMBLE` in `agents/utils/agent-instructions.ts`).
+ */
+const FILE_LINK_HINT =
+  "Name a local file with a link to its full path, `[name](/full/path)`; `open:` or `reveal:` before the path chooses whether a click opens it in the app's file viewer or shows it in Finder.";
+
 function cardFieldArgs(nullable: boolean): Record<string, unknown> {
   const clear = (what: string) =>
     nullable ? ` Pass null to ${what}; omit to leave it as it is.` : '';
@@ -207,7 +213,8 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
       description:
         `The brief, as markdown, at most ${TASK_DESCRIPTION_MAX} characters — what the agent or person working ` +
         'the card is given, so write everything needed to do it without asking: the problem, the goal, ' +
-        'constraints, and how to verify.' +
+        'constraints, and how to verify. ' +
+        FILE_LINK_HINT +
         (nullable
           ? ' Pass null to clear it; omit to leave it as it is.'
           : ' Optional.'),
@@ -253,7 +260,7 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
       type: type('string'),
       description:
         "An absolute path to an EXISTING directory the card's agent works in (a git repository; the agent works " +
-        `in a fresh worktree cut from it).${inherit('folder')}`,
+        `in a fresh worktree cut from it, unless createWorktree is false).${inherit('folder')}`,
     },
     agentKind: {
       type: type('string'),
@@ -296,6 +303,15 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
         'listed by board_vocabulary. The card decides over the project: whichever of the two is more specific and ' +
         'names an agent or a team is what runs, and on one level a team wins over an agent.' +
         inherit('team'),
+    },
+    createWorktree: {
+      type: type('boolean'),
+      description:
+        "Whether the card's agent gets a git worktree and branch of its own. false: it works straight in the " +
+        "folder's current checkout, on the branch that is out there, beside whatever the user has open — set it only " +
+        'when the user asks for that. The autopilot then waits while another thread works in that folder or it holds ' +
+        'uncommitted changes. A card whose worktree already stands keeps working in it.' +
+        inherit('worktree setting'),
     },
   };
 }
@@ -356,6 +372,11 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
           description:
             'With `agentKind`: list the effort levels of THIS model, which can differ per model. Omit for the CLI’s general list.',
         },
+        project: {
+          type: 'string',
+          description:
+            'Accepted and does not narrow the answer: these values belong to this machine, and each label names the projects whose cards carry it.',
+        },
       },
       additionalProperties: false,
     },
@@ -407,7 +428,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not done, so an ' +
       'armed autopilot will not start it), its own run ' +
       'configuration (null fields inherit the project’s, listed beside them), the agent’s report, its branch, ' +
-      'worktree and run, attached files (name, path and size of every one) and pull requests. Use it when you need a card’s current state — the user ' +
+      'worktree and run, `workplace` (whether that run works in a worktree of its own or in the folder’s current checkout), attached files (name, path and size of every one) and pull requests. Use it when you need a card’s current state — the user ' +
       'can move a card at any time — or its full brief. When this conversation is WORKING a card, omit `task` to ' +
       'read that card. Do not use it to re-read a brief you were given at the start of the conversation.',
     inputSchema: withSynonymProperties(
@@ -465,9 +486,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'pass change. Use it when you change or move any card, and, when this conversation is WORKING a card, to finish it: ' +
       'send `report` together with `status` (`in_review` when there is something for a person to review, `done` ' +
       'only when nothing is left to review, `failed` when you could not do the task). For the card you are working, ' +
-      '`task` may be omitted, and only ' +
-      `${TASK_AGENT_OWN_STATUSES.map((status) => `\`${status}\``).join(', ')} are allowed (sending it back to the ` +
-      'intake would make the autopilot re-run you). The run-owned fields — the run, branch, worktree, number and ' +
+      '`task` may be omitted, and it may go to any column except a `backlog` or `todo` an ARMED autopilot takes ' +
+      'work from (it would start the card again). Put it back in `backlog` or `todo` when the user asks or the ' +
+      'work is put off; it stays there until you or a person moves it, also while you go on working. The run-owned fields — the run, branch, worktree, number and ' +
       'project — cannot be changed. ' +
       AUTOPILOT_HAZARD +
       ' ' +
@@ -503,7 +524,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
               'report REPLACES the previous one, so send the whole account. Reference screenshots as markdown images ' +
               'with ABSOLUTE paths — `![what it shows](/abs/path.png)` — and each is copied onto the card and the ' +
               `report pointed at the copy, at most ${MAX_REPORT_IMAGES} images per report, ${COPY_FOLDERS}. ` +
-              'An image that cannot be copied is named in the answer with its reason. Omit to leave the report as it is.',
+              'An image that cannot be copied is named in the answer with its reason. ' +
+              FILE_LINK_HINT +
+              ' Omit to leave the report as it is.',
           },
         },
         additionalProperties: false,
@@ -520,7 +543,8 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'go. The chats that worked it stay (no longer tied to a card), its branch and commits stay, and its ' +
       'worktree is removed only when it holds no unsaved work. A conversation not running in `auto` approval ' +
       'is asked by the user to approve each call. The card this conversation is working cannot be deleted ' +
-      'here — its run works in that worktree. Do NOT use it to finish or park a card — move it with ' +
+      'here — its run works for that card — and one another agent is working is refused (TASK_AGENT_WORKING) until ' +
+      'that agent is stopped. Do NOT use it to finish or park a card — move it with ' +
       'update_task (`done`, `failed` or `backlog`) — nor to undo a card you just created unless the user ' +
       'wants it gone. ' +
       NOT_A_CHECKLIST +

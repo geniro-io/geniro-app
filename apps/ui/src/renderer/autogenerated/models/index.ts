@@ -1766,6 +1766,46 @@ export interface AgentVocabularyDto {
 /**
  * 
  * @export
+ * @interface AgentWithheldCommand
+ */
+export interface AgentWithheldCommand {
+    /**
+     * The name after /, as the CLI reports it
+     * @type {string}
+     * @memberof AgentWithheldCommand
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentWithheldCommand
+     */
+    reason: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentWithheldCommandsCapability
+ */
+export interface AgentWithheldCommandsCapability {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AgentWithheldCommandsCapability
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {Array<AgentWithheldCommand>}
+     * @memberof AgentWithheldCommandsCapability
+     */
+    commands: Array<AgentWithheldCommand>;
+}
+
+
+/**
+ * 
+ * @export
  * @interface AnalysisJudgeCheckDto
  */
 export interface AnalysisJudgeCheckDto {
@@ -2039,6 +2079,31 @@ export interface AnswerHeldRunsDto {
 /**
  * 
  * @export
+ * @interface AnswerWithImagesDto
+ */
+export interface AnswerWithImagesDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof AnswerWithImagesDto
+     */
+    answer: string;
+    /**
+     * 
+     * @type {Array<SendMessageDtoImagesInner>}
+     * @memberof AnswerWithImagesDto
+     */
+    images?: Array<SendMessageDtoImagesInner>;
+    /**
+     * The same answer as one message with its pictures reads: what the thread keeps when it was not sent
+     * @type {string}
+     * @memberof AnswerWithImagesDto
+     */
+    unsentAnswer?: string;
+}
+/**
+ * 
+ * @export
  * @interface AppProcessThread
  */
 export interface AppProcessThread {
@@ -2244,6 +2309,12 @@ export interface AppSettingsSnapshotDtoSettings {
      * @memberof AppSettingsSnapshotDtoSettings
      */
     semanticSearch: AppSettingsSnapshotDtoSettingsSemanticSearch;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsCommitAttribution}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    commitAttribution: AppSettingsSnapshotDtoSettingsCommitAttribution;
 }
 
 
@@ -2256,6 +2327,49 @@ export const AppSettingsSnapshotDtoSettingsThemeEnum = {
     Dark: 'dark'
 } as const;
 export type AppSettingsSnapshotDtoSettingsThemeEnum = typeof AppSettingsSnapshotDtoSettingsThemeEnum[keyof typeof AppSettingsSnapshotDtoSettingsThemeEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsCommitAttribution
+ */
+export interface AppSettingsSnapshotDtoSettingsCommitAttribution {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    mode: AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    nameTemplate: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    addressTemplate: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    agentTrailer: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum = {
+    Off: 'off',
+    Coauthor: 'coauthor',
+    Author: 'author'
+} as const;
+export type AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum = typeof AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum[keyof typeof AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum];
 
 /**
  * 
@@ -2715,6 +2829,50 @@ export type ApprovalMode = typeof ApprovalMode[keyof typeof ApprovalMode];
 /**
  * 
  * @export
+ * @interface ApproveKnowledgeRevisionDto
+ */
+export interface ApproveKnowledgeRevisionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ApproveKnowledgeRevisionDto
+     */
+    place?: string;
+}
+/**
+ * 
+ * @export
+ * @interface ArchiveAndDeleteKnowledgeDto
+ */
+export interface ArchiveAndDeleteKnowledgeDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    rev: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    handle: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    indexed: boolean;
+}
+/**
+ * 
+ * @export
  * @interface ArtifactAnswersDto
  */
 export interface ArtifactAnswersDto {
@@ -2999,7 +3157,7 @@ export interface BlockedTask {
      */
     detail?: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), or the cards it is blocked by reaching done (dependency)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -3025,7 +3183,9 @@ export const BlockedTaskKind = {
     Attached: 'attached',
     Worktree: 'worktree',
     Overlay: 'overlay',
-    Dependency: 'dependency'
+    Dependency: 'dependency',
+    Checkout: 'checkout',
+    Start: 'start'
 } as const;
 export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKind];
 
@@ -3508,6 +3668,37 @@ export interface CapabilitiesDto {
      * @memberof CapabilitiesDto
      */
     maxActiveTurnsCeiling: number;
+    /**
+     * Per-CLI commands of its own that Geniro never offers or passes on, each with the sentence the user is told, one entry per known agent
+     * @type {Array<AgentWithheldCommandsCapability>}
+     * @memberof CapabilitiesDto
+     */
+    withheldCommands: Array<AgentWithheldCommandsCapability>;
+}
+/**
+ * 
+ * @export
+ * @interface CardVerdictDto
+ */
+export interface CardVerdictDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CardVerdictDto
+     */
+    allow: boolean;
+    /**
+     * The note typed beside the buttons, or what a card asks to do
+     * @type {string}
+     * @memberof CardVerdictDto
+     */
+    answer?: string;
+    /**
+     * The remembering option picked off a permission card
+     * @type {string}
+     * @memberof CardVerdictDto
+     */
+    optionId?: string;
 }
 /**
  * 
@@ -4265,6 +4456,12 @@ export interface ChatSearchThread {
      * @memberof ChatSearchThread
      */
     pullRequests: Array<DisplayedPullRequest>;
+    /**
+     * The command center's manager chat, which is read there and in no chat list
+     * @type {boolean}
+     * @memberof ChatSearchThread
+     */
+    commandCenter: boolean;
 }
 
 
@@ -4911,6 +5108,12 @@ export interface CommandCenterCardRun {
      */
     monitorsStopped: number;
     /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof CommandCenterCardRun
+     */
+    scriptWaits: Array<string>;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof CommandCenterCardRun
@@ -4982,6 +5185,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     startDirty: boolean | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    commitAddressTemplate: string | null;
     /**
      * 
      * @type {string}
@@ -5072,6 +5281,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {TaskRunPlace}
+     * @memberof CommandCenterCardRun
+     */
+    workplace: TaskRunPlace | null;
     /**
      * 
      * @type {string}
@@ -5198,6 +5413,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     seenAt: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof CommandCenterCardRun
+     */
+    lastReadRootSeq: number | null;
     /**
      * 
      * @type {string}
@@ -5396,6 +5617,12 @@ export interface CommandCenterStartOneOf {
      * @memberof CommandCenterStartOneOf
      */
     folder: string;
+    /**
+     * Whether the run works in that folder's current checkout, with no worktree cut for it
+     * @type {boolean}
+     * @memberof CommandCenterStartOneOf
+     */
+    checkout: boolean;
     /**
      * Who the run is started for: the command center's manager, or the user's own press of a system analysis's Implement right away
      * @type {string}
@@ -5682,6 +5909,18 @@ export const CommandCenterTimelineKind = {
     Failed: 'failed'
 } as const;
 export type CommandCenterTimelineKind = typeof CommandCenterTimelineKind[keyof typeof CommandCenterTimelineKind];
+
+
+/**
+ * 
+ * @export
+ */
+export const CommitAttributionMode = {
+    Off: 'off',
+    Coauthor: 'coauthor',
+    Author: 'author'
+} as const;
+export type CommitAttributionMode = typeof CommitAttributionMode[keyof typeof CommitAttributionMode];
 
 /**
  * 
@@ -6265,6 +6504,12 @@ export interface CreateProjectDto {
     teamSlug?: string;
     /**
      * 
+     * @type {boolean}
+     * @memberof CreateProjectDto
+     */
+    createWorktree?: boolean;
+    /**
+     * 
      * @type {TaskSource}
      * @memberof CreateProjectDto
      */
@@ -6277,10 +6522,10 @@ export interface CreateProjectDto {
     autopilotEnabled?: boolean;
     /**
      * 
-     * @type {TaskStatus}
+     * @type {CreateProjectDtoAutopilotIntakeStatus}
      * @memberof CreateProjectDto
      */
-    autopilotIntakeStatus?: TaskStatus;
+    autopilotIntakeStatus?: CreateProjectDtoAutopilotIntakeStatus;
     /**
      * 
      * @type {number}
@@ -6289,6 +6534,20 @@ export interface CreateProjectDto {
     autopilotMaxConcurrent?: number;
 }
 
+
+
+/**
+ * 
+ * @export
+ */
+export const CreateProjectDtoAutopilotIntakeStatus = {
+    Backlog: 'backlog',
+    Todo: 'todo',
+    InProgress: 'in_progress',
+    InReview: 'in_review',
+    Failed: 'failed'
+} as const;
+export type CreateProjectDtoAutopilotIntakeStatus = typeof CreateProjectDtoAutopilotIntakeStatus[keyof typeof CreateProjectDtoAutopilotIntakeStatus];
 
 /**
  * 
@@ -6308,6 +6567,12 @@ export interface CreateReviewCommentDto {
      * @memberof CreateReviewCommentDto
      */
     path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateReviewCommentDto
+     */
+    pullRequest?: string | null;
     /**
      * 
      * @type {ReviewCommentSide}
@@ -6626,6 +6891,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     teamSlug?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CreateTaskDto
+     */
+    createWorktree?: boolean;
     /**
      * 
      * @type {TaskSource}
@@ -7253,6 +7524,12 @@ export interface DismissThreadDoneDto {
      * @memberof DismissThreadDoneDto
      */
     seq?: number;
+    /**
+     * The board card's finishKey the user saw, read only with no seq: a thread whose finish is another by now is left as it is
+     * @type {string}
+     * @memberof DismissThreadDoneDto
+     */
+    finishKey?: string;
 }
 /**
  * 
@@ -7972,7 +8249,7 @@ export interface FinishedScheduleWorktreesQueryDto {
  */
 export interface FinishedTasksDto {
     /**
-     * The subset whose work is finished — Done with no run working in it, or no longer a card at all
+     * The subset whose work is finished — Done with no run working in it, or no longer a card with no thread working in the worktree it left
      * @type {Array<string>}
      * @memberof FinishedTasksDto
      */
@@ -8003,6 +8280,12 @@ export interface ForgetMemoryBatchDto {
      * @memberof ForgetMemoryBatchDto
      */
     ids: Array<string>;
+    /**
+     * Forget an entry the user keeps too: set when the user pressed Forget on that very entry. Otherwise a kept entry is skipped.
+     * @type {boolean}
+     * @memberof ForgetMemoryBatchDto
+     */
+    includeKept?: boolean;
 }
 /**
  * 
@@ -8678,7 +8961,7 @@ export interface GoalFigures {
      */
     achievedShare: number | null;
     /**
-     * 
+     * measured runs with at least one goal recorded
      * @type {number}
      * @memberof GoalFigures
      */
@@ -9423,6 +9706,25 @@ export interface KeptThread {
 /**
  * 
  * @export
+ * @interface KnowledgeAudience
+ */
+export interface KnowledgeAudience {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeAudience
+     */
+    places: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeAudience
+     */
+    except: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface KnowledgeConfigAckDto
  */
 export interface KnowledgeConfigAckDto {
@@ -9642,6 +9944,12 @@ export interface KnowledgeDocumentDetailDto {
     approvedAt: string | null;
     /**
      * 
+     * @type {boolean}
+     * @memberof KnowledgeDocumentDetailDto
+     */
+    listed: boolean;
+    /**
+     * 
      * @type {string}
      * @memberof KnowledgeDocumentDetailDto
      */
@@ -9786,6 +10094,12 @@ export interface KnowledgeHead {
      * @memberof KnowledgeHead
      */
     approvedAt: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof KnowledgeHead
+     */
+    listed: boolean;
 }
 
 
@@ -9867,6 +10181,192 @@ export interface KnowledgeListDto {
      */
     meaningNote: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface KnowledgeMovePreviewDto
+ */
+export interface KnowledgeMovePreviewDto {
+    /**
+     * 
+     * @type {KnowledgeHead}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    document: KnowledgeHead;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    from: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    to: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    handle: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    unchanged: boolean;
+    /**
+     * 
+     * @type {KnowledgeMovePreviewDtoConflict}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    conflict: KnowledgeMovePreviewDtoConflict | null;
+    /**
+     * 
+     * @type {Array<KnowledgeAudience>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    gains: Array<KnowledgeAudience>;
+    /**
+     * 
+     * @type {Array<KnowledgeAudience>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    loses: Array<KnowledgeAudience>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    shadowedBy: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    hides: Array<string>;
+    /**
+     * 
+     * @type {Array<KnowledgeReference>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    references: Array<KnowledgeReference>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    incomplete: Array<string>;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    earlierVersions: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    consent: string;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeMovePreviewDtoConflict
+ */
+export interface KnowledgeMovePreviewDtoConflict {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDtoConflict
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDtoConflict
+     */
+    suggested: string;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeReference
+ */
+export interface KnowledgeReference {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    kind: KnowledgeReferenceKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    label: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    id: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeReference
+     */
+    readers: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    effect: KnowledgeReferenceEffectEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    reach: KnowledgeReferenceReachEnum;
+}
+
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceKindEnum = {
+    Document: 'document',
+    Project: 'project',
+    Team: 'team',
+    Overlay: 'overlay',
+    Instructions: 'instructions'
+} as const;
+export type KnowledgeReferenceKindEnum = typeof KnowledgeReferenceKindEnum[keyof typeof KnowledgeReferenceKindEnum];
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceEffectEnum = {
+    Loses: 'loses',
+    Redirects: 'redirects',
+    Captures: 'captures'
+} as const;
+export type KnowledgeReferenceEffectEnum = typeof KnowledgeReferenceEffectEnum[keyof typeof KnowledgeReferenceEffectEnum];
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceReachEnum = {
+    Some: 'some',
+    All: 'all'
+} as const;
+export type KnowledgeReferenceReachEnum = typeof KnowledgeReferenceReachEnum[keyof typeof KnowledgeReferenceReachEnum];
+
 /**
  * 
  * @export
@@ -9976,6 +10476,12 @@ export interface KnowledgeRevisionDetailDto {
      * @memberof KnowledgeRevisionDetailDto
      */
     stale: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeRevisionDetailDto
+     */
+    movedFrom: string | null;
     /**
      * 
      * @type {boolean}
@@ -10842,7 +11348,13 @@ export interface LessonProposal {
      */
     moveUp: LessonProposalMoveUpEnum | null;
     /**
-     * Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names
+     * A waiting lesson that refines, or was broken again for, a memory entry filed outside the scope the lesson aims at, so neither Update rule nor Move up is applied to it; false otherwise, and for a lesson whose entry is gone
+     * @type {boolean}
+     * @memberof LessonProposal
+     */
+    entryOtherScope: boolean;
+    /**
+     * Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names. False once that entry is forgotten or deleted
      * @type {boolean}
      * @memberof LessonProposal
      */
@@ -11654,6 +12166,85 @@ export interface LiveAction {
 /**
  * 
  * @export
+ * @interface LocalFileDto
+ */
+export interface LocalFileDto {
+    /**
+     * the path as it was asked for
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    state: LocalFileDtoStateEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalFileDto
+     */
+    size: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    text: string | null;
+    /**
+     * whether the text is only the head of a larger file
+     * @type {boolean}
+     * @memberof LocalFileDto
+     */
+    truncated: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    confirmReason: LocalFileDtoConfirmReasonEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    confirmToken: string | null;
+    /**
+     * the largest file shown whole, in bytes
+     * @type {number}
+     * @memberof LocalFileDto
+     */
+    limitBytes: number;
+}
+
+
+/**
+ * @export
+ */
+export const LocalFileDtoStateEnum = {
+    Text: 'text',
+    Confirm: 'confirm',
+    TooLarge: 'too-large',
+    Binary: 'binary',
+    Folder: 'folder'
+} as const;
+export type LocalFileDtoStateEnum = typeof LocalFileDtoStateEnum[keyof typeof LocalFileDtoStateEnum];
+
+/**
+ * @export
+ */
+export const LocalFileDtoConfirmReasonEnum = {
+    Outside: 'outside',
+    Sensitive: 'sensitive',
+    Linked: 'linked'
+} as const;
+export type LocalFileDtoConfirmReasonEnum = typeof LocalFileDtoConfirmReasonEnum[keyof typeof LocalFileDtoConfirmReasonEnum];
+
+/**
+ * 
+ * @export
  * @interface LocalImageDto
  */
 export interface LocalImageDto {
@@ -11785,6 +12376,19 @@ export interface LogoutResultDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface MarkRunReadDto
+ */
+export interface MarkRunReadDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof MarkRunReadDto
+     */
+    seq: number;
+}
 /**
  * 
  * @export
@@ -12749,6 +13353,12 @@ export interface McpServerAddRequestDtoEnvValue {
      * @memberof McpServerAddRequestDtoEnvValue
      */
     secret: boolean;
+    /**
+     * The name a kept secret is stored under, when the edit renames it
+     * @type {string}
+     * @memberof McpServerAddRequestDtoEnvValue
+     */
+    storedAs?: string;
 }
 /**
  * 
@@ -13869,6 +14479,63 @@ export interface MemberChangeTeam {
      * @memberof MemberChangeTeam
      */
     after: TeamVersionRunFigures;
+}
+/**
+ * 
+ * @export
+ * @interface MemberCommitsAckDto
+ */
+export interface MemberCommitsAckDto {
+    /**
+     * commits named by this post, recorded now or before
+     * @type {number}
+     * @memberof MemberCommitsAckDto
+     */
+    recorded: number;
+}
+/**
+ * 
+ * @export
+ * @interface MemberCommitsDto
+ */
+export interface MemberCommitsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {Array<MemberCommitsDtoCommitsInner>}
+     * @memberof MemberCommitsDto
+     */
+    commits: Array<MemberCommitsDtoCommitsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface MemberCommitsDtoCommitsInner
+ */
+export interface MemberCommitsDtoCommitsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDtoCommitsInner
+     */
+    sha: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDtoCommitsInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDtoCommitsInner
+     */
+    committedAt: string;
 }
 /**
  * 
@@ -15571,6 +16238,12 @@ export interface MemoryReviewSummaryDto {
      * @type {number}
      * @memberof MemoryReviewSummaryDto
      */
+    indexed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof MemoryReviewSummaryDto
+     */
     pending: number;
     /**
      * 
@@ -15767,6 +16440,12 @@ export interface MergeMemoriesDto {
      * @type {Array<string>}
      * @memberof MergeMemoriesDto
      */
+    notDuplicateOf?: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof MergeMemoriesDto
+     */
     sourceIds: Array<string>;
 }
 
@@ -15874,6 +16553,55 @@ export interface ModelPriceTier {
      * @memberof ModelPriceTier
      */
     cacheWrite: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface MoveKnowledgeDto
+ */
+export interface MoveKnowledgeDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    to: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof MoveKnowledgeDto
+     */
+    rev: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    consent: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    handle?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    title?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    whenToRead?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    body?: string;
 }
 /**
  * 
@@ -16454,6 +17182,12 @@ export interface PluginBlock {
      */
     state: PluginBlockStateEnum;
     /**
+     * The file's hash: it moves with every edit
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    hash: string;
+    /**
      * The folder the command runs in for this run
      * @type {string}
      * @memberof PluginBlock
@@ -16489,6 +17223,12 @@ export interface PluginBlock {
      * @memberof PluginBlock
      */
     result: PluginRunResult | null;
+    /**
+     * The latest press of each button in this folder, running or ended, since the daemon started
+     * @type {Array<PluginPress>}
+     * @memberof PluginBlock
+     */
+    presses: Array<PluginPress>;
 }
 
 
@@ -16540,6 +17280,12 @@ export interface PluginButton {
      * @memberof PluginButton
      */
     confirm: boolean;
+    /**
+     * Each variable the command reads, and the JSON pointer into the data its value comes from
+     * @type {{ [key: string]: string; }}
+     * @memberof PluginButton
+     */
+    env: { [key: string]: string; };
 }
 /**
  * 
@@ -16553,6 +17299,12 @@ export interface PluginDetailDto {
      * @memberof PluginDetailDto
      */
     slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginDetailDto
+     */
+    name: string | null;
     /**
      * 
      * @type {string}
@@ -16663,6 +17415,49 @@ export interface PluginPatchRequestDto {
 /**
  * 
  * @export
+ * @interface PluginPress
+ */
+export interface PluginPress {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    buttonId: string;
+    /**
+     * When the command started (ISO 8601)
+     * @type {string}
+     * @memberof PluginPress
+     */
+    startedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    finishedAt: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginPress
+     */
+    exitCode: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    outputTail: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPress
+     */
+    error: string | null;
+}
+/**
+ * 
+ * @export
  * @interface PluginPressRequestDto
  */
 export interface PluginPressRequestDto {
@@ -16678,31 +17473,6 @@ export interface PluginPressRequestDto {
      * @memberof PluginPressRequestDto
      */
     dataAt: string;
-}
-/**
- * 
- * @export
- * @interface PluginPressResultDto
- */
-export interface PluginPressResultDto {
-    /**
-     * 
-     * @type {number}
-     * @memberof PluginPressResultDto
-     */
-    exitCode: number | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof PluginPressResultDto
-     */
-    outputTail: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof PluginPressResultDto
-     */
-    error: string | null;
 }
 /**
  * 
@@ -16914,6 +17684,12 @@ export interface PressSurfaceDto {
      * @memberof PressSurfaceDto
      */
     context: { [key: string]: any; };
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PressSurfaceDto
+     */
+    hidden?: Array<string>;
     /**
      * 
      * @type {string}
@@ -17157,6 +17933,12 @@ export interface ProjectDto {
      */
     teamSlug: string | null;
     /**
+     * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
+     * @type {boolean}
+     * @memberof ProjectDto
+     */
+    createWorktree: boolean;
+    /**
      * 
      * @type {boolean}
      * @memberof ProjectDto
@@ -17198,6 +17980,12 @@ export interface ProjectDto {
      * @memberof ProjectDto
      */
     lessons: LessonOverride | null;
+    /**
+     * 
+     * @type {CommitAttributionMode}
+     * @memberof ProjectDto
+     */
+    commitAttribution: CommitAttributionMode | null;
     /**
      * 
      * @type {string}
@@ -17335,6 +18123,12 @@ export interface ProjectForFolderDtoProject {
      */
     teamSlug: string | null;
     /**
+     * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
+     * @type {boolean}
+     * @memberof ProjectForFolderDtoProject
+     */
+    createWorktree: boolean;
+    /**
      * 
      * @type {boolean}
      * @memberof ProjectForFolderDtoProject
@@ -17376,6 +18170,12 @@ export interface ProjectForFolderDtoProject {
      * @memberof ProjectForFolderDtoProject
      */
     lessons: LessonOverride | null;
+    /**
+     * 
+     * @type {CommitAttributionMode}
+     * @memberof ProjectForFolderDtoProject
+     */
+    commitAttribution: CommitAttributionMode | null;
     /**
      * 
      * @type {string}
@@ -17508,11 +18308,17 @@ export interface ProjectQueueDto {
      */
     blocked: Array<BlockedTask>;
     /**
-     * The cards whose agent is working right now, in no particular order — `running` is this list’s length
+     * The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length
      * @type {Array<ActiveTask>}
      * @memberof ProjectQueueDto
      */
     active: Array<ActiveTask>;
+    /**
+     * Every card an agent is working, whatever its column: `active`, and the cards in review, done or failed whose agent still works though they take no slot
+     * @type {Array<ActiveTask>}
+     * @memberof ProjectQueueDto
+     */
+    working: Array<ActiveTask>;
     /**
      * How many of the project’s live cards stand in each column, every column named
      * @type {{ [key: string]: number; }}
@@ -17670,7 +18476,7 @@ export interface PullRequestOutcome {
      * @type {number}
      * @memberof PullRequestOutcome
      */
-    reviewRounds: number;
+    reviewRounds: number | null;
     /**
      * 
      * @type {RunOutcomeAcceptance}
@@ -17734,6 +18540,12 @@ export interface QueuedTask {
      * @memberof QueuedTask
      */
     runAttached: boolean;
+    /**
+     * Whether the run works in the folder's current checkout, with no worktree cut for it
+     * @type {boolean}
+     * @memberof QueuedTask
+     */
+    checkout: boolean;
 }
 
 
@@ -18003,12 +18815,32 @@ export interface ReorderTasksDto {
  */
 export interface ReportPrepareFailureDto {
     /**
-     * git's own line for why the worktree could not be made, shown on the board as the reason the card is held
+     * git's own line for why the worktree could not be made, what is uncommitted in the checkout, or the refusal of the start, shown on the board as the reason the card is held
      * @type {string}
      * @memberof ReportPrepareFailureDto
      */
     reason: string;
+    /**
+     * What was not ready; absent is the worktree
+     * @type {ReportPrepareFailureDtoTaskPrepareCause}
+     * @memberof ReportPrepareFailureDto
+     */
+    cause?: ReportPrepareFailureDtoTaskPrepareCause;
 }
+
+
+
+/**
+ * 
+ * @export
+ */
+export const ReportPrepareFailureDtoTaskPrepareCause = {
+    Worktree: 'worktree',
+    Checkout: 'checkout',
+    Start: 'start'
+} as const;
+export type ReportPrepareFailureDtoTaskPrepareCause = typeof ReportPrepareFailureDtoTaskPrepareCause[keyof typeof ReportPrepareFailureDtoTaskPrepareCause];
+
 /**
  * 
  * @export
@@ -18443,6 +19275,19 @@ export interface RetriedDto {
      */
     retried: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface RetryChatDto
+ */
+export interface RetryChatDto {
+    /**
+     * the seq of the error row pressed; absent takes the newest failed turn
+     * @type {number}
+     * @memberof RetryChatDto
+     */
+    seq?: number;
+}
 
 /**
  * 
@@ -18484,6 +19329,12 @@ export interface ReviewComment {
      * @memberof ReviewComment
      */
     path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReviewComment
+     */
+    pullRequest: string | null;
     /**
      * new: lines of the file as it is now; old: removed lines; file: the whole file
      * @type {ReviewCommentSide}
@@ -19110,6 +19961,12 @@ export interface RunDto {
      */
     monitorsStopped: number;
     /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof RunDto
+     */
+    scriptWaits: Array<string>;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof RunDto
@@ -19181,6 +20038,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     startDirty: boolean | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    commitAddressTemplate: string | null;
     /**
      * 
      * @type {string}
@@ -19271,6 +20134,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {TaskRunPlace}
+     * @memberof RunDto
+     */
+    workplace: TaskRunPlace | null;
     /**
      * 
      * @type {string}
@@ -19397,6 +20266,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     seenAt: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunDto
+     */
+    lastReadRootSeq: number | null;
     /**
      * 
      * @type {string}
@@ -19712,6 +20587,25 @@ export interface RunMonitor {
      */
     rssBytes: number;
 }
+/**
+ * 
+ * @export
+ * @interface RunNotesDto
+ */
+export interface RunNotesDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunNotesDto
+     */
+    saved: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunNotesDto
+     */
+    notes: string | null;
+}
 
 /**
  * 
@@ -19754,7 +20648,7 @@ export interface RunOutcomeEntry {
      * @type {number}
      * @memberof RunOutcomeEntry
      */
-    reviewRounds: number;
+    reviewRounds: number | null;
     /**
      * 
      * @type {RunOutcomeAcceptance}
@@ -20123,6 +21017,25 @@ export interface RunPullRequestOutcomes {
 /**
  * 
  * @export
+ * @interface RunReadDto
+ */
+export interface RunReadDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunReadDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunReadDto
+     */
+    lastReadRootSeq: number | null;
+}
+/**
+ * 
+ * @export
  * @interface RunResetWake
  */
 export interface RunResetWake {
@@ -20150,6 +21063,31 @@ export interface RunResetWake {
      * @memberof RunResetWake
      */
     callIds: Array<string>;
+    /**
+     * 
+     * @type {Array<RunResetWakeMembersInner>}
+     * @memberof RunResetWake
+     */
+    members: Array<RunResetWakeMembersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface RunResetWakeMembersInner
+ */
+export interface RunResetWakeMembersInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    name: string;
 }
 /**
  * 
@@ -20278,6 +21216,12 @@ export interface RunStateDto {
      * @memberof RunStateDto
      */
     turnHeldSince: string | null;
+    /**
+     * a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered
+     * @type {number}
+     * @memberof RunStateDto
+     */
+    turnCardHeldMs: number;
 }
 
 /**
@@ -20465,6 +21409,12 @@ export interface RunTeamSnapshotDto {
      * @memberof RunTeamSnapshotDto
      */
     team: Team;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof RunTeamSnapshotDto
+     */
+    profileNames: { [key: string]: string; };
 }
 /**
  * 
@@ -21839,6 +22789,12 @@ export interface SendMessageDto {
      */
     clientMessageId?: string;
     /**
+     * The deliveryId of each "not sent" message this one sends again. Each is sent again once: a repeat answers with the message that did, or 409 ALREADY_RESENT when its text differs
+     * @type {Array<string>}
+     * @memberof SendMessageDto
+     */
+    resends?: Array<string>;
+    /**
      * What a press does about background sub-agents the message would cancel: ask refuses with FOLLOW_UP_CANCELS_SUBAGENTS, cancel sends anyway. Absent, the message is refused RUN_BUSY and stays queued
      * @type {SendMessageDtoFollowUpBackgroundWork}
      * @memberof SendMessageDto
@@ -21961,6 +22917,12 @@ export interface SendReviewDto {
      * @memberof SendReviewDto
      */
     note?: string | null;
+    /**
+     * The drafts the review screen reads as outdated: their lines are no longer in the diff
+     * @type {Array<string>}
+     * @memberof SendReviewDto
+     */
+    outdated?: Array<string>;
 }
 /**
  * 
@@ -22063,6 +23025,128 @@ export interface SetRunGroupDto {
 /**
  * 
  * @export
+ * @interface SetRunMemberAutoCompactDto
+ */
+export interface SetRunMemberAutoCompactDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof SetRunMemberAutoCompactDto
+     */
+    autoCompactPercent: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface SetRunMemberAutoCompactResultDto
+ */
+export interface SetRunMemberAutoCompactResultDto {
+    /**
+     * False when every slot already held that threshold
+     * @type {boolean}
+     * @memberof SetRunMemberAutoCompactResultDto
+     */
+    changed: boolean;
+    /**
+     * `now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it
+     * @type {string}
+     * @memberof SetRunMemberAutoCompactResultDto
+     */
+    reaches: SetRunMemberAutoCompactResultDtoReachesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetRunMemberAutoCompactResultDtoReachesEnum = {
+    Now: 'now',
+    NextPass: 'next-pass'
+} as const;
+export type SetRunMemberAutoCompactResultDtoReachesEnum = typeof SetRunMemberAutoCompactResultDtoReachesEnum[keyof typeof SetRunMemberAutoCompactResultDtoReachesEnum];
+
+/**
+ * 
+ * @export
+ * @interface SetRunMemberSettingsDto
+ */
+export interface SetRunMemberSettingsDto {
+    /**
+     * The CLI the member runs on from now on
+     * @type {AgentKind}
+     * @memberof SetRunMemberSettingsDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SetRunMemberSettingsResultDto
+ */
+export interface SetRunMemberSettingsResultDto {
+    /**
+     * False when the settings were already the member’s own
+     * @type {boolean}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    changed: boolean;
+    /**
+     * `same`: the next turn resumes the same session; `carry`: it moves the session to the new profile of the same CLI, or starts a new one from the transcript where the CLI cannot; `fresh`: another CLI, so it starts a new session from the transcript
+     * @type {string}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    session: SetRunMemberSettingsResultDtoSessionEnum;
+    /**
+     * `now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it
+     * @type {string}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    reaches: SetRunMemberSettingsResultDtoReachesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetRunMemberSettingsResultDtoSessionEnum = {
+    Same: 'same',
+    Carry: 'carry',
+    Fresh: 'fresh'
+} as const;
+export type SetRunMemberSettingsResultDtoSessionEnum = typeof SetRunMemberSettingsResultDtoSessionEnum[keyof typeof SetRunMemberSettingsResultDtoSessionEnum];
+
+/**
+ * @export
+ */
+export const SetRunMemberSettingsResultDtoReachesEnum = {
+    Now: 'now',
+    NextPass: 'next-pass'
+} as const;
+export type SetRunMemberSettingsResultDtoReachesEnum = typeof SetRunMemberSettingsResultDtoReachesEnum[keyof typeof SetRunMemberSettingsResultDtoReachesEnum];
+
+/**
+ * 
+ * @export
  * @interface SetRunNotesDto
  */
 export interface SetRunNotesDto {
@@ -22072,6 +23156,12 @@ export interface SetRunNotesDto {
      * @memberof SetRunNotesDto
      */
     notes: string;
+    /**
+     * The notes this edit began from, blank for none; a thread whose notes no longer read so keeps them and answers saved: false
+     * @type {string}
+     * @memberof SetRunNotesDto
+     */
+    base: string;
 }
 /**
  * 
@@ -22834,6 +23924,190 @@ export interface ShellOutputDto {
     unavailableReason: string | null;
 }
 /**
+ * 
+ * @export
+ * @interface SpeechConfigAckDto
+ */
+export interface SpeechConfigAckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechConfigAckDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechConfigAckDto
+     */
+    modelDir: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface SpeechConfigDto
+ */
+export interface SpeechConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechConfigDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechConfigDto
+     */
+    modelDir: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface SpeechPartialDto
+ */
+export interface SpeechPartialDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechPartialDto
+     */
+    settled: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechPartialDto
+     */
+    missed: boolean;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechPartialDto
+     */
+    settledSamples: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechPartialDto
+     */
+    tail: string;
+}
+/**
+ * 
+ * @export
+ * @interface SpeechStatusDto
+ */
+export interface SpeechStatusDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechStatusDto
+     */
+    state: SpeechStatusDtoStateEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechStatusDto
+     */
+    maxSeconds: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechStatusDto
+     */
+    busyModelDir: string | null;
+    /**
+     * 
+     * @type {SpeechStatusDtoProgress}
+     * @memberof SpeechStatusDto
+     */
+    progress: SpeechStatusDtoProgress | null;
+}
+
+
+/**
+ * @export
+ */
+export const SpeechStatusDtoStateEnum = {
+    Off: 'off',
+    NoModel: 'no-model',
+    Ready: 'ready'
+} as const;
+export type SpeechStatusDtoStateEnum = typeof SpeechStatusDtoStateEnum[keyof typeof SpeechStatusDtoStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface SpeechStatusDtoProgress
+ */
+export interface SpeechStatusDtoProgress {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechStatusDtoProgress
+     */
+    step: SpeechStatusDtoProgressStepEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof SpeechStatusDtoProgress
+     */
+    seconds: number;
+}
+
+
+/**
+ * @export
+ */
+export const SpeechStatusDtoProgressStepEnum = {
+    Reading: 'reading',
+    Checking: 'checking'
+} as const;
+export type SpeechStatusDtoProgressStepEnum = typeof SpeechStatusDtoProgressStepEnum[keyof typeof SpeechStatusDtoProgressStepEnum];
+
+/**
+ * 
+ * @export
+ * @interface SpeechTranscriptionDto
+ */
+export interface SpeechTranscriptionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechTranscriptionDto
+     */
+    outcome: SpeechTranscriptionDtoOutcomeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechTranscriptionDto
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpeechTranscriptionDto
+     */
+    language: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SpeechTranscriptionDto
+     */
+    missed: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const SpeechTranscriptionDtoOutcomeEnum = {
+    Text: 'text',
+    NoSpeech: 'no-speech'
+} as const;
+export type SpeechTranscriptionDtoOutcomeEnum = typeof SpeechTranscriptionDtoOutcomeEnum[keyof typeof SpeechTranscriptionDtoOutcomeEnum];
+
+/**
  * @type StageActor
  * 
  * @export
@@ -23443,11 +24717,23 @@ export interface StartSystemAnalysisDto {
  */
 export interface StartTaskRunDto {
     /**
-     * The branch the card's worktree has checked out; absent when the card's folder is in no git repository and the run works in that folder directly
+     * The branch the card's worktree has checked out; absent when the run works in the card's folder itself, or continues an attached thread
      * @type {string}
      * @memberof StartTaskRunDto
      */
     branch?: string;
+    /**
+     * Whether the caller cut no worktree because the card works in its folder's current checkout; refused when the card now says otherwise
+     * @type {boolean}
+     * @memberof StartTaskRunDto
+     */
+    checkout?: boolean;
+    /**
+     * Whether the user was shown the threads at work and the uncommitted changes in that checkout and started anyway; ignored for the autopilot
+     * @type {boolean}
+     * @memberof StartTaskRunDto
+     */
+    checkoutConfirmed?: boolean;
     /**
      * 
      * @type {TaskStatus}
@@ -24291,40 +25577,71 @@ export interface SystemAnalysisRow {
      * @type {number}
      * @memberof SystemAnalysisRow
      */
+    applied: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SystemAnalysisRow
+     */
     failed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SystemAnalysisRow
+     */
+    costUsd: number | null;
 }
 
 
 /**
  * 
  * @export
- * @interface SystemAnalysisScopeDto
+ * @interface SystemAnalysisScope
  */
-export interface SystemAnalysisScopeDto {
+export interface SystemAnalysisScope {
     /**
      * 
      * @type {SystemPeriod}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     period: SystemPeriod;
     /**
      * 
      * @type {SystemDigestTotals}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     totals: SystemDigestTotals;
     /**
      * 
      * @type {Array<DigestThread>}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     threads: Array<DigestThread>;
     /**
      * 
      * @type {number}
-     * @memberof SystemAnalysisScopeDto
+     * @memberof SystemAnalysisScope
      */
     maxThreads: number;
+}
+/**
+ * 
+ * @export
+ * @interface SystemAnalysisScopeAnswerDto
+ */
+export interface SystemAnalysisScopeAnswerDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SystemAnalysisScopeAnswerDto
+     */
+    readingId: string;
+    /**
+     * 
+     * @type {SystemAnalysisScope}
+     * @memberof SystemAnalysisScopeAnswerDto
+     */
+    scope: SystemAnalysisScope | null;
 }
 
 /**
@@ -24337,6 +25654,9 @@ export const SystemAnalysisStatus = {
     Filed: 'filed',
     Started: 'started',
     Kept: 'kept',
+    Applied: 'applied',
+    Empty: 'empty',
+    Stopped: 'stopped',
     Failed: 'failed'
 } as const;
 export type SystemAnalysisStatus = typeof SystemAnalysisStatus[keyof typeof SystemAnalysisStatus];
@@ -24816,6 +26136,12 @@ export interface TaskDto {
     teamSlug: string | null;
     /**
      * 
+     * @type {boolean}
+     * @memberof TaskDto
+     */
+    createWorktree: boolean | null;
+    /**
+     * 
      * @type {string}
      * @memberof TaskDto
      */
@@ -24826,6 +26152,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     worktreePath: string | null;
+    /**
+     * 
+     * @type {TaskRunPlace}
+     * @memberof TaskDto
+     */
+    workplace: TaskRunPlace | null;
     /**
      * 
      * @type {string}
@@ -24976,6 +26308,18 @@ export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
  * 
  * @export
  */
+export const TaskRunPlace = {
+    Worktree: 'worktree',
+    Checkout: 'checkout',
+    Folder: 'folder'
+} as const;
+export type TaskRunPlace = typeof TaskRunPlace[keyof typeof TaskRunPlace];
+
+
+/**
+ * 
+ * @export
+ */
 export const TaskSource = {
     Geniro: 'geniro',
     SystemAnalysis: 'system_analysis'
@@ -25021,6 +26365,69 @@ export const TaskStatus = {
     Failed: 'failed'
 } as const;
 export type TaskStatus = typeof TaskStatus[keyof typeof TaskStatus];
+
+/**
+ * 
+ * @export
+ * @interface TaskWorkplaceDto
+ */
+export interface TaskWorkplaceDto {
+    /**
+     * A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread
+     * @type {TaskWorkplaceKind}
+     * @memberof TaskWorkplaceDto
+     */
+    place: TaskWorkplaceKind;
+    /**
+     * The card's own folder if it names one, else the project's
+     * @type {string}
+     * @memberof TaskWorkplaceDto
+     */
+    folder: string;
+    /**
+     * Whether the folder is in a git repository
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    repository: boolean;
+    /**
+     * Whether a git worktree can be cut from the folder; false for an existing folder in no repository, where createWorktree changes nothing
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    cutsWorktrees: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskWorkplaceDto
+     */
+    branch: string | null;
+    /**
+     * Whether that branch is a main one, where the agent leaves its changes uncommitted
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    mainBranch: boolean;
+    /**
+     * The threads at work in that checkout right now, the card's own left out; always empty when the run gets a worktree or continues a thread
+     * @type {Array<WorkingThread>}
+     * @memberof TaskWorkplaceDto
+     */
+    workingThreads: Array<WorkingThread>;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const TaskWorkplaceKind = {
+    Worktree: 'worktree',
+    Checkout: 'checkout',
+    Thread: 'thread'
+} as const;
+export type TaskWorkplaceKind = typeof TaskWorkplaceKind[keyof typeof TaskWorkplaceKind];
 
 /**
  * 
@@ -25076,6 +26483,12 @@ export interface Team {
      * @memberof Team
      */
     lessons?: LessonOverride;
+    /**
+     * How this team's members mark the commits their agents make; omitted = the app's setting. A project's own choice wins over it
+     * @type {CommitAttributionMode}
+     * @memberof Team
+     */
+    commitAttribution?: CommitAttributionMode;
 }
 
 
@@ -25393,6 +26806,12 @@ export interface TeamMember {
      * @memberof TeamMember
      */
     avatar?: MemberAvatar;
+    /**
+     * The address this member's commits carry instead of the generated one, such as an address with a Gravatar or a GitHub App bot's noreply address; one that is no address is passed over
+     * @type {string}
+     * @memberof TeamMember
+     */
+    commitEmail?: string;
     /**
      * What this member does — shown to every other member
      * @type {string}
@@ -26254,6 +27673,12 @@ export interface TeamStatsMember {
      */
     measuredWorkedMs: number;
     /**
+     * commits marked as this member’s that the desktop app read in its runs’ folders, a deleted run’s included
+     * @type {number}
+     * @memberof TeamStatsMember
+     */
+    commits: number;
+    /**
      * runs it took part in
      * @type {number}
      * @memberof TeamStatsMember
@@ -26990,6 +28415,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     monitorsStopped: number;
     /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    scriptWaits: Array<string>;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -27061,6 +28492,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     startDirty: boolean | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    commitAddressTemplate: string | null;
     /**
      * 
      * @type {string}
@@ -27151,6 +28588,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {TaskRunPlace}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    workplace: TaskRunPlace | null;
     /**
      * 
      * @type {string}
@@ -27277,6 +28720,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     seenAt: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    lastReadRootSeq: number | null;
     /**
      * 
      * @type {string}
@@ -27489,6 +28938,12 @@ export interface ThreadOverviewDtoState {
      * @memberof ThreadOverviewDtoState
      */
     turnHeldSince: string | null;
+    /**
+     * a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered
+     * @type {number}
+     * @memberof ThreadOverviewDtoState
+     */
+    turnCardHeldMs: number;
 }
 /**
  * 
@@ -27915,6 +29370,43 @@ export interface ToolUse {
 /**
  * 
  * @export
+ * @interface TranscribeSpeechDto
+ */
+export interface TranscribeSpeechDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TranscribeSpeechDto
+     */
+    pcm: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TranscribeSpeechDto
+     */
+    language: TranscribeSpeechDtoLanguageEnum;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TranscribeSpeechDto
+     */
+    words: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const TranscribeSpeechDtoLanguageEnum = {
+    Auto: 'auto',
+    Ru: 'ru',
+    En: 'en'
+} as const;
+export type TranscribeSpeechDtoLanguageEnum = typeof TranscribeSpeechDtoLanguageEnum[keyof typeof TranscribeSpeechDtoLanguageEnum];
+
+/**
+ * 
+ * @export
  * @interface TrustFolderDto
  */
 export interface TrustFolderDto {
@@ -28226,6 +29718,49 @@ export interface UiLogDto {
 /**
  * 
  * @export
+ * @interface UnreadableTeamDto
+ */
+export interface UnreadableTeamDto {
+    /**
+     * Library file name without the .team.yaml suffix
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    slug: string;
+    /**
+     * The name the file states, or its slug when it states none
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    name: string;
+    /**
+     * Absolute path of the file
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    path: string;
+    /**
+     * False for a file whose name cannot be a team slug: nothing is filed under it and only its delete takes it
+     * @type {boolean}
+     * @memberof UnreadableTeamDto
+     */
+    nameUsable: boolean;
+    /**
+     * Why it does not load
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    reason: string;
+    /**
+     * Last write of the file, ISO-8601
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    updatedAt: string;
+}
+/**
+ * 
+ * @export
  * @interface UpdateChatSettingsDto
  */
 export interface UpdateChatSettingsDto {
@@ -28524,10 +30059,22 @@ export interface UpdateProjectDto {
     teamSlug?: string | null;
     /**
      * 
+     * @type {boolean}
+     * @memberof UpdateProjectDto
+     */
+    createWorktree?: boolean;
+    /**
+     * 
      * @type {LessonOverride}
      * @memberof UpdateProjectDto
      */
     lessons?: LessonOverride | null;
+    /**
+     * 
+     * @type {CommitAttributionMode}
+     * @memberof UpdateProjectDto
+     */
+    commitAttribution?: CommitAttributionMode | null;
     /**
      * 
      * @type {boolean}
@@ -28536,10 +30083,10 @@ export interface UpdateProjectDto {
     autopilotEnabled?: boolean;
     /**
      * 
-     * @type {TaskStatus}
+     * @type {UpdateProjectDtoAutopilotIntakeStatus}
      * @memberof UpdateProjectDto
      */
-    autopilotIntakeStatus?: TaskStatus;
+    autopilotIntakeStatus?: UpdateProjectDtoAutopilotIntakeStatus;
     /**
      * 
      * @type {number}
@@ -28554,6 +30101,20 @@ export interface UpdateProjectDto {
     expectedInstructionsRevision?: number;
 }
 
+
+
+/**
+ * 
+ * @export
+ */
+export const UpdateProjectDtoAutopilotIntakeStatus = {
+    Backlog: 'backlog',
+    Todo: 'todo',
+    InProgress: 'in_progress',
+    InReview: 'in_review',
+    Failed: 'failed'
+} as const;
+export type UpdateProjectDtoAutopilotIntakeStatus = typeof UpdateProjectDtoAutopilotIntakeStatus[keyof typeof UpdateProjectDtoAutopilotIntakeStatus];
 
 /**
  * 
@@ -28657,6 +30218,12 @@ export interface UpdateTaskDto {
     description?: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    expectedDescription?: string | null;
+    /**
+     * 
      * @type {Array<string>}
      * @memberof UpdateTaskDto
      */
@@ -28727,6 +30294,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     teamSlug?: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UpdateTaskDto
+     */
+    createWorktree?: boolean | null;
 }
 
 
@@ -29204,6 +30777,31 @@ export const WaitingMessageDtoReasonEnum = {
 } as const;
 export type WaitingMessageDtoReasonEnum = typeof WaitingMessageDtoReasonEnum[keyof typeof WaitingMessageDtoReasonEnum];
 
+/**
+ * 
+ * @export
+ * @interface WorkingThread
+ */
+export interface WorkingThread {
+    /**
+     * 
+     * @type {string}
+     * @memberof WorkingThread
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof WorkingThread
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof WorkingThread
+     */
+    taskIdentifier: string | null;
+}
 /**
  * 
  * @export

@@ -3,7 +3,7 @@
  * table, kept in step with `items` by three triggers.
  *
  * The recorded exception to the typed-builder rule
- * (`.claude/rules/database-queries.md` names this file). Neither MikroORM's
+ * (`.claude/rules/daemon-module-structure.md` names this file). Neither MikroORM's
  * schema generator nor Kysely's schema builder can say `CREATE VIRTUAL TABLE …
  * USING fts5`, and a trigger's body is SQL by definition. Every statement is a
  * constant: nothing here is built from a runtime value, and every QUERY against

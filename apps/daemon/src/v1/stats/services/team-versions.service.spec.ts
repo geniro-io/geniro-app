@@ -21,6 +21,7 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { TeamChangeLogDao } from '../../teams/dao/team-change-log.dao';
 import { TeamChangeLogEntry } from '../../teams/entity/team-change-log-entry.entity';
@@ -81,7 +82,10 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
     activityDao = new UsageActivityDao(em);
     usageDao = new UsageEventDao(em);
     versionDao = new TeamVersionDao(em);
-    changeLog = new TeamChangeLogService(new TeamChangeLogDao(em));
+    changeLog = new TeamChangeLogService(
+      new TeamChangeLogDao(em),
+      new ProjectInstructionChangeDao(em),
+    );
     get = vi.fn(async () => ({ slug: 'dev-team', team: graph, hash: 'h' }));
     service = new TeamVersionsService(
       em,
@@ -337,6 +341,32 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       expect(team.members.map((one) => one.avatar)).toEqual(
         nowFaced.members.map((one) => one.avatar),
       );
+    });
+
+    it('keeps the team’s lessons setting, its commit marking and each member’s commit address', async () => {
+      const current: Team = {
+        ...newer,
+        lessons: 'off',
+        commitAttribution: 'off',
+        members: newer.members.map((one) =>
+          one.id === 'lead' ? { ...one, commitEmail: 'lead@example.com' } : one,
+        ),
+      };
+      await store.save('dev-team', current);
+
+      await restoring.restore(
+        'dev-team',
+        OLDER,
+        (await store.get('dev-team')).hash,
+      );
+
+      const { team } = await store.get('dev-team');
+      expect(teamVersionOf(team)).toBe(OLDER);
+      expect(team).toMatchObject({ lessons: 'off', commitAttribution: 'off' });
+      expect(team.members.map((one) => [one.id, one.commitEmail])).toEqual([
+        ['lead', 'lead@example.com'],
+        ['dev', undefined],
+      ]);
     });
 
     it('restores the cap, trigger and blocks of a version over a file that differs in each', async () => {

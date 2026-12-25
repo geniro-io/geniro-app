@@ -1,10 +1,10 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
-import type { ItemKind } from '../../runs/runs.types';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import {
+  CARD_KINDS,
   type CardRow,
   cardTimeOf,
   closedCards,
@@ -15,11 +15,6 @@ import { parseJsonColumn } from '../utils/json-util';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { cliTurnDurationMs } from '../utils/wall-worked';
 import { RunKindRowsCache } from './run-kind-rows.cache';
-
-const CARD_KINDS: readonly ItemKind[] = [
-  'approval_request',
-  'approval_verdict',
-];
 
 /**
  * How long answered approval cards held each CLI-timed turn of a run — the

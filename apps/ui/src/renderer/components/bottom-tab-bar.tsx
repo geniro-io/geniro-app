@@ -3,18 +3,81 @@ import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
-import { closeOverlays, overlaysHoldInput } from './overlay-closers';
+import {
+  closeOverlays,
+  overlaysHoldInput,
+  watchOverlays,
+} from './overlay-closers';
+import { DialogTakesBackContext } from './ui/dialog';
+import { focusOnNothing } from './ui/return-focus';
 import { cn } from './ui/utils';
-import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import {
+  afterPhoneBackSettles,
+  forgetSheetSteps,
+  pushViewOverPage,
+} from './use-phone-back-entry';
+import {
+  useKeyboardTakenHeight,
+  useSoftKeyboardOpen,
+} from './use-soft-keyboard-open';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([
   'more',
   ...MORE_ITEMS.map((item) => item.view),
 ]);
 
-/** Whether the phone's tab bar is drawn: it steps aside while the on-screen keyboard is up. */
+/** Whether the phone's tab bar is in sight: it steps aside while the on-screen keyboard is up. */
 export function useBottomTabBarShown(): boolean {
   return !useSoftKeyboardOpen();
+}
+
+/**
+ * `null` while the bar is in sight; else the px the window has given the
+ * keyboard. The bar, out of sight, keeps the rest of its height, so a field
+ * above it never drops as the window shrinks, nor rises early as it grows back.
+ */
+export function useHeldTabBar(): number | null {
+  const shown = useBottomTabBarShown();
+  const taken = useKeyboardTakenHeight();
+  return shown && taken === 0 ? null : taken;
+}
+
+/** Carries `useHeldTabBar` to the classes that size what is left of the bar. */
+export function heldTabBarStyle(
+  held: number | null,
+): React.CSSProperties | undefined {
+  return held === null
+    ? undefined
+    : ({ '--keyboard-taken': `${held}px` } as React.CSSProperties);
+}
+
+/** The bottom edge of a phone surface that ends above the bar, or above what the keyboard has left of it. */
+export function aboveTabBarClass(held: number | null): string {
+  return held === null
+    ? 'max-sm:bottom-tab-bar'
+    : 'max-sm:bottom-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]';
+}
+
+/**
+ * A modal layer's scrim over the tab bar under it, drawn inside the layer's
+ * own box, which ends at the bar: the bar reads as under the layer yet stays
+ * pressable, since a tab press closes the layers above it.
+ */
+export function TabBarScrim({
+  className,
+}: {
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <div
+      aria-hidden="true"
+      data-slot="tab-bar-scrim"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-full h-tab-bar bg-overlay sm:hidden',
+        className,
+      )}
+    />
+  );
 }
 
 /** The tab a view belongs to: the views More lists are under More. */
@@ -25,19 +88,22 @@ export function phoneTabOf(view: AppView): AppView {
 /**
  * The phone's main navigation: five labelled tabs along the bottom edge —
  * Chats, Command, Tasks, Teams and More, which lists the rest. Drawn only
- * below `sm`, where the rail has no room, on every page; the shell leaves it
- * out only while the on-screen keyboard is up.
+ * below `sm`, where the rail has no room, on every page; the shell puts it
+ * out of sight while the on-screen keyboard is up.
  */
 export function BottomTabBar({
   view,
   onNavigate,
   className,
+  held = null,
   counts = {},
   details = {},
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
   className?: string;
+  /** From `useHeldTabBar`: out of sight and out of reach. */
+  held?: number | null;
   /** What waits on the user, by destination; More sums the views it lists. */
   counts?: Partial<Record<AppView, number>>;
   /** What a count is made of, by destination; More joins those of the views it lists. */
@@ -55,7 +121,7 @@ export function BottomTabBar({
     const before = focusBeforeTab.current;
     const target =
       before instanceof HTMLElement &&
-      before !== document.body &&
+      !focusOnNothing(before) &&
       before.isConnected &&
       before.closest('[data-slot="bottom-tab-bar"]') === null
         ? before
@@ -64,9 +130,25 @@ export function BottomTabBar({
           );
     target?.focus({ preventScroll: true });
   }, [leavingFor]);
+  useEffect(() => {
+    if (leavingFor === null) {
+      return;
+    }
+    return watchOverlays(() => {
+      if (!overlaysHoldInput()) {
+        setLeavingFor(null);
+      }
+    });
+  }, [leavingFor]);
   const leave = (to: AppView): void => {
     closeOverlays();
-    onNavigate(to);
+    forgetSheetSteps();
+    afterPhoneBackSettles(() => {
+      if (to !== view) {
+        pushViewOverPage();
+      }
+      onNavigate(to);
+    });
   };
   const moreCount = MORE_ITEMS.reduce(
     (sum, item) => sum + (counts[item.view] ?? 0),
@@ -81,8 +163,13 @@ export function BottomTabBar({
       <nav
         aria-label="Main"
         data-slot="bottom-tab-bar"
+        data-held={held === null ? undefined : ''}
+        style={heldTabBarStyle(held)}
         className={cn(
           'flex h-tab-bar shrink-0 items-stretch border-t border-border bg-sidebar sm:hidden',
+          // Seen until the keyboard covers it, so it reads as the page's ground.
+          held !== null &&
+            'h-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))] overflow-hidden border-t-0 bg-background',
           className,
         )}>
         {PHONE_TABS.map((item) => {
@@ -112,6 +199,7 @@ export function BottomTabBar({
               className={cn(
                 'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
                 active ? 'text-foreground' : 'text-hint',
+                held !== null && 'invisible',
               )}>
               <Icon
                 aria-hidden="true"
@@ -130,25 +218,29 @@ export function BottomTabBar({
           );
         })}
       </nav>
-      <ConfirmDialog
-        open={leavingFor !== null}
-        title="Leave without saving?"
-        confirmLabel="Leave"
-        busyLabel="Leaving…"
-        cancelLabel="Keep editing"
-        onCancel={() => {
-          focusWindowOnKeep.current = true;
-          setLeavingFor(null);
-        }}
-        onConfirm={() => {
-          const to = leavingFor;
-          setLeavingFor(null);
-          if (to !== null) {
-            leave(to);
-          }
-        }}>
-        What you typed in the open window is not saved yet and will be lost.
-      </ConfirmDialog>
+      {/* A tab press opened it, so it takes Back first: a Back would otherwise
+          close the window under it, losing what it asks about. */}
+      <DialogTakesBackContext.Provider value>
+        <ConfirmDialog
+          open={leavingFor !== null}
+          title="Leave without saving?"
+          confirmLabel="Leave"
+          busyLabel="Leaving…"
+          cancelLabel="Keep editing"
+          onCancel={() => {
+            focusWindowOnKeep.current = true;
+            setLeavingFor(null);
+          }}
+          onConfirm={() => {
+            const to = leavingFor;
+            setLeavingFor(null);
+            if (to !== null) {
+              leave(to);
+            }
+          }}>
+          What you typed in the open window is not saved yet and will be lost.
+        </ConfirmDialog>
+      </DialogTakesBackContext.Provider>
     </>
   );
 }

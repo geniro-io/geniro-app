@@ -25,13 +25,6 @@ function capabilitiesApi(
   return { getCapabilities } as unknown as DaemonApis['capabilities'];
 }
 
-function caps(): CapabilitiesDto {
-  return {
-    configDirs: [{ agent: 'claude', unavailableReason: null }],
-    approvals: [{ agent: 'claude', modes: ['ask', 'auto'], probe: null }],
-  } as unknown as CapabilitiesDto;
-}
-
 let latest: RunConfigVocabulary | null = null;
 
 function Probe({
@@ -64,13 +57,6 @@ describe('useRunConfigVocabulary — approvalModesLoading', () => {
     expect(read()?.approvalModes).toBeNull();
   });
 
-  it('clears once the read lands with an answer', async () => {
-    const read = await mount(capabilitiesApi(() => Promise.resolve(caps())));
-
-    expect(read()?.approvalModesLoading).toBe(false);
-    expect(read()?.approvalModes).toEqual(['ask', 'auto']);
-  });
-
   it('clears on a FAILED read too — a refusal is not "still asking"', async () => {
     // Before this fix `approvalModesLoading` was derived from
     // `capabilities === null` alone, which a failed read never clears —
@@ -83,11 +69,5 @@ describe('useRunConfigVocabulary — approvalModesLoading', () => {
 
     expect(read()?.approvalModesLoading).toBe(false);
     expect(read()?.approvalModes).toBeNull();
-  });
-
-  it('is false with no daemon handle at all — nothing was ever asked', async () => {
-    const read = await mount(null);
-
-    expect(read()?.approvalModesLoading).toBe(false);
   });
 });

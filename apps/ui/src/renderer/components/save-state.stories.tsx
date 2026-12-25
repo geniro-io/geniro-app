@@ -40,11 +40,12 @@ export const Sheet: Story = {
                 chatWorkingLabel="The builder chat is changing this team"
                 onOpenChat={() => undefined}
               />,
-              <SaveState key="error" state="error" />,
+              <SaveState key="error" state="error" onRetry={() => undefined} />,
               <SaveState
                 key="error-reason"
                 state="error"
                 errorReason="the settings file is read-only"
+                onRetry={() => undefined}
               />,
               <SaveState key="changed" state="changed-elsewhere" />,
             ],

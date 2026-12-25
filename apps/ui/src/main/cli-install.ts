@@ -6,7 +6,7 @@ import { descriptorFor } from './agents/agent-descriptors';
 import { probeVersion } from './cli-version';
 import { probeEnv } from './probe-env';
 import { loginShellPathSettled } from './process-path';
-import { resolveBinary } from './resolve-binary';
+import { resolveCli } from './resolve-cli';
 
 const execFileAsync = promisify(execFile);
 
@@ -128,7 +128,7 @@ async function verifyInstalled(
   settings: Settings,
 ): Promise<CliInstallResult> {
   const pinned = settings.cliPaths[kind];
-  const path = resolveBinary(kind, pinned);
+  const path = resolveCli(kind, pinned);
   const version = path ? await probeVersion(kind, path) : null;
   if (path && version) {
     return { kind, ok: true, version, path, output: null, reason: null };
@@ -136,7 +136,7 @@ async function verifyInstalled(
   // A pinned path that does not answer outranks the fresh install in
   // detection — the one case where the install worked and the card would still
   // say otherwise, so it is named rather than reported as a failed install.
-  const unpinned = pinned ? resolveBinary(kind) : null;
+  const unpinned = pinned ? resolveCli(kind) : null;
   if (unpinned && unpinned !== path && (await probeVersion(kind, unpinned))) {
     return {
       kind,

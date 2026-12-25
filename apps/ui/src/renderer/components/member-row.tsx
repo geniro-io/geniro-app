@@ -1,7 +1,5 @@
-import { ChevronRight } from 'lucide-react';
 import type React from 'react';
 
-import { NavListItem } from './nav-list-item';
 import { cn } from './ui/utils';
 
 /**
@@ -49,7 +47,7 @@ function MemberRowLead({
           </span>
           <span
             className={cn(
-              'flex min-w-0 shrink items-center gap-[6px] overflow-hidden',
+              'flex min-w-0 shrink items-center gap-[6px] overflow-hidden max-sm:overflow-x-clip max-sm:overflow-y-visible',
               wraps && 'flex-wrap',
             )}>
             {marks}
@@ -70,80 +68,59 @@ function MemberRowLead({
   );
 }
 
-/** The cell a member row's size sits in. */
-export const MEMBER_ROW_SIZE_CLASS = 'w-[44px] shrink-0 text-right';
-
 /**
- * One member as a row of a block (a `SettingsList` with `overflow-hidden`):
- * padding 9/12, items 12 apart on one centre line — the avatar, the name
- * (13/500) with its `marks` (the lead, a pool, a problem, what a
- * project changed) over the role line (12.5, secondary), then at the right
- * the `meta` (`claude · fable`) and the `size` (`~3.3k`) in the hint
- * colour and a chevron. Text gives way with an ellipsis, the role before the
- * name. The whole row opens the member; hover is a tint, the open member
- * keeps the chips tone.
+ * The right column of a disclosure row: the agent's parts and its approval, a
+ * dot between neighbours. A dot belongs to the item beside it (after it from
+ * 481px, where the lines hang from the right edge; before it below, where
+ * they hang from the left) and the list is shifted a dot's width past that
+ * edge inside a clipping box, so the dot of the item that stands first or last
+ * on a wrapped line falls outside the box and never ends or starts a line.
+ * From 481px the approval stands on a line of its own.
  */
-export function MemberRow({
-  label,
-  onOpen,
-  avatar,
-  name,
-  marks,
-  role,
-  meta,
-  size,
-  sizeSlot,
-  control,
-  selected = false,
+function RunLine({
+  parts,
+  approval,
 }: {
-  /** The accessible name of the row's press, `Open Tess`. */
-  label: string;
-  onOpen: () => void;
-  avatar: React.ReactNode;
-  name: string;
-  marks?: React.ReactNode;
-  role?: React.ReactNode;
-  meta?: React.ReactNode;
-  size?: React.ReactNode;
-  /** In place of `size`, a part that draws its own {@link MEMBER_ROW_SIZE_CLASS} cell, or nothing. */
-  sizeSlot?: React.ReactNode;
-  /** A control at the right, before the chevron (a member's model chip); not drawn on a phone, where the row opens the member. */
-  control?: React.ReactNode;
-  selected?: boolean;
+  parts: readonly React.ReactNode[];
+  approval: React.ReactNode;
 }): React.JSX.Element {
+  const entries = [
+    ...parts.map((part, index) => ({
+      key: `part-${index}`,
+      node: part,
+      className: '',
+    })),
+    ...(approval === undefined
+      ? []
+      : [
+          {
+            key: 'approval',
+            node: approval,
+            className: 'block text-muted-foreground @max-[480px]:inline-block',
+          },
+        ]),
+  ];
   return (
-    <NavListItem
-      active={false}
-      activateLabel={label}
-      onActivate={onOpen}
-      data={{
-        'data-slot': 'member-row',
-        ...(selected ? { 'data-selected': 'true' } : {}),
-      }}
-      className={cn(
-        'rounded-none px-[12px] py-[9px] transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:py-[11px]',
-        selected && 'bg-accent is-hover:bg-accent',
-      )}
-      contentClassName="flex-row items-center gap-[12px]">
-      <MemberRowLead avatar={avatar} name={name} marks={marks} role={role} />
-      <span className="flex min-w-0 shrink-[2] items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint tabular-nums">
-        {meta === undefined ? null : (
-          <span className="min-w-0 truncate max-sm:hidden">{meta}</span>
-        )}
-        {size === undefined ? null : (
-          <span className={MEMBER_ROW_SIZE_CLASS}>{size}</span>
-        )}
-        {sizeSlot}
-        {control === undefined ? null : (
+    <span data-slot="member-run" className="block max-w-full overflow-hidden">
+      <span className="block -mr-[10px] @max-[480px]:mr-0 @max-[480px]:-ml-[10px]">
+        {entries.map((entry) => (
           <span
-            data-slot="member-row-control"
-            className="flex max-w-[280px] min-w-0 items-center gap-[6px] text-foreground max-sm:hidden">
-            {control}
+            key={entry.key}
+            data-slot="member-run-item"
+            className={cn(
+              'relative inline-block max-w-full pr-[10px] align-top @max-[480px]:pr-0 @max-[480px]:pl-[10px]',
+              entry.className,
+            )}>
+            {entry.node}
+            <span
+              aria-hidden="true"
+              className="absolute top-0 right-0 w-[10px] text-center @max-[480px]:right-auto @max-[480px]:left-0">
+              ·
+            </span>
           </span>
-        )}
-        <ChevronRight aria-hidden="true" className="size-[14px] shrink-0" />
+        ))}
       </span>
-    </NavListItem>
+    </span>
   );
 }
 
@@ -151,9 +128,10 @@ export function MemberRow({
  * One member as a row of a block that opens in place rather than navigating —
  * a team card's member: the avatar, the name with its marks, the role (which
  * wraps) and any `lines` under it (what a change sets, a task), and at the
- * right `run` (`claude · sonnet · high`, wrapping past 60% of the row) over
- * `approval`. Below a 480px
- * block the right column moves under the role, on one line. With `children`
+ * right `run` (its parts: `claude`, `sonnet`, `high`, wrapping past 60% of the
+ * row) over `approval`. Below a 480px block the right column moves under the
+ * role and the approval joins the run's line. A dot stands between neighbours
+ * and never ends or starts a wrapped line (`RunLine`). With `children`
  * the row is a disclosure: pressing it shows them under the row. `gone` dims
  * the row and strikes its name.
  */
@@ -177,7 +155,7 @@ export function MemberDisclosureRow({
   marks?: React.ReactNode;
   role?: React.ReactNode;
   lines?: React.ReactNode;
-  run?: React.ReactNode;
+  run?: readonly React.ReactNode[];
   approval?: React.ReactNode;
   open?: boolean;
   onToggle?: () => void;
@@ -199,16 +177,8 @@ export function MemberDisclosureRow({
         struck={gone}
       />
       {run === undefined && approval === undefined ? null : (
-        <span className="flex max-w-[60%] min-w-0 shrink-0 flex-col items-end gap-[1px] text-right [overflow-wrap:anywhere] text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:max-w-full @max-[480px]:basis-full @max-[480px]:flex-row @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:gap-x-[3px] @max-[480px]:pl-[36px] @max-[480px]:text-left">
-          {run === undefined ? null : <span>{run}</span>}
-          {run === undefined || approval === undefined ? null : (
-            <span aria-hidden="true" className="hidden @max-[480px]:inline">
-              ·
-            </span>
-          )}
-          {approval === undefined ? null : (
-            <span className="text-muted-foreground">{approval}</span>
-          )}
+        <span className="flex max-w-[60%] min-w-0 shrink-0 flex-col items-end text-right [overflow-wrap:anywhere] text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:max-w-full @max-[480px]:basis-full @max-[480px]:items-start @max-[480px]:pl-[36px] @max-[480px]:text-left">
+          <RunLine parts={run ?? []} approval={approval} />
         </span>
       )}
     </>

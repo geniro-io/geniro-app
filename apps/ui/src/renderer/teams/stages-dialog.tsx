@@ -20,12 +20,14 @@ import {
   usePendingTexts,
 } from '../components/committed-text';
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import { ConfirmDialog } from '../components/confirm-dialog';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { LiveInput } from '../components/live-text-fields';
+import { useLiveValue, useOwnLiveValue } from '../components/live-value';
 import { type AvatarPerson, AvatarStack } from '../components/member-avatar';
 import { Button } from '../components/ui/button';
 import { Chip } from '../components/ui/chip';
-import { Dialog } from '../components/ui/dialog';
+import { Dialog, DialogTakesBackContext } from '../components/ui/dialog';
 import { Expand } from '../components/ui/expand';
 import { Label } from '../components/ui/label';
 import { Menu } from '../components/ui/menu';
@@ -33,17 +35,18 @@ import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { useUnsavedEdits } from '../unsaved-edits';
 import { AddChipMenu, ChipIconButton } from './chip-list';
 import { memberLabels, ResponsiblePick } from './member-pick';
-import { StageJourney } from './stage-journey';
+import { StageJourney, stageNumbersOf } from './stage-journey';
 import {
   MAX_TEAM_STAGES,
-  stageIdFor,
   type StageIssue,
   stageTitle,
   validateStageFields,
   validateStages,
 } from './stage-validate';
+import { nextStageId } from './team-doc';
 import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
 type MemberRef = Pick<TeamMember, 'id' | 'name'> &
@@ -64,6 +67,37 @@ function normalized(draft: readonly TeamStage[]): TeamStage[] {
       ...(stage.next && stage.next.length > 0 ? { next: stage.next } : {}),
     };
   });
+}
+
+/** What a list of stages would save, to tell whether two would save the same. */
+const savedAs = (stages: readonly TeamStage[]): string =>
+  JSON.stringify(normalized(stages));
+
+const quoted = (stages: readonly TeamStage[]): string =>
+  stages.map((stage) => `“${stageTitle(stage)}”`).join(', ');
+
+/** How `now` differs from `before`, by stage title. */
+function differenceOf(
+  before: readonly TeamStage[],
+  now: readonly TeamStage[],
+): string {
+  const was = new Map(before.map((stage) => [stage.id, stage]));
+  const ids = new Set(now.map((stage) => stage.id));
+  const parts: [string, TeamStage[]][] = [
+    ['Added', now.filter((stage) => !was.has(stage.id))],
+    ['Removed', before.filter((stage) => !ids.has(stage.id))],
+    [
+      'Changed',
+      now.filter((stage) => {
+        const old = was.get(stage.id);
+        return old !== undefined && savedAs([old]) !== savedAs([stage]);
+      }),
+    ],
+  ];
+  const named = parts
+    .filter(([, stages]) => stages.length > 0)
+    .map(([what, stages]) => `${what}: ${quoted(stages)}.`);
+  return named.length === 0 ? 'Their order changed.' : named.join(' ');
 }
 
 type StagePatch = { [K in keyof TeamStage]?: TeamStage[K] | undefined };
@@ -105,8 +139,14 @@ const ISSUE_FIELD: Record<StageIssue['code'], FormField | null> = {
   STAGE_CYCLE: 'next',
 };
 
+/**
+ * The team's stages, edited in a draft that Done saves whole. Closing over a
+ * changed draft asks first, and so does Done once the team's own stages are no
+ * longer those the draft was opened on.
+ */
 export function StagesDialog({
   open,
+  teamName,
   stages,
   members,
   triggerMemberId = null,
@@ -116,6 +156,8 @@ export function StagesDialog({
   onSave,
 }: {
   open: boolean;
+  /** The team's name, for the question a quit asks over a changed draft. */
+  teamName: string;
   stages: readonly TeamStage[] | undefined;
   /** The team's members, whom a stage's Responsible list names. */
   members: readonly MemberRef[];
@@ -129,7 +171,15 @@ export function StagesDialog({
   onSave: (stages: TeamStage[]) => void;
 }): React.JSX.Element {
   const formId = useId();
-  const [draft, setDraft] = useState<TeamStage[]>([]);
+  const draftStore = useOwnLiveValue<TeamStage[]>([]);
+  const draft = useLiveValue(draftStore);
+  const setDraft = draftStore.set;
+  /** The team's stages the draft was taken from, and what it held then. */
+  const [opened, setOpened] = useState<{
+    stages: readonly TeamStage[];
+    draft: string;
+  }>({ stages: [], draft: '' });
+  const [asking, setAsking] = useState<'discard' | 'moved' | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -140,30 +190,42 @@ export function StagesDialog({
   const focusRef = useRef<HTMLButtonElement | null>(null);
   const endDragRef = useRef<(() => void) | null>(null);
   const narrow = useNarrowViewport();
+  useEffect(() => {
+    if (open && narrow) {
+      focusRef.current?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'center',
+      });
+    }
+  }, [open, narrow, selectedId]);
   const previewId = `${formId}-preview`;
   const pendingTexts = usePendingTexts(() => undefined, AUTOSAVE_DELAY_MS);
 
   useEffect(() => {
     if (open) {
-      const opened = [...(stages ?? [])];
-      setTouched(new Set());
-      setAttempted(false);
+      setAsking(null);
       setAnnouncement('');
       setPreviewOpen(false);
       if (addOnOpen) {
-        const added = withStageAdded(opened);
-        setDraft(added.draft);
-        setSelectedId(added.id);
+        const added = withStageAdded(stages ?? []);
+        startFrom(added.draft, added.id);
         return;
       }
-      setDraft(opened);
-      setSelectedId(
-        stages?.some((stage) => stage.id === initialSelectedId)
-          ? initialSelectedId
-          : (stages?.[0]?.id ?? null),
-      );
+      startFrom([...(stages ?? [])], initialSelectedId);
     }
   }, [open]);
+
+  const startFrom = (next: TeamStage[], select: string | null): void => {
+    setOpened({ stages: stages ?? [], draft: savedAs(next) });
+    setDraft(next);
+    setTouched(new Set());
+    setAttempted(false);
+    setSelectedId(
+      next.some((stage) => stage.id === select)
+        ? select
+        : (next[0]?.id ?? null),
+    );
+  };
 
   // Escape mid-drag closes the dialog while this component stays mounted.
   useEffect(() => {
@@ -203,6 +265,7 @@ export function StagesDialog({
     () => draft.map((stage) => ({ ...stage, title: stageTitle(stage) })),
     [draft],
   );
+  const numbers = useMemo(() => stageNumbersOf(draft), [draft]);
 
   const selected = draft.find((stage) => stage.id === selectedId) ?? null;
   const shownInForm = (issue: StageIssue): boolean =>
@@ -239,13 +302,18 @@ export function StagesDialog({
 
   const deleteStage = (id: string): void => {
     const index = draft.findIndex((stage) => stage.id === id);
+    const after = draft[index]?.next ?? [];
     const rest = draft
       .filter((stage) => stage.id !== id)
       .map((stage): TeamStage => {
         if (!stage.next?.includes(id)) {
           return stage;
         }
-        const next = stage.next.filter((nextId) => nextId !== id);
+        const next = [
+          ...new Set(
+            stage.next.flatMap((nextId) => (nextId === id ? after : [nextId])),
+          ),
+        ].filter((nextId) => nextId !== id && nextId !== stage.id);
         return patched(stage, { next: next.length > 0 ? next : undefined });
       });
     setDraft(rest);
@@ -318,16 +386,43 @@ export function StagesDialog({
   const tooMany = draft.length >= MAX_TEAM_STAGES;
   const elsewhereErrors = revealedErrors.filter((i) => !shownInForm(i));
   const elsewhereWarnings = validation.warnings.filter((i) => !shownInForm(i));
+  const moved = savedAs(stages ?? []) !== savedAs(opened.stages);
   const confirmTyped = useLatestCallback((): void => {
+    if (moved && savedAs(draft) === savedAs(opened.stages)) {
+      onClose();
+      return;
+    }
     if (blocked) {
       setAttempted(true);
       return;
     }
+    if (moved && savedAs(draft) !== savedAs(stages ?? [])) {
+      setAsking('moved');
+      return;
+    }
     onSave(normalized(draft));
-  }, [blocked, draft, onSave]);
+  }, [blocked, draft, moved, onClose, onSave, opened, stages]);
   const confirm = (): void => {
     pendingTexts.commitAll();
     confirmTyped();
+  };
+  const unsaved = (): boolean => {
+    pendingTexts.commitNow();
+    return savedAs(draftStore.get()) !== opened.draft;
+  };
+  // Only Done saves the draft, so a flush writes nothing and the user is asked.
+  useUnsavedEdits({
+    name: `the stages of the team “${teamName}”`,
+    commit: pendingTexts.commitNow,
+    unsaved: () => open && unsaved(),
+    flush: () => Promise.resolve(false),
+  });
+  const close = (): void => {
+    if (unsaved()) {
+      setAsking('discard');
+    } else {
+      onClose();
+    }
   };
 
   const count = `${draft.length} of ${MAX_TEAM_STAGES}`;
@@ -374,201 +469,248 @@ export function StagesDialog({
     );
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      flush
-      fullScreen={narrow}
-      initialFocus={focusRef}
-      title={
-        <span className="flex min-w-0 items-center gap-[8px]">
-          <span>Stages</span>
-          <span className="text-[12.5px] font-normal tabular-nums text-muted-foreground">
-            {count}
-          </span>
-          {narrow ? (
-            <Button type="button" className="ml-auto" onClick={confirm}>
-              Done
-            </Button>
-          ) : null}
-        </span>
-      }
-      className="max-w-[820px]">
-      <div data-slot="stages-dialog" className="flex min-h-0 flex-col">
-        <p aria-live="polite" className="sr-only">
-          {announcement}
-        </p>
-        {attempted && blocked ? (
-          <div className="px-[18px] pt-[14px]">
-            <IssueSummary
-              tone="error"
-              heading={`Error — fix ${validation.errors.length === 1 ? 'this' : `these ${validation.errors.length}`} before saving`}
-              issues={elsewhereErrors}
-              titleOf={titleOf}
-            />
-          </div>
-        ) : null}
-        {elsewhereWarnings.length > 0 ? (
-          <div className="px-[18px] pt-[14px]">
-            <IssueSummary
-              tone="warning"
-              heading="Warning — this does not block saving"
-              issues={elsewhereWarnings}
-              titleOf={titleOf}
-            />
-          </div>
-        ) : null}
-
-        {narrow ? (
-          <>
-            <div className="flex items-center gap-[4px] border-b border-border px-[12px] py-[8px]">
-              <ol
-                ref={listRef}
-                aria-label="Stages"
-                data-slot="stage-list"
-                className="flex min-w-0 flex-1 gap-[6px] overflow-x-auto">
-                {draft.map((stage, index) => (
-                  <StageChip
-                    key={stage.id}
-                    stage={stage}
-                    index={index}
-                    title={stageTitle(stage)}
-                    selected={stage.id === selectedId}
-                    hasError={errorIds.has(stage.id)}
-                    hasWarning={warningIds.has(stage.id)}
-                    buttonRef={stage.id === selectedId ? focusRef : undefined}
-                    onSelect={() => setSelectedId(stage.id)}
-                  />
-                ))}
-              </ol>
-              {selected === null ? null : (
-                <StageMoveMenu
-                  label={`Options for ${stageTitle(selected)}`}
-                  first={draft[0]?.id === selected.id}
-                  last={draft[draft.length - 1]?.id === selected.id}
-                  onMove={(by) => moveStage(selected.id, by)}
-                  className="text-muted-foreground"
-                />
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={tooMany}
-                aria-label="Add stage"
-                title="Add stage"
-                onClick={addStage}>
-                <Plus className="size-[16px]" aria-hidden="true" />
+    <>
+      <Dialog
+        open={open}
+        onClose={close}
+        draft={{ unsaved, asking: asking === 'discard', drop: onClose }}
+        flush
+        fullScreen={narrow}
+        initialFocus={focusRef}
+        title={
+          <span className="flex min-w-0 items-center gap-[8px]">
+            <span>Stages</span>
+            <span className="text-[12.5px] font-normal tabular-nums text-muted-foreground">
+              {count}
+            </span>
+            {narrow ? (
+              <Button type="button" className="ml-auto" onClick={confirm}>
+                Done
               </Button>
+            ) : null}
+          </span>
+        }
+        className="max-w-[820px]">
+        <div data-slot="stages-dialog" className="flex min-h-0 flex-col">
+          <p aria-live="polite" className="sr-only">
+            {announcement}
+          </p>
+          {attempted && blocked ? (
+            <div className="px-[18px] pt-[14px]">
+              <IssueSummary
+                tone="error"
+                heading={`Error — fix ${validation.errors.length === 1 ? 'this' : `these ${validation.errors.length}`} before saving`}
+                issues={elsewhereErrors}
+                titleOf={titleOf}
+              />
             </div>
-            <div className="min-w-0 p-[14px_16px]">{editor}</div>
-          </>
-        ) : (
-          <div className="flex min-h-0">
-            <div className="flex w-[250px] shrink-0 flex-col gap-[2px] border-r border-border p-[8px]">
-              <ol
-                ref={listRef}
-                aria-label="Stages"
-                data-slot="stage-list"
-                className="flex flex-col gap-[2px]">
-                {draft.map((stage, index) => (
-                  <StageRow
-                    key={stage.id}
-                    stage={stage}
-                    index={index}
-                    title={stageTitle(stage)}
-                    people={peopleOf(stage)}
-                    selected={stage.id === selectedId}
-                    hasError={errorIds.has(stage.id)}
-                    hasWarning={warningIds.has(stage.id)}
-                    dragging={stage.id === draggingId}
-                    first={index === 0}
-                    last={index === draft.length - 1}
-                    buttonRef={stage.id === selectedId ? focusRef : undefined}
-                    onSelect={() => setSelectedId(stage.id)}
-                    onMove={(by) => moveStage(stage.id, by)}
-                    onDragStart={(event) => startDrag(stage.id, event)}
+          ) : null}
+          {elsewhereWarnings.length > 0 ? (
+            <div className="px-[18px] pt-[14px]">
+              <IssueSummary
+                tone="warning"
+                heading="Warning — this does not block saving"
+                issues={elsewhereWarnings}
+                titleOf={titleOf}
+              />
+            </div>
+          ) : null}
+
+          {narrow ? (
+            <>
+              <div className="flex items-center gap-[4px] border-b border-border px-[12px] py-[8px]">
+                <ol
+                  ref={listRef}
+                  aria-label="Stages"
+                  data-slot="stage-list"
+                  className="flex min-w-0 flex-1 gap-[6px] overflow-x-auto">
+                  {draft.map((stage) => (
+                    <StageChip
+                      key={stage.id}
+                      stage={stage}
+                      number={numbers.get(stage.id) ?? ''}
+                      title={stageTitle(stage)}
+                      selected={stage.id === selectedId}
+                      hasError={errorIds.has(stage.id)}
+                      hasWarning={warningIds.has(stage.id)}
+                      buttonRef={stage.id === selectedId ? focusRef : undefined}
+                      onSelect={() => setSelectedId(stage.id)}
+                    />
+                  ))}
+                </ol>
+                {selected === null ? null : (
+                  <StageMoveMenu
+                    label={`Options for ${stageTitle(selected)}`}
+                    first={draft[0]?.id === selected.id}
+                    last={draft[draft.length - 1]?.id === selected.id}
+                    onMove={(by) => moveStage(selected.id, by)}
+                    className="text-muted-foreground"
                   />
-                ))}
-              </ol>
-              {draft.length === 0 ? (
-                <p className="px-[8px] py-[8px] text-[13px] text-muted-foreground">
-                  No stages yet. Add the first one.
-                </p>
-              ) : null}
-              <div className="flex items-center justify-between gap-[8px] pt-[8px]">
+                )}
                 <Button
                   type="button"
                   variant="ghost"
+                  size="icon"
                   disabled={tooMany}
-                  className="justify-start gap-[8px] px-[8px] font-normal text-muted-foreground"
+                  aria-label="Add stage"
+                  title="Add stage"
                   onClick={addStage}>
-                  <Plus className="size-[14px]" aria-hidden="true" />
-                  Add stage
+                  <Plus className="size-[16px]" aria-hidden="true" />
                 </Button>
-                <span className="pr-[8px] text-[12px] tabular-nums text-muted-foreground">
-                  {count}
-                </span>
               </div>
-              {tooMany ? (
-                <p className="px-[8px] text-[12px] text-muted-foreground">
-                  A team may have at most {MAX_TEAM_STAGES} stages.
-                </p>
-              ) : null}
+              <div className="min-w-0 p-[14px_16px]">{editor}</div>
+            </>
+          ) : (
+            <div className="flex min-h-0">
+              <div className="flex w-[250px] shrink-0 flex-col gap-[2px] border-r border-border p-[8px]">
+                <ol
+                  ref={listRef}
+                  aria-label="Stages"
+                  data-slot="stage-list"
+                  className="flex flex-col gap-[2px]">
+                  {draft.map((stage, index) => (
+                    <StageRow
+                      key={stage.id}
+                      stage={stage}
+                      number={numbers.get(stage.id) ?? ''}
+                      title={stageTitle(stage)}
+                      people={peopleOf(stage)}
+                      selected={stage.id === selectedId}
+                      hasError={errorIds.has(stage.id)}
+                      hasWarning={warningIds.has(stage.id)}
+                      dragging={stage.id === draggingId}
+                      first={index === 0}
+                      last={index === draft.length - 1}
+                      buttonRef={stage.id === selectedId ? focusRef : undefined}
+                      onSelect={() => setSelectedId(stage.id)}
+                      onMove={(by) => moveStage(stage.id, by)}
+                      onDragStart={(event) => startDrag(stage.id, event)}
+                    />
+                  ))}
+                </ol>
+                {draft.length === 0 ? (
+                  <p className="px-[8px] py-[8px] text-[13px] text-muted-foreground">
+                    No stages yet. Add the first one.
+                  </p>
+                ) : null}
+                <div className="flex items-center justify-between gap-[8px] pt-[8px]">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={tooMany}
+                    className="justify-start gap-[8px] px-[8px] font-normal text-muted-foreground"
+                    onClick={addStage}>
+                    <Plus className="size-[14px]" aria-hidden="true" />
+                    Add stage
+                  </Button>
+                  <span className="pr-[8px] text-[12px] tabular-nums text-muted-foreground">
+                    {count}
+                  </span>
+                </div>
+                {tooMany ? (
+                  <p className="px-[8px] text-[12px] text-muted-foreground">
+                    A team may have at most {MAX_TEAM_STAGES} stages.
+                  </p>
+                ) : null}
+              </div>
+              <div className="min-w-0 flex-1 p-[14px_18px]">{editor}</div>
             </div>
-            <div className="min-w-0 flex-1 p-[14px_18px]">{editor}</div>
-          </div>
-        )}
+          )}
 
-        <Expand id={previewId} open={previewOpen}>
-          {draft.length > 0 ? (
-            <section
-              data-slot="stage-preview"
-              className="flex flex-col gap-[8px] border-t border-border p-[14px_18px]">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-[12px] gap-y-[4px]">
-                <p className="text-[13px] font-medium">Preview</p>
-                <p className="hidden text-[12px] text-muted-foreground sm:block">
-                  Click a stage to edit it.
-                </p>
-              </div>
-              <StageJourney
-                stages={graphStages}
-                members={members.map((member) => ({
-                  id: member.id,
-                  name: labels.get(member.id) ?? member.id,
-                  avatar: member.avatar,
-                }))}
-                triggerMemberId={triggerMemberId}
-                triggerDisabled
-                warningStageIds={warningIds}
-                errorStageIds={errorIds}
-                onPickTrigger={() => {}}
-                onOpenStage={setSelectedId}
-                onAddStage={addStage}
-              />
-            </section>
-          ) : null}
-        </Expand>
+          <Expand id={previewId} open={previewOpen}>
+            {draft.length > 0 ? (
+              <section
+                data-slot="stage-preview"
+                className="flex flex-col gap-[8px] border-t border-border p-[14px_18px]">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-[12px] gap-y-[4px]">
+                  <p className="text-[13px] font-medium">Preview</p>
+                  <p className="hidden text-[12px] text-muted-foreground sm:block">
+                    Click a stage to edit it.
+                  </p>
+                </div>
+                <StageJourney
+                  stages={graphStages}
+                  members={members.map((member) => ({
+                    id: member.id,
+                    name: labels.get(member.id) ?? member.id,
+                    avatar: member.avatar,
+                  }))}
+                  triggerMemberId={triggerMemberId}
+                  triggerDisabled
+                  warningStageIds={warningIds}
+                  errorStageIds={errorIds}
+                  onPickTrigger={() => {}}
+                  onOpenStage={setSelectedId}
+                  onAddStage={addStage}
+                />
+              </section>
+            ) : null}
+          </Expand>
 
-        {narrow ? null : (
-          <div
-            data-slot="stage-footer"
-            className="flex items-center gap-[8px] border-t border-border px-[14px] py-[10px]">
-            {previewToggle}
-            <Button
-              type="button"
-              variant="ghost"
-              className="ml-auto"
-              onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={confirm}>
-              Done
-            </Button>
-          </div>
-        )}
-      </div>
-    </Dialog>
+          {narrow ? null : (
+            <div
+              data-slot="stage-footer"
+              className="flex items-center gap-[8px] border-t border-border px-[14px] py-[10px]">
+              {previewToggle}
+              <Button
+                type="button"
+                variant="ghost"
+                className="ml-auto"
+                onClick={close}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={confirm}>
+                Done
+              </Button>
+            </div>
+          )}
+          <ConfirmDialog
+            open={asking === 'moved'}
+            title="The stages changed elsewhere"
+            confirmLabel="Save mine"
+            busyLabel="Saving…"
+            asks={savedAs(stages ?? [])}
+            alternative={{
+              label: 'Use the new ones',
+              busyLabel: 'Loading…',
+              busy: false,
+              onPress: () => {
+                setAsking(null);
+                startFrom([...(stages ?? [])], selectedId);
+              },
+            }}
+            onCancel={() => setAsking(null)}
+            onConfirm={() => {
+              setAsking(null);
+              onSave(normalized(draft));
+            }}>
+            <p className="m-0">
+              Something else changed this team’s stages while you edited them.
+              Saving yours replaces that change; using the new ones drops your
+              edits.
+            </p>
+            <p data-slot="stages-difference" className="m-0 mt-[8px]">
+              {differenceOf(opened.stages, stages ?? [])}
+            </p>
+          </ConfirmDialog>
+        </div>
+      </Dialog>
+      <DialogTakesBackContext.Provider value={false}>
+        <ConfirmDialog
+          open={open && asking === 'discard'}
+          title="Discard your changes?"
+          confirmLabel="Discard"
+          busyLabel="Discarding…"
+          cancelLabel="Keep editing"
+          onCancel={() => setAsking(null)}
+          onConfirm={() => {
+            setAsking(null);
+            onClose();
+          }}>
+          What you changed in the stages is not saved and will be lost.
+        </ConfirmDialog>
+      </DialogTakesBackContext.Provider>
+    </>
   );
 }
 
@@ -757,7 +899,7 @@ function StageMoveMenu({
 
 function StageRow({
   stage,
-  index,
+  number,
   title,
   people,
   selected,
@@ -772,7 +914,7 @@ function StageRow({
   onDragStart,
 }: {
   stage: TeamStage;
-  index: number;
+  number: string;
   title: string;
   people: AvatarPerson[];
   selected: boolean;
@@ -814,7 +956,7 @@ function StageRow({
               ? 'bg-primary text-primary-foreground'
               : 'bg-muted text-muted-foreground',
           )}>
-          {index + 1}
+          {number}
         </span>
         <span
           data-slot="stage-row-title"
@@ -844,7 +986,7 @@ function StageRow({
 
 function StageChip({
   stage,
-  index,
+  number,
   title,
   selected,
   hasError,
@@ -853,7 +995,7 @@ function StageChip({
   onSelect,
 }: {
   stage: TeamStage;
-  index: number;
+  number: string;
   title: string;
   selected: boolean;
   hasError: boolean;
@@ -874,7 +1016,7 @@ function StageChip({
             : 'text-muted-foreground',
         )}
         onClick={onSelect}>
-        <span className="text-[12px] tabular-nums text-hint">{index + 1}</span>
+        <span className="text-[12px] tabular-nums text-hint">{number}</span>
         <span data-slot="stage-row-title">{title}</span>
         {hasError ? (
           <TriangleAlert
@@ -991,6 +1133,7 @@ function StageForm({
 }): React.JSX.Element {
   const others = stages.filter((other) => other.id !== stage.id);
   const next = stage.next ?? [];
+  const numbers = stageNumbersOf(stages);
   const at = (
     field: FormField,
   ): { errors: StageIssue[]; warnings: StageIssue[] } => ({
@@ -1115,6 +1258,7 @@ function StageForm({
           ) : (
             <NextStageChips
               stages={stages}
+              numbers={numbers}
               others={others}
               next={next}
               onToggle={onToggleNext}
@@ -1147,7 +1291,7 @@ function withStageAdded(draft: readonly TeamStage[]): {
   id: string;
 } {
   const title = `Stage ${draft.length + 1}`;
-  const id = stageIdFor(title, new Set(draft.map((stage) => stage.id)));
+  const id = nextStageId(draft);
   const last = draft[draft.length - 1];
   const follows = last !== undefined && (last.next?.length ?? 0) === 0;
   return {
@@ -1165,17 +1309,19 @@ function withStageAdded(draft: readonly TeamStage[]): {
 
 function NextStageChips({
   stages,
+  numbers,
   others,
   next,
   onToggle,
 }: {
   stages: readonly TeamStage[];
+  numbers: ReadonlyMap<string, string>;
   others: readonly TeamStage[];
   next: readonly string[];
   onToggle: (id: string) => void;
 }): React.JSX.Element {
   const describe = (stage: TeamStage): string =>
-    `${stages.findIndex((other) => other.id === stage.id) + 1} · ${stageTitle(stage)}`;
+    `${numbers.get(stage.id) ?? ''} · ${stageTitle(stage)}`;
   const addable = others.filter((other) => !next.includes(other.id));
   return (
     <div

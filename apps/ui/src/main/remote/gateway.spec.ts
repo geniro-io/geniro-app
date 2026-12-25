@@ -8,9 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { IpcRegistry } from '../ipc-registry';
+import {
+  REMOTE_CSRF_HEADER,
+  REMOTE_ROUTE_BRIDGE,
+  REMOTE_SESSION_COOKIE,
+} from '../../shared/remote';
+import { ALLOW_REMOTELY, IpcRegistry } from '../ipc-registry';
+import { afterRemoteAnswer } from './after-answer';
 import { DeviceRegistry } from './device-registry';
 import { type GatewayOptions, RemoteGateway } from './gateway';
 import { Pairing } from './pairing';
@@ -70,12 +76,13 @@ function rawRequest(
 function rawUpgrade(
   port: number,
   host: string,
+  path = '/ws',
 ): Promise<{ gotResponse: boolean; closed: boolean }> {
   return new Promise((resolve, reject) => {
     const socket = netConnect(port, '127.0.0.1', () => {
       socket.write(
         [
-          'GET /ws HTTP/1.1',
+          `GET ${path} HTTP/1.1`,
           `Host: ${host}`,
           'Connection: Upgrade',
           'Upgrade: websocket',
@@ -289,6 +296,33 @@ describe('RemoteGateway: host guard', () => {
 
     expect(response.status).not.toBe(403);
   });
+});
+
+describe('RemoteGateway: an address that is not one', () => {
+  it.each(['//', '//%', '//:x/'])(
+    'answers %s with a refusal and keeps serving everyone else',
+    async (path) => {
+      const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));
+      writeFileSync(join(staticRoot, 'index.html'), '<html>ok</html>');
+      const gateway = new RemoteGateway(makeGatewayOptions(staticRoot));
+      gateways.push(gateway);
+      await gateway.start();
+      const port = gateway.port()!;
+
+      const refused = await rawRequest(port, { path, host: ALLOWED_HOST_NAME });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      expect(refused.status).toBeLessThan(500);
+
+      const upgrade = await rawUpgrade(port, ALLOWED_HOST_NAME, path);
+      expect(upgrade).toEqual({ gotResponse: false, closed: true });
+
+      const page = await rawRequest(port, {
+        path: '/',
+        host: ALLOWED_HOST_NAME,
+      });
+      expect(page).toMatchObject({ status: 200, body: '<html>ok</html>' });
+    },
+  );
 });
 
 describe('RemoteGateway: static serving', () => {
@@ -585,7 +619,13 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
   /** A raw request that also carries a Cookie (and optionally an Origin) header, which `rawRequest` does not. */
   function requestWithCookie(
     port: number,
-    options: { path: string; host: string; cookie?: string; origin?: string },
+    options: {
+      path: string;
+      host: string;
+      cookie?: string;
+      origin?: string;
+      method?: string;
+    },
   ): Promise<RawResponse> {
     return new Promise((resolve, reject) => {
       const headers: Record<string, string> = { host: options.host };
@@ -596,7 +636,13 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
         headers.origin = options.origin;
       }
       const req = httpRequest(
-        { host: '127.0.0.1', port, path: options.path, headers },
+        {
+          host: '127.0.0.1',
+          port,
+          path: options.path,
+          method: options.method,
+          headers,
+        },
         (res) => {
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -815,6 +861,69 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
    * the paired cookie to what it sends here. `/ws` refused such a page on its
    * Origin; `/v1` did not ask.
    */
+  it('keeps an MCP Check and a plugin button open past the ordinary window, and still lets go of every other route a silent daemon holds', async () => {
+    const daemon = createServer((_req, res) => {
+      setTimeout(() => res.writeHead(200).end('{"status":"failed"}'), 500);
+    });
+    plainServers.push(daemon);
+    await new Promise<void>((resolve) => {
+      daemon.listen(0, '127.0.0.1', resolve);
+    });
+    const daemonPort = (daemon.address() as { port: number }).port;
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-gateway-registry-'));
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(dir, 'remote-devices.json'),
+    });
+    deviceRegistry.add({ token: 'check-session', label: 'phone' });
+    const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));
+    writeFileSync(join(staticRoot, 'index.html'), '<html></html>');
+    const gateway = new RemoteGateway(
+      makeGatewayOptions(staticRoot, {
+        deviceRegistry,
+        responseTimeouts: {
+          ordinaryMs: 150,
+          mcpCheckMs: 3_000,
+          pluginRunMs: 3_000,
+          pluginPressMs: 3_000,
+        },
+        daemonHandle: () => ({
+          host: '127.0.0.1',
+          port: daemonPort,
+          token: 'daemon-secret',
+          version: '1.0.0',
+          startedAt: new Date(0).toISOString(),
+        }),
+      }),
+    );
+    gateways.push(gateway);
+    await gateway.start();
+    const port = gateway.port()!;
+    const ask = (method: string, path: string) =>
+      requestWithCookie(port, {
+        method,
+        path,
+        host: `${ALLOWED_HOST_NAME}:${port}`,
+        cookie: 'geniro_remote=check-session',
+      });
+
+    const check = await ask(
+      'POST',
+      '/v1/mcp-registry/servers/global/linear/check',
+    );
+    const press = await ask('POST', '/v1/plugins/deploys/buttons/deploy/press');
+    const listing = await ask('GET', '/v1/mcp-registry/servers');
+    const move = await ask(
+      'POST',
+      '/v1/mcp-registry/servers/global/linear/move',
+    );
+
+    expect(check.status).toBe(200);
+    expect(check.body).toBe('{"status":"failed"}');
+    expect(press.status).toBe(200);
+    expect(listing.status).toBe(502);
+    expect(move.status).toBe(502);
+  });
+
   it('refuses /v1 from a foreign Origin even with a paired cookie, without reaching the daemon', async () => {
     const { port, daemonRequests } = await pairedGatewayWithDaemon();
     const host = `${ALLOWED_HOST_NAME}:${port}`;
@@ -837,6 +946,40 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       expect(refused.status, origin).toBe(403);
     }
     expect(daemonRequests()).toBe(0);
+  });
+
+  it('refuses /v1 from a page another LAN machine serves on the gateway’s port, without reaching the daemon', async () => {
+    const { port, daemonRequests } = await pairedGatewayWithDaemon();
+
+    for (const [host, origin] of [
+      [`${ALLOWED_HOST_NAME}:${port}`, `http://192.168.1.99:${port}`],
+      [`${ALLOWED_HOST_NAME}:${port}`, `http://other-mac.local:${port}`],
+      [`192.168.1.5:${port}`, `http://192.168.1.99:${port}`],
+      [`192.168.1.5:${port}`, `http://${ALLOWED_HOST_NAME}:${port}`],
+    ] as const) {
+      const refused = await requestWithCookie(port, {
+        path: '/v1/chats',
+        host,
+        cookie: 'geniro_remote=origin-session',
+        origin,
+      });
+      expect(refused.status, `${host} ← ${origin}`).toBe(403);
+    }
+    expect(daemonRequests()).toBe(0);
+  });
+
+  it('admits /v1 from the page the gateway served at its own LAN address', async () => {
+    const { port, daemonRequests } = await pairedGatewayWithDaemon();
+
+    const own = await requestWithCookie(port, {
+      path: '/v1/chats',
+      host: `192.168.1.5:${port}`,
+      cookie: 'geniro_remote=origin-session',
+      origin: `http://192.168.1.5:${port}`,
+    });
+
+    expect(own.status).toBe(200);
+    expect(daemonRequests()).toBe(1);
   });
 
   it('admits /v1 from the gateway’s own origin, from an open tunnel’s public origin, and with no Origin at all', async () => {
@@ -929,6 +1072,9 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       });
 
     await upgrade(`http://${ALLOWED_HOST_NAME}`);
+    expect(daemonConnections).toBe(0);
+
+    await upgrade(`http://192.168.1.99:${port}`);
     expect(daemonConnections).toBe(0);
 
     await upgrade(`http://${ALLOWED_HOST_NAME}:${port}`);
@@ -1209,5 +1355,121 @@ describe('RemoteGateway: a proxied /ws that stays open', () => {
       stolenSocket.socket.destroy();
       keptSocket.socket.destroy();
     }
+  });
+});
+
+describe('RemoteGateway: a call that closes the gateway', () => {
+  it('answers the device that asked before it stops listening', async () => {
+    const pairing = new Pairing();
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(
+        mkdtempSync(join(tmpdir(), 'geniro-gateway-registry-')),
+        'remote-devices.json',
+      ),
+    });
+    const token = pairing.mintSessionToken();
+    deviceRegistry.add({ token, label: 'Phone' });
+    const ipcRegistry = new IpcRegistry();
+    const gateway = new RemoteGateway(
+      makeGatewayOptions(tmpdir(), { pairing, deviceRegistry, ipcRegistry }),
+    );
+    gateways.push(gateway);
+    ipcRegistry.register('turn-off', ALLOW_REMOTELY, () => {
+      expect(afterRemoteAnswer(() => gateway.stop())).toBe(true);
+      return 'saved';
+    });
+    await gateway.start();
+    const port = gateway.port();
+
+    const response = await fetch(
+      `http://127.0.0.1:${port}${REMOTE_ROUTE_BRIDGE}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `${REMOTE_SESSION_COOKIE}=${token}`,
+          [REMOTE_CSRF_HEADER]: '1',
+        },
+        body: JSON.stringify({ channel: 'turn-off', args: [] }),
+      },
+    );
+
+    expect(await response.json()).toEqual({ value: 'saved' });
+    await vi.waitFor(() => expect(gateway.port()).toBeNull(), {
+      timeout: 5_000,
+    });
+  });
+});
+
+describe('RemoteGateway: the Origin check on its own routes', () => {
+  function postBridge(
+    port: number,
+    options: { host: string; origin?: string },
+  ): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const body = JSON.stringify({ channel: 'geniro:ensureDaemon', args: [] });
+      const headers: Record<string, string> = {
+        host: options.host,
+        cookie: `${REMOTE_SESSION_COOKIE}=bridge-session`,
+        [REMOTE_CSRF_HEADER]: '1',
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(body)),
+      };
+      if (options.origin !== undefined) {
+        headers.origin = options.origin;
+      }
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: REMOTE_ROUTE_BRIDGE,
+          method: 'POST',
+          headers,
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
+  it('refuses the bridge from a foreign Origin even with a paired cookie, and runs nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-gateway-registry-'));
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(dir, 'remote-devices.json'),
+    });
+    deviceRegistry.add({ token: 'bridge-session', label: 'phone' });
+    const ipcRegistry = new IpcRegistry();
+    let starts = 0;
+    ipcRegistry.register('geniro:ensureDaemon', ALLOW_REMOTELY, () => {
+      starts += 1;
+      return null;
+    });
+    const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));
+    const gateway = new RemoteGateway(
+      makeGatewayOptions(staticRoot, { deviceRegistry, ipcRegistry }),
+    );
+    gateways.push(gateway);
+    await gateway.start();
+    const port = gateway.port()!;
+    const host = `${ALLOWED_HOST_NAME}:${port}`;
+
+    for (const origin of [
+      'http://evil.example.com',
+      `http://${ALLOWED_HOST_NAME}:8080`,
+      'null',
+    ]) {
+      expect(await postBridge(port, { host, origin }), origin).toBe(403);
+    }
+    expect(starts).toBe(0);
+
+    expect(await postBridge(port, { host, origin: `http://${host}` })).toBe(
+      200,
+    );
+    expect(await postBridge(port, { host })).toBe(200);
+    expect(starts).toBe(2);
   });
 });

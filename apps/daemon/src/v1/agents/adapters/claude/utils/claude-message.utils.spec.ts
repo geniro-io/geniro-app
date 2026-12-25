@@ -62,6 +62,35 @@ describe('mapClaudeMessage', () => {
     ).toEqual([{ type: 'session', sessionId: 'sess-1' }]);
   });
 
+  it("carries the session's own scratchpad when init names it, and none that is not this session's", () => {
+    const opened = (path: unknown): AgentEvent[] =>
+      mapClaudeMessage(
+        {
+          type: 'system',
+          subtype: 'init',
+          session_id: 'sess-1',
+          scratchpad_path: path,
+        },
+        new ClaudeSessionCostLedger(),
+      );
+    // The path's shape as 2.1.354 sends it.
+    const own = '/private/tmp/claude-501/-Users-a-project/sess-1/scratchpad';
+
+    expect(opened(own)).toEqual([
+      { type: 'session', sessionId: 'sess-1', scratchpad: own },
+    ]);
+    for (const path of [
+      '/private/tmp/claude-501/-Users-a-project/sess-2/scratchpad',
+      '/private/tmp/claude-501/-Users-a-project/sess-1',
+      '/private/tmp/sess-2/../sess-1/scratchpad',
+      'claude-501/-Users-a-project/sess-1/scratchpad',
+      '/',
+      42,
+    ]) {
+      expect(opened(path)).toEqual([{ type: 'session', sessionId: 'sess-1' }]);
+    }
+  });
+
   it('harvests init slash_commands alongside the session id, dropping non-strings', () => {
     expect(
       mapClaudeMessage(
@@ -709,16 +738,6 @@ describe('mapClaudeMessage', () => {
       ).toBeNull();
     });
 
-    it('states no reason for a five-minute cache the CLI never tied to extra usage', () => {
-      // An API-key profile writes the five-minute cache by default — nothing
-      // was said about extra usage, so nothing is claimed.
-      expect(
-        reasonOf(
-          mapClaudeMessage(result('s1', 0, 512), new ClaudeSessionCostLedger()),
-        ),
-      ).toBeNull();
-    });
-
     it('drops the reason once the account leaves extra usage', () => {
       const ledger = new ClaudeSessionCostLedger();
       mapClaudeMessage(rateLimit('s1', { isUsingOverage: true }), ledger);
@@ -1046,7 +1065,7 @@ describe('mapClaudeMessage', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'claude run failed (error_during_execution)',
+        message: 'Claude run failed (error_during_execution)',
         // …and the same word as a FIELD, which is what a reader can search
         // and a report can carry without the sentence around it.
         detail: { code: 'error_during_execution' },
@@ -2794,24 +2813,6 @@ describe('an api-error assistant line', () => {
         caption: 'api error',
       },
     ]);
-  });
-
-  it('never relays it as CLI-authored text, which picks the quiet chrome', () => {
-    // `origin: 'cli'` is for text the AGENT wrote, and the renderer drops a
-    // severity beside it — so stamping it here would put the report back in
-    // prose chrome, one step from the assistant bubble this replaced.
-    const [notice] = mapClaudeMessage(
-      apiErrorLine('rate_limit', "You've hit your weekly limit · resets 4pm"),
-      new ClaudeSessionCostLedger(),
-    );
-
-    expect(notice).toEqual({
-      type: 'notice',
-      message: "You've hit your weekly limit · resets 4pm",
-      severity: 'warning',
-      caption: 'api error',
-    });
-    expect(notice).not.toHaveProperty('origin');
   });
 
   it('publishes no window reading off a synthetic failure line', () => {

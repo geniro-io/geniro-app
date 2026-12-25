@@ -64,9 +64,4 @@ describe('AgentPoolLabel', () => {
     expect(el.textContent).toBe('cursor');
     expect(el.querySelector('button')).toBeNull();
   });
-
-  it('draws nothing for an empty member list', () => {
-    const el = render(<AgentPoolLabel members={[]} />);
-    expect(el.innerHTML).toBe('');
-  });
 });

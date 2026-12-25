@@ -77,12 +77,15 @@ import { AgentVersionService } from './services/agent-version.service';
 import { AgentVocabularyService } from './services/agent-vocabulary.service';
 import { AnalysisBroker } from './services/analysis.broker';
 import { AnalysisReportsService } from './services/analysis-reports.service';
+import { AnswerOutbox } from './services/answer-outbox.service';
 import { ApprovalRegistry } from './services/approval-registry';
 import { ArchiveLessonsRegistry } from './services/archive-lessons.registry';
 import { ArtifactBroker } from './services/artifact.broker';
 import { ArtifactPageService } from './services/artifact-page.service';
+import { ArtifactPreviewService } from './services/artifact-preview.service';
 import { ArtifactStoreService } from './services/artifact-store.service';
 import { AttachmentStoreService } from './services/attachment-store.service';
+import { AutopilotSlotHolds } from './services/autopilot-slot-holds.service';
 import { BrowserBroker } from './services/browser.broker';
 import { CacheResetService } from './services/cache-reset.service';
 import { CardReportsService } from './services/card-reports.service';
@@ -109,6 +112,7 @@ import { CodeModeBroker } from './services/code-mode.broker';
 import { CommandCenterBroker } from './services/command-center.broker';
 import { CommandCenterOpsBroker } from './services/command-center-ops.broker';
 import { CommandEndWakeService } from './services/command-end-wake.service';
+import { CommitAttributionService } from './services/commit-attribution.service';
 import { ComparisonBroker } from './services/comparison.broker';
 import { ConfigDirPinService } from './services/config-dir-pin.service';
 import { ContextWindowStore } from './services/context-window.store';
@@ -124,6 +128,7 @@ import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
 import { HeldWorkService } from './services/held-work.service';
+import { HostCallWaits } from './services/host-call-waits';
 import { HostToolResultLedger } from './services/host-tool-result.ledger';
 import { HostWakeBus } from './services/host-wake.bus';
 import { HostWakeChatDelivery } from './services/host-wake-chat-delivery.service';
@@ -131,6 +136,8 @@ import { InterruptedSpendService } from './services/interrupted-spend.service';
 import { ItemCallIndexService } from './services/item-call-index.service';
 import { ItemSeqAllocator } from './services/item-seq.allocator';
 import { KnowledgeItemsService } from './services/knowledge-items.service';
+import { KnowledgeManageCard } from './services/knowledge-manage-card';
+import { LocalFileService } from './services/local-file.service';
 import { LocalImageService } from './services/local-image.service';
 import { McpGatewayDirectory } from './services/mcp-gateway-directory';
 import { McpHarvestStore } from './services/mcp-harvest.store';
@@ -199,6 +206,7 @@ import {
 } from './services/run-process-reaper.service';
 import { RunProcessSweep } from './services/run-process-sweep.service';
 import { RunProcessesService } from './services/run-processes.service';
+import { RunScripts } from './services/run-scripts.registry';
 import { RunStateService } from './services/run-state.service';
 import { RunTeardownService } from './services/run-teardown.service';
 import { RunWriteQueue } from './services/run-write.queue';
@@ -207,6 +215,7 @@ import {
   type SavedLoginRunner,
   SavedLoginService,
 } from './services/saved-login.service';
+import { ScriptWaits } from './services/script-waits.registry';
 import { SessionTranscriptsService } from './services/session-transcripts.service';
 import { ShellOutputService } from './services/shell-output.service';
 import { SkillHarvestStore } from './services/skill-harvest.store';
@@ -230,6 +239,7 @@ import { ThreadOverviewService } from './services/thread-overview.service';
 import { ThreadReaderService } from './services/thread-reader.service';
 import { ThreadTimelineService } from './services/thread-timeline.service';
 import { TurnFolderService } from './services/turn-folder.service';
+import { UnmeasuredContextStore } from './services/unmeasured-context.store';
 import { UnrecordedSpendStore } from './services/unrecorded-spend.store';
 import { UserQuestionBroker } from './services/user-question.broker';
 import { WallWorkService } from './services/wall-work.service';
@@ -280,6 +290,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   providers: [
     DesktopOnlyGuard,
+    CommitAttributionService,
     AgentOptionsService,
     GeniroToolsModeService,
     ArchiveLessonsRegistry,
@@ -379,6 +390,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     MonitorStopNoteDao,
     MonitorStopNotes,
     MonitorAnnouncer,
+    ScriptWaits,
+    RunScripts,
     MonitorChatDelivery,
     MonitorOutcomeSweep,
     StrandedWorkReconcileService,
@@ -412,6 +425,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     PullRequestLifecycleService,
     PullRequestAfterDoneService,
     HostWakeBus,
+    HostCallWaits,
+    AnswerOutbox,
     HostWakeChatDelivery,
     {
       provide: CommandEndWakeService,
@@ -421,7 +436,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunNoticeWriter,
     WriteFailureNotices,
     RunLiveWork,
+    AutopilotSlotHolds,
     ArtifactPageService,
+    ArtifactPreviewService,
     PlanBroker,
     NotifyBroker,
     CacheResetService,
@@ -446,6 +463,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatExportService,
     ChatMetricsService,
     ChatTitleService,
+    LocalFileService,
     LocalImageService,
     // Factories because the trailing options bags are test seams, not DI tokens.
     { provide: SkillHarvestStore, useFactory: () => new SkillHarvestStore() },
@@ -601,8 +619,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     // is `@Optional()` and arrives empty here.
     ModelPriceCatalog,
     PartialStreamService,
-    // The live plane's durable halves — `Run.unrecordedSpend` and `Run.delegateSpend`.
+    // The live plane's durable halves — `Run.unrecordedSpend`, `Run.delegateSpend` and `Run.unmeasuredContext`.
     UnrecordedSpendStore,
+    UnmeasuredContextStore,
     InterruptedSpendService,
     DelegateSpendStore,
     PromptCacheKeepAliveService,
@@ -711,6 +730,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunGroupsService,
     SaveGroupCard,
     DeleteGroupCard,
+    KnowledgeManageCard,
     ShellOutputService,
     ItemSeqAllocator,
     RunWriteQueue,
@@ -800,6 +820,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
   ],
   exports: [
+    CommitAttributionService,
+    ScriptWaits,
+    RunScripts,
     // For code mode's `fs`, which reads the worktrees a run's own calls name.
     RunNamedPathsService,
     AnalysisBroker,
@@ -821,6 +844,10 @@ import { defaultSpawn } from './utils/spawn-cli';
     // For `McpModule`'s MCP host, which files each result it serves here for a
     // CLI that reports none (`HostToolResultLedger`).
     HostToolResultLedger,
+    // For the same host: a call it holds open pauses its turn's silence deadline.
+    HostCallWaits,
+    // For the boot, and the team cards whose answers wait on a member's turn.
+    AnswerOutbox,
     ApprovalRegistry,
     // Exported for `McpModule` (`v1/mcp`): its MCP host serves the
     // `ask_user_question` tool through this broker, and the turn that can
@@ -881,6 +908,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     HostWakeBus,
     // For the team executor, which wakes a member whose command ended after its turn.
     CommandEndWakeService,
+    // For the team executor, whose lead's wake leaves out the task-list line
+    // once that lead's list holds open tasks.
+    TaskListCaptureService,
     WriteFailureNotices,
     // For the team module, which reports its runs' blocked conversations.
     AgentActivityService,
@@ -907,6 +937,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     QuestionAttachmentsService,
     // For v1/shares, which encrypts the same document a saved file carries.
     ArtifactPageService,
+    ArtifactPreviewService,
     PlanBroker,
     NotifyBroker,
     PartialStreamService,
@@ -971,6 +1002,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // Exported for the tasks module: a card's description holds pictures too —
     // a pasted screenshot, a diagram dropped in — and how a local picture
     // reaches the screen has ONE reader in this app.
+    LocalFileService,
     LocalImageService,
     ItemDao,
     NodeStateDao,

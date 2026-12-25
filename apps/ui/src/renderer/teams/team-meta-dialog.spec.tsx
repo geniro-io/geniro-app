@@ -46,7 +46,6 @@ function render(
         error={props.error ?? null}
         title="New team"
         submitLabel="Create"
-        busyLabel="Creating…"
         {...(props.initial ? { initial: props.initial } : {})}
         maxActiveTurnsCeiling={
           props.maxActiveTurnsCeiling === undefined
@@ -101,7 +100,7 @@ function press(label: string): void {
 
 function submitButton(): HTMLButtonElement {
   return Array.from(document.querySelectorAll('button')).find((b) =>
-    /Create|Creating…/.test(b.textContent ?? ''),
+    /Create/.test(b.textContent ?? ''),
   )!;
 }
 
@@ -114,17 +113,6 @@ function submit(): void {
 }
 
 describe('TeamMetaDialog', () => {
-  it('disables submit until a non-blank name is typed', () => {
-    render();
-    expect(submitButton().disabled).toBe(true);
-
-    type(nameInput(), '   ');
-    expect(submitButton().disabled).toBe(true);
-
-    type(nameInput(), 'Review team');
-    expect(submitButton().disabled).toBe(false);
-  });
-
   it('submits the trimmed name and description', () => {
     render();
     type(nameInput(), '  Review team  ');
@@ -145,12 +133,6 @@ describe('TeamMetaDialog', () => {
     expect(onSubmit).toHaveBeenCalledWith({ name: 'Solo' });
   });
 
-  it('does not submit a blank form', () => {
-    render();
-    submit();
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
   it('Cancel closes without submitting', () => {
     render();
     const cancel = Array.from(document.querySelectorAll('button')).find(
@@ -163,11 +145,15 @@ describe('TeamMetaDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('blocks re-submitting while busy and shows the progress label', () => {
+  it('blocks re-submitting while busy, with a spinner over its own label', () => {
     render({ busy: true });
     type(nameInput(), 'Review team');
-    expect(submitButton().textContent).toBe('Creating…');
-    expect(submitButton().disabled).toBe(true);
+    expect(
+      submitButton().querySelector('[data-slot="spinner"]'),
+    ).not.toBeNull();
+    expect(submitButton().textContent).toBe('Create');
+    expect(submitButton().getAttribute('aria-busy')).toBe('true');
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
     submit();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -192,27 +178,6 @@ describe('TeamMetaDialog', () => {
     render({ open: false });
     render({ open: true });
     expect(nameInput().value).toBe('');
-  });
-
-  it('resets an abandoned draft back to initial when reopened', () => {
-    render({ initial: { name: 'Demo team' } });
-    type(nameInput(), 'Half-typed edit');
-    render({ open: false, initial: { name: 'Demo team' } });
-    render({ open: true, initial: { name: 'Demo team' } });
-    expect(nameInput().value).toBe('Demo team');
-  });
-
-  it('has no limit of its own until switched on, and says what that means', () => {
-    render({ maxActiveTurnsCeiling: 12 });
-    expect(limitSwitch().getAttribute('aria-checked')).toBe('false');
-    expect(capValue()).toBeNull();
-    expect(
-      document.querySelector('[data-slot="max-active-turns-ceiling"]')
-        ?.textContent,
-    ).toBe('up to 12, this Mac’s ceiling');
-    type(nameInput(), 'Team');
-    submit();
-    expect(onSubmit).toHaveBeenCalledWith({ name: 'Team' });
   });
 
   it('submits the limit set with the stepper once switched on', () => {

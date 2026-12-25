@@ -10,6 +10,8 @@ import {
 import { BadRequestException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { buildChildEnv } from '../../agents/utils/child-env';
+import { registerSecret } from '../../diagnostics/utils/redact';
 import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
 import {
@@ -19,8 +21,12 @@ import {
   type McpServerFile,
   type McpServerStatus,
 } from '../mcp-registry.types';
+import { fillEnvReferences } from '../utils/env-references';
 import { gatewayDropsOf } from '../utils/gateway-drops';
 import { secretNamesOf } from '../utils/mcp-server-file';
+import { inOwnFolder } from '../utils/own-folder-launch';
+import { looksSecret } from '../utils/secret-like';
+import { SilentServerRetries } from '../utils/silent-server-retries';
 import {
   McpClientPool,
   type McpConnectionOutcome,
@@ -103,6 +109,14 @@ const SECRETS_CACHE_MS = 30_000;
 const KEYCHAIN_NOT_ANSWERING =
   'macOS isn’t giving Geniro the keys saved for this server, so Geniro can’t use it. Restarting your Mac usually fixes this';
 
+const NETWORK_HINT = 'check your network, others failed too';
+
+/** The advice goes before the address, which a row cuts off when it is long; a turn's note keeps only the clause before the first dash. */
+function withNetworkHint(error: string): string {
+  const [what, ...place] = error.split(' — ');
+  return [what, NETWORK_HINT, ...place].join(' — ');
+}
+
 interface StoredSecrets {
   bundle: McpSecretBundle | null;
   /** The Keychain failed to answer, so whether it holds anything is unknown. */
@@ -122,14 +136,22 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   >();
   private readonly checks = new Map<string, Promise<void>>();
   private readonly checkStarts = new Map<string, number>();
+  /** Servers whose check under way began with a press. */
+  private readonly pressedChecks = new Set<string>();
   private readonly bundles = new Map<
     string,
     { at: number; read: Promise<StoredSecrets> }
   >();
   private readonly settling = new Map<string, Promise<void>>();
+  /** The question each refused connection led to: its outcome and the check that made it both want the answer. */
+  private readonly offerAsks = new WeakMap<
+    McpConnectionOutcome,
+    Promise<boolean>
+  >();
   /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
   private readonly launchRevisions = new Map<string, string>();
   private readonly folderLists = new McpFolderLists();
+  readonly silentRetries = new SilentServerRetries((id) => this.tryAgain(id));
   private changes: Subscription | null = null;
   private stopOutcomes: (() => void) | null = null;
 
@@ -149,6 +171,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       .subscribe(() => this.bundles.clear());
     this.stopOutcomes = this.pool.onOutcome((id) => {
       this.keepOutcome(id);
+      if (this.pool.remoteGaveNoAnswer(id)) {
+        this.silentRetries.start(id);
+      } else {
+        this.silentRetries.stop(id);
+      }
       this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
       void this.settleIfRefused(id).catch(() => undefined);
       void this.askSignInOfferIfRefused(id)
@@ -164,6 +191,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy(): void {
     this.changes?.unsubscribe();
     this.stopOutcomes?.();
+    this.silentRetries.stopAll();
   }
 
   /**
@@ -207,6 +235,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         null,
         null,
       );
+    }
+    const unset = unsetVariablesOf(server);
+    if (unset.length > 0) {
+      return this.state('failed', variablesNotSet(unset), [], null, null);
     }
     const signIn =
       server.auth === 'oauth'
@@ -286,7 +318,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     return this.state(
       current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
-      current?.error ?? null,
+      current?.error && !remembered && this.pool.networkLooksDown(id)
+        ? withNetworkHint(current.error)
+        : (current?.error ?? null),
       [],
       current,
       inventory,
@@ -347,6 +381,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         `${name} is not ready: ${KEYCHAIN_NOT_ANSWERING}`,
       );
     }
+    const unset = unsetVariablesOf(server);
+    if (unset.length > 0) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_READY',
+        `${name} is not ready: ${variablesNotSet(unset)}`,
+      );
+    }
     const revision = revisionOf(id, stored, bundle);
     if (server.kind === 'remote') {
       const headers = valuesOf(server.headers, bundle?.secrets?.headers);
@@ -368,24 +409,26 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         },
       };
     }
+    const command = {
+      id,
+      command: server.command ?? '',
+      args: server.args ?? [],
+      env: valuesOf(server.env, bundle?.secrets?.env),
+      folder,
+    };
     return {
       id,
       revision,
       definition: stored.hash,
       key: `${revision}\u0000${folder}`,
-      command: {
-        id,
-        command: server.command ?? '',
-        args: server.args ?? [],
-        env: valuesOf(server.env, bundle?.secrets?.env),
-        folder,
-      },
+      command:
+        projectId === null ? inOwnFolder(command, this.store.npxDir) : command,
     };
   }
 
   use<T>(
     launch: McpServerLaunch,
-    work: (client: Client) => Promise<T>,
+    work: (client: Client, generation: number) => Promise<T>,
     options?: { listOnly?: boolean },
   ): Promise<T> {
     return this.pool.use(launch, work, options);
@@ -436,18 +479,33 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * Copy key), or a turn about to run with it (`folder`, the turn's), so an
    * outbound call. A check already under way is joined; when it leaves the
    * server as it is now unreached, or fails, the joiner's own runs after it.
+   * The Check press joins only a check a press began: a turn's or an Add's
+   * began earlier, so its deadline would end before the press's own wait, and
+   * its error would be shown as the press's. A press connects on its own.
+   * `whileSilent` is one of {@link SilentServerRetries}: it sends nothing once
+   * its series has ended, however far it was in preparing.
    */
   check(
     projectId: string | null,
     name: string,
     folder?: string,
+    options: { press?: boolean; whileSilent?: boolean } = {},
   ): Promise<void> {
     const id = mcpServerId(projectId, name);
-    const running = this.checks.get(id);
+    const press = options.press === true;
+    const found = this.checks.get(id);
+    const running =
+      found !== undefined && (!press || this.pressedChecks.has(id))
+        ? found
+        : undefined;
     if (running === undefined) {
       this.checkStarts.set(id, Date.now());
+      if (press) {
+        this.pressedChecks.add(id);
+      }
     }
-    const own = (): Promise<void> => this.runCheck(projectId, name, folder);
+    const own = (): Promise<void> =>
+      this.runCheck(projectId, name, folder, press, options.whileSilent);
     const next =
       running === undefined
         ? own()
@@ -460,6 +518,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       if (this.checks.get(id) === check) {
         this.checks.delete(id);
         this.checkStarts.delete(id);
+        this.pressedChecks.delete(id);
         this.events.publish({
           scope: projectId ?? 'global',
           reason: 'changed',
@@ -488,7 +547,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private async runCheck(
     projectId: string | null,
     name: string,
-    turnFolder?: string,
+    turnFolder: string | undefined,
+    press: boolean,
+    whileSilent = false,
   ): Promise<void> {
     const folder =
       turnFolder ??
@@ -497,7 +558,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         : ((await this.projects.get(projectId)).folder ?? homedir()));
     const pressed = turnFolder === undefined;
     let launch = await this.launch(projectId, name, folder, pressed);
-    let inventory = await this.reach(launch);
+    if (whileSilent && !this.silentRetries.running(launch.id)) {
+      return;
+    }
+    let inventory = await this.reach(launch, press);
     const refused = this.refusedToken(launch);
     if (inventory === null && refused !== null) {
       this.oauth.markRejected(launch.id, refused);
@@ -506,21 +570,35 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
       if (renewed !== null) {
         launch = renewed;
-        inventory = await this.reach(launch);
+        inventory = await this.reach(launch, press);
         const again = this.refusedToken(launch);
         if (inventory === null && again !== null) {
           this.oauth.markRefused(launch.id, again);
         }
       }
     }
-    if (inventory === null) {
+    if (inventory === null && this.pool.lastOutcome(launch.id)?.ok === false) {
       this.inventories.delete(launch.id);
-    } else {
-      this.inventories.set(launch.id, { revision: launch.revision, inventory });
     }
     this.keepOutcome(launch.id);
     await this.settleIfRefused(launch.id);
     await this.askSignInOfferIfRefused(launch.id);
+  }
+
+  /** One try of {@link SilentServerRetries}; true only while the last outcome is still no answer. */
+  private async tryAgain(id: string): Promise<boolean> {
+    const { projectId, name } = partsOfId(id);
+    const stored = await this.store.files(projectId).get(name);
+    if (
+      stored?.value?.kind !== 'remote' ||
+      (await this.stateOf(projectId, stored, true)).status !== 'failed'
+    ) {
+      return false;
+    }
+    await this.check(projectId, name, homedir(), { whileSilent: true }).catch(
+      () => undefined,
+    );
+    return this.pool.remoteGaveNoAnswer(id);
   }
 
   private async stillUnreached(
@@ -534,37 +612,52 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  /** Connect, list what the server offers and keep the lists; null when it cannot be reached. */
-  private reach(launch: McpServerLaunch): Promise<McpServerInventory | null> {
+  /**
+   * Connect and list what the server offers; null when it cannot be reached.
+   * The lists and the inventory are kept by the pool's `keep`, so a connect a
+   * press took over, which answers after the press's own, leaves neither.
+   */
+  private reach(
+    launch: McpServerLaunch,
+    fresh: boolean,
+  ): Promise<McpServerInventory | null> {
     return this.pool
       .use(
         launch,
-        async (client) => {
+        async (client): Promise<OfferedLists> => {
           const offers = client.getServerCapabilities() ?? {};
-          const extensions = Object.keys(offers.extensions ?? {});
           const [tools, prompts, resources] = await Promise.all([
             offers.tools ? allTools(client) : null,
             offers.prompts ? client.listPrompts() : null,
             offers.resources ? client.listResources() : null,
           ]);
-          this.rememberList(launch, 'tools', tools ?? []);
-          if (prompts !== null) {
-            this.rememberList(launch, 'prompts', prompts);
-          }
-          if (resources !== null) {
-            this.rememberList(launch, 'resources', resources);
-          }
-          this.rememberList(launch, 'extensions', extensions);
           return {
-            tools: tools?.length ?? 0,
-            prompts: prompts?.prompts.length ?? 0,
-            resources: resources?.resources.length ?? 0,
-            extensions,
+            tools,
+            prompts,
+            resources,
+            extensions: Object.keys(offers.extensions ?? {}),
           };
         },
-        { listOnly: true },
+        {
+          listOnly: true,
+          fresh,
+          keep: (lists) => {
+            this.rememberList(launch, 'tools', lists.tools ?? []);
+            if (lists.prompts !== null) {
+              this.rememberList(launch, 'prompts', lists.prompts);
+            }
+            if (lists.resources !== null) {
+              this.rememberList(launch, 'resources', lists.resources);
+            }
+            this.rememberList(launch, 'extensions', lists.extensions);
+            this.inventories.set(launch.id, {
+              revision: launch.revision,
+              inventory: inventoryOfLists(lists),
+            });
+          },
+        },
       )
-      .catch(() => null);
+      .then(inventoryOfLists, () => null);
   }
 
   /** The OAuth token a launch sent when the server answered it with a 401, else null. */
@@ -617,10 +710,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * A server set to keys or none that answered 401: ask it whether it offers its own
    * sign-in, so its row offers Sign in instead of a key. True once asked.
    */
-  private async askSignInOfferIfRefused(id: string): Promise<boolean> {
-    if (this.pool.lastOutcome(id)?.unauthorized !== true) {
-      return false;
+  private askSignInOfferIfRefused(id: string): Promise<boolean> {
+    const outcome = this.pool.lastOutcome(id);
+    if (outcome?.unauthorized !== true) {
+      return Promise.resolve(false);
     }
+    const asked = this.offerAsks.get(outcome) ?? this.askSignInOffer(id);
+    this.offerAsks.set(outcome, asked);
+    return asked;
+  }
+
+  private async askSignInOffer(id: string): Promise<boolean> {
     const { projectId, name } = partsOfId(id);
     const server = (await this.store.files(projectId).get(name))?.value;
     if (
@@ -652,6 +752,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
 
   /** Stop using a server that is switched off; what is known of it stays. */
   disconnect(id: string): void {
+    this.silentRetries.stop(id);
     this.pool.close(id);
   }
 
@@ -784,6 +885,23 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+/** What one connection listed: null where the server offers none of that kind. */
+interface OfferedLists {
+  tools: Awaited<ReturnType<typeof allTools>> | null;
+  prompts: Awaited<ReturnType<Client['listPrompts']>> | null;
+  resources: Awaited<ReturnType<Client['listResources']>> | null;
+  extensions: string[];
+}
+
+function inventoryOfLists(lists: OfferedLists): McpServerInventory {
+  return {
+    tools: lists.tools?.length ?? 0,
+    prompts: lists.prompts?.prompts.length ?? 0,
+    resources: lists.resources?.resources.length ?? 0,
+    extensions: lists.extensions,
+  };
+}
+
 /** How many entries a kept list result holds under `key`. */
 function lengthOf(value: unknown, key: string): number {
   const list =
@@ -825,19 +943,49 @@ function missingSecrets(
   ];
 }
 
-/** The plain values of the file and the secret ones of the Keychain, merged. */
+/** The plain values of the file, their references filled, and the secret ones of the Keychain, merged. */
 function valuesOf(
   values: McpServerFile['env'],
   secrets: Record<string, string> | undefined,
 ): Record<string, string> {
   const out: Record<string, string> = {};
+  const env = buildChildEnv();
   for (const [key, value] of Object.entries(values ?? {})) {
-    const resolved = typeof value === 'string' ? value : secrets?.[key];
-    if (resolved !== undefined) {
-      out[key] = resolved;
+    if (typeof value === 'string') {
+      const filled = fillEnvReferences(value, env);
+      for (const found of filled.used) {
+        if (looksSecret(key, found)) {
+          registerSecret(found, 'MCP server secret');
+        }
+      }
+      out[key] = filled.value;
+    } else if (secrets?.[key] !== undefined) {
+      out[key] = secrets[key];
     }
   }
   return out;
+}
+
+/** The variables the file's plain values name and a child of the daemon would not have. */
+function unsetVariablesOf(server: McpServerFile): string[] {
+  const plain = [
+    ...Object.values(server.env ?? {}),
+    ...Object.values(server.headers ?? {}),
+  ].filter(
+    (value): value is string =>
+      typeof value === 'string' && value.includes('${'),
+  );
+  if (plain.length === 0) {
+    return [];
+  }
+  const env = buildChildEnv();
+  return [
+    ...new Set(plain.flatMap((value) => fillEnvReferences(value, env).unset)),
+  ];
+}
+
+function variablesNotSet(names: readonly string[]): string {
+  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not set in Geniro’s environment — edit the server and write ${names.length === 1 ? 'its value' : 'their values'}`;
 }
 
 /** Changes with the file's text and its secret values; never holds a value itself. */

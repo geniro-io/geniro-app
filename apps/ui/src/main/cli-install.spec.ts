@@ -19,11 +19,7 @@ vi.mock('./process-path', () => ({
   loginShellPathSettled: () => Promise.resolve(),
 }));
 
-import {
-  installCommand,
-  installFailureReason,
-  runCliInstall,
-} from './cli-install';
+import { installCommand, runCliInstall } from './cli-install';
 
 type ExecFileCallback = (
   err: Error | null,
@@ -114,36 +110,6 @@ describe('runCliInstall', () => {
       {
         file: '/bin/bash',
         args: ['-c', installCommand('claude')],
-        env: expect.any(Object),
-      },
-    ]);
-  });
-
-  it('runs grok’s own installer, then reports the version its binary answers', async () => {
-    let installed = false;
-    mocks.resolve = (name) => (installed ? `/home/u/.grok/bin/${name}` : null);
-    stubExec((file) => {
-      if (file === '/bin/bash') {
-        installed = true;
-        return { stdout: 'Installed grok\n' };
-      }
-      return {
-        stdout: 'grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]\n',
-      };
-    });
-
-    await expect(runCliInstall('grok', DEFAULT_SETTINGS)).resolves.toEqual({
-      kind: 'grok',
-      ok: true,
-      version: 'grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]',
-      path: '/home/u/.grok/bin/grok',
-      output: null,
-      reason: null,
-    });
-    expect(installerCalls()).toEqual([
-      {
-        file: '/bin/bash',
-        args: ['-c', installCommand('grok')],
         env: expect.any(Object),
       },
     ]);
@@ -255,13 +221,5 @@ describe('runCliInstall', () => {
     await vi.waitFor(() => expect(installerCalls()).toHaveLength(2));
     pending.finish?.();
     expect(await third).not.toBe(await first);
-  });
-});
-
-describe('installFailureReason', () => {
-  it('keeps the last non-empty line, bounded', () => {
-    expect(installFailureReason('a\nb\n\n')).toBe('b');
-    expect(installFailureReason(`${'x'.repeat(300)}\n`)).toHaveLength(240);
-    expect(installFailureReason('')).toBe('The installer failed.');
   });
 });

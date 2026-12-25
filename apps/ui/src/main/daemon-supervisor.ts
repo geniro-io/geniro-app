@@ -14,11 +14,14 @@ import {
   resolveDaemonInspect,
   type Settings,
 } from '../shared/contracts';
+import { MemoryFailureListener } from './daemon-memory-failure';
 import {
+  bootStepOf,
   consumeCrashMark,
   DAEMON_COMPACTION_MARK_NAME,
   DAEMON_CRASH_MARK_NAME,
   DAEMON_EXIT_NOTE_NAME,
+  DAEMON_LOCK_NAME,
   DAEMON_MIGRATION_ERROR_NAME,
   DAEMON_MIGRATION_EXIT_CODE,
   DAEMON_STOP_CAUSE_NAME,
@@ -32,11 +35,13 @@ import {
   parseMigratingLine,
   PIDFILE_NAME,
   readDaemonInfo,
+  readLockStartTime,
   readMigrationError,
   stampEntry,
   writeExitNote,
   writeStopCause,
 } from './daemon-pidfile';
+import { neutralEnv } from './probe-env';
 import { adoptLoginShellPath } from './process-path';
 import { withWellKnownDirs } from './resolve-binary';
 import { readSettings } from './settings';
@@ -60,10 +65,19 @@ const START_TIMEOUT_MS = 90_000;
  */
 const COMPACTING_START_TIMEOUT_MS = 30 * 60_000;
 const HEALTH_POLL_INTERVAL_MS = 200;
+/** `-a` runs a program with an application's scheduling priority (macOS). */
+export const TASKPOLICY_PATH = '/usr/sbin/taskpolicy';
+/** Its exit codes for a flag it does not know and a program it cannot run. */
+const TASKPOLICY_REFUSAL_CODES = [64, 66];
+/** A line `taskpolicy` writes itself: it has not become the daemon. */
+const TASKPOLICY_REFUSAL = /^(\/usr\/sbin\/)?taskpolicy: .*/m;
 /** Per-attempt cap on the /health fetch — a wedged-but-listening daemon must
  * not stall start() on undici's multi-minute default. */
 const HEALTH_FETCH_TIMEOUT_MS = 2_000;
 const KILL_CONFIRM_MS = 1_000;
+/** How long the next daemon waits for the last words of one that aborted, whose
+ * stderr something else may hold open. */
+const LAST_WORDS_WAIT_MS = 2_000;
 /**
  * Shutdown-timing invariant across the process boundary: UI grace > daemon
  * registry drain (SHUTDOWN_DRAIN_MS = 5s, apps/daemon …/services/process-registry.ts)
@@ -252,9 +266,7 @@ const TEAM_RUNS_PATH = '/v1/teams/runs';
 /** Where a daemon built before the Workflow → Team rename lists its team runs. */
 const LEGACY_TEAM_RUNS_PATH = '/v1/workflows/runs';
 
-/** Statuses a run is still doing something in. */
-const LIVE_RUN_STATUSES = new Set(['pending', 'running']);
-
+/** A `pending` run is a chat nobody has sent anything in yet: it holds no agent. */
 function hasLiveRun(body: unknown): boolean {
   return (
     Array.isArray(body) &&
@@ -262,7 +274,7 @@ function hasLiveRun(body: unknown): boolean {
       (run) =>
         typeof run === 'object' &&
         run !== null &&
-        LIVE_RUN_STATUSES.has(String((run as { status?: unknown }).status)),
+        (run as { status?: unknown }).status === 'running',
     )
   );
 }
@@ -311,6 +323,8 @@ export function defaultReadStartTime(pid: number): number | null {
     const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      // `Date.parse` cannot read the weekday and month of another locale.
+      env: { ...neutralEnv(), LC_ALL: 'C' },
     });
     const parsed = Date.parse(out.trim());
     return Number.isNaN(parsed) ? null : parsed;
@@ -319,6 +333,15 @@ export function defaultReadStartTime(pid: number): number | null {
     // "cannot confirm", which the caller must not read as confirmation.
     return null;
   }
+}
+
+/** Nothing left to signal: it exited, or was never spawned. */
+function hasEnded(child: ChildProcess): boolean {
+  return (
+    child.pid === undefined ||
+    child.exitCode !== null ||
+    (child.signalCode ?? null) !== null
+  );
 }
 
 function delay(ms: number): Promise<void> {
@@ -363,7 +386,10 @@ export interface DaemonSupervisorOptions {
   checkIdentity?: (handle: DaemonHandle) => Promise<boolean>;
   checkBusy?: (handle: DaemonHandle) => Promise<boolean>;
   readStartTime?: (pid: number) => number | null;
+  /** The start `daemon.lock` records for `pid`, or null. */
+  readLockStartTime?: (pid: number) => number | null;
   killPid?: (pid: number, signal: NodeJS.Signals) => void;
+  platform?: NodeJS.Platform;
   resolveEntry?: () => string;
   bundledVersion?: (entry: string) => string | null;
   removePidfile?: (path: string) => void;
@@ -465,6 +491,9 @@ function migrationFailureText(report: DaemonMigrationError | null): string {
   return `${at}: ${report.message}${copies}`;
 }
 
+/** `taskpolicy` never ran the daemon, so a plain start cannot make a second one. */
+class TaskpolicyRefusedError extends Error {}
+
 /**
  * A start the daemon refused because a migration of the user's data failed — a
  * database step rolled back, or a file step stopped after the database
@@ -505,7 +534,11 @@ export class DaemonSupervisor {
   private servingSince = 0;
   private respawnAttempts = 0;
   private respawnTimer: ReturnType<typeof setTimeout> | null = null;
+  private taskpolicyRefused = false;
+  /** Pending while an aborted daemon's last words are still being read. */
+  private lastWords: Promise<void> | null = null;
 
+  private readonly platform: NodeJS.Platform;
   private readonly spawn: typeof nodeSpawn;
   private readonly readInfo: (path: string) => DaemonInfo | null;
   private readonly isAlive: (pid: number) => boolean;
@@ -516,6 +549,7 @@ export class DaemonSupervisor {
   private readonly checkIdentity: (handle: DaemonHandle) => Promise<boolean>;
   private readonly checkBusy: (handle: DaemonHandle) => Promise<boolean>;
   private readonly readStartTime: (pid: number) => number | null;
+  private readonly readLockStartTime: (pid: number) => number | null;
   private readonly killPid: (pid: number, signal: NodeJS.Signals) => void;
   private readonly resolveEntry: () => string;
   private readonly bundledVersion: (entry: string) => string | null;
@@ -543,12 +577,20 @@ export class DaemonSupervisor {
 
   constructor(options: DaemonSupervisorOptions = {}) {
     this.spawn = options.spawn ?? nodeSpawn;
+    this.platform = options.platform ?? process.platform;
     this.readInfo = options.readDaemonInfo ?? readDaemonInfo;
     this.isAlive = options.isAlive ?? defaultIsAlive;
     this.checkHealth = options.checkHealth ?? defaultCheckHealth;
     this.checkIdentity = options.checkIdentity ?? defaultCheckIdentity;
     this.checkBusy = options.checkBusy ?? defaultCheckBusy;
     this.readStartTime = options.readStartTime ?? defaultReadStartTime;
+    this.readLockStartTime =
+      options.readLockStartTime ??
+      ((pid) =>
+        readLockStartTime(
+          join(app.getPath('userData'), DAEMON_LOCK_NAME),
+          pid,
+        ));
     this.killPid =
       options.killPid ?? ((pid, signal) => process.kill(pid, signal));
     this.resolveEntry = options.resolveEntry ?? resolveDaemonEntry;
@@ -691,13 +733,7 @@ export class DaemonSupervisor {
    */
   private confirmIdentity(existing: DaemonInfo): boolean {
     const actual = this.readStartTime(existing.pid);
-    if (actual === null) {
-      return false;
-    }
-    return (
-      Math.abs(actual - existing.pidStartedAtMs) <=
-      PROCESS_IDENTITY_TOLERANCE_MS
-    );
+    return actual !== null && this.startedAsRecorded(existing, actual);
   }
 
   /**
@@ -712,9 +748,16 @@ export class DaemonSupervisor {
    */
   private isRecycledPid(existing: DaemonInfo): boolean {
     const actual = this.readStartTime(existing.pid);
-    return (
-      actual !== null &&
-      Math.abs(actual - existing.pidStartedAtMs) > PROCESS_IDENTITY_TOLERANCE_MS
+    return actual !== null && !this.startedAsRecorded(existing, actual);
+  }
+
+  // An older daemon put node's own start in its pidfile, seconds late on a
+  // starved Mac; its `daemon.lock` holds the kernel's.
+  private startedAsRecorded(existing: DaemonInfo, actual: number): boolean {
+    return [existing.pidStartedAtMs, this.readLockStartTime(existing.pid)].some(
+      (recorded) =>
+        recorded !== null &&
+        Math.abs(actual - recorded) <= PROCESS_IDENTITY_TOLERANCE_MS,
     );
   }
 
@@ -769,7 +812,12 @@ export class DaemonSupervisor {
         return held;
       }
       const child = this.child;
-      if (this.owned && child !== null && child.exitCode === null) {
+      if (
+        this.owned &&
+        child !== null &&
+        child.exitCode === null &&
+        !(await this.exitsWithin(child, this.shutdownGraceMs))
+      ) {
         // Ours, alive, and not answering — busy, or wedged; from here the two
         // look the same. Failing closed is the answer the adopt path below
         // gives a stranger in this state, and for the same reason: a daemon
@@ -1021,9 +1069,6 @@ export class DaemonSupervisor {
     if (app.isPackaged) {
       await adoptLoginShellPath();
     }
-    if (this.stopping) {
-      throw new Error('daemon supervisor stopped before daemon spawn');
-    }
     // Settings cliPaths overrides ride the daemon env (GENIRO_-prefixed, so
     // they are stripped from every agent child); the daemon resolves them into
     // the spawn command for headless turns and for the handoff invocation it
@@ -1044,24 +1089,65 @@ export class DaemonSupervisor {
     )
       ? [`--inspect=127.0.0.1:${DAEMON_INSPECT_PORT}`]
       : [];
-    const child = this.spawn(process.execPath, [...inspectArgs, entry], {
-      env: {
-        ...daemonBaseEnv(process.env, app.isPackaged),
-        PATH: withWellKnownDirs(process.env.PATH),
-        // Run the daemon under Electron's bundled Node — no external runtime.
-        ELECTRON_RUN_AS_NODE: '1',
-        GENIRO_USER_DATA: app.getPath('userData'),
-        // Self-shutdown window. Set HERE and nowhere else: it is the promise
-        // that a UI is the only client, which is true exactly of the daemons
-        // this supervisor spawns.
-        GENIRO_IDLE_EXIT_MS: String(DAEMON_IDLE_EXIT_MS),
-        [SYSTEM_LOCALE_ENV]: app.getSystemLocale(),
-        ...cliPathsEnv(settings.cliPaths),
-        // No GENIRO_PORT: the daemon owns its default port and records the
-        // actual bound host + port in the pidfile, which we read back below.
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const daemonArgs = [...inspectArgs, entry];
+    const env = {
+      ...daemonBaseEnv(process.env, app.isPackaged),
+      PATH: withWellKnownDirs(process.env.PATH),
+      // Run the daemon under Electron's bundled Node — no external runtime.
+      ELECTRON_RUN_AS_NODE: '1',
+      GENIRO_USER_DATA: app.getPath('userData'),
+      // Self-shutdown window. Set HERE and nowhere else: it is the promise
+      // that a UI is the only client, which is true exactly of the daemons
+      // this supervisor spawns.
+      GENIRO_IDLE_EXIT_MS: String(DAEMON_IDLE_EXIT_MS),
+      [SYSTEM_LOCALE_ENV]: app.getSystemLocale(),
+      ...cliPathsEnv(settings.cliPaths),
+      // No GENIRO_PORT: the daemon owns its default port and records the
+      // actual bound host + port in the pidfile, which we read back below.
+    };
+    // `taskpolicy` becomes the daemon (same pid) and raises its main thread only.
+    if (this.platform === 'darwin' && !this.taskpolicyRefused) {
+      try {
+        return await this.launch(
+          TASKPOLICY_PATH,
+          ['-a', process.execPath, ...daemonArgs],
+          env,
+        );
+      } catch (err) {
+        if (!(err instanceof TaskpolicyRefusedError)) {
+          throw err;
+        }
+        this.taskpolicyRefused = true;
+        this.log(
+          'warn',
+          `starting the daemon at the ordinary priority — ${err.message}`,
+        );
+      }
+    }
+    return this.launch(process.execPath, daemonArgs, env);
+  }
+
+  private async launch(
+    command: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+  ): Promise<DaemonHandle> {
+    if (this.lastWords !== null) {
+      await this.lastWords;
+    }
+    if (this.stopping) {
+      throw new Error('daemon supervisor stopped before daemon spawn');
+    }
+    const wrapped = command === TASKPOLICY_PATH;
+    let child: ChildProcess;
+    try {
+      child = this.spawn(command, args, {
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      throw wrapped ? new TaskpolicyRefusedError(String(err)) : err;
+    }
     this.child = child;
     this.owned = true;
     let deadline =
@@ -1072,22 +1158,50 @@ export class DaemonSupervisor {
     // Chunks do not follow line boundaries, so heartbeats are read from whole
     // lines only; the echo stays chunk by chunk.
     let pending = '';
+    // A step heard again, or one already passed, is no sign the start moves.
+    let bootReached = -1;
+    const heard = { failure: null as Error | null, stdout: false, stderr: '' };
+    const memory = new MemoryFailureListener();
+    const closed = new Promise<void>((resolve) => {
+      child.once('close', () => resolve());
+    });
+    child.on('error', (err) => {
+      // Without a pid nothing was spawned; with one, a live daemon stays ours.
+      if (child.pid === undefined) {
+        heard.failure = err;
+      } else {
+        this.log(
+          'warn',
+          `the daemon process reported an error: ${err.message}`,
+        );
+      }
+    });
     child.stdout?.on('data', (b: Buffer) => {
+      heard.stdout = true;
       process.stdout.write(`[daemon] ${b}`);
       pending += b.toString('utf8');
       const lines = pending.split('\n');
       pending = lines.pop() ?? '';
       for (const line of lines) {
         const progress = parseMigratingLine(line.trimEnd());
-        if (progress !== null && this.child === child && this.handle === null) {
+        const step = bootStepOf(line);
+        const moving = progress !== null || step > bootReached;
+        bootReached = Math.max(bootReached, step);
+        if (moving && this.child === child && this.handle === null) {
           deadline = Math.max(deadline, Date.now() + this.startTimeoutMs);
-          this.noteMigration(progress);
+          if (progress !== null) {
+            this.noteMigration(progress);
+          }
         }
       }
     });
-    child.stderr?.on('data', (b: Buffer) =>
-      process.stderr.write(`[daemon] ${b}`),
-    );
+    child.stderr?.on('data', (b: Buffer) => {
+      if (heard.stderr.length < 4_000) {
+        heard.stderr += b.toString('utf8');
+      }
+      memory.hear(b.toString('utf8'));
+      process.stderr.write(`[daemon] ${b}`);
+    });
     child.on('exit', (code, signal) => {
       if (this.child !== child) {
         return;
@@ -1112,7 +1226,23 @@ export class DaemonSupervisor {
         return;
       }
       if (child.pid !== undefined) {
-        this.noteExit({ pid: child.pid, code, signal, at: new Date() });
+        const exit = { pid: child.pid, code, signal, at: new Date() };
+        const aborted = signal === 'SIGABRT';
+        const outOfMemory = { ...exit, outOfMemory: true };
+        const heardAtExit = aborted && memory.ranOut;
+        this.noteExit(heardAtExit ? outOfMemory : exit);
+        if (aborted && !heardAtExit) {
+          // stderr can still be unread when `exit` fires.
+          this.lastWords = Promise.race([
+            closed,
+            delay(LAST_WORDS_WAIT_MS),
+          ]).then(() => {
+            this.lastWords = null;
+            if (memory.ranOut) {
+              this.noteExit(outOfMemory);
+            }
+          });
+        }
       }
       // A crash SIGTERMs itself so the shutdown hooks still run, and so
       // exits exactly as the idle exit does — its mark is what tells them apart.
@@ -1140,7 +1270,35 @@ export class DaemonSupervisor {
     });
 
     try {
-      return await this.awaitHealthy(child, () => deadline);
+      return await this.awaitHealthy(
+        child,
+        () => deadline,
+        () => heard.failure,
+      );
+    } catch (err) {
+      if (!wrapped || this.stopping) {
+        throw err;
+      }
+      if (heard.failure) {
+        throw new TaskpolicyRefusedError(heard.failure.message);
+      }
+      if (TASKPOLICY_REFUSAL_CODES.includes(child.exitCode ?? 0)) {
+        // Its message can arrive after the exit; unread to the end, it says nothing.
+        const readToTheEnd = await Promise.race([
+          closed.then(() => true),
+          delay(KILL_CONFIRM_MS).then(() => false),
+        ]);
+        const said = TASKPOLICY_REFUSAL.exec(heard.stderr)?.[0];
+        if (
+          readToTheEnd &&
+          said &&
+          !heard.stdout &&
+          this.readInfo(pidfilePath())?.pid !== child.pid
+        ) {
+          throw new TaskpolicyRefusedError(said);
+        }
+      }
+      throw err;
     } finally {
       this.noteMigration(null);
     }
@@ -1162,8 +1320,17 @@ export class DaemonSupervisor {
   private async awaitHealthy(
     child: ChildProcess,
     deadline: () => number,
+    spawnFailure: () => Error | null,
   ): Promise<DaemonHandle> {
     while (Date.now() < deadline()) {
+      const failure = spawnFailure();
+      if (failure) {
+        // No `exit` follows a spawn that failed.
+        if (this.child === child) {
+          this.forget();
+        }
+        throw failure;
+      }
       if (this.stopping) {
         await this.stopChild(child);
         throw new Error('daemon supervisor stopped during daemon startup');
@@ -1283,7 +1450,27 @@ export class DaemonSupervisor {
     clearTimeout(bound);
   }
 
+  private async exitsWithin(child: ChildProcess, ms: number): Promise<boolean> {
+    if (hasEnded(child)) {
+      return true;
+    }
+    let bound: ReturnType<typeof setTimeout> | undefined;
+    const exited = await Promise.race([
+      new Promise<boolean>((resolve) => {
+        child.once('exit', () => resolve(true));
+      }),
+      new Promise<boolean>((resolve) => {
+        bound = setTimeout(() => resolve(false), ms);
+      }),
+    ]);
+    clearTimeout(bound);
+    return exited;
+  }
+
   private async stopChild(child: ChildProcess): Promise<void> {
+    if (hasEnded(child)) {
+      return;
+    }
     const exit = new Promise<boolean>((resolve) => {
       child.once('exit', () => resolve(true));
     });

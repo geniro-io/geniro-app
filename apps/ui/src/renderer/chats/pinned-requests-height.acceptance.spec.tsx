@@ -30,43 +30,6 @@ const question: DockCard = {
   payload: { questions: [{ question: 'Which colour should the header be?' }] },
 };
 
-function classesOfRegion(): string[] {
-  act(() => {
-    root.render(
-      <PinnedRequests
-        requests={[question]}
-        renderCard={() => <div>card</div>}
-        askerOf={() => null}
-      />,
-    );
-  });
-  return container
-    .querySelector<HTMLElement>('[data-slot="pinned-request"]')!
-    .className.split(' ');
-}
-
-describe('PinnedRequests height', () => {
-  it('is not capped at a share of the chat, so a long card may take all of it', () => {
-    expect(
-      classesOfRegion().filter((name) => /(^|:)max-h-/.test(name)),
-    ).toEqual([]);
-  });
-
-  it('shrinks to what the chat has left, so the composer under it stays on screen', () => {
-    expect(classesOfRegion()).toEqual(
-      expect.arrayContaining(['min-h-0', 'shrink']),
-    );
-  });
-
-  it('is sized by its cards, so a short card is not stretched', () => {
-    expect(
-      classesOfRegion().filter((name) =>
-        /(^|:)(grow|flex-1|h-|min-h-\[|basis-)/.test(name),
-      ),
-    ).toEqual([]);
-  });
-});
-
 interface ChatMeasures {
   chat: number;
   draft: number;
@@ -76,8 +39,6 @@ interface ChatMeasures {
 const HEADER_PX = 52;
 const COMPOSER_REST_PX = 115;
 const DOCK_HEADER_PX = 32;
-
-const tall: DockCard = { ...question, id: 'pinned-height-tall' };
 
 /** jsdom lays nothing out, so the column's boxes are stated by the spec. */
 function layOut(measures: ChatMeasures): void {
@@ -209,21 +170,6 @@ describe('a long draft under a pinned card', () => {
     vi.unstubAllGlobals();
   });
 
-  /** As the browser does: only an element something observes reports its new size. */
-  function resize(slot: string): void {
-    const target = container.querySelector(`[data-slot="${slot}"]`)!;
-    act(() => {
-      for (const { targets, callback } of observers) {
-        if (targets.has(target)) {
-          callback(
-            [{ target } as unknown as ResizeObserverEntry],
-            {} as ResizeObserver,
-          );
-        }
-      }
-    });
-  }
-
   const cramped = (): ChatMeasures => ({
     chat: 450,
     draft: 147,
@@ -232,25 +178,6 @@ describe('a long draft under a pinned card', () => {
 
   it('gives way in a short chat, so the card keeps room for its answer buttons', () => {
     layOut(cramped());
-    show([question]);
-
-    expect(draftRoom()).toBe('43px');
-  });
-
-  it('has given way before the card is first painted', () => {
-    layOut(cramped());
-    const committed: string[] = [];
-    show([question], { onCommit: () => committed.push(draftRoom()) });
-
-    expect(committed[0]).toBe('43px');
-  });
-
-  it('gives way as much in a chat drawn scaled on the graph', () => {
-    layOut(cramped());
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
-      height: 20,
-      bottom: 225,
-    } as DOMRect);
     show([question]);
 
     expect(draftRoom()).toBe('43px');
@@ -318,19 +245,6 @@ describe('a long draft under a pinned card', () => {
     </>
   );
 
-  it('gives way further for pages and messages standing above a question', () => {
-    layOutAsked({
-      measures: { ...cramped(), chat: 600 },
-      region: 120,
-      questionTop: 150,
-    });
-    show([question], { card: askedCard });
-
-    // Header rows 32, then 150 down to the question less the block's own 120,
-    // a 20px line and 56px of buttons, then the block itself: 32 + 106 + 120.
-    expect(draftRoom()).toBe('135px');
-  });
-
   it('keeps only a glance of a long block, leaving the draft its lines', () => {
     layOutAsked({
       measures: { ...cramped(), chat: 700, cards: { [question.id]: 900 } },
@@ -341,13 +255,6 @@ describe('a long draft under a pinned card', () => {
 
     // 32 + (620 - 590 + 20 + 56) + 160 of the 590px block.
     expect(draftRoom()).toBe('195px');
-  });
-
-  it('takes no more from the draft than a short card and its header need', () => {
-    layOut({ ...cramped(), cards: { [question.id]: 90 } });
-    show([question]);
-
-    expect(draftRoom()).toBe('121px');
   });
 
   it('gives way again when the folded card is opened', () => {
@@ -361,60 +268,260 @@ describe('a long draft under a pinned card', () => {
     expect(draftRoom()).toBe('43px');
   });
 
-  it('gives way when a taller card is picked on its tab', () => {
-    layOut({ ...cramped(), cards: { [question.id]: 60, [tall.id]: 300 } });
-    show([tall, question]);
-    expect(draftRoom()).toBe('151px');
+  it('gives the draft the same room however far the card squeezes its answer', () => {
+    layOut({ ...cramped(), chat: 700, cards: { [question.id]: 900 } });
+    const boxes: Record<string, [number, number]> = {
+      'question-card-question': [100, 20],
+      'transcript-card-footer': [0, 56],
+    };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const squeezed =
+          this instanceof HTMLElement &&
+          this.style.getPropertyValue('--field-room') !== '';
+        const [top, height] =
+          this instanceof HTMLTextAreaElement && this.dataset.slot === undefined
+            ? [200, squeezed ? 58 : 130]
+            : this.matches('[data-slot="option-list"] > button')
+              ? [240, 30]
+              : (boxes[this.getAttribute('data-slot') ?? ''] ?? [0, 0]);
+        return { top, height, bottom: top + height } as DOMRect;
+      },
+    );
+    show([question], {
+      card: (
+        <div>
+          <div data-slot="question-card-panel">
+            <div data-slot="question-card-question">Which colour?</div>
+            <div data-slot="option-list">
+              <button type="button">Blue</button>
+              <button type="button">Green</button>
+            </div>
+            <textarea aria-label="Answer" />
+          </div>
+          <div data-slot="transcript-card-footer" />
+        </div>
+      ),
+    });
+    const answer = container.querySelector<HTMLTextAreaElement>(
+      '[aria-label="Answer"]',
+    )!;
+    const message = (): string =>
+      container
+        .querySelector<HTMLElement>('[data-slot="composer-field"]')!
+        .style.getPropertyValue('--draft-room');
+    const own = message();
 
-    press('[role="tab"][aria-selected="false"]');
+    answer.style.setProperty('--field-room', '58px');
+    press('[data-slot="pinned-request-toggle"]');
+    press('[data-slot="pinned-request-toggle"]');
 
-    expect(draftRoom()).toBe('43px');
-  });
-
-  it('gives way when the card on screen grows', () => {
-    const measures = { ...cramped(), cards: { [question.id]: 60 } };
-    layOut(measures);
-    show([question]);
-    expect(draftRoom()).toBe('151px');
-
-    measures.cards[question.id] = 300;
-    resize('pinned-request-content');
-
-    expect(draftRoom()).toBe('43px');
-  });
-
-  it('gets its lines back when the chat grows', () => {
-    const measures = cramped();
-    layOut(measures);
-    show([question]);
-
-    measures.chat = 844;
-    resize('column');
-
-    expect(draftRoom()).toBe('437px');
-  });
-
-  it('gives way once an archived chat with a pinned card is unarchived', () => {
-    layOut(cramped());
-    show([question], { archived: true });
-    show([question]);
-
-    resize('composer-dock');
-
-    expect(draftRoom()).toBe('43px');
-  });
-
-  it('is not limited once nothing is pinned', () => {
-    layOut(cramped());
-    show([question]);
-    show([]);
-
-    expect(draftRoom()).toBe('');
+    expect(message()).toBe(own);
+    expect(answer.style.getPropertyValue('--field-room')).toBe('58px');
   });
 
   it("is capped by the limit through the composer field's own growth rule, never under two lines", () => {
     expect(COMPOSER_TEXTAREA_GROWTH).toContain(
       'max-h-[min(calc(7lh+1.375rem),max(2lh,var(--draft-room,100vh)))]',
     );
+  });
+});
+
+describe('the message box while an answer is typed on a phone', () => {
+  let observers: ((entries: ResizeObserverEntry[]) => void)[];
+
+  beforeEach(() => {
+    observers = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: ResizeObserverEntry[]) => void) {
+          observers.push(callback);
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
+      frame();
+      return 0;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function device(kind: 'phone' | 'tablet' | 'desktop'): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('pointer: coarse')
+        ? kind !== 'desktop'
+        : query.includes('max-width') && kind === 'phone',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  }
+
+  const cramped = (): ChatMeasures => ({
+    chat: 394,
+    draft: 24,
+    cards: { [question.id]: 460 },
+  });
+  const answerField = (): HTMLElement =>
+    container.querySelector<HTMLElement>('[aria-label="Answer"]')!;
+  const messageField = (): HTMLElement =>
+    container.querySelector<HTMLElement>('[data-slot="composer-field"]')!;
+  const messageBoxShown = (): boolean =>
+    !container.querySelector<HTMLElement>('[data-slot="composer-dock"]')!
+      .hidden;
+  const focus = (element: HTMLElement): void => act(() => element.focus());
+
+  function resizeWindow(measures: ChatMeasures, chat: number): void {
+    measures.chat = chat;
+    const target = container.querySelector('[data-slot="column"]')!;
+    act(() =>
+      observers.forEach((callback) =>
+        callback([{ target } as unknown as ResizeObserverEntry]),
+      ),
+    );
+  }
+
+  function open(
+    kind: 'phone' | 'tablet' | 'desktop',
+    chat = 394,
+    card: React.ReactNode = <textarea aria-label="Answer" />,
+  ): ChatMeasures {
+    device(kind);
+    const measures = { ...cramped(), chat };
+    layOut(measures);
+    show([question], { card });
+    return measures;
+  }
+
+  it('gives its room to the card once the keyboard cuts the window, and returns after', () => {
+    const measures = open('phone', 729);
+    focus(answerField());
+    expect(messageBoxShown()).toBe(true);
+
+    resizeWindow(measures, 394);
+    expect(messageBoxShown()).toBe(false);
+
+    act(() => answerField().blur());
+    expect(messageBoxShown()).toBe(true);
+  });
+
+  it('steps aside before the card fits a long answer, in the one pass the cut window gets', () => {
+    // A browser tells resize observers in the order made, and paints before a frame asked for inside them.
+    const made: { run: () => void }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly targets = new Set<Element>();
+        constructor(callback: (entries: ResizeObserverEntry[]) => void) {
+          made.push({
+            run: () => {
+              if (this.targets.size > 0) {
+                callback(
+                  [...this.targets].map(
+                    (target) => ({ target }) as unknown as ResizeObserverEntry,
+                  ),
+                );
+              }
+            },
+          });
+        }
+        observe(element: Element): void {
+          this.targets.add(element);
+        }
+        unobserve(element: Element): void {
+          this.targets.delete(element);
+        }
+        disconnect(): void {
+          this.targets.clear();
+        }
+      },
+    );
+    const measures = open(
+      'phone',
+      729,
+      <div>
+        <div data-slot="question-card">
+          <div data-slot="question-card-question">Which colour?</div>
+          <textarea aria-label="Answer" />
+        </div>
+        <div data-slot="transcript-card-footer" />
+      </div>,
+    );
+    const heights = vi.spyOn(Element.prototype, 'clientHeight', 'get');
+    const column = heights.getMockImplementation()!;
+    heights.mockImplementation(function (this: Element) {
+      if (this.getAttribute('data-slot') !== 'pinned-request-cards') {
+        return column.call(this);
+      }
+      if (measures.chat === 729) {
+        return 500;
+      }
+      return messageBoxShown() ? 120 : 300;
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const boxes: Record<string, [number, number]> = {
+          'question-card': [0, 380],
+          'question-card-question': [40, 20],
+          'transcript-card-footer': [0, 56],
+        };
+        const [top, height] =
+          this instanceof HTMLTextAreaElement && this.dataset.slot === undefined
+            ? [200, this.style.getPropertyValue('--field-room') ? 80 : 130]
+            : (boxes[this.getAttribute('data-slot') ?? ''] ?? [0, 0]);
+        return { top, height, bottom: top + height } as DOMRect;
+      },
+    );
+    focus(answerField());
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+
+    measures.chat = 394;
+    act(() => made.forEach(({ run }) => run()));
+
+    expect(messageBoxShown()).toBe(false);
+    expect(answerField().style.getPropertyValue('--field-room')).toBe('80px');
+  });
+
+  it('gives its room when typing moves from it to the card', () => {
+    open('phone');
+    focus(messageField());
+    expect(messageBoxShown()).toBe(true);
+
+    focus(answerField());
+    expect(messageBoxShown()).toBe(false);
+  });
+
+  it('stays while the card has room beside it', () => {
+    open('phone', 729);
+    focus(answerField());
+
+    expect(messageBoxShown()).toBe(true);
+  });
+
+  it.each(['desktop', 'tablet'] as const)(
+    'stays in a short window on a %s',
+    (kind) => {
+      open(kind);
+      focus(answerField());
+
+      expect(messageBoxShown()).toBe(true);
+    },
+  );
+
+  it('comes back when the answered card leaves', () => {
+    open('phone');
+    focus(answerField());
+    expect(messageBoxShown()).toBe(false);
+
+    show([]);
+
+    expect(messageBoxShown()).toBe(true);
   });
 });

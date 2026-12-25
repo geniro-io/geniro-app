@@ -8,13 +8,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
-  BOOT_TIMEOUT_MS,
+  afterAllDaemon,
+  beforeAllDaemon,
   bootDaemon,
   type BootedDaemon,
-  STOP_TIMEOUT_MS,
   stopDaemon,
   stopDaemons,
 } from './__tests__/boot-daemon';
@@ -34,21 +34,21 @@ function debugLogLines(): string[] {
   );
 }
 
-beforeAll(async () => {
+beforeAllDaemon(async () => {
   userData = mkdtempSync(join(tmpdir(), 'geniro-unread-output-'));
   daemon = await bootDaemon(userData, {}, { unreadOutput: true });
-}, BOOT_TIMEOUT_MS + 5_000);
+});
 
-afterAll(async () => {
+afterAllDaemon(async () => {
   await stopDaemons();
   rmSync(userData, { recursive: true, force: true });
-}, STOP_TIMEOUT_MS + 5_000);
+});
 
 describe('a daemon whose output nobody reads any more', () => {
   it('serves, and notes the lost stream once in its debug log', async () => {
     const lost = () =>
       debugLogLines().filter((line) => line.includes('stdout can no longer'));
-    await vi.waitFor(() => expect(lost()).toHaveLength(1), { timeout: 5_000 });
+    await vi.waitFor(() => expect(lost()).toHaveLength(1));
 
     const { host, port } = daemon.info;
     const res = await fetch(`http://${host}:${port}/health/check`);
@@ -59,6 +59,7 @@ describe('a daemon whose output nobody reads any more', () => {
     expect(daemon.child.exitCode).toBeNull();
   });
 
+  // `stopDaemon` carries the limit, so the test names none of its own.
   it(
     'stops on request without reading as a crash',
     async () => {
@@ -68,6 +69,6 @@ describe('a daemon whose output nobody reads any more', () => {
       expect(existsSync(join(userData, DAEMON_CRASH_MARK_NAME))).toBe(false);
       expect(existsSync(join(userData, DAEMON_LAST_ERROR_NAME))).toBe(false);
     },
-    STOP_TIMEOUT_MS + 5_000,
+    Infinity,
   );
 });

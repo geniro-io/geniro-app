@@ -12,7 +12,7 @@ import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { rewriteRunConfigs } from '../projects/use-run-config-sources';
+import { rewriteSetting } from '../rewrite-setting';
 import {
   announceTeamsChanged,
   overlayWrites,
@@ -22,6 +22,7 @@ import { SAMPLE_PROJECT_NAME } from './practice-content';
 import type { PracticeSampleItems } from './practice-sample-context';
 import {
   currentStep,
+  needsSampleProject,
   practiceActive,
   type PracticeFacts,
   projectTeamOf,
@@ -93,6 +94,8 @@ export interface PracticeController {
   sampleItems: PracticeSampleItems;
   /** The live project in the sample folder, once there is one. */
   sampleProject: SampleProjectFacts | null;
+  /** The daemon answered that no project works in the sample folder. */
+  sampleProjectMissing: boolean;
   /** The name the practice's own team has in the library now, once it made one. */
   sampleTeamName: string | null;
   projectPreset: PracticeProjectPreset | null;
@@ -188,6 +191,7 @@ export function usePractice(
   const [sampleProject, setSampleProject] = useState<SampleProjectFacts | null>(
     null,
   );
+  const [projectsRead, setProjectsRead] = useState(false);
   const [runConfigs, setRunConfigs] = useState<readonly RunConfig[]>([]);
   const [overlay, setOverlay] = useState<TeamOverlay | null>(null);
   const [sampleTeamName, setSampleTeamName] = useState<string | null>(null);
@@ -274,6 +278,7 @@ export function usePractice(
   useEffect(() => {
     if (apis === null || client === null || sampleFolder === null) {
       setSampleProject(null);
+      setProjectsRead(false);
       return;
     }
     let stale = false;
@@ -288,6 +293,7 @@ export function usePractice(
         .then((projects) => {
           if (!stale) {
             setSampleProject(sampleProjectOf(projects, sample));
+            setProjectsRead(true);
           }
         })
         .catch(() => undefined);
@@ -410,7 +416,7 @@ export function usePractice(
             readRunConfigs: async () =>
               (await window.geniro.getSettings()).runConfigs ?? [],
             writeRunConfigs: async (edit) => {
-              await rewriteRunConfigs(edit);
+              await rewriteSetting('runConfigs', edit);
             },
           },
     [apis],
@@ -673,26 +679,38 @@ export function usePractice(
     [runIdsKey, sampleProjectId, sampleTeamSlug],
   );
 
+  const openStep = currentStep(practice);
+  const wantsSampleProject =
+    openStep !== null &&
+    (openStep === 'project' || needsSampleProject(openStep));
   const projectPreset = useMemo<PracticeProjectPreset | null>(
     () =>
       active &&
       deps !== null &&
       sampleFolder !== null &&
       sampleProject === null &&
-      currentStep(practice) === 'project'
+      wantsSampleProject
         ? {
             name: SAMPLE_PROJECT_NAME,
             folder: sampleFolder,
             onCreated: recordSampleProject,
           }
         : null,
-    [active, deps, sampleFolder, sampleProject, practice, recordSampleProject],
+    [
+      active,
+      deps,
+      sampleFolder,
+      sampleProject,
+      wantsSampleProject,
+      recordSampleProject,
+    ],
   );
 
   return {
     practice,
     sampleItems,
     sampleProject,
+    sampleProjectMissing: active && projectsRead && sampleProject === null,
     sampleTeamName,
     projectPreset,
     reward,

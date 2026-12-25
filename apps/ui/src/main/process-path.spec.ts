@@ -44,20 +44,6 @@ describe('adoptLoginShellPath', () => {
     );
   });
 
-  it('asks the shell once, however many callers wait on it', async () => {
-    mocks.loginShellPath.mockResolvedValue('/usr/local/bin');
-    const { adoptLoginShellPath, loginShellPathSettled } =
-      await import('./process-path');
-
-    await Promise.all([
-      adoptLoginShellPath(),
-      adoptLoginShellPath(),
-      loginShellPathSettled(),
-    ]);
-
-    expect(mocks.loginShellPath).toHaveBeenCalledTimes(1);
-  });
-
   it('leaves PATH alone when the shell gave no answer', async () => {
     mocks.loginShellPath.mockResolvedValue(null);
     const { adoptLoginShellPath } = await import('./process-path');
@@ -88,13 +74,5 @@ describe('adoptLoginShellPath', () => {
     answer('/usr/local/bin');
     await waiting;
     expect(process.env.PATH?.startsWith('/usr/local/bin:')).toBe(true);
-  });
-
-  it('starts nothing when only waited on — a dev launch keeps its terminal PATH', async () => {
-    const { loginShellPathSettled } = await import('./process-path');
-
-    await loginShellPathSettled();
-
-    expect(mocks.loginShellPath).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ interface SnapshotSource {
   number: number;
   folder: string;
   path: string;
+  pullRequest?: string | null;
   side: ReviewCommentSide;
   startLine: number | null;
   endLine: number | null;
@@ -21,6 +22,7 @@ export function snapshotOf(comment: SnapshotSource): ReviewSnapshot {
     number: comment.number,
     folder: comment.folder,
     path: comment.path,
+    pullRequest: comment.pullRequest ?? null,
     side: comment.side,
     startLine: comment.startLine,
     endLine: comment.endLine,
@@ -42,6 +44,25 @@ function cutQuote(quote: string): string {
     ...lines.slice(0, REVIEW_QUOTE_LINES),
     `… ${more} more ${more === 1 ? 'line' : 'lines'}`,
   ].join('\n');
+}
+
+const PULL_REQUEST_PLACE = 'pull-request:';
+
+function placeOf(folder: string): string {
+  return folder.startsWith(PULL_REQUEST_PLACE)
+    ? `pull request ${folder.slice(PULL_REQUEST_PLACE.length)} (read from its host)`
+    : folder;
+}
+
+/** The file's heading; a file of the checkout says which pull request it was read on, since the folder may be on another by now. */
+function headingOf(comment: ReviewSnapshot, primaryFolder: string): string {
+  const file =
+    comment.folder === primaryFolder
+      ? comment.path
+      : `${placeOf(comment.folder)}: ${comment.path}`;
+  return comment.pullRequest && !comment.folder.startsWith(PULL_REQUEST_PLACE)
+    ? `${file} (pull request ${comment.pullRequest})`
+    : file;
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -70,10 +91,11 @@ export function composeReviewText(
   note: string | null,
   comments: readonly ReviewSnapshot[],
   primaryFolder: string,
+  outdated: ReadonlySet<number> = new Set(),
 ): string {
   const byFile = new Map<string, ReviewSnapshot[]>();
   for (const comment of comments) {
-    const key = `${comment.folder}\0${comment.path}`;
+    const key = `${comment.folder}\0${comment.path}\0${comment.pullRequest ?? ''}`;
     byFile.set(key, [...(byFile.get(key) ?? []), comment]);
   }
   const files = [...byFile.values()].sort((a, b) => {
@@ -83,7 +105,8 @@ export function composeReviewText(
     return (
       leftPrimary - rightPrimary ||
       left.folder.localeCompare(right.folder) ||
-      left.path.localeCompare(right.path)
+      left.path.localeCompare(right.path) ||
+      (left.pullRequest ?? '').localeCompare(right.pullRequest ?? '')
     );
   });
   const lines = [
@@ -97,13 +120,11 @@ export function composeReviewText(
   }
   for (const file of files) {
     const first = file[0]!;
-    lines.push(
-      first.folder === primaryFolder
-        ? first.path
-        : `${first.folder}: ${first.path}`,
-    );
+    lines.push(headingOf(first, primaryFolder));
     for (const comment of [...file].sort((a, b) => a.number - b.number)) {
-      lines.push(`  #${comment.number} · ${lineLabel(comment)}:`);
+      lines.push(
+        `  #${comment.number} · ${lineLabel(comment)}${outdated.has(comment.number) ? ' · outdated, no longer in the diff' : ''}:`,
+      );
       if (comment.side !== 'file' && comment.quote !== '') {
         lines.push(...indented(comment.quote, 6));
       }

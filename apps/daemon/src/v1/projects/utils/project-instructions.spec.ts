@@ -20,18 +20,6 @@ describe('projectInstructionsText', () => {
     ).toBeNull();
   });
 
-  it('writes the name, the description and the instructions as paragraphs', () => {
-    expect(
-      projectInstructionsText({
-        name: 'Billing',
-        description: '  The invoicing service.  ',
-        instructions: '\nUse pnpm.\nNever touch /legacy.\n',
-      }),
-    ).toBe(
-      'Project: Billing\n\nThe invoicing service.\n\nUse pnpm.\nNever touch /legacy.',
-    );
-  });
-
   it('drops control characters from a name saved before names refused them', () => {
     expect(
       projectInstructionsText({

@@ -69,6 +69,7 @@ import type { MonitorStopNotes } from './monitor-stop-notes.service';
 import type { PartialStreamService } from './partial-stream.service';
 import { ProcessRegistry } from './process-registry';
 import type { RunProcessReaper } from './run-process-reaper.service';
+import type { RunScripts } from './run-scripts.registry';
 import { RunTeardownService } from './run-teardown.service';
 import { SessionTranscriptsService } from './session-transcripts.service';
 import type { ThreadInboxService } from './thread-inbox.service';
@@ -98,6 +99,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
   let removedArtifactRuns: string[];
   /** The run's CLIs closing and its detached processes being reaped, in order. */
   let processEnds: string[];
+  let stoppedScripts: string[];
   let inboxCancels: { runId: string; why: string; runStillThere: boolean }[];
   let commands: ActionCommandRegistry;
   let monitors: MonitorRegistry;
@@ -161,6 +163,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     removedArtifactRuns = [];
     forgottenStops = [];
     processEnds = [];
+    stoppedScripts = [];
     inboxCancels = [];
     commands = new ActionCommandRegistry();
     monitors = new MonitorRegistry(new ProcessRegistry());
@@ -251,6 +254,9 @@ describe('RunTeardownService (in-memory sqlite)', () => {
           forgottenStops.push(runId);
         },
       } as unknown as MonitorStopNotes,
+      {
+        abortRun: (runId: string) => stoppedScripts.push(runId),
+      } as unknown as RunScripts,
     );
   });
 
@@ -285,6 +291,16 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     expect(inboxCancels).toEqual([
       { runId: 'run-a', why: 'deleted', runStillThere: true },
     ]);
+  });
+
+  it('stops the execute scripts of the run it ends, and only of that run', async () => {
+    await seedRun('run-a');
+    await seedRun('run-b');
+
+    teardown.endProcesses('run-a');
+    await teardown.purge(orm.em.fork(), 'run-b', undefined);
+
+    expect(stoppedScripts).toEqual(['run-a', 'run-b']);
   });
 
   it('says a run is ended once it is archived or deleted', () => {
@@ -547,6 +563,14 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     // the table for good and be summed into nothing anyone can see.
     await seedRun('run-a');
     await seedRun('run-b');
+    for (const runId of ['run-a', 'run-b']) {
+      await itemDao.create({
+        runId,
+        seq: 3,
+        kind: 'turn_complete',
+        payload: '{}',
+      });
+    }
     await wallTurnDao.record('run-a', [
       { seq: 3, memberId: 'node-a', ms: 900 },
     ]);

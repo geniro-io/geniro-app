@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
+import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import {
@@ -50,7 +51,6 @@ import {
 import {
   addPolledSpendToTotals,
   applyPolledSpend,
-  nodePolledSpend,
   type PolledSpend,
   withNodePolledSpend,
 } from '../utils/polled-spend';
@@ -69,8 +69,8 @@ import {
   snapshotMemberProfile,
   snapshotNodeConfigDirs,
   snapshotNodePoolProfiles,
-  snapshotPoolKinds,
 } from '../utils/snapshot-config-dirs';
+import { turnKindReader } from '../utils/turn-kinds';
 import {
   reportedModelOf,
   sumUsagePayloads,
@@ -83,6 +83,10 @@ import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ConfigDirPinService } from './config-dir-pin.service';
 import { HeldWorkService } from './held-work.service';
+import {
+  partialOwnerKey,
+  PartialStreamService,
+} from './partial-stream.service';
 import { PolledSpendService } from './polled-spend.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 
@@ -210,6 +214,7 @@ export class ChatMetricsService implements OnModuleInit {
     private readonly wallTurns: WallTurnDao,
     private readonly kindRows: RunKindRowsCache,
     private readonly callContextDao: CallContextDao,
+    private readonly partials: PartialStreamService,
     @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
@@ -319,6 +324,7 @@ export class ChatMetricsService implements OnModuleInit {
   ): Promise<ChatMetricsWire> {
     // From here on this agent is worth keeping a reading warm for.
     this.watched.add(target.sessionKey);
+    const awaitedAtStart = this.awaitsMeasurement(target);
     // A stored reading whose `atSeq` still matches the transcript describes THIS
     // conversation as it stands — nothing has been said since it was taken — so
     // asking again would spend 1.84–2.18s (measured, warm claude) to be told the
@@ -371,7 +377,7 @@ export class ChatMetricsService implements OnModuleInit {
       this.sessions.peek(target.sessionKey) !== null
         ? current
         : null;
-    const [agent, payloads] = await Promise.all([
+    const [agent, turnRows] = await Promise.all([
       usable === null
         ? this.readFromAgent(target, em, refresh)
         : Promise.resolve({
@@ -388,16 +394,20 @@ export class ChatMetricsService implements OnModuleInit {
             askedPlan: true,
             planNotReported: false,
           }),
-      this.turnPayloads(target),
+      this.turnRows(target),
     ]);
+    const payloads = turnRows.map((row) => row.payload);
+    // Asked again: the model may have changed while the agent was answering.
+    const outdated = awaitedAtStart || this.awaitsMeasurement(target);
     // A live answer is FILED, which is the other half of making the next open
     // instant — without it the very first open of a chat pays two seconds, and
     // so does every open after it, since nothing was written down. Not awaited:
     // the user is waiting on this reply and the write is for the next reader.
-    if (usable === null && (agent.context !== null || agent.plan !== null)) {
+    const answered = outdated ? null : agent.context;
+    if (usable === null && (answered !== null || agent.plan !== null)) {
       void this.store(
         target,
-        agent.context ?? current?.context ?? null,
+        outdated ? null : (answered ?? current?.context ?? null),
         agent.plan,
       );
     }
@@ -406,7 +416,9 @@ export class ChatMetricsService implements OnModuleInit {
     // and a reading nobody could take is what this exists for.
     const stored =
       agent.context === null || agent.plan === null ? current : null;
-    const context = agent.context ?? stored?.context ?? null;
+    const context = outdated
+      ? null
+      : (agent.context ?? stored?.context ?? null);
     const planReading = this.settlePlan(target, {
       ...agent,
       // The shortcut's answer is as old as the reading it reused, not now.
@@ -417,12 +429,14 @@ export class ChatMetricsService implements OnModuleInit {
       refresh,
     });
     const plan = planReading?.plan ?? null;
-    const named = context?.model
-      ? { model: context.model, agentKind: target.agentKind }
-      : (newestOwnTurnModel(payloads, target) ?? {
-          model: await this.runModelOf(target),
-          agentKind: target.agentKind,
-        });
+    const named = outdated
+      ? { model: null, agentKind: target.agentKind }
+      : context?.model
+        ? { model: context.model, agentKind: target.agentKind }
+        : (newestOwnTurnModel(payloads, target) ?? {
+            model: await this.runModelOf(target),
+            agentKind: target.agentKind,
+          });
     return {
       context,
       model: named.model,
@@ -433,7 +447,7 @@ export class ChatMetricsService implements OnModuleInit {
               this.adapters.for(named.agentKind).modelPriceOf(named.model),
             ),
       breakdownReason:
-        context === null
+        context === null && !outdated
           ? this.absenceReason(
               target.agentKind,
               agent.askedContext,
@@ -479,11 +493,10 @@ export class ChatMetricsService implements OnModuleInit {
       totals: withNodePolledSpend(
         sumUsagePayloads(payloads),
         sumUsagePayloads(
-          payloads.filter(
-            (payload) =>
-              !this.polledSpend.pollsSpend(
-                turnAgentKindOf(parseJsonColumn(payload)) ?? target.agentKind,
-              ),
+          await this.selfPricedPayloads(
+            target.runId,
+            turnRows,
+            new Map([[target.memberId, target.agentKind]]),
           ),
         ),
         target.polled,
@@ -578,11 +591,7 @@ export class ChatMetricsService implements OnModuleInit {
       account: this.account(run, state.agentKind, configDir),
       storedReading: state.lastMetricsReading ?? null,
       atSeq: await this.itemDao.maxSeq(runId, em, memberId),
-      polled: nodePolledSpend(
-        state,
-        (kind) => this.polledSpend.pollsSpend(kind),
-        snapshotPoolKinds(run.teamSnapshot).get(memberId),
-      ),
+      polled: state,
     };
   }
 
@@ -691,32 +700,47 @@ export class ChatMetricsService implements OnModuleInit {
   }
 
   /**
-   * The `turn_complete` payloads a target's spend is summed over: the whole
+   * The `turn_complete` rows a target's spend is summed over: the whole
    * run for a chat, one member's for a member, and the calls of one conversation
    * for a call — the turns a callee ran under a call carry its `callId`.
    */
-  private async turnPayloads(target: ReadingTarget): Promise<string[]> {
+  private async turnRows(target: ReadingTarget): Promise<Item[]> {
     const rows = await this.kindRows.rowsOf(target.runId, USAGE_ITEM_KINDS);
     if (target.callIds === null) {
-      return rows
-        .filter(
-          (row) => target.memberId === null || row.memberId === target.memberId,
-        )
-        .map((row) => row.payload);
+      return rows.filter(
+        (row) => target.memberId === null || row.memberId === target.memberId,
+      );
     }
     const calls = new Set(target.callIds);
+    return rows.filter((row) => {
+      if (row.memberId !== target.memberId) {
+        return false;
+      }
+      const payload = parseJsonColumn(row.payload);
+      const callId =
+        typeof payload === 'object' && payload !== null
+          ? (payload as { callId?: unknown }).callId
+          : undefined;
+      return typeof callId === 'string' && calls.has(callId);
+    });
+  }
+
+  /**
+   * The payloads of the turns whose own price counts: those that ran on a CLI
+   * that prices its turns, whatever its member runs on now.
+   */
+  private async selfPricedPayloads(
+    runId: string,
+    rows: readonly Item[],
+    kindNow: ReadonlyMap<string | null, AgentKind | null>,
+  ): Promise<string[]> {
+    const pollsSpend = (kind: string | null): boolean =>
+      this.polledSpend.pollsSpend(kind);
+    const kindOf = await turnKindReader(rows, kindNow, () =>
+      this.nodeStateDao.recordedTurnKinds(runId, this.em.fork()),
+    );
     return rows
-      .filter((row) => {
-        if (row.memberId !== target.memberId) {
-          return false;
-        }
-        const payload = parseJsonColumn(row.payload);
-        const callId =
-          typeof payload === 'object' && payload !== null
-            ? (payload as { callId?: unknown }).callId
-            : undefined;
-        return typeof callId === 'string' && calls.has(callId);
-      })
+      .filter((row) => !pollsSpend(kindOf(row, parseJsonColumn(row.payload))))
       .map((row) => row.payload);
   }
 
@@ -839,25 +863,16 @@ export class ChatMetricsService implements OnModuleInit {
     // run's whole cost. A polled member's own turn costs are left out of the sum
     // so a CLI that starts reporting cannot be counted twice.
     const nodeStates = await this.nodeStateDao.listByRun(runId, em);
-    const nodeKinds = new Map(
-      nodeStates.map((row) => [row.memberId, row.agentKind]),
-    );
     const rows = await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS);
     const all = sumUsagePayloads(rows.map((row) => row.payload));
-    // Judged per TURN: a pooled member's calls run on several CLIs, and its
-    // turn rows name the pool member's CLI where it is not the member's own.
+    // Judged per TURN: a pooled member's calls run on several CLIs, and a
+    // member moved to another CLI keeps the turns it took on the one before.
     const priced = sumUsagePayloads(
-      rows
-        .filter(
-          (row) =>
-            row.memberId === null ||
-            !this.polledSpend.pollsSpend(
-              turnAgentKindOf(parseJsonColumn(row.payload)) ??
-                nodeKinds.get(row.memberId) ??
-                null,
-            ),
-        )
-        .map((row) => row.payload),
+      await this.selfPricedPayloads(
+        runId,
+        rows,
+        new Map(nodeStates.map((row) => [row.memberId, row.agentKind])),
+      ),
     );
     return addPromptCacheWarmupSpend(
       addPolledSpendToTotals(
@@ -1038,6 +1053,27 @@ export class ChatMetricsService implements OnModuleInit {
     };
   }
 
+  /** Whether the breakdown on hand may still describe the previous model. */
+  private awaitsMeasurement(target: ReadingTarget): boolean {
+    const { runId, callIds, agentKind } = target;
+    // A CLI with no breakdown has none to withhold, and may report no window ever.
+    if (
+      agentKind !== null &&
+      this.adapters.for(agentKind).getConfig().usage.breakdown.kind ===
+        'unavailable'
+    ) {
+      return false;
+    }
+    const memberId = target.memberId ?? SINGLE_AGENT_NODE;
+    const owners =
+      callIds === null
+        ? [memberId]
+        : callIds.map((callId) => partialOwnerKey(memberId, callId));
+    return owners.every((owner) =>
+      this.partials.awaitsMeasurement(runId, owner),
+    );
+  }
+
   /**
    * The last reading this run's agent gave before its process was closed, or
    * null when there is none worth showing.
@@ -1183,7 +1219,10 @@ export class ChatMetricsService implements OnModuleInit {
       ) {
         return;
       }
+      const awaitedAtStart = this.awaitsMeasurement(target);
       const agent = await this.readFromAgent(target, em, false);
+      const context =
+        awaitedAtStart || this.awaitsMeasurement(target) ? null : agent.context;
       // Shared with the account even when nothing is filed below: a prewarm
       // is the commonest moment a fresh allowance is taken at all.
       this.settlePlan(target, {
@@ -1192,10 +1231,10 @@ export class ChatMetricsService implements OnModuleInit {
         stored: null,
         refresh: false,
       });
-      if (agent.context === null && agent.plan === null) {
+      if (context === null && agent.plan === null) {
         return;
       }
-      await this.store(target, agent.context, agent.plan);
+      await this.store(target, context, agent.plan);
     } catch (err) {
       this.logger.warn(
         `the last reading for ${sessionKey} could not be taken: ${

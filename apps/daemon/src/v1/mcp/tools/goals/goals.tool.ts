@@ -11,6 +11,7 @@ import { ALWAYS_LOADED_TOOL_META } from '../../../teams/teams.types';
 import type {
   McpCallContext,
   McpListContext,
+  McpToolIndexHint,
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
@@ -22,7 +23,7 @@ import {
   goalsResultText,
   readGoals,
 } from './goals.reader';
-import { goalsSchema } from './goals.schema';
+import { goalsIndexHint, goalsSchema } from './goals.schema';
 
 /**
  * `goals` — record a task's goals and close each with evidence. Offered in
@@ -53,6 +54,10 @@ export class GoalsTool extends BaseMcpTool {
     return goalsSchema();
   }
 
+  protected catalogHint(): McpToolIndexHint {
+    return goalsIndexHint();
+  }
+
   protected async run(
     args: Record<string, unknown>,
     context: McpCallContext,
@@ -80,7 +85,11 @@ export class GoalsTool extends BaseMcpTool {
         return this.text(goalsLeadOnlyText(), true);
       }
       const outcome = await this.write(runId, actor, call);
-      const reply = goalsResultText(call.action, outcome);
+      const reply = goalsResultText(
+        call.action,
+        outcome,
+        'unsourced' in call ? call.unsourced : [],
+      );
       return this.answerTo(outcome, reply.text, reply.isError);
     } catch (error) {
       this.logger.error(

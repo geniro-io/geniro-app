@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext } from 'react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
+import { UnreadPicture } from '../components/unread-picture';
+import { useRetriedRead } from '../components/use-retried-read';
 import type { MessageAttachment } from './attachment-payload';
 
 /** Reads one attachment's base64 bytes back from the daemon. */
@@ -23,47 +25,6 @@ export const AttachmentLoaderContext = createContext<AttachmentLoader | null>(
   null,
 );
 
-/**
- * Fetches one attachment's bytes and yields a `data:` URL.
- *
- * The bytes come over the token-gated daemon route rather than a plain `src`
- * URL, because an `<img>` cannot send an Authorization header and every daemon
- * route but `/health` demands one. The result is a data URL, so there is no
- * object-URL lifetime to manage when the row unmounts mid-flight.
- */
-export function useAttachmentSource(
-  runId: string,
-  attachment: MessageAttachment,
-  load: AttachmentLoader | null,
-): { src: string | null; failed: boolean } {
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!load) {
-      return;
-    }
-    let live = true;
-    setFailed(false);
-    void load(runId, attachment.id)
-      .then((data) => {
-        if (live) {
-          setSrc(`data:${attachment.mediaType};base64,${data}`);
-        }
-      })
-      .catch(() => {
-        if (live) {
-          setFailed(true);
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [runId, attachment.id, attachment.mediaType, load]);
-
-  return { src, failed };
-}
-
 function Thumbnail({
   runId,
   attachment,
@@ -72,12 +33,33 @@ function Thumbnail({
   attachment: MessageAttachment;
 }): React.JSX.Element {
   const load = useContext(AttachmentLoaderContext);
-  const { src, failed } = useAttachmentSource(runId, attachment, load);
-  if (failed || !load) {
+  // A `data:` URL, not a plain `src`: an `<img>` cannot send the daemon's token.
+  const {
+    value: src,
+    failed,
+    busy,
+    retry,
+  } = useRetriedRead({
+    id: `${runId}\n${attachment.id}`,
+    source: load,
+    read: async (read) =>
+      `data:${attachment.mediaType};base64,${await read(runId, attachment.id)}`,
+  });
+  if (!load) {
     return (
       <span className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
         image unavailable
       </span>
+    );
+  }
+  if (failed) {
+    return (
+      <UnreadPicture
+        what="The attached picture"
+        busy={busy}
+        onRetry={retry}
+        className="size-14 rounded-lg"
+      />
     );
   }
   return (

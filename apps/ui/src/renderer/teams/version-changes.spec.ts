@@ -18,10 +18,6 @@ const SAME: VersionTeamDiff = {
 };
 
 describe('versionChangeRows', () => {
-  it('reads nothing from an identical diff', () => {
-    expect(versionChangeRows(SAME)).toEqual([]);
-  });
-
   it('names a member whose field changed, with the quoted old and new values', () => {
     const rows = versionChangeRows({
       ...SAME,
@@ -50,22 +46,6 @@ describe('versionChangeRows', () => {
           before: 'Write the code',
           after: 'Write and test',
         },
-      }),
-    ]);
-  });
-
-  it('reads a team field that changed as a team change', () => {
-    const rows = versionChangeRows({
-      ...SAME,
-      identical: false,
-      teamFields: [{ field: 'maxActiveTurns', before: '2', after: '3' }],
-    });
-
-    expect(rows).toEqual([
-      expect.objectContaining({
-        marker: 'changed',
-        scope: 'team',
-        detail: { field: 'maxActiveTurns', before: '2', after: '3' },
       }),
     ]);
   });

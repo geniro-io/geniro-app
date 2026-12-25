@@ -1,14 +1,28 @@
 import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
-import { useBottomTabBarShown } from './bottom-tab-bar';
+import { CoveredAlertStrip } from './alert-strip';
+import {
+  aboveTabBarClass,
+  heldTabBarStyle,
+  useBottomTabBarShown,
+  useHeldTabBar,
+} from './bottom-tab-bar';
+import {
+  FLOATING_STATUS_SCROLLER,
+  FloatingStatus,
+  FloatingStatusCard,
+} from './floating-status';
 import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
+import { focusOnNothing } from './ui/return-focus';
 import { TitleLine } from './ui/title-line';
+import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 import { useNarrowViewport } from './use-narrow-viewport';
+import { VISIBLE_VIEWPORT_BOX } from './use-visible-viewport';
 
 /**
  * The sheet at a page's right edge: the side columns' ground with a hairline
@@ -42,12 +56,15 @@ export function SideSheet({
   banner,
   tabs,
   footer,
+  status,
   topBar,
   width = 360,
   placement = 'over',
   scrim = false,
   resizeHandle,
   phoneBar,
+  phonePage = false,
+  back,
   className,
   bodyClassName,
   children,
@@ -69,6 +86,8 @@ export function SideSheet({
   tabs?: React.ReactNode;
   /** Docked under the scrolling content (a follow-up field, Restore). */
   footer?: React.ReactNode;
+  /** A status that comes and goes, floated over the content's end so that nothing moves; an empty one draws nothing. */
+  status?: React.ReactNode;
   /**
    * A row above the title (a task's mark and status): it carries the actions
    * and ×, and the title with its `sub` goes on a line of its own under it.
@@ -81,6 +100,13 @@ export function SideSheet({
   resizeHandle?: React.ReactNode;
   /** The phone page's back bar: what Back returns to, and a line under it. */
   phoneBar?: { title: React.ReactNode; sub?: React.ReactNode };
+  /** A full-screen page on a phone whose own head carries the ‹, in place of `phoneBar`. */
+  phonePage?: boolean;
+  /**
+   * The sheet shows a page of its own inside: a ‹ before the title goes back
+   * to the page before it, and so does Escape; the actions and × step aside.
+   */
+  back?: { label: string; onBack: () => void };
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -88,7 +114,10 @@ export function SideSheet({
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
   // Stable, so a re-render with a new `onClose` never moves this sheet back
   // above an overlay opened from inside it.
-  const close = useLatestCallback(() => onClose(), []);
+  const close = useLatestCallback(
+    () => (back === undefined ? onClose() : back.onBack()),
+    [],
+  );
 
   // A layout effect runs before every passive one in its commit, so an overlay
   // that opens inside this sheet as the sheet itself opens still ranks above it.
@@ -121,9 +150,7 @@ export function SideSheet({
       document.removeEventListener('focusin', remember);
       const active = document.activeElement;
       const lost =
-        active === null ||
-        active === document.body ||
-        (asideRef.current?.contains(active) ?? false);
+        focusOnNothing(active) || (asideRef.current?.contains(active) ?? false);
       if (lost && opener?.isConnected === true) {
         opener.focus({ preventScroll: true });
       }
@@ -131,15 +158,30 @@ export function SideSheet({
   }, [open]);
 
   const narrow = useNarrowViewport();
+  const page = phoneBar !== undefined || phonePage;
+  const asPage = page && narrow;
+  const asPageRef = React.useRef(asPage);
+  asPageRef.current = asPage;
+  const backButton = React.useRef<HTMLButtonElement>(null);
+  // Opened as a page it covers the screen, so the keyboard starts on its Back;
+  // declared after the effect above, which has noted what to give focus back to.
+  React.useEffect(() => {
+    if (
+      open &&
+      asPageRef.current &&
+      asideRef.current?.contains(document.activeElement) === false
+    ) {
+      backButton.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
   const tabBarShown = useBottomTabBarShown();
+  const heldTabBar = useHeldTabBar();
 
   if (!mounted) {
     return null;
   }
 
   const rich = lead !== undefined || sub !== undefined;
-  const page = phoneBar !== undefined;
-  const asPage = page && narrow;
 
   return (
     <>
@@ -159,8 +201,9 @@ export function SideSheet({
         aria-label={typeof title === 'string' ? title : label}
         data-slot="side-sheet"
         data-placement={placement}
+        data-visible-viewport={page && !tabBarShown ? '' : undefined}
         data-state={leaving ? 'closed' : 'open'}
-        style={{ width }}
+        style={{ width, ...(page ? heldTabBarStyle(heldTabBar) : undefined) }}
         className={cn(
           'flex max-w-full flex-col border-l border-border bg-sidebar text-foreground',
           placement === 'over'
@@ -169,11 +212,13 @@ export function SideSheet({
           leaving ? 'animate-sheet-out-right' : 'animate-sheet-in-right',
           page &&
             'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
-          page && (tabBarShown ? 'max-sm:bottom-tab-bar' : 'max-sm:bottom-0'),
+          page &&
+            (tabBarShown ? aboveTabBarClass(heldTabBar) : 'max-sm:bottom-0'),
+          page && !tabBarShown && VISIBLE_VIEWPORT_BOX,
           className,
         )}>
         {resizeHandle}
-        {page ? (
+        {phoneBar !== undefined ? (
           <div
             data-slot="side-sheet-phone-bar"
             className={cn(
@@ -184,6 +229,7 @@ export function SideSheet({
             )}>
             <TitleLine>
               <Button
+                ref={backButton}
                 type="button"
                 variant="ghost"
                 size="icon"
@@ -209,9 +255,12 @@ export function SideSheet({
                 </span>
               )}
             </div>
-            {asPage ? <TitleLine>{actions}</TitleLine> : null}
+            {asPage ? (
+              <TitleLine className={PHONE_TOUCH_BAR_CLASS}>{actions}</TitleLine>
+            ) : null}
           </div>
         ) : null}
+        {asPage ? <CoveredAlertStrip /> : null}
         {topBar === undefined ? null : (
           <div
             data-slot="side-sheet-top-bar"
@@ -222,7 +271,11 @@ export function SideSheet({
             <div className="flex min-w-0 flex-1 items-center gap-[8px]">
               {topBar}
             </div>
-            <div className="flex shrink-0 items-center gap-[4px]">
+            <div
+              className={cn(
+                'flex shrink-0 items-center gap-[4px]',
+                PHONE_TOUCH_BAR_CLASS,
+              )}>
               {asPage ? null : actions}
               <Button
                 type="button"
@@ -240,14 +293,36 @@ export function SideSheet({
           className={cn(
             'flex shrink-0 items-center gap-[12px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]',
             !rich && 'gap-[8px]',
+            back !== undefined && 'gap-[8px] pl-[10px]',
+            phonePage && 'max-sm:px-[16px] max-sm:pt-[14px] max-sm:pb-[14px]',
           )}>
+          {back !== undefined || phonePage ? (
+            <Button
+              ref={phoneBar === undefined ? backButton : undefined}
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-slot="side-sheet-back"
+              aria-label={back?.label ?? 'Back'}
+              className={cn(
+                'shrink-0 max-sm:-ml-[12px] max-sm:size-touch',
+                back === undefined && 'sm:hidden',
+              )}
+              onClick={close}>
+              <ChevronLeft className="size-[16px] max-sm:size-[20px]" />
+            </Button>
+          ) : null}
           {lead}
           <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
             <div
               data-slot="side-sheet-title"
               className={cn(
                 'min-w-0 truncate',
-                rich ? 'text-[16px] font-semibold' : 'type-page-header',
+                rich
+                  ? phonePage
+                    ? 'text-[15px] leading-[21px] font-semibold max-sm:text-[17px] max-sm:leading-[24px]'
+                    : 'text-[16px] font-semibold'
+                  : 'type-page-header',
               )}>
               {title}
             </div>
@@ -260,15 +335,21 @@ export function SideSheet({
           <div
             className={cn(
               'flex shrink-0 items-center gap-[4px]',
-              page && 'max-sm:hidden',
-              topBar !== undefined && 'hidden',
+              PHONE_TOUCH_BAR_CLASS,
+              phoneBar !== undefined && 'max-sm:hidden',
+              (topBar !== undefined || back !== undefined) && 'hidden',
             )}>
-            {topBar === undefined && !asPage ? actions : null}
+            {topBar === undefined &&
+            back === undefined &&
+            (phonePage || !asPage)
+              ? actions
+              : null}
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label="Close"
+              className={cn(phonePage && 'max-sm:hidden')}
               onClick={onClose}>
               <X className="size-[16px]" />
             </Button>
@@ -281,12 +362,22 @@ export function SideSheet({
           <div className="shrink-0 px-[16px]">{tabs}</div>
         )}
         <div
+          data-slot="side-sheet-body"
           className={cn(
             'flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]',
             bodyClassName,
+            status !== undefined && [
+              FLOATING_STATUS_SCROLLER,
+              'pb-[max(80px,var(--floating-status-room,0px))]',
+            ],
           )}>
           {children}
         </div>
+        {status === undefined ? null : (
+          <FloatingStatus>
+            <FloatingStatusCard>{status}</FloatingStatusCard>
+          </FloatingStatus>
+        )}
         {footer === undefined ? null : (
           <div
             data-slot="side-sheet-footer"

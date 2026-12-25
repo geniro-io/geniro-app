@@ -64,7 +64,7 @@ const AUDIENCE_MODES: readonly {
 ];
 
 const audienceTriggerVariants = cva(
-  'max-w-full gap-2 rounded-pill px-3 text-sm font-normal',
+  'h-auto min-h-control max-w-full gap-2 rounded-[14px] px-3 py-[4px] text-left text-sm font-normal whitespace-normal',
   {
     variants: {
       empty: {
@@ -116,7 +116,8 @@ function AudienceMemberRow({
 }
 
 /**
- * Who an instruction block reaches: a chip naming them, opening a panel to
+ * Who an instruction block reaches: a chip naming them all, on as many lines
+ * as they take (without their faces on a phone), opening a panel to
  * pick everyone or the members picked. Switching to picked members starts
  * from none picked; an id that names no member stays listed, marked, until it
  * is cleared.
@@ -176,11 +177,11 @@ export function AudiencePick({
             max={3}
             size={20}
             ringClassName="ring-muted"
-            className="shrink-0"
+            className="shrink-0 max-sm:hidden"
           />
         ) : null}
-        <span className="min-w-0 truncate">{summary}</span>
-        <ChipChevron />
+        <span className="min-w-0 wrap-anywhere">{summary}</span>
+        <ChipChevron className="shrink-0" />
       </button>
       <Popover
         open={open}
@@ -189,6 +190,7 @@ export function AudiencePick({
         side="bottom"
         align="end"
         anchor="viewport"
+        focusInside
         label="Who this block reaches"
         className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 p-3">
         <SegmentedControl
@@ -203,7 +205,7 @@ export function AudiencePick({
               onChange([]);
             }
           }}
-          className="w-full [&>button]:flex-1 [&>button]:justify-center"
+          className="w-full [&_button]:flex-1"
         />
         {audience === 'everyone' ? (
           <div className="flex items-center gap-2.5 px-1 text-sm text-muted-foreground">

@@ -9,7 +9,15 @@ import {
   MAX_ARTIFACT_ID_LENGTH,
   MAX_ARTIFACT_SUMMARY_LENGTH,
   MAX_ARTIFACT_TITLE_LENGTH,
+  type PublishedArtifactMarkup,
 } from '../../../agents/chat.types';
+import type { ArtifactPreviewOutcome } from '../../../agents/services/artifact-preview.service';
+import {
+  type ContrastFinding,
+  type PreviewShot,
+  UNREADABLE_CONTRAST,
+  type UnscoredTexts,
+} from '../../../browser/browser.types';
 import type { AgentShareOutcome } from '../../../shares/shares.types';
 
 /** Trim to a cap without inventing content; an absent value stays absent. */
@@ -177,6 +185,119 @@ export function readShareRequested(args: Record<string, unknown>): boolean {
   return args.share === true || args.share === 'true';
 }
 
+/** Whether the call asked for a preview rather than a publish: a literal true, or the string a model sends for it. */
+export function readPreviewRequested(args: Record<string, unknown>): boolean {
+  return args.preview === true || args.preview === 'true';
+}
+
+/** The most unreadable texts a receipt lists per theme; the rest are counted. */
+export const MAX_PREVIEW_FINDINGS = 12;
+
+/**
+ * The receipt of a preview: that nothing was published, where each theme's
+ * picture was saved, each text that reads below {@link UNREADABLE_CONTRAST}
+ * against the ground behind it, and the markup warnings a publish would list.
+ */
+export function artifactPreviewResultText(
+  outcome: ArtifactPreviewOutcome,
+  saved: string[],
+): string {
+  if (outcome.status === 'unavailable') {
+    return `The page could not be previewed (${outcome.reason}). Nothing was published.`;
+  }
+  if (outcome.status === 'rejected') {
+    return `The page could not be previewed, and would not publish either (${outcome.reason}).`;
+  }
+  const { page, shots } = outcome;
+  const partial = shots.some((shot) => shot.unsettled !== undefined);
+  const lines = [
+    `Preview of "${page.title}" — NOT published: the user sees nothing and no version was written. ${
+      partial
+        ? "It was opened in the frame the user's chat shows a page in; one picture of each theme is attached. The preview did not finish at least one of them in time, so that picture is not a checked result."
+        : "It was drawn in the frame the user's chat shows a page in, with the house style and theme colours applied; one picture of each theme is attached."
+    }`,
+  ];
+  shots.forEach((shot, index) => {
+    lines.push(...shotLines(shot, saved[index] ?? null));
+  });
+  if (page.markup !== null) {
+    lines.push(...previewMarkupLines(page.markup));
+  }
+  const unreadable = shots.some((shot) => shot.findings.length > 0);
+  lines.push(
+    unreadable
+      ? 'Fix every unreadable text before you publish: colour text inside <g-custom> from the theme tokens (var(--geniro-fg), var(--geniro-bg), var(--geniro-surface)), never a fixed light or dark colour, and preview again.'
+      : partial
+        ? "A picture taken before the preview finished may be missing parts: check it. If what is missing is the page's doing, fix it and preview again; otherwise publish it by calling show_artifact again without preview."
+        : 'To publish it, call show_artifact again with the same page and without preview.',
+  );
+  return lines.join('\n');
+}
+
+function shotLines(shot: PreviewShot, path: string | null): string[] {
+  const where = path === null ? '' : ` — ${path}`;
+  const cut = shot.clipped
+    ? ` The picture shows the first ${shot.height}px of a taller page.`
+    : '';
+  const head = `${capitalized(shot.theme)} theme${where}.${cut}`;
+  const { unsettled } = shot;
+  const waited =
+    unsettled === undefined
+      ? []
+      : [
+          'This picture was taken before the preview finished with the page, so parts of it or its theme colours may be missing. What the preview observed:',
+          ...unsettled.waitedFor.map((line) => `  - ${line}`),
+        ];
+  if (unsettled !== undefined && !unsettled.scanned) {
+    return [head, ...waited, 'Its text contrast was not checked.'];
+  }
+  const total = shot.findings.length + shot.more;
+  const unscored = unscoredLines(shot.unscored);
+  if (total === 0) {
+    const scope = unsettled === undefined ? '' : ' in what was drawn';
+    return [
+      `${head} No text${unscored.length === 0 ? '' : ' it scored'}${scope} reads below ${UNREADABLE_CONTRAST}:1 against the ground behind it.`,
+      ...unscored,
+      ...waited,
+    ];
+  }
+  const lines = [
+    `${head} Unreadable: ${count(total, 'text')} below ${UNREADABLE_CONTRAST}:1 against the ground behind ${total === 1 ? 'it' : 'them'}:`,
+    ...shot.findings
+      .slice(0, MAX_PREVIEW_FINDINGS)
+      .map((finding, index) => `  ${index + 1}. ${findingLine(finding)}`),
+  ];
+  const unlisted = total - Math.min(shot.findings.length, MAX_PREVIEW_FINDINGS);
+  if (unlisted > 0) {
+    lines.push(`  …and ${unlisted} more.`);
+  }
+  return [...lines, ...unscored, ...waited];
+}
+
+/** The texts the scan could not score, named so the agent checks them on the picture instead of reading the scan as clean. */
+function unscoredLines({ count: unscored, examples }: UnscoredTexts): string[] {
+  if (unscored === 0) {
+    return [];
+  }
+  const reasons = examples.map((example) => example.why).join('; ');
+  const quoted = examples
+    .filter((example) => example.text !== '')
+    .map((example) => `"${example.text}"`)
+    .join(', ');
+  return [
+    `${count(unscored, 'text element')} ${unscored === 1 ? 'was' : 'were'} not scored${reasons === '' ? '' : ` (${reasons})`}; check ${unscored === 1 ? 'it' : 'them'} on the pictures${quoted === '' ? '' : ` — for example ${quoted}`}.`,
+  ];
+}
+
+function findingLine(finding: ContrastFinding): string {
+  const where = finding.where === null ? '' : `, in ${finding.where}`;
+  return `"${finding.text}" — ${finding.color} on ${finding.ground} (${finding.ratio.toFixed(1)}:1${where})`;
+}
+
+function capitalized(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
 /**
  * The tool result text for one outcome.
  *
@@ -187,6 +308,12 @@ export function readShareRequested(args: Record<string, unknown>): boolean {
  * The id and version are said because they are what the agent needs to REVISE:
  * an agent that let the store mint an id has no other way to learn it, and
  * would otherwise publish a second page every time it updated its plan.
+ *
+ * A version of the component format with markup outside the set opens with its
+ * warnings, BEFORE the publish line (user decision: publish and warn, as
+ * effectively as possible): each with its line, the tag as written and the
+ * component to write instead, at most {@link MAX_RECEIPT_WARNINGS}, then the
+ * ones the version before had too.
  */
 export function hostArtifactResultText(
   outcome: HostArtifactOutcome,
@@ -199,10 +326,14 @@ export function hostArtifactResultText(
     return `The artifact was not published (${outcome.reason}).`;
   }
   const { artifactId: id, version } = outcome;
-  const receipt =
+  const published =
     version === 1
       ? `Artifact published and shown to the user (artifact_id: ${id}, version 1). Pass that same artifact_id to show_artifact again to revise this page in place — as edits with base_version 1 for a small change.`
       : `Artifact ${id} updated to version ${version} and shown to the user. Edits to it next take base_version ${version}.`;
+  const receipt =
+    outcome.markup === undefined
+      ? published
+      : [...markupLines(outcome.markup, id, version), published].join('\n');
   if (share === null) {
     return receipt;
   }
@@ -214,4 +345,74 @@ export function hostArtifactResultText(
     case 'not-shared':
       return `${receipt}\nNot shared: ${share.reason}.`;
   }
+}
+
+/** The most warnings a receipt lists; the rest are counted. */
+export const MAX_RECEIPT_WARNINGS = 20;
+
+/** The markup check's lines of a receipt: the warnings, what is still open, and the g-custom share. */
+function markupLines(
+  markup: PublishedArtifactMarkup,
+  id: string,
+  version: number,
+): string[] {
+  const lines: string[] = [];
+  const { warnings } = markup;
+  if (warnings.length > 0) {
+    lines.push(
+      `Published with ${count(warnings.length, 'warning')} — this page is not finished until they are fixed (artifact_id: ${id}, version ${version}).`,
+      ...warningLines(markup),
+    );
+    const listed = markup.carried.filter((at) => at <= MAX_RECEIPT_WARNINGS);
+    const unlisted = markup.carried.length - listed.length;
+    const fix = `Fix them with edits (base_version ${version}).`;
+    lines.push(
+      markup.previousVersion !== null && markup.carried.length > 0
+        ? `Still open from version ${markup.previousVersion}: ${[...listed, ...(unlisted > 0 ? [`${unlisted} more`] : [])].join(', ')}. ${fix}`
+        : fix,
+    );
+  }
+  lines.push(...customShareLines(markup));
+  return lines;
+}
+
+/** A preview's markup lines: the warnings a publish would open with. */
+function previewMarkupLines(markup: PublishedArtifactMarkup): string[] {
+  const { warnings } = markup;
+  return [
+    ...(warnings.length === 0
+      ? []
+      : [
+          `Publishing it would warn ${count(warnings.length, 'time')} about markup outside the component set — fix them first:`,
+          ...warningLines(markup),
+        ]),
+    ...customShareLines(markup),
+  ];
+}
+
+function warningLines({ warnings }: PublishedArtifactMarkup): string[] {
+  const lines = warnings
+    .slice(0, MAX_RECEIPT_WARNINGS)
+    .map(
+      (warning, index) =>
+        `${index + 1}. line ${warning.line}  ${warning.snippet}  → ${warning.replacement}`,
+    );
+  if (warnings.length > MAX_RECEIPT_WARNINGS) {
+    lines.push(
+      `…and ${warnings.length - MAX_RECEIPT_WARNINGS} more, the same kinds of markup further down the page.`,
+    );
+  }
+  return lines;
+}
+
+function customShareLines(markup: PublishedArtifactMarkup): string[] {
+  return markup.customBlocks > 0
+    ? [
+        `${count(markup.customBlocks, '<g-custom> block')} ${markup.customBlocks === 1 ? 'holds' : 'hold'} ${Math.round(markup.customShare * 100)}% of the page — keep <g-custom> for what no component expresses.`,
+      ]
+    : [];
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }

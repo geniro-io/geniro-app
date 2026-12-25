@@ -12,10 +12,18 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
+import { useFocusBack } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_ROW_CLASS,
+  PHONE_TOUCH_TILE_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { shortenPath } from './directory-select';
 import {
   GROUP_COLOR_LABEL,
@@ -32,9 +40,12 @@ import {
  */
 export const SIDEBAR_MENU_WIDTH = 'min-w-0 w-56';
 
+/** TWIN: `RUN_GROUP_NAME_MAX` in apps/daemon/src/v1/agents/chat.types.ts. */
+const GROUP_NAME_MAX = 60;
+
 /** A row in the options panel — the look shared by its two action rows. */
 const OPTION_ROW =
-  'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors [&>svg]:size-4 [&>svg]:shrink-0';
+  'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors max-sm:min-h-touch [&>svg]:size-4 [&>svg]:shrink-0';
 
 /** What the header's options panel asks the sidebar to do. */
 export type GroupCommand =
@@ -129,6 +140,7 @@ export const GroupHeader = memo(function GroupHeader({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const macOnly = isRemoteRuntime();
   // `?? null` rather than a bare read: a daemon older than this field answers
   // with no key at all, and `undefined === null` is false — so every group read
   // as though its team rule were already set, and the panel said so.
@@ -136,6 +148,8 @@ export const GroupHeader = memo(function GroupHeader({
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const closedByKey = useFocusBack(editing, () => headerRef.current);
 
   useEffect(() => {
     if (editing) {
@@ -170,12 +184,20 @@ export const GroupHeader = memo(function GroupHeader({
       setEditing(false);
       return;
     }
+    if (name.length > GROUP_NAME_MAX) {
+      closedByKey(false);
+      setError(
+        `Up to ${GROUP_NAME_MAX} characters — this name has ${name.length}.`,
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await onRename(group.id, name);
       setEditing(false);
     } catch (err) {
+      closedByKey(false);
       setError(describeDaemonError(err));
     } finally {
       setBusy(false);
@@ -188,6 +210,7 @@ export const GroupHeader = memo(function GroupHeader({
     // second `li` here would nest one list item directly inside another.
     <div className="group/header">
       <div
+        ref={headerRef}
         role="button"
         tabIndex={0}
         aria-expanded={!group.collapsed}
@@ -199,7 +222,8 @@ export const GroupHeader = memo(function GroupHeader({
         data-slot="group-header"
         data-group-id={group.id}
         className={cn(
-          'mt-[6px] flex h-[28px] w-full cursor-pointer items-center gap-[7px] pr-[10px] pl-[16px] text-left text-[12px] font-semibold text-muted-foreground select-none focus-outline',
+          'mt-[6px] flex h-[28px] w-full cursor-pointer items-center gap-[7px] pr-[10px] pl-[16px] text-left text-[12px] font-semibold text-muted-foreground select-none focus-outline max-sm:mb-[2px] max-sm:pr-[4px]',
+          PHONE_TOUCH_ROW_CLASS,
           dragging && 'opacity-40',
         )}
         onDragStart={(event) => {
@@ -245,7 +269,10 @@ export const GroupHeader = memo(function GroupHeader({
             aria-expanded={colorMenuOpen}
             aria-label={`Colour of ${group.name}`}
             title="Group colour"
-            className="flex size-[14px] cursor-pointer items-center justify-center rounded-full text-[12px] font-normal focus-outline"
+            className={cn(
+              'flex size-[14px] cursor-pointer items-center justify-center rounded-full text-[12px] font-normal focus-outline',
+              PHONE_TOUCH_REACH_CLASS,
+            )}
             onClick={() => setColorMenuOpen((open) => !open)}>
             <span
               data-slot="group-dot"
@@ -310,10 +337,13 @@ export const GroupHeader = memo(function GroupHeader({
                 return;
               }
               if (event.key === 'Enter') {
+                event.preventDefault();
+                closedByKey();
                 void commit();
               } else if (event.key === 'Escape') {
                 // Unmounting a focused field fires no blur, so the abandoned
                 // draft cannot leak through the commit-on-blur path below.
+                closedByKey();
                 setError(null);
                 setEditing(false);
               }
@@ -352,7 +382,10 @@ export const GroupHeader = memo(function GroupHeader({
             size="icon"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
-            className="size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100"
+            className={cn(
+              'size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100',
+              PHONE_TOUCH_TILE_CLASS,
+            )}
             aria-label={`Group options for ${group.name}`}
             title="Group options"
             onClick={() => setMenuOpen((open) => !open)}>
@@ -370,6 +403,7 @@ export const GroupHeader = memo(function GroupHeader({
             // Measuring the trigger and placing the panel `fixed` is the only
             // way out of a clipping ancestor.
             anchor="viewport"
+            focusInside
             label={`Options for ${group.name}`}
             className="w-64 p-1">
             <button
@@ -392,14 +426,16 @@ export const GroupHeader = memo(function GroupHeader({
                   and a folder path on its own does not say it. */}
               <p className="m-0 pt-0.5 text-xs leading-snug text-muted-foreground">
                 {group.autoCwd === null
-                  ? 'Pick a folder and every new chat you start in it lands in this group.'
-                  : 'New chats started in this folder land here.'}
+                  ? `${macOnly ? 'Choose a folder on your Mac' : 'Pick a folder'} and every new chat you start in it lands in this group.`
+                  : `New chats started in this folder land here.${macOnly ? ' Change it on your Mac.' : ''}`}
               </p>
               {group.autoCwd === null ? (
                 <Button
                   type="button"
                   variant="outline"
-                  className="mt-2 w-full justify-start gap-2 px-2 text-xs"
+                  className="mt-2 w-full justify-start gap-2 px-2 text-xs max-sm:h-touch [&_[data-slot=button-caption]]:ml-auto"
+                  disabled={macOnly}
+                  caption={macOnly ? ON_YOUR_MAC : undefined}
                   onClick={() => onCommand(group.id, { kind: 'auto-folder' })}>
                   <FolderOpen className="size-3.5 shrink-0" />
                   Choose folder…
@@ -421,7 +457,8 @@ export const GroupHeader = memo(function GroupHeader({
                     size="icon"
                     className="shrink-0 text-muted-foreground"
                     aria-label={`Choose another folder for ${group.name}`}
-                    title="Choose another folder"
+                    title={macOnly ? undefined : 'Choose another folder'}
+                    disabled={macOnly}
                     onClick={() =>
                       onCommand(group.id, { kind: 'auto-folder' })
                     }>
@@ -553,7 +590,7 @@ export const GroupHeader = memo(function GroupHeader({
         ) : null}
       </div>
       {error ? (
-        <p className="truncate px-2 text-xs text-destructive">{error}</p>
+        <p className="px-2 text-xs break-words text-destructive">{error}</p>
       ) : null}
     </div>
   );

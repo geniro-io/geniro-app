@@ -5,6 +5,7 @@ import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { TimestampsEntity } from '@packages/mikroorm';
 
 import type { ChatApprovalMode } from '../../agents/chat.types';
+import type { CommitAttributionMode } from '../../agents/utils/commit-identity';
 import type { AgentKind } from '../../runs/runs.types';
 import type { TaskSource, TaskStatus } from '../../tasks/tasks.types';
 import {
@@ -140,6 +141,10 @@ export class Project extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
 
+  /** Whether each card gets a git worktree of its own; off, its agent works in the folder itself. */
+  @Property({ type: 'boolean', default: true })
+  createWorktree: boolean = true;
+
   // ── Autopilot policy ────────────────────────────────────────────────────
   // Stored here from the start so the board and the conductor read one row
   // rather than two. Nothing in this milestone acts on any of it.
@@ -187,4 +192,8 @@ export class Project extends TimestampsEntity {
   /** Whether this project's threads are offered lessons reflections; null inherits. */
   @Property({ type: 'string', nullable: true })
   lessons: LessonOverride | null = null;
+
+  /** How team members mark commits in this project's runs; null inherits. */
+  @Property({ type: 'string', nullable: true })
+  commitAttribution: CommitAttributionMode | null = null;
 }

@@ -1,9 +1,9 @@
 import { useContext, useState } from 'react';
 
 import {
-  agentDisplayName,
   agentIconName,
   AgentIdentityContext,
+  agentShortName,
 } from '../agent-identity';
 import type {
   AgentInstructionSize,
@@ -15,9 +15,11 @@ import { AgentGlyph } from '../components/agent-glyph';
 import { type LiveValue, useLiveValue } from '../components/live-value';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel } from '../components/settings-panel';
+import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { ValueRow, ValueRows } from '../components/ui/value-row';
 import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
 
 type Band = 'geniro' | 'yours' | 'project' | 'memory';
@@ -55,92 +57,131 @@ const labelOf = (part: InstructionSizePart): string =>
   LABEL_OF[part.source] ?? 'Other';
 
 /**
- * What every run in the project carries before its prompt: one row per CLI,
- * its total and a bar of what that total is made of; a row opens into its parts.
+ * What every run in the project carries before its prompt: one row with the
+ * total, opening into a row per CLI with a bar of what that total is made of,
+ * each opening into its parts, then `team`, what each member of the default
+ * team carries here.
  */
 export function ProjectInstructionSizes({
   sizes,
+  team,
 }: {
   sizes: LiveValue<ProjectInstructionSizesState>;
+  team?: React.ReactNode;
 }): React.JSX.Element {
   const { agents, loading, error } = useLiveValue(sizes);
   const identities = useContext(AgentIdentityContext);
-  const [picked, setPicked] = useState<string | null | undefined>(undefined);
-  const openAgent =
-    picked === undefined ? (agents?.[0]?.agent ?? null) : picked;
+  const [open, setOpen] = useState(false);
+  const [openAgent, setOpenAgent] = useState<string | null>(null);
+  const totals = agents?.map((entry) => entry.approxTokens) ?? [];
+  const least = formatTokens(Math.min(...totals));
+  const most = formatTokens(Math.max(...totals));
+  if (!open) {
+    return (
+      <ValueRows>
+        <ValueRow
+          label="Instruction size"
+          opens="menu"
+          aria-expanded={false}
+          value={
+            totals.length === 0
+              ? loading
+                ? 'Measuring…'
+                : undefined
+              : `~${least === most ? most : `${least}–${most}`} tokens a turn`
+          }
+          onClick={() => setOpen(true)}
+        />
+      </ValueRows>
+    );
+  }
   return (
-    <SettingsGroup
-      title="Instruction size"
-      help="What every turn here carries before its prompt. A team adds its own on top.">
-      <SettingsPanel>
-        {agents === null ? (
-          <p className="flex items-center gap-1.5 px-[14px] py-[10px] text-[12.5px] text-muted-foreground">
-            {loading ? (
-              <>
-                <Spinner /> Measuring…
-              </>
-            ) : (
-              (error ?? 'Not measured yet.')
-            )}
-          </p>
-        ) : (
-          <ul
-            aria-label="Instruction size per agent"
-            className="m-0 list-none p-0">
-            {agents.map((entry) => {
-              const expanded = openAgent === entry.agent;
-              const name = agentDisplayName(identities, entry.agent);
-              return (
-                <li
-                  key={entry.agent}
-                  data-slot="project-instruction-size"
-                  data-agent={entry.agent}
-                  className="border-b border-border last:border-b-0">
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    className="flex min-h-row w-full items-center gap-[10px] px-[14px] py-[8px] text-left text-[13px] is-hover:bg-accent focus-outline"
-                    onClick={() => setPicked(expanded ? null : entry.agent)}>
-                    <AgentGlyph
-                      icon={agentIconName(identities, entry.agent)}
-                      className="shrink-0 text-muted-foreground"
-                    />
-                    <span className="shrink-0 font-medium">{name}</span>
-                    <SizeBar entry={entry} />
-                    <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
-                      ~{formatTokens(entry.approxTokens)}
-                    </span>
-                    <FoldChevron
-                      open={expanded}
-                      className="size-[14px] text-muted-foreground"
-                    />
-                  </button>
-                  {expanded ? (
-                    <SizeParts entry={entry} loading={loading} error={error} />
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </SettingsPanel>
-      {agents !== null && error !== null ? (
-        <p className="text-[12px] text-muted-foreground">{error}</p>
-      ) : null}
-      <div className="flex min-w-0 items-center gap-x-[14px] whitespace-nowrap text-[12px] text-hint">
-        {BANDS.map((entry) => (
-          <span
-            key={entry.band}
-            className="inline-flex shrink-0 items-center gap-[6px]">
+    <>
+      <SettingsGroup
+        title="Instruction size"
+        help="What every turn here carries before its prompt. A team adds its own on top."
+        actions={
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            Hide
+          </Button>
+        }>
+        <SettingsPanel>
+          {agents === null ? (
+            <p className="flex items-center gap-1.5 px-[14px] py-[10px] text-[12.5px] text-muted-foreground">
+              {loading ? (
+                <>
+                  <Spinner /> Measuring…
+                </>
+              ) : (
+                (error ?? 'Not measured yet.')
+              )}
+            </p>
+          ) : (
+            <ul
+              aria-label="Instruction size per agent"
+              className="m-0 list-none p-0">
+              {agents.map((entry) => {
+                const expanded = openAgent === entry.agent;
+                const name = agentShortName(identities, entry.agent);
+                return (
+                  <li
+                    key={entry.agent}
+                    data-slot="project-instruction-size"
+                    data-agent={entry.agent}
+                    className="border-b border-border last:border-b-0">
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      className="flex min-h-row w-full items-center gap-[10px] px-[14px] py-[8px] text-left text-[13px] is-hover:bg-accent focus-outline"
+                      onClick={() =>
+                        setOpenAgent(expanded ? null : entry.agent)
+                      }>
+                      <AgentGlyph
+                        icon={agentIconName(identities, entry.agent)}
+                        className="shrink-0 text-muted-foreground"
+                      />
+                      <span className="shrink-0 font-medium">{name}</span>
+                      <SizeBar entry={entry} />
+                      <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
+                        ~{formatTokens(entry.approxTokens)}
+                      </span>
+                      <FoldChevron
+                        open={expanded}
+                        className="size-[14px] text-muted-foreground"
+                      />
+                    </button>
+                    {expanded ? (
+                      <SizeParts
+                        entry={entry}
+                        loading={loading}
+                        error={error}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </SettingsPanel>
+        {agents !== null && error !== null ? (
+          <p className="text-[12px] text-muted-foreground">{error}</p>
+        ) : null}
+        <div className="flex min-w-0 items-center gap-x-[14px] whitespace-nowrap text-[12px] text-hint">
+          {BANDS.map((entry) => (
             <span
-              aria-hidden="true"
-              className={cn('size-[8px] rounded-full', entry.colorClass)}
-            />
-            {entry.label}
-          </span>
-        ))}
-      </div>
-    </SettingsGroup>
+              key={entry.band}
+              className="inline-flex shrink-0 items-center gap-[6px]">
+              <span
+                aria-hidden="true"
+                className={cn('size-[8px] rounded-full', entry.colorClass)}
+              />
+              {entry.label}
+            </span>
+          ))}
+        </div>
+      </SettingsGroup>
+      {team}
+    </>
   );
 }
 

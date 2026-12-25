@@ -5,11 +5,13 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 ## What's inside
 
 - [**💬 Chats**](chats.md): Pick the agent, model, effort, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and approval mode (Grok Build also offers Auto review: its own reviewer approves routine tool calls and asks you about risky ones). (More on its page.)
+- [**🎙 Dictation**](dictation.md): Talk instead of typing: the words appear in the message field, turned into text on your Mac, and nothing is sent until you send it.
 - [**🧩 Teams**](teams.md): Give each member a face, a role and its own instructions. A lead takes your message; any member can call, message, question and cancel any other. The lead is marked as the lead in the member list, the agents panel and the chat header.
 - [**🏊 Agent pools**](teams.md#-agent-pools): Give one agent up to 8 setups: other accounts, models or CLIs. When one hits its usage limit, the next one takes over.
-- [**📋 Task board**](task-board.md): Each card gets its own worktree and branch, and runs a chat or a team. Autopilot works the queue, and a merged pull request or GitLab merge request closes the card. Each project has its own page, with standing instructions every agent run in it receives.
+- [**📋 Task board**](task-board.md): Each card gets its own worktree and branch, or works in the current checkout when you say so, and runs a chat or a team. Autopilot works the queue, and a merged pull request or GitLab merge request closes the card. Each project has its own page, with standing instructions every agent run in it receives.
 - [**🎨 Artifacts**](artifacts-and-sharing.md): Agents publish live HTML pages that open next to the chat, with audio, video, folder buttons, and answers the agent can read back. Share one as an encrypted link to a bucket you own.
 - [**🃏 Rich cards**](rich-cards.md): Charts, comparisons, scorecards, image galleries, plans, questions, buttons and A2UI cards you fill in, instead of a wall of text.
+- [**📄 Files agents link**](file-viewer.md): A click on a file an agent linked opens a report, Markdown, code, JSON or a log right inside Geniro, with highlighting and line numbers, and sends a video, an archive or a folder to Finder.
 - [**🔬 Thread analyzer**](thread-analyzer.md): An agent studies a finished run, or a team's runs over a period you pick, shows where the time and money went and why, and proposes fixes with what each should save — including to the project's instructions. Tick the ones you like and press **Apply selected**. A **system analysis** in Settings reads every troubled thread of a period, Geniro's own analyses included, and files what Geniro itself should fix as cards on your board.
 - [**📊 Stats**](stats-cost-and-cpu-ram.md): Spend, tokens, cache hits, agent time, lines changed and pull requests, broken down by agent, model, project and thread.
 - [**🧮 CPU & RAM**](stats-cost-and-cpu-ram.md): See which thread is chewing through your Mac, down to each agent's processes, stop the leftovers, and get warned before a runaway command or a full disk takes the Mac down.
@@ -20,7 +22,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 - [**📱 Phone**](your-phone.md): Pair your phone on Wi-Fi and follow or steer live sessions from the couch, or from anywhere through your own tunnel.
 - **⌨️ Terminal**: In-app terminal tabs. Or reopen a conversation in your own terminal with its model, profile and session.
 - [**🆕 Updates and What's new**](updates.md): Pick the Stable or Beta update channel. After a stable update, Geniro opens a dialog with the release's note, pictures included, and every change folded by kind. The full changelog, with search and a jump to any version, is in Settings → What's new, and works offline.
-- [**🔍 Review changes**](review-changes.md): Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. (More on its page.)
+- [**🔍 Review changes**](review-changes.md): Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting, grouped by pull request in a tree you can fold. (More on its page.)
 - [**⌨️ Keyboard shortcuts**](keyboard-shortcuts.md): The same keys as Claude Code: ⌘N for a new thread, ⌘W to close one, ⇧⌘] and ⇧⌘[ to move between them, ⌘B for the chat list, ⌘J for the terminal, Esc to stop the agent. ⌘/ lists them all.
 - **🧭 Geniro guide**: Help → Geniro guide opens the onboarding's feature tour over the app: each main feature as a short scene on sample data, with an example and where to find it. After the update that brings it, it opens once by itself.
 - [**🎓 Learn by doing**](learn-by-doing.md): Onboarding's last step offers **Learn by doing** first, **Help → Practice with sample items** and **Settings → General → Practice with sample items** start it any time, and a profile that finished onboarding before the practice existed is offered it once, on a small card (**Not now** hides it for good). (More on its page.)
@@ -31,6 +33,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 - [Browser](browser.md): A browser beside every chat, for your preview stands and any other page.
 - [Plugins](plugins.md): Ask an agent for a block that shows something from your Mac, such as "last prod deploys".
 - [Goals and outcomes](goals-and-outcomes.md): Every chat and team run can say what it set out to do and whether it did it.
+- [Commits marked by team members](commit-attribution.md): Every commit a team member makes can name that member, beside you as the author.
 - [Messages between threads](messages-between-threads.md): An agent in one thread can tell another thread something while it works: a finding, a decision, a warning.
 - [Command center](command-center.md)
 - [Knowledge](knowledge.md): Long guides do not belong in instructions every run pays for.

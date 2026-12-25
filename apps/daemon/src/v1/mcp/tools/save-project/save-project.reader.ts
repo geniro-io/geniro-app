@@ -7,7 +7,7 @@ import {
   type SaveProjectArgs,
 } from '../../../projects/projects.types';
 import { AgentKindSchema } from '../../../runs/runs.types';
-import { TaskStatusSchema } from '../../../tasks/tasks.types';
+import { AutopilotIntakeStatusSchema } from '../../../tasks/tasks.types';
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
 
@@ -77,14 +77,20 @@ export const SaveProjectArgsSchema = z
       .describe(
         'The CLI profile, as the <set:…> token list_projects or read_teams shows it. Never a path.',
       ),
+    createWorktree: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether each card’s run gets a git worktree and branch of its own (the default). false: its agent works in the project folder’s current checkout, on the branch it has out.',
+      ),
     autopilotEnabled: z
       .boolean()
       .optional()
       .describe(
         'Whether the autopilot starts agents on the project’s cards by itself.',
       ),
-    autopilotIntakeStatus: TaskStatusSchema.optional().describe(
-      'The column the autopilot takes cards from.',
+    autopilotIntakeStatus: AutopilotIntakeStatusSchema.optional().describe(
+      'The column the autopilot takes cards from; never done.',
     ),
     autopilotMaxConcurrent: z
       .number()

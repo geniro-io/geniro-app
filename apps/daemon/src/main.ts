@@ -20,6 +20,7 @@ import { safeEqual } from './auth/safe-equal';
 import mikroOrmConfig from './db/mikro-orm.config';
 import { SqlEntityManagerModule } from './db/sql-entity-manager.module';
 import { environment } from './environments';
+import { reportBootStep } from './utils/boot-progress';
 import { guardOutputStreams, installCrashGuards } from './utils/crash-guards';
 import { type DaemonInfo, stampEntry } from './utils/handshake';
 import {
@@ -30,9 +31,11 @@ import {
 import { closeInterruptedRuns } from './utils/interrupted-runs';
 import { writeCrashMark, writePidfile } from './utils/pidfile';
 import { readPreviousStop, writeLastError } from './utils/previous-stop';
+import { startTimeToRecord } from './utils/process-identity';
 import { MAX_REQUEST_BODY_BYTES } from './v1/agents/chat.types';
 import { RunDao } from './v1/agents/dao/run.dao';
 import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registry';
+import { AnswerOutbox } from './v1/agents/services/answer-outbox.service';
 import { ChatService } from './v1/agents/services/chat.service';
 import { ChatTextIndexService } from './v1/agents/services/chat-text-index.service';
 import { HostWakeChatDelivery } from './v1/agents/services/host-wake-chat-delivery.service';
@@ -70,9 +73,11 @@ import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-ba
 import { MIGRATION_FAILED_EXIT_CODE } from './v1/migrations/migrations.types';
 import { MigrationRunnerService } from './v1/migrations/services/migration-runner.service';
 import { MigrationFailedError } from './v1/migrations/utils/migration-failed-error';
+import { ScheduleSettleService } from './v1/schedules/services/schedule-settle.service';
 import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
+import { UsageAnalysisReconcileService } from './v1/stats/services/usage-analysis-reconcile.service';
 import { UsageCounterBackfillService } from './v1/stats/services/usage-counter-backfill.service';
 import { UsageOriginRecountService } from './v1/stats/services/usage-origin-recount.service';
 import { StorageService } from './v1/storage/services/storage.service';
@@ -175,6 +180,7 @@ let payloadRefs: PayloadRefsSweepService | null = null;
 let memoryUsage: MemoryUsageBackfillService | null = null;
 let toolUsage: UsageCounterBackfillService | null = null;
 let toolOrigins: UsageOriginRecountService | null = null;
+let analysisUses: UsageAnalysisReconcileService | null = null;
 let memoryMarks: MemoryReviewService | null = null;
 let pullRequests: PullRequestCaptureService | null = null;
 bootstrapper.addExtension(
@@ -186,11 +192,13 @@ bootstrapper.addExtension(
       // The swagger routes and the Scalar reference never reach the Nest
       // guard, and CORS is `*` — so the launch token is checked where they
       // are mounted, or any web page could read the whole API schema.
-      swagger: {
-        guard: (authorization) =>
-          typeof authorization === 'string' &&
-          safeEqual(authorization, `Bearer ${token}`),
-      },
+      swagger: environment.apiDocs
+        ? {
+            guard: (authorization) =>
+              typeof authorization === 'string' &&
+              safeEqual(authorization, `Bearer ${token}`),
+          }
+        : undefined,
       // Fastify's default is 1MB, which silently under-cut the attachment
       // contract by 40x — see MAX_REQUEST_BODY_BYTES, which is computed from
       // that contract so the two can never again be set independently.
@@ -219,7 +227,8 @@ bootstrapper.addExtension(
           // the supervisor will stamp when deciding whether this daemon is its
           // own current build.
           entry: stampEntry(process.argv[1] ?? '', statSync),
-          pidStartedAtMs: Math.round(Date.now() - process.uptime() * 1000),
+          // Not `process.uptime()`: what ran in this pid before node is not in it.
+          pidStartedAtMs: startTimeToRecord(),
           startedAt: new Date(startedAt).toISOString(),
         };
         writePidfile(environment.pidfilePath, info);
@@ -281,6 +290,9 @@ bootstrapper.addExtension(
           await payloadRefsSwept;
           await toolOrigins?.runQuietly();
         })();
+        // Off the boot path: it raises the thread and team analysis counters
+        // to the stored analyses, on every start.
+        void analysisUses?.runQuietly();
         // Off the boot path for the same reason: it re-reads from the start
         // every run scanned under an older pull-request rule — the one pass that
         // does, since a listing only carries a run on from its marker.
@@ -288,6 +300,7 @@ bootstrapper.addExtension(
       },
     },
     async (app: INestApplication) => {
+      reportBootStep('modules');
       // FIRST, ahead of every other reconcile: a previous launch's SIGKILL
       // leaves detached agent groups reparented to launchd, still holding the
       // session files the reconciles below are about to reason over. Kill them
@@ -299,11 +312,13 @@ bootstrapper.addExtension(
       // before the sync can add the new name beside the old one. A failure
       // exits with MIGRATION_FAILED_EXIT_CODE (the catch below).
       await app.get(MigrationRunnerService).run();
+      reportBootStep('migrations');
 
       // Then the additive sync from the entities. `safe: true` never emits
       // destructive DDL, so a removed or renamed column keeps its data.
       const orm = app.get<MikroORM, SqliteMikroOrm>(MikroORM);
       await orm.schema.update({ safe: true });
+      reportBootStep('schema');
       // WAL, so a process READING the database cannot make this daemon's
       // writes fail. Under the default rollback journal a reader holds a lock
       // the writer's commit must wait out, and better-sqlite3 gives up after
@@ -333,6 +348,7 @@ bootstrapper.addExtension(
       // listen, because it holds the write lock for its whole length and the
       // daemon's own writes give up after better-sqlite3's 5 s busy timeout.
       await app.get(StorageService).compactIfScheduled();
+      reportBootStep('compaction');
 
       // The full-text indexes (`db/chat-text-index.ddl.ts`,
       // `db/memory-text-index.ddl.ts`, `db/knowledge-text-index.ddl.ts`): AFTER
@@ -343,6 +359,7 @@ bootstrapper.addExtension(
       await app.get(ChatTextIndexService).ensure();
       await app.get(MemoryTextIndexService).ensure();
       await app.get(KnowledgeTextIndexService).ensure();
+      reportBootStep('text-indexes');
 
       // This profile's identity, AFTER the schema sync (it reads and stamps
       // `runs.profile_id`) and BEFORE the reconciles, which act only on the
@@ -364,6 +381,7 @@ bootstrapper.addExtension(
         chats: app.get(ChatService),
         teams: app.get(TeamExecutorService),
         tasks: app.get(TaskSettleService),
+        schedules: app.get(ScheduleSettleService),
         dropChatRestartContinuations: () =>
           app.get(RunDao).clearChatRestartContinuations(profileId),
         holdTeamRestartContinuations: () =>
@@ -371,6 +389,7 @@ bootstrapper.addExtension(
         logError: (message) => new Logger('TaskSettleService').error(message),
         unattended: !environment.standMode,
       });
+      reportBootStep('interrupted-runs');
 
       // After those closes, whose rows end the turns, and before any turn of
       // this launch, which drops what its conversation still had outstanding.
@@ -392,6 +411,9 @@ bootstrapper.addExtension(
       // answer that later" comes back. AFTER the schema sync for the same
       // reason as its neighbours; it reads the `runs` table.
       await app.get(ChatService).rehydrateDeferredQuestions();
+      // And say of every answer the last daemon accepted and never handed over
+      // that it was not sent.
+      await app.get(AnswerOutbox).reportLeftOver();
       // And every standing team proposal card, for the same reason.
       await app.get(TeamProposalService).rehydrate();
       // And a team lead's standing project-instructions card.
@@ -408,6 +430,7 @@ bootstrapper.addExtension(
       // Put back what a run copied from another profile had outstanding, so its
       // header reads what it read there: nothing is written into a copied run.
       await app.get(PartialStreamService).rehydrateUnrecordedSpend();
+      await app.get(PartialStreamService).rehydrateUnmeasuredContext();
 
       // Stamp every team run the version ledger does not describe yet,
       // BEFORE listen: the renderer's archive-retention sweep reaches the
@@ -415,6 +438,7 @@ bootstrapper.addExtension(
       // version for good. The ledger's bus subscriptions start in
       // `onModuleInit`, inside listen, so they never race this.
       await app.get(TeamLedgerService).sweep();
+      reportBootStep('team-ledger');
 
       // Resolved here, STARTED from `onListening` — see that comment. This is
       // the only line of it that may run before the server is up, and it only
@@ -431,6 +455,7 @@ bootstrapper.addExtension(
       memoryUsage = app.get(MemoryUsageBackfillService);
       toolUsage = app.get(UsageCounterBackfillService);
       toolOrigins = app.get(UsageOriginRecountService);
+      analysisUses = app.get(UsageAnalysisReconcileService);
       memoryMarks = app.get(MemoryReviewService);
       pullRequests = app.get(PullRequestCaptureService);
 
@@ -492,6 +517,7 @@ acquireInstanceLock(join(environment.userDataDir, DAEMON_LOCK_FILE_NAME))
       new Logger('ChildJournal'),
     );
 
+    reportBootStep('locked');
     await bootstrapper.init();
   })
   .catch((err: unknown) => {

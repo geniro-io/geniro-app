@@ -3,6 +3,12 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 import {
+  COMMIT_ADDRESS_MAX_LENGTH,
+  COMMIT_ATTRIBUTION_MODES,
+  COMMIT_MEMBER_PLACEHOLDER,
+  COMMIT_TEMPLATE_MAX_LENGTH,
+} from '../shared/commit-identity';
+import {
   BROWSER_TAB_NAME_MAX,
   BROWSER_TAB_NAME_PATTERN,
   CLI_KINDS,
@@ -19,6 +25,7 @@ import {
   MAX_KEPT_SESSION_IDLE_MINUTES,
   MAX_KEPT_SESSION_LIMIT,
   MAX_PULL_REQUEST_CHANGES,
+  MAX_PULL_REQUEST_REFS,
   MAX_RUN_CONFIG_NAME,
   MAX_RUN_CONFIGS,
   MIN_AUTO_COMPACT_PERCENT,
@@ -33,10 +40,32 @@ import {
   TERMINAL_MAX_COLS,
   TERMINAL_MAX_ROWS,
   TOOL_CALL_LOG_RETENTION_MAX_DAYS,
+  UNSAVED_EDIT_NAME_MAX,
   UPDATE_CHANNELS,
 } from '../shared/contracts';
+import {
+  DICTATION_WORD_MAX_CHARS,
+  DICTATION_WORDS_MAX,
+  VOICE_INPUT_LANGUAGES,
+  VOICE_INPUT_MODES,
+} from '../shared/dictation';
 import { parsePullRequestUrl } from '../shared/pull-request-ref';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
+import {
+  hasShellCharacters,
+  MAX_SHARE_DESTINATIONS,
+  SHARE_BUCKET,
+  SHARE_COMMAND_LINE_MAX,
+  SHARE_COMMAND_LINES_MAX,
+  SHARE_NAME_MAX,
+  SHARE_PATTERN_MAX,
+  SHARE_PATTERNS_MAX,
+  SHARE_PREFIX,
+  SHARE_PREFIX_MAX,
+  SHARE_PROFILE,
+  SHARE_REGION,
+  startsShell,
+} from '../shared/share-destination';
 import { THEME_PREFERENCES } from '../shared/themes';
 import { APP_SETTINGS_MASK } from './app-settings';
 
@@ -211,55 +240,37 @@ const configProfileSchema = z.strictObject({
   color: z.enum(PROFILE_COLORS),
 });
 
-/** Characters only a shell gives meaning to — refused in a share command's argv. */
-const SHELL_METACHARACTERS = /[|;&$`<>\\\n\r*?(){}[\]!~#'"]/;
-const SHELL_PROGRAMS = new Set([
-  'sh',
-  'bash',
-  'zsh',
-  'dash',
-  'ksh',
-  'fish',
-  'csh',
-  'tcsh',
-  'env',
-]);
-
 const shareArgvSchema = z
-  .array(z.string().min(1).max(500))
+  .array(z.string().min(1).max(SHARE_COMMAND_LINE_MAX))
   .min(1)
-  .max(40)
-  .refine(
-    (tokens) =>
-      tokens.every(
-        (token) =>
-          !SHELL_METACHARACTERS.test(
-            token.split('{file}').join('').split('{object}').join(''),
-          ),
-      ),
-    { message: 'a command token may not contain shell characters' },
-  )
-  .refine((tokens) => !SHELL_PROGRAMS.has(tokens[0]?.split('/').pop() ?? ''), {
+  .max(SHARE_COMMAND_LINES_MAX)
+  .refine((tokens) => !tokens.some(hasShellCharacters), {
+    message: 'a command token may not contain shell characters',
+  })
+  .refine((tokens) => !startsShell(tokens), {
     message: 'a destination command may not be a shell',
   });
 
 const objectPrefixSchema = z
   .string()
-  .max(200)
-  .regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/)
+  .max(SHARE_PREFIX_MAX)
+  .regex(SHARE_PREFIX)
   .refine((value) => !value.split('/').includes('..'));
 
-const bucketSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/);
+const bucketSchema = z.string().regex(SHARE_BUCKET);
 
 /** A custom destination's sign-in: login argv and the output that means "signed out". */
 export const shareSignInSchema = z.strictObject({
   login: shareArgvSchema.optional(),
-  patterns: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+  patterns: z
+    .array(z.string().trim().min(1).max(SHARE_PATTERN_MAX))
+    .max(SHARE_PATTERNS_MAX)
+    .optional(),
 });
 
 const destinationBase = {
   id: z.string().min(1).max(64),
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(SHARE_NAME_MAX),
   linkBase: z
     .string()
     .url()
@@ -288,14 +299,8 @@ export const shareDestinationSchema = z.discriminatedUnion('kind', [
     ...destinationBase,
     bucket: bucketSchema,
     prefix: objectPrefixSchema.optional(),
-    profile: z
-      .string()
-      .regex(/^[A-Za-z0-9._-]{1,64}$/)
-      .optional(),
-    region: z
-      .string()
-      .regex(/^[a-z0-9-]{1,32}$/)
-      .optional(),
+    profile: z.string().regex(SHARE_PROFILE).optional(),
+    region: z.string().regex(SHARE_REGION).optional(),
   }),
   z.strictObject({
     kind: z.literal('command'),
@@ -305,8 +310,6 @@ export const shareDestinationSchema = z.discriminatedUnion('kind', [
     signIn: shareSignInSchema.optional(),
   }),
 ]);
-
-export const MAX_SHARE_DESTINATIONS = 20;
 
 /** Twin of `MAX_AUTO_REVOKE_DAYS` in `apps/daemon/src/v1/shares/shares.types.ts`. */
 export const MAX_AUTO_REVOKE_DAYS = 3650;
@@ -331,6 +334,31 @@ export const sharingSchema = z.strictObject({
  * `memoryRemoveNotUseful`, pushed as `autoForgetAfterDays` and `removeNotUseful`.
  * `memory-config-push.ts` pushes them all together.
  */
+const commitTemplate = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    // eslint-disable-next-line no-control-regex -- a newline here would start another trailer
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: 'must not contain control characters',
+    });
+
+const commitAddressTemplate = () =>
+  commitTemplate(COMMIT_ADDRESS_MAX_LENGTH).refine(
+    (value) => value.includes(COMMIT_MEMBER_PLACEHOLDER),
+    { message: `must contain ${COMMIT_MEMBER_PLACEHOLDER}` },
+  );
+
+/** TWIN PARSER: `CommitAttributionSettingsSchema` in apps/daemon/src/v1/app-settings/app-settings.types.ts. */
+export const commitAttributionSchema = z.strictObject({
+  mode: z.enum(COMMIT_ATTRIBUTION_MODES),
+  nameTemplate: commitTemplate(COMMIT_TEMPLATE_MAX_LENGTH),
+  addressTemplate: commitAddressTemplate(),
+  agentTrailer: z.boolean(),
+});
+
 export const memorySchema = z.strictObject({
   enabled: z.boolean(),
   agentWrites: z.enum(['active', 'pending']),
@@ -363,6 +391,19 @@ export const semanticSearchSchema = z.strictObject({
     .max(SEMANTIC_SEARCH_WINDOW_MAX_DAYS)
     .nullable(),
 });
+
+export const voiceInputSchema = z.strictObject({
+  mode: z.enum(VOICE_INPUT_MODES),
+  language: z.enum(VOICE_INPUT_LANGUAGES),
+  microphoneId: z.string().min(1).max(500).nullable(),
+  microphoneName: z.string().max(500).nullable(),
+  words: z
+    .array(z.string().trim().min(1).max(DICTATION_WORD_MAX_CHARS))
+    .max(DICTATION_WORDS_MAX),
+});
+
+/** The one boolean `setVoiceInputEnabled` takes. */
+export const voiceInputEnabledSchema = z.boolean();
 
 /** The one boolean `setSearchByMeaning` takes. */
 export const searchByMeaningSchema = z.boolean();
@@ -576,9 +617,11 @@ export const settingsPatchSchema = z.strictObject({
   remoteAccessEnabled: z.boolean().optional(),
   sharing: sharingSchema.optional(),
   memory: memorySchema.optional(),
+  commitAttribution: commitAttributionSchema.optional(),
   lessons: lessonsSchema.optional(),
   knowledge: knowledgeSchema.optional(),
   semanticSearch: semanticSearchSchema.optional(),
+  voiceInput: voiceInputSchema.optional(),
   resourceAlerts: resourceAlertsSchema.optional(),
   // The retention window, or null for "keep the archive". Bounded to exactly
   // what the daemon's own schema accepts, so a value this side lets through can
@@ -671,6 +714,7 @@ export const settingsPatchSchema = z.strictObject({
 export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   codeModeBridges: codeModeBridgesSchema.partial().optional(),
   memory: memorySchema.partial().optional(),
+  commitAttribution: commitAttributionSchema.partial().optional(),
   knowledge: knowledgeSchema.partial().optional(),
   lessons: lessonsSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),
@@ -778,6 +822,7 @@ export const cardPressSchema = z.object({
   taskId: taskIdSchema,
   from: z.string().min(1).max(64),
   prompt: z.string().max(MAX_RUN_PRESS_PROMPT_CHARS).optional(),
+  confirmed: z.boolean().optional(),
 });
 
 /**
@@ -810,15 +855,6 @@ export const fileLinesRequestSchema = z.object({
 
 /** An instant as epoch milliseconds — `listWorktrees`' thread start. */
 export const epochMsSchema = z.number().int().nonnegative();
-
-/**
- * How many pull requests one resolve may be asked about.
- *
- * The renderer batches every thread on screen into one call, so this bounds
- * the whole sidebar rather than one conversation; the resolve itself is bounded
- * again, and more tightly, by repository count (`pull-requests.ts`).
- */
-const MAX_PULL_REQUEST_REFS = 500;
 
 /**
  * The pull requests and merge requests a thread opened, as the renderer asks
@@ -939,6 +975,10 @@ export const terminalColsSchema = terminalCols;
 export const terminalAckCharsSchema = z.number().int().min(0).max(10_000_000);
 /** The id a quit-time flush was asked under — main makes it, so only its size is bounded. */
 export const lineFlushRequestIdSchema = z.string().min(1).max(64);
+/** The documents a window could not save, by the name the quit's question shows. */
+export const unsavedEditsSchema = z
+  .array(z.string().max(UNSAVED_EDIT_NAME_MAX))
+  .max(20);
 export const terminalRowsSchema = terminalRows;
 
 /**

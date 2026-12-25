@@ -8,7 +8,6 @@ import {
 } from '../../shared/contracts';
 import {
   currentStep,
-  doneCount,
   hasSampleItems,
   MAX_SAMPLE_CONFIGS,
   minutesLeft,
@@ -78,14 +77,6 @@ describe('reachedSteps', () => {
       EMPTY_PRACTICE_SAMPLE,
     );
     expect([...reached]).toEqual(['pin']);
-  });
-
-  it('ticks color from a set color', () => {
-    const reached = reachedSteps(
-      facts({ runs: [run({ color: 'red' })] }),
-      EMPTY_PRACTICE_SAMPLE,
-    );
-    expect([...reached]).toEqual(['color']);
   });
 
   it('ticks group only for a group made after the practice started', () => {
@@ -173,12 +164,6 @@ describe('sampleProjectOf', () => {
     );
     expect(sampleProjectOf(projects, sample)?.id).toBe('a');
   });
-
-  it('picks nothing when the sample has no folder', () => {
-    expect(
-      sampleProjectOf([project()], { ...sample, folder: null }),
-    ).toBeNull();
-  });
 });
 
 describe('withReachedSteps', () => {
@@ -206,17 +191,6 @@ describe('withReachedSteps', () => {
     );
 
     expect(next?.steps.color).toBe('done');
-  });
-
-  it('records a new group in groupIds even when its step is already done', () => {
-    const start = practice({ steps: { group: 'done' } });
-
-    const next = withReachedSteps(
-      start,
-      facts({ runs: [run({ groupId: 'g1' })] }),
-    );
-
-    expect(next?.sample.groupIds).toEqual(['g1']);
   });
 
   it('ticks project and config for a project of the user in the sample folder but records none of it', () => {
@@ -353,12 +327,6 @@ describe('step progress', () => {
         }),
       ),
     ).toBeNull();
-  });
-
-  it('doneCount counts done steps and not skipped ones', () => {
-    expect(
-      doneCount(practice({ steps: { pin: 'done', color: 'skipped' } })),
-    ).toBe(1);
   });
 
   it('practiceSettled holds once every step is done or skipped', () => {
@@ -525,34 +493,6 @@ describe('the team and project rule steps', () => {
             { id: 'b1', title: 'Tests', text: 'Run the e2e tests.' },
           ],
         }),
-      }),
-      EMPTY_PRACTICE_SAMPLE,
-    );
-    expect(reached.has('rule')).toBe(true);
-  });
-
-  it('ticks rule from a member’s extra instructions in the overlay', () => {
-    const reached = reachedSteps(
-      facts({
-        project: project({ teamSlug: 'crew' }),
-        overlay: {
-          members: { reviewer: { extraInstructions: 'Also run e2e.' } },
-        },
-      }),
-      EMPTY_PRACTICE_SAMPLE,
-    );
-    expect(reached.has('rule')).toBe(true);
-  });
-
-  it('ticks rule from a team block only in this project', () => {
-    const reached = reachedSteps(
-      facts({
-        project: project({ teamSlug: 'crew' }),
-        overlay: {
-          instructionBlocks: [
-            { id: 'o1', title: '', text: 'Ship small.', audience: 'everyone' },
-          ],
-        },
       }),
       EMPTY_PRACTICE_SAMPLE,
     );

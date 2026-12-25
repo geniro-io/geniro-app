@@ -20,7 +20,8 @@ import type { AgentEventBus } from '../services/agent-events.bus';
 import type { ItemCallIndexService } from '../services/item-call-index.service';
 import type { ItemSeqAllocator } from '../services/item-seq.allocator';
 import { chatTeamSizeOf, readTeamDepartures } from './chat-team';
-import { inCallWire } from './item-wire';
+import { readCommitAttributionSnapshot } from './commit-identity';
+import { inCallWire, wirePayload } from './item-wire';
 import { threadPreviewOf } from './message-preview';
 import { readModelParameters } from './model-parameters';
 import { readDisplayedPullRequests } from './pull-request-capture';
@@ -29,6 +30,7 @@ import { readRunGoals, readThreadOutcome, threadOutcomeOf } from './run-goals';
 import { readRunOutcomes } from './run-outcomes';
 import { runProjectRefOf } from './run-project-ref';
 import { readRunResetWakes } from './run-reset-wakes';
+import { workplaceOf } from './run-workplace';
 import { searchIndexText } from './searchable-text';
 import { readRunStageProgress } from './stage-progress';
 import { systemChatKindOf } from './system-chat-kind';
@@ -62,6 +64,8 @@ export async function persistItemAndEmit(
     payload: unknown;
     /** When the row's event happened, for one written after the fact; now when absent. */
     createdAt?: Date;
+    /** Its id, for a row something names before it is written. */
+    id?: string;
   },
 ): Promise<ItemWire> {
   let item: Item;
@@ -85,6 +89,7 @@ export async function persistItemAndEmit(
         searchText: searchIndexText(row.payload),
         inCall,
         ...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
+        ...(row.id !== undefined ? { id: row.id } : {}),
       },
       // A fork of its own: the insert flushes this row alone, never another
       // writer's pending change on the caller's manager.
@@ -100,7 +105,7 @@ export async function persistItemAndEmit(
     seq: row.seq,
     kind: row.kind,
     role: row.role,
-    payload: row.payload,
+    payload: wirePayload(row.kind, row.payload),
     createdAt: item.createdAt.toISOString(),
     inCall: inCallWire(inCall),
   };
@@ -238,6 +243,8 @@ export function runToWire(
   callsWaiting: RunCallsWait | null = null,
   /** Monitors the user stopped that their agents were not told about (`MonitorStopNotes.count`). */
   monitorsStopped = 0,
+  /** The tools of the run's handed-back script calls still running (`ScriptWaits.toolsOf`). */
+  scriptWaits: readonly string[] = [],
 ): RunWire {
   return {
     id: run.id,
@@ -252,6 +259,7 @@ export function runToWire(
     subagentsOut,
     monitorsOpen,
     monitorsStopped,
+    scriptWaits: [...scriptWaits],
     callsWaiting,
     newestShellOpenedAt:
       newestShellOpenedAt === null
@@ -272,6 +280,9 @@ export function runToWire(
     cwd: run.cwd,
     startSha: run.startSha,
     startDirty: run.startDirty,
+    commitAddressTemplate:
+      readCommitAttributionSnapshot(run.commitIdentity)?.addressTemplate ??
+      null,
     model: run.model,
     approval: run.approval,
     effort: run.effort,
@@ -292,6 +303,7 @@ export function runToWire(
     groupId: run.groupId,
     taskId: run.taskId,
     taskIdentifier: run.taskIdentifier,
+    workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
     project: runProjectRefOf(run.projectId, projectName),
     analysisSourceRunId: run.analysisSourceRunId,
@@ -308,6 +320,7 @@ export function runToWire(
     archivedAt: run.archivedAt?.toISOString() ?? null,
     attentionAt: run.attentionAt?.toISOString() ?? null,
     seenAt: run.seenAt?.toISOString() ?? null,
+    lastReadRootSeq: run.lastReadRootSeq,
     notes: run.notes,
     lastMessage: preview?.lastMessage ?? null,
     lastActivityAt: preview?.lastActivityAt?.toISOString() ?? null,

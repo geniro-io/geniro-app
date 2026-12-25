@@ -148,6 +148,12 @@ composer's profile chip shows it and every run created carries it.
   never be copied into app code or CI, and this browser must only ever load
   the locally-served renderer bundle — never a remote origin — since it can
   reach the daemon and its bearer token.
+- **The browser keeps `BROWSER_KEYCHAIN_FLAGS`** (`--use-mock-keychain
+  --password-store=basic`, the one list in `scripts/stand/lib.mjs`, which the
+  driver imports). Without them a Chrome for Testing on a Mac reads Chromium's
+  "Safe Storage" key from the user's login Keychain and macOS shows them a
+  password popup. A browser acting as the paired phone is
+  `scripts/stand/phone.mjs`, never a Chrome started by hand.
 - **`playwright-core not found`** → Prerequisites step 3.
 - **`WARN: app shell not detected`** → the renderer isn't built (`pnpm build`),
   or the daemon didn't come up (run `caps`, check the launch log).

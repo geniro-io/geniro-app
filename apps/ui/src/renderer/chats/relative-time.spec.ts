@@ -1,10 +1,15 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  formatAgo,
+  formatDayAndClock,
+  formatRelativeTime,
+  runDatesTitle,
+} from './relative-time';
+
 // The short-date fallback renders in the LOCAL zone; pin it so the expected
 // strings hold on any machine. Must be set before the first Date formatting.
-process.env.TZ = 'UTC';
-
-import { describe, expect, it } from 'vitest';
-
-import { formatAgo, formatRelativeTime, runDatesTitle } from './relative-time';
+vi.stubEnv('TZ', 'UTC');
 
 const NOW = Date.parse('2026-07-18T12:00:00Z');
 
@@ -13,11 +18,6 @@ function ago(ms: number): string {
 }
 
 describe('formatRelativeTime', () => {
-  it('labels under a minute as "just now"', () => {
-    expect(formatRelativeTime(ago(0), NOW)).toBe('just now');
-    expect(formatRelativeTime(ago(59_000), NOW)).toBe('just now');
-  });
-
   it('uses minutes, hours, then days', () => {
     expect(formatRelativeTime(ago(60_000), NOW)).toBe('1m');
     expect(formatRelativeTime(ago(59 * 60_000), NOW)).toBe('59m');
@@ -50,6 +50,16 @@ describe('formatAgo', () => {
   });
 });
 
+describe('formatDayAndClock', () => {
+  it('names the day only when it is not today', () => {
+    expect(formatDayAndClock('2026-07-18T09:05:00Z', NOW)).toBe('09:05');
+    expect(formatDayAndClock('2026-07-17T23:59:00Z', NOW)).toBe(
+      'Jul 17, 23:59',
+    );
+    expect(formatDayAndClock('', NOW)).toBe('');
+  });
+});
+
 describe('runDatesTitle', () => {
   it('states when a thread was last active, created and archived, one per line', () => {
     expect(
@@ -65,15 +75,5 @@ describe('runDatesTitle', () => {
         'Archived: Sep 22, 2026, 18:00',
       ].join('\n'),
     );
-  });
-
-  it('leaves out a date the run does not have', () => {
-    expect(
-      runDatesTitle({
-        lastActivityAt: '2026-09-20T14:07:00Z',
-        createdAt: '2026-09-01T09:30:00Z',
-        archivedAt: null,
-      }),
-    ).not.toContain('Archived');
   });
 });

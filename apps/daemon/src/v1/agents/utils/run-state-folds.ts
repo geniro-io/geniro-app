@@ -8,7 +8,7 @@ import {
   type RunWorkStatus,
   type TurnEnding,
 } from '../chat.types';
-import { readableCallTitle } from './call-title';
+import { callStartedTitle } from './call-title';
 import { callField } from './history-anchors';
 import {
   asBoolean,
@@ -79,7 +79,7 @@ export function foldRunCalls(
       callId,
       callerMemberId: callField(row.payload, 'callerNodeId') ?? row.memberId,
       calleeMemberId: callField(row.payload, 'calleeNodeId'),
-      title: readableCallTitle(callField(row.payload, 'title'), brief),
+      title: callStartedTitle(row.payload),
       brief: brief === null ? null : brief.slice(0, RUN_CALL_BRIEF_MAX),
       mode: callField(row.payload, 'mode'),
       thread: callField(row.payload, 'thread'),

@@ -84,6 +84,29 @@ export const Sheet: Story = {
   render: () => <ArchivedChatsSheet />,
 };
 
+/** A list whose rows carry hints: a path's folder, a count, and a greyed row that says where it works. */
+export const WithHints: Story = {
+  args: { title: 'Folder for new chats' },
+  render: (args) => (
+    <BottomSheet {...args}>
+      <BottomSheetOptions
+        options={[
+          { value: 'app', label: '…/Geniro/geniro-app', hint: '3 chats' },
+          { value: 'site', label: '…/Geniro/geniro-site', hint: '12 chats' },
+          {
+            value: 'browse',
+            label: 'Choose folder…',
+            hint: 'On your Mac',
+            disabled: true,
+          },
+        ]}
+        value="app"
+        onSelect={() => undefined}
+      />
+    </BottomSheet>
+  ),
+};
+
 /** A sheet whose picks leave it open: Done in its title row closes it. */
 export const WithDone: Story = {
   args: { title: 'Model and its settings', done: true },

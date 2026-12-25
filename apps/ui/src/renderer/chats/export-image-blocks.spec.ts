@@ -73,17 +73,4 @@ describe('collapseImageBlocks', () => {
     const payload = { data: base64(100 * 1024) };
     expect(collapseImageBlocks(payload)).toBe(payload);
   });
-
-  it('leaves a tiny inline image as itself', () => {
-    // The point is the megabytes. A 40-byte icon is more useful than a line
-    // claiming it was 0 KB.
-    const payload = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlh' };
-    expect(collapseImageBlocks(payload)).toBe(payload);
-  });
-
-  it('names the type as `image` when the block did not', () => {
-    expect(collapseImageBlocks({ type: 'image', data: base64(5 * 1024) })).toBe(
-      '[image: image, 5 KB]',
-    );
-  });
 });

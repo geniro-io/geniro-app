@@ -1,11 +1,19 @@
 import type { CallEnvelope } from '../../../teams/teams.types';
-import { unknownArgsEnvelope } from '../call-mcp-tool';
+import { invalidArgsEnvelope, unknownArgsEnvelope } from '../call-mcp-tool';
 
-/** `list_agent_threads` reads no argument — see `call-agent.reader.ts`. */
-const LIST_AGENT_THREADS_ARGS: string[] = [];
+/** `agent` narrows the list to one callee — see `call-agent.reader.ts`. */
+const LIST_AGENT_THREADS_ARGS: string[] = ['agent'];
 
 export function validateListAgentThreadsArgs(
   args: Record<string, unknown>,
 ): CallEnvelope | null {
-  return unknownArgsEnvelope(args, LIST_AGENT_THREADS_ARGS);
+  const unknown = unknownArgsEnvelope(args, LIST_AGENT_THREADS_ARGS);
+  if (unknown !== null) {
+    return unknown;
+  }
+  return args.agent === undefined ||
+    args.agent === null ||
+    typeof args.agent === 'string'
+    ? null
+    : invalidArgsEnvelope("'agent' is the id or name of a member you can call");
 }

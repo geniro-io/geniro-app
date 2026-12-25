@@ -15,7 +15,7 @@ describe('readRemoveAction', () => {
       error: expect.stringContaining('action_id') as string,
     });
     expect(readRemoveAction({ id: 'x' })).toEqual({
-      error: expect.stringContaining('"id"') as string,
+      error: expect.stringContaining("unknown argument 'id'") as string,
     });
   });
 });
@@ -31,14 +31,5 @@ describe('removeActionResultText', () => {
     expect(
       removeActionResultText({ status: 'removed', text: 'Removed.' }),
     ).toBe('Removed.');
-  });
-
-  it('passes an already-removed answer through as its receipt', () => {
-    expect(
-      removeActionResultText({
-        status: 'unchanged',
-        text: 'Already removed — no live action "x".',
-      }),
-    ).toBe('Already removed — no live action "x".');
   });
 });

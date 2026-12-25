@@ -1,6 +1,13 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +22,7 @@ import { member, teamOf } from '../__tests__/team-builders';
 import type { StartTeamChatInput, Team } from '../teams.types';
 import { teamJsonSchema } from '../utils/team-json-schema';
 import { TeamChatService } from './team-chat.service';
+import type { TeamExecutorService } from './team-executor.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
@@ -41,6 +49,7 @@ describe('TeamChatService', () => {
     refreshTeamInstructions: ReturnType<typeof vi.fn>;
     bindTeamChatProject: ReturnType<typeof vi.fn>;
     useTeamBrief: ReturnType<typeof vi.fn>;
+    useTeamRunFacts: ReturnType<typeof vi.fn>;
     deleteTeamChats: ReturnType<typeof vi.fn>;
     offeredApproval: ReturnType<typeof vi.fn>;
     listTeamChats: ReturnType<typeof vi.fn>;
@@ -49,6 +58,7 @@ describe('TeamChatService', () => {
   let knowledge: {
     settleDeletedTeam: ReturnType<typeof vi.fn>;
     useTeamLookup: ReturnType<typeof vi.fn>;
+    useTeamTexts: ReturnType<typeof vi.fn>;
   };
   let memory: {
     enabled: boolean;
@@ -56,6 +66,7 @@ describe('TeamChatService', () => {
     useTeamLookup: ReturnType<typeof vi.fn>;
   };
   let service: TeamChatService;
+  const executor = { liveFactsOf: vi.fn() };
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-team-chat-'));
@@ -66,6 +77,7 @@ describe('TeamChatService', () => {
       refreshTeamInstructions: vi.fn().mockResolvedValue(undefined),
       bindTeamChatProject: vi.fn().mockResolvedValue(undefined),
       useTeamBrief: vi.fn(),
+      useTeamRunFacts: vi.fn(),
       deleteTeamChats: vi.fn().mockResolvedValue({ deleted: 2 }),
       offeredApproval: vi.fn(
         (_kind: string, approval: string | undefined) => approval,
@@ -85,6 +97,7 @@ describe('TeamChatService', () => {
         renamed: [],
       })),
       useTeamLookup: vi.fn(),
+      useTeamTexts: vi.fn(),
     };
     overlays = new TeamOverlayStoreService({ teamsDir: dir });
     const projects = {
@@ -104,11 +117,23 @@ describe('TeamChatService', () => {
         projects as unknown as ProjectDao,
         { fork: () => ({}) } as never,
       ),
+      executor as unknown as TeamExecutorService,
     );
   });
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('hands the chat rows of a team run what its engine reads', () => {
+    service.onModuleInit();
+
+    const [source] = chats.useTeamRunFacts.mock.calls[0] as [
+      Parameters<ChatService['useTeamRunFacts']>[0],
+    ];
+    source('run-1');
+
+    expect(executor.liveFactsOf).toHaveBeenCalledWith('run-1');
   });
 
   it('starts the chat in the library directory, pointed at the team file', async () => {
@@ -180,6 +205,31 @@ describe('TeamChatService', () => {
       Parameters<ChatService['createChat']>[0],
     ];
     expect(input.title).toBe('Team: Dev Team');
+  });
+
+  it('starts, lists and reopens a chat about a team whose file does not load, by the name it states', async () => {
+    const path = join(dir, 'broken.team.yaml');
+    await writeFile(path, 'name: Broken Team\nmembers: nobody\n');
+
+    await service.start('broken', CHIPS);
+    await expect(service.list('broken')).resolves.toEqual([]);
+    chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
+    await expect(service.reopen('broken', 'existing-run')).resolves.toEqual(
+      runWire('existing-run'),
+    );
+
+    const [input] = chats.createChat.mock.calls[0] as [
+      Parameters<ChatService['createChat']>[0],
+    ];
+    expect(input.title).toBe('Team: Broken Team');
+    expect(input.teamInstructions).toContain(path);
+  });
+
+  it('refuses a chat about a team the library does not hold', async () => {
+    await expect(service.start('missing', CHIPS)).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(chats.createChat).not.toHaveBeenCalled();
   });
 
   it('looks the builder chat up without opening one', async () => {
@@ -416,6 +466,24 @@ describe('TeamChatService', () => {
     expect(memory.settleDeletedTeam).toHaveBeenCalledWith(slug, 'forget');
   });
 
+  it('deletes a team whose file does not load like any other, its file kept in the backups', async () => {
+    const { slug } = await store.create(WF);
+    await overlays.save(slug, 'p1', { members: {} });
+    const { directory, path } = store.locate(slug);
+    await writeFile(path, 'name: [');
+
+    await service.deleteTeam(slug, 'keep');
+
+    await expect(store.get(slug)).rejects.toThrow(NotFoundException);
+    expect(await overlays.listForTeam(slug)).toEqual([]);
+    expect(chats.deleteTeamChats).toHaveBeenCalledWith(slug);
+    const copies = await readdir(join(directory, '.backups'));
+    expect(copies).toHaveLength(1);
+    expect(
+      await readFile(join(directory, '.backups', copies[0]!), 'utf8'),
+    ).toBe('name: [');
+  });
+
   it('tells the memory whether a team exists, by the library', async () => {
     const { slug } = await store.create(WF);
     service.onModuleInit();
@@ -437,5 +505,50 @@ describe('TeamChatService', () => {
     expect(chats.deleteTeamChats).not.toHaveBeenCalled();
     expect(analyses.deleteTeamAnalyses).not.toHaveBeenCalled();
     expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
+  });
+
+  it('tells the knowledge store which library teams name a handle, by their name and the runs that read them', async () => {
+    service.onModuleInit();
+    const { slug } = await store.create({
+      ...WF,
+      members: WF.members.map((one) => ({
+        ...one,
+        instructions: 'Read release-guide before shipping.',
+      })),
+    });
+    const source = knowledge.useTeamTexts.mock.calls[0]![0] as {
+      referencesTo(handles: string[]): Promise<{
+        sources: unknown[];
+        unread: string[];
+      }>;
+      nameOf(slug: string): Promise<string | null>;
+    };
+
+    expect(await source.nameOf(slug)).toBe('Dev Team');
+    expect(await source.referencesTo(['release-guide', 'release'])).toEqual({
+      sources: [
+        {
+          kind: 'team',
+          label: 'Dev Team',
+          id: slug,
+          audience: { projectId: null, teamSlug: slug },
+          handle: 'release-guide',
+        },
+      ],
+      unread: [],
+    });
+
+    const broken = join(store.directory, 'broken.team.yaml');
+    const overlay = join(store.directory, 'overlays', slug, 'p1.overlay.yaml');
+    await mkdir(dirname(overlay), { recursive: true });
+    for (const path of [broken, overlay]) {
+      await writeFile(path, 'members: [');
+      const partly = await source.referencesTo(['release-guide']);
+      expect(partly.sources, path).toHaveLength(1);
+      expect(partly.unread, path).toEqual([
+        'some teams’ texts, which could not be read',
+      ]);
+      await rm(path);
+    }
   });
 });

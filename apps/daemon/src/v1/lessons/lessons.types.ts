@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ChatApprovalMode } from '../agents/chat.types';
 import {
   MEMORY_TITLE_MAX_CHARS,
+  MEMORY_TITLE_SHOWN_CHARS,
   MEMORY_TYPES,
   NotDuplicateOfSchema,
 } from '../memory/memory.types';
@@ -545,9 +546,19 @@ export const LessonAutoAppliedSchema = z.discriminatedUnion('kind', [
 ]);
 export type LessonAutoApplied = z.infer<typeof LessonAutoAppliedSchema>;
 
+/** Counted in characters after trimming, as the store and the editors count it. */
+const LessonTitleSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (title) => [...title].length <= LESSON_TITLE_MAX_CHARS,
+    `the title is over ${LESSON_TITLE_MAX_CHARS} characters`,
+  );
+
 /** The user's edit of a lesson already saved to memory; the entry becomes the user's own. */
 export const EditLessonSchema = z.object({
-  title: z.string().trim().min(1).max(LESSON_TITLE_MAX_CHARS),
+  title: LessonTitleSchema,
   rule: z.string().trim().min(1).max(LESSON_RULE_MAX_CHARS),
   notDuplicateOf: NotDuplicateOfSchema,
 });
@@ -643,10 +654,15 @@ export const LessonProposalWireSchema = z
       .describe(
         'Where "Move up" would put a rule that was broken again; null when it does not apply or its entry is already in the index',
       ),
+    entryOtherScope: z
+      .boolean()
+      .describe(
+        'A waiting lesson that refines, or was broken again for, a memory entry filed outside the scope the lesson aims at, so neither Update rule nor Move up is applied to it; false otherwise, and for a lesson whose entry is gone',
+      ),
     undoable: z
       .boolean()
       .describe(
-        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names',
+        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names. False once that entry is forgotten or deleted',
       ),
     memoryPending: z
       .boolean()
@@ -754,7 +770,7 @@ export type LessonHistoryPage = z.infer<typeof LessonHistoryPageSchema>;
 
 /** "Update rule" on a `refines` lesson: the named entry takes the lesson's text, as the user's edit. */
 export const UpdateLessonRuleSchema = z.object({
-  title: z.string().trim().min(1).max(LESSON_TITLE_MAX_CHARS).optional(),
+  title: LessonTitleSchema.optional(),
   rule: z.string().trim().min(1).max(LESSON_RULE_MAX_CHARS).optional(),
   notDuplicateOf: NotDuplicateOfSchema,
 });
@@ -762,7 +778,7 @@ export type UpdateLessonRule = z.infer<typeof UpdateLessonRuleSchema>;
 
 /** The user's Save: the text as edited on the card, and where it goes. */
 export const SaveLessonSchema = z.object({
-  title: z.string().trim().min(1).max(LESSON_TITLE_MAX_CHARS).optional(),
+  title: LessonTitleSchema.optional(),
   rule: z.string().trim().min(1).max(LESSON_RULE_MAX_CHARS).optional(),
   target: LessonTargetSchema.optional(),
   notDuplicateOf: NotDuplicateOfSchema,
@@ -784,7 +800,7 @@ export const ProposeLessonsCallSchema = z.object({
             .string()
             .min(1)
             .describe(
-              `The rule itself, as later agents see it in their memory index: "WHEN <observable condition> → DO / DON'T <action>", at most ${LESSON_TITLE_MAX_CHARS} characters`,
+              `The rule itself, as later agents see it in their memory index: "WHEN <observable condition> → DO / DON'T <action>", at most ${MEMORY_TITLE_SHOWN_CHARS} characters`,
             ),
           rule: z
             .string()
@@ -965,7 +981,7 @@ export const CheckLessonsCallSchema = z.object({
                 .string()
                 .min(1)
                 .describe(
-                  `The reworded rule for the memory index, at most ${LESSON_TITLE_MAX_CHARS} characters`,
+                  `The reworded rule for the memory index, at most ${MEMORY_TITLE_SHOWN_CHARS} characters`,
                 ),
               rule: z
                 .string()

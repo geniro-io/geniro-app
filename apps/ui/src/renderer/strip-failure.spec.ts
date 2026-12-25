@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { DaemonHandle } from '../shared/contracts';
+import { type DaemonHandle, IPC } from '../shared/contracts';
 import { createDaemonApis } from './daemon-api';
+import { RemoteChannelDeniedError } from './remote/install-remote-bridge';
 import {
   clearFailureFrom,
   failureCause,
@@ -82,6 +83,25 @@ describe('stripFailureOf', () => {
       'Project “Web”: team “Dev” settings can’t be read.',
     );
     expect(failure.detail).toBe('~/x.overlay.yaml\nYAML parse error: bad');
+  });
+
+  it('says a Mac-only action can only be done on the Mac, with the channel behind Details', () => {
+    const err = new RemoteChannelDeniedError({
+      code: 'REMOTE_CHANNEL_DENIED',
+      channel: IPC.pickProjectFolder,
+      reason: 'opens a native folder picker on the computer running geniro',
+    });
+
+    const failure = stripFailureOf(err, { action: 'change the group' });
+
+    expect(failure.message).toBe(
+      "Couldn't change the group: that can only be done on your Mac.",
+    );
+    expect(failure.message).not.toContain('pickProjectFolder');
+    expect(failure.detail).toBe(
+      "'geniro:pickProjectFolder' has no remote answer: opens a native folder picker on the computer running geniro",
+    );
+    expect(failureCause(err).kind).toBe('refused');
   });
 
   it('says the request may still have happened when it timed out', async () => {

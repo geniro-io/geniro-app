@@ -1,10 +1,16 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
+import type { Subscription } from 'rxjs';
 
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -14,17 +20,26 @@ import {
   instructionPlace,
   samePlace,
 } from '../../agents/utils/instruction-policy';
-import { parseJsonColumn } from '../../agents/utils/json-util';
+import { parseJsonColumn, payloadString } from '../../agents/utils/json-util';
 import {
   KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgeSaveOutcome,
 } from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
-import { placeKeyOf } from '../../knowledge/utils/knowledge-text';
+import {
+  knowledgePlaceWords,
+  placeKeyOf,
+} from '../../knowledge/utils/knowledge-text';
+import type {
+  MemoryChangedEvent,
+  MemoryEntry,
+} from '../../memory/memory.types';
 import { MemoryService } from '../../memory/services/memory.service';
+import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { memoryBodyOf } from '../../memory/utils/lesson-body';
 import { savedEntryOrThrow } from '../../memory/utils/memory-outcome';
+import { shownTitle } from '../../memory/utils/memory-text';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
 import { PROJECT_INSTRUCTIONS_MAX } from '../../projects/projects.types';
 import { ProjectsService } from '../../projects/services/projects.service';
@@ -82,11 +97,17 @@ interface Landed {
  * knowledge document — and names the thread and proposal it came from. A
  * lesson a reflection filed on its own is undone (its entry forgotten,
  * restorable), edited (the entry becomes the user's own) or approved (into
- * the index).
+ * the index). One whose waiting entry is approved or forgotten in the memory
+ * itself is settled on its thread's card too.
  */
 @Injectable()
-export class LessonProposalService {
+export class LessonProposalService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(LessonProposalService.name);
   private readonly deciding = new Set<string>();
+  /** Lessons whose entry this service is writing, which files their outcome itself. */
+  private readonly writing = new Set<string>();
+  private memoryChanges: Subscription | null = null;
+  private following: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly em: EntityManager,
@@ -99,7 +120,102 @@ export class LessonProposalService {
     private readonly projects: ProjectsService,
     private readonly teamChange: TeamChangeService,
     private readonly knowledge: KnowledgeService,
+    private readonly memoryEvents: MemoryEventBus,
   ) {}
+
+  onModuleInit(): void {
+    this.memoryChanges = this.memoryEvents.allChanges().subscribe((event) => {
+      if (event.status === 'pending' || event.change === 'findings') {
+        return;
+      }
+      const own = new Set(this.writing);
+      this.following = this.following
+        .then(() => this.settleWaiting(event, own))
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `lessons not settled after a memory change: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.memoryChanges?.unsubscribe();
+  }
+
+  /** Settles once every memory change so far was followed; for specs. */
+  followed(): Promise<void> {
+    return this.following;
+  }
+
+  /**
+   * Lessons whose entry waited for review and was approved or forgotten outside
+   * the lessons card: their threads' cards are told, or they would go on asking.
+   */
+  private async settleWaiting(
+    event: MemoryChangedEvent,
+    own: ReadonlySet<string>,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const changed =
+      event.memoryId === null
+        ? null
+        : await this.memory.entryById(event.memoryId);
+    const rows = (
+      await this.proposals.list({ statuses: ['saved'] }, em)
+    ).filter(
+      (row) =>
+        ownsEntry(row) &&
+        !own.has(row.id) &&
+        (changed === null || row.resultRef === changed.handle),
+    );
+    for (const row of rows) {
+      if (!(await this.shownWaiting(row, em))) {
+        continue;
+      }
+      const entry = changed ?? (await this.entryOf(row));
+      if (entry?.status === 'pending') {
+        continue;
+      }
+      await this.writeOutcome(
+        row,
+        isLive(entry) ? 'saved' : 'undone',
+        row.resultRef,
+        null,
+      );
+    }
+  }
+
+  /** Whether the newest outcome in the lesson's thread still says it waits for review. */
+  private async shownWaiting(
+    row: LessonProposal,
+    em: EntityManager,
+  ): Promise<boolean> {
+    const outcomes = (
+      await this.items.rowsOfKinds(
+        row.sourceRunId,
+        ['lesson_outcome'],
+        undefined,
+        em,
+      )
+    )
+      .map((item) => parseJsonColumn(item.payload))
+      .filter((payload) => payloadString(payload, 'proposalId') === row.id);
+    return payloadString(outcomes.at(-1), 'status') === 'pending';
+  }
+
+  /** Runs a write to a lesson's own entry whose outcome the caller files. */
+  private async writingEntry<T>(
+    id: string,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    this.writing.add(id);
+    try {
+      return await write();
+    } finally {
+      this.writing.delete(id);
+    }
+  }
 
   async list(query: LessonProposalListQuery): Promise<LessonProposalWire[]> {
     const em = this.em.fork();
@@ -155,15 +271,15 @@ export class LessonProposalService {
       rows.map((row) => row.sourceRunId),
       em,
     );
-    const moveUps = await this.moveUpsOf(rows);
-    const pending = await this.pendingEntriesOf(rows);
+    const named = await this.namedEntriesOf(rows);
+    const entries = await this.savedEntriesOf(rows);
     const rooms = await this.instructionsRoomsOf(rows);
     return rows.map((row) =>
       toWire(
         row,
         existing.has(row.sourceRunId),
-        moveUps.get(row.id) ?? null,
-        pending.has(row.id),
+        named.get(row.id) ?? NO_NAMED_ENTRY,
+        entries.get(row.id) ?? null,
         rooms.get(row.id) ?? null,
       ),
     );
@@ -329,7 +445,9 @@ export class LessonProposalService {
     } else {
       const entry = await this.entryOf(row);
       if (entry !== null && entry.status !== 'forgotten') {
-        await this.memory.setStatus({ kind: 'user' }, entry.id, 'forgotten');
+        await this.writingEntry(row.id, () =>
+          this.memory.setStatus({ kind: 'user' }, entry.id, 'forgotten'),
+        );
       }
     }
     Object.assign(row, {
@@ -353,16 +471,24 @@ export class LessonProposalService {
         'the memory entry this lesson wrote is gone or forgotten',
       );
     }
+    if (!holdsLessonText(entry, row)) {
+      throw new ConflictException(
+        'LESSON_ENTRY_CHANGED',
+        `${entry.handle} was changed after this lesson was saved, and saving here would undo that — change it in Settings → Memory instead`,
+      );
+    }
     savedEntryOrThrow(
-      await this.memory.edit(entry.id, {
-        rev: entry.rev,
-        title: input.title,
-        body: memoryBodyOf(row, input.rule),
-        type: entry.type,
-        projectId: entry.projectId,
-        teamSlug: entry.teamSlug,
-        notDuplicateOf: input.notDuplicateOf,
-      }),
+      await this.writingEntry(row.id, () =>
+        this.memory.edit(entry.id, {
+          rev: entry.rev,
+          title: input.title,
+          body: memoryBodyOf(row, input.rule),
+          type: entry.type,
+          projectId: entry.projectId,
+          teamSlug: entry.teamSlug,
+          notDuplicateOf: input.notDuplicateOf,
+        }),
+      ),
     );
     Object.assign(row, { title: input.title, rule: input.rule });
     await em.flush();
@@ -381,7 +507,9 @@ export class LessonProposalService {
         'the memory entry this lesson wrote is gone or forgotten',
       );
     }
-    await this.memory.setStatus({ kind: 'user' }, entry.id, 'active');
+    await this.writingEntry(row.id, () =>
+      this.memory.setStatus({ kind: 'user' }, entry.id, 'active'),
+    );
     await this.writeOutcome(row, 'saved', row.resultRef, null, 'user');
     return this.wireOf(row, em);
   }
@@ -564,52 +692,54 @@ export class LessonProposalService {
     row: LessonProposal,
     em: EntityManager,
   ): Promise<LessonProposalWire> {
-    const existing = await this.runDao.existingIds([row.sourceRunId], em);
-    const moveUps = await this.moveUpsOf([row]);
-    const pending = await this.pendingEntriesOf([row]);
-    const rooms = await this.instructionsRoomsOf([row]);
-    return toWire(
-      row,
-      existing.has(row.sourceRunId),
-      moveUps.get(row.id) ?? null,
-      pending.has(row.id),
-      rooms.get(row.id) ?? null,
-    );
+    const [wire] = await this.wiresOf([row], em);
+    return wire!;
   }
 
-  /** The lessons whose own memory entry still waits for the user's review. */
-  private async pendingEntriesOf(
+  /** The memory entry each lesson saved to memory names, as it stands now. */
+  private async savedEntriesOf(
     rows: readonly LessonProposal[],
-  ): Promise<Set<string>> {
-    const pending = new Set<string>();
+  ): Promise<Map<string, MemoryEntry>> {
+    const entries = new Map<string, MemoryEntry>();
     for (const row of rows) {
-      if (!ownsEntry(row)) {
-        continue;
-      }
-      const entry = await this.entryOf(row);
-      if (entry?.status === 'pending') {
-        pending.add(row.id);
+      const entry = savedToMemory(row) ? await this.entryOf(row) : null;
+      if (entry !== null) {
+        entries.set(row.id, entry);
       }
     }
-    return pending;
+    return entries;
   }
 
-  private async moveUpsOf(
+  /**
+   * What the entry a refining or broken-again lesson names lets the card
+   * offer: "Move up" while the entry is outside the index, and neither it nor
+   * "Update rule" once the entry is filed outside the lesson's scope.
+   */
+  private async namedEntriesOf(
     rows: readonly LessonProposal[],
-  ): Promise<Map<string, LessonMoveUpPlace>> {
-    const places = new Map<string, LessonMoveUpPlace>();
+  ): Promise<Map<string, NamedEntry>> {
+    const named = new Map<string, NamedEntry>();
     for (const row of rows) {
-      const place = moveUpOf(row);
       const handle = dedupOf(row).handle;
-      if (place === null || handle === null) {
+      const place = moveUpOf(row);
+      const asksUpdate =
+        isWaitingStatus(row.status) &&
+        dedupOf(row).verdict !== 'new' &&
+        targetOf(row).kind === 'memory';
+      if (handle === null || (place === null && !asksUpdate)) {
         continue;
       }
       const entry = await this.entryByHandle(handle);
-      if (entry !== null && !entry.indexed) {
-        places.set(row.id, place);
+      if (entry === null) {
+        continue;
       }
+      const otherScope = asksUpdate && !entryInTargetPlace(row, entry);
+      named.set(row.id, {
+        moveUp: place !== null && !entry.indexed && !otherScope ? place : null,
+        otherScope,
+      });
     }
-    return places;
+    return named;
   }
 
   /**
@@ -661,7 +791,7 @@ export class LessonProposalService {
             ? { memberId: target.memberId }
             : {}),
           line: ruleLine(rule),
-          summary: 'Lesson: ' + title,
+          summary: 'Lesson: ' + shownTitle(title),
           proposalId: row.id,
           sourceRunId: row.sourceRunId,
         });
@@ -760,7 +890,7 @@ export class LessonProposalService {
       line: ruleLine(rule),
       proposalId: row.id,
       sourceRunId: row.sourceRunId,
-      summary: `Lesson for ${memberId}: ${title}`,
+      summary: `Lesson for ${memberId}: ${shownTitle(title)}`,
     });
     return this.teamResult(answer, slug);
   }
@@ -881,14 +1011,28 @@ export function ruleLine(rule: string): string {
   return `- ${rule.trim().replace(/\s*\n\s*/g, ' ')}`;
 }
 
+interface NamedEntry {
+  moveUp: LessonMoveUpPlace | null;
+  otherScope: boolean;
+}
+
+const NO_NAMED_ENTRY: NamedEntry = { moveUp: null, otherScope: false };
+
+function entryInTargetPlace(
+  row: LessonProposal,
+  entry: { projectId: string | null; teamSlug: string | null },
+): boolean {
+  const target = targetOf(row);
+  const expected =
+    target.kind === 'memory' ? instructionPlace(target.scope, row) : undefined;
+  return expected !== undefined && samePlace(expected, entry);
+}
+
 function assertEntryScope(
   row: LessonProposal,
   entry: { projectId: string | null; teamSlug: string | null },
 ): void {
-  const target = targetOf(row);
-  const expected =
-    target.kind === 'memory' ? instructionPlace(target.scope, row) : undefined;
-  if (!expected || !samePlace(expected, entry)) {
+  if (!entryInTargetPlace(row, entry)) {
     throw new ConflictException(
       'LESSON_DIFFERENT_SCOPE',
       'The original entry belongs to another scope. Save the rule separately in the intended place.',
@@ -977,6 +1121,14 @@ function landedIn(outcome: KnowledgeSaveOutcome): Landed {
       );
     case 'refused':
       throw new ConflictException(`LESSON_${outcome.code}`, outcome.reason);
+    case 'existing':
+    case 'duplicate':
+    case 'moveInstead':
+    case 'pending':
+      throw new ConflictException(
+        'LESSON_KNOWLEDGE_DUPLICATE',
+        `\`${outcome.document.handle}\` in ${knowledgePlaceWords(outcome.document.place)} (rev ${outcome.document.rev}) already holds this text — nothing was saved; open that document instead.`,
+      );
   }
 }
 
@@ -1044,6 +1196,18 @@ function savedToMemory(row: LessonProposal): boolean {
   );
 }
 
+function isLive(entry: MemoryEntry | null): boolean {
+  return entry !== null && entry.status !== 'forgotten';
+}
+
+/** Whether the entry still reads as this lesson wrote it. */
+function holdsLessonText(entry: MemoryEntry, row: LessonProposal): boolean {
+  return (
+    entry.title === row.title.trim() &&
+    entry.body === memoryBodyOf(row, row.rule).trim()
+  );
+}
+
 function ownsEntry(row: LessonProposal): boolean {
   return savedToMemory(row) && row.resultRef !== dedupOf(row).handle;
 }
@@ -1062,8 +1226,8 @@ function autoAppliedOf(row: LessonProposal): LessonAutoApplied | null {
 function toWire(
   row: LessonProposal,
   sourceExists: boolean,
-  moveUp: LessonMoveUpPlace | null,
-  memoryPending: boolean,
+  named: NamedEntry,
+  entry: MemoryEntry | null,
   instructionsRoom: LessonInstructionsRoom | null,
 ): LessonProposalWire {
   const target = targetOf(row);
@@ -1089,9 +1253,10 @@ function toWire(
     resultRef: row.resultRef,
     places: placesOf(row),
     instructionsRoom,
-    moveUp,
-    undoable: ownsEntry(row) || autoAppliedOf(row) !== null,
-    memoryPending,
+    moveUp: named.moveUp,
+    entryOtherScope: named.otherScope,
+    undoable: isLive(entry) && (ownsEntry(row) || autoAppliedOf(row) !== null),
+    memoryPending: ownsEntry(row) && entry?.status === 'pending',
     sourceExists,
     createdAt: row.createdAt.toISOString(),
     decidedAt: row.decidedAt?.toISOString() ?? null,

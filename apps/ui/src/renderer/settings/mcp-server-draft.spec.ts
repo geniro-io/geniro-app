@@ -87,10 +87,6 @@ describe('editEnvRow — Secret follows a key-like name', () => {
     expect(row.secretTouched).toBe(true);
   });
 
-  it('leaves Secret off for a name that is no key', () => {
-    expect(editEnvRow(blank, { name: 'REGION' }).secret).toBe(false);
-  });
-
   it('ticks Secret for a value that looks like a key under a plain name, and leaves it off for a path, a flag or a plain address', () => {
     const named = editEnvRow(blank, { name: 'GITHUB' });
     expect(
@@ -112,21 +108,6 @@ describe('checkDraft — name', () => {
     expect(checkDraft(remote({ name: '  ' }), NO_NAMES).errors.name).toBe(
       'Enter a name.',
     );
-  });
-
-  it('takes lowercase letters and digits joined by single - or _', () => {
-    expect(
-      checkDraft(remote({ name: 'mail-2_day' }), NO_NAMES).errors.name,
-    ).toBeUndefined();
-    expect(
-      checkDraft(remote({ name: 'Mail' }), NO_NAMES).errors.name,
-    ).toBeDefined();
-    expect(
-      checkDraft(remote({ name: 'a--b' }), NO_NAMES).errors.name,
-    ).toBeDefined();
-    expect(
-      checkDraft(remote({ name: 'a'.repeat(33) }), NO_NAMES).errors.name,
-    ).toBeDefined();
   });
 
   it('refuses a name the list already has', () => {
@@ -313,6 +294,39 @@ describe('the editor of a server in Geniro', () => {
       kind: 'remote',
     });
     expect(editBodyOf(body!, 'h-1')).not.toHaveProperty('name');
+  });
+
+  it('sends the name a renamed key is stored under, so the Keychain value goes with it', () => {
+    const draft = draftOfServer(command);
+    const [token, ...rest] = draft.env;
+    const { body } = checkDraft(
+      { ...draft, env: [editEnvRow(token!, { name: 'GH_TOKEN' }), ...rest] },
+      new Set(),
+      command.secretNames,
+    );
+    expect(body?.env).toEqual({
+      GH_TOKEN: { value: null, secret: true, storedAs: 'GITHUB_TOKEN' },
+      MODE: { value: 'dev', secret: false },
+    });
+  });
+
+  it('makes a key typed over a variable reference a Secret', () => {
+    const [row] = draftOfServer(
+      aRegistryServer({
+        name: 'gh',
+        kind: 'command',
+        definition: {
+          kind: 'command',
+          command: 'npx',
+          env: { GITHUB_TOKEN: '${GITHUB_TOKEN}' as never },
+          auth: 'none',
+        },
+      }),
+    ).env;
+    expect(row).toMatchObject({ value: '${GITHUB_TOKEN}', secret: false });
+    expect(editEnvRow(row!, { value: 'ghp_0123456789abcdef' }).secret).toBe(
+      true,
+    );
   });
 
   it('still asks for a key a new server has none of', () => {

@@ -12,18 +12,6 @@ export const QUEUE_REREAD_MS = 400;
 /** One project's queue as last read; a read that changes nothing keeps the previous object. */
 export type ProjectQueueReading = ProjectQueueDto;
 
-/** The non-zero counts of a board's queue, in the words every screen uses. */
-export function queueParts(queue: ProjectQueueReading | null): string[] {
-  if (queue === null) {
-    return [];
-  }
-  return [
-    queue.running > 0 ? `${queue.running} running` : null,
-    queue.waiting > 0 ? `${queue.waiting} waiting` : null,
-    queue.blocked.length > 0 ? `${queue.blocked.length} cannot start` : null,
-  ].filter((part): part is string => part !== null);
-}
-
 const NO_QUEUES: ReadonlyMap<string, ProjectQueueReading> = new Map();
 
 function readsTheSame(a: ProjectQueueReading, b: ProjectQueueReading): boolean {

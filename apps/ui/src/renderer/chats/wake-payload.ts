@@ -9,6 +9,8 @@ export interface WakeReason {
   calleeNodeId?: string;
   status?: WakeStatus;
   result?: string;
+  /** Why the call did not complete, as its caller's envelope words it. */
+  error?: string;
   question?: string;
   options?: string[];
 }
@@ -68,6 +70,9 @@ export function readWakeReason(entry: unknown): WakeReason | null {
   }
   if (typeof record.result === 'string') {
     wake.result = record.result;
+  }
+  if (typeof record.error === 'string' && record.error !== '') {
+    wake.error = record.error;
   }
   if (typeof record.question === 'string') {
     wake.question = record.question;

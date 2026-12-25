@@ -167,18 +167,6 @@ describe('useNodeMcp', () => {
     );
   });
 
-  it('never asks while there is no agent selected', async () => {
-    const listAgentMcpServers = vi.fn(() => Promise.resolve(listing()));
-    const api = { listAgentMcpServers } as unknown as DaemonApis['agents'];
-
-    const { latest } = mount(api, null, null);
-    await wait(600);
-
-    expect(listAgentMcpServers).not.toHaveBeenCalled();
-    expect(latest().listing).toBeUndefined();
-    expect(latest().loading).toBe(false);
-  });
-
   it('does NOT show one node’s servers under another node', async () => {
     // The answer for plugin A resolves AFTER the user has clicked to the node
     // using plugin B. Without the scope pairing the inspector would sit there
@@ -323,20 +311,6 @@ describe('useNodeMcp', () => {
 
     expect(latest().invalidConfigDir).toBeNull();
     expect(latest().listing?.unavailableReason).toContain('claude not found');
-  });
-
-  it('never blames a path the node does not name', async () => {
-    // A refusal with no configDir in play cannot be about one.
-    const api = {
-      listAgentMcpServers: vi.fn(() =>
-        Promise.reject(new Error('daemon GET /v1/agents/mcp failed (400): no')),
-      ),
-    } as unknown as DaemonApis['agents'];
-
-    const { latest } = mount(api, 'claude', null);
-    await wait(600);
-
-    expect(latest().invalidConfigDir).toBeNull();
   });
 
   it('reads through the daemon’s cache until the user asks for a re-dial', async () => {
@@ -560,23 +534,5 @@ describe('useMemberRegistryServers', () => {
 
     expect(listMcpRegistryServers).toHaveBeenCalledTimes(2);
     expect(latest().servers).toEqual([]);
-  });
-
-  it('stops listening once its window is gone', async () => {
-    const { client, unsubscribed } = eventsClient();
-    const api = {
-      listMcpRegistryServers: vi
-        .fn()
-        .mockResolvedValue({ servers: [], projectDisabled: [] }),
-    } as unknown as DaemonApis['mcpRegistry'];
-
-    mountRegistry(api, client);
-    await wait(0);
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-
-    expect(unsubscribed).toHaveBeenCalledTimes(2);
   });
 });

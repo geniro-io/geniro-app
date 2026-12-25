@@ -1,16 +1,25 @@
 import { Injectable } from '@nestjs/common';
 
 import { interruptedReason } from '../../../utils/stop-cause';
+import {
+  type CheckoutState,
+  checkoutStateOf,
+} from '../../agents/utils/repository-root';
 import type {
+  ActiveTask,
   BlockedTask,
   ProjectQueue,
+  ProjectQueueRaw,
   QueuedTask,
+  RawActiveTask,
 } from '../../projects/projects.types';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
+import type { Task } from '../entity/task.entity';
+import type { WorkingThread } from '../tasks.types';
 import { leavesFinishedCardsAlone } from '../utils/armed-intake';
 import {
   isRunTargetProblem,
@@ -23,6 +32,12 @@ import {
   unfinishedBlockers,
   waitingOnBlockersReason,
 } from '../utils/task-blockers';
+import { RefusedStartsService } from './refused-starts.service';
+import { TaskEventBus } from './task-events.bus';
+import {
+  TaskWorkplaceService,
+  workingThreadsText,
+} from './task-workplace.service';
 
 /**
  * Why a card naming a team the library no longer holds cannot be started.
@@ -76,6 +91,30 @@ export function worktreeUnpreparedReason(
   return `its worktree could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
 }
 
+/** Why a card is held after its start was refused for a reason waiting does not change: no retry is promised, since none comes. */
+export function startRefusedReason(refusal: string, step: string): string {
+  return `its agent could not be started: ${refusal.replace(/\.$/, '')} — once that is fixed, ${step}, or switch the autopilot off and on; until then it leaves this task alone`;
+}
+
+/** How soon a card whose checkout was not free is looked at again; nothing announces a commit or a chat ending to the board. */
+export const CHECKOUT_RETRY_MS = 60_000;
+
+/** Why a card that works in the folder's checkout is held while others work there. */
+export function checkoutBusyReason(
+  threads: readonly WorkingThread[],
+  step: string,
+): string {
+  return `${workingThreadsText(threads)} — the autopilot starts it once that is done, or ${step} to start it anyway`;
+}
+
+/** Why a card is held over what is uncommitted in the checkout it works in. */
+export function checkoutNotCleanReason(
+  found: string | null,
+  step: string,
+): string {
+  return `${found ?? 'its folder has uncommitted changes'} — the autopilot starts this task once they are committed or cleared, or ${step} to start it anyway`;
+}
+
 /**
  * Splits a project's waiting cards into what the autopilot may start now and
  * what it cannot, joining `ProjectQueueService`'s raw read against the
@@ -97,7 +136,63 @@ export class TaskQueueService {
     private readonly teams: TeamStoreService,
     private readonly overlays: TeamOverlayService,
     private readonly runTeams: RunTeamService,
+    private readonly workplaces: TaskWorkplaceService,
+    private readonly refusedStarts: RefusedStartsService,
+    private readonly events: TaskEventBus,
   ) {}
+
+  /**
+   * Hold a card whose start the daemon refused for good, until something its
+   * start is made from changes ({@link RefusedStartsService}). Only a card still
+   * waiting in the intake column: another start may have won meanwhile.
+   */
+  async holdRefusedStart(
+    card: { id: string; projectId: string },
+    reason: string,
+  ): Promise<void> {
+    const raw = await this.projectQueue.readRaw(card.projectId);
+    const task = raw.waitingTasks.find((waiting) => waiting.id === card.id);
+    if (task === undefined) {
+      return;
+    }
+    const teams = await this.teams.list();
+    this.refusedStarts.hold(task, {
+      reason,
+      startedFrom: await this.startedFrom(
+        raw,
+        task,
+        resolveRunTarget([task, raw]),
+        new Map(teams.map((team) => [team.slug, team.updatedAt])),
+      ),
+    });
+    this.events.publishTaskChanged({
+      taskId: task.id,
+      projectId: task.projectId,
+      status: task.status,
+    });
+  }
+
+  /** Everything a person can change that this card's start is made from, as one comparable text. */
+  private async startedFrom(
+    raw: ProjectQueueRaw,
+    task: Task,
+    target: ReturnType<typeof resolveRunTarget>,
+    teamUpdates: ReadonlyMap<string, string>,
+  ): Promise<string> {
+    const slug =
+      !isRunTargetProblem(target) && target.kind === 'team'
+        ? target.teamSlug
+        : null;
+    const overlay =
+      slug === null || slug !== raw.teamSlug
+        ? null
+        : await this.overlays.storedOverlay(slug, raw.projectId);
+    return JSON.stringify([
+      cardContent(task),
+      raw.runSettings,
+      slug === null ? null : [slug, teamUpdates.get(slug), overlay?.hash],
+    ]);
+  }
 
   async read(projectId: string): Promise<ProjectQueue> {
     const raw = await this.projectQueue.readRaw(projectId);
@@ -105,8 +200,12 @@ export class TaskQueueService {
     // `TeamStoreService.get()` THROWS `NotFoundException` for a slug that
     // is not in the library, so per-card would mean a try/catch around every
     // team-targeted waiting task instead of one Set membership check.
+    const summaries = await this.teams.list();
     const teamNames = new Map(
-      (await this.teams.list()).map((summary) => [summary.slug, summary.name]),
+      summaries.map((summary) => [summary.slug, summary.name]),
+    );
+    const teamUpdates = new Map(
+      summaries.map((summary) => [summary.slug, summary.updatedAt]),
     );
     const library = new Set(teamNames.keys());
 
@@ -130,6 +229,23 @@ export class TaskQueueService {
       }
       return overlayRefusals.get(slug) ?? null;
     };
+
+    const checkouts = new Map<string, CheckoutState>();
+    const threadsAtWork = new Map<string, WorkingThread[]>();
+    const checkoutOf = async (folder: string): Promise<CheckoutState> => {
+      const known = checkouts.get(folder) ?? (await checkoutStateOf(folder));
+      checkouts.set(folder, known);
+      return known;
+    };
+    const threadsIn = async (root: string): Promise<WorkingThread[]> => {
+      const known =
+        threadsAtWork.get(root) ??
+        (await this.workplaces.threadsAtWorkIn(root, null));
+      threadsAtWork.set(root, known);
+      return known;
+    };
+    /** The checkout each startable card that gets no worktree works in. */
+    const checkoutRoots = new Map<string, string>();
 
     const startable: typeof raw.waitingTasks = [];
     const blocked: BlockedTask[] = [];
@@ -278,28 +394,81 @@ export class TaskQueueService {
           continue;
         }
       }
+      const checkout =
+        attachedRun === undefined
+          ? await checkoutOf(task.folder ?? raw.folder)
+          : null;
+      const inCheckout =
+        checkout !== null && this.workplaces.usesCheckout(task, raw, checkout);
+      if (inCheckout) {
+        const { root } = checkout;
+        checkoutRoots.set(task.id, root);
+        const others = raw.enabled
+          ? (await threadsIn(root)).filter(
+              (thread) => thread.runId !== task.runId,
+            )
+          : [];
+        if (others.length > 0) {
+          blocked.push({
+            id: task.id,
+            title: task.title,
+            identifier: taskIdentifier(raw.taskKey, task.number),
+            reason: checkoutBusyReason(others, runTaskStep(task)),
+            kind: 'checkout',
+            retryInMs: CHECKOUT_RETRY_MS,
+          });
+          continue;
+        }
+      }
+      const refused = raw.enabled
+        ? this.refusedStarts.reasonOf(
+            task.id,
+            await this.startedFrom(raw, task, target, teamUpdates),
+          )
+        : null;
+      if (refused !== null) {
+        blocked.push({
+          id: task.id,
+          title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
+          reason: startRefusedReason(refused, runTaskStep(task)),
+          kind: 'start',
+          retryInMs: null,
+        });
+        continue;
+      }
       // Main could not make this card's worktree on an earlier tick — see
       // `Task.prepareFailedAt`. Asked LAST, so a card that also has a problem
       // the run settings answer is reported as that, not as a timed hold. A
       // stamp in the future (the clock was set back) counts as expired, or it
       // would hold the card until the clock caught up.
       const failedAt = task.prepareFailedAt?.getTime() ?? null;
+      const overCheckout = task.prepareFailedCause === 'checkout';
+      const retryMs = overCheckout
+        ? CHECKOUT_RETRY_MS
+        : PREPARE_FAILURE_RETRY_MS;
       if (
         raw.enabled &&
         failedAt !== null &&
+        overCheckout === inCheckout &&
         now >= failedAt &&
-        now - failedAt < PREPARE_FAILURE_RETRY_MS
+        now - failedAt < retryMs
       ) {
         blocked.push({
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: worktreeUnpreparedReason(
-            task.prepareFailedReason,
-            runTaskStep(task),
-          ),
-          kind: 'worktree',
-          retryInMs: PREPARE_FAILURE_RETRY_MS - (now - failedAt),
+          reason: overCheckout
+            ? checkoutNotCleanReason(
+                task.prepareFailedReason,
+                runTaskStep(task),
+              )
+            : worktreeUnpreparedReason(
+                task.prepareFailedReason,
+                runTaskStep(task),
+              ),
+          kind: overCheckout ? 'checkout' : 'worktree',
+          retryInMs: retryMs - (now - failedAt),
         });
         continue;
       }
@@ -310,8 +479,29 @@ export class TaskQueueService {
       .slice()
       .sort((a, b) => a.position - b.position)
       .map((task) =>
-        toQueued(task, raw.folder, raw.taskKey, raw.attachedRuns.has(task.id)),
+        toQueued(
+          task,
+          raw.folder,
+          raw.taskKey,
+          raw.attachedRuns.has(task.id),
+          checkoutRoots.has(task.id),
+        ),
       );
+    // One card per checkout at a time: the next one is held until it is free.
+    const taken = new Set<string>();
+    const startableNow = queued.filter((task) => {
+      const root = checkoutRoots.get(task.id);
+      if (root === undefined) {
+        return true;
+      }
+      const free = !taken.has(root);
+      taken.add(root);
+      return free;
+    });
+    const named = ({ teamSlug, ...task }: RawActiveTask): ActiveTask => ({
+      ...task,
+      teamName: teamSlug === null ? null : (teamNames.get(teamSlug) ?? null),
+    });
     return {
       projectId: raw.projectId,
       enabled: raw.enabled,
@@ -321,19 +511,41 @@ export class TaskQueueService {
       waiting: queued.length,
       breakerOpen: raw.breakerOpen,
       failureStreak: raw.failureStreak,
-      eligible: raw.handOutWork ? queued.slice(0, raw.freeSlots) : [],
+      eligible: raw.handOutWork ? startableNow.slice(0, raw.freeSlots) : [],
       queued,
       // Reported whatever the autopilot's own state: a card that names no agent
       // is broken while the project is disarmed too, and a user who switches
       // autopilot on to find out why nothing happens has been told nothing.
       blocked,
-      active: raw.active.map(({ teamSlug, ...active }) => ({
-        ...active,
-        teamName: teamSlug === null ? null : (teamNames.get(teamSlug) ?? null),
-      })),
+      active: raw.active.map(named),
+      working: raw.working.map(named),
       statusCounts: raw.statusCounts,
     };
   }
+}
+
+/** What a person can edit on a card; its place in the column is not an edit. */
+function cardContent(task: Task): unknown[] {
+  return [
+    task.title,
+    task.description,
+    task.attachments,
+    task.labels,
+    task.blockedBy,
+    task.priority,
+    task.dueDate,
+    task.folder,
+    task.agentKind,
+    task.model,
+    task.effort,
+    task.modelParameters,
+    task.approval,
+    task.configDir,
+    task.teamSlug,
+    task.createWorktree,
+    task.runId,
+    task.runAttachedAt,
+  ];
 }
 
 function toQueued(
@@ -348,6 +560,7 @@ function toQueued(
   projectFolder: string,
   taskKey: string | null,
   runAttached: boolean,
+  checkout: boolean,
 ): QueuedTask {
   return {
     id: task.id,
@@ -361,5 +574,6 @@ function toQueued(
     // worktrees from two different repositories.
     folder: task.folder ?? projectFolder,
     runAttached,
+    checkout,
   };
 }

@@ -10,8 +10,6 @@ import {
   ContradictionOptions,
   type MeasureTextChange,
   placeLabel,
-  SizeCaption,
-  TextEdits,
 } from './recommendation-text-change';
 
 (
@@ -52,56 +50,6 @@ describe('placeLabel', () => {
     ['description', 'description'],
   ])('reads %s as %s', (path, label) => {
     expect(placeLabel(path)).toBe(label);
-  });
-});
-
-describe('SizeCaption', () => {
-  const size = (chars: number) => ({ chars, approxTokens: chars / 4 });
-
-  it('counts what the roles read when only the audience of a text changed', () => {
-    const el = render(
-      <SizeCaption
-        textChange={{
-          team: { before: size(800), after: size(800) },
-          members: [
-            { memberId: 'writer', before: size(400), after: size(300) },
-            { memberId: 'lead', before: size(400), after: size(300) },
-          ],
-        }}
-      />,
-    );
-
-    expect(el.textContent).toContain(
-      '−200 characters for 2 roles · about −50 tokens',
-    );
-  });
-});
-
-describe('TextEdits', () => {
-  it('draws added text as additions only and removed text as removals only', () => {
-    const el = render(
-      <TextEdits
-        changes={[
-          { path: 'members/a/role', before: null, after: 'new line' },
-          { path: 'members/b/role', before: 'gone line\n', after: null },
-        ]}
-        textChange={undefined}
-      />,
-    );
-    const rows = [
-      ...el.querySelectorAll('[data-slot="recommendation-text-edit"]'),
-    ].map((edit) => ({
-      place: edit.firstElementChild?.textContent,
-      diff: edit.querySelector('[data-slot="diff"]')?.textContent,
-    }));
-
-    expect(rows).toEqual([
-      { place: 'a · role · added', diff: '+new line' },
-      { place: 'b · role · removed', diff: '-gone line' },
-    ]);
-    expect(
-      el.querySelector('[data-slot="recommendation-role-sizes"]'),
-    ).toBeNull();
   });
 });
 

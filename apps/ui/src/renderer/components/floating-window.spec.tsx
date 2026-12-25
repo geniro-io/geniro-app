@@ -3,10 +3,11 @@ import { act, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aCoveredStrip, aLowDiskAlert } from '../__fixtures__/covered-strip';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { shareCoveredStrip } from './alert-strip';
 import {
   clampWindow,
-  cornerWindow,
   FloatingWindow,
   resizeWindow,
   WINDOW_MIN_SIZE,
@@ -42,15 +43,6 @@ function Resettable(): React.JSX.Element {
 }
 
 describe('window geometry', () => {
-  it('opens in the bottom-right corner of its bounds', () => {
-    expect(cornerWindow(BOUNDS, { width: 400, height: 500 })).toEqual({
-      x: 584,
-      y: 184,
-      width: 400,
-      height: 500,
-    });
-  });
-
   it('keeps a window inside its bounds and never smaller than the least a window may be', () => {
     expect(
       clampWindow({ x: 900, y: -40, width: 200, height: 100 }, BOUNDS),
@@ -139,11 +131,6 @@ describe('FloatingWindow', () => {
       );
     });
   };
-  const lostCapture = (target: Element): void => {
-    act(() => {
-      target.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
-    });
-  };
 
   it('moves by its head and stays inside the page', () => {
     const el = draw();
@@ -159,95 +146,6 @@ describe('FloatingWindow', () => {
     press(head, 'pointerup', 2000, 2000);
     expect(windowOf(el).style.left).toBe('600px');
     expect(windowOf(el).style.top).toBe('300px');
-  });
-
-  it('ends a head move on a move with no button held, leaving the window where it was last followed', () => {
-    const el = draw();
-    const head = el.querySelector('[data-slot="floating-window-head"]')!;
-    press(head, 'pointerdown', 100, 100);
-    press(head, 'pointermove', 40, 160);
-    press(head, 'pointermove', 2000, 2000, 0);
-
-    expect(windowOf(el).style.left).toBe('440px');
-    expect(windowOf(el).style.top).toBe('260px');
-    expect(windowOf(el).className).not.toContain('will-change-transform');
-    press(head, 'pointermove', 600, 600);
-    expect(windowOf(el).style.left).toBe('440px');
-    expect(windowOf(el).style.top).toBe('260px');
-  });
-
-  it('ends a head move when the window loses focus, leaving the window where it was last followed', () => {
-    const el = draw();
-    const head = el.querySelector('[data-slot="floating-window-head"]')!;
-    press(head, 'pointerdown', 100, 100);
-    press(head, 'pointermove', 40, 160);
-    act(() => {
-      window.dispatchEvent(new Event('blur'));
-    });
-    press(head, 'pointermove', 2000, 2000);
-
-    expect(windowOf(el).style.left).toBe('440px');
-    expect(windowOf(el).style.top).toBe('260px');
-  });
-
-  it('ends an edge resize when its pointer capture is lost, keeping the size last followed', () => {
-    const el = draw();
-    const left = el.querySelector(
-      '[data-slot="floating-window-resize"][data-edge="w"]',
-    )!;
-    press(left, 'pointerdown', 500, 300);
-    press(left, 'pointermove', 400, 300);
-    lostCapture(left);
-    press(left, 'pointermove', 300, 300);
-
-    expect(windowOf(el).style.left).toBe('400px');
-    expect(windowOf(el).style.width).toBe('500px');
-  });
-
-  it('starts a new press from the place last committed after a lost release', () => {
-    const el = draw();
-    const head = el.querySelector('[data-slot="floating-window-head"]')!;
-    press(head, 'pointerdown', 100, 100);
-    press(head, 'pointermove', 40, 160);
-    press(head, 'pointermove', 2000, 2000, 0);
-
-    press(head, 'pointerdown', 100, 100);
-    press(head, 'pointermove', 100, 120);
-    press(head, 'pointerup', 100, 120);
-
-    expect(windowOf(el).style.left).toBe('440px');
-    expect(windowOf(el).style.top).toBe('280px');
-  });
-
-  it('draws on a layer of its own while its head is held, and in the page again once let go', () => {
-    const el = draw();
-    const head = el.querySelector('[data-slot="floating-window-head"]')!;
-    expect(windowOf(el).className).not.toContain('will-change-transform');
-
-    press(head, 'pointerdown', 100, 100);
-    expect(windowOf(el).className).toContain('will-change-transform');
-    press(head, 'pointermove', 40, 160);
-    expect(windowOf(el).className).toContain('will-change-transform');
-
-    press(head, 'pointerup', 40, 160);
-    expect(windowOf(el).className).not.toContain('will-change-transform');
-
-    press(head, 'pointerdown', 100, 100);
-    press(head, 'pointercancel', 100, 100);
-    expect(windowOf(el).className).not.toContain('will-change-transform');
-  });
-
-  it('stays in the page while an edge resizes it', () => {
-    const el = draw();
-    const left = el.querySelector(
-      '[data-slot="floating-window-resize"][data-edge="w"]',
-    )!;
-
-    press(left, 'pointerdown', 500, 300);
-    press(left, 'pointermove', 400, 300);
-
-    expect(windowOf(el).className).not.toContain('will-change-transform');
-    press(left, 'pointerup', 400, 300);
   });
 
   it('resizes from an edge', () => {
@@ -285,130 +183,6 @@ describe('FloatingWindow', () => {
     expect(windowOf(el).style.width).toBe('400px');
   });
 
-  it('draws its titleAside after the title, ahead of the maximise and close controls', () => {
-    const el = draw({ titleAside: <span data-slot="head-aside">Idle</span> });
-
-    const head = el.querySelector<HTMLElement>(
-      '[data-slot="floating-window-head"]',
-    )!;
-    const aside = head.querySelector('[data-slot="head-aside"]')!;
-    const maximise = head.querySelector(
-      '[data-slot="floating-window-maximise"]',
-    )!;
-    expect(head.textContent.indexOf('Manager')).toBeLessThan(
-      head.textContent.indexOf('Idle'),
-    );
-    expect(
-      aside.compareDocumentPosition(maximise) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('has no minimise control in any state, and its window is only ever open or maximised', () => {
-    const el = draw();
-    const headButton = (control: string): HTMLButtonElement =>
-      el.querySelector<HTMLButtonElement>(
-        `[data-slot="floating-window-${control}"]`,
-      )!;
-    const pressHead = (control: string): void =>
-      act(() => headButton(control).click());
-    const noMinimise = (): void => {
-      expect(
-        el.querySelector('[data-slot="floating-window-minimise"]'),
-      ).toBeNull();
-    };
-
-    expect(windowOf(el).dataset.state).toBe('open');
-    noMinimise();
-
-    pressHead('maximise');
-    expect(windowOf(el).dataset.state).toBe('maximised');
-    noMinimise();
-
-    pressHead('maximise');
-    expect(windowOf(el).dataset.state).toBe('open');
-    noMinimise();
-
-    const head = el.querySelector('[data-slot="floating-window-head"]')!;
-    act(() => {
-      head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    });
-    expect(windowOf(el).dataset.state).toBe('maximised');
-    act(() => {
-      head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    });
-    expect(windowOf(el).dataset.state).toBe('open');
-    noMinimise();
-  });
-
-  it('gives the maximise and close controls a 44px target on a touch pointer', () => {
-    const el = draw();
-    for (const control of ['maximise', 'close']) {
-      expect(
-        el.querySelector(`[data-slot="floating-window-${control}"]`)!.className,
-      ).toContain('pointer-coarse:size-[44px]');
-    }
-  });
-
-  it('gives each head control its own icon, name and title in every state', () => {
-    const el = draw();
-    const head = (): { icon: string; label: string; title: string }[] =>
-      ['maximise', 'close'].map((control) => {
-        const button = el.querySelector<HTMLButtonElement>(
-          `[data-slot="floating-window-${control}"]`,
-        )!;
-        return {
-          icon: button.querySelector('svg')!.getAttribute('class')!,
-          label: button.getAttribute('aria-label')!,
-          title: button.title,
-        };
-      });
-    const distinct = (
-      controls: { icon: string; label: string; title: string }[],
-    ): void => {
-      for (const key of ['icon', 'label', 'title'] as const) {
-        expect(new Set(controls.map((control) => control[key])).size).toBe(2);
-      }
-    };
-    const pressHead = (control: string): void =>
-      act(() =>
-        el
-          .querySelector<HTMLButtonElement>(
-            `[data-slot="floating-window-${control}"]`,
-          )!
-          .click(),
-      );
-
-    distinct(head());
-    expect(head()[0]).toMatchObject({
-      label: 'Maximise Manager chat',
-      title: 'Maximise',
-      icon: expect.stringContaining('lucide-maximize'),
-    });
-
-    pressHead('maximise');
-    expect(windowOf(el).dataset.state).toBe('maximised');
-    distinct(head());
-    expect(head()[0]).toMatchObject({
-      label: 'Restore Manager chat',
-      title: 'Restore',
-      icon: expect.stringContaining('lucide-minimize'),
-    });
-  });
-
-  it('closes from its head', () => {
-    const onClose = vi.fn();
-    const el = draw({ onClose });
-    act(() =>
-      el
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="floating-window-close"]',
-        )!
-        .click(),
-    );
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
   it('closes on Escape pressed inside it', () => {
     const onClose = vi.fn();
     const el = draw({ onClose });
@@ -418,55 +192,6 @@ describe('FloatingWindow', () => {
       );
     });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('hands Escape to onEscape when one is given, leaving onClose to its Close control', () => {
-    const onClose = vi.fn();
-    const onEscape = vi.fn();
-    const el = draw({ onClose, onEscape });
-    act(() => {
-      el.querySelector('[data-slot="window-content"]')!.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    expect(onEscape).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
-
-    act(() =>
-      el
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="floating-window-close"]',
-        )!
-        .click(),
-    );
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onEscape).toHaveBeenCalledTimes(1);
-  });
-
-  it('leaves an Escape that an element inside it already took', () => {
-    const onClose = vi.fn();
-    const el = render(
-      <FloatingWindow
-        label="Manager chat"
-        title="Manager"
-        open
-        onClose={onClose}>
-        <input
-          data-slot="composer"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-            }
-          }}
-        />
-      </FloatingWindow>,
-    );
-    act(() => {
-      el.querySelector('[data-slot="composer"]')!.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('leaves an Escape pressed in a dialog or menu it portals out of its DOM', () => {
@@ -527,14 +252,6 @@ describe('FloatingWindow', () => {
     expect(el.querySelector('[data-slot="window-content"]')).not.toBeNull();
   });
 
-  it('stays inside its page on a desktop', () => {
-    const bounds = draw().querySelector<HTMLElement>(
-      '[data-slot="floating-window-bounds"]',
-    )!;
-    expect(bounds.classList).toContain('absolute');
-    expect(bounds.classList).not.toContain('fixed');
-  });
-
   it('covers the screen down to the tab bar on a phone, over the app header, with no way to move, resize, minimise or maximise it', () => {
     const el = draw({ phone: true });
     const bounds = el.querySelector<HTMLElement>(
@@ -565,7 +282,15 @@ describe('FloatingWindow', () => {
     ).toBeNull();
   });
 
-  it('reaches the bottom edge on a phone while the keyboard has put the tab bar aside', () => {
+  it('gives the keyboard the tab bar’s room on a phone as the window shrinks, not at the focus', () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: 844,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(844);
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -595,68 +320,33 @@ describe('FloatingWindow', () => {
           '[data-slot="composer"]',
         )!.focus();
       });
-      expect(bounds.classList).toContain('bottom-0');
-      expect(bounds.classList).not.toContain('bottom-tab-bar');
+      const HELD =
+        'bottom-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]';
+      const resize = (height: number): void => {
+        windowHeight.mockReturnValue(height);
+        act(() => {
+          viewport.height = height;
+          viewport.dispatchEvent(new Event('resize'));
+        });
+      };
+      expect(bounds.classList).toContain(HELD);
+      expect(bounds.style.getPropertyValue('--keyboard-taken')).toBe('0px');
+
+      resize(824);
+      expect(bounds.style.getPropertyValue('--keyboard-taken')).toBe('20px');
+      expect(windowOf(el).className).not.toContain(
+        'pb-[env(safe-area-inset-bottom)]',
+      );
+
+      resize(500);
+      expect(bounds.style.getPropertyValue('--keyboard-taken')).toBe('344px');
       expect(windowOf(el).className).toContain(
         'pb-[env(safe-area-inset-bottom)]',
       );
     } finally {
+      windowHeight.mockRestore();
       vi.unstubAllGlobals();
     }
-  });
-
-  it('takes its head height from headHeight, and the default head height when none is given', () => {
-    const head = draw({ headHeight: 66 }).querySelector<HTMLElement>(
-      '[data-slot="floating-window-head"]',
-    )!;
-    expect(head.style.height).toBe('66px');
-    expect(
-      draw().querySelector<HTMLElement>('[data-slot="floating-window-head"]')!
-        .style.height,
-    ).toBe('44px');
-  });
-
-  it('stacks at the zIndex it is given, and at the default layer when none is given', () => {
-    const el = draw({ zIndex: 36 });
-    expect(
-      el.querySelector<HTMLElement>('[data-slot="floating-window-bounds"]')!
-        .style.zIndex,
-    ).toBe('36');
-    expect(
-      draw().querySelector<HTMLElement>('[data-slot="floating-window-bounds"]')!
-        .style.zIndex,
-    ).toBe('');
-  });
-
-  it('reports a press inside it to onActivate', () => {
-    const onActivate = vi.fn();
-    const el = draw({ onActivate });
-    act(() => {
-      el.querySelector('[data-slot="window-content"]')!.dispatchEvent(
-        new MouseEvent('pointerdown', { bubbles: true }),
-      );
-    });
-    expect(onActivate).toHaveBeenCalledTimes(1);
-  });
-
-  it('reports the rect a move leaves the window at, and nothing for a press that does not move it', () => {
-    const onPlaced = vi.fn();
-    const el = draw({ onPlaced });
-    const head = el.querySelector('[data-slot="floating-window-head"]')!;
-    press(head, 'pointerdown', 100, 100);
-    press(head, 'pointermove', 40, 160);
-    press(head, 'pointerup', 40, 160);
-    expect(onPlaced).toHaveBeenCalledWith({
-      x: 440,
-      y: 260,
-      width: 400,
-      height: 400,
-    });
-    expect(onPlaced).toHaveBeenCalledTimes(1);
-
-    press(head, 'pointerdown', 100, 100);
-    press(head, 'pointerup', 100, 100);
-    expect(onPlaced).toHaveBeenCalledTimes(1);
   });
 
   it('goes back to its initial rect when its reset signal changes, forgetting where the user left it', () => {
@@ -672,5 +362,74 @@ describe('FloatingWindow', () => {
     });
     expect(windowOf(el).style.left).toBe('500px');
     expect(windowOf(el).style.top).toBe('200px');
+  });
+});
+
+describe('FloatingWindow — a lost daemon', () => {
+  it('shows the connection line in the phone layer, which covers the strip, and not in a window on a desktop', () => {
+    const onRetry = vi.fn();
+    const covered = aCoveredStrip({
+      connection: {
+        reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+        retrying: false,
+        onRetry,
+      },
+    });
+    const window = (phone: boolean): React.ReactElement => (
+      <>
+        <FloatingWindow
+          label="Manager"
+          title="Manager"
+          open
+          phone={phone}
+          initialRect={() => ({ x: 500, y: 200, width: 400, height: 400 })}
+          onClose={() => undefined}>
+          <span>chat</span>
+        </FloatingWindow>
+      </>
+    );
+    shareCoveredStrip(covered);
+    try {
+      const onPhone = render(window(true));
+      expect(
+        onPhone.querySelector('section [data-slot="alert-strip"]')?.textContent,
+      ).toContain('Not connected to the local engine.');
+
+      const onDesktop = render(window(false));
+      expect(onDesktop.querySelector('[data-slot="alert-strip"]')).toBeNull();
+    } finally {
+      shareCoveredStrip(null);
+    }
+  });
+
+  it('shows a disk warning in the phone layer too, with its Dismiss and no way off the layer', () => {
+    const onDismiss = vi.fn();
+    shareCoveredStrip(aCoveredStrip({ alerts: [aLowDiskAlert()], onDismiss }));
+    try {
+      const el = render(
+        <FloatingWindow
+          label="Manager"
+          title="Manager"
+          open
+          phone
+          onClose={() => undefined}>
+          <span>chat</span>
+        </FloatingWindow>,
+      );
+      const strip = el.querySelector('section [data-slot="alert-strip"]')!;
+
+      expect(strip.textContent).toBe(
+        'Only 1.5 GB free on the disk (warning below 10 GB).',
+      );
+      expect(strip.hasAttribute('role')).toBe(false);
+      act(() => {
+        strip
+          .querySelector<HTMLButtonElement>('[aria-label="Dismiss alert"]')!
+          .click();
+      });
+      expect(onDismiss).toHaveBeenCalledWith('disk-1');
+    } finally {
+      shareCoveredStrip(null);
+    }
   });
 });

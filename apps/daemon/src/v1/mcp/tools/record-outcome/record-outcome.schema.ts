@@ -22,7 +22,7 @@ export function recordOutcomeSchema(): Record<string, unknown> {
         type: 'string',
         enum: [...ThreadOutcomeKindSchema.options],
         description:
-          'How the whole thread ended: success, partial, failed or abandoned. Send it with `summary`, `needs_you` and `main_page`, never with the pull request fields.',
+          'How the whole thread ended: success, partial, failed or abandoned. With outcome, include summary and needs_you. Omit main_page unless this thread published an artifact to open first. Never send it with the pull request fields.',
       },
       pr_number: {
         type: 'integer',
@@ -42,7 +42,7 @@ export function recordOutcomeSchema(): Record<string, unknown> {
         type: 'integer',
         minimum: 0,
         description:
-          'Reviews of this pull request run after it was built — full or light.',
+          'Reviews of this pull request run after it was built — full or light. Leave it out when you do not know the number.',
       },
       acceptance: {
         type: 'string',
@@ -65,7 +65,7 @@ export function recordOutcomeSchema(): Record<string, unknown> {
       main_page: {
         type: 'string',
         description:
-          'With `outcome` only: the artifact_id of the page this thread published that the user should open first.',
+          'With `outcome` only, and only when this thread published a page the user should open first: its artifact_id. Omit it otherwise.',
       },
     },
   };

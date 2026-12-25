@@ -21,13 +21,16 @@ import { ChoiceModelSettings } from '../chats/choice-model-settings';
 import { segmentTitle } from '../chats/lesson-labels';
 import { TargetSelect } from '../chats/target-select';
 import { ErrorBanner } from '../components/error-banner';
-import { DataState, LoadingState } from '../components/load-state';
+import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Select } from '../components/ui/select';
 import { useLatestCallback } from '../components/use-latest-callback';
+import {
+  type LessonsChangeClient,
+  useLessonsChanges,
+} from '../components/use-lessons-changes';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
-import type { DaemonClient } from '../daemon-client';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { LessonsHistory } from './lessons-history';
 import {
@@ -36,6 +39,7 @@ import {
 } from './memory-triage-settings';
 import { REFLECTION_MODES } from './setting-choices';
 import { settingRow } from './settings-catalog';
+import { useNestedSetting } from './use-nested-setting';
 
 const SPEND_REFRESH_MS = 30_000;
 
@@ -198,30 +202,23 @@ export function LessonsSettingsPanel({
   cliDetections: readonly CliDetection[] | null;
   lessonsApi: DaemonApis['lessons'] | null;
   knowledgeApi?: DaemonApis['knowledge'] | null;
-  client: Pick<DaemonClient, 'onLessonsChanged'> | null;
+  client: LessonsChangeClient | null;
   remote: boolean;
 }): React.JSX.Element {
-  const [lessons, setLessons] = useState<LessonsSettings | null>(null);
   const [profiles, setProfiles] = useState<Profiles>({
     recentConfigDirs: {},
     configProfiles: [],
   });
+  const lessonsSetting = useNestedSetting('lessons', (settings) =>
+    setProfiles({
+      recentConfigDirs: settings.recentConfigDirs,
+      configProfiles: settings.configProfiles,
+    }),
+  );
+  const lessons = lessonsSetting.value;
   const [error, setError] = useState<string | null>(null);
   const [spend, setSpend] = useState<LessonsSpendDto | null>(null);
   const [spendError, setSpendError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void window.geniro
-      .getSettings()
-      .then((settings) => {
-        setLessons(settings.lessons);
-        setProfiles({
-          recentConfigDirs: settings.recentConfigDirs,
-          configProfiles: settings.configProfiles,
-        });
-      })
-      .catch((err: unknown) => setError(describeDaemonError(err)));
-  }, []);
 
   const reloadSpend = useLatestCallback((): void => {
     if (lessonsApi === null) {
@@ -246,8 +243,9 @@ export function LessonsSettingsPanel({
       }, SPEND_REFRESH_MS);
       return () => window.clearInterval(timer);
     }
-    return client.onLessonsChanged(() => reloadSpend());
+    return undefined;
   }, [client, reloadSpend]);
+  useLessonsChanges(client, reloadSpend);
 
   const current = lessons ?? DEFAULT_LESSONS;
   const disabled = lessons === null || remote;
@@ -257,16 +255,11 @@ export function LessonsSettingsPanel({
       : cliDetections.filter((d) => d.found).map((d) => d.kind);
   const pickable: readonly CliKind[] = installed ?? CLI_KINDS;
 
-  const save = (next: LessonsSettings): void => {
-    const before = lessons;
-    setLessons(next);
+  const save = (patch: Partial<LessonsSettings>): void => {
     setError(null);
-    void window.geniro
-      .updateSettings({ lessons: next })
-      .catch((err: unknown) => {
-        setLessons(before);
-        setError(describeDaemonError(err));
-      });
+    lessonsSetting
+      .change(patch)
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   };
 
   const firstChoice = (): MemoryTriageConfig | null =>
@@ -298,37 +291,45 @@ export function LessonsSettingsPanel({
   const chooseReflector = (source: ReflectorSource): void => {
     if (source === 'same') {
       if (current.reflector !== null) {
-        save({ ...current, reflector: null });
+        save({ reflector: null });
       }
       return;
     }
     const first = firstChoice();
     if (current.reflector === null && first !== null) {
-      save({ ...current, reflector: first });
+      save({ reflector: first });
     }
   };
 
   const chooseChecker = (target: string): void => {
     if (target === CHECK_OFF) {
-      save({ ...current, checker: null });
+      save({ checker: null });
       return;
     }
     if (current.checker !== null && current.checker.agent === target) {
       return;
     }
-    pickAgent(target, (choice) => save({ ...current, checker: choice }));
+    pickAgent(target, (choice) => save({ checker: choice }));
   };
 
   return (
     <SettingsGroup
       title="Lessons"
       description={LESSONS_DESCRIPTION}
-      hint="When you archive a chat, Geniro can have a model read it and note what went wrong in it, such as a mistake the agent made twice. Each note is a lesson: a short rule with the quote it rests on. A lesson becomes useful once it is saved to memory, to project instructions or to a member's instructions, and you decide which on the card.">
+      help="When you archive a chat, Geniro can have a model read it and note what went wrong in it, such as a mistake the agent made twice. Each note is a lesson: a short rule with the quote it rests on. A lesson becomes useful once it is saved to memory, to project instructions or to a member's instructions, and you decide which on the card.">
       {error === null ? null : (
         <ErrorBanner
           message={error}
           size="sm"
           onDismiss={() => setError(null)}
+        />
+      )}
+      {lessonsSetting.readError === null ? null : (
+        <LoadFailed
+          layout="inline"
+          what="the lessons settings"
+          message={lessonsSetting.readError}
+          onRetry={lessonsSetting.retry}
         />
       )}
       <SettingsPanel>
@@ -342,9 +343,7 @@ export function LessonsSettingsPanel({
             groups={[{ items: REFLECTION_MODES }]}
             value={current.mode}
             disabled={disabled}
-            onValueChange={(mode) =>
-              save({ ...current, mode: mode as LessonsMode })
-            }
+            onValueChange={(mode) => save({ mode: mode as LessonsMode })}
           />
         </SettingsPanelRow>
         <SettingsPanelRow
@@ -373,14 +372,12 @@ export function LessonsSettingsPanel({
                   cliDetections={cliDetections}
                   aria-label="Memory model agent"
                   onChange={(target) =>
-                    pickAgent(target, (choice) =>
-                      save({ ...current, reflector: choice }),
-                    )
+                    pickAgent(target, (choice) => save({ reflector: choice }))
                   }
                 />
                 <ChoiceModelSettings
                   value={current.reflector}
-                  onChange={(next) => save({ ...current, reflector: next })}
+                  onChange={(next) => save({ reflector: next })}
                   agentsApi={agentsApi}
                   capabilities={capabilities}
                   capabilitiesLoading={capabilitiesLoading}
@@ -409,7 +406,7 @@ export function LessonsSettingsPanel({
             {current.checker === null ? null : (
               <ChoiceModelSettings
                 value={current.checker}
-                onChange={(next) => save({ ...current, checker: next })}
+                onChange={(next) => save({ checker: next })}
                 agentsApi={agentsApi}
                 capabilities={capabilities}
                 capabilitiesLoading={capabilitiesLoading}

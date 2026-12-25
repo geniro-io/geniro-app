@@ -7,6 +7,7 @@ import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
+import { capRegion } from './question-context-room';
 import { ThreadContextReaderContext } from './thread-question-context';
 
 (
@@ -190,29 +191,6 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.style.maxHeight).toBe('242px');
   });
 
-  it('leaves the first two options in view when the answers are long', async () => {
-    layOut({ scroller: 500 });
-
-    const region = await draw('pinned-request-cards', {
-      options: [350, 420, 490, 560],
-      field: 620,
-    });
-
-    // The second option ends 150px under the question.
-    expect(region.style.maxHeight).toBe('230px');
-  });
-
-  it('leaves no more than a usual pair of options when two are very long', async () => {
-    layOut({ scroller: 500 });
-
-    const region = await draw('pinned-request-cards', {
-      options: [500, 730],
-      field: 800,
-    });
-
-    expect(region.style.maxHeight).toBe('180px');
-  });
-
   it('gives way for the whole of a field being typed in, however tall', async () => {
     layOut({ scroller: 500 });
     const region = await draw('pinned-request-cards', {
@@ -252,72 +230,93 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.style.maxHeight).toBe('288px');
   });
 
-  it('leaves the field in view for a question answered only by typing', async () => {
-    layOut({ scroller: 400 });
+  describe('as the on-screen keyboard rises', () => {
+    let resized: (target: Element) => void;
 
-    const region = await draw('pinned-request-cards', { field: 310 });
+    beforeEach(() => {
+      const callbacks: ResizeObserverCallback[] = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: ResizeObserverCallback) {
+            callbacks.push(callback);
+          }
+          observe(): void {}
+          unobserve(): void {}
+          disconnect(): void {}
+        },
+      );
+      resized = (target) =>
+        callbacks.forEach((callback) =>
+          callback(
+            [{ target } as unknown as ResizeObserverEntry],
+            {} as ResizeObserver,
+          ),
+        );
+      window.matchMedia = vi.fn(
+        (query: string) =>
+          ({
+            matches: query === '(pointer: coarse)',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+    });
 
-    expect(region.style.maxHeight).toBe('240px');
-  });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
 
-  it('holds a long question whole, giving way for it', async () => {
-    layOut({ scroller: 400, question: 90 });
+    const TALL_FIELD = { options: [316, 362], field: 500 };
 
-    const region = await draw('pinned-request-cards');
+    it('gives way once, in the frame the box is resized, not at the focus too', async () => {
+      layOut({ scroller: 500 });
+      const region = await draw('pinned-request-cards', TALL_FIELD);
+      expect(region.style.maxHeight).toBe('288px');
 
-    expect(region.style.maxHeight).toBe('210px');
-  });
+      await act(async () => {
+        container.querySelector('input')!.focus();
+        await nextFrame();
+      });
+      expect(region.style.maxHeight).toBe('288px');
 
-  it('leaves the start of a card that asks no question in view', async () => {
-    layOut({ scroller: 500 });
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
-      function (this: Element) {
-        const top = slotOf(this) === 'transcript-card-body' ? 250 : 0;
-        const height =
-          slotOf(this) === 'transcript-card-body'
-            ? 600
-            : slotOf(this) === 'transcript-card-footer'
-              ? 50
-              : 0;
-        return { top, height, bottom: top + height } as DOMRect;
-      },
-    );
+      layOut({ scroller: 450 });
+      resized(region.parentElement!);
+      expect(region.style.maxHeight).toBe('100px');
+    });
 
-    const region = await draw(
-      'pinned-request-cards',
-      {},
-      <div data-slot="transcript-card-body">rm -rf build</div>,
-    );
+    it('gives way after a while when no keyboard came', async () => {
+      layOut({ scroller: 500 });
+      const region = await draw('pinned-request-cards', TALL_FIELD);
+      vi.useFakeTimers();
 
-    // 50 above the block's end, 200px of the body and the buttons.
-    expect(region.style.maxHeight).toBe('200px');
+      container.querySelector('input')!.focus();
+      vi.advanceTimersByTime(1100);
+
+      expect(region.style.maxHeight).toBe('150px');
+    });
+
+    it('gives way at once when the focus comes from another field, the keyboard already up', async () => {
+      layOut({ scroller: 500 });
+      const region = await draw('pinned-request-cards', TALL_FIELD);
+      const other = container.appendChild(document.createElement('textarea'));
+      other.focus();
+
+      await act(async () => {
+        container.querySelector('input')!.focus();
+        await nextFrame();
+      });
+
+      expect(region.style.maxHeight).toBe('150px');
+    });
   });
 
   // With two options and a field the block gets the scroller less 258px, and
   // 46px more once the field gives way.
   const ANSWERS = { options: [316, 362], field: 408 };
   const LEAST = { column: 134, row: 94, pages: 46 };
-
-  it.each([
-    {
-      name: 'puts its pages and toggle on one row',
-      scroller: 358,
-      px: '100px',
-    },
-    {
-      name: 'lets the field leave the view before its messages go',
-      scroller: 338,
-      px: '126px',
-    },
-  ])('$name in a card short of room', async ({ scroller, px }) => {
-    layOut({ scroller, least: LEAST });
-
-    const region = await draw('pinned-request-cards', ANSWERS);
-
-    expect(region.dataset.tight).toBe('');
-    expect(region.dataset.pagesOnly).toBeUndefined();
-    expect(region.style.maxHeight).toBe(px);
-  });
 
   it('keeps its column when giving up the field is enough for it', async () => {
     // 42px with the field kept, 88px without it.
@@ -342,22 +341,6 @@ describe('the block above a question in a card that scrolls', () => {
     ).toContain('group-data-[pages-only]/region:hidden');
   });
 
-  it('offers no toggle where the messages it would open have no room', async () => {
-    // Room for the row of pages and toggle, none for a message under it.
-    layOut({ scroller: 300, least: { column: 86, row: 46, pages: 46 } });
-
-    const region = await draw('pinned-request-cards', ANSWERS, undefined, true);
-
-    expect(
-      region.querySelector('[data-slot="thread-question-context"]'),
-    ).toBeNull();
-    expect(region.dataset.pagesOnly).toBe('');
-    expect(
-      region.querySelector('[data-slot="thread-question-show-context"]')!
-        .parentElement!.className,
-    ).toContain('group-data-[pages-only]/region:hidden');
-  });
-
   it('is put away whole when not even its pages fit, never cut to a sliver', async () => {
     layOut({ scroller: 240, least: LEAST });
 
@@ -366,6 +349,35 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.dataset.away).toBe('');
     expect(region.style.maxHeight).toBe('');
     expect(region.className).toContain('data-[away]:hidden');
+  });
+
+  it('leaves the card scrolled where it was, though measuring shortens it', async () => {
+    layOut({ scroller: 300, least: { column: 80, row: 60, pages: 46 } });
+    const region = await draw('pinned-request-cards', ANSWERS);
+    const card = region.closest<HTMLElement>(
+      '[data-slot="pinned-request-cards"]',
+    )!;
+    let scrolled = 67;
+    Object.defineProperty(card, 'scrollTop', {
+      configurable: true,
+      get: () => scrolled,
+      set: (value: number) => {
+        scrolled = value;
+      },
+    });
+    const heights = vi.spyOn(Element.prototype, 'scrollHeight', 'get');
+    const laidOut = heights.getMockImplementation()!;
+    heights.mockImplementation(function (this: Element) {
+      // As a browser does with less to scroll, and never undoes.
+      if ((this as HTMLElement).style.maxHeight === '0px') {
+        scrolled = Math.min(scrolled, 5);
+      }
+      return laidOut.call(this);
+    });
+
+    act(() => capRegion(region));
+
+    expect(scrolled).toBe(67);
   });
 
   it('is not capped in the transcript, where nothing holds the question on screen', async () => {

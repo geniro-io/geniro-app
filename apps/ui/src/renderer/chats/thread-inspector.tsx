@@ -12,13 +12,16 @@ import { type ComponentProps, useState } from 'react';
 import { StateGlyph } from '../components/state-mark';
 import { TabStrip, type TabStripTab } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
+import { FailedReadsLine } from './failed-reads-line';
 import { NotesBody } from './notes-dialog';
 import { PluginBlocks, type PluginNeed } from './plugin-blocks';
 import { teamNoteCount } from './team-note-count';
 import { TimelineTab } from './timeline-tab';
+import type { FailedRead } from './use-run-daemon-read';
 
 export type InspectorTab =
   'agents' | 'timeline' | 'pulls' | 'notes' | 'plugins';
@@ -50,9 +53,13 @@ export interface ThreadInspectorProps {
   /** The thread's pull requests with their outcome history, in their own tab. */
   pullRequests: ComponentProps<typeof ThreadPullRequestsSection>;
   notes: ComponentProps<typeof NotesBody>;
+  /** The lists of the thread the daemon could not be asked for. */
+  failedReads?: readonly FailedRead[];
   /** The thread's plugin blocks; with none the Plugins tab is left out. */
   plugins: Omit<ComponentProps<typeof PluginBlocks>, 'onNeedChange'>;
 }
+
+const NO_FAILED_READS: readonly FailedRead[] = [];
 
 interface PluginNeeds {
   review: number;
@@ -142,7 +149,13 @@ function InspectorBody({
   notes,
 }: Omit<
   ThreadInspectorProps,
-  'tab' | 'onTabChange' | 'placement' | 'onClose' | 'title' | 'plugins'
+  | 'tab'
+  | 'onTabChange'
+  | 'placement'
+  | 'onClose'
+  | 'title'
+  | 'plugins'
+  | 'failedReads'
 > & {
   tab: Exclude<InspectorTab, 'plugins'>;
 }): React.JSX.Element {
@@ -180,6 +193,7 @@ export function ThreadInspector({
   timeline,
   pullRequests,
   notes,
+  failedReads = NO_FAILED_READS,
   plugins,
 }: ThreadInspectorProps): React.JSX.Element {
   const [needs, setNeeds] = useState<Readonly<Record<string, PluginNeed>>>({});
@@ -244,6 +258,7 @@ export function ThreadInspector({
           <PluginBlocks {...plugins} onNeedChange={onNeedChange} />
         </div>
       )}
+      <FailedReadsLine reads={failedReads} />
     </>
   );
 
@@ -258,6 +273,7 @@ export function ThreadInspector({
             type="button"
             variant="ghost"
             size="icon"
+            className={PHONE_TOUCH_TILE_CLASS}
             aria-label="Back to the thread"
             onClick={onClose}>
             <ChevronLeft className="size-4" />

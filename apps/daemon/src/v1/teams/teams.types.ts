@@ -37,7 +37,9 @@ import {
   MAX_ANALYSED_TEAM_DAYS,
 } from '../agents/dto/chat.dto';
 import { TURN_INSTRUCTION_SOURCES } from '../agents/utils/agent-instructions';
+import { COMMIT_ADDRESS_MAX_LENGTH } from '../agents/utils/commit-identity';
 import {
+  CommitAttributionModeSchema,
   LessonOverrideSchema,
   ProjectInstructionBlockSchema,
 } from '../projects/projects.types';
@@ -68,6 +70,9 @@ export const TEAM_AGENT_KINDS = AgentKindSchema.options;
 
 /** A library team's slug — a plain file-name segment, so no path traversal is possible. */
 export const SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/i;
+
+/** The longest slug a team's routes take: the server refuses a longer path parameter. */
+export const TEAM_SLUG_MAX_LENGTH = 100;
 
 /**
  * Per-member approval mode: `auto` lets the agent run its tools unattended;
@@ -481,6 +486,14 @@ export const TeamMemberSchema = z
       .optional()
       .describe('Manner and tone; only this member’s own prompt carries it'),
     avatar: MemberAvatarSchema.optional(),
+    commitEmail: z
+      .string()
+      .max(COMMIT_ADDRESS_MAX_LENGTH)
+      .refine(argvSafe, NO_CONTROL_CHARACTERS)
+      .optional()
+      .describe(
+        "The address this member's commits carry instead of the generated one, such as an address with a Gravatar or a GitHub App bot's noreply address; one that is no address is passed over",
+      ),
     /**
      * The member's PUBLIC role: what it does, written for the members that
      * may call it. It is the only thing another member is told about it (see
@@ -647,6 +660,9 @@ export const TeamSchema = z
       ),
     lessons: LessonOverrideSchema.optional().describe(
       "Whether this team's runs are offered lessons reflections; omitted = inherit the project's and the app's setting. The app's Off always wins",
+    ),
+    commitAttribution: CommitAttributionModeSchema.optional().describe(
+      "How this team's members mark the commits their agents make; omitted = the app's setting. A project's own choice wins over it",
     ),
   })
   .meta({ id: 'Team' });
@@ -993,6 +1009,23 @@ export const TeamSummarySchema = z.object({
 });
 export type TeamSummary = z.infer<typeof TeamSummarySchema>;
 
+/** A library file that does not load as a team; the list of teams leaves it out. */
+export const UnreadableTeamSchema = z.object({
+  slug: z.string().describe('Library file name without the .team.yaml suffix'),
+  name: z
+    .string()
+    .describe('The name the file states, or its slug when it states none'),
+  path: z.string().describe('Absolute path of the file'),
+  nameUsable: z
+    .boolean()
+    .describe(
+      'False for a file whose name cannot be a team slug: nothing is filed under it and only its delete takes it',
+    ),
+  reason: z.string().describe('Why it does not load'),
+  updatedAt: z.string().describe('Last write of the file, ISO-8601'),
+});
+export type UnreadableTeam = z.infer<typeof UnreadableTeamSchema>;
+
 export const TeamAvatarUploadSchema = z.object({
   data: z
     .string()
@@ -1152,10 +1185,19 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
     op: z.literal('update'),
     memberId: z.string(),
     name: z.string(),
+    /** The profile it runs on once the change applies (null: the CLI's default one); absent on a card raised before the field. */
+    profile: z.string().nullable().optional(),
     /** Each changed field as it reads now and as the change writes it. */
     fields: z.array(
       z.object({
-        field: z.enum(['role', 'instructions', 'model', 'effort', 'profile']),
+        field: z.enum([
+          'role',
+          'instructions',
+          'agent',
+          'model',
+          'effort',
+          'profile',
+        ]),
         before: z.string().nullable(),
         after: z.string().nullable(),
       }),
@@ -1252,6 +1294,7 @@ export type RunTeamEdit =
       role?: string;
       task?: string;
       instructions?: string;
+      agent?: AgentKind;
       model?: string;
       effort?: string;
       configDir?: string;
@@ -1459,6 +1502,8 @@ export type HeldRunsAnswered = z.infer<typeof HeldRunsAnsweredSchema>;
  */
 export const RunTeamSnapshotWireSchema = z.object({
   team: TeamSchema,
+  /** What a card calls each profile folder the copy names, by the folder as the copy holds it. */
+  profileNames: z.record(z.string(), z.string()),
 });
 export type RunTeamSnapshotWire = z.infer<typeof RunTeamSnapshotWireSchema>;
 
@@ -1678,6 +1723,72 @@ export const SetPoolMemberResultSchema = z.object({
 });
 export type SetPoolMemberResult = z.infer<typeof SetPoolMemberResultSchema>;
 
+const RunMemberSettingText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !value.includes('\u0000'), 'must not contain NUL');
+
+export const SetRunMemberSettingsRequestSchema = z.object({
+  agent: AgentKindSchema.describe('The CLI the member runs on from now on'),
+  model: RunMemberSettingText(200)
+    .nullable()
+    .describe("The model, or null for the CLI's default"),
+  effort: RunMemberSettingText(40)
+    .nullable()
+    .describe("The reasoning effort, or null for the CLI's default"),
+  configDir: RunMemberSettingText(4096)
+    .nullable()
+    .describe(
+      "The CLI profile folder (the account), or null for the CLI's default profile",
+    ),
+});
+export type SetRunMemberSettingsRequest = z.infer<
+  typeof SetRunMemberSettingsRequestSchema
+>;
+
+export const RUN_MEMBER_SESSION_MOVES = ['same', 'carry', 'fresh'] as const;
+
+export const SetRunMemberSettingsResultSchema = z.object({
+  changed: z
+    .boolean()
+    .describe('False when the settings were already the member’s own'),
+  session: z
+    .enum(RUN_MEMBER_SESSION_MOVES)
+    .describe(
+      '`same`: the next turn resumes the same session; `carry`: it moves the session to the new profile of the same CLI, or starts a new one from the transcript where the CLI cannot; `fresh`: another CLI, so it starts a new session from the transcript',
+    ),
+  reaches: z
+    .enum(['now', 'next-pass'])
+    .describe(
+      "`now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it",
+    ),
+});
+export type SetRunMemberSettingsResult = z.infer<
+  typeof SetRunMemberSettingsResultSchema
+>;
+
+export const SetRunMemberAutoCompactRequestSchema = z.object({
+  autoCompactPercent: AutoCompactPercentSchema.nullable().describe(
+    'Auto-compact threshold (% of the context window) for every pool slot of the member in this run; null = never',
+  ),
+});
+export type SetRunMemberAutoCompactRequest = z.infer<
+  typeof SetRunMemberAutoCompactRequestSchema
+>;
+
+export const SetRunMemberAutoCompactResultSchema = z.object({
+  changed: z
+    .boolean()
+    .describe('False when every slot already held that threshold'),
+  reaches: SetRunMemberSettingsResultSchema.shape.reaches,
+});
+export type SetRunMemberAutoCompactResult = z.infer<
+  typeof SetRunMemberAutoCompactResultSchema
+>;
+
 // ── Agent-to-agent call runtime ─────────────────────────────────────────────
 // The shared contract between the CallBroker (call semantics), the team
 // executor (callee-turn mechanics), and the MCP server (the wire surface).
@@ -1780,6 +1891,8 @@ export interface ShellStillOut {
 export interface CalleeTurnOutcome {
   status: 'completed' | 'failed' | 'cancelled';
   finalText: string | null;
+  /** The turn's own answer, when a report from after the turn became {@link finalText}. */
+  earlierText?: string;
   /**
    * WHY it ended that way, in the callee's own words where it had any.
    *
@@ -1804,6 +1917,10 @@ export interface CalleeTurnOutcome {
   resetsAt: string | null;
   /** The folder the callee's CLI refused until the user trusts it. */
   untrustedFolder?: UntrustedFolder;
+  /** The CLI refused to start the turn for a cause that passes, so its conversation stays where it is. */
+  startRefused?: boolean;
+  /** The question to its caller the callee ended its turn with, unanswered, in a call that cannot be continued. */
+  unansweredQuestion?: string;
   /**
    * The callee's CLI session id captured during this turn — the resume handle
    * a follow-up call passes as `thread` to CONTINUE the conversation. Null
@@ -1881,11 +1998,30 @@ export type CallHoldRelease =
       kind: 'wake';
       prompt: string;
       note: string;
+      /** The finished calls' results, said after `prompt` — see {@link WakeResults}. */
+      results?: WakeResults;
       /** Woken by its monitors' output — counted against their own budget. */
       monitor?: true;
     }
   | { kind: 'settle' }
   | { kind: 'cancelled' };
+
+/**
+ * The finished calls' results a wake that STARTS a turn hands over, said after
+ * its prompt; until one of the three below runs, nothing else hands them over.
+ */
+export interface WakeResults {
+  /** A promise: a call wakes its caller as it settles, before its envelope is made. Never waits on the write chain, never rejects. */
+  text: Promise<string>;
+  /** The reports whose envelope the text holds in full, by id; known once it resolves. */
+  carried: ReadonlySet<string>;
+  /** The CLI took the message. False when the run is stopping, which leaves nothing taken. */
+  taken: () => boolean;
+  /** The wake ended untaken, before the turn end that drains the owner and so wakes it again. */
+  returned: () => void;
+  /** The conversation turned out to be working: it is told in short, and collects with `await_agent`. */
+  busy: () => void;
+}
 
 /** One pool member a call can run under: its 1-based number, resolved. */
 export interface CalleePoolAttempt {
@@ -2105,6 +2241,17 @@ export type CallEnvelope =
       note?: string;
     }
   | {
+      /**
+       * `await_agent` named a call this caller already collected, with no
+       * report newer than the one it took. Not a failure and never the old
+       * report again: the callee may still go back to work by itself, and its
+       * report then comes back as a new result of the same call.
+       */
+      status: 'already_collected';
+      call_id: string;
+      can_receive_new: true;
+    }
+  | {
       /** The callee's turn is open and has produced nothing for too long. */
       status: 'stalled';
       call_id: string;
@@ -2114,6 +2261,12 @@ export type CallEnvelope =
       /** {@link CallEnvelope} `question`'s: the call whose wait this ended. */
       still_running?: string;
     };
+
+/** `call_agent`'s answer: the envelope, with what the caller is told about a shared folder. */
+export type CallAgentAnswer = CallEnvelope & {
+  /** Who shared the callee's folder when the call was made; absent when nobody did. */
+  shared_folder?: string;
+};
 
 /**
  * A callee's mid-turn question, handed from the executor's capture seam to
@@ -2164,9 +2317,21 @@ export interface MemberQuestionCards {
     onScreen?: string,
     artifacts?: readonly string[],
     origin?: RowOrigin,
+    /** Whether Stop reached the turn asking: read again after every wait. */
+    stopped?: () => boolean,
   ): Promise<HostQuestionOutcome>;
+  /** Wake the member with the answer to a card its turn left without an ask to take it. */
+  tell(
+    runId: string,
+    memberId: string,
+    requestId: string,
+    said: Extract<HostQuestionOutcome, { status: 'answered' | 'declined' }>,
+    handedOver?: () => void,
+  ): void;
   /** The user wrote to the run instead of answering: close every standing one. */
   retireForUserMessage(runId: string): Promise<void>;
+  /** Whether a card {@link ask} was given is not in the approval registry yet. */
+  raisingQuestion(runId: string): boolean;
 }
 
 /**
@@ -2439,6 +2604,25 @@ export type AgentMcpAllowListCapability = z.infer<
   typeof AgentMcpAllowListCapabilitySchema
 >;
 
+/** One of a CLI's own commands Geniro never passes on, and the sentence the user is told instead. */
+export const AgentWithheldCommandSchema = z
+  .object({
+    name: z.string().describe('The name after /, as the CLI reports it'),
+    reason: z.string(),
+  })
+  .meta({ id: 'AgentWithheldCommand' });
+
+/** The commands of ONE CLI that Geniro never offers or passes on. */
+export const AgentWithheldCommandsCapabilitySchema = z
+  .object({
+    agent: AgentKindSchema,
+    commands: z.array(AgentWithheldCommandSchema),
+  })
+  .meta({ id: 'AgentWithheldCommandsCapability' });
+export type AgentWithheldCommandsCapability = z.infer<
+  typeof AgentWithheldCommandsCapabilitySchema
+>;
+
 /** GET /v1/capabilities — machine-level feature availability the builder reads. */
 export const CapabilitiesWireSchema = z.object({
   agents: z
@@ -2523,6 +2707,11 @@ export const CapabilitiesWireSchema = z.object({
     .min(1)
     .describe(
       'The machine ceiling on callee turns working at once in one run (sized from total memory)',
+    ),
+  withheldCommands: z
+    .array(AgentWithheldCommandsCapabilitySchema)
+    .describe(
+      'Per-CLI commands of its own that Geniro never offers or passes on, each with the sentence the user is told, one entry per known agent',
     ),
 });
 export type CapabilitiesWire = z.infer<typeof CapabilitiesWireSchema>;
@@ -3001,6 +3190,8 @@ export interface ResetWakeHooks {
 export interface RunCallCapability {
   /** Callees each caller may invoke: caller member id → every other member. */
   readonly calleesOf: ReadonlyMap<string, readonly TeamMember[]>;
+  /** Every member the run's team has held, ones removed from it included. */
+  readonly members?: readonly TeamMember[];
   /**
    * The run's folder, whose account pin decides which account a pool member
    * runs on (`PoolCooldowns`). Absent: no folder, so nothing is pinned.
@@ -3048,6 +3239,8 @@ export interface RunCallCapability {
       wake: boolean;
       folder?: string;
       trustedFolder?: string;
+      /** The finished calls' results, said after `message` — see {@link WakeResults}. */
+      results?: WakeResults;
     },
   ): Promise<CalleeTurnOutcome>;
   /**
@@ -3148,6 +3341,12 @@ export interface RunCallCapability {
    */
   conversationWorksOffTurn?(conversationId: string): boolean;
   /**
+   * Whether an open call must wait for such a stretch: false on a CLI that
+   * never says a stretch ended, and for one parked on a request nobody will
+   * answer. Absent: none is waited for.
+   */
+  callWaitsForStretch?(conversationId: string): boolean;
+  /**
    * A conversation started or stopped being BLOCKED — inside a wait on its
    * own calls, on its own parked question, or on an approval card. A blocked
    * callee turn does not count against the run's active-turn cap, and is
@@ -3163,11 +3362,13 @@ export interface RunCallCapability {
   /**
    * Stop the turn of ONE running call and open another inside the same call,
    * in the same conversation, with `release`'s prompt — what a Resume press on
-   * a stalled call does. False when it has no turn to stop.
+   * a stalled call does. For a call held while its process works by itself,
+   * only that process is closed: the broker's hold opens the turn. False when
+   * there is neither to stop.
    */
   resumeCallee?(
     callId: string,
-    release: { prompt: string; note: string },
+    release: { prompt: string; note: string; results?: WakeResults },
   ): boolean;
   /** A callee conversation's call is now held — output waiting for it can go. */
   callHeld?(caller: string): void;
@@ -3177,6 +3378,13 @@ export interface RunCallCapability {
    * capability with no team-note tools.
    */
   unreadTeamNotes?(caller: string): number;
+  /**
+   * Whether a wake should ask a conversation to put the calls it still has out
+   * on its task list, and the words naming its CLI's list tools (null where
+   * they are not named). Null once the conversation's own list holds open
+   * tasks; absent for a capability that knows no CLI.
+   */
+  taskListReminder?(caller: string): { tools: string | null } | null;
   currentStage?(): string | null;
   /**
    * Start another turn of a member's OWN conversation whose turns have all
@@ -3186,7 +3394,7 @@ export interface RunCallCapability {
    * the broker continues as a call instead (`CallBroker.startOwnerTurn`). The
    * broker then falls back to what it did before this existed.
    */
-  wakeNode(caller: string, prompt: string): boolean;
+  wakeNode(caller: string, prompt: string, results?: WakeResults): boolean;
   /**
    * Hand `prompt` to a caller's conversation that is WORKING, as a message
    * joining its running turn — for a callee, the turn of the call it is

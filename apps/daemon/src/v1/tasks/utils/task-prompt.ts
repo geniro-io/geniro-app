@@ -1,3 +1,7 @@
+import {
+  type CheckoutState,
+  MAIN_BRANCH_NAMES,
+} from '../../agents/utils/repository-root';
 import type { Task } from '../entity/task.entity';
 import { TASK_PROMPT_FILES_SHOWN, type TaskFileWire } from '../tasks.types';
 
@@ -140,6 +144,43 @@ export function attachedTaskLine(card: AttachedCardRef): string {
   return `${ATTACHED_CARD_OPENING} ${name} while it was already running, and from now on it works that card: \`get_task\` with no argument reads it, and \`update_task\` writes its report and moves it.`;
 }
 
+const CHECKOUT_OPENING =
+  "This task runs in the user's own checkout, with no worktree of its own";
+
+/** Whether a run's card block (`Run.taskInstructions`) tells it to work in the user's checkout. */
+export function tellsOfCheckout(taskInstructions: string | null): boolean {
+  return taskInstructions?.includes(CHECKOUT_OPENING) ?? false;
+}
+
+/**
+ * What an agent working in the user's own checkout is told. The branch rule is
+ * written to be read again before each commit, since the user can switch the
+ * branch while the thread goes on.
+ */
+export function checkoutInstructions(
+  folder: string,
+  checkout: Pick<CheckoutState, 'repository' | 'branch' | 'mainBranch'>,
+): string {
+  const place = `${CHECKOUT_OPENING}: ${JSON.stringify(folder)}.`;
+  if (!checkout.repository) {
+    return `${place} That folder is in no git repository. Work in it. Files that were there before you started are the user's: change only what the task needs.`;
+  }
+  const opening = `${place} The user set it so for this card, and that outranks any other instruction you have about worktrees and branches.`;
+  const mainBranches = [
+    "the repository's default branch",
+    ...MAIN_BRANCH_NAMES.map((name) => `\`${name}\``),
+  ].join(', ');
+  const now =
+    checkout.branch === null
+      ? 'It has no branch checked out now.'
+      : `It has ${JSON.stringify(checkout.branch)} checked out now, ${checkout.mainBranch ? 'a main branch' : 'a working branch'}.`;
+  return [
+    `${opening} Work in that folder: create no git worktree, and create or switch no branch, unless the user asks for it in this thread.`,
+    "Changes that were uncommitted before you started, untracked files included, are the user's. Run `git status` before your first edit to know them. Never revert, stash, clean, overwrite or commit them; when you commit, stage only what you changed yourself, by path or by hunk. When the task cannot be done without touching one, ask the user first.",
+    `${now} Read the branch again (\`git branch --show-current\`) before you commit, since the user may switch it. On a main branch (${mainBranches}), or with no branch checked out, commit nothing and open no pull request: leave your changes uncommitted, and say in the report that they are, which files they are in and why. On any other branch, commit your work there and open the pull request from it; when the branch already has one, push to it and run the create command all the same, since it prints that pull request's address and so files it on the card.`,
+  ].join('\n');
+}
+
 /**
  * A card's run instructions (`Run.taskInstructions`): the label block and
  * geniro's report ask, and for an attached thread the line naming its card
@@ -153,12 +194,14 @@ export function composeTaskInstructions(
   labelInstructions: string | null,
   kind: 'agent' | 'team',
   attached: AttachedCardRef | null = null,
+  checkout: string | null = null,
 ): string {
   const ask =
     kind === 'team' ? TASK_REPORT_INSTRUCTIONS_TEAM : TASK_REPORT_INSTRUCTIONS;
   return [
     attached === null ? null : attachedTaskLine(attached),
     labelInstructions,
+    checkout,
     ask,
   ]
     .filter((part): part is string => part !== null)

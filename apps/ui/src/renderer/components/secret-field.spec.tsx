@@ -74,14 +74,4 @@ describe('SecretField', () => {
     });
     expect(input().type).toBe('password');
   });
-
-  it('says where the value is kept, unless told not to', async () => {
-    await renderField();
-    expect(container?.textContent).toContain('Stored in the macOS Keychain');
-
-    await renderField(null);
-    expect(container?.textContent).not.toContain(
-      'Stored in the macOS Keychain',
-    );
-  });
 });

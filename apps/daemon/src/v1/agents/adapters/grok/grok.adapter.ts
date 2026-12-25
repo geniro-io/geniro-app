@@ -44,6 +44,8 @@ import { matchSessions } from '../utils/session-search.utils';
 import {
   GROK_ACP_ARGS,
   GROK_ACP_CLIENT_NAME,
+  GROK_ALWAYS_APPROVE_COMMAND,
+  GROK_ALWAYS_APPROVE_REASON,
   GROK_ASK_USER_QUESTION_ENV,
   GROK_AUTO_COMPACT_REASON,
   GROK_AUTOUPDATER_ENV,
@@ -150,10 +152,10 @@ export class GrokAdapter extends AgentAdapter {
       kind: AgentKind.Grok,
       identity: {
         displayName: 'Grok Build',
-        shortName: 'grok',
+        shortName: 'Grok',
         summary: 'Grok Build CLI — honours per-member tool approvals.',
         details: [
-          'Runs headlessly through the grok CLI, one process per conversation.',
+          'Runs headlessly through the Grok CLI, one process per conversation.',
           'Tool approvals are per member — set the member to auto, auto review or ask.',
           'Model is chosen per member (empty = the CLI default).',
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
@@ -180,10 +182,15 @@ export class GrokAdapter extends AgentAdapter {
         launchToolNames: [],
       },
       // grok's own tool descriptions tell its agent that a finished background command or sub-agent wakes it; geniro holds and wakes nothing for grok.
-      backgroundWork: { agentNote: null },
+      backgroundWork: {
+        agentNote: null,
+        stretchEndUnreportedReason:
+          'ACP answers only a session/prompt, so what the agent says between prompts gets no ending',
+      },
       artifactToolNames: [],
       // grok has no code mode of its own: every tool call is an ACP tool call of the model.
       codeModeCallIdPrefix: null,
+      taskListTools: null,
       approval: {
         modes: ['auto', 'ask', 'autoReview'],
         probedModes: [],
@@ -219,6 +226,12 @@ export class GrokAdapter extends AgentAdapter {
             'Summarise the conversation so far and continue from the summary',
           prompt: GROK_COMPACT_PROMPT,
           replacesSession: true,
+        },
+      ],
+      withheldCommands: [
+        {
+          name: GROK_ALWAYS_APPROVE_COMMAND,
+          reason: GROK_ALWAYS_APPROVE_REASON,
         },
       ],
       mcp: {

@@ -6,7 +6,97 @@ import {
   goalsResultText,
   readGoals,
 } from './goals.reader';
-import { goalsSchema } from './goals.schema';
+import { goalsIndexHint, goalsSchema } from './goals.schema';
+import { GoalsTool } from './goals.tool';
+
+describe('readGoals, a goal with no source', () => {
+  it.each(['add', 'set'])(
+    "records it as the agent's on %s, and names it",
+    (action) => {
+      expect(
+        readGoals({
+          action,
+          goals: [{ text: 'Ships' }, { text: 'Is tested', source: 'user' }],
+        }),
+      ).toEqual({
+        action,
+        goals: [
+          { text: 'Ships', source: 'agent' },
+          { text: 'Is tested', source: 'user' },
+        ],
+        unsourced: ['Ships'],
+      });
+    },
+  );
+
+  it('names none when every goal says its source', () => {
+    expect(
+      readGoals({ action: 'add', goals: [{ text: 'a', source: 'user' }] }),
+    ).not.toHaveProperty('unsourced');
+  });
+
+  it('still refuses a source that is neither', () => {
+    expect(
+      readGoals({ action: 'add', goals: [{ text: 'a', source: 'team' }] }),
+    ).toHaveProperty('error');
+  });
+
+  it("says in the receipt which goals were recorded as the agent's", () => {
+    const reply = goalsResultText(
+      'add',
+      {
+        status: 'written',
+        goals: [],
+        changed: [
+          { id: 'g2', text: 'Ships' },
+          { id: 'g3', text: 'Is tested' },
+        ],
+      } as never,
+      ['Ships'],
+    );
+
+    expect(reply.text).toContain(
+      'No source was sent for g2, so it is recorded as agent',
+    );
+    expect(reply.text).not.toContain('g3, so');
+  });
+
+  it('does not require source in the listed schema', () => {
+    const schema = goalsSchema() as {
+      properties: { goals: { items: { required?: string[] } } };
+    };
+
+    expect(schema.properties.goals.items.required ?? []).not.toContain(
+      'source',
+    );
+  });
+
+  it('keeps naming source on the index line, though a goal may leave it out', () => {
+    expect(goalsIndexHint().input).toBe('{action, goals?: [{text, source}]}');
+  });
+});
+
+describe('goals in the execute catalog', () => {
+  it('is what the tool lists its own function with, and no other name', () => {
+    const tool = new GoalsTool({} as never, {} as never);
+    expect(tool.indexHint('goals')).toEqual(goalsIndexHint());
+    expect(tool.indexHint('record_outcome')).toBeNull();
+  });
+
+  it('shows a call the reader takes for each status it names, and refuses the first guess that lost a status', () => {
+    for (const status of ['achieved', 'not_achieved', 'dropped']) {
+      expect(
+        readGoals({ action: 'complete', id: 'g1', status, evidence: 'ran it' }),
+      ).toEqual({ action: 'complete', id: 'g1', status, evidence: 'ran it' });
+    }
+    expect(readGoals({ action: 'close', id: 'g1' })).toMatchObject({
+      error: expect.stringContaining('action'),
+    });
+    expect(
+      readGoals({ action: 'complete', id: 'g1', evidence: 'ran it' }),
+    ).toEqual({ error: 'complete needs "id" and "status"' });
+  });
+});
 
 describe('readGoals', () => {
   it('reads each action into its call', () => {
@@ -72,20 +162,28 @@ describe('readGoals', () => {
     expect(goalsSchema().properties).toHaveProperty('outcome');
   });
 
-  it('reads title as text, and text wins when both are sent', () => {
-    expect(
-      readGoals({
-        action: 'set',
-        goals: [{ title: 'Ship X', source: 'user' }],
-      }),
-    ).toEqual({ action: 'set', goals: [{ text: 'Ship X', source: 'user' }] });
-    expect(
-      readGoals({
-        action: 'set',
-        goals: [{ text: 'A', title: 'B', source: 'user' }],
-      }),
-    ).toEqual({ action: 'set', goals: [{ text: 'A', source: 'user' }] });
+  it('reads title as text, the same words under both names included', () => {
+    for (const goal of [
+      { title: 'Ship X' },
+      { text: 'Ship X', title: 'Ship X' },
+    ]) {
+      expect(
+        readGoals({ action: 'set', goals: [{ ...goal, source: 'user' }] }),
+      ).toEqual({ action: 'set', goals: [{ text: 'Ship X', source: 'user' }] });
+    }
   });
+
+  it.each(['set', 'add'])(
+    'refuses on %s a goal whose text and title disagree',
+    (action) => {
+      expect(
+        readGoals({
+          action,
+          goals: [{ text: 'A', title: 'B', source: 'user' }],
+        }),
+      ).toEqual({ error: expect.stringContaining('send text once') });
+    },
+  );
 
   it('refuses an unknown key in a goal, title beside it or not', () => {
     const read = readGoals({
@@ -113,7 +211,66 @@ describe('readGoals', () => {
     expect(goals.items.properties.title?.description).toBe(
       'Same as `text` — send one of them.',
     );
-    expect(goals.items.required).toEqual(['source']);
+    expect(goals.items.required).toBeUndefined();
+  });
+
+  it('refuses a title sent beside the action with one line that names it, what the tool takes and a call it accepts', () => {
+    const read = readGoals({ action: 'add', title: 'Ship the migration' });
+    expect(read).toEqual({
+      error: expect.stringMatching(
+        /^unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'status', 'evidence'; for example \{.*\}$/,
+      ),
+    });
+    const error = 'error' in read ? read.error : '';
+    expect(error).not.toContain('\n');
+    const example = JSON.parse(error.slice(error.indexOf('for example ') + 12));
+    expect(readGoals(example)).toEqual({
+      action: 'add',
+      goals: [{ text: 'The migration is shipped', source: 'agent' }],
+    });
+  });
+
+  it('shows, with a refusal, a call for the action that was attempted and no other', () => {
+    const exampleOf = (args: Record<string, unknown>): unknown => {
+      const read = readGoals(args);
+      const error = 'error' in read ? read.error : '';
+      const at = error.indexOf('; for example ');
+      return at < 0 ? null : JSON.parse(error.slice(at + 14));
+    };
+    const attempts: Record<string, unknown>[] = [
+      { action: 'list' },
+      { action: 'set' },
+      { action: 'add' },
+      { action: 'update' },
+      { action: 'remove' },
+      { action: 'reopen' },
+      { action: 'complete' },
+    ];
+    for (const attempt of attempts) {
+      const example = exampleOf({ ...attempt, note: 'x' }) as Record<
+        string,
+        unknown
+      >;
+      expect(example.action).toBe(attempt.action);
+      expect('error' in readGoals(example)).toBe(false);
+    }
+    expect(exampleOf({ action: 'complete', title: 'x' })).toEqual({
+      action: 'complete',
+      id: 'g1',
+      status: 'achieved',
+      evidence: 'the failing spec passes: pnpm test:unit',
+    });
+  });
+
+  it('shows no call when the action itself is the problem', () => {
+    for (const args of [
+      { title: 'x' },
+      { action: 'close', title: 'x' },
+      { action: 7, title: 'x' },
+    ]) {
+      const read = readGoals(args);
+      expect('error' in read && read.error).not.toContain('for example');
+    }
   });
 
   it('refuses what an action lacks, a blank evidence and unknown arguments', () => {
@@ -182,6 +339,13 @@ describe('goalsResultText', () => {
       text: 'Closed g1 as achieved.\n1 goal, 0 open:\n- g1 [achieved] a — evidence: ran',
       isError: false,
     });
+    const kept = goalsResultText('set', {
+      status: 'ok',
+      goals: [goal, { ...goal, id: 'g2' }],
+      changed: [{ ...goal, id: 'g2' }],
+      kept: [goal],
+    });
+    expect(kept.text.split('\n')[1]).toContain('g1');
     expect(
       goalsResultText('add', {
         status: 'refused',

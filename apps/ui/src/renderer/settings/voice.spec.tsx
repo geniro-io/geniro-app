@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_VOICE_INPUT,
+  type Settings,
+  type SpeechModelState,
+  type VoiceInputSettings,
+} from '../../shared/contracts';
+import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { runtime } from '../__tests__/remote-runtime';
+import { readVoiceInput } from '../dictation/voice-input';
+import { formatBytes } from '../format-bytes';
+import {
+  microphoneOptions,
+  microphonesOf,
+  parseWords,
+  VoiceSettings,
+  wordsProblem,
+} from './voice';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const mount = mountIntoDocument();
+
+const settingsWith = (patch: Partial<VoiceInputSettings>): Settings => ({
+  ...DEFAULT_SETTINGS,
+  voiceInput: { ...DEFAULT_VOICE_INPUT, ...patch },
+});
+
+beforeEach(() => {
+  runtime.remote = false;
+  window.geniro = createPreloadStub();
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      enumerateDevices: () => Promise.resolve([]),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    },
+  });
+});
+
+describe('the microphone list', () => {
+  const devices = [
+    { kind: 'audioinput', deviceId: 'default', label: 'Default - Studio' },
+    { kind: 'audioinput', deviceId: 's', label: 'Studio' },
+    { kind: 'audiooutput', deviceId: 'o', label: 'Speakers' },
+  ] as const;
+
+  it('holds the real microphones, without the system’s aliases', () => {
+    expect(microphonesOf(devices)).toEqual([{ id: 's', name: 'Studio' }]);
+  });
+
+  it('keeps a chosen microphone that is unplugged, and says so', () => {
+    const chosen = {
+      ...DEFAULT_VOICE_INPUT,
+      microphoneId: 'h',
+      microphoneName: 'Headset',
+    };
+    const labels = microphoneOptions(microphonesOf(devices), chosen).flatMap(
+      ({ items }) => items.map(({ label }) => label),
+    );
+    expect(labels).toEqual([
+      'System default',
+      'Studio',
+      'Headset (not connected)',
+    ]);
+  });
+});
+
+describe('the words to recognise', () => {
+  it('are split at commas and lines, trimmed, each once', () => {
+    expect(parseWords(' Geniro, pnpm\nGeniro,, full check ')).toEqual([
+      'Geniro',
+      'pnpm',
+      'full check',
+    ]);
+  });
+
+  it('are refused past what the daemon takes', () => {
+    const list = (count: number): string =>
+      Array.from({ length: count }, (_, index) => `w${index}`).join(',');
+    expect(wordsProblem(list(40))).toBeNull();
+    expect(wordsProblem(list(41))).toContain('41');
+    expect(wordsProblem('x'.repeat(50))).toBeNull();
+    expect(wordsProblem('x'.repeat(51))).not.toBeNull();
+  });
+});
+
+describe('the page', () => {
+  it('turns voice input off through main, which owns the switch', async () => {
+    const setVoiceInputEnabled = vi.fn((enabled: boolean) =>
+      Promise.resolve(settingsWith({ mode: enabled ? 'on' : 'off' })),
+    );
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      setVoiceInputEnabled,
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    const input = container.querySelector<HTMLButtonElement>(
+      '#settings-voice-input',
+    )!;
+    expect(input.getAttribute('aria-checked')).toBe('true');
+    await act(async () => input.click());
+    expect(setVoiceInputEnabled).toHaveBeenCalledWith(false);
+    expect(input.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('offers the new model in a row of its own, and shows its download there', async () => {
+    const ready: SpeechModelState = {
+      phase: 'ready',
+      receivedBytes: 0,
+      totalBytes: 700_000_000,
+      reason: null,
+      modelBytes: 600_000_000,
+      leftoverBytes: 0,
+      update: { phase: 'available', receivedBytes: 0, reason: null },
+    };
+    const updateSpeechModel = vi.fn(() =>
+      Promise.resolve<SpeechModelState>({
+        ...ready,
+        update: {
+          phase: 'downloading',
+          receivedBytes: 70_000_000,
+          reason: null,
+        },
+      }),
+    );
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      getSpeechModelState: () => Promise.resolve(ready),
+      updateSpeechModel,
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    const press = (name: string): HTMLButtonElement | undefined =>
+      [...container.querySelectorAll('button')].find(
+        ({ textContent }) => textContent === name,
+      );
+    expect(container.textContent).toContain('A new speech model is available');
+    expect(container.textContent).toContain('668 MB. Dictation works');
+    expect(container.textContent).toContain('On this Mac, 572 MB');
+
+    await act(async () => press('Update')!.click());
+    expect(updateSpeechModel).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('67 MB of 668 MB');
+    expect(container.textContent).toContain('On this Mac, 572 MB');
+    expect(press('Cancel')).toBeDefined();
+  });
+
+  it('names the model with the figure Settings → Storage shows for its folder', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      getSpeechModelState: () =>
+        Promise.resolve<SpeechModelState>({
+          phase: 'ready',
+          receivedBytes: 0,
+          totalBytes: 620_869_152,
+          reason: null,
+          modelBytes: 620_869_152,
+          leftoverBytes: 0,
+          update: null,
+        }),
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    expect(formatBytes(620_869_152)).toBe('592 MB');
+    expect(container.textContent).toContain('On this Mac, 592 MB');
+  });
+
+  it('names the installed model’s size alone after a damaged update, and frees both with Delete', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(settingsWith({ mode: 'on' })),
+      getSpeechModelState: () =>
+        Promise.resolve<SpeechModelState>({
+          phase: 'ready',
+          receivedBytes: 0,
+          totalBytes: 621_000_000,
+          reason: null,
+          modelBytes: 621_000_000,
+          leftoverBytes: 620_000_000,
+          update: { phase: 'failed', receivedBytes: 0, reason: 'checksum' },
+        }),
+    });
+    await readVoiceInput();
+    const container = mount(<VoiceSettings />);
+    expect(container.textContent).toContain('On this Mac, 592 MB');
+    expect(container.textContent).not.toContain('1.2 GB');
+    const remove = [...container.querySelectorAll('button')].find(
+      ({ textContent }) => textContent === 'Delete…',
+    )!;
+    await act(async () => remove.click());
+    expect(document.body.textContent).toContain('frees 1.2 GB');
+  });
+
+  it('on a paired phone points at the keyboard’s microphone and offers no setting', () => {
+    runtime.remote = true;
+    const container = mount(<VoiceSettings />);
+    expect(container.textContent).toContain('microphone on your keyboard');
+    expect(container.querySelector('button')).toBeNull();
+  });
+});

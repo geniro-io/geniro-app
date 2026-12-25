@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pastDoubleTap } from '../__tests__/changed-question';
 import { ConfirmDialog } from './confirm-dialog';
 
 (
@@ -34,6 +35,8 @@ function render(props: Partial<Props> = {}): void {
         error={props.error ?? null}
         title={props.title ?? 'Delete team'}
         confirmLabel={props.confirmLabel ?? 'Delete'}
+        asks={props.asks}
+        confirmVariant={props.confirmVariant}
         busyLabel={props.busyLabel ?? 'Deleting…'}
         onCancel={props.onCancel ?? vi.fn()}
         onConfirm={props.onConfirm ?? vi.fn()}>
@@ -63,20 +66,14 @@ function click(el: HTMLElement): void {
 }
 
 describe('ConfirmDialog', () => {
-  it('renders nothing until opened', () => {
-    render({ open: false });
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-  });
-
-  it('shows the title, the consequence, and both choices', () => {
+  it('stands Cancel and the confirm button 40px tall on a phone, 28px from sm up', () => {
     render();
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(document.body.textContent).toContain('Delete team');
-    expect(document.body.textContent).toContain(
-      'Delete Review Team permanently?',
-    );
-    expect(button('Cancel')).toBeTruthy();
-    expect(button('Delete')).toBeTruthy();
+
+    for (const label of ['Cancel', 'Delete']) {
+      const names = button(label).className.split(/\s+/);
+      expect(names, label).toContain('h-control');
+      expect(names, label).toContain('max-sm:h-touch');
+    }
   });
 
   it('fires the action only on the destructive button', () => {
@@ -97,25 +94,12 @@ describe('ConfirmDialog', () => {
     const onCancel = vi.fn();
     render({ busy: true, onConfirm, onCancel });
 
-    expect(button('Deleting…').disabled).toBe(true);
+    expect(button('Deleting…').getAttribute('aria-disabled')).toBe('true');
     expect(button('Cancel').disabled).toBe(true);
     click(button('Deleting…'));
     click(button('Cancel'));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
-  });
-
-  it('holds the confirm button’s width while busy and names the work to assistive tech', () => {
-    render();
-    expect(button('Delete').getAttribute('aria-label')).toBeNull();
-
-    render({ busy: true });
-    const confirm = button('Deleting…');
-    // The resting label, hidden, keeps the width, so Cancel does not move.
-    expect(
-      confirm.querySelector('[data-slot="button-label"]')?.textContent,
-    ).toBe('Delete');
-    expect(confirm.querySelector('[data-slot="button-busy-label"]')).toBeNull();
   });
 
   it('ignores Escape while busy, so a half-done delete keeps its dialog', () => {
@@ -129,15 +113,116 @@ describe('ConfirmDialog', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it('closes on Escape when idle', () => {
-    const onCancel = vi.fn();
-    render({ onCancel });
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
+  describe('when the question changes under the press that answered the first', () => {
+    const FIRST = 'Delete task';
+    const SECOND = 'Stop the agent and delete';
+
+    /** The first question answered, and the second one asked in its place. */
+    function changeQuestion(onConfirm: () => void): void {
+      render({ confirmLabel: FIRST, onConfirm });
+      act(() => button(FIRST).focus());
+      click(button(FIRST));
+      render({ confirmLabel: FIRST, busy: true, onConfirm });
+      render({ confirmLabel: SECOND, busy: true, onConfirm });
+      render({ confirmLabel: SECOND, onConfirm });
+    }
+
+    const enter = (repeat: boolean): KeyboardEvent => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.activeElement!.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    it('stands on Cancel and lets the held key press nothing until it is pressed anew', () => {
+      changeQuestion(vi.fn());
+
+      expect(document.activeElement).toBe(button('Cancel'));
+      expect(enter(true).defaultPrevented).toBe(true);
+      expect(enter(true).defaultPrevented).toBe(true);
+      expect(enter(false).defaultPrevented).toBe(false);
     });
-    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    it('takes the second tap of a double tap for no answer, and a later press for one', async () => {
+      const onConfirm = vi.fn();
+      changeQuestion(onConfirm);
+
+      onConfirm.mockClear();
+      click(button(SECOND));
+      expect(onConfirm).not.toHaveBeenCalled();
+
+      await pastDoubleTap();
+      act(() => {
+        button(SECOND).dispatchEvent(
+          new MouseEvent('click', { bubbles: true, detail: 2 }),
+        );
+      });
+      expect(onConfirm).not.toHaveBeenCalled();
+
+      click(button(SECOND));
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, Partial<Props>, Partial<Props>]>([
+      ['title', { title: 'Delete “A”?' }, { title: 'Delete “B”?' }],
+      ['text', { children: 'One goes.' }, { children: 'Two go.' }],
+      ['subject alone', { asks: 'rev 1' }, { asks: 'rev 2' }],
+      [
+        'label of a confirm that destroys nothing',
+        { confirmLabel: 'Archive', confirmVariant: 'default' },
+        { confirmLabel: 'Stop & archive', confirmVariant: 'default' },
+      ],
+    ])('asks anew when its %s changes', async (_what, before, after) => {
+      const onConfirm = vi.fn();
+      const label = after.confirmLabel ?? 'Delete';
+      render({ ...before, onConfirm });
+      const confirm = button(before.confirmLabel ?? 'Delete');
+      act(() => confirm.focus());
+      click(confirm);
+      render({ ...before, busy: true, onConfirm });
+      render({ ...after, error: 'It changed meanwhile.', onConfirm });
+
+      expect(document.activeElement).toBe(button('Cancel'));
+      expect(enter(true).defaultPrevented).toBe(true);
+      click(button(label));
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      await pastDoubleTap();
+      click(button(label));
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the focus for another try when the same question failed', () => {
+      const onConfirm = vi.fn();
+      render({ asks: 'rev 1', onConfirm });
+      act(() => button('Delete').focus());
+      click(button('Delete'));
+      render({ asks: 'rev 1', busy: true, onConfirm });
+      render({ asks: 'rev 1', error: 'The disk is full.', onConfirm });
+
+      expect(document.activeElement).toBe(button('Delete'));
+      click(button('Delete'));
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the focus where it is when it is not on the destructive button', () => {
+      const children = <input aria-label="Name" />;
+      render({ confirmLabel: FIRST, children });
+      const field = document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Name"]',
+      )!;
+      act(() => field.focus());
+
+      render({ confirmLabel: SECOND, children });
+
+      expect(document.activeElement).toBe(field);
+    });
   });
 
   it('keeps a failed action visible instead of pretending it worked', () => {

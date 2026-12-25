@@ -82,7 +82,12 @@ export function HeldProblems({
       </p>
       <ul
         data-slot="held-problems-list"
-        className="-mr-[8px] flex max-h-[min(40vh,20rem)] flex-col gap-[4px] overflow-y-auto pr-[8px] text-foreground/80">
+        className={cn(
+          'flex flex-col gap-[4px] text-foreground/80',
+          capped &&
+            showAll &&
+            '-mr-[8px] max-h-[min(40vh,20rem)] overflow-y-auto pr-[8px]',
+        )}>
         {shown.map((problem) => (
           <li
             key={problem.key}

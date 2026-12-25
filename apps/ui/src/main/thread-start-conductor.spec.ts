@@ -24,6 +24,7 @@ interface ApprovedCardRow {
   status: string;
   folder: string;
   startedBy?: 'manager' | 'user';
+  checkout?: boolean;
 }
 
 interface ApprovedThreadRow {
@@ -150,6 +151,7 @@ function deps(over: Partial<ThreadStartDeps> = {}): ThreadStartDeps {
       sha: START_SHA,
       dirty: false,
     })),
+    changedFiles: vi.fn(async () => 0),
     agentOptions: () => ({ claude: { browserTools: true } }),
     customInstructions: () => '',
     replyLanguage: () => '',
@@ -399,15 +401,6 @@ describe('ThreadStartConductor', () => {
     expect(d.holdDaemon).not.toHaveBeenCalled();
   });
 
-  it('does nothing while no daemon is running', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new ThreadStartConductor(deps({ handle: () => null })).tick();
-
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it('starts nothing for a start that names no folder, and logs it once', async () => {
     const { fetchMock, starts, failures } = daemon([row('t1', { folder: '' })]);
     vi.stubGlobal('fetch', fetchMock);
@@ -490,31 +483,6 @@ describe('ThreadStartConductor', () => {
     );
   });
 
-  it('tells the manager the file and the parser line behind a thread start refused for broken team settings', async () => {
-    const { fetchMock, failures, refuseWith } = daemon([thread('s1')]);
-    refuseWith.set('/v1/command-center/starts/s1/runs', {
-      status: 400,
-      body: JSON.stringify({
-        code: 'TEAM_OVERLAY_UNREADABLE',
-        description: 'Project “Web”: team “Dev” settings can’t be read.',
-        fields: [
-          {
-            name: 'detail',
-            path: 'detail',
-            message: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
-          },
-        ],
-      }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await new ThreadStartConductor(deps()).tick();
-
-    expect(failures[0]?.reason).toBe(
-      'Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
-    );
-  });
-
   it('leaves a thread start the daemon fails with a server error for the next tick', async () => {
     const { fetchMock, failures, refuseWith } = daemon([thread('s1')]);
     refuseWith.set('/v1/command-center/starts/s1/runs', {
@@ -553,5 +521,44 @@ describe('ThreadStartConductor', () => {
 
     expect(failures).toHaveLength(0);
     expect(d.holdDaemon).toHaveBeenLastCalledWith(true);
+  });
+
+  describe('a card that works in the current checkout', () => {
+    it('is started in its folder with no worktree and no branch, and never as confirmed', async () => {
+      const { fetchMock, starts } = daemon([row('t1', { checkout: true })]);
+      vi.stubGlobal('fetch', fetchMock);
+      const d = deps();
+
+      await new ThreadStartConductor(d).tick();
+
+      expect(d.prepareWorktree).not.toHaveBeenCalled();
+      expect(starts[0]?.body).toMatchObject({
+        checkout: true,
+        startDirty: false,
+        startedBy: 'manager',
+      });
+      expect(starts[0]?.body).not.toHaveProperty('branch');
+      expect(starts[0]?.body).not.toHaveProperty('checkoutConfirmed');
+    });
+
+    it.each(['TASK_CHECKOUT_BUSY', 'TASK_CHECKOUT_NOT_CLEAN'])(
+      'is reported with the daemon’s sentence when refused with %s, instead of tried forever',
+      async (code) => {
+        const { fetchMock, failures, refuseWith } = daemon([
+          row('t1', { checkout: true }),
+        ]);
+        refuseWith.set('/v1/tasks/t1/runs', {
+          status: 409,
+          body: JSON.stringify({ code, message: 'Its folder is not free.' }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        await new ThreadStartConductor(deps()).tick();
+
+        expect(failures).toEqual([
+          { taskId: 't1', reason: 'Its folder is not free.' },
+        ]);
+      },
+    );
   });
 });

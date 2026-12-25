@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => {
   const emit = vi.fn();
   const close = vi.fn();
   const connect = vi.fn();
+  const disconnect = vi.fn();
   const engineClose = vi.fn();
   const socket = {
     connected: false,
@@ -48,6 +49,7 @@ const mocks = vi.hoisted(() => {
     emit,
     close,
     connect,
+    disconnect,
   };
   return {
     handlers,
@@ -55,6 +57,7 @@ const mocks = vi.hoisted(() => {
     emit,
     close,
     connect,
+    disconnect,
     engineClose,
     socket,
     io: vi.fn(() => socket),
@@ -98,6 +101,7 @@ beforeEach(() => {
   mocks.emit.mockClear();
   mocks.close.mockClear();
   mocks.connect.mockClear();
+  mocks.disconnect.mockClear();
   mocks.engineClose.mockClear();
   mocks.io.mockClear();
   mocks.socket.connected = false;
@@ -109,6 +113,19 @@ beforeEach(() => {
 });
 
 describe('DaemonClient', () => {
+  it('fires onFirstConnect for the first open of the socket only', () => {
+    const client = new DaemonClient(handle, {});
+    const opened: number[] = [];
+    client.onFirstConnect(() => opened.push(1));
+    client.connect();
+    expect(opened).toHaveLength(0);
+
+    fireConnect();
+    fireConnect();
+
+    expect(opened).toHaveLength(1);
+  });
+
   it('fires onReconnect only after the active room is re-joined', async () => {
     const client = new DaemonClient(handle, {});
     const reconnects: number[] = [];
@@ -391,6 +408,18 @@ describe('DaemonClient', () => {
     });
   });
 
+  it('sends no verdict while the socket is down, and says so', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    fireConnect();
+    expect(client.sendVerdict('r1', 'req-1', true)).toBe(true);
+    mocks.emit.mockClear();
+    mocks.socket.connected = false;
+
+    expect(client.sendVerdict('r1', 'req-1', false)).toBe(false);
+    expect(mocks.emit).not.toHaveBeenCalled();
+  });
+
   it('reports a failed connection ATTEMPT, with the reason', () => {
     // Socket.IO retries forever and reports nothing else, so without this the
     // renderer cannot tell "still connecting" from "will never connect" — and
@@ -520,6 +549,32 @@ describe('DaemonClient', () => {
     }
   });
 
+  it('tries a socket that is not connected again at once, skipping its back-off', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    mocks.connect.mockClear();
+
+    client.reconnectNow();
+
+    expect(mocks.disconnect).toHaveBeenCalledOnce();
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    expect(mocks.disconnect.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.connect.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('leaves a connected socket alone when asked to reconnect', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    fireConnect();
+    mocks.connect.mockClear();
+
+    client.reconnectNow();
+
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
   it('reports active only while its socket is, and never after close', () => {
     const client = new DaemonClient(handle, {});
     expect(client.isActive()).toBe(false);
@@ -627,6 +682,17 @@ describe('parseRunStatus — the run_status twin', () => {
     expect(skewed).not.toHaveProperty('seenAt');
   });
 
+  it('carries how far a device read, and drops a value no row has', () => {
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 0 }),
+    ).toMatchObject({ lastReadRootSeq: 0 });
+    for (const skewed of [-1, 1.5, '7', null]) {
+      expect(
+        parseRunStatus({ runId: 'r1', status: null, lastReadRootSeq: skewed }),
+      ).not.toHaveProperty('lastReadRootSeq');
+    }
+  });
+
   it('carries a written row’s time, and drops one that is not an instant', () => {
     expect(
       parseRunStatus({
@@ -684,6 +750,25 @@ describe('parseRunStatus — the run_status twin', () => {
     expect(
       parseRunStatus({ runId: 'r1', status: null, monitorsStopped: 'one' }),
     ).not.toHaveProperty('monitorsStopped');
+  });
+
+  it('carries the calls a handed-back script waits for, none included, and drops a malformed list', () => {
+    expect(
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        scriptWaits: ['read_analyzed_thread'],
+      }),
+    ).toMatchObject({ scriptWaits: ['read_analyzed_thread'] });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, scriptWaits: [] }),
+    ).toMatchObject({ scriptWaits: [] });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, scriptWaits: [3] }),
+    ).not.toHaveProperty('scriptWaits');
+    expect(parseRunStatus({ runId: 'r1', status: null })).not.toHaveProperty(
+      'scriptWaits',
+    );
   });
 
   it('carries what a team waits on, nothing included, and drops a kind it does not know', () => {
@@ -786,6 +871,34 @@ describe('parseRunStatus — the run_status twin', () => {
         ],
       })?.pullRequests?.map((row) => row.outcome),
     ).toEqual([outcome, null, null, null]);
+  });
+
+  it('keeps a recorded outcome whose review count was not measured', () => {
+    const outcome = {
+      seq: 40,
+      draft: false,
+      reviewRounds: null,
+      acceptance: 'accepted',
+      questionsAsked: 3,
+    };
+
+    expect(
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        pullRequests: [
+          {
+            owner: 'o',
+            repo: 'r',
+            number: 1,
+            url: 'https://github.com/o/r/pull/1',
+            seq: 1,
+            opened: true,
+            outcome,
+          },
+        ],
+      })?.pullRequests?.[0]?.outcome,
+    ).toEqual(outcome);
   });
 
   it('admits an announced empty list, and drops one holding nothing usable', () => {
@@ -1128,6 +1241,7 @@ describe('parseRunStatus — the run_status twin', () => {
       continuesAt: 61_000,
       resetsAt: '6:10pm (UTC)',
       callIds: ['call-11'],
+      members: [{ memberId: 'lead', name: 'Lead' }],
     };
     expect(
       parseRunStatus({
@@ -1874,12 +1988,14 @@ describe('parseUsageRecorded — the usage_recorded twin', () => {
 describe('DaemonClient browser relay', () => {
   const browserAgentRequest = vi.fn();
   const browserForgetRun = vi.fn();
+  const browserAgentCancel = vi.fn();
 
   beforeEach(() => {
     browserAgentRequest.mockReset();
     browserForgetRun.mockReset().mockResolvedValue(undefined);
+    browserAgentCancel.mockReset().mockResolvedValue(undefined);
     vi.stubGlobal('window', {
-      geniro: { browserAgentRequest, browserForgetRun },
+      geniro: { browserAgentRequest, browserForgetRun, browserAgentCancel },
     });
   });
 
@@ -1934,6 +2050,40 @@ describe('DaemonClient browser relay', () => {
       ok: false,
       error: "Geniro's window could not run that browser operation",
     });
+  });
+
+  it('hands a browser_cancel to main, and not on a paired device', async () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    mocks.ref.any?.('browser_cancel', { id: 'q1' });
+    mocks.ref.any?.('browser_cancel', {});
+    remote.paired = true;
+    mocks.ref.any?.('browser_cancel', { id: 'q2' });
+    await flushMicrotasks();
+    expect(browserAgentCancel.mock.calls).toEqual([['q1']]);
+  });
+
+  it('gives up what main is still running for it when the daemon connection drops, and nothing already answered', async () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    browserAgentRequest.mockResolvedValueOnce({
+      id: 'done',
+      ok: true,
+      text: '',
+    });
+    mocks.ref.any?.('browser_request', { id: 'done' });
+    browserAgentRequest.mockReturnValueOnce(
+      new Promise(() => {
+        /* never settles */
+      }),
+    );
+    mocks.ref.any?.('browser_request', { id: 'running' });
+    await flushMicrotasks();
+
+    mocks.handlers.disconnect?.('transport close');
+    await flushMicrotasks();
+
+    expect(browserAgentCancel.mock.calls).toEqual([['running']]);
   });
 
   it('does not run a browser_request on a paired device', async () => {

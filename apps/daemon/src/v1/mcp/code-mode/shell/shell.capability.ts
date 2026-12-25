@@ -1,11 +1,16 @@
-import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
+import { CommitAttributionService } from '../../../agents/services/commit-attribution.service';
 import { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
 import { currentRunOwner } from '../../../agents/services/run-process-attribution.service';
+import {
+  COMMAND_SHELL,
+  COMMAND_SHELL_TEXT,
+  commandShellLine,
+} from '../../../agents/utils/command-shell';
 import { runManagedCommand } from '../../../agents/utils/managed-command';
 import { runTagEnv } from '../../../agents/utils/run-process-scan';
 import {
@@ -26,15 +31,9 @@ export const SHELL_MAX_TIMEOUT_MS = 10 * 60 * 1000;
 /** Per stream: what a command prints past it is cut, as the CLI's own shell tool cuts it. */
 export const SHELL_OUTPUT_CHARS = 64 * 1024;
 
-/**
- * zsh, so the kill guard every child gets (`ZDOTDIR`) reaches the command;
- * `/bin/sh` reads none of it.
- */
-const SHELL = existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/sh';
+const SHELL_INSTRUCTIONS = `\`sh\` runs one-shot shell commands in this chat's folder: \`sh.run(command, {cwd?, timeoutMs?})\` resolves with the exit code and output once the command ends, so several commands and the logic between them are one script. It runs under ${COMMAND_SHELL_TEXT}. Each command is held to this chat's approval mode, your CLI's own permission rules and its hooks, as your own shell tool is: a refused one throws, one that needs the user waits on their card. A command runs ${SHELL_DEFAULT_TIMEOUT_MS / 60000} minutes at most unless \`timeoutMs\` says otherwise (up to ${SHELL_MAX_TIMEOUT_MS / 60000}), whatever the script's own limit. What the command starts in its own process group ends with it; a program that detaches itself (\`setsid\`, a daemon that forks away) leaves that group, and Geniro does not stop it, as your CLI's own shell tool does not. So never start a server, a daemon or a watcher through \`sh.run\`: run it with your own shell tool or \`geniro.monitor\`, and an interactive command with your own shell tool.`;
 
-const SHELL_INSTRUCTIONS = `\`sh\` runs one-shot shell commands in this chat's folder: \`sh.run(command, {cwd?, timeoutMs?})\` resolves with the exit code and output once the command ends, so several commands and the logic between them are one script. Each command is held to this chat's approval mode, your CLI's own permission rules and its hooks, as your own shell tool is: a refused one throws, one that needs the user waits on their card. A command runs ${SHELL_DEFAULT_TIMEOUT_MS / 60000} minutes at most unless \`timeoutMs\` says otherwise (up to ${SHELL_MAX_TIMEOUT_MS / 60000}), whatever the script's own limit. What the command starts in its own process group ends with it; a program that detaches itself (\`setsid\`, a daemon that forks away) leaves that group, and Geniro does not stop it, as your CLI's own shell tool does not. So never start a server, a daemon or a watcher through \`sh.run\`: run it with your own shell tool or \`geniro.monitor\`, and an interactive command with your own shell tool.`;
-
-interface ShellRunResult {
+export interface ShellRunResult {
   exitCode: number | null;
   stdout: string;
   stderr: string;
@@ -131,6 +130,7 @@ export class ShellCapability implements ScriptCapability {
   constructor(
     private readonly mode: GeniroToolsModeService,
     private readonly processes: ProcessRegistry,
+    @Optional() private readonly commits?: CommitAttributionService,
   ) {
     this.functions = new Map([['run', this.run()]]);
   }
@@ -180,12 +180,18 @@ export class ShellCapability implements ScriptCapability {
             }
             const result = await runManagedCommand({
               label: 'code-mode:sh',
-              command: SHELL,
-              args: ['-c', command],
+              command: COMMAND_SHELL,
+              args: ['-c', commandShellLine(command)],
               timeoutMs,
               processes: this.processes,
               cwd: real,
-              env: runTagEnv(scope.runId, currentRunOwner()),
+              env: {
+                ...(await this.commits?.envForRun(
+                  scope.runId,
+                  scope.memberId ?? null,
+                )),
+                ...runTagEnv(scope.runId, currentRunOwner()),
+              },
               signal: scope.signal,
               endGroupOnExit: true,
               maxOutputChars: SHELL_OUTPUT_CHARS + 1,

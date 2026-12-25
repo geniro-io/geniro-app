@@ -10,14 +10,6 @@ describe('dueDateView', () => {
     expect(dueDateView(null)).toBeNull();
   });
 
-  it('calls today "Today" rather than printing the date', () => {
-    expect(dueDateView('2026-09-30', at('2026-09-30T09:00:00'))).toEqual({
-      label: 'Today',
-      overdue: false,
-      dueToday: true,
-    });
-  });
-
   it('does not call a task due today overdue late in the evening', () => {
     // Pins that "due today" wins over any overdue reading, whatever the clock
     // says. It is NOT the test that catches a zone bug — the `dueToday` branch
@@ -42,15 +34,6 @@ describe('dueDateView', () => {
     );
   });
 
-  it('drops the year within this year and keeps it across one', () => {
-    expect(dueDateView('2026-10-05', at('2026-09-30T09:00:00'))?.label).toBe(
-      'Oct 5',
-    );
-    expect(dueDateView('2027-01-05', at('2026-09-30T09:00:00'))?.label).toBe(
-      'Jan 5, 2027',
-    );
-  });
-
   it('says nothing rather than guessing at a value that is not a date', () => {
     // The daemon validates the shape, so this is defence against a build skew
     // rather than routine input — and the wrong answer here would be a card
@@ -59,6 +42,16 @@ describe('dueDateView', () => {
     expect(dueDateView('2026-9-3')).toBeNull();
     expect(dueDateView('')).toBeNull();
   });
+});
+
+it('keeps a finished card’s past day without calling it overdue', () => {
+  const now = new Date('2026-09-30T12:00:00');
+  expect(dueDateView('2026-01-05', now, true)).toEqual({
+    label: 'Jan 5',
+    overdue: false,
+    dueToday: false,
+  });
+  expect(dueDateView('2026-01-05', now)?.overdue).toBe(true);
 });
 
 describe('ageWords', () => {

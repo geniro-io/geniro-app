@@ -1,5 +1,7 @@
 import type { ProfileColor } from '../../shared/contracts';
+import { agentShortName } from '../agent-identity';
 import type {
+  AgentIdentityCapability,
   KnowledgeHead,
   KnowledgeRevisionHead,
   TeamPortraitMember,
@@ -16,7 +18,7 @@ export const GLOBAL_PLACE = 'global';
 
 /** Of a run's rows for one handle, nearest first: a live one before an archived one. */
 export function currentOf(
-  documents: KnowledgeHead[],
+  documents: readonly KnowledgeHead[],
 ): KnowledgeHead | undefined {
   return documents.find((row) => row.status !== 'archived') ?? documents[0];
 }
@@ -42,7 +44,15 @@ export interface KnowledgePlace {
   color?: ProfileColor;
   /** A team's members, drawn as its avatars. */
   portrait?: readonly TeamPortraitMember[];
+  /** Set once the place is deleted: its last name, without the mark `label` ends in. */
+  deletedName?: string;
 }
+
+/** What a deleted place's name ends in. */
+export const DELETED_MARK = ' (deleted)';
+
+/** A new document's place until the user picks who can read it. */
+export const NO_PLACE = '';
 
 export function placeLabel(
   key: string,
@@ -56,6 +66,26 @@ export function placeLabel(
     return 'Global';
   }
   return key.slice(key.indexOf(':') + 1);
+}
+
+const TITLE_SEPARATOR = /^(?:\s*[—–:]\s*|\s+-\s+)(?=\S)/;
+
+export function titleInPlace(title: string, placeName: string): string {
+  if (!title.toLowerCase().startsWith(placeName.toLowerCase())) {
+    return title;
+  }
+  const rest = title.slice(placeName.length);
+  const separator = TITLE_SEPARATOR.exec(rest);
+  return separator === null ? title : rest.slice(separator[0].length);
+}
+
+export function readersOf(place: string, placeName: string): string {
+  if (place === GLOBAL_PLACE) {
+    return 'Every agent, in every chat';
+  }
+  return place.startsWith('team:')
+    ? `${placeName}’s agents, in every project`
+    : `Agents working in ${placeName}`;
 }
 
 /** TWIN: `handleFromTitle` in `apps/daemon/src/v1/knowledge/utils/knowledge-text.ts`. */
@@ -76,50 +106,31 @@ export function shortDate(iso: string): string {
 }
 
 /** Who wrote a document or revision. */
-export function byLine(source: KnowledgeHead['source']): string {
+export function byLine(
+  source: KnowledgeHead['source'],
+  identities: readonly AgentIdentityCapability[],
+): string {
   if (source.actor === 'user') {
     return 'You';
   }
   if (source.agentKind === null) {
     return source.model ? `an agent · ${source.model}` : 'an agent';
   }
-  return `${source.agentKind} · ${source.model ?? 'agent'}`;
+  return `${agentShortName(identities, source.agentKind)} · ${source.model ?? 'agent'}`;
 }
 
 /** Who wrote a document or revision, as a short word for a meta line. */
-export function whoOf(source: KnowledgeHead['source']): string {
+export function whoOf(
+  source: KnowledgeHead['source'],
+  identities: readonly AgentIdentityCapability[],
+): string {
   if (source.actor === 'user') {
     return 'you';
   }
-  return source.agentKind ?? 'an agent';
+  return source.agentKind === null
+    ? 'an agent'
+    : agentShortName(identities, source.agentKind);
 }
-
-export type KnowledgeIndexState =
-  'indexed' | 'search-only' | 'archived' | 'waiting';
-
-/**
- * Where a document stands for the agents: the one derivation behind a row's
- * state tag and the document's meta line. An unreviewed active document is
- * found by search but starts no chat.
- */
-export function indexStateOf(
-  document: Pick<KnowledgeHead, 'status' | 'approvedAt'>,
-): KnowledgeIndexState {
-  if (document.status === 'archived') {
-    return 'archived';
-  }
-  if (document.status === 'proposed') {
-    return 'waiting';
-  }
-  return document.approvedAt === null ? 'search-only' : 'indexed';
-}
-
-export const INDEX_STATE_TEXT: Record<KnowledgeIndexState, string | null> = {
-  indexed: "In every chat's index",
-  'search-only': 'Search only — agents find it, no chat starts with it',
-  archived: 'Archived — agents no longer find it',
-  waiting: null,
-};
 
 /** "just now", "12m ago", "2h ago", "yesterday", a weekday, then a short date. */
 export function timeAgo(iso: string, now: number = Date.now()): string {
@@ -161,35 +172,6 @@ export function diffFigures(diff: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-/** `text` cut into runs, those matching a word of `query` flagged. */
-export function highlightRuns(
-  text: string,
-  query: string,
-): { text: string; hit: boolean }[] {
-  const words = [
-    ...new Set(
-      query
-        .trim()
-        .split(/\s+/)
-        .filter((word) => word.length > 0),
-    ),
-  ];
-  if (words.length === 0) {
-    return [{ text, hit: false }];
-  }
-  const pattern = new RegExp(
-    `(${words
-      .toSorted((a, b) => b.length - a.length)
-      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      .join('|')})`,
-    'giu',
-  );
-  return text
-    .split(pattern)
-    .map((run, index) => ({ text: run, hit: index % 2 === 1 }))
-    .filter((run) => run.text.length > 0);
-}
-
 /** The sentence instructions cite a document by. */
 export function referenceOf(handle: string): string {
   return `read the knowledge document ${handle}`;
@@ -206,13 +188,23 @@ export function renamedNotice(
         .join(', ')}.`;
 }
 
-/** "Saved by you", or "Approved by you · from claude" for an agent's write the user let in. */
-export function revisionLabel(revision: KnowledgeRevisionHead): string {
+/** "Saved by you", or "Approved by you · from Claude" for an agent's write the user let in. */
+export function revisionLabel(
+  revision: KnowledgeRevisionHead,
+  identities: readonly AgentIdentityCapability[],
+): string {
   if (revision.source.actor === 'user') {
     return 'Saved by you';
   }
-  const from = revision.source.agentKind ?? 'an agent';
+  const from =
+    revision.source.agentKind === null
+      ? 'an agent'
+      : agentShortName(identities, revision.source.agentKind);
   return revision.decidedAt === null
     ? `Saved by ${from}`
     : `Approved by you · from ${from}`;
+}
+
+export function appliedAt(revision: KnowledgeRevisionHead): string {
+  return revision.decidedAt ?? revision.createdAt;
 }

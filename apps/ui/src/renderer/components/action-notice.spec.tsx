@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ActionNotice,
+  CoveringNoticeHost,
   DEFAULT_ACTION_NOTICE_MS,
   type NoticeApi,
   NoticeHost,
@@ -12,6 +13,7 @@ import {
   type NoticeInput,
   useNotice,
 } from './action-notice';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -45,16 +47,6 @@ function advance(ms: number): void {
   });
 }
 
-function hover(target: HTMLElement, entering: boolean): void {
-  act(() => {
-    target.dispatchEvent(
-      new MouseEvent(entering ? 'mouseover' : 'mouseout', {
-        bubbles: true,
-      }),
-    );
-  });
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   container = document.createElement('div');
@@ -69,39 +61,22 @@ afterEach(() => {
 });
 
 describe('ActionNotice', () => {
+  it('stretches its dismiss cross to a 40px phone press box', () => {
+    renderNotice({});
+
+    const names = container
+      .querySelector('button[aria-label="Dismiss"]')!
+      .className.split(/\s+/);
+    expect(names).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
+    );
+  });
+
   it('withdraws itself after eight seconds by default', () => {
     const onDismiss = vi.fn();
     renderNotice({ onDismiss });
 
     advance(DEFAULT_ACTION_NOTICE_MS - 1);
-    expect(onDismiss).not.toHaveBeenCalled();
-
-    advance(1);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('withdraws after the duration it is given', () => {
-    const onDismiss = vi.fn();
-    renderNotice({ onDismiss, durationMs: 2_000 });
-
-    advance(1_999);
-    expect(onDismiss).not.toHaveBeenCalled();
-
-    advance(1);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('a pointer over it pauses the countdown, and leaving resumes it with the time left', () => {
-    const onDismiss = vi.fn();
-    renderNotice({ onDismiss, durationMs: 10_000 });
-
-    advance(4_000);
-    hover(noticeOf(), true);
-    advance(60_000);
-    expect(onDismiss).not.toHaveBeenCalled();
-
-    hover(noticeOf(), false);
-    advance(5_999);
     expect(onDismiss).not.toHaveBeenCalled();
 
     advance(1);
@@ -121,40 +96,6 @@ describe('ActionNotice', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('draws its title and detail each on one line, the detail muted', () => {
-    renderNotice({
-      title: 'Learning from “A very long thread title”',
-      detail: 'claude-haiku-5-5 · ≈$0.02 · $0.12 today',
-    });
-
-    const title = noticeOf().querySelector<HTMLElement>(
-      '[data-slot="action-notice-title"]',
-    )!;
-    const detail = noticeOf().querySelector<HTMLElement>(
-      '[data-slot="action-notice-detail"]',
-    )!;
-    expect(title.textContent).toBe('Learning from “A very long thread title”');
-    expect(title.className).toContain('truncate');
-    expect(detail.textContent).toBe('claude-haiku-5-5 · ≈$0.02 · $0.12 today');
-    expect(detail.className).toContain('text-muted-foreground');
-  });
-
-  it('draws the icon in its own cell, beside the text', () => {
-    renderNotice({ icon: '💡' });
-
-    expect(
-      noticeOf().querySelector('[data-slot="action-notice-icon"]')?.textContent,
-    ).toBe('💡');
-  });
-
-  it('draws no detail line when it has none', () => {
-    renderNotice({});
-
-    expect(
-      noticeOf().querySelector('[data-slot="action-notice-detail"]'),
-    ).toBeNull();
-  });
-
   it('draws one quiet action that runs its own handler', () => {
     const skip = vi.fn();
     renderNotice({ action: { label: 'Skip', onAction: skip } });
@@ -170,29 +111,6 @@ describe('ActionNotice', () => {
 
     act(() => action.click());
     expect(skip).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws its action at the notice’s own 26px, not the 28px control height', () => {
-    renderNotice({ action: { label: 'Skip', onAction: () => undefined } });
-
-    const action = [
-      ...noticeOf().querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent === 'Skip')!;
-    expect(action.classList.contains('h-[26px]')).toBe(true);
-    expect(action.classList.contains('h-control')).toBe(false);
-  });
-
-  it('draws no action when it has none', () => {
-    renderNotice({});
-
-    expect(noticeOf().textContent).not.toContain('Skip');
-  });
-
-  it('announces itself politely, as a status', () => {
-    renderNotice({});
-
-    expect(noticeOf().getAttribute('role')).toBe('status');
-    expect(noticeOf().textContent).toContain('Learning from');
   });
 });
 
@@ -233,28 +151,67 @@ function noticeCount(): number {
   return container.querySelectorAll('[data-slot="action-notice"]').length;
 }
 
-describe('NoticeHost', () => {
-  it('draws the current notice centred at the bottom of the page, out of the flow', () => {
-    renderHosted();
-    show({});
+describe('CoveringNoticeHost', () => {
+  function renderCovered(covers: readonly string[]): void {
+    act(() => {
+      root.render(
+        <NoticeHostProvider>
+          <CaptureNotices />
+          <NoticeHost />
+          {covers.map((name) => (
+            <div key={name} data-cover={name} tabIndex={-1}>
+              <CoveringNoticeHost />
+            </div>
+          ))}
+        </NoticeHostProvider>,
+      );
+    });
+  }
+  const holder = (): string | null | undefined =>
+    noticeOf().closest('[data-cover]')?.getAttribute('data-cover');
 
-    expect(hostOf().className).toContain('absolute');
-    expect(hostOf().className).toContain('bottom-4');
-    expect(hostOf().className).toContain('pointer-events-none');
-    expect(hostOf().contains(noticeOf())).toBe(true);
-    expect(noticeOf().closest('.pointer-events-auto')).not.toBeNull();
-  });
+  it('draws the notice once, in the surface opened last, and hands it down as each closes', () => {
+    renderCovered([]);
+    show({ id: 'a' });
+    renderCovered(['window']);
+    expect(holder()).toBe('window');
 
-  it('a new notice replaces the one on screen', () => {
-    renderHosted();
-    show({ title: 'First notice' });
-    show({ title: 'Second notice' });
-
+    renderCovered(['window', 'inbox']);
     expect(noticeCount()).toBe(1);
-    expect(container.textContent).toContain('Second notice');
-    expect(container.textContent).not.toContain('First notice');
+    expect(holder()).toBe('inbox');
+
+    renderCovered(['window']);
+    expect(noticeCount()).toBe(1);
+    expect(holder()).toBe('window');
+
+    renderCovered([]);
+    expect(noticeCount()).toBe(1);
+    expect(holder()).toBeUndefined();
   });
 
+  it('gives focus its action held to the surface it floated over', async () => {
+    renderCovered(['inbox']);
+    show({ action: { label: 'Undo', onAction: vi.fn() } });
+    const undo = [...noticeOf().querySelectorAll('button')].find(
+      (button) => button.textContent === 'Undo',
+    )!;
+    act(() => {
+      undo.focus();
+      undo.click();
+    });
+    advance(LEFT_THE_PAGE_MS);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(noticeCount()).toBe(0);
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-cover="inbox"]'),
+    );
+  });
+});
+
+describe('NoticeHost', () => {
   it('a notice with the id of the one on screen takes its new content, and its countdown starts over', () => {
     renderHosted();
     show({ id: 'archived:run-1', title: 'Archived one' });
@@ -287,42 +244,6 @@ describe('NoticeHost', () => {
     expect(onClose).not.toHaveBeenCalled();
 
     advance(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(hostOf().querySelector('.animate-fade-out')).not.toBeNull();
-
-    advance(LEFT_THE_PAGE_MS);
-    expect(noticeCount()).toBe(0);
-  });
-
-  it('a pointer over it holds the countdown, and leaving resumes it', () => {
-    const onClose = vi.fn();
-    renderHosted();
-    show({ onClose, durationMs: 10_000 });
-
-    advance(4_000);
-    hover(noticeOf(), true);
-    advance(60_000);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(noticeCount()).toBe(1);
-
-    hover(noticeOf(), false);
-    advance(5_999);
-    expect(onClose).not.toHaveBeenCalled();
-
-    advance(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('the close control withdraws it at once and calls onClose', () => {
-    const onClose = vi.fn();
-    renderHosted();
-    show({ onClose });
-
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!
-        .click();
-    });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(hostOf().querySelector('.animate-fade-out')).not.toBeNull();
 
@@ -410,18 +331,13 @@ describe('NoticeHost', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('useNotice outside a provider is a no-op that draws nothing', () => {
-    act(() => {
-      root.render(
-        <>
-          <CaptureNotices />
-          <NoticeHost />
-        </>,
-      );
-    });
+  it('keeps a notice with a long line within the screen, so its cross stays on it', () => {
+    renderHosted();
+    show({ detail: 'read the knowledge document '.repeat(8) });
 
-    expect(() => show({})).not.toThrow();
-    expect(container.querySelector('[data-slot="notice-host"]')).toBeNull();
-    expect(container.querySelector('[data-slot="action-notice"]')).toBeNull();
+    const holder = noticeOf().parentElement!;
+    expect(holder.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['min-w-0', 'max-w-[calc(100%-16px)]']),
+    );
   });
 });

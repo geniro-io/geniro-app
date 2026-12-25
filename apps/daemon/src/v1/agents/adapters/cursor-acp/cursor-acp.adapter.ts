@@ -13,10 +13,12 @@ import type {
   HostToolResultLedger,
 } from '../../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../../services/model-vocabulary.store';
+import { absentAgentBinary } from '../../utils/agent-binary';
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { asNumber, asRecord, asString } from '../../utils/json-util';
 import { ModelVocabularyCache } from '../../utils/model-vocabulary-cache';
 import { isOwnWorkFolder } from '../../utils/own-work-folders';
+import { ProbeBackoff } from '../../utils/probe-backoff';
 import {
   isPlainSessionId,
   SESSION_ID_INVALID_MESSAGE,
@@ -148,6 +150,7 @@ import {
   CURSOR_MCP_TOOLS_TIMEOUT_MS,
   CURSOR_MCP_USER_DISABLED_REASON,
   CURSOR_MODEL_PROBE_TIMEOUT_MS,
+  CURSOR_NOT_INSTALLED_MESSAGE,
   CURSOR_OWNED_PARAMETER_IDS,
   CURSOR_PERIOD_USAGE_METHOD,
   CURSOR_PLAN_INFO_METHOD,
@@ -187,7 +190,7 @@ import {
   readCursorProfileToken,
 } from './utils/cursor-account.utils';
 import { readCursorAgentFailure } from './utils/cursor-agent-failure.utils';
-import { readCursorContextUsage } from './utils/cursor-context-store.utils';
+import { readCursorContextCheckpoint } from './utils/cursor-context-store.utils';
 import { readCursorConversation } from './utils/cursor-conversation-store.utils';
 import { realPath, seedCursorDataDir } from './utils/cursor-data-dir.utils';
 import {
@@ -236,7 +239,11 @@ import {
 } from './utils/cursor-question.utils';
 import { readCursorSessionTitle } from './utils/cursor-session-meta.utils';
 import { readSpawnedConversationIds } from './utils/cursor-spawned-conversations.utils';
-import { isSwitchedToGrok } from './utils/cursor-switched.utils';
+import {
+  isGrokHost,
+  isSwitchRecorded,
+  runsGrokHost,
+} from './utils/cursor-switched.utils';
 import {
   readCursorLaunchIsBackground,
   readCursorSubagentToolCallId,
@@ -396,6 +403,7 @@ export class CursorAcpAdapter extends AgentAdapter {
   getConfig(): AdapterConfig {
     return {
       kind: AgentKind.CursorAgent,
+      isForeignBinary: isGrokHost,
       userData: {
         conversations: [CURSOR_SESSION_STORE_DIR_NAME],
         caches: [CURSOR_PROFILE_DIR_NAME],
@@ -404,10 +412,10 @@ export class CursorAcpAdapter extends AgentAdapter {
       identity: {
         displayName: 'Cursor (legacy)',
         // The binary is `cursor-agent`; a row of chrome has room for one word.
-        shortName: 'cursor',
-        summary: 'cursor-agent CLI — honours per-member tool approvals.',
+        shortName: 'Cursor',
+        summary: 'Cursor CLI — honours per-member tool approvals.',
         details: [
-          'Runs one turn per member, headlessly through the cursor-agent CLI.',
+          'Runs one turn per member, headlessly through the Cursor CLI.',
           'Tool approvals are per member — set the member to auto, ask, or accept edits.',
           'Model is chosen per member (empty = the CLI default).',
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
@@ -431,7 +439,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       autoCompact: {
         kind: 'unavailable',
         reason:
-          'cursor-agent offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-12-16)',
+          'Cursor offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-12-16)',
       },
       /**
        * Baseline ACP has permission requests and no question channel, but
@@ -448,12 +456,12 @@ export class CursorAcpAdapter extends AgentAdapter {
       shells: {
         // .claude/rules/daemon-cursor-acp.md has the measurements.
         unreportedDetachReason:
-          'cursor-agent reports a backgrounded command as finished, so whether ' +
+          'Cursor reports a backgrounded command as finished, so whether ' +
           'it is still running is read from its terminal records and the process table instead',
         silentWaitReason:
-          'cursor-agent presents no tool_call for its AwaitShell tool (its ACP layer drops a call it has no title for), so a wait of up to 119 minutes sends no frame at all',
+          'Cursor presents no tool_call for its AwaitShell tool (its ACP layer drops a call it has no title for), so a wait of up to 119 minutes sends no frame at all',
         lateEndWakeReason:
-          'cursor-agent hands a finished background command to the model only at the end of a session/prompt and sends nothing between prompts (2026.11.05-86047df, background-completion-drain)',
+          'Cursor hands a finished background command to the model only at the end of a session/prompt and sends nothing between prompts (2026.11.05-86047df, background-completion-drain)',
       },
       questionToolName: CURSOR_ASK_QUESTION_METHOD,
       /**
@@ -479,7 +487,7 @@ export class CursorAcpAdapter extends AgentAdapter {
        * nothing this side can advertise to earn it.
        */
       hostQuestionToolReason:
-        'cursor-agent offers its model no tool for asking the user — its own ask-question call is raised by the vendor server, and no ACP client capability requests it',
+        'Cursor offers its model no tool for asking the user — its own ask-question call is raised by the vendor server, and no ACP client capability requests it',
       /**
        * Measured on 2026.09.10-fd3934a; the contract field carries the full
        * account of what was checked. The short of it: `client.callTool({name,
@@ -489,7 +497,7 @@ export class CursorAcpAdapter extends AgentAdapter {
        * environment carries a timeout geniro could raise.
        */
       hostQuestionDeferredReason:
-        'cursor-agent gives every MCP tool call a fixed 60-second deadline it offers no way to raise, so a question left open on screen is abandoned before most people have finished reading it',
+        'Cursor gives every MCP tool call a fixed 60-second deadline it offers no way to raise, so a question left open on screen is abandoned before most people have finished reading it',
       // The ACP driver re-sends the composed block whenever its text differs
       // from the one the conversation holds (`composePrompt`).
       resumeKeepsInstructionsReason: null,
@@ -539,12 +547,15 @@ export class CursorAcpAdapter extends AgentAdapter {
         // after the turn starts a turn of its own (`CommandEndWakeService`).
         agentNote:
           '## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they finish, and you will be prompted with their reports. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never read their transcripts to check on them, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. A background COMMAND does not keep your turn open: when one you left running finishes after your turn has ended, you are started again with a message naming it, its exit code and where its output is, so end your turn rather than poll it. When your next step needs its result in this turn, wait for it with AwaitShell.',
+        stretchEndUnreportedReason:
+          'ACP answers only a session/prompt, so what the agent says between prompts gets no ending',
       },
       // None of its tool calls publishes an artifact: across a 43k-row run its
       // names were titles (`Read File`, `grep`) or the command it ran.
       artifactToolNames: [],
       // cursor-agent has no code mode of its own: every tool call is an ACP tool call of the model.
       codeModeCallIdPrefix: null,
+      taskListTools: null,
       approval: {
         /**
          * Real, unlike the `-p` transport this replaces:
@@ -605,7 +616,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       /** Null: the list above is non-empty, so there is nothing to explain. */
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason:
-        'geniro drives cursor-agent through ACP sessions only and keeps no one-off print-mode turn for it, as it asks cursor for no chat titles either.',
+        'Geniro drives Cursor through ACP sessions only and keeps no one-off print-mode turn for it, as it asks Cursor for no chat titles either.',
       options: [
         {
           id: CURSOR_MAX_MODE_OPTION,
@@ -618,7 +629,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       // prompt away and settles the turn from the `session/load` reply.
       resumeOnlyUnavailableReason: null,
       promptCacheWarmupUnavailableReason:
-        'cursor reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of',
+        'Cursor reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of',
       /**
        * FALSE: the list above is a union of what SOME models offer, and it
        * cannot be complete — `gpt-5.2` enumerates `extra-high` on its own
@@ -798,6 +809,7 @@ export class CursorAcpAdapter extends AgentAdapter {
           replacesSession: true,
         },
       ],
+      withheldCommands: [],
       mcp: {
         /**
          * No trust probe: the endpoint travels in `session/new` as a
@@ -1058,7 +1070,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * terminal, which is the handoff button and not this picker.
          */
         listingPartialReason:
-          'only the conversations started in geniro are listed — cursor-agent keeps the ones you started in your terminal separately, and cannot reopen those from here',
+          'only the conversations started in Geniro are listed — Cursor keeps the ones you started in your terminal separately, and cannot reopen those from here',
         // `session/load` streams the whole prior conversation back before the
         // turn's prompt can be sent, so the history arrives on the first turn
         // via `AgentTurnInput.importSessionHistory` rather than off disk.
@@ -1072,7 +1084,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * process: searching a hundred of them means a hundred spawns.
          */
         contentSearchUnavailableReason:
-          'cursor-agent searches conversation titles and folders only — it does not offer what was said inside them.',
+          'Cursor searches conversation titles and folders only — it does not offer what was said inside them.',
       },
       configDir: {
         // No single variable carries the account; `configDirEnv` and
@@ -1080,7 +1092,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         envVar: null,
         unavailableReason: null,
         sessionCarryUnavailableReason:
-          'cursor-agent has not been measured continuing a conversation under a second account, so the chat starts a fresh one',
+          'Cursor has not been measured continuing a conversation under a second account, so the chat starts a fresh one',
       },
       userInstructions: {
         kind: 'unavailable',
@@ -1088,12 +1100,12 @@ export class CursorAcpAdapter extends AgentAdapter {
         // to the workspace (`.cursor/rules/**/*.mdc`, `AGENTS.md`, `CLAUDE.md`),
         // and `user_rules` appears only as the name of a prompt section.
         reason:
-          "cursor-agent's user rules are a Cursor account setting with no local file — edit them in Cursor's settings",
+          "Cursor's user rules are a Cursor account setting with no local file — edit them in Cursor's settings",
       },
       repoInstructions: {
         kind: 'unavailable',
         reason:
-          "cursor-agent picks its rules per request by their globs, so which of a repository's files a session starts with is not known",
+          "Cursor picks its rules per request by their globs, so which of a repository's files a session starts with is not known",
       },
       followUp: {
         /**
@@ -1203,7 +1215,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * three pixels away was showing one.
          */
         unavailableReason:
-          'cursor-agent does not report what a conversation costs, so no cost can be shown for this chat',
+          'Cursor does not report what a conversation costs, so no cost can be shown for this chat',
         // Its real bill is READ from the account (`polledSpend` below), and it
         // carries discounts and fees no list price knows — a catalog figure
         // would be a second, disagreeing answer. Its model ids are also
@@ -1212,7 +1224,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         listPrice: {
           kind: 'unavailable',
           reason:
-            'cursor-agent is billed through your Cursor account, which this app reads directly — a public list price would disagree with it',
+            'Cursor is billed through your Cursor account, which this app reads directly — a public list price would disagree with it',
         },
         /**
          * No breakdown either — RE-MEASURED 2026-08-15 on 2026.08.11-e8db854,
@@ -1344,9 +1356,21 @@ export class CursorAcpAdapter extends AgentAdapter {
       handoff: {
         kind: 'unavailable',
         reason:
-          'cursor-agent cannot reopen a geniro conversation in your terminal — it keeps those separately from its own chats, and would open an empty one instead',
+          'Cursor cannot reopen a Geniro conversation in your terminal — it keeps those separately from its own chats, and would open an empty one instead',
       },
     };
+  }
+
+  private readonly modelAsks = new ProbeBackoff();
+
+  override async listModels(
+    input: AgentModelsInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentModel[]> {
+    const version = await this.resolveBinaryVersion(options);
+    return this.modelAsks.list(input.configDir, version, () =>
+      this.probeModels(input, options),
+    );
   }
 
   /**
@@ -1371,9 +1395,9 @@ export class CursorAcpAdapter extends AgentAdapter {
    * CLI that stays alive, so the read owns terminating it. It cannot be an
    * `execFile` either way — the answer requires WRITING two frames first.
    */
-  override async listModels(
+  private async probeModels(
     input: AgentModelsInput,
-    options: AgentCommandOptions = {},
+    options: AgentCommandOptions,
   ): Promise<AgentModel[]> {
     // A DISPOSABLE folder, never the daemon's own cwd. A model vocabulary is an
     // ACCOUNT fact — `ModelsService` caches it per CLI version with no cwd in
@@ -1605,7 +1629,7 @@ export class CursorAcpAdapter extends AgentAdapter {
     if (stdout === null || !acpProbeEnumeratedConfigOptions(stdout)) {
       return {
         parameters: [],
-        unavailableReason: `cursor-agent could not be asked which settings ${model} offers`,
+        unavailableReason: `Cursor could not be asked which settings ${model} offers`,
         exact: false,
       };
     }
@@ -1851,7 +1875,7 @@ export class CursorAcpAdapter extends AgentAdapter {
     return {
       windows: [],
       unavailableReason:
-        'cursor-agent could not be asked which context windows this model offers',
+        'Cursor could not be asked which context windows this model offers',
       unavailableKind: 'unreadable',
       exact: false,
     };
@@ -2435,9 +2459,15 @@ export class CursorAcpAdapter extends AgentAdapter {
     });
   }
 
-  /** A cursor-agent switched to Grok Build has no `acp` and would open Grok's terminal UI instead. */
+  /** Grok's binary under this name has no `acp` and would open its terminal UI instead. */
   protected override spawnRefusal(command: string): string | null {
-    return isSwitchedToGrok(command) ? CURSOR_SWITCHED_TO_GROK_MESSAGE : null;
+    const { kind } = this.getConfig();
+    if (command !== absentAgentBinary(kind) && !runsGrokHost(command)) {
+      return null;
+    }
+    return isSwitchRecorded()
+      ? CURSOR_SWITCHED_TO_GROK_MESSAGE
+      : CURSOR_NOT_INSTALLED_MESSAGE;
   }
 
   protected buildArgs(input: AgentTurnInput): string[] {
@@ -2875,7 +2905,9 @@ export class CursorAcpAdapter extends AgentAdapter {
     input: AgentSessionReadInput,
   ): Promise<AgentContextUsage | null> {
     return Promise.resolve(
-      input.sessionId ? this.readSessionContext(input.sessionId) : null,
+      input.sessionId
+        ? (this.readSessionContext(input.sessionId)?.usage ?? null)
+        : null,
     );
   }
 
@@ -2889,7 +2921,9 @@ export class CursorAcpAdapter extends AgentAdapter {
    * `createTurnDriver`). Both are the same question about the same file, and a
    * second copy of the path join is a second thing to get wrong.
    */
-  private readSessionContext(sessionId: string): AgentContextUsage | null {
+  private readSessionContext(
+    sessionId: string,
+  ): { usage: AgentContextUsage; checkpoint: string } | null {
     const path = this.sessionStorePath(sessionId);
     // A store that does not exist yet is the NORMAL state of a conversation's
     // first turn — the CLI writes it when it first accounts for the window — so
@@ -2899,7 +2933,7 @@ export class CursorAcpAdapter extends AgentAdapter {
     // driver now takes a reading per turn, and a channel that warns when
     // nothing is wrong is one people learn to skip.
     return path !== null && existsSync(path)
-      ? readCursorContextUsage(path, this.warn)
+      ? readCursorContextCheckpoint(path, this.warn)
       : null;
   }
 
@@ -3725,13 +3759,14 @@ export class CursorAcpAdapter extends AgentAdapter {
         // contextWindowTokens: 200000}` in the row, against `inputTokens: null`
         // beside it — the row could only have got those from here.
         readContext: (sessionId) => {
-          const usage = this.readSessionContext(sessionId);
-          return usage === null
+          const read = this.readSessionContext(sessionId);
+          return read === null
             ? null
             : {
-                usedTokens: usage.totalTokens,
-                windowTokens: usage.maxTokens,
-                model: usage.model,
+                usedTokens: read.usage.totalTokens,
+                windowTokens: read.usage.maxTokens,
+                model: read.usage.model,
+                checkpoint: read.checkpoint,
               };
         },
         compactionPrompt: CURSOR_COMPACT_PROMPT,
@@ -3772,6 +3807,10 @@ export class CursorAcpAdapter extends AgentAdapter {
       autoDecide: () => cursorAutoDecision(input.approvalMode),
       preferredModeId:
         input.approvalMode === 'plan' ? CURSOR_PLAN_MODE_ID : null,
+      // Advertises `embeddedContext: false` and still reads them as "Additional
+      // ACP context", apart from the text it looks for a command in (bundle of
+      // 2026.12.15).
+      readsPromptResources: true,
     };
   }
 
@@ -3785,6 +3824,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * store, and clearing it here would leave the models listing's copy standing.
    */
   override clearCaches(): number {
+    this.modelAsks.clear();
     const scans = this.pluginScans.size;
     this.pluginScans.clear();
     return this.handshakeProbeCache.clear() + scans;
@@ -3797,6 +3837,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * write is refused by the store's own epoch, read at the probe's start.
    */
   override forgetAccountCaches(): number {
+    this.modelAsks.clear();
     return this.handshakeProbeCache.forget(this.getConfig().kind);
   }
 

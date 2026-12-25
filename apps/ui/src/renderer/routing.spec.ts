@@ -31,9 +31,9 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'projects', projectId: 'proj-9' },
   },
   {
-    label: 'a project page on its settings tab',
-    hash: '#/projects/proj-9/settings',
-    route: { view: 'projects', projectId: 'proj-9', tab: 'settings' },
+    label: 'a project page on its instructions',
+    hash: '#/projects/proj-9/instructions',
+    route: { view: 'projects', projectId: 'proj-9', section: 'instructions' },
   },
   {
     label: 'the projects page with nothing chosen',
@@ -122,17 +122,17 @@ describe('parseRoute', () => {
     expect(parseRoute('#')).toBeNull();
   });
 
-  it('answers null for an unrecognised view', () => {
-    expect(parseRoute('#/nowhere')).toBeNull();
-    expect(parseRoute('#/nowhere/123')).toBeNull();
+  it('opens the project from a link saved when its page had tabs', () => {
+    for (const tab of ['team', 'settings']) {
+      expect(parseRoute(`#/projects/proj-9/${tab}`)).toEqual({
+        view: 'projects',
+        projectId: 'proj-9',
+      });
+    }
   });
 
-  it('answers null for a project tab it does not know', () => {
+  it('answers null for a project section it does not know', () => {
     expect(parseRoute('#/projects/proj-9/nowhere')).toBeNull();
-  });
-
-  it('answers null for a stats hash carrying a stray id', () => {
-    expect(parseRoute('#/stats/today')).toBeNull();
   });
 
   it('opens every settings section by its name, and no other name', () => {

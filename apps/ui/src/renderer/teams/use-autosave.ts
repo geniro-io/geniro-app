@@ -66,8 +66,12 @@ export interface UseAutosaveResult {
    * is paused over a dirty document.
    */
   flush: () => Promise<boolean>;
+  /** Resolves once no write is in flight. */
+  settled: () => Promise<void>;
   /** The snapshot last loaded or written; null until a document is open. */
   saved: () => string | null;
+  /** Whether the document as it stands differs from what was last loaded or written. */
+  unsaved: () => boolean;
   /**
    * Records what is on disk now: a load, a re-read, or a write made outside
    * autosave. A failed write no longer reads "not saved" once the document on
@@ -120,8 +124,10 @@ export function useAutosave({
 
   const now = (): string =>
     latest.current.current?.() ?? latest.current.snapshot;
-  const dirty = (): boolean =>
-    savedRef.current !== null && now() !== savedRef.current;
+  const dirty = useLatestCallback(
+    (): boolean => savedRef.current !== null && now() !== savedRef.current,
+    [],
+  );
 
   const publish = useLatestCallback((): void => {
     if (phase.current === 'failed' && inFlight.current === null && !dirty()) {
@@ -226,6 +232,12 @@ export function useAutosave({
     return (await write(target)).ok;
   }, [write]);
 
+  const settled = useLatestCallback(async (): Promise<void> => {
+    while (inFlight.current !== null) {
+      await inFlight.current;
+    }
+  }, []);
+
   const saved = useLatestCallback((): string | null => savedRef.current, []);
 
   const markSaved = useLatestCallback((next: string | null): void => {
@@ -234,5 +246,5 @@ export function useAutosave({
     publish();
   }, []);
 
-  return { status, flush, saved, markSaved };
+  return { status, flush, settled, saved, unsaved: dirty, markSaved };
 }

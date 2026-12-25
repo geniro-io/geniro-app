@@ -36,9 +36,11 @@ const MONTHS = [
   'Dec',
 ];
 
+/** `finished` is a card in Done: its day is shown and is never late. */
 export function dueDateView(
   dueDate: string | null,
   now: Date = new Date(),
+  finished = false,
 ): DueDateView | null {
   if (dueDate === null) {
     return null;
@@ -52,7 +54,7 @@ export function dueDateView(
   // String comparison, not date arithmetic: `YYYY-MM-DD` sorts
   // lexicographically in calendar order, so this is the whole comparison and it
   // cannot drift by a zone.
-  const overdue = dueDate < today;
+  const overdue = !finished && dueDate < today;
   const dueToday = dueDate === today;
 
   if (dueToday) {

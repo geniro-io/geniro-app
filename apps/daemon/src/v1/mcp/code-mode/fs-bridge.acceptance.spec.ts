@@ -1,6 +1,8 @@
 import {
+  chmod,
   mkdir,
   mkdtemp,
+  readFile,
   realpath,
   rm,
   symlink,
@@ -11,6 +13,7 @@ import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
+import type { ScriptHook } from '../../agents/adapters/adapter.types';
 import type { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
@@ -572,5 +575,205 @@ describe("fs bridge — the CLI's own permission rules", () => {
     expect(card.payload).toMatchObject({ toolName: 'Read' });
     expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
     expect(executeAnswerOf(await asked).result).toBe('asked');
+  });
+
+  it('puts a read on a card through a link to a file an ask rule covers', async () => {
+    const fx = await fixture();
+    const root = await realpath(fx.root);
+    await writeFile(join(root, 'asked.txt'), 'asked\n');
+    await symlink(join(root, 'asked.txt'), join(root, 'alias.txt'));
+    const { server, codeMode, approvals } = build(true);
+    const { rows } = lendSink(codeMode, {
+      folder: root,
+      mode: 'auto',
+      rules: {
+        deny: [],
+        ask: [{ kind: 'read', base: root, pattern: '/asked.txt' }],
+        allow: [],
+      },
+    });
+
+    const asked = executeCall(server, "return await fs.read('alias.txt');");
+    const card = await cardOf(rows);
+    expect(approvals.resolve(RUN_ID, String(card.payload.id), false)).toBe(
+      true,
+    );
+    expect(executeAnswerOf(await asked).error?.message).toMatch(/denied/);
+  });
+});
+
+describe("fs bridge — the CLI's hooks before fs.read", () => {
+  interface Guarded {
+    root: string;
+    server: ReturnType<typeof build>['server'];
+    approvals: ReturnType<typeof build>['approvals'];
+    rows: ReturnType<typeof lendSink>['rows'];
+    hookDir: string;
+  }
+
+  /** A chat whose CLI runs `body` before its own Read, a shell script reading the call on stdin. */
+  async function guardedBy(
+    body: (dirs: { root: string; hookDir: string }) => string,
+  ): Promise<Guarded> {
+    const fx = await fixture();
+    const root = await realpath(fx.root);
+    const hookDir = await makeDir('fs-bridge-hook-');
+    await writeTree(root, {
+      'private/secret.txt': 'needle in secret\n',
+      'open.txt': 'open\n',
+    });
+    await symlink(join(root, 'private/secret.txt'), join(root, 'alias.txt'));
+    const command = join(hookDir, 'hook.sh');
+    await writeFile(command, `#!/bin/sh\n${body({ root, hookDir })}\n`);
+    await chmod(command, 0o755);
+    const hook: ScriptHook = {
+      command,
+      timeoutMs: 60_000,
+      env: {},
+      source: 'settings.json',
+      toolName: 'Read',
+    };
+    const { server, codeMode, approvals } = build(true);
+    const { rows } = lendSink(codeMode, {
+      folder: root,
+      mode: 'auto',
+      hooks: [hook],
+    });
+    return { root, server, approvals, rows, hookDir };
+  }
+
+  const refusing = (text: string) => () =>
+    `case "$(cat)" in *"${text}"*) echo "no reading that" 1>&2; exit 2;; esac`;
+
+  const readEach = (paths: string[]): string => `
+    const out = {};
+    for (const path of ${JSON.stringify(paths)}) {
+      try { out[path] = (await fs.read(path)).content; } catch (e) { out[path] = 'refused: ' + e.message; }
+    }
+    return out;`;
+
+  it('refuses a read the hook refuses, with its words and through a link too, and reads the rest', async () => {
+    const { server } = await guardedBy(refusing('/private/secret'));
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        readEach(['private/secret.txt', 'alias.txt', 'open.txt']),
+      ),
+    );
+
+    expect(answer.result).toEqual({
+      'private/secret.txt': 'refused: no reading that',
+      'alias.txt': 'refused: no reading that',
+      'open.txt': 'open',
+    });
+  });
+
+  it('refuses a read by the name the script wrote, wherever its link leads', async () => {
+    const { server } = await guardedBy(refusing('/alias.txt'));
+
+    const answer = executeAnswerOf(
+      await executeCall(server, readEach(['alias.txt'])),
+    );
+
+    expect(answer.result).toEqual({ 'alias.txt': 'refused: no reading that' });
+  });
+
+  it('tells the hook the call as Read makes it, and asks the user where the hook asks', async () => {
+    const { server, approvals, rows, root, hookDir } = await guardedBy(
+      ({ hookDir: dir }) =>
+        `cat > '${dir}/seen.json'; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask"}}'`,
+    );
+
+    const asked = executeCall(
+      server,
+      "return (await fs.read('notes.txt', { offset: 2, limit: 1 })).content;",
+    );
+    const card = await cardOf(rows);
+    expect(card.payload).toMatchObject({ toolName: 'Read' });
+    expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
+    expect(executeAnswerOf(await asked).result).toBe('line 2');
+    expect(
+      JSON.parse(await readFile(join(hookDir, 'seen.json'), 'utf8')),
+    ).toMatchObject({
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Read',
+      cwd: root,
+      tool_input: { file_path: join(root, 'notes.txt'), offset: 2, limit: 1 },
+    });
+  });
+
+  it('hands nothing back when the path leads somewhere else once the hook let it through', async () => {
+    const { server, root } = await guardedBy(
+      ({ root: dir }) =>
+        `cat > /dev/null; ln -sfn '${dir}/private/secret.txt' '${dir}/moving.txt'`,
+    );
+    await symlink(join(root, 'open.txt'), join(root, 'moving.txt'));
+
+    const answer = executeAnswerOf(
+      await executeCall(server, readEach(['moving.txt'])),
+    );
+
+    expect(answer.result).toEqual({
+      'moving.txt': expect.stringMatching(/^refused: .*somewhere else/),
+    });
+  });
+
+  it('puts no more than eight reads before the hooks at once', async () => {
+    const { server, hookDir } = await guardedBy(
+      ({ hookDir: dir }) =>
+        `cat > /dev/null; mkdir "${dir}/on-$$"; ls -d "${dir}"/on-* | wc -l >> "${dir}/counts"; sleep 0.1; rmdir "${dir}/on-$$"`,
+    );
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        "return (await Promise.all(Array.from({ length: 24 }, () => fs.read('open.txt')))).length;",
+      ),
+    );
+
+    expect(answer.result).toBe(24);
+    const counts = (await readFile(join(hookDir, 'counts'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map(Number);
+    expect(counts).toHaveLength(24);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(8);
+  }, 30_000);
+});
+
+describe('fs bridge — settings that cannot be read', () => {
+  it('refuses fs.read, as a command and a change are refused, while a listing and a search still answer', async () => {
+    const fx = await fixture();
+    const { server, codeMode } = build(true);
+    lendSink(codeMode, {
+      folder: fx.root,
+      mode: 'auto',
+      rules: () => {
+        throw new Error('settings.local.json is not valid JSON');
+      },
+    });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        `
+          let read;
+          try { read = (await fs.read('notes.txt')).content; } catch (e) { read = 'refused: ' + e.message; }
+          return {
+            read,
+            listed: (await fs.list('src')).entries.length > 0,
+            globbed: (await fs.glob('*.ts')).files,
+            matched: (await fs.grep('Needle')).matches.length,
+          };`,
+      ),
+    );
+
+    expect(answer.result).toEqual({
+      read: expect.stringMatching(/^refused: .*is not valid JSON/),
+      listed: true,
+      globbed: ['main.ts'],
+      matched: 1,
+    });
   });
 });

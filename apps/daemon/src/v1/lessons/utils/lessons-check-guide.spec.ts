@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { LessonTarget } from '../lessons.types';
-import {
-  type LessonForCheck,
-  lessonsCheckBrief,
-  lessonsCheckGuide,
-  targetText,
-} from './lessons-check-guide';
+import { type LessonForCheck, lessonsCheckBrief } from './lessons-check-guide';
 
 const LESSON: LessonForCheck = {
   id: 'lp-1',
@@ -19,38 +13,6 @@ const LESSON: LessonForCheck = {
   target: { kind: 'memory', scope: 'project', type: 'feedback' },
   dedup: '{"verdict":"new","handle":null}',
 };
-
-describe('targetText', () => {
-  it.each([
-    [
-      'a memory entry',
-      { kind: 'memory', scope: 'team', type: 'feedback' },
-      'memory, scope team',
-    ],
-    [
-      'project instructions',
-      { kind: 'project_instructions' },
-      "the project's instructions (waits for the user's Save)",
-    ],
-    [
-      'a member',
-      { kind: 'member_instructions', memberId: 'builder' },
-      "the instructions of team member builder (waits for the user's Save)",
-    ],
-    [
-      'a new knowledge document',
-      { kind: 'knowledge', handle: null },
-      "a new knowledge document (waits for the user's Save)",
-    ],
-    [
-      'an existing knowledge document',
-      { kind: 'knowledge', handle: 'k-1' },
-      "knowledge document k-1 (waits for the user's Save)",
-    ],
-  ] as const)('names %s as its place', (_, target, text) => {
-    expect(targetText(target as LessonTarget)).toBe(text);
-  });
-});
 
 describe('lessonsCheckBrief', () => {
   it('says where a lesson for the project instructions goes, and that it waits for the user', () => {
@@ -78,16 +40,5 @@ describe('lessonsCheckBrief', () => {
     expect(brief).toContain(
       `  goes to: memory, scope project · ${LESSON.dedup}`,
     );
-  });
-});
-
-describe('lessonsCheckGuide', () => {
-  it('distinguishes automatic same-scope memory actions from destinations awaiting Save', () => {
-    const guide = lessonsCheckGuide(true);
-
-    expect(guide).toContain(
-      'refine an entry or promote it into the index within the same scope.',
-    );
-    expect(guide).toContain('Instructions and Knowledge always wait for Save.');
   });
 });

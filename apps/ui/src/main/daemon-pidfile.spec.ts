@@ -14,8 +14,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   consumeCrashMark,
+  DAEMON_BOOT_STEPS,
+  DAEMON_BOOTING_PREFIX,
   DAEMON_CRASH_MARK_NAME,
   DAEMON_EXIT_NOTE_NAME,
+  DAEMON_LOCK_NAME,
   DAEMON_LOOPBACK_HOST,
   DAEMON_MIGRATING_PREFIX,
   DAEMON_MIGRATION_ERROR_NAME,
@@ -26,6 +29,7 @@ import {
   parseDaemonInfo,
   parseMigratingLine,
   readDaemonInfo,
+  readLockStartTime,
   readMigrationError,
   stampEntry,
   writeExitNote,
@@ -264,6 +268,45 @@ describe('DAEMON_CRASH_MARK_NAME', () => {
   });
 });
 
+describe('readLockStartTime', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'geniro-lock-spec-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('reads the start of the pid the lock names, and of no other', () => {
+    const path = join(dir, DAEMON_LOCK_NAME);
+    writeFileSync(path, JSON.stringify({ pid: 111, startedAt: 5_000 }));
+
+    expect(readLockStartTime(path, 111)).toBe(5_000);
+    expect(readLockStartTime(path, 222)).toBeNull();
+  });
+
+  it('vouches for nothing when the lock is absent or unreadable', () => {
+    const path = join(dir, DAEMON_LOCK_NAME);
+    expect(readLockStartTime(path, 111)).toBeNull();
+
+    writeFileSync(path, '{"pid":111,');
+    expect(readLockStartTime(path, 111)).toBeNull();
+
+    writeFileSync(path, JSON.stringify({ pid: 111 }));
+    expect(readLockStartTime(path, 111)).toBeNull();
+  });
+
+  it('names the file the daemon writes', () => {
+    const daemon = readFileSync(
+      join(__dirname, '../../../daemon/src/utils/instance-lock.ts'),
+      'utf8',
+    );
+    expect(daemon).toContain(
+      `export const DAEMON_LOCK_FILE_NAME = '${DAEMON_LOCK_NAME}';`,
+    );
+  });
+});
+
 describe('writeStopCause', () => {
   let dir: string;
   beforeEach(() => {
@@ -312,6 +355,18 @@ describe('writeExitNote', () => {
     signal: 'SIGKILL' as const,
     at: new Date('2026-11-26T10:00:00.000Z'),
   };
+
+  it('says the daemon ran out of memory only when it did', () => {
+    const path = join(dir, DAEMON_EXIT_NOTE_NAME);
+    const read = (): Record<string, unknown> =>
+      JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+
+    writeExitNote(path, { ...exit, signal: 'SIGABRT', outOfMemory: true });
+    expect(read()).toMatchObject({ outOfMemory: true });
+
+    writeExitNote(path, exit);
+    expect(read()).not.toHaveProperty('outOfMemory');
+  });
 
   it('writes how the daemon exited as JSON, owner-only', () => {
     const path = join(dir, DAEMON_EXIT_NOTE_NAME);
@@ -416,6 +471,20 @@ describe('the migration handshake', () => {
     expect(daemon).toContain(
       `export const MIGRATION_ERROR_FILE = '${DAEMON_MIGRATION_ERROR_NAME}';`,
     );
+  });
+});
+
+describe('the boot-step handshake', () => {
+  it('names the prefix and the steps the daemon prints, in its order', () => {
+    const daemon = readFileSync(
+      join(__dirname, '../../../daemon/src/utils/boot-progress.ts'),
+      'utf8',
+    );
+    expect(daemon).toContain(
+      `export const BOOTING_LINE_PREFIX = '${DAEMON_BOOTING_PREFIX}';`,
+    );
+    const listed = /BOOT_STEPS = \[([^\]]*)\]/.exec(daemon)?.[1] ?? '';
+    expect(listed.match(/[a-z-]+/g)).toEqual([...DAEMON_BOOT_STEPS]);
   });
 });
 

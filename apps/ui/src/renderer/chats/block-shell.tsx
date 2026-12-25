@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
+import { scrollParentOf } from '../components/scroll-parent';
 import { TranscriptCardBody } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
@@ -296,7 +297,7 @@ export function WorkRow({
           {leading}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-[2px] sm:gap-[5px]">
+      <span className="flex min-w-0 flex-1 flex-col gap-[2px] roomy:gap-[5px]">
         <RowText className="text-foreground">{title}</RowText>
         {detail === undefined || detail === null ? null : (
           <RowText className="text-[12px] text-muted-foreground">
@@ -307,7 +308,7 @@ export function WorkRow({
       {hasChips ? (
         <>
           <PhoneLineBreak />
-          <Row gap={1.5} className="shrink-0 max-sm:min-w-0 max-sm:shrink">
+          <Row gap={1.5} className="shrink-0 compact:min-w-0 compact:shrink">
             {chips}
           </Row>
         </>
@@ -315,7 +316,7 @@ export function WorkRow({
     </>
   );
   const contentClass =
-    'flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-wrap max-sm:gap-y-[4px] sm:self-start';
+    'flex min-w-0 flex-1 items-center gap-[12px] compact:flex-wrap compact:gap-y-[4px] roomy:self-start';
   const openFromHeader =
     fold === undefined
       ? undefined
@@ -333,7 +334,7 @@ export function WorkRow({
         onClick={fold.onJumpToEnd}
         className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
         <ChevronDown aria-hidden="true" className="size-[14px]" />
-        <span className="max-sm:sr-only">Jump to end</span>
+        <span className="compact:sr-only">Jump to end</span>
       </button>
     ) : null;
   const ends =
@@ -353,14 +354,14 @@ export function WorkRow({
     <span
       data-slot="work-row-figures"
       className={cn(
-        'flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint sm:self-start max-sm:order-3 max-sm:ml-auto max-sm:shrink',
-        figuresUnderState && 'sm:contents',
+        'flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint roomy:self-start compact:order-3 compact:ml-auto compact:shrink',
+        figuresUnderState && 'roomy:contents',
       )}>
       {figures}
     </span>
   ) : null;
   const endsCell = hasEnds ? (
-    <span className="flex h-[1lh] shrink-0 items-center gap-[6px] self-start max-sm:order-1">
+    <span className="flex h-[1lh] shrink-0 items-center gap-[6px] self-start compact:order-1">
       {ends}
     </span>
   ) : null;
@@ -369,8 +370,8 @@ export function WorkRow({
       <span
         data-slot="work-row-state"
         className={cn(
-          'flex h-[1lh] shrink-0 items-center self-start max-sm:order-1',
-          figuresUnderState && 'sm:col-start-2 sm:row-start-1',
+          'flex h-[1lh] shrink-0 items-center self-start compact:order-1',
+          figuresUnderState && 'roomy:col-start-2 roomy:row-start-1',
         )}>
         {state}
       </span>
@@ -385,7 +386,7 @@ export function WorkRow({
         data-slot="work-row-header"
         onClick={openFromHeader}
         className={cn(
-          'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px] max-sm:flex-wrap max-sm:gap-y-[4px]',
+          'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px] compact:flex-wrap compact:gap-y-[4px]',
           fold !== undefined &&
             'cursor-pointer transition-colors duration-fast hover:bg-accent',
         )}>
@@ -410,7 +411,7 @@ export function WorkRow({
             {endsCell}
             <span
               data-slot="work-row-aside"
-              className="grid shrink-0 grid-cols-[1fr_auto] gap-x-[12px] gap-y-[5px] self-start max-sm:contents">
+              className="grid shrink-0 grid-cols-[1fr_auto] gap-x-[12px] gap-y-[5px] self-start compact:contents">
               {figuresCell}
               {stateCell}
             </span>
@@ -422,7 +423,7 @@ export function WorkRow({
             {stateCell}
           </>
         )}
-        {hasFigures ? <PhoneLineBreak className="max-sm:order-2" /> : null}
+        {hasFigures ? <PhoneLineBreak className="compact:order-2" /> : null}
       </div>
       {notice}
       {fold !== undefined && open ? (
@@ -457,7 +458,7 @@ function PhoneLineBreak({
       aria-hidden="true"
       data-slot="phone-line-break"
       className={cn(
-        'hidden max-sm:block max-sm:h-0 max-sm:basis-full',
+        'hidden compact:block compact:h-0 compact:basis-full',
         className,
       )}
     />
@@ -799,6 +800,7 @@ export function BlockShell({
   attached,
   memoryKey,
   flushBody = false,
+  fitsColumn = false,
   children,
 }: {
   /** The kind of block, for a screen reader; sighted readers get {@link eyebrowIcon}. */
@@ -839,6 +841,12 @@ export function BlockShell({
   memoryKey?: string;
   /** The body's rows carry the card's inset themselves, so it adds none. */
   flushBody?: boolean;
+  /**
+   * Draws the phone's layout (`compact:`) while the block is narrower than
+   * 480px, whatever the window is: a thread column squeezed by a side panel is
+   * as narrow as a phone's (`global.css`).
+   */
+  fitsColumn?: boolean;
   children: React.ReactNode;
 } & (
   | {
@@ -856,7 +864,7 @@ export function BlockShell({
     <span
       className={cn(
         'flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]',
-        figuresInline && 'max-sm:[&_svg]:hidden',
+        figuresInline && 'compact:[&_svg]:hidden',
       )}>
       {eyebrowIcon}
       <span className="sr-only">{eyebrow}</span>
@@ -887,16 +895,16 @@ export function BlockShell({
     (collapsible && open) || headerAction || hasFigures || stateMark ? (
       <span
         data-slot="block-aside"
-        className="ml-auto flex shrink-0 items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint max-sm:contents">
+        className="ml-auto flex shrink-0 items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint compact:contents">
         {collapsible && open ? (
           <button
             type="button"
             data-slot="block-jump-to-end"
             title="Scroll to the latest message in this block"
             onClick={jumpToEnd}
-            className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline max-sm:order-1">
+            className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline compact:order-1">
             <ChevronDown aria-hidden="true" className="size-[14px]" />
-            <span className="max-sm:sr-only">Jump to end</span>
+            <span className="compact:sr-only">Jump to end</span>
           </button>
         ) : null}
         {hasFigures ? (
@@ -904,14 +912,14 @@ export function BlockShell({
             data-slot="block-figures"
             className={cn(
               'flex min-w-0 items-center',
-              figuresInline ? 'shrink-0' : 'max-sm:order-4',
-              stateMark === null && !figuresAtStart && 'max-sm:ml-auto',
+              figuresInline ? 'shrink-0 tight:min-h-[28px]' : 'compact:order-4',
+              stateMark === null && !figuresAtStart && 'compact:ml-auto',
             )}>
             {figures}
           </span>
         ) : null}
         {headerAction ? (
-          <span className="flex shrink-0 items-center max-sm:order-1">
+          <span className="flex shrink-0 items-center compact:order-1">
             {headerAction}
           </span>
         ) : null}
@@ -919,7 +927,7 @@ export function BlockShell({
           <span
             className={cn(
               'flex shrink-0 items-center',
-              hasFigures && 'max-sm:order-5 max-sm:ml-auto',
+              hasFigures && 'compact:order-5 compact:ml-auto',
             )}>
             {stateMark}
           </span>
@@ -933,7 +941,11 @@ export function BlockShell({
       ref={rootRef}
       data-role="block-shell"
       data-needs-you={needsYou ? '' : undefined}
-      className="group/card relative w-full min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground">
+      data-fits-column={fitsColumn ? '' : undefined}
+      className={cn(
+        'group/card relative w-full min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground',
+        fitsColumn && '@container/work-block',
+      )}>
       {needsYou ? (
         <span
           aria-hidden="true"
@@ -948,8 +960,8 @@ export function BlockShell({
           open && 'border-b border-border',
           hasFigures &&
             !figuresInline &&
-            'max-sm:flex-wrap max-sm:gap-y-[2px] max-sm:pb-[6px]',
-          figuresInline && 'max-sm:gap-[6px]',
+            'compact:flex-wrap compact:gap-y-[2px] compact:pb-[6px]',
+          figuresInline && 'compact:gap-[6px] tight:flex-wrap tight:gap-y-0',
         )}>
         {collapsible ? (
           <button
@@ -959,7 +971,7 @@ export function BlockShell({
             onClick={fold.toggle}
             className={cn(
               'flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline',
-              figuresInline && 'max-sm:gap-[6px]',
+              figuresInline && 'compact:gap-[6px] tight:flex-auto',
             )}>
             {identity}
           </button>
@@ -967,14 +979,15 @@ export function BlockShell({
           <div
             className={cn(
               'flex min-w-0 flex-1 items-center gap-[8px]',
-              figuresInline && 'max-sm:gap-[6px]',
+              figuresInline &&
+                'compact:gap-[6px] tight:min-h-[36px] tight:flex-auto',
             )}>
             {identity}
           </div>
         )}
         {aside}
         {hasFigures && !figuresInline ? (
-          <PhoneLineBreak className="max-sm:order-3" />
+          <PhoneLineBreak className="compact:order-3" />
         ) : null}
       </div>
       {open ? (
@@ -1000,22 +1013,4 @@ export function BlockShell({
       {attached}
     </div>
   );
-}
-
-/** The nearest ancestor that scrolls vertically, or null. */
-function scrollParentOf(element: HTMLElement): HTMLElement | null {
-  for (
-    let node = element.parentElement;
-    node !== null;
-    node = node.parentElement
-  ) {
-    const { overflowY } = getComputedStyle(node);
-    if (
-      (overflowY === 'auto' || overflowY === 'scroll') &&
-      node.scrollHeight > node.clientHeight
-    ) {
-      return node;
-    }
-  }
-  return null;
 }

@@ -4,13 +4,15 @@ import { NotFoundException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
-import { RunDao } from '../../agents/dao/run.dao';
+import { type QueueRunFacts, RunDao } from '../../agents/dao/run.dao';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
 import { TASK_STATUSES, type TaskStatus } from '../../tasks/tasks.types';
+import { takesCardsFrom } from '../../tasks/utils/armed-intake';
 import { isRunAttached } from '../../tasks/utils/run-attached';
 import { ProjectDao } from '../dao/project.dao';
 import { Project } from '../entity/project.entity';
@@ -37,6 +39,11 @@ import { taskIdentifier } from '../utils/project-key';
  */
 @Injectable()
 export class ProjectQueueService {
+  private holdsSlotBetweenTurns: (runId: string) => boolean = () => false;
+  private decisionsStanding: (
+    runIds: readonly string[],
+  ) => Promise<ReadonlySet<string>> = () => Promise.resolve(new Set());
+
   constructor(
     private readonly em: EntityManager,
     private readonly projectDao: ProjectDao,
@@ -45,13 +52,59 @@ export class ProjectQueueService {
     private readonly itemDao: ItemDao,
   ) {}
 
+  /**
+   * What says a run whose turn ended still holds its card's slot: a card of
+   * it waits on the user, or work it left running (a monitor, a background
+   * command or sub-agent) is still out. Installed by `v1/agents`, which this
+   * module may not import.
+   */
+  useSlotHoldsBetweenTurns(reader: (runId: string) => boolean): void {
+    this.holdsSlotBetweenTurns = reader;
+  }
+
+  /**
+   * Which of these settled runs' threads wait on the user's decision, as the
+   * Inbox and the header read it. Installed by `v1/command-center`, which
+   * owns that reading.
+   */
+  useDecisionHolds(
+    reader: (runIds: readonly string[]) => Promise<ReadonlySet<string>>,
+  ): void {
+    this.decisionsStanding = reader;
+  }
+
+  /**
+   * The run at work on a card right now, whatever column the card is in — one
+   * of those `working` lists — or null. Read off the row at the call, so it
+   * holds for a caller whose own reading is old or missing.
+   */
+  async runAtWorkOn(task: Task): Promise<QueueRunFacts | null> {
+    if (task.runId === null) {
+      return null;
+    }
+    const [run] = await this.runDao.queueFactsOf([task.runId], this.em.fork());
+    return run !== undefined && mayWork(run, task) && this.isAtWork(run)
+      ? run
+      : null;
+  }
+
+  /** A run in a turn, or one whose ended turn left something that holds it. */
+  private isAtWork(run: QueueRunFacts): boolean {
+    return (
+      !isTerminalRunStatus(run.status) || this.holdsSlotBetweenTurns(run.id)
+    );
+  }
+
   async readRaw(projectId: string): Promise<ProjectQueueRaw> {
     const em = this.em.fork();
+    const slice = eventLoopSlicer();
     const project = await this.require(projectId, em);
     const tasks = await this.taskDao.listForProject(projectId, em);
+    await slice();
 
     const {
       active,
+      working,
       stopped: cancelled,
       finished,
       attached,
@@ -79,9 +132,9 @@ export class ProjectQueueService {
       heldUntil === null &&
       freeSlots > 0;
 
-    const waitingTasks = tasks.filter(
-      (task) => task.status === project.autopilotIntakeStatus,
-    );
+    const waitingTasks = takesCardsFrom(project.autopilotIntakeStatus)
+      ? tasks.filter((task) => task.status === project.autopilotIntakeStatus)
+      : [];
 
     return {
       projectId: project.id,
@@ -94,6 +147,7 @@ export class ProjectQueueService {
       failureStreak: project.autopilotFailureStreak,
       limitHoldUntil: heldUntil,
       active,
+      working,
       folder: project.folder,
       agentKind: project.agentKind,
       model: project.model,
@@ -101,6 +155,19 @@ export class ProjectQueueService {
       approval: project.approval,
       configDir: project.configDir,
       teamSlug: project.teamSlug,
+      createWorktree: project.createWorktree,
+      runSettings: JSON.stringify([
+        project.folder,
+        project.agentKind,
+        project.model,
+        project.effort,
+        project.contextWindow,
+        project.modelParameters,
+        project.approval,
+        project.configDir,
+        project.teamSlug,
+        project.createWorktree,
+      ]),
       waitingTasks,
       cardsById: new Map(tasks.map((task) => [task.id, task])),
       taskKey: project.taskKey,
@@ -150,6 +217,9 @@ export class ProjectQueueService {
    *
    * A run that COMPLETED is named as `finished`: its card stays where the agent
    * left it, so it can sit in an intake column the autopilot starts from.
+   *
+   * `working` is `active` and the cards whose column handed the slot back
+   * under an agent still at work.
    */
   private async readRuns(
     tasks: readonly Task[],
@@ -157,6 +227,7 @@ export class ProjectQueueService {
     em: EntityManager,
   ): Promise<{
     active: RawActiveTask[];
+    working: RawActiveTask[];
     stopped: string[];
     finished: string[];
     attached: Map<string, Run>;
@@ -167,15 +238,43 @@ export class ProjectQueueService {
         .map((task) => [task.runId as string, task]),
     );
     if (byRunId.size === 0) {
-      return { active: [], stopped: [], finished: [], attached: new Map() };
+      return {
+        active: [],
+        working: [],
+        stopped: [],
+        finished: [],
+        attached: new Map(),
+      };
     }
     const runs = await this.runDao.queueFactsOf([...byRunId.keys()], em);
-    const live = runs.filter((run) => !isTerminalRunStatus(run.status));
+    const candidates = runs.filter((run) => {
+      const task = byRunId.get(run.id);
+      return task !== undefined && this.mayHoldSlot(run, task);
+    });
+    const unheld = candidates
+      .filter((run) => !this.isAtWork(run))
+      .map((run) => run.id);
+    const deciding =
+      unheld.length === 0 ? new Set() : await this.decisionsStanding(unheld);
+    const holding = candidates.filter(
+      (run) => this.isAtWork(run) || deciding.has(run.id),
+    );
+    const holdingIds = new Set(holding.map((run) => run.id));
+    const workingIds = new Set([
+      ...holdingIds,
+      ...runs
+        .filter((run) => {
+          const task = byRunId.get(run.id);
+          return task !== undefined && mayWork(run, task) && this.isAtWork(run);
+        })
+        .map((run) => run.id),
+    ]);
     const lastGivenWork = await this.itemDao.lastUserMessageAt(
-      live.map((run) => run.id),
+      [...workingIds],
       em,
     );
     const active: RawActiveTask[] = [];
+    const working: RawActiveTask[] = [];
     const stopped: string[] = [];
     const finished: string[] = [];
     const attachedRunIds: string[] = [];
@@ -194,18 +293,12 @@ export class ProjectQueueService {
       if (run.status === 'completed') {
         finished.push(taskId);
       }
-      // An archived run holds no slot, whatever its status: a pending one
-      // would otherwise hold it for good.
-      if (isTerminalRunStatus(run.status) || run.archivedAt !== null) {
-        continue;
-      }
-      // An attached thread that has never had a turn is not working the card.
-      if (run.status === 'pending' && isRunAttached(task, false)) {
+      if (!workingIds.has(run.id)) {
         continue;
       }
       // The RUN's own kind, not the card's: the card may have been re-pointed
       // at another agent since, and what is on screen is what is working.
-      active.push({
+      const entry: RawActiveTask = {
         id: taskId,
         runId: run.id,
         agentKind: run.agentKind,
@@ -214,10 +307,23 @@ export class ProjectQueueService {
         taskTitle: task.title,
         teamSlug: librarySlugOf(run.teamId),
         startedAt: (lastGivenWork.get(run.id) ?? run.createdAt).toISOString(),
-      });
+      };
+      working.push(entry);
+      if (holdingIds.has(run.id)) {
+        active.push(entry);
+      }
     }
     const attached = await this.attachedRows(attachedRunIds, byRunId, em);
-    return { active, stopped, finished, attached };
+    return { active, working, stopped, finished, attached };
+  }
+
+  /**
+   * Whether a card's run may take one of the project's slots. None does once
+   * its card reaches a column that hands the slot back, whatever the run still
+   * does; elsewhere it is {@link mayWork}'s answer.
+   */
+  private mayHoldSlot(run: QueueRunFacts, task: Task): boolean {
+    return !SLOT_RELEASING_STATUSES.has(task.status) && mayWork(run, task);
   }
 
   /** The attached cards' threads whole: `mayAsk` reads their team copy, and no other card's run needs more than its facts. */
@@ -249,6 +355,29 @@ export class ProjectQueueService {
     }
     return project;
   }
+}
+
+const SLOT_RELEASING_STATUSES: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
+  'in_review',
+  'done',
+  'failed',
+]);
+
+/**
+ * Whether a card's run may be at work, whatever column the card is in. Not an
+ * archived run, whatever its status — a pending one would otherwise read as
+ * working for good — nor an attached thread that has never had a turn. A live
+ * run may; a completed one only while it waits on the user or its work is
+ * still out.
+ */
+function mayWork(run: QueueRunFacts, task: Task): boolean {
+  if (run.archivedAt !== null) {
+    return false;
+  }
+  if (!isTerminalRunStatus(run.status)) {
+    return !(run.status === 'pending' && isRunAttached(task, false));
+  }
+  return run.status === 'completed';
 }
 
 function countByStatus(

@@ -1,12 +1,45 @@
+import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import {
   type CliAgentDescriptor,
   jsonBooleanField,
   parseJsonObject,
   readUserInfoAccount,
+  recordOf,
 } from './agent-descriptor';
+
+/**
+ * Grok's binary, which Grok's installer links `cursor-agent` to while the name
+ * is free, and Cursor's own switch relinks it to.
+ *
+ * TWIN: `isGrokHost` in the daemon's `cursor-switched.utils.ts`.
+ */
+function isGrokHost(path: string): boolean {
+  try {
+    return basename(realpathSync(path)).startsWith('agent-host');
+  } catch {
+    return false;
+  }
+}
+
+/** TWIN: `isSwitchRecorded` in the daemon's `cursor-switched.utils.ts`. */
+function isSwitchRecorded(env: NodeJS.ProcessEnv): boolean {
+  const xdg = env.XDG_CONFIG_HOME?.trim();
+  const configDir =
+    env.CURSOR_CONFIG_DIR?.trim() ||
+    (xdg ? join(xdg, 'cursor') : join(env.HOME ?? homedir(), '.cursor'));
+  try {
+    const record = recordOf(
+      JSON.parse(readFileSync(join(configDir, 'grok-switch.json'), 'utf8')),
+    );
+    const { schema, state } = record ?? {};
+    return schema === 1 && (state === 'pending' || state === 'active');
+  } catch {
+    return false;
+  }
+}
 
 /** What the main process knows about `cursor-agent`. */
 export const CURSOR_AGENT_DESCRIPTOR: CliAgentDescriptor = {
@@ -68,4 +101,12 @@ export const CURSOR_AGENT_DESCRIPTOR: CliAgentDescriptor = {
   // `~/.local/bin/cursor-agent` (read 2026-10-09). It only PRINTS the PATH
   // advice for the user's shell, and asks nothing.
   installer: { url: 'https://cursor.com/install', shell: '/bin/bash' },
+  isForeignBinary: isGrokHost,
+  foreignNotice: (env) =>
+    isSwitchRecorded(env)
+      ? {
+          label: 'Switched to Grok',
+          text: 'This Cursor install has been switched to Grok. Use Grok, or switch back with `cursor-agent update --channel cursor`.',
+        }
+      : null,
 };

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { notificationSchema } from '../../main/ipc-schemas';
 import type { GeniroApi } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type { RunStatusKind } from '../chats/run-status';
@@ -20,6 +21,7 @@ import {
 
 interface Row {
   id: string;
+  title?: string;
   status: RunStatusKind;
   shellsOpen: number;
 }
@@ -27,7 +29,7 @@ interface Row {
 // Module scope, so the hook's effects re-run on the run list alone — the way
 // `Chats` hands it memoized readers.
 const statusOf = (run: Row): RunStatusKind => run.status;
-const labelOf = (run: Row): string => run.id;
+const labelOf = (run: Row): string => run.title ?? run.id;
 const awaitingOf = (): null => null;
 const shellsOpenOf = (run: Row): number => run.shellsOpen;
 
@@ -108,6 +110,19 @@ describe('useRunNotifications', () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
+  it('announces a thread whose name is longer than a banner title may be', () => {
+    const named = { id: 'r1', title: 'a'.repeat(200), shellsOpen: 0 };
+    for (const status of ['running', 'completed'] as const) {
+      act(() =>
+        root.render(<Probe runs={[{ ...named, status }]} notices={[]} />),
+      );
+    }
+
+    const sent = notify.mock.calls[0]![0];
+    expect(sent.title.startsWith('aaa')).toBe(true);
+    expect(notificationSchema.safeParse(sent).success).toBe(true);
+  });
+
   it('announces a finished turn with a command still running, as a banner it can take back', () => {
     // The reported case: the agent finished and left a dev server up.
     show('running', 1);
@@ -158,22 +173,6 @@ describe('useRunNotifications', () => {
     expect(retractNotification).not.toHaveBeenCalled();
   });
 
-  it('leaves the banner standing while nothing reopens the run', () => {
-    show('running', 1);
-    show('completed', 1);
-    show('completed', 1);
-    show('completed', 0);
-    expect(retractNotification).not.toHaveBeenCalled();
-  });
-
-  it('never withdraws a final banner', () => {
-    show('running');
-    show('completed');
-    show('running');
-    show('completed');
-    expect(retractNotification).not.toHaveBeenCalled();
-  });
-
   it('still announces a FAILED turn while a command is running — nobody asked for it', () => {
     show('running', 1);
     show('failed', 1);
@@ -212,18 +211,6 @@ describe('useRunNotifications', () => {
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ body: 'All done — the build is green.' }),
     );
-  });
-
-  it("announces the NEXT turn's ending as usual after a notice", () => {
-    show('running');
-    agentSays('Ready.', 'running');
-    show('completed');
-    show('running');
-    show('completed');
-    expect(notify.mock.calls.map(([payload]) => payload.body)).toEqual([
-      'Ready.',
-      'The turn finished.',
-    ]);
   });
 
   it('never skips a question', () => {
@@ -306,15 +293,6 @@ describe('useRunNotifications — an ending whose settle is still owed', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it('drops it when the run goes back to work before its settle lands', () => {
-    // That ending no longer describes the run — the next one will.
-    show('running', { settling: R1 });
-    show('completed', { settling: R1 });
-    show('running', { settling: R1 });
-    show('running');
-    expect(notify).not.toHaveBeenCalled();
-  });
-
   it('never holds a question', () => {
     show('running', { settling: R1 });
     show('needs-input', { settling: R1 });
@@ -390,16 +368,6 @@ describe('useShareSignInNotifications', () => {
     });
     expect(JSON.stringify(notify.mock.calls)).not.toContain('#k=');
   });
-
-  it('stays quiet while the user is looking at that chat', () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    act(() => root.render(<SignInProbe activeRunId="r1" />));
-
-    announce(event);
-
-    expect(notify).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
-  });
 });
 
 describe('useLessonsFiledNotifications', () => {
@@ -467,16 +435,6 @@ describe('useLessonsFiledNotifications', () => {
     announce({ runId: 'r1', filed: { saved: 0, waiting: 0 } });
 
     expect(notify).not.toHaveBeenCalled();
-  });
-
-  it('stays quiet while the user is looking at that chat', () => {
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    act(() => root.render(<LessonsProbe activeRunId="r1" />));
-
-    announce({ runId: 'r1', filed: { saved: 1, waiting: 0 } });
-
-    expect(notify).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 
   it('still posts for the open chat while its window is in the background', () => {

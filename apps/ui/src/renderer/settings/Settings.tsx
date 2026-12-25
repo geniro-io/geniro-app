@@ -1,5 +1,12 @@
 import { ChevronLeft, ExternalLink, RefreshCw } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { signedOutAccounts } from '../../shared/cli-sign-ins';
 import type { DaemonHandle } from '../../shared/contracts';
@@ -31,10 +38,7 @@ import {
   type UpdateChannel,
 } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
-import {
-  DEFAULT_THEME_PREFERENCE,
-  type ThemePreference,
-} from '../../shared/themes';
+import type { ThemePreference } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
   KeptSessionConfigStateDto,
@@ -47,12 +51,15 @@ import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
+import { ConfirmActionButton } from '../components/confirm-action-button';
+import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
+import { ipcErrorText } from '../components/ipc-error-text';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   countServersToMove,
   McpMigrationDialog,
@@ -62,6 +69,8 @@ import {
   PageHeader,
   WIDE_PAGE_COLUMN,
 } from '../components/page-header';
+import { keepIfSame } from '../components/same-read';
+import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
@@ -76,8 +85,9 @@ import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { TitleLine } from '../components/ui/title-line';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
-import { useDebouncedPersist } from '../components/use-debounced-persist';
+import { useBinaryPaths } from '../components/use-binary-paths';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
@@ -87,7 +97,9 @@ import type { PracticeController } from '../practice/use-practice';
 import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { rewriteSetting } from '../rewrite-setting';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
+import { useThemePreference } from '../theme/apply-theme';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import {
   UPDATE_CHANNEL_OPTIONS,
@@ -104,8 +116,19 @@ import { GENERAL_SETTINGS } from './catalog/general';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { ChangelogPage } from './changelog';
-import { ConfigProfileList, newConfigProfile } from './config-profiles';
-import { type FastActionDraft, FastActionsPane } from './fast-actions';
+import {
+  type ConfigProfileEdit,
+  ConfigProfileList,
+  hasCliProgram,
+  newConfigProfile,
+  withAgentProfiles,
+} from './config-profiles';
+import {
+  type FastActionConflict,
+  type FastActionDraft,
+  FastActionsPane,
+} from './fast-actions';
+import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
 import { McpRegistrySettings } from './mcp-registry-settings';
 import { addInitialOf, type McpAddInitial } from './mcp-server-draft';
@@ -154,6 +177,8 @@ import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
 import { UpdateFailureRow } from './update-failure-row';
 import { useCliAttention } from './use-cli-attention';
+import { useStoredText } from './use-stored-text';
+import { VoiceSettings } from './voice';
 
 /**
  * The transcript page sizes, as the select offers them — the list itself is
@@ -218,20 +243,15 @@ function savableInstructions(value: string): boolean {
   return !hasControlCharacters(value);
 }
 
-function normalizedCliPaths(
-  paths: Partial<Record<CliKind, string>>,
-): Partial<Record<CliKind, string>> {
-  const cliPaths: Partial<Record<CliKind, string>> = {};
-  for (const kind of CLI_KINDS) {
-    const path = paths[kind]?.trim();
-    if (path) {
-      cliPaths[kind] = path;
-    }
-  }
-  return cliPaths;
-}
+type AgentOptions = Partial<Record<CliKind, Record<string, boolean>>>;
 
-const NO_PROJECTS: ProjectDto[] = [];
+/** The sections this screen draws from its own read of settings.json. */
+const OWN_SECTIONS: readonly SettingsSection[] = [
+  'agents',
+  'instructions',
+  'general',
+  'fast-actions',
+];
 
 export type { SettingsSection } from './settings-sections';
 
@@ -265,13 +285,43 @@ function PreambleDisclosure({
   );
 }
 
+/** Under a field whose text was also saved elsewhere: Reload stands in the page's header. */
+function TextChangedElsewhere({
+  onKeepMine,
+  className,
+}: {
+  onKeepMine: () => void;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <ErrorBanner
+      tone="warning"
+      size="sm"
+      announce="status"
+      className={className}
+      message="Changed elsewhere, so what you typed is not saved."
+      action={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={cn('-my-[4px]', PHONE_TOUCH_REACH_CLASS)}
+          title="Save what you typed in place of the text saved elsewhere."
+          onClick={onKeepMine}>
+          Keep mine
+        </Button>
+      }
+    />
+  );
+}
+
 /**
  * Post-onboarding configuration. Reuses the onboarding agent-config UI
  * (`AgentConfigList`) so binary paths are edited the same way everywhere, and
  * adds the one control onboarding does not offer: signing a CLI itself back
  * in, in the user's own terminal — the decided placement for that action.
  * Everything is saved automatically — no Save button: the update toggle
- * persists on flip, binary-path edits persist debounced. Persists via
+ * persists on flip, a binary path once its edit is finished. Persists via
  * updateSettings — never `completeOnboarding`, which is first-run only.
  */
 export function Settings({
@@ -342,7 +392,7 @@ export function Settings({
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
-  const projects = useProjects(apis, client).projects ?? NO_PROJECTS;
+  const { projects } = useProjects(apis, client);
   const cliAttention = useCliAttention();
   const showClis = cliAttention.adopt;
   const [rechecking, setRechecking] = useState(false);
@@ -385,22 +435,12 @@ export function Settings({
             !cli.unreadableProfiles?.length,
         ).length;
   const [remoteAccessOn, setRemoteAccessOn] = useState(false);
-  useEffect(
-    () =>
-      window.geniro.onSettingsChanged(() => {
-        void window.geniro.getSettings().then((s) => {
-          setRemoteAccessOn(s.remoteAccessEnabled);
-        });
-      }),
-    [],
-  );
   const navValues: Partial<Record<SettingsSection, string>> = {
     ...(readyAgents === null ? {} : { agents: `${readyAgents} ready` }),
     ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
   };
   const saveState = useSettingsSaveState();
   const contentColumn = section === 'mcp' ? WIDE_PAGE_COLUMN : SETTINGS_COLUMN;
-  const headerSaveState = <SettingsSaveStateView facts={saveState.facts} />;
   const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResultsOf = (text: string): readonly CatalogEntry[] =>
@@ -410,6 +450,12 @@ export function Settings({
         (memoryWaiting ?? 0) > 0,
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The sections share one scroller; a setting found by search is scrolled to after this.
+  useLayoutEffect(() => {
+    if (scrollRef.current !== null) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [section]);
   const [found, setFound] = useState<CatalogEntry | null>(null);
   const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
   const pickSetting = useLatestCallback(
@@ -479,8 +525,10 @@ export function Settings({
    */
   const [configProfiles, setConfigProfiles] = useState<ConfigProfile[]>([]);
   const [settingsRead, setSettingsRead] = useState(false);
+  const [settingsReadError, setSettingsReadError] = useState<string | null>(
+    null,
+  );
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
-  const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [checkForUpdates, setCheckForUpdates] = useState(true);
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>('stable');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -495,16 +543,11 @@ export function Settings({
    * reads as that option's own default, which is what {@link agentOptionValue}
    * resolves.
    */
-  const [agentOptions, setAgentOptions] = useState<
-    Partial<Record<CliKind, Record<string, boolean>>>
-  >({});
+  const [agentOptions, setAgentOptions] = useState<AgentOptions>({});
   const [geniroTools, setGeniroTools] =
     useState<SettingsShape['geniroTools']>('code');
   const [codeModeBridges, setCodeModeBridges] =
     useState<CodeModeBridgesSettings>(DEFAULT_CODE_MODE_BRIDGES);
-  const customInstructions = useOwnLiveValue('');
-  const commandCenterInstructions = useOwnLiveValue('');
-  const replyLanguage = useOwnLiveValue('');
   const [archiveRetentionDays, setArchiveRetentionDays] = useState<
     number | null
   >(null);
@@ -520,8 +563,7 @@ export function Settings({
   const [preventSleepWhileWorking, setPreventSleepWhileWorking] = useState(
     DEFAULT_SETTINGS.preventSleepWhileWorking,
   );
-  const [theme, setTheme] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
-  const [forgetting, setForgetting] = useState(false);
+  const theme = useThemePreference();
   /** What the last purge reached, in words — `null` until one has run. */
   const [forgetResult, setForgetResult] = useState<string | null>(null);
   /** Where the on-demand banner got to: idle → testing → what happened. */
@@ -546,25 +588,54 @@ export function Settings({
   const [isPackaged, setIsPackaged] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const checkForUpdatesDirtyRef = useRef(false);
-  const updateChannelDirtyRef = useRef(false);
-  const themeDirtyRef = useRef(false);
-  const notificationsDirtyRef = useRef(false);
-  const resourceAlertsDirtyRef = useRef(false);
-  const archiveRetentionDirtyRef = useRef(false);
-  const historyPageDirtyRef = useRef(false);
-  const keptSessionIdleDirtyRef = useRef(false);
-  const keptSessionLimitDirtyRef = useRef(false);
-  const preventSleepDirtyRef = useRef(false);
-  const daemonInspectDirtyRef = useRef(false);
+  const showError = useLatestCallback((err: unknown): void => {
+    setError(describeDaemonError(err));
+  }, []);
+  const instructions = useStoredText('customInstructions', {
+    save: saveState.save,
+    savable: savableInstructions,
+    onError: showError,
+  });
+  const commandCenter = useStoredText('commandCenterInstructions', {
+    save: saveState.save,
+    savable: savableInstructions,
+    onError: showError,
+  });
+  const language = useStoredText('replyLanguage', {
+    save: saveState.save,
+    savable: isReplyLanguage,
+    toStored: (typed) => typed.trim(),
+    onError: showError,
+  });
+  const movedTexts = [instructions, commandCenter, language].filter(
+    (stored) => stored.changedElsewhere,
+  );
+  const [actionConflict, setActionConflict] =
+    useState<FastActionConflict | null>(null);
+  const reloadElsewhere =
+    section === 'instructions' && movedTexts.length > 0
+      ? () => {
+          for (const stored of movedTexts) {
+            stored.reload();
+          }
+        }
+      : section === 'fast-actions' && actionConflict !== null
+        ? actionConflict.reload
+        : null;
+  const headerSaveState =
+    reloadElsewhere !== null ? (
+      <SaveState
+        state="changed-elsewhere"
+        elsewhereLabel={narrowViewport ? 'Changed' : undefined}
+        onReload={reloadElsewhere}
+      />
+    ) : (
+      <SettingsSaveStateView facts={saveState.facts} />
+    );
   const persistGenerationRef = useRef({
-    cliPaths: 0,
     checkForUpdates: 0,
     notificationsEnabled: 0,
     daemonInspect: 0,
-    customInstructions: 0,
-    commandCenterInstructions: 0,
-    replyLanguage: 0,
     other: 0,
   });
 
@@ -610,147 +681,182 @@ export function Settings({
     (entry): entry is typeof entry & { note: string } => entry.note !== null,
   );
   const hasControlChars = useLiveValueFact(
-    customInstructions,
+    instructions.text,
     hasControlCharacters,
   );
   const hasCommandCenterControlChars = useLiveValueFact(
-    commandCenterInstructions,
+    commandCenter.text,
     hasControlCharacters,
   );
-  const replyLanguageValid = useLiveValueFact(replyLanguage, isReplyLanguage);
+  const replyLanguageValid = useLiveValueFact(language.text, isReplyLanguage);
 
-  const pathTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    return () => {
-      if (pathTimer.current) {
-        clearTimeout(pathTimer.current);
-        pathTimer.current = null;
-        void window.geniro
-          .updateSettings({
-            cliPaths: normalizedCliPaths(binaryPaths.get()),
-          })
-          .catch((err: unknown) => {
-            console.error('failed to flush CLI path settings on unmount', err);
-          });
+  const binaryPaths = useBinaryPaths((cliPaths) =>
+    saveState.save.track(
+      ['cliPaths'],
+      () => window.geniro.updateSettings({ cliPaths }),
+      () => commitBinaryPaths(),
+    ),
+  );
+  const commitBinaryPath = useLatestCallback(
+    (kind: CliKind): Promise<void> =>
+      binaryPaths.commit(kind).then(
+        (outcome) => {
+          if (outcome === 'same' && error !== null) {
+            // A refused path put back as it was leaves nothing to retry.
+            void saveState.save.track(['cliPaths'], () => Promise.resolve());
+          }
+          if (outcome !== 'none') {
+            setError(null);
+          }
+        },
+        (err: unknown) => setError(ipcErrorText(err)),
+      ),
+    [],
+  );
+  const commitBinaryPaths = useLatestCallback((): void => {
+    for (const kind of CLI_KINDS) {
+      void commitBinaryPath(kind);
+    }
+  }, [commitBinaryPath]);
+  useEffect(() => () => commitBinaryPaths(), [commitBinaryPaths]);
+
+  /**
+   * Puts what settings.json holds on screen, except a setting being written
+   * right now or left refused: that one keeps what the user chose, for Retry.
+   */
+  const showSettings = useLatestCallback(
+    (s: SettingsShape, mark: number): void => {
+      const refused = saveState.facts.get().refusedKeys;
+      const current = (key: keyof SettingsShape): boolean =>
+        saveState.isCurrent(key, mark);
+      const free = (key: keyof SettingsShape): boolean =>
+        current(key) &&
+        !refused.some((held) => held === key || held.startsWith(`${key}:`));
+      if (!settingsRead) {
+        setSeenChangelog(s.lastSeenChangelogVersion);
+        binaryPaths.load(s.cliPaths ?? {});
       }
-    };
-  }, []);
-
-  useEffect(() => {
-    void window.geniro.getSettings().then((s) => {
-      setSeenChangelog(s.lastSeenChangelogVersion);
       setRemoteAccessOn(s.remoteAccessEnabled);
-      // Seed saved overrides; the detection effect backfills the rest.
-      binaryPaths.set((prev) => ({ ...s.cliPaths, ...prev }));
-      if (!checkForUpdatesDirtyRef.current) {
+      if (free('checkForUpdates')) {
         setCheckForUpdates(s.checkForUpdates);
       }
-      if (!updateChannelDirtyRef.current) {
+      if (free('updateChannel')) {
         setUpdateChannel(s.updateChannel);
       }
-      if (!notificationsDirtyRef.current) {
+      if (free('notificationsEnabled')) {
         setNotificationsEnabled(s.notificationsEnabled);
-        setCollapseToolSteps(s.collapseToolSteps ?? false);
-        setAgentOptions(s.agentOptions ?? {});
-        setGeniroTools(s.geniroTools ?? 'code');
-        setCodeModeBridges(s.codeModeBridges ?? DEFAULT_CODE_MODE_BRIDGES);
       }
-      if (!archiveRetentionDirtyRef.current) {
+      if (free('collapseToolSteps')) {
+        setCollapseToolSteps(s.collapseToolSteps ?? false);
+      }
+      if (free('agentOptions')) {
+        setAgentOptions((held) => keepIfSame(held, s.agentOptions ?? {}));
+      }
+      if (free('geniroTools')) {
+        setGeniroTools(s.geniroTools ?? 'code');
+      }
+      if (current('codeModeBridges')) {
+        setCodeModeBridges((held) =>
+          keepIfSame(held, s.codeModeBridges ?? DEFAULT_CODE_MODE_BRIDGES),
+        );
+      }
+      if (free('archiveRetentionDays')) {
         setArchiveRetentionDays(s.archiveRetentionDays);
       }
-      if (!historyPageDirtyRef.current) {
+      if (free('historyPageSize')) {
         setHistoryPageSize(s.historyPageSize);
       }
-      if (!keptSessionIdleDirtyRef.current) {
+      if (free('keptSessionIdleMinutes')) {
         setKeptSessionIdleMinutes(s.keptSessionIdleMinutes);
       }
-      if (!keptSessionLimitDirtyRef.current) {
+      if (free('keptSessionLimit')) {
         setKeptSessionLimit(s.keptSessionLimit);
       }
-      if (!resourceAlertsDirtyRef.current) {
-        setResourceAlerts(s.resourceAlerts);
+      if (free('resourceAlerts')) {
+        setResourceAlerts((held) => keepIfSame(held, s.resourceAlerts));
       }
-      if (!preventSleepDirtyRef.current) {
+      if (free('preventSleepWhileWorking')) {
         setPreventSleepWhileWorking(s.preventSleepWhileWorking);
       }
-      if (!daemonInspectDirtyRef.current) {
+      if (free('daemonInspect')) {
         setStoredInspect(s.daemonInspect);
       }
-      // Guarded like the others: this read is async, and clobbering the box
-      // would discard whatever the user typed while it was in flight.
-      if (!language.dirtyRef.current) {
-        replyLanguage.set(s.replyLanguage ?? '');
+      if (current('replyLanguage')) {
+        language.adopt(s.replyLanguage ?? '');
       }
-      if (!instructions.dirtyRef.current) {
-        // `?? ''` because this value crosses the IPC boundary and is read for
-        // its `.length` on the very next render: an absent key makes the whole
-        // Settings screen throw `Cannot read properties of undefined`, not
-        // merely render an empty box. `readSettings` merges DEFAULT_SETTINGS
-        // so production always carries it — a harness stub or an older main
-        // process need not, and losing the screen is far too much to pay for
-        // a missing optional field. Same default `Chats.tsx` applies.
-        customInstructions.set(s.customInstructions ?? '');
+      // `?? ''`: an older main process may answer without the key.
+      if (current('customInstructions')) {
+        instructions.adopt(s.customInstructions ?? '');
       }
-      if (!commandCenter.dirtyRef.current) {
-        commandCenterInstructions.set(s.commandCenterInstructions ?? '');
+      if (current('commandCenterInstructions')) {
+        commandCenter.adopt(s.commandCenterInstructions ?? '');
       }
-      if (!themeDirtyRef.current) {
-        setTheme(s.theme);
+      if (current('fastActions')) {
+        setFastActions((held) => keepIfSame(held, s.fastActions ?? []));
       }
-      setFastActions(s.fastActions ?? []);
-      setConfigProfiles(s.configProfiles ?? []);
-      setSettingsRead(true);
-    });
+      if (current('configProfiles')) {
+        setConfigProfiles((held) => keepIfSame(held, s.configProfiles ?? []));
+      }
+    },
+    [],
+  );
+
+  const settingsReads = useRef(0);
+  const readSettings = useLatestCallback((): void => {
+    const read = ++settingsReads.current;
+    const mark = saveState.readMark();
+    setSettingsReadError(null);
+    void window.geniro.getSettings().then(
+      (s) => {
+        if (read === settingsReads.current) {
+          showSettings(s, mark);
+          setSettingsRead(true);
+        }
+      },
+      (err: unknown) => {
+        if (read === settingsReads.current) {
+          setSettingsReadError(describeDaemonError(err));
+        }
+      },
+    );
+  }, [saveState, showSettings]);
+
+  useEffect(() => {
+    readSettings();
+    return window.geniro.onSettingsChanged(readSettings);
+  }, [readSettings]);
+  useEffect(() => client?.onReconnect(readSettings), [client, readSettings]);
+
+  useEffect(() => {
     void window.geniro.getStatus().then((s) => {
       setIsPackaged(s.isPackaged);
       setAppVersion(s.appVersion);
     });
     void window.geniro.detectClis().then(showClis);
-  }, [showClis, customInstructions, commandCenterInstructions, replyLanguage]);
+  }, [showClis]);
 
-  // Pre-fill each detected binary's resolved path into its (empty) field, so a
-  // found agent shows exactly which binary will be used. Never clobbers a saved
-  // override or a value the user typed. (Detected paths are NOT auto-persisted —
-  // only user edits are; an unpinned agent re-resolves on PATH each launch.)
   useEffect(() => {
-    if (!clis) {
-      return;
+    if (clis) {
+      binaryPaths.showDetected(clis);
     }
-    binaryPaths.set((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const d of clis) {
-        if (d.found && d.path && !next[d.kind]) {
-          next[d.kind] = d.path;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
   }, [clis]);
 
   const persist = useLatestCallback(
     async (patch: Partial<SettingsShape>): Promise<void> => {
       const domain =
-        patch.cliPaths !== undefined
-          ? 'cliPaths'
-          : patch.checkForUpdates !== undefined
-            ? 'checkForUpdates'
-            : patch.notificationsEnabled !== undefined
-              ? 'notificationsEnabled'
-              : patch.daemonInspect !== undefined
-                ? 'daemonInspect'
-                : patch.customInstructions !== undefined
-                  ? 'customInstructions'
-                  : patch.commandCenterInstructions !== undefined
-                    ? 'commandCenterInstructions'
-                    : patch.replyLanguage !== undefined
-                      ? 'replyLanguage'
-                      : 'other';
+        patch.checkForUpdates !== undefined
+          ? 'checkForUpdates'
+          : patch.notificationsEnabled !== undefined
+            ? 'notificationsEnabled'
+            : patch.daemonInspect !== undefined
+              ? 'daemonInspect'
+              : 'other';
       const generation = ++persistGenerationRef.current[domain];
       setError(null);
       try {
-        await saveState.save.track(() => window.geniro.updateSettings(patch));
+        await saveState.save.track(Object.keys(patch), () =>
+          window.geniro.updateSettings(patch),
+        );
         if (generation !== persistGenerationRef.current[domain]) {
           return;
         }
@@ -764,33 +870,30 @@ export function Settings({
   );
 
   /**
-   * Write the whole list, rolling back on refusal.
-   *
-   * The IPC boundary validates the patch and THROWS on a bad one, so an
-   * optimistic write that is not rolled back leaves the screen showing an
-   * action settings.json does not have — which the user would find out about
-   * on the next launch.
+   * Edits the fast actions as they stand in settings.json, drawn at once and
+   * put back on refusal; Retry makes the same edit again.
    */
-  const persistFastActions = useLatestCallback(
-    (next: FastAction[], previous: FastAction[]): void => {
-      setFastActions(next);
+  const editFastActions = useLatestCallback(
+    (
+      id: string,
+      edit: (current: readonly FastAction[]) => FastAction[],
+    ): void => {
+      const before = fastActions;
+      setFastActions(edit(before));
       setError(null);
-      // NOT through `persist`, and that is the whole of why this is written
-      // out: `persist` swallows the rejection into `setError`, so a rollback
-      // chained onto it could never fire — the screen would keep showing an
-      // action settings.json does not have, and every later save would fail on
-      // the same entry since the full array is re-sent.
       void saveState.save
         .track(
-          () => window.geniro.updateSettings({ fastActions: next }),
-          () => persistFastActions(next, previous),
+          [`fastActions:${id}`],
+          async () => setFastActions(await rewriteSetting('fastActions', edit)),
+          () => editFastActions(id, edit),
         )
         .catch((err: unknown) => {
-          setFastActions(previous);
+          setFastActions(before);
           setError(describeDaemonError(err));
+          readSettings();
         });
     },
-    [saveState.save],
+    [saveState.save, readSettings],
   );
 
   /** The migration popup, for every CLI profile or for the one just added. */
@@ -828,43 +931,37 @@ export function Settings({
     [onSectionChange],
   );
 
-  /**
-   * Write the whole configuration list, rolling back on refusal — the same
-   * shape as {@link persistFastActions} and for the same reason: `persist`
-   * swallows the rejection, so a rollback chained onto it could never fire and
-   * the screen would keep showing a profile settings.json does not have.
-   *
-   * Not folded into one helper with its twin. They write DIFFERENT keys, and
-   * the generic version would take the key plus a setter plus the previous
-   * value — three arguments to save four lines, at the cost of a call site
-   * where the key being written is no longer visible.
-   */
-  const persistConfigProfiles = useLatestCallback(
-    (next: ConfigProfile[], previous: ConfigProfile[]): void => {
-      setConfigProfiles(next);
+  /** Edits one agent's configurations the way {@link editFastActions} edits the actions. */
+  const editConfigProfiles = useLatestCallback(
+    (kind: CliKind, id: string, edit: ConfigProfileEdit): void => {
+      const editAll = (current: readonly ConfigProfile[]): ConfigProfile[] =>
+        withAgentProfiles(current, kind, edit);
+      const before = configProfiles;
+      setConfigProfiles(editAll(before));
       setError(null);
-      const added = next.filter(
-        (profile) =>
-          !previous.some(
-            (old) => old.agent === profile.agent && old.dir === profile.dir,
-          ),
-      );
       void saveState.save
         .track(
-          () => window.geniro.updateSettings({ configProfiles: next }),
-          () => persistConfigProfiles(next, previous),
+          [`configProfiles:${id}`],
+          async () => {
+            const written = await rewriteSetting('configProfiles', editAll);
+            setConfigProfiles(written);
+            const profile = written.find((entry) => entry.id === id);
+            if (
+              profile !== undefined &&
+              before.every((old) => old.id !== id || old.dir !== profile.dir)
+            ) {
+              offerMigrationFor(profile.agent, profile.dir);
+            }
+          },
+          () => editConfigProfiles(kind, id, edit),
         )
-        .then(() => {
-          for (const profile of added) {
-            offerMigrationFor(profile.agent, profile.dir);
-          }
-        })
         .catch((err: unknown) => {
-          setConfigProfiles(previous);
+          setConfigProfiles(before);
           setError(describeDaemonError(err));
+          readSettings();
         });
     },
-    [saveState.save],
+    [saveState.save, offerMigrationFor, readSettings],
   );
 
   /**
@@ -875,62 +972,23 @@ export function Settings({
    */
   const saveFastAction = useLatestCallback(
     (draft: FastActionDraft, id: string | null): void => {
-      persistFastActions(
-        id === null
-          ? [...fastActions, { ...draft, id: randomId() }]
-          : fastActions.map((a) => (a.id === id ? { ...draft, id } : a)),
-        fastActions,
+      const saved = { ...draft, id: id ?? randomId() };
+      editFastActions(saved.id, (current) =>
+        current.some((action) => action.id === saved.id)
+          ? current.map((action) => (action.id === saved.id ? saved : action))
+          : [...current, saved],
       );
     },
-    [fastActions, persistFastActions],
+    [editFastActions],
   );
 
   const deleteFastAction = useLatestCallback(
     (id: string): void => {
-      persistFastActions(
-        fastActions.filter((a) => a.id !== id),
-        fastActions,
+      editFastActions(id, (current) =>
+        current.filter((action) => action.id !== id),
       );
     },
-    [fastActions, persistFastActions],
-  );
-
-  /** Debounced auto-save of the binary-path overrides (reads the latest ref). */
-  const schedulePathPersist = useLatestCallback((): void => {
-    if (pathTimer.current) {
-      clearTimeout(pathTimer.current);
-    }
-    pathTimer.current = setTimeout(() => {
-      pathTimer.current = null;
-      void persist({
-        cliPaths: normalizedCliPaths(binaryPaths.get()),
-      });
-    }, 600);
-  }, [persist]);
-
-  /**
-   * Debounced auto-save of the custom instructions.
-   *
-   * An unsavable value — one carrying control characters — is held on screen
-   * and never written: `settingsPatchSchema` refuses it, so attempting the
-   * write costs a raw zod string in the error slot and saves nothing. The
-   * section's own message is what tells the user in words; see
-   * {@link hasControlChars} at its render site.
-   */
-  const instructions = useDebouncedPersist(
-    (value: string) => persist({ customInstructions: value }),
-    savableInstructions,
-  );
-
-  const commandCenter = useDebouncedPersist(
-    (value: string) => persist({ commandCenterInstructions: value }),
-    savableInstructions,
-  );
-
-  /** Debounced like the instructions, and held on screen on the same terms. */
-  const language = useDebouncedPersist(
-    (value: string) => persist({ replyLanguage: value.trim() }),
-    isReplyLanguage,
+    [editFastActions],
   );
 
   /**
@@ -948,7 +1006,6 @@ export function Settings({
       if (!apis) {
         return;
       }
-      setForgetting(true);
       setForgetResult(null);
       setError(null);
       try {
@@ -959,9 +1016,7 @@ export function Settings({
             : `Removed from ${cleared} existing ${cleared === 1 ? 'run' : 'runs'}.`,
         );
       } catch (err) {
-        setError(describeDaemonError(err));
-      } finally {
-        setForgetting(false);
+        throw new Error(describeDaemonError(err), { cause: err });
       }
     }, [apis]);
 
@@ -1031,11 +1086,11 @@ export function Settings({
     async (kind: CliKind): Promise<void> => {
       const chosen = await window.geniro.pickAgentBinary();
       if (chosen) {
-        binaryPaths.set((prev) => ({ ...prev, [kind]: chosen }));
-        schedulePathPersist();
+        binaryPaths.edit(kind, chosen);
+        await commitBinaryPath(kind);
       }
     },
-    [schedulePathPersist],
+    [commitBinaryPath],
   );
 
   /**
@@ -1229,19 +1284,20 @@ export function Settings({
           copyError = err instanceof Error ? err.message : String(err);
         }
       }
-      const next = [
-        ...configProfiles,
-        newConfigProfile(
-          kind,
-          request.name,
-          dir,
-          configProfiles.filter((profile) => profile.agent === kind).length,
-        ),
-      ];
-      await saveState.save.track(() =>
-        window.geniro.updateSettings({ configProfiles: next }),
+      const created = newConfigProfile(
+        kind,
+        request.name,
+        dir,
+        configProfiles.filter((profile) => profile.agent === kind).length,
       );
-      setConfigProfiles(next);
+      await saveState.save.track([`configProfiles:${created.id}`], async () =>
+        setConfigProfiles(
+          await rewriteSetting('configProfiles', (current) => [
+            ...current,
+            created,
+          ]),
+        ),
+      );
       setNewConfigFor(null);
       setOpen((prev) => ({ ...prev, [kind]: true }));
       await signInToCli(kind, dir);
@@ -1257,7 +1313,6 @@ export function Settings({
 
   const onUpdateChannelChange = useLatestCallback(
     (next: UpdateChannel): void => {
-      updateChannelDirtyRef.current = true;
       setUpdateChannel(next);
       void persist({ updateChannel: next });
     },
@@ -1266,7 +1321,6 @@ export function Settings({
 
   const onToggleUpdates = useLatestCallback(
     (next: boolean): void => {
-      checkForUpdatesDirtyRef.current = true;
       setCheckForUpdates(next);
       void persist({ checkForUpdates: next });
     },
@@ -1275,7 +1329,6 @@ export function Settings({
 
   const onToggleNotifications = useLatestCallback(
     (next: boolean): void => {
-      notificationsDirtyRef.current = true;
       setNotificationsEnabled(next);
       // Nothing to restart and nothing to apply: main reads this setting at the
       // moment it is about to post, so the flip takes effect on the very next
@@ -1287,7 +1340,6 @@ export function Settings({
 
   const onToggleResourceAlerts = useLatestCallback(
     (next: boolean): void => {
-      resourceAlertsDirtyRef.current = true;
       const updated = { ...resourceAlerts, enabled: next };
       setResourceAlerts(updated);
       void persist({ resourceAlerts: updated });
@@ -1311,7 +1363,6 @@ export function Settings({
       if (days === undefined) {
         return;
       }
-      archiveRetentionDirtyRef.current = true;
       setArchiveRetentionDays(days);
       void persist({ archiveRetentionDays: days });
     },
@@ -1324,7 +1375,6 @@ export function Settings({
       if (size === undefined) {
         return;
       }
-      historyPageDirtyRef.current = true;
       setHistoryPageSize(size);
       void persist({ historyPageSize: size });
     },
@@ -1333,7 +1383,6 @@ export function Settings({
 
   const onKeptSessionLimitChange = useLatestCallback(
     (limit: number | null): void => {
-      keptSessionLimitDirtyRef.current = true;
       setKeptSessionLimit(limit);
       void persist({ keptSessionLimit: limit });
     },
@@ -1342,7 +1391,6 @@ export function Settings({
 
   const onKeptSessionIdleChange = useLatestCallback(
     (minutes: number): void => {
-      keptSessionIdleDirtyRef.current = true;
       setKeptSessionIdleMinutes(minutes);
       void persist({ keptSessionIdleMinutes: minutes });
     },
@@ -1351,7 +1399,6 @@ export function Settings({
 
   const onTogglePreventSleep = useLatestCallback(
     (next: boolean): void => {
-      preventSleepDirtyRef.current = true;
       setPreventSleepWhileWorking(next);
       void persist({ preventSleepWhileWorking: next });
     },
@@ -1361,16 +1408,14 @@ export function Settings({
   const onThemeChange = useLatestCallback(
     (next: ThemePreference): void => {
       const previous = theme;
-      themeDirtyRef.current = true;
-      setTheme(next);
       setError(null);
       void saveState.save
         .track(
+          ['theme'],
           () => saveThemePreference(next, previous),
           () => onThemeChange(next),
         )
         .catch((err: unknown) => {
-          setTheme(previous);
           setError(describeDaemonError(err));
         });
     },
@@ -1420,7 +1465,6 @@ export function Settings({
 
   const onToggleInspect = useLatestCallback(
     (next: boolean): void => {
-      daemonInspectDirtyRef.current = true;
       // Flipping the switch always writes an EXPLICIT boolean, never back to
       // `null`. Touching it is the choice; leaving it alone is what keeps the
       // per-build default. Writing `null` here would make the toggle
@@ -1454,7 +1498,7 @@ export function Settings({
       setCodeModeBridges((current) => ({ ...current, [bridge]: on }));
       setError(null);
       void saveState.save
-        .track(() =>
+        .track([`codeModeBridges:${bridge}`], () =>
           window.geniro.patchSettings({ codeModeBridges: { [bridge]: on } }),
         )
         .catch((err: unknown) => {
@@ -1473,16 +1517,22 @@ export function Settings({
    */
   const onToggleAgentOption = useLatestCallback(
     (kind: CliKind, id: string, next: boolean): void => {
-      setAgentOptions((prev) => {
-        const updated: Partial<Record<CliKind, Record<string, boolean>>> = {
-          ...prev,
-          [kind]: { ...prev[kind], [id]: next },
-        };
-        void persist({ agentOptions: updated });
-        return updated;
+      const flip = (held: AgentOptions): AgentOptions => ({
+        ...held,
+        [kind]: { ...held[kind], [id]: next },
       });
+      setAgentOptions(flip);
+      setError(null);
+      void saveState.save
+        .track([`agentOptions:${kind}:${id}`], async () => {
+          const stored = await window.geniro.getSettings();
+          await window.geniro.updateSettings({
+            agentOptions: flip(stored.agentOptions ?? {}),
+          });
+        })
+        .catch(showError);
     },
-    [persist],
+    [saveState.save, showError],
   );
 
   return (
@@ -1530,7 +1580,7 @@ export function Settings({
                 title="Back to Settings"
                 aria-label="Back to Settings"
                 onClick={() => onSectionOpenChange?.(false)}
-                className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline">
+                className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline max-sm:size-touch">
                 <ChevronLeft aria-hidden="true" className="size-[20px]" />
               </button>
             </TitleLine>
@@ -1544,7 +1594,10 @@ export function Settings({
             </div>
             <TitleLine className="ml-auto">{headerSaveState}</TitleLine>
           </header>
-          <div ref={scrollRef} className={PAGE_BODY_SCROLL}>
+          <div
+            ref={scrollRef}
+            data-slot="settings-pane"
+            className={PAGE_BODY_SCROLL}>
             <div
               className={cn(
                 contentColumn,
@@ -1553,7 +1606,20 @@ export function Settings({
               <p className="text-[13px] leading-[1.5] text-muted-foreground max-sm:hidden">
                 {SECTION_LEAD[section]}
               </p>
-              {section === 'agents' ? (
+              {!settingsRead && OWN_SECTIONS.includes(section) ? (
+                settingsReadError === null ? (
+                  <LoadingState className="h-auto">
+                    Loading settings…
+                  </LoadingState>
+                ) : (
+                  <LoadFailed
+                    className="h-auto"
+                    what="your settings"
+                    message={settingsReadError}
+                    onRetry={readSettings}
+                  />
+                )
+              ) : section === 'agents' ? (
                 <SettingsGroups>
                   {/* The sign-in's own error lives in its progress panel — but a sign-in that
           failed to START has no panel to live in, and would otherwise be a
@@ -1580,12 +1646,11 @@ export function Settings({
                       clis={clis}
                       open={open}
                       onToggle={toggle}
-                      binaryPaths={binaryPaths}
-                      onBinaryPathChange={(kind, value) => {
-                        binaryPaths.set((prev) => ({ ...prev, [kind]: value }));
-                        schedulePathPersist();
-                      }}
+                      binaryPaths={binaryPaths.shown}
+                      onBinaryPathChange={binaryPaths.edit}
+                      onBinaryPathCommit={(kind) => void commitBinaryPath(kind)}
                       onBrowse={(kind) => void browse(kind)}
+                      pathLocked={remote}
                       // Withheld until the daemon answers: `AgentConfigList` renders no
                       // control for an absent handler, which is the honest state on a slow
                       // launch. Passed unconditionally, the button would resolve nothing
@@ -1595,7 +1660,9 @@ export function Settings({
                         apis ? (kind) => void signInToCli(kind) : undefined
                       }
                       onSignOut={
-                        apis ? (kind) => void signOutFromCli(kind) : undefined
+                        apis && !remote
+                          ? (kind) => void signOutFromCli(kind)
+                          : undefined
                       }
                       // The press is answered before the daemon replies. That reply is
                       // held until the CLI prints its URL — measured at 4001ms — and the
@@ -1652,74 +1719,61 @@ export function Settings({
                           kind,
                           configDirCapability.unavailableReasonFor(kind) ===
                           null ? (
-                            !settingsRead ? (
-                              <LoadingState className="h-auto p-[8px]">
-                                Loading configurations…
-                              </LoadingState>
-                            ) : (
-                              <ConfigProfileList
-                                agent={kind}
-                                profiles={configProfiles.filter(
-                                  (profile) => profile.agent === kind,
-                                )}
-                                onChange={(next) =>
-                                  persistConfigProfiles(
-                                    [
-                                      ...configProfiles.filter(
-                                        (profile) => profile.agent !== kind,
-                                      ),
-                                      ...next,
-                                    ],
-                                    configProfiles,
-                                  )
-                                }
-                                onPickDirectory={() =>
-                                  window.geniro.pickProjectFolder()
-                                }
-                                // Withheld until the daemon answers, on the card's
-                                // own rule above: an absent handler renders no
-                                // control, which is the honest state on a slow launch.
-                                onSignIn={
-                                  apis
-                                    ? (dir) => void signInToCli(kind, dir)
-                                    : undefined
-                                }
-                                onSignOut={
-                                  apis
-                                    ? (dir) => void signOutFromCli(kind, dir)
-                                    : undefined
-                                }
-                                onCreateNew={
-                                  apis && !remote
-                                    ? () => setNewConfigFor(kind)
-                                    : undefined
-                                }
-                                signingIn={login.starting?.configDir ?? null}
-                                // The progress panel is the CARD's, drawn under this
-                                // list for every sign-in on it — so a flow still
-                                // RUNNING there blocks a row as much as one starting.
-                                // A FINISHED one does not: the panel stays up until
-                                // Dismiss, so blocking on it would leave every row
-                                // dead after the first sign-in succeeded.
-                                busy={
-                                  login.starting !== null ||
-                                  (login.login !== null &&
-                                    !isLoginOver(login.login.session))
-                                }
-                                logins={
-                                  clis?.find((cli) => cli.kind === kind)
-                                    ?.profileLogins
-                                }
-                                unreadable={
-                                  clis?.find((cli) => cli.kind === kind)
-                                    ?.unreadableProfiles
-                                }
-                                accounts={
-                                  clis?.find((cli) => cli.kind === kind)
-                                    ?.profileAccounts
-                                }
-                              />
-                            )
+                            <ConfigProfileList
+                              agent={kind}
+                              installed={hasCliProgram(clis, kind)}
+                              profiles={configProfiles.filter(
+                                (profile) => profile.agent === kind,
+                              )}
+                              onChange={(id, edit) =>
+                                editConfigProfiles(kind, id, edit)
+                              }
+                              onPickDirectory={() =>
+                                window.geniro.pickProjectFolder()
+                              }
+                              // Withheld until the daemon answers, on the card's
+                              // own rule above: an absent handler renders no
+                              // control, which is the honest state on a slow launch.
+                              onSignIn={
+                                apis
+                                  ? (dir) => void signInToCli(kind, dir)
+                                  : undefined
+                              }
+                              onSignOut={
+                                apis && !remote
+                                  ? (dir) => void signOutFromCli(kind, dir)
+                                  : undefined
+                              }
+                              onCreateNew={
+                                apis && !remote
+                                  ? () => setNewConfigFor(kind)
+                                  : undefined
+                              }
+                              signingIn={login.starting?.configDir ?? null}
+                              // The progress panel is the CARD's, drawn under this
+                              // list for every sign-in on it — so a flow still
+                              // RUNNING there blocks a row as much as one starting.
+                              // A FINISHED one does not: the panel stays up until
+                              // Dismiss, so blocking on it would leave every row
+                              // dead after the first sign-in succeeded.
+                              busy={
+                                login.starting !== null ||
+                                (login.login !== null &&
+                                  !isLoginOver(login.login.session))
+                              }
+                              logins={
+                                clis?.find((cli) => cli.kind === kind)
+                                  ?.profileLogins
+                              }
+                              unreadable={
+                                clis?.find((cli) => cli.kind === kind)
+                                  ?.unreadableProfiles
+                              }
+                              accounts={
+                                clis?.find((cli) => cli.kind === kind)
+                                  ?.profileAccounts
+                              }
+                            />
                           ) : null,
                         ]),
                       )}
@@ -1899,7 +1953,7 @@ export function Settings({
                           <LiveInput
                             id="settings-reply-language"
                             className="w-full"
-                            text={replyLanguage}
+                            text={language.text}
                             maxLength={REPLY_LANGUAGE_MAX_LENGTH}
                             onChange={(event) =>
                               language.schedule(event.target.value)
@@ -1926,7 +1980,7 @@ export function Settings({
                         <LiveExpandableTextarea
                           id="settings-custom-instructions"
                           title="Custom instructions"
-                          text={customInstructions}
+                          text={instructions.text}
                           onChange={instructions.schedule}
                           rows={4}
                           placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
@@ -1938,25 +1992,39 @@ export function Settings({
                             it or paste as plain text.
                           </ErrorText>
                         ) : null}
-                        <div className="flex items-start justify-between gap-[12px]">
-                          <p className="min-w-0 text-[12px] leading-[17px] text-hint">
-                            {
-                              INSTRUCTIONS_SETTINGS.customInstructions
-                                .description
-                            }
-                          </p>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="shrink-0"
-                            disabled={forgetting || apis === null}
-                            title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
-                            onClick={() => void forgetExistingInstructions()}>
-                            {forgetting
-                              ? 'Removing…'
-                              : 'Remove from existing chats'}
-                          </Button>
+                        {/* The warning takes the hint's place in one cell, so nothing below moves. */}
+                        <div className="grid">
+                          {instructions.changedElsewhere ? (
+                            <TextChangedElsewhere
+                              className="col-start-1 row-start-1 self-start"
+                              onKeepMine={instructions.keepMine}
+                            />
+                          ) : null}
+                          <div
+                            inert={instructions.changedElsewhere}
+                            className={cn(
+                              'col-start-1 row-start-1 flex items-start justify-between gap-[12px]',
+                              instructions.changedElsewhere && 'invisible',
+                            )}>
+                            <p className="min-w-0 text-[12px] leading-[17px] text-hint">
+                              {
+                                INSTRUCTIONS_SETTINGS.customInstructions
+                                  .description
+                              }
+                            </p>
+                            <ConfirmActionButton
+                              variant="ghost"
+                              className="shrink-0"
+                              disabled={apis === null}
+                              title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
+                              question="Remove instructions from existing chats?"
+                              description="Every chat and team run that already started stops getting the instructions it began with. The text here and new chats are not changed. This can’t be undone."
+                              confirmLabel="Remove"
+                              busyLabel="Removing…"
+                              onConfirm={forgetExistingInstructions}>
+                              Remove from existing chats
+                            </ConfirmActionButton>
+                          </div>
                         </div>
                         {forgetResult ? (
                           <p className="text-xs text-muted-foreground">
@@ -2006,11 +2074,16 @@ export function Settings({
                           id="settings-command-center-instructions"
                           title="Command center instructions"
                           ariaLabel="Command center instructions"
-                          text={commandCenterInstructions}
+                          text={commandCenter.text}
                           onChange={commandCenter.schedule}
                           rows={3}
                           placeholder="e.g. Lead with the threads that need you. Keep each summary to three lines."
                         />
+                        {commandCenter.changedElsewhere ? (
+                          <TextChangedElsewhere
+                            onKeepMine={commandCenter.keepMine}
+                          />
+                        ) : null}
                         {hasCommandCenterControlChars ? (
                           <ErrorText>
                             Contains invisible control characters — not saved.
@@ -2118,8 +2191,13 @@ export function Settings({
                       lands under this row's description, never under an unrelated one. */}
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.delivery)}
+                        hint={
+                          remote ? undefined : GENERAL_SETTINGS.delivery.hint
+                        }
                         description={
-                          notificationTestResult ? (
+                          remote ? (
+                            'Check delivery in Geniro on your Mac.'
+                          ) : notificationTestResult ? (
                             <span
                               data-slot="notification-test-result"
                               className={
@@ -2131,28 +2209,30 @@ export function Settings({
                             </span>
                           ) : undefined
                         }>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
-                          onClick={() =>
-                            void window.geniro.openNotificationSettings()
-                          }>
-                          <ExternalLink aria-hidden="true" />
-                          macOS settings
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={notificationTest === 'testing'}
-                          title="Post one notification now to check that macOS shows Geniro's banners."
-                          onClick={onTestNotification}>
-                          {notificationTest === 'testing'
-                            ? 'Sending…'
-                            : 'Send a test'}
-                        </Button>
+                        {remote ? null : (
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
+                              onClick={() =>
+                                void window.geniro.openNotificationSettings()
+                              }>
+                              <ExternalLink aria-hidden="true" />
+                              macOS settings
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              busy={notificationTest === 'testing'}
+                              title="Post one notification now to check that macOS shows Geniro's banners."
+                              onClick={onTestNotification}>
+                              Send a test
+                            </Button>
+                          </>
+                        )}
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
@@ -2260,8 +2340,17 @@ export function Settings({
                             </span>
                           ) : undefined
                         }>
-                        {updatePhase === 'downloading' ||
-                        updatePhase === 'installing' ? (
+                        {remote &&
+                        (updatePhase === 'downloading' ||
+                          updatePhase === 'installing' ||
+                          updatePhase === 'ready' ||
+                          (updatePhase === 'available' &&
+                            update.state?.canInstall)) ? (
+                          <span className="shrink-0 text-[12.5px] text-muted-foreground">
+                            Update it on your Mac.
+                          </span>
+                        ) : updatePhase === 'downloading' ||
+                          updatePhase === 'installing' ? (
                           <Button
                             type="button"
                             variant="default"
@@ -2279,7 +2368,7 @@ export function Settings({
                             type="button"
                             variant="secondary"
                             size="sm"
-                            disabled={updatePhase === 'checking'}
+                            busy={updatePhase === 'checking'}
                             title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
                             onClick={() => void update.check()}>
                             Check now
@@ -2335,12 +2424,12 @@ export function Settings({
               ) : section === 'fast-actions' ? (
                 <FastActionsPane
                   actions={fastActions}
-                  loaded={settingsRead}
                   onSave={saveFastAction}
                   onDelete={deleteFastAction}
+                  onConflict={setActionConflict}
                 />
               ) : section === 'remote-access' ? (
-                <RemoteAccess />
+                <RemoteAccess onTurnedOff={() => setRemoteAccessOn(false)} />
               ) : section === 'sharing' ? (
                 <Sharing api={apis?.shares ?? null} />
               ) : section === 'storage' ? (
@@ -2388,11 +2477,15 @@ export function Settings({
                     onMcpAddRequestDone?.();
                   }}
                 />
+              ) : section === 'git-commits' ? (
+                <GitCommits teamsApi={apis?.teams ?? null} />
               ) : section === 'search' ? (
                 <SearchSettings
                   api={apis?.embeddings ?? null}
                   events={client}
                 />
+              ) : section === 'voice' ? (
+                <VoiceSettings />
               ) : section === 'changelog' ? (
                 <ChangelogPage
                   releases={CHANGELOG}

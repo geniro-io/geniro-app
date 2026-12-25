@@ -49,6 +49,25 @@ export const Playground: Story = {
   render: () => <DialogDemo />,
 };
 
+/** A request of the dialog's own is on its way: the ✕ is dimmed like Cancel beside it, and Escape, the backdrop and the tab bar leave the window open until it answers. */
+export const CloseHeld: Story = {
+  parameters: { docs: { description: { story: PORTAL_NOTE } } },
+  args: {
+    closeHeld: true,
+    title: 'Move stage',
+    children: (
+      <div className="flex items-center justify-end gap-[8px]">
+        <Button variant="secondary" size="sm" disabled>
+          Cancel
+        </Button>
+        <Button size="sm" busy>
+          Move
+        </Button>
+      </div>
+    ),
+  },
+};
+
 /** The sheet's question window: what happens, then the close control. */
 export const Sheet: Story = {
   parameters: { docs: { description: { story: PORTAL_NOTE } } },

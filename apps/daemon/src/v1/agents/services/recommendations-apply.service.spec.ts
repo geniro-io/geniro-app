@@ -236,6 +236,35 @@ describe('RecommendationsApplyService.apply', () => {
       },
     );
 
+    const RULE_MOVE: RecommendationsPayload = {
+      ...CARD,
+      items: [
+        item('W-1', 'Take the acme rule out of the team'),
+        {
+          ...item('P-1', 'Give the acme rule to its project'),
+          target: 'project',
+          location: 'p-acme',
+          evidence: [],
+          sources: [{ path: 'members/reviewer/instructions', quote: 'acme' }],
+          movesWith: 'W-1',
+        },
+      ],
+    };
+
+    it.each([[['W-1']], [['P-1']]])(
+      'refuses %j of a rule moving into a project alone, sending nothing',
+      async (ids) => {
+        const { service, sendMessage } = build({
+          card: { payload: JSON.stringify(RULE_MOVE) },
+        });
+
+        await expect(
+          service.apply('run-1', { cardSeq: 9, ids, clientMessageId: 'c' }),
+        ).rejects.toMatchObject({ errorCode: 'MOVE_SPLIT' });
+        expect(sendMessage).not.toHaveBeenCalled();
+      },
+    );
+
     it('sends both sides, naming the document and what it moves with', async () => {
       const { service, sendMessage } = build({
         card: { payload: JSON.stringify(MOVE) },
@@ -328,14 +357,6 @@ describe('RecommendationsApplyService.keep', () => {
       ids: ['W-1', 'R-1'],
       action: 'report',
     });
-  });
-
-  it("keeps a team builder chat's card too", async () => {
-    const { service, recordApply } = build({ analysis: false, builder: true });
-
-    await service.keep('analysis', 5);
-
-    expect(recordApply).toHaveBeenCalledTimes(1);
   });
 
   it.each([

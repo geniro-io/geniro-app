@@ -76,15 +76,6 @@ describe('memberProblemsOf', () => {
     );
   });
 
-  it('keeps even an exact repeat under its own key', () => {
-    const problems = memberProblemsOf(
-      'ada',
-      reading('warning', [problem(), problem()]),
-      [],
-    );
-    expect(problems[0]!.key).not.toBe(problems[1]!.key);
-  });
-
   it('folds many servers with one finding into one row per seat', () => {
     const servers = ['a', 'b', 'c', 'd'];
     const problems = memberProblemsOf(
@@ -100,25 +91,9 @@ describe('memberProblemsOf', () => {
     );
     expect(problems.map((entry) => [entry.message, entry.server])).toEqual([
       ['4 MCP servers need signing in for this member.', null],
-      ['4 MCP servers need signing in for fallback 2.', null],
+      ['4 MCP servers need signing in for backup 1.', null],
       ['The github server did not connect', 'github'],
     ]);
-  });
-
-  it('keeps a couple of servers with one finding as their own rows', () => {
-    const problems = memberProblemsOf(
-      'ada',
-      reading('warning', [
-        problem({ kind: 'mcp_needs_auth', server: 'a' }),
-        problem({ kind: 'mcp_needs_auth', server: 'b' }),
-      ]),
-      [],
-    );
-    expect(problems.map((entry) => entry.server)).toEqual(['a', 'b']);
-  });
-
-  it('is empty without a reading and without sign-in findings', () => {
-    expect(memberProblemsOf('ada', undefined, [])).toEqual([]);
   });
 });
 

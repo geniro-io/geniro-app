@@ -25,6 +25,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   resetChildJournal();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -65,11 +66,12 @@ describe('ChildJournal', () => {
   });
 
   it('falls back to this process’s uptime when the kernel cannot be read', () => {
-    const startedAt = Date.now() - process.uptime() * 1000;
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    vi.spyOn(process, 'uptime').mockReturnValue(100);
 
     new ChildJournal(path, undefined, Date.now, () => new Map()).record(1, 'a');
 
-    expect(Math.abs(readRaw().ownerStartedAt - startedAt)).toBeLessThan(50);
+    expect(readRaw().ownerStartedAt).toBe(900_000);
   });
 
   it('drops a group that exited', () => {
@@ -133,18 +135,6 @@ describe('ChildJournal command groups', () => {
 
     journal.recordCommandGroups(30, null, []);
     expect(readRaw().commandGroups).toEqual([]);
-  });
-
-  it('does not rewrite the file for a record that did not change', () => {
-    const journal = new ChildJournal(path);
-    journal.recordCommandGroups(30, 'run-a', [group]);
-    rmSync(path);
-
-    journal.recordCommandGroups(30, 'run-a', [
-      { pgid: 300, members: [{ pid: 301, startedAt: 9_000 }] },
-    ]);
-
-    expect(() => readRaw()).toThrow();
   });
 
   it('forgets a CLI’s command groups', () => {

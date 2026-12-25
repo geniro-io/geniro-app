@@ -15,9 +15,11 @@ import { type RemoteAccessState, TUNNEL_OFF } from '../shared/remote';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
+import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import type * as taskRunStartModule from './task-run-start';
 import type { RunStartDeps } from './task-run-start';
+import { unsavedEdits } from './unsaved-edits';
 import type * as worktreeServiceModule from './worktree-service';
 
 type IpcHandler = (event: unknown, ...args: unknown[]) => unknown;
@@ -96,10 +98,23 @@ const mocks = vi.hoisted(() => {
       checker: null,
     },
     knowledge: { enabled: true, agentWrites: 'review' },
+    voiceInput: {
+      mode: 'offer',
+      language: 'auto',
+      microphoneId: null,
+      microphoneName: null,
+      words: [],
+    },
     semanticSearch: {
       enabled: false,
       sources: { memory: true, knowledge: true, chats: true },
       chatWindowDays: null,
+    },
+    commitAttribution: {
+      mode: 'coauthor',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      agentTrailer: false,
     },
     resourceAlerts: {
       enabled: true,
@@ -465,6 +480,19 @@ describe('registerIpc daemon configuration refresh', () => {
     });
   });
 
+  it('a page’s settings write never switches voice input: only main’s own switch does', async () => {
+    const held = mocks.readSettings().voiceInput;
+    await handler(IPC.updateSettings)(event, {
+      voiceInput: { ...held, mode: 'on', language: 'ru' },
+    });
+
+    expect(mocks.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        voiceInput: { ...held, language: 'ru' },
+      }),
+    );
+  });
+
   it('re-arms automatic update checks the moment the toggle is flipped', async () => {
     await handler(IPC.updateSettings)(event, { checkForUpdates: true });
 
@@ -477,7 +505,7 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(updateStart).toHaveBeenCalledWith(false);
 
     // An unrelated setting must not restart the schedule — that would reset
-    // the interval on every keystroke-debounced binary-path save.
+    // the interval on every saved binary path.
     updateStart.mockClear();
     await handler(IPC.updateSettings)(event, { notificationsEnabled: false });
     expect(updateStart).not.toHaveBeenCalled();
@@ -507,7 +535,7 @@ describe('registerIpc daemon configuration refresh', () => {
     );
 
     await handler(IPC.updateSettings)(event, {
-      cliPaths: { claude: '/opt/claude' },
+      cliPaths: { claude: '/bin/sh' },
     });
 
     expect(afterRestart).toHaveBeenCalledWith(
@@ -517,7 +545,7 @@ describe('registerIpc daemon configuration refresh', () => {
 
   it('restarts after CLI path settings change, but not unrelated settings', async () => {
     await handler(IPC.updateSettings)(event, {
-      cliPaths: { claude: '/opt/claude' },
+      cliPaths: { claude: '/bin/sh' },
     });
     expect(restart).toHaveBeenCalledOnce();
     expect(mocks.sendToWindow).toHaveBeenCalledWith(
@@ -528,6 +556,33 @@ describe('registerIpc daemon configuration refresh', () => {
     restart.mockClear();
     await handler(IPC.updateSettings)(event, { checkForUpdates: false });
     expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('refuses a path no program runs at before it writes or restarts anything', async () => {
+    mocks.updateSettings.mockClear();
+    restart.mockClear();
+
+    await expect(
+      handler(IPC.updateSettings)(event, {
+        cliPaths: { claude: '/opt/cla' },
+      }),
+    ).rejects.toThrow('/opt/cla is not a program Geniro can run');
+
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('saves one agent’s path while another’s saved program is gone', async () => {
+    mocks.readSettings.mockReturnValueOnce({
+      ...mocks.settings,
+      cliPaths: { codex: '/gone/codex' },
+    });
+
+    await handler(IPC.updateSettings)(event, {
+      cliPaths: { codex: '/gone/codex', claude: '/bin/sh' },
+    });
+
+    expect(restart).toHaveBeenCalledOnce();
   });
 
   it('keeps the search-by-meaning switch as main holds it when the page saves the sources or the window', async () => {
@@ -926,6 +981,26 @@ describe('registerIpc line-measurement flush', () => {
       handler(IPC.lineMeasurementsFlushed)({ sender: { id: 7 } }, ''),
     ).toThrow(ZodError);
   });
+
+  it('hands the quit what a window could not save', async () => {
+    const settled = unsavedEdits.request(
+      [
+        {
+          id: 7,
+          send: (requestId: string) => {
+            queueMicrotask(() =>
+              handler(IPC.editsSaved)({ sender: { id: 7 } }, requestId, [
+                'the team “Dev Team”',
+              ]),
+            );
+          },
+        },
+      ],
+      () => undefined,
+    );
+
+    expect(await settled).toEqual(['the team “Dev Team”']);
+  });
 });
 
 describe('registerIpc remote-access channels', () => {
@@ -965,6 +1040,7 @@ describe('registerIpc remote-access channels', () => {
     state: vi.fn(() => rawState),
     regenerateCode: vi.fn(() => rawState),
     revokeDevice: vi.fn(() => rawState),
+    sync: vi.fn(async () => undefined),
   };
   let registry: ReturnType<typeof registerIpc>;
 
@@ -978,6 +1054,25 @@ describe('registerIpc remote-access channels', () => {
       noTerminals,
       () => remoteAccess as unknown as RemoteAccess,
     );
+  });
+
+  it('turns remote access off at once for the Mac, and only after the answer for a paired device', async () => {
+    const off = { remoteAccessEnabled: false };
+    await handler(IPC.updateSettings)({}, off);
+    expect(remoteAccess.sync).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    try {
+      const { runLeft } = await answerRemotely(async () =>
+        handler(IPC.updateSettings)({}, off),
+      );
+      runLeft();
+      expect(remoteAccess.sync).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(REMOTE_ANSWER_GRACE_MS);
+      expect(remoteAccess.sync).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // The DESKTOP call — through the plain handler, as `ipc.ts` itself invokes
@@ -1375,7 +1470,11 @@ describe('registerIpc startTaskRun', () => {
       { taskId: 't1', from: 'todo' },
     );
 
-    expect(result).toEqual({ ok: false, error: 'the daemon is not running' });
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+    });
     expect(cardStarts.startCardPress).not.toHaveBeenCalled();
   });
 
@@ -1521,12 +1620,14 @@ describe('registerIpc browser channels', () => {
   const noteUserAddress = vi.fn();
   const labelTab = vi.fn();
   const focusActiveTab = vi.fn();
+  const setPaneInUse = vi.fn();
   const browser = {
     setBounds,
     openTab,
     noteUserAddress,
     labelTab,
     focusActiveTab,
+    setPaneInUse,
   };
 
   beforeEach(() => {
@@ -1573,6 +1674,21 @@ describe('registerIpc browser channels', () => {
     expect(mocks.fromWebContents).toHaveBeenCalledWith(sender);
     expect(setBounds).toHaveBeenNthCalledWith(1, 'run-1', bounds, { sender });
     expect(setBounds).toHaveBeenNthCalledWith(2, 'run-1', null, { sender });
+  });
+
+  it("tells the browser whose pane the user is in, by the sender's own window, refusing a malformed run id", () => {
+    const sender = { id: 7 };
+
+    handler(IPC.browserPaneInUse)({ sender }, 'run-1');
+    handler(IPC.browserPaneInUse)({ sender }, null);
+
+    expect(setPaneInUse.mock.calls).toEqual([
+      ['run-1', sender],
+      [null, sender],
+    ]);
+    expect(() => handler(IPC.browserPaneInUse)({ sender }, 42)).toThrow(
+      ZodError,
+    );
   });
 
   it('labels a tab as the user and refuses a colour outside the palette', () => {
@@ -1624,5 +1740,99 @@ describe('registerIpc browser channels', () => {
     expect(() =>
       handler(IPC.browserNavigate)({}, 'run-1', 't1', 'a'.repeat(8193)),
     ).toThrow(ZodError);
+  });
+});
+
+describe('registerIpc daemon start and the autopilot', () => {
+  const daemonHandle = {
+    host: '127.0.0.1',
+    port: 47615,
+    token: 'tok',
+    version: '0.1.0',
+    startedAt: '2026-12-18T12:00:00.000Z',
+  };
+
+  const register = (
+    start: () => Promise<typeof daemonHandle>,
+    nudgeAutopilot?: () => void,
+    remoteAccess?: () => RemoteAccess,
+  ): ReturnType<typeof registerIpc> => {
+    vi.clearAllMocks();
+    mocks.handlers.clear();
+    return registerIpc(
+      { start, getHandle: () => null } as unknown as DaemonSupervisor,
+      {} as UpdateService,
+      {} as SearchModelService,
+      noTerminals,
+      remoteAccess,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      nudgeAutopilot,
+    );
+  };
+
+  const startPhases = (): unknown[] =>
+    mocks.sendToWindow.mock.calls
+      .filter(([channel]) => channel === IPC.onDaemonStarting)
+      .map((call: unknown[]) => call[1]);
+
+  it('tells every window a start began and that it started, whoever asked for it', async () => {
+    register(() => Promise.resolve(daemonHandle));
+
+    await expect(handler(IPC.ensureDaemon)({})).resolves.toEqual(daemonHandle);
+
+    expect(startPhases()).toEqual([
+      'starting',
+      'starting',
+      'started',
+      'started',
+    ]);
+  });
+
+  it('tells every window a start failed, and still hands the caller the reason', async () => {
+    register(() => Promise.reject(new Error('the daemon exited (code 1)')));
+
+    await expect(handler(IPC.ensureDaemon)({})).rejects.toThrow(
+      'the daemon exited (code 1)',
+    );
+
+    expect(startPhases()).toEqual(['starting', 'starting', 'failed', 'failed']);
+  });
+
+  it('tells paired devices the same start phases it tells the windows', async () => {
+    const told: string[] = [];
+    const remoteAccess = {
+      daemonStarting: (phase: string) => told.push(phase),
+    } as unknown as RemoteAccess;
+    register(
+      () => Promise.resolve(daemonHandle),
+      undefined,
+      () => remoteAccess,
+    );
+    await handler(IPC.ensureDaemon)({});
+
+    register(
+      () => Promise.reject(new Error('the daemon exited (code 1)')),
+      undefined,
+      () => remoteAccess,
+    );
+    await expect(handler(IPC.ensureDaemon)({})).rejects.toThrow();
+
+    expect(told).toEqual(['starting', 'started', 'starting', 'failed']);
+  });
+
+  it('sweeps the autopilot when the window asks, a channel a paired device may not call', async () => {
+    const nudgeAutopilot = vi.fn();
+    const registry = register(
+      () => Promise.resolve(daemonHandle),
+      nudgeAutopilot,
+    );
+
+    await handler(IPC.nudgeAutopilot)({});
+
+    expect(nudgeAutopilot).toHaveBeenCalledOnce();
+    expect(registry.get(IPC.nudgeAutopilot)?.policy.remote).toBe('deny');
   });
 });

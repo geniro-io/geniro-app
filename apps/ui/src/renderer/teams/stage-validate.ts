@@ -38,7 +38,7 @@ export interface StageValidation {
   warnings: StageIssue[];
 }
 
-/** TWIN PARSER: validateStages in apps/daemon/src/v1/teams/utils/stage-validate.ts. */
+/** TWIN PARSER: validateStages in apps/daemon/src/v1/teams/utils/stage-validate.ts, which names stages to agents by id where this one names them by title. */
 export function validateStages(team: {
   stages?: readonly TeamStage[] | undefined;
   members: readonly Pick<TeamMember, 'id'>[];
@@ -118,7 +118,7 @@ export function validateStages(team: {
   if (starts.length > 1) {
     errors.push({
       code: 'STAGE_MULTIPLE_STARTS',
-      message: `Only one stage may start the walk; ${starts.map((s) => `'${s.id}'`).join(', ')} are each named by no other stage`,
+      message: `Only one stage may start the walk; ${starts.map((s) => `“${stageTitle(s)}”`).join(', ')} are each named by no other stage`,
     });
     return { errors, warnings };
   }
@@ -127,22 +127,24 @@ export function validateStages(team: {
   if (cycle !== null) {
     errors.push({
       code: 'STAGE_CYCLE',
-      message: `The stages loop back on themselves: ${cycle.join(' → ')}`,
-      stageId: cycle[0],
+      message: `The stages loop back on themselves: ${cycle.map((s) => `“${stageTitle(s)}”`).join(' → ')}`,
+      stageId: cycle[0]!.id,
     });
   }
 
   return { errors, warnings };
 }
 
-function cycleIn(stages: readonly TeamStage[]): string[] | null {
+function cycleIn(stages: readonly TeamStage[]): TeamStage[] | null {
   const byId = new Map(stages.map((s) => [s.id, s]));
   const done = new Set<string>();
   const path: string[] = [];
   const onPath = new Set<string>();
-  const visit = (id: string): string[] | null => {
+  const visit = (id: string): TeamStage[] | null => {
     if (onPath.has(id)) {
-      return [...path.slice(path.indexOf(id)), id];
+      return [...path.slice(path.indexOf(id)), id].map((step) =>
+        byId.get(step)!,
+      );
     }
     if (done.has(id)) {
       return null;
@@ -216,22 +218,6 @@ export function validateStageFields(
     }
   }
   return issues;
-}
-
-export function stageIdFor(title: string, taken: ReadonlySet<string>): string {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, MAX_STAGE_ID_LENGTH)
-    .replace(/-+$/, '');
-  const base = slug === '' || /^[0-9]+$/.test(slug) ? `stage-${slug}` : slug;
-  let candidate = base.replace(/-+$/, '');
-  for (let n = 2; taken.has(candidate); n += 1) {
-    const suffix = `-${n}`;
-    candidate = `${base.slice(0, MAX_STAGE_ID_LENGTH - suffix.length)}${suffix}`;
-  }
-  return candidate;
 }
 
 export function stageTitle(stage: Pick<TeamStage, 'title'>): string {

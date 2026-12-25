@@ -8,7 +8,11 @@ import {
   requestAgentVocabulary,
   vocabularyPart,
 } from './agent-vocabulary-request';
-import { useAgentVocabulary, vocabularyVariant } from './use-agent-vocabulary';
+import {
+  PICKER_REFRESH_MS,
+  useAgentVocabulary,
+  vocabularyVariant,
+} from './use-agent-vocabulary';
 
 /**
  * The listing, plus whether it is still being FETCHED — the distinction an
@@ -79,6 +83,7 @@ export function useAgentEfforts(
     // previous model's levels from cache — which is the whole defect, moved
     // one layer up from the daemon.
     vocabularyVariant(model, configDir),
+    PICKER_REFRESH_MS,
   );
   const listing = items[0] ?? NOTHING_YET;
   // Memoized so the returned object is as stable as the listing inside it —

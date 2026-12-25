@@ -30,6 +30,7 @@ import {
 } from './__tests__/worktree-service-repo';
 import {
   prepareWorktree,
+  pruneDeletedCardWorktree,
   pruneWorktreeForTask,
   readRegistry,
   settleFinishedWorktree,
@@ -101,9 +102,44 @@ describe('pruneWorktreeForTask', () => {
     TIMEOUT_MS,
   );
 
+  it(
+    'KEEPS new files the user’s git is configured not to show',
+    async () => {
+      git(repo, 'config', 'status.showUntrackedFiles', 'no');
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      writeFileSync(join(made.path, 'unsaved.txt'), 'the only copy\n');
+
+      await expect(pruneWorktreeForTask('t1')).resolves.toBe(false);
+
+      expect(existsSync(join(made.path, 'unsaved.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
   it('answers false for a task this app never made a worktree for', async () => {
     await expect(pruneWorktreeForTask('never')).resolves.toBe(false);
   });
+
+  it(
+    'leaves the project folder, its changes and its branch alone when a card that worked there ends',
+    async () => {
+      await prepareWorktree({ taskId: 'other', folder: repo });
+      writeFileSync(join(repo, 'unsaved.txt'), 'the user’s own\n');
+      const before = git(repo, 'status', '--porcelain');
+      const head = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD', 'HEAD');
+
+      await expect(pruneWorktreeForTask('t1')).resolves.toBe(false);
+      await settleWorktreeForTask('t1');
+      await settleFinishedWorktree('t1', async (ids) => new Set(ids));
+
+      expect(readFileSync(join(repo, 'unsaved.txt'), 'utf8')).toBe(
+        'the user’s own\n',
+      );
+      expect(git(repo, 'status', '--porcelain')).toBe(before);
+      expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD', 'HEAD')).toBe(head);
+    },
+    TIMEOUT_MS,
+  );
 
   it(
     'KEEPS a clean worktree on a DETACHED HEAD, whose commits nothing else reaches',
@@ -166,6 +202,63 @@ describe('pruneWorktreeForTask', () => {
       await expect(pruneWorktreeForTask('t1')).resolves.toBe(false);
 
       expect(existsSync(join(target, 'inner', 'precious.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('pruneDeletedCardWorktree', () => {
+  it(
+    'keeps the worktree of a deleted card an agent still works in, and removes it once the daemon calls it free',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => new Set<string>()),
+      ).resolves.toBe(false);
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => null),
+      ).resolves.toBe(false);
+      await expect(
+        pruneDeletedCardWorktree('t1', async () => {
+          throw new Error('daemon gone');
+        }),
+      ).resolves.toBe(false);
+      expect(existsSync(made.path)).toBe(true);
+
+      await expect(
+        pruneDeletedCardWorktree('t1', async (ids) => new Set(ids)),
+      ).resolves.toBe(true);
+      expect(existsSync(made.path)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'asks the daemon and removes in one turn, so nobody is handed the worktree between the two',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      let answer: (finished: ReadonlySet<string>) => void = () => undefined;
+      const pruned = pruneDeletedCardWorktree(
+        't1',
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const handed = prepareWorktree({ taskId: 't1', folder: repo });
+      const first = await Promise.race([
+        handed,
+        new Promise<null>((resolve) => {
+          setTimeout(() => resolve(null), 300);
+        }),
+      ]);
+      answer(new Set(['t1']));
+
+      await expect(pruned).resolves.toBe(true);
+      expect(first).toBeNull();
+      expect((await handed).reused).toBe(false);
+      expect(existsSync(made.path)).toBe(true);
     },
     TIMEOUT_MS,
   );
@@ -380,6 +473,190 @@ describe('settleWorktreeForTask', () => {
         git(repo, 'log', '-1', '--format=%s', 'somebody-elses').trim(),
       ).toBe('first');
       expect(existsSync(join(made.path, 'work.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('a repository the agent made inside its worktree', () => {
+  const kept = { removed: false, committed: false };
+
+  /** The card's worktree, cut from a repository that tracks `package/` and ignores `cache/`. */
+  const worktreeOf = async (): Promise<string> => {
+    mkdirSync(join(repo, 'package'));
+    writeFileSync(join(repo, 'package', 'part.txt'), 'tracked\n');
+    writeFileSync(join(repo, '.gitignore'), 'cache/\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'a package and an ignored folder');
+    return (await prepareWorktree({ taskId: 't1', folder: repo })).path;
+  };
+
+  it.each([
+    ['a new folder', 'services/new-service'],
+    ['a folder the card’s repository already tracks', 'package'],
+    ['a folder .gitignore excludes', 'cache/tool'],
+  ])(
+    'is KEPT with the worktree of a finished card, commits and all, in %s',
+    async (_where, folder) => {
+      const inner = join(await worktreeOf(), folder);
+      cleanRepoAt(inner, 'part.txt');
+      const commit = git(inner, 'rev-parse', 'HEAD').trim();
+      const before = git(repo, 'rev-parse', 'geniro/task-t1').trim();
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+
+      expect(git(inner, 'cat-file', '-t', commit).trim()).toBe('commit');
+      expect(git(repo, 'rev-parse', 'geniro/task-t1').trim()).toBe(before);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is KEPT when the agent committed the link itself and the tree is clean',
+    async () => {
+      const path = await worktreeOf();
+      const inner = join(path, 'new-service');
+      cleanRepoAt(inner, 'server.txt');
+      git(path, '-c', 'advice.addEmbeddedRepo=false', 'add', '.');
+      git(path, 'commit', '-q', '-m', 'add the service');
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+
+      expect(existsSync(join(inner, 'server.txt'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each([
+    ['a clean clone', 'cache/tool', ['clone', '-q']],
+    ['a bare repository', 'cache/mirror.git', ['clone', '-q', '--mirror']],
+    [
+      'a mirror a package manager keeps',
+      'cache/.build/repositories/dep-1',
+      ['clone', '-q', '--mirror'],
+    ],
+    [
+      'a dependency a build tool cloned',
+      'cache/_deps/library-src',
+      ['clone', '-q'],
+    ],
+  ])(
+    'is KEPT when it is %s in an ignored folder, which may hold the last copy of a commit',
+    async (_what, folder, clone) => {
+      const inner = join(await worktreeOf(), folder);
+      git(repo, ...clone, repo, inner);
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+
+      expect(git(inner, 'cat-file', '-t', 'HEAD').trim()).toBe('commit');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is KEPT when it is a linked worktree, whose unsaved and ignored files are here alone',
+    async () => {
+      const path = await worktreeOf();
+      const linked = join(path, 'cache', 'linked');
+      git(path, 'worktree', 'add', '-q', '-b', 'side', linked);
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual(kept);
+
+      expect(existsSync(join(linked, 'README.md'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'does not hold the worktree back when only a broken .git file or a folder named like git’s own is there',
+    async () => {
+      const path = await worktreeOf();
+      const published = join(path, 'cache', 'published');
+      mkdirSync(join(published, 'objects'), { recursive: true });
+      writeFileSync(
+        join(published, '.git'),
+        'gitdir: ../../.git/modules/published\n',
+      );
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
+        removed: true,
+        committed: false,
+      });
+
+      expect(existsSync(path)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe('two callers at one worktree', () => {
+  /**
+   * Put a `git` ahead of the real one that stops a removal half way: the
+   * worktree's tracked file is gone, the rest still stands.
+   */
+  const slowRemoval = (worktree: string): (() => Promise<void>) => {
+    const bin = join(mocks.userData, 'bin');
+    const halfWay = join(bin, 'half-way');
+    const path = process.env.PATH ?? '';
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'git'),
+      [
+        '#!/bin/sh',
+        'case " $* " in',
+        '  *" worktree remove "*)',
+        `    rm -f "${worktree}/README.md"`,
+        `    : > "${halfWay}"`,
+        '    sleep 1',
+        '    ;;',
+        'esac',
+        `PATH='${path}' exec git "$@"`,
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'git'), 0o755);
+    vi.stubEnv('PATH', `${bin}:${path}`);
+    return () =>
+      vi.waitFor(() => {
+        expect(existsSync(halfWay)).toBe(true);
+      });
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it(
+    'never commit the deletion of a finished card’s files while the first is removing them',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const before = git(repo, 'rev-parse', 'geniro/task-t1').trim();
+      const halfWay = slowRemoval(made.path);
+
+      const mac = settleWorktreeForTask('t1');
+      await halfWay();
+      const phone = settleWorktreeForTask('t1');
+
+      await expect(mac).resolves.toEqual({ removed: true, committed: false });
+      await phone;
+      expect(git(repo, 'rev-parse', 'geniro/task-t1').trim()).toBe(before);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'never hand a run the folder a collection is removing',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const halfWay = slowRemoval(made.path);
+
+      const collected = settleWorktreeForTask('t1');
+      await halfWay();
+      const run = await prepareWorktree({ taskId: 't1', folder: repo });
+      await collected;
+
+      expect(run.reused).toBe(false);
+      expect(existsSync(join(run.path, 'README.md'))).toBe(true);
     },
     TIMEOUT_MS,
   );

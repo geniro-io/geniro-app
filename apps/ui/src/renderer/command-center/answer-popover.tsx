@@ -7,8 +7,28 @@ import { ErrorText } from '../components/error-text';
 import { CARD_SCROLLER_CLASS } from '../components/transcript-card';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
+import { mediaMatches } from '../components/use-media-query';
+import { narrowViewportQuery } from '../components/use-narrow-viewport';
+import { takesTyping } from '../components/use-soft-keyboard-open';
 import { type AnswerRequest, RequestCard } from './request-card';
 import type { OpenRequest } from './use-open-requests';
+
+/**
+ * Focuses a tapped field before the browser does. iOS pans the page to a field
+ * it focuses itself, and on a phone the popover moves over the keyboard on its
+ * own, so the pan would throw the field up and the popover bring it back.
+ */
+function focusWithoutPan(event: React.MouseEvent): void {
+  const field = event.target;
+  if (
+    field instanceof HTMLElement &&
+    field !== document.activeElement &&
+    takesTyping(field) &&
+    mediaMatches(narrowViewportQuery())
+  ) {
+    field.focus({ preventScroll: true });
+  }
+}
 
 export interface AnswerPopoverProps {
   /** The node's Answer button, which the popover hangs from. */
@@ -53,9 +73,10 @@ export function AnswerPopover({
       <div
         ref={keepFieldInView}
         data-slot="answer-popover"
+        onMouseDownCapture={focusWithoutPan}
         className={cn(
           CARD_SCROLLER_CLASS,
-          'max-h-[min(560px,calc(100vh-32px))] gap-[10px] p-[12px]',
+          'max-h-[560px] gap-[10px] p-[12px]',
           // Down to the panel's edge, so nothing scrolls past under the actions.
           '[&_[data-slot=transcript-card-footer]]:-bottom-[12px]',
         )}>

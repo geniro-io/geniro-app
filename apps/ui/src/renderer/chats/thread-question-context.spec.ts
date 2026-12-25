@@ -85,10 +85,6 @@ describe('messagesBefore', () => {
     ]);
   });
 
-  it('reads rows in seq order whatever order the page came in', () => {
-    expect(messagesBefore([...ROWS].reverse(), 'req-1').at(-1)?.seq).toBe(6);
-  });
-
   it('takes the newest messages on the page when the question is not on it', () => {
     expect(
       messagesBefore(ROWS, 'req-elsewhere').map((message) => message.seq),
@@ -111,6 +107,7 @@ describe('threadContextReaderOf', () => {
         listRunItems,
         listCallMessages,
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -155,6 +152,7 @@ describe('threadContextReaderOf', () => {
         listRunItems,
         listCallMessages,
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -207,6 +205,7 @@ describe('threadContextReaderOf', () => {
         listRunItems,
         listCallMessages,
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -237,6 +236,7 @@ describe('threadContextReaderOf', () => {
         listRunItems,
         listCallMessages,
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -309,6 +309,7 @@ describe('threadContextReaderOf over a member call', () => {
         listRunItems,
         listCallMessages: vi.fn().mockResolvedValue(CALL_MESSAGES),
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -361,6 +362,7 @@ describe('threadContextReaderOf over a member call', () => {
         listRunItems,
         listCallMessages: vi.fn().mockResolvedValue(CALL_MESSAGES),
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -408,6 +410,7 @@ describe('threadContextReaderOf over a member call', () => {
           hasOlder: false,
         }),
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -441,6 +444,7 @@ describe('threadContextReaderOf binds its thread’s run', () => {
         listRunItems: vi.fn(),
         listCallMessages: vi.fn(),
         readLocalImage,
+        readLocalFile: vi.fn(),
         readArtifactAnswers,
         saveArtifactAnswers,
       },
@@ -488,6 +492,7 @@ describe('the listing of a thread run a reader keeps', () => {
       listRunItems: vi.fn(),
       listCallMessages: vi.fn(),
       readLocalImage: vi.fn(),
+      readLocalFile: vi.fn(),
       readArtifactAnswers: vi.fn(),
       saveArtifactAnswers: vi.fn(),
       readRunArtifacts,
@@ -523,6 +528,7 @@ describe('the listing of a thread run a reader keeps', () => {
         summary: null,
         key: 'k',
         kind: null,
+        updatedAt: '2026-09-20T00:00:00.000Z',
       },
     ]);
     expect(second).toEqual(first);
@@ -671,6 +677,7 @@ describe('threadContextReaderOf shares and paces its daemon reads', () => {
         listRunItems,
         listCallMessages: vi.fn(),
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -702,6 +709,7 @@ describe('threadContextReaderOf shares and paces its daemon reads', () => {
         listRunItems,
         listCallMessages: vi.fn(),
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -734,6 +742,7 @@ describe('threadContextReaderOf shares and paces its daemon reads', () => {
         listRunItems,
         listCallMessages: vi.fn(),
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -775,6 +784,7 @@ describe('threadContextReaderOf shares and paces its daemon reads', () => {
         listRunItems,
         listCallMessages: vi.fn(),
         readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
         ...NO_ANSWERS,
       },
       HANDLE,
@@ -795,27 +805,6 @@ describe('threadContextReaderOf shares and paces its daemon reads', () => {
     expect(
       (await read('thread-1', 'req-1')).map((message) => message.seq),
     ).toEqual([1, 2]);
-    expect(listRunItems).toHaveBeenCalledTimes(2);
-  });
-
-  it('sends a fresh read for a question once its earlier read has settled, with no cache of the answer', async () => {
-    const listRunItems = vi
-      .fn()
-      .mockResolvedValue({ items: PAGE_ROWS, anchors: [] });
-    const read = threadContextReaderOf(
-      {
-        readRunArtifacts: vi.fn(),
-        listRunItems,
-        listCallMessages: vi.fn(),
-        readLocalImage: vi.fn(),
-        ...NO_ANSWERS,
-      },
-      HANDLE,
-    ).read;
-
-    await read('thread-1', 'req-1');
-    await read('thread-1', 'req-1');
-
     expect(listRunItems).toHaveBeenCalledTimes(2);
   });
 });

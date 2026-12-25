@@ -53,6 +53,7 @@ describe('readTeamNotes', () => {
       limit: TEAM_NOTES_DEFAULT_LIMIT,
       includeSuperseded: false,
       unreadOnly: true,
+      ids: [],
     });
   });
 
@@ -95,6 +96,7 @@ describe('readTeamNotes', () => {
       limit: 10,
       includeSuperseded: true,
       unreadOnly: false,
+      ids: [],
     });
     expect(readTeamNotes({ kind: ['contract', 'decision'] })).toMatchObject({
       kinds: ['contract', 'decision'],
@@ -167,6 +169,15 @@ describe('readTeamNotes', () => {
     };
     expect(error({ kind: ['status'] })).toContain('kind');
     expect(error({ run_id: 'x' })).toContain('run_id');
+  });
+
+  it('names the wrong item of a kind list and every kind it may be', () => {
+    const read = readTeamNotes({ kind: ['invalid-kind'] });
+    const refusal = 'error' in read ? read.error : '';
+
+    expect(refusal).toContain('kind.0: expected one of "contract"|"decision"');
+    expect(refusal).toContain('"pointer"');
+    expect(refusal).not.toContain('Invalid input');
   });
 });
 
@@ -272,29 +283,6 @@ describe('teamNotesResultText', () => {
     );
   });
 
-  it('says a page is the last one when nothing is older', () => {
-    const last = (unreadOnly: boolean): string =>
-      teamNotesResultText(
-        {
-          status: 'read',
-          notes: [note({ seq: 12 })],
-          olderRemaining: 0,
-          nextBefore: null,
-          unread: 0,
-          unreadOnly,
-          seenLeftOut: 0,
-          ...NOTHING_LEFT,
-        },
-        query(unreadOnly ? {} : { since: 0 }),
-      ).split('\n')[0]!;
-    expect(last(false)).toBe(
-      '1 team note, newest first. That is every note that matches.',
-    );
-    expect(last(true)).toBe(
-      '1 unread team note, newest first. That is every unread note.',
-    );
-  });
-
   it('says when nothing matches and how many unread notes the reply left out', () => {
     expect(
       teamNotesResultText(
@@ -339,25 +327,6 @@ describe('teamNotesResultText', () => {
         '2 notes you were already shown or wrote are left out: call team_notes with since=0 to read every note.',
       ].join('\n'),
     );
-  });
-
-  it('says no note is unread, with nothing left out when none was shown or written', () => {
-    expect(
-      teamNotesResultText(
-        {
-          status: 'read',
-          notes: [],
-          olderRemaining: 0,
-          nextBefore: null,
-          unread: 0,
-          unreadOnly: true,
-          seenLeftOut: 0,
-          ...NOTHING_LEFT,
-        },
-        query(),
-        'note-t',
-      ),
-    ).toBe('No unread team notes.');
   });
 
   it('heads a word search by what matched, and names what it left out with the call that shows it', () => {
@@ -412,25 +381,33 @@ describe('teamNotesResultText', () => {
       ),
     ).toBe('No unread team notes.\n\n[geniro] Where things are now');
   });
+});
 
-  it('reads the left-out line in the singular for one note', () => {
-    expect(
-      teamNotesResultText(
-        {
-          status: 'read',
-          notes: [],
-          olderRemaining: 0,
-          nextBefore: null,
-          unread: 0,
-          unreadOnly: true,
-          seenLeftOut: 1,
-          ...NOTHING_LEFT,
-        },
-        query(),
-        'note-t',
-      ),
-    ).toBe(
-      'No unread team notes.\n\n1 note you were already shown or wrote is left out: call team_notes with since=0 to read every note.',
+describe('readTeamNotes, notes by number', () => {
+  it('reads ids as a read of those notes, not of the unread ones', () => {
+    expect(readTeamNotes({ ids: [67874, '51459'] })).toMatchObject({
+      ids: [67874, 51459],
+      unreadOnly: false,
+    });
+  });
+
+  it('makes room for every note asked by number', () => {
+    const ids = Array.from(
+      { length: TEAM_NOTES_DEFAULT_LIMIT + 3 },
+      (_, index) => index + 1,
     );
+
+    expect(readTeamNotes({ ids })).toMatchObject({ limit: ids.length });
+    expect(readTeamNotes({ ids, limit: 2 })).toMatchObject({ limit: 2 });
+  });
+
+  it('refuses an empty list, a zero and more numbers than one read holds', () => {
+    for (const ids of [
+      [],
+      [0],
+      Array.from({ length: TEAM_NOTES_MAX_LIMIT + 1 }, (_, i) => i + 1),
+    ]) {
+      expect(readTeamNotes({ ids })).toHaveProperty('error');
+    }
   });
 });

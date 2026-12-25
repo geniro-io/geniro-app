@@ -37,8 +37,10 @@ import {
   teamNotesSheetText,
 } from '../utils/team-note-sheet';
 import {
+  needsSubject,
   readTeamNoteSubject,
   replacesSubject,
+  SUBJECT_EXAMPLES,
   subjectsOfNote,
   taskSubjects,
 } from '../utils/team-note-subject';
@@ -112,6 +114,7 @@ const UNREAD_QUERY: TeamNotesQuery = {
   limit: TEAM_NOTES_MAX_LIMIT,
   includeSuperseded: false,
   unreadOnly: true,
+  ids: [],
 };
 
 /** How a read spends its room, and whether what it shows counts as read. */
@@ -461,11 +464,10 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       return { status: 'refused', reason: named.error };
     }
     const subject = named?.subject ?? null;
-    if (input.kind === 'pointer' && subject === null) {
+    if (needsSubject(input.kind) && subject === null) {
       return {
         status: 'refused',
-        reason:
-          'a pointer needs `subject`: what it is about, like "pr:971", "ticket:ABC-12", "stand:checkout-fix" or "file:docs/api.md". Your newer pointer about the same subject replaces this one by itself',
+        reason: `a pointer needs \`subject\`: what it is about, like ${SUBJECT_EXAMPLES}. Your newer pointer about the same subject replaces this one by itself`,
       };
     }
     const writer = sink.writer(caller);
@@ -697,6 +699,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     const narrowed = notes.filter(
       (note) =>
         (query.kinds.length === 0 || query.kinds.includes(note.kind)) &&
+        (query.ids.length === 0 || query.ids.includes(note.seq)) &&
         (query.since === null || note.seq > query.since) &&
         (query.before === null || note.seq < query.before) &&
         (wanted === null ||
@@ -706,7 +709,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
           subjectsOfNote(note, [query.subject], pullRequests).length > 0),
     );
     const shows = (note: TeamNote): boolean =>
-      query.includeSuperseded || standsNow(note);
+      query.includeSuperseded || query.ids.length > 0 || standsNow(note);
     const listed = narrowed.filter(shows);
     const unlisted = narrowed.filter((note) => !shows(note));
     const words = query.query;

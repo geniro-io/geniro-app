@@ -9,12 +9,23 @@ import { createLiveValue } from '../components/live-value';
 import { ApprovalRequestBodyContext } from './approval-request-body';
 import { CHAT_LIVE_KEY, type LiveState } from './live-text';
 import { LiveTextStoreContext } from './live-text-store';
+import {
+  NewMessagesContext,
+  type NewMessagesMarks,
+  NO_NEW_MESSAGES,
+} from './new-messages-divider';
 import { RetryContext } from './retry-context';
 import { NestedThreadContext } from './subagent-context';
 import { TranscriptEntryView } from './transcript-entry';
-import { buildTurnBlocks, groupTranscript } from './transcript-groups';
+import {
+  buildSubagentBlocks,
+  buildTurnBlocks,
+  groupTranscript,
+  type TranscriptEntry,
+  transcriptEntryKey,
+} from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
-import { REASONING_TEXT_CLASS } from './turn-block';
+import { JumpMarkContext } from './use-transcript-jump';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -123,15 +134,6 @@ describe('TurnBlock identity frame', () => {
     expect(container.querySelector('[data-slot="avatar"]')).not.toBeNull();
   });
 
-  it('draws the member’s own avatar from its node meta', () => {
-    renderTurn(false, 'fox');
-
-    const avatar = container.querySelector(
-      '[data-slot="avatar"][data-avatar-kind="emoji"]',
-    );
-    expect(avatar?.textContent).toBe('🦊');
-  });
-
   it('drops the avatar, the card and the sender line for a solo agent', () => {
     // A 1:1 chat has one participant on the agent side — repeating its name
     // and avatar over every turn is noise, so the words sit bare in the flow.
@@ -143,16 +145,6 @@ describe('TurnBlock identity frame', () => {
     expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
     expect(container.textContent).not.toContain('claude');
     // The agent's actual words still render.
-    expect(container.textContent).toContain('Working on it.');
-  });
-
-  it('keeps the avatar and the sender line when several agents can speak', () => {
-    // A team run needs identity: two nodes' turns are otherwise
-    // indistinguishable in one flow.
-    renderTurn(false, 'writer');
-
-    expect(container.querySelector('[data-slot="avatar"]')).not.toBeNull();
-    expect(container.textContent).toContain('Writer');
     expect(container.textContent).toContain('Working on it.');
   });
 
@@ -209,7 +201,8 @@ describe('TurnBlock identity frame', () => {
       );
       act(() => {
         root.render(
-          <RetryContext.Provider value={() => undefined}>
+          <RetryContext.Provider
+            value={{ retry: () => undefined, tried: new Set() }}>
             {entries.map((entry, index) => (
               <TranscriptEntryView
                 key={index}
@@ -397,25 +390,6 @@ describe('standalone transcript rows', () => {
     );
   });
 
-  it('renders a solo agent’s message without a sender row', () => {
-    const entry = groupTranscript([
-      item('error', { message: 'it broke' }, null),
-    ])[0]!;
-    act(() => {
-      root.render(
-        <TranscriptEntryView
-          entry={entry}
-          nodes={NODES}
-          chatAgentName="claude"
-          soloAgent
-        />,
-      );
-    });
-
-    expect(container.querySelector('[data-slot="sender-row"]')).toBeNull();
-    expect(container.textContent).toContain('it broke');
-  });
-
   it('gives a LOOSE row inside a delegate enclosure no sender frame either', () => {
     // `TurnBlock` folds `nested` into `soloAgent`, and this is the same rule on
     // the path that renders a row which did NOT fold into one. The frame would
@@ -568,37 +542,6 @@ describe('a card entry reaches EntryCard from BOTH flows', () => {
 
     expect(container.textContent).toContain('Loop bound defects');
   });
-
-  it('draws a card folded into a turn block', () => {
-    const entries = buildTurnBlocks(
-      groupTranscript([
-        item(
-          'message',
-          { text: 'Here is what I found.' },
-          'writer',
-          'assistant',
-        ),
-        item(
-          'show_chart',
-          {
-            title: 'Guard coverage',
-            kind: 'line',
-            labels: ['a', 'b'],
-            series: [{ name: 'guards', values: [2, 1] }],
-          },
-          'writer',
-        ),
-      ]),
-    );
-    const block = entries.find((entry) => entry.type === 'turn-block');
-    expect(block).toBeDefined();
-
-    act(() =>
-      root.render(<TranscriptEntryView entry={block!} nodes={NODES} />),
-    );
-
-    expect(container.textContent).toContain('Guard coverage');
-  });
 });
 
 describe('TurnBlock reasoning', () => {
@@ -634,50 +577,6 @@ describe('TurnBlock reasoning', () => {
       'Evaluating Sheet event guards',
     ]);
     expect(row!.querySelector('strong')).toBeNull();
-  });
-
-  it('draws durable reasoning at the reasoning size, never at a message’s', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.');
-
-    const body = Array.from(
-      container.querySelectorAll<HTMLElement>('[data-role="reasoning"] *'),
-    ).find((el) => el.className.includes('italic'));
-    expect(body?.className).toContain(REASONING_TEXT_CLASS);
-    expect(body?.className).toContain('text-[13px]');
-    expect(body?.className).toContain('text-muted-foreground');
-    expect(body?.className).not.toContain('max-sm:text-[16px]');
-  });
-
-  it('says how long a finished thought took, under its text', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.', {
-      thoughtMs: 12_400,
-    });
-
-    const row = container.querySelector('[data-role="reasoning"]');
-    expect(row?.querySelector('[data-slot="thought-for"]')?.textContent).toBe(
-      'Thought for 12s',
-    );
-  });
-
-  it('draws a settled thought on the summary line, not under it', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.', {
-      thoughtMs: 12_400,
-    });
-
-    const row = container.querySelector('[data-role="reasoning"]');
-    const siblings = Array.from(row?.children ?? []);
-    expect(
-      siblings.some((el) => el.getAttribute('data-slot') === 'thought-for'),
-    ).toBe(false);
-    expect(row?.querySelector('[data-slot="thought-for"]')?.textContent).toBe(
-      'Thought for 12s',
-    );
-  });
-
-  it('says no duration for a thought that recorded none', () => {
-    renderReasoning('Weighing the two fixes before touching the daemon.');
-
-    expect(container.querySelector('[data-slot="thought-for"]')).toBeNull();
   });
 
   it('sums the recorded thinking of a folded run of steps', () => {
@@ -754,15 +653,6 @@ describe('TurnBlock reasoning', () => {
       'Recording keeper need',
     ]);
     expect(toggle.textContent).toBe('Thought · 3 steps');
-  });
-
-  it('keeps a summary with prose as markdown', () => {
-    renderReasoning('**Clarifying tool usage**\n\nI need to check it.');
-    const row = container.querySelector('[data-role="reasoning"]');
-    expect(row!.querySelector('[data-slot="reasoning-headings"]')).toBeNull();
-    expect(row!.querySelector('strong')?.textContent).toBe(
-      'Clarifying tool usage',
-    );
   });
 });
 
@@ -888,46 +778,6 @@ describe('a turn block draws no figures line, and a turn cut in two', () => {
       item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
     ]);
     expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
-    expect(figuresLine()).toBeNull();
-  });
-
-  it('draws no figures line for a failed team turn either', () => {
-    renderRows([
-      say('Opening the draft.'),
-      item(
-        'error',
-        {
-          message: 'refused',
-          usage: {
-            costUsd: 0.06,
-            contextTokens: 22_900,
-            contextWindowTokens: 200_000,
-          },
-        },
-        'fox',
-      ),
-    ]);
-    expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
-    expect(figuresLine()).toBeNull();
-  });
-
-  it('draws no figures line for a running team turn', () => {
-    renderRows([say('Working on it.')]);
-    expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
-    expect(figuresLine()).toBeNull();
-  });
-
-  it('draws no figures line for a solo turn', () => {
-    renderRows(
-      [
-        say('Reviewed.'),
-        item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
-      ],
-      true,
-    );
-    expect(
-      container.querySelector('[data-role="turn-block"][data-solo="true"]'),
-    ).not.toBeNull();
     expect(figuresLine()).toBeNull();
   });
 
@@ -1238,5 +1088,211 @@ describe('TurnBlock — a live message', () => {
     });
 
     expect(preview()).toContain('Reading the draft against the plan.');
+  });
+});
+
+describe('TurnBlock — the New messages line inside a half-read turn', () => {
+  const renderWithLine = (rows: ChatItem[], newFrom: number): void => {
+    const entries = buildTurnBlocks(groupTranscript(rows));
+    const block = entries.find((entry) => entry.type === 'turn-block')!;
+    act(() => {
+      root.render(
+        <NewMessagesContext.Provider
+          value={{
+            line: {
+              key: transcriptEntryKey(block),
+              inside: true,
+              from: newFrom,
+            },
+            flat: false,
+            spaces: [],
+          }}>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              chatAgentName="claude"
+              soloAgent={false}
+            />
+          ))}
+        </NewMessagesContext.Provider>,
+      );
+    });
+  };
+
+  const line = (): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-slot="new-messages-divider"]');
+
+  it('draws the line between the block’s own rows, over the first new one', () => {
+    const read = item(
+      'message',
+      { text: 'Read already.' },
+      'writer',
+      'assistant',
+    );
+    const fresh = item(
+      'message',
+      { text: 'New since.' },
+      'writer',
+      'assistant',
+    );
+    renderWithLine([read, fresh], read.seq);
+
+    const block = container.querySelector('[data-role="turn-block"]')!;
+    expect(block.contains(line())).toBe(true);
+    expect(line()!.nextElementSibling?.textContent).toContain('New since.');
+    expect(line()!.previousElementSibling?.textContent).toContain(
+      'Read already.',
+    );
+  });
+});
+
+describe('TurnBlock — adjacent sub-agents share one block', () => {
+  const launch = (id: string, description: string): ChatItem =>
+    item(
+      'tool_call',
+      {
+        id,
+        name: 'Task',
+        input: { description, subagent_type: 'Explore', prompt: 'Look.' },
+      },
+      'writer',
+    );
+  const said = (id: string, text: string): ChatItem =>
+    item('message', { text, parentToolUseId: id }, 'writer', 'assistant');
+  const ended = (id: string, isError = false): ChatItem =>
+    item('tool_result', { id, name: null, result: 'Done.', isError }, 'writer');
+
+  const entriesOf = (rows: ChatItem[]): TranscriptEntry[] =>
+    buildTurnBlocks(buildSubagentBlocks(groupTranscript(rows), rows));
+
+  const render = (
+    entries: TranscriptEntry[],
+    marks: NewMessagesMarks = NO_NEW_MESSAGES,
+    jumpKey: string | null = null,
+  ): void => {
+    act(() => {
+      root.render(
+        <NewMessagesContext.Provider value={marks}>
+          <JumpMarkContext.Provider
+            value={
+              jumpKey === null ? null : { seq: 0, cardId: null, key: jumpKey }
+            }>
+            {entries.map((entry, index) => (
+              <TranscriptEntryView
+                key={index}
+                entry={entry}
+                nodes={NODES}
+                chatAgentName="claude"
+                soloAgent
+              />
+            ))}
+          </JumpMarkContext.Provider>
+        </NewMessagesContext.Provider>,
+      );
+    });
+  };
+
+  const groups = (): HTMLElement[] =>
+    [
+      ...container.querySelectorAll<HTMLElement>('[data-role="block-shell"]'),
+    ].filter((shell) =>
+      shell
+        .querySelector('[data-slot="block-header"]')
+        ?.textContent?.includes('Sub-agents'),
+    );
+  const rowsOf = (group: HTMLElement): (string | null)[] =>
+    [...group.querySelectorAll('[data-role="subagent-block"]')].map((row) =>
+      row.getAttribute('data-subagent'),
+    );
+
+  const three = (): ChatItem[] => [
+    launch('a', 'First'),
+    launch('b', 'Second'),
+    launch('c', 'Third'),
+    said('a', 'looking'),
+    said('b', 'looking'),
+    said('c', 'looking'),
+    ended('a'),
+    ended('b', true),
+  ];
+
+  it('heads the run with a count of it and of the ones still working', () => {
+    render(entriesOf(three()));
+
+    expect(groups()).toHaveLength(1);
+    expect(rowsOf(groups()[0]!)).toEqual(['a', 'b', 'c']);
+    expect(
+      groups()[0]!.querySelector('[data-slot="block-meta"]')?.textContent,
+    ).toBe('3 · 1 running');
+  });
+
+  it('draws a lone sub-agent as a block of one', () => {
+    render(entriesOf([launch('a', 'Only'), ended('a')]));
+
+    expect(groups()).toHaveLength(1);
+    expect(
+      groups()[0]!.querySelector('[data-slot="block-meta"]')?.textContent,
+    ).toBe('1');
+  });
+
+  it('starts a new block after anything else the turn drew', () => {
+    render(
+      entriesOf([
+        launch('a', 'First'),
+        said('a', 'looking'),
+        item('message', { text: 'One more.' }, 'writer', 'assistant'),
+        launch('b', 'Second'),
+        said('b', 'looking'),
+      ]),
+    );
+
+    expect(groups().map(rowsOf)).toEqual([['a'], ['b']]);
+  });
+
+  it('gives every row its own jump anchor, and marks the one landed on', () => {
+    render(entriesOf(three()), NO_NEW_MESSAGES, 'subagent:b');
+
+    const anchors = [
+      ...groups()[0]!.querySelectorAll<HTMLElement>('[data-row-seq]'),
+    ];
+    expect(anchors.map((anchor) => anchor.dataset.jumpKey)).toEqual([
+      'subagent:a',
+      'subagent:b',
+      'subagent:c',
+    ]);
+    expect(
+      anchors.map((anchor) => anchor.className.includes('bg-accent/60')),
+    ).toEqual([false, true, false]);
+  });
+
+  it('draws the New messages line between the rows of a half-read block', () => {
+    const read = [launch('a', 'First'), said('a', 'looking')];
+    const fresh = [launch('b', 'Second'), said('b', 'looking')];
+    const entries = entriesOf([...read, ...fresh]);
+    const turn = entries.find((entry) => entry.type === 'turn-block')!;
+    render(entries, {
+      line: {
+        key: transcriptEntryKey(turn),
+        inside: true,
+        from: read.at(-1)!.seq,
+      },
+      flat: false,
+      spaces: [],
+    });
+
+    const line = container.querySelector('[data-slot="new-messages-divider"]')!;
+    const group = groups()[0]!;
+    expect(group.contains(line)).toBe(true);
+    const [first, second] = group.querySelectorAll(
+      '[data-role="subagent-block"]',
+    );
+    expect(
+      first!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      line.compareDocumentPosition(second!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
   });
 });

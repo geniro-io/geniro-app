@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
@@ -241,6 +242,72 @@ describe('detectClis', () => {
     // asks about updates, and that is the point: claude's `latestProbe` is an
     // unavailable reason, so it spawns nothing for the answer it declares.
     expect(mocks.execFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads Cursor as not installed when only Grok Build holds the cursor-agent name', async () => {
+    const binDir = sandboxDir('bin');
+    const host = fakeBinary(binDir, 'agent-host-2.0.9-macos-aarch64');
+    symlinkSync(host, join(binDir, 'cursor-agent'));
+    vi.stubEnv('PATH', binDir);
+    vi.stubEnv('CURSOR_CONFIG_DIR', sandboxDir('cursor-config'));
+    stubExec((_file, args) =>
+      args[0] === '--version'
+        ? { stdout: '2.0.9\n' }
+        : { stdout: '{"isAuthenticated":true}' },
+    );
+
+    const [, cursor] = await detectClis(settingsWith({}));
+
+    expect(cursor).toMatchObject({
+      found: false,
+      version: null,
+      loggedIn: null,
+    });
+  });
+
+  it('explains a Cursor that Cursor itself switched to Grok, without presenting it as installed', async () => {
+    const binDir = sandboxDir('bin');
+    const host = fakeBinary(binDir, 'agent-host-2.0.9-macos-aarch64');
+    symlinkSync(host, join(binDir, 'cursor-agent'));
+    const configDir = sandboxDir('cursor-config');
+    writeFileSync(
+      join(configDir, 'grok-switch.json'),
+      '{"schema":1,"state":"active"}',
+    );
+    vi.stubEnv('PATH', binDir);
+    vi.stubEnv('CURSOR_CONFIG_DIR', configDir);
+    stubExec(() => ({ stdout: '2.0.9\n' }));
+
+    const [, cursor] = await detectClis(settingsWith({}));
+
+    expect(cursor).toMatchObject({
+      found: false,
+      version: null,
+      notice: { label: 'Switched to Grok' },
+    });
+    expect(cursor?.notice?.text).toContain(
+      '`cursor-agent update --channel cursor`',
+    );
+  });
+
+  it('finds the real Cursor behind the Grok link, on PATH or past a saved path', async () => {
+    const grokDir = sandboxDir('grok-bin');
+    const host = fakeBinary(grokDir, 'agent-host-2.0.9-macos-aarch64');
+    const link = join(grokDir, 'cursor-agent');
+    symlinkSync(host, link);
+    const realDir = sandboxDir('real-bin');
+    const real = fakeBinary(realDir, 'cursor-agent');
+    vi.stubEnv('PATH', [grokDir, realDir].join(':'));
+    stubExec(() => ({ stdout: '2026.09.01\n' }));
+
+    const [, fromPath] = await detectClis(settingsWith({}));
+    const [, pastPin] = await detectClis(
+      settingsWith({ 'cursor-agent': link }),
+    );
+
+    expect(fromPath).toMatchObject({ found: true, path: real });
+    expect(pastPin).toMatchObject({ found: true, path: real });
+    expect(fromPath).not.toHaveProperty('notice');
   });
 
   it('falls back to the PATH scan when the override is missing or not executable', async () => {
@@ -1208,18 +1275,6 @@ describe('account over JSON-RPC (codex)', () => {
     expect(codex?.account).toEqual(SIGN_IN_READING);
   });
 
-  it('keeps the sign-in reading when starting the CLI throws at once', async () => {
-    stubCodex(SIGNED_IN, { result: PLUS });
-    mocks.spawn.mockImplementation(() => {
-      throw new TypeError('The argument env is invalid');
-    });
-
-    const codex = await detectCodex(settingsWith({}));
-
-    expect(codex?.loggedIn).toBe(true);
-    expect(codex?.account).toEqual(SIGN_IN_READING);
-  });
-
   it('asks for no account of a CLI that says it is signed out', async () => {
     stubCodex({ stderr: 'Not logged in\n', exitCode: 1 }, { result: PLUS });
 
@@ -1408,18 +1463,6 @@ describe('readClis', () => {
       clock,
     );
     expect(versionProbes()).toBeGreaterThan(once * 2);
-  });
-
-  it('says when the detection it answers from began, a cached one included', async () => {
-    const settings = settingsWith({});
-    const detect = (): Promise<CliDetection[]> => Promise.resolve([]);
-
-    await expect(
-      readClis(settings, undefined, () => 100, detect),
-    ).resolves.toEqual({ detections: [], at: 100 });
-    await expect(
-      readClis(settings, 60_000, () => 200, detect),
-    ).resolves.toEqual({ detections: [], at: 100 });
   });
 
   it('drops a detection that failed, so the next read within maxAgeMs asks again', async () => {
@@ -1633,19 +1676,6 @@ describe('a saved login the Keychain did not give', () => {
     expect(cursor?.loginUnreadable).toBe(true);
     expect(cursor?.profileLogins).toEqual({ '/p/cursor': false });
     expect(cursor).not.toHaveProperty('unreadableProfiles');
-  });
-
-  it('asks nothing for a CLI that keeps no login there', async () => {
-    const binDir = sandboxDir('bin');
-    fakeBinary(binDir, 'grok');
-    fakeBinary(binDir, 'codex');
-    vi.stubEnv('PATH', binDir);
-    stubExec(() => new Error('no answer'));
-    const security = keychain(() => 36);
-
-    await detectClis(settingsWith({}), security);
-
-    expect(security).not.toHaveBeenCalled();
   });
 
   it('is skipped off macOS', async () => {

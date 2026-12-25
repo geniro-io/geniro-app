@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -94,6 +94,7 @@ function setup(
   const memory = { enabled: memoryOn } as MemoryService;
   const written: { kind: string; payload: unknown }[] = [];
   const checked: { runId: string; maxSeq: number }[] = [];
+  const projectFolders = new Set<string>();
   const reports = new AnalysisReportsService(
     { fork: () => ({}) } as unknown as EntityManager,
     {
@@ -126,11 +127,16 @@ function setup(
     } as unknown as ThreadTimelineService,
     memory,
     {
-      foldRuns: () => Promise.resolve([]),
+      cardRows: () => Promise.resolve([]),
+      cardFolds: () => Promise.resolve([]),
+      withinCardTime: (work: () => Promise<unknown>) => work(),
       cardPullRequests: () => Promise.resolve(new Map()),
       analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
+      undoneHostToolFailures: () => Promise.resolve([]),
     } as unknown as ThreadReaderService,
-    {} as ProjectScopeService,
+    {
+      liveFolders: () => Promise.resolve(projectFolders),
+    } as unknown as ProjectScopeService,
     knowledge as KnowledgeService,
   );
   const analysis = new AnalysisBroker();
@@ -188,7 +194,7 @@ function setup(
       context,
     );
   const description = () => tool.list(CONTEXT)[0]?.description ?? '';
-  return { report, description, written, checked };
+  return { report, description, written, checked, projectFolders };
 }
 
 describe('ReportRecommendationsTool — knowledge items', () => {
@@ -340,7 +346,9 @@ describe('ReportRecommendationsTool — knowledge items', () => {
     await expect(
       refusalOf([{ ...item('R-1'), movesWith: 'K-1' }, adding]),
     ).resolves.toMatchObject({
-      text: expect.stringContaining('only a knowledge item'),
+      text: expect.stringContaining(
+        'R-1: movesWith goes on a knowledge item (K-…), or on the project or overlay item',
+      ),
     });
   });
 });
@@ -645,11 +653,12 @@ describe('ReportRecommendationsTool', () => {
     expect(written).toHaveLength(1);
   });
 
-  it('files an external item only for a repository root that exists', async () => {
-    const { report, written } = setup('dev-team');
-    const plain = mkdtempSync(join(tmpdir(), 'external-plain-'));
+  it('files an external item only for the folder of a local project', async () => {
+    const { report, written, projectFolders } = setup('dev-team');
+    const project = mkdtempSync(join(tmpdir(), 'external-project-'));
     const repository = mkdtempSync(join(tmpdir(), 'external-repo-'));
     mkdirSync(join(repository, '.git'));
+    projectFolders.add(realpathSync(project));
     const external = (location: string) => ({
       ...item('R-1'),
       id: 'X-1',
@@ -658,20 +667,24 @@ describe('ReportRecommendationsTool', () => {
     });
 
     try {
-      for (const location of [plain, join(plain, 'gone'), 'relative/folder']) {
+      for (const location of [
+        repository,
+        join(project, 'gone'),
+        'relative/folder',
+      ]) {
         const refused = await report({ items: [external(location)] });
         expect(refused.content[0]!.text).toContain(
-          'location must be the absolute root folder',
+          'location must be the folder of a local project',
         );
       }
       expect(written).toEqual([]);
 
-      const filed = await report({ items: [external(repository)] });
+      const filed = await report({ items: [external(project)] });
 
       expect(filed.isError).toBe(false);
       expect(written).toHaveLength(1);
     } finally {
-      rmSync(plain, { recursive: true, force: true });
+      rmSync(project, { recursive: true, force: true });
       rmSync(repository, { recursive: true, force: true });
     }
   });
@@ -705,6 +718,101 @@ describe('ReportRecommendationsTool', () => {
     expect(noHotspots.isError).toBe(true);
     expect(unpriced.isError).toBe(false);
     expect(written).toHaveLength(1);
+  });
+});
+
+describe('ReportRecommendationsTool — a patch is refused in the words of a whole card', () => {
+  const rows = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      seq: index + 1,
+      quote: 'waited for the reviewer',
+    }));
+
+  it('names the path, the entries held and the limit of a field a patch overfills, in plain lines', async () => {
+    const { report, written } = setup('dev-team');
+
+    const result = await report({
+      patch: { items: [{ id: 'W-1', evidence: rows(7) }] },
+    });
+
+    const text = result.content[0]!.text;
+    expect(result.isError).toBe(true);
+    expect(text).toMatch(/^INVALID_ARGS/);
+    expect(text).toContain(
+      'patch.items.0.evidence: 7 entries, 1 over the 6 limit',
+    );
+    expect(text).not.toContain('"code"');
+    expect(written).toEqual([]);
+  });
+
+  it('gives a patched member the limit of a member, and a patched confidence its scale', async () => {
+    const { report } = setup('dev-team');
+
+    const member = await report({
+      patch: { members: [{ member: 'reviewer', evidence: rows(5) }] },
+    });
+    const confidence = await report({
+      patch: {
+        items: [
+          {
+            id: 'W-1',
+            impact: { ...item('W-1').impact, confidence: 80 },
+          },
+        ],
+      },
+    });
+
+    expect(member.content[0]!.text).toContain(
+      'patch.members.0.evidence: 5 entries, 1 over the 4 limit',
+    );
+    expect(confidence.content[0]!.text).toContain(
+      'patch.items.0.impact.confidence: ',
+    );
+    expect(confidence.content[0]!.text).toContain(
+      'integer 1..5, not a percentage',
+    );
+  });
+
+  it('gives a patched confidence sent as a string such as "80%" the scale too, never coercing it', async () => {
+    const { report, written } = setup('dev-team');
+
+    const result = await report({
+      patch: {
+        items: [
+          {
+            id: 'W-1',
+            impact: { ...item('W-1').impact, confidence: '80%' },
+          },
+        ],
+      },
+    });
+
+    const text = result.content[0]!.text;
+    expect(result.isError).toBe(true);
+    expect(text).toContain('patch.items.0.impact.confidence: ');
+    expect(text).toContain('integer 1..5, not a percentage');
+    expect(text).not.toContain('expected number');
+    expect(written).toEqual([]);
+  });
+
+  it('says every problem of a patch at once', async () => {
+    const { report } = setup('dev-team');
+
+    const result = await report({
+      patch: {
+        items: [
+          {
+            id: 'W-1',
+            evidence: rows(7),
+            impact: { ...item('W-1').impact, confidence: 0.8 },
+          },
+        ],
+      },
+    });
+
+    const text = result.content[0]!.text;
+    expect(text).toContain('patch.items.0.evidence: 7 entries');
+    expect(text).toContain('patch.items.0.impact.confidence: ');
   });
 });
 

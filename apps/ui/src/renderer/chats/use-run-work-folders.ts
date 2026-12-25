@@ -8,6 +8,34 @@ const NONE: readonly string[] = [];
 const CANDIDATES_PER_ASK = 64;
 
 /**
+ * The worktrees of `cwd`'s repository made since `startedAtMs` that the run's
+ * own tool calls name, past those already `held`: the folders its agents
+ * worked in besides its own. Main lists the candidates, the daemon names them.
+ */
+export async function namedWorkFolders(
+  api: Pick<ChatsApi, 'readRunNamedPaths'>,
+  runId: string,
+  cwd: string,
+  startedAtMs: number,
+  held: readonly string[] = NONE,
+): Promise<string[]> {
+  const candidates = (
+    await window.geniro.listWorktrees(cwd, startedAtMs)
+  ).filter((folder) => !held.includes(folder));
+  const named: string[] = [];
+  for (let at = 0; at < candidates.length; at += CANDIDATES_PER_ASK) {
+    const answer = await api.readRunNamedPaths({
+      runId,
+      namedPathsDto: {
+        paths: candidates.slice(at, at + CANDIDATES_PER_ASK),
+      },
+    });
+    named.push(...answer.named);
+  }
+  return named;
+}
+
+/**
  * The other folders this thread's agents worked in — worktrees of the run
  * folder's repository that the run's own tool calls name.
  *
@@ -60,21 +88,13 @@ export function useRunWorkFolders(
     askedFor.current = runId;
     const mine = (generation.current += 1);
     void (async () => {
-      const held =
-        foundRef.current.runId === runId ? foundRef.current.folders : NONE;
-      const candidates = (
-        await window.geniro.listWorktrees(cwd, startedAtMs)
-      ).filter((folder) => !held.includes(folder));
-      const named: string[] = [];
-      for (let at = 0; at < candidates.length; at += CANDIDATES_PER_ASK) {
-        const answer = await api.readRunNamedPaths({
-          runId,
-          namedPathsDto: {
-            paths: candidates.slice(at, at + CANDIDATES_PER_ASK),
-          },
-        });
-        named.push(...answer.named);
-      }
+      const named = await namedWorkFolders(
+        api,
+        runId,
+        cwd,
+        startedAtMs,
+        foundRef.current.runId === runId ? foundRef.current.folders : NONE,
+      );
       if (generation.current !== mine || named.length === 0) {
         return;
       }

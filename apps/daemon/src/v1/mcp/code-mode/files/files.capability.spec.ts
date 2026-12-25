@@ -87,12 +87,14 @@ async function harness(
   const charge = vi.fn<(bytes: number) => void>();
   const scope: ScriptCallScope = {
     roots: () => Promise.resolve([root]),
+    scratchpad: () => Promise.resolve(null),
     signal: new AbortController().signal,
     charge,
     runId: 'run-1',
     readDenied: () => Promise.resolve(() => false),
     chargeWrite: () => undefined,
     changed: () => undefined,
+    mcpSession: () => undefined,
     oneAtATime: (_key, work) => work(),
   };
   return {
@@ -120,6 +122,7 @@ async function answer(
   args: unknown[],
 ): Promise<unknown> {
   const prepared = functionNamed(h.capability, name).prepare(args, h.root);
+  await prepared.land?.(h.scope);
   return prepared.run(h.scope);
 }
 

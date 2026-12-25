@@ -7,15 +7,21 @@ import { NotFoundException } from '@packages/common';
 import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnalysisService } from '../../agents/services/thread-analysis.service';
+import type {
+  KnowledgeReferenceSource,
+  KnowledgeReferenceTexts,
+} from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { mentionsHandle } from '../../knowledge/utils/knowledge-audience';
 import type { TeamMemoryFate } from '../../memory/memory.types';
 import { MemoryService } from '../../memory/services/memory.service';
 import type {
   KnowledgeFate,
   KnowledgeRenamed,
 } from '../../projects/projects.types';
-import type { StartTeamChatInput, Team } from '../teams.types';
+import type { StartTeamChatInput } from '../teams.types';
 import { composeTeamChatInstructions } from '../utils/team-chat-instructions';
+import { TeamExecutorService } from './team-executor.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -61,14 +67,73 @@ export class TeamChatService implements OnModuleInit {
     private readonly memory: MemoryService,
     private readonly knowledge: KnowledgeService,
     private readonly overlays: TeamOverlayService,
+    private readonly executor: TeamExecutorService,
   ) {}
 
   onModuleInit(): void {
     this.chats.useTeamBrief((slug, cwd, projectId) =>
       this.briefFor(slug, cwd, projectId),
     );
+    this.chats.useTeamRunFacts((runId) => this.executor.liveFactsOf(runId));
     this.memory.useTeamLookup((slug) => this.store.has(slug));
     this.knowledge.useTeamLookup((slug) => this.store.has(slug));
+    this.knowledge.useTeamTexts({
+      nameOf: (slug) => this.store.nameOf(slug),
+      referencesTo: (handles) => this.knowledgeReferences(handles),
+    });
+  }
+
+  /**
+   * The library teams and their project overlays whose text names one of the
+   * knowledge `handles`, each with the runs that read it. A file that cannot
+   * be read is said only as "some": whoever hears it may not see that team.
+   */
+  private async knowledgeReferences(
+    handles: readonly string[],
+  ): Promise<KnowledgeReferenceTexts> {
+    const sources: KnowledgeReferenceSource[] = [];
+    let missed = false;
+    const unreadable = () => {
+      missed = true;
+      return null;
+    };
+    for (const slug of await this.store.slugs()) {
+      const wire = await this.store.get(slug).catch(unreadable);
+      const overlays = await this.overlays
+        .overlaySources(slug)
+        .catch(unreadable);
+      const name = wire?.team.name ?? slug;
+      const text = wire === null ? '' : JSON.stringify(wire.team);
+      if (overlays?.some((overlay) => overlay.source === null)) {
+        missed = true;
+      }
+      for (const handle of handles) {
+        if (mentionsHandle(text, handle)) {
+          sources.push({
+            kind: 'team',
+            label: name,
+            id: slug,
+            audience: { projectId: null, teamSlug: slug },
+            handle,
+          });
+        }
+        for (const overlay of overlays ?? []) {
+          if (mentionsHandle(overlay.source ?? '', handle)) {
+            sources.push({
+              kind: 'overlay',
+              label: `${name} in ${overlay.projectName}`,
+              id: slug,
+              audience: { projectId: overlay.projectId, teamSlug: slug },
+              handle,
+            });
+          }
+        }
+      }
+    }
+    return {
+      sources,
+      unread: missed ? ['some teams’ texts, which could not be read'] : [],
+    };
   }
 
   /**
@@ -81,7 +146,7 @@ export class TeamChatService implements OnModuleInit {
     slug: string,
     cwd: string,
     projectId: string | null,
-    team?: Team,
+    name?: string,
   ): Promise<string> {
     const location = this.store.locate(slug);
     const overlays = await this.overlays
@@ -95,7 +160,7 @@ export class TeamChatService implements OnModuleInit {
     return composeTeamChatInstructions({
       path: location.path,
       slug,
-      name: team?.name ?? (await this.store.nameOf(slug)) ?? slug,
+      name: name ?? (await this.nameOf(slug)),
       schemaPath: await this.schemaReference(),
       memory: this.memory.enabled,
       knowledge: this.knowledge.agentsMayWrite,
@@ -127,7 +192,7 @@ export class TeamChatService implements OnModuleInit {
 
   /** Every chat about the team, newest first, archived ones included; 404 for a team the library lacks. */
   async list(slug: string): Promise<ChangeChatSummary[]> {
-    await this.store.get(slug);
+    await this.nameOf(slug);
     return this.chats.listTeamChats(slug);
   }
 
@@ -136,8 +201,16 @@ export class TeamChatService implements OnModuleInit {
    * earlier ones stay as they are, so a second press is a second conversation.
    */
   async start(slug: string, input: StartTeamChatInput): Promise<RunWire> {
-    const { team } = await this.store.get(slug);
-    return this.create(slug, team, input);
+    return this.create(slug, await this.nameOf(slug), input);
+  }
+
+  /**
+   * The team's name, or its slug when its file states none; 404 without the
+   * file. A file that no longer loads has a name all the same: its chat is
+   * where it is repaired.
+   */
+  private async nameOf(slug: string): Promise<string> {
+    return (await this.store.nameOf(slug)) ?? slug;
   }
 
   /**
@@ -146,7 +219,7 @@ export class TeamChatService implements OnModuleInit {
    * project's own chat changes its overlay). 404 for a chat about another team.
    */
   async reopen(slug: string, runId: string): Promise<RunWire> {
-    const { team } = await this.store.get(slug);
+    const name = await this.nameOf(slug);
     const chat = await this.chats.findTeamChat(slug, runId);
     if (chat === null) {
       throw new NotFoundException(
@@ -161,7 +234,7 @@ export class TeamChatService implements OnModuleInit {
         slug,
         chat.cwd ?? this.store.locate(slug).directory,
         null,
-        team,
+        name,
       ),
     );
     return chat;
@@ -169,7 +242,7 @@ export class TeamChatService implements OnModuleInit {
 
   private async create(
     slug: string,
-    team: Team,
+    name: string,
     input: StartTeamChatInput,
   ): Promise<RunWire> {
     const location = this.store.locate(slug);
@@ -177,7 +250,7 @@ export class TeamChatService implements OnModuleInit {
       slug,
       location.directory,
       null,
-      team,
+      name,
     );
     return this.chats.createChat({
       ...input,
@@ -190,7 +263,7 @@ export class TeamChatService implements OnModuleInit {
       // Named at creation so the thread is findable in a sidebar listing every
       // other conversation — and so `ChatTitleService` leaves it alone, that
       // service only ever replacing a title it derived itself.
-      title: `Team: ${team.name}`,
+      title: `Team: ${name}`,
       editsTeamSlug: slug,
       teamInstructions,
     });

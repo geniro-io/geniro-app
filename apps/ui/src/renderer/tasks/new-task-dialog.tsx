@@ -1,6 +1,7 @@
 import { Folder } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
+import { AgentIdentityContext } from '../agent-identity';
 import {
   type CreateTaskDto,
   type ProjectDto,
@@ -11,6 +12,7 @@ import {
 import { shortenPath } from '../chats/directory-select';
 import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { FormErrorSlot } from '../components/form-error-slot';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { MemberAvatar } from '../components/member-avatar';
@@ -21,6 +23,7 @@ import { Label } from '../components/ui/label';
 import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { describeDaemonError } from '../daemon-api';
 import { TaskAttachments } from './task-attachments';
 import {
   PropertyGroup,
@@ -37,10 +40,16 @@ import {
   targetOf,
 } from './task-target';
 import {
+  descriptionOverLimit,
+  TASK_DESCRIPTION_MAX,
+  TASK_TITLE_MAX,
+} from './use-description-editor';
+import {
   referencesStagedImage,
   type StagedImage,
   useStagedDescriptionPaste,
 } from './use-description-paste';
+import { getsWorktree, WORKPLACE_META } from './workplace';
 
 /** Everything the create route takes except the board it lands on. */
 export type NewTaskInput = Omit<CreateTaskDto, 'projectId'>;
@@ -71,6 +80,7 @@ const INHERIT_RUN_CONFIG = {
   modelParameters: {},
   approval: null,
   configDir: null,
+  createWorktree: null,
 } satisfies Partial<TaskFieldsValue>;
 
 /**
@@ -129,7 +139,14 @@ export function NewTaskDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (input: NewTaskInput, attachments: NewTaskAttachments) => void;
+  /**
+   * A rejection is shown in the dialog and keeps the draft; the owner closes
+   * the dialog once the card exists.
+   */
+  onCreate: (
+    input: NewTaskInput,
+    attachments: NewTaskAttachments,
+  ) => Promise<unknown> | void;
   /** The column the + was pressed in — where this card starts. */
   status?: string;
   /** The board this card lands on, stated for the reason the panel states it. */
@@ -152,9 +169,13 @@ export function NewTaskDialog({
   const [draft, setDraft] = useState<TaskFieldsValue>(() => blankDraft(status));
   const [files, setFiles] = useState<string[]>([]);
   const [uploads, setUploads] = useState<File[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const paste = useStagedDescriptionPaste();
   const { reset: resetPaste } = paste;
-  const ready = useLiveValueFact(title, (text) => text.trim().length > 0);
+  const titled = useLiveValueFact(title, (text) => text.trim().length > 0);
+  const overLimit = useLiveValueFact(description, descriptionOverLimit);
+  const ready = titled && overLimit === 0;
   // Only the pictures the text still references: one whose reference was
   // deleted before Add is not the user's any more, and is never uploaded.
   const referenced = useLiveValueFact(description, (text) =>
@@ -182,6 +203,8 @@ export function NewTaskDialog({
       // Every staged list, the phone's too: one this reset missed was handed
       // to the NEXT card's create, uploading the previous task's files again.
       setUploads([]);
+      setCreating(false);
+      setFailure(null);
       resetPaste();
     }
   }, [open, status, resetPaste, title, description]);
@@ -190,7 +213,7 @@ export function NewTaskDialog({
     setDraft((current) => ({ ...current, ...next }));
   };
 
-  const submit = (): void => {
+  const submit = async (): Promise<void> => {
     const {
       folder,
       agentKind,
@@ -200,41 +223,51 @@ export function NewTaskDialog({
       modelParameters,
       approval,
       configDir,
+      createWorktree,
     } = draft;
     const typedDescription = description.get().trim();
-    onCreate(
-      {
-        title: title.get().trim(),
-        status: draft.status,
-        priority: draft.priority,
-        labels: draft.labels,
-        // Omitted rather than sent empty or null: create takes non-nullable
-        // optionals, and an ABSENT field is what makes the card inherit the
-        // project's answer — which is exactly what a null here means on screen.
-        ...(typedDescription === '' ? {} : { description: typedDescription }),
-        ...(draft.dueDate === null ? {} : { dueDate: draft.dueDate }),
-        ...(folder === null ? {} : { folder }),
-        ...(agentKind === null ? {} : { agentKind }),
-        ...(teamSlug === null ? {} : { teamSlug }),
-        ...(model === null ? {} : { model }),
-        ...(effort === null ? {} : { effort }),
-        ...(Object.keys(modelParameters).length === 0
-          ? {}
-          : { modelParameters }),
-        ...(approval === null ? {} : { approval }),
-        ...(configDir === null ? {} : { configDir }),
-      },
-      { images: pictures, files, uploads },
-    );
+    const input: NewTaskInput = {
+      title: title.get().trim(),
+      status: draft.status,
+      priority: draft.priority,
+      labels: draft.labels,
+      // Omitted rather than sent empty or null: create takes non-nullable
+      // optionals, and an ABSENT field is what makes the card inherit the
+      // project's answer — which is exactly what a null here means on screen.
+      ...(typedDescription === '' ? {} : { description: typedDescription }),
+      ...(draft.dueDate === null ? {} : { dueDate: draft.dueDate }),
+      ...(folder === null ? {} : { folder }),
+      ...(agentKind === null ? {} : { agentKind }),
+      ...(teamSlug === null ? {} : { teamSlug }),
+      ...(model === null ? {} : { model }),
+      ...(effort === null ? {} : { effort }),
+      ...(Object.keys(modelParameters).length === 0 ? {} : { modelParameters }),
+      ...(approval === null ? {} : { approval }),
+      ...(configDir === null ? {} : { configDir }),
+      ...(createWorktree === null ? {} : { createWorktree }),
+    };
+    setCreating(true);
+    setFailure(null);
+    try {
+      await onCreate(input, { images: pictures, files, uploads });
+    } catch (err: unknown) {
+      setFailure(describeDaemonError(err));
+      setCreating(false);
+    }
   };
 
   const phone = useNarrowViewport();
+  const identities = useContext(AgentIdentityContext);
   const own = targetOf(draft);
-  const who = targetLabel(own ?? context.project.target, context.teams ?? []);
+  const who = targetLabel(
+    own ?? context.project.target,
+    context.teams ?? [],
+    identities,
+  );
   const where = draft.folder ?? context.project.folder;
   const attachedCount = files.length + uploads.length;
   const submitButton = (
-    <Button disabled={!ready} onClick={submit}>
+    <Button disabled={!ready} busy={creating} onClick={() => void submit()}>
       {phone ? 'Add' : 'Add task'}
     </Button>
   );
@@ -243,6 +276,7 @@ export function NewTaskDialog({
     <Dialog
       open={open}
       onClose={onClose}
+      closeHeld={creating}
       fullScreen={phone}
       title={
         phone ? (
@@ -271,6 +305,7 @@ export function NewTaskDialog({
           placeholder="Task title"
           className="border-transparent bg-transparent px-[4px] text-[17px] font-semibold leading-snug shadow-none focus:bg-transparent focus:shadow-none sm:is-hover:bg-accent/50"
           text={title}
+          maxLength={TASK_TITLE_MAX}
         />
 
         <TaskPropertyChips
@@ -380,6 +415,11 @@ export function NewTaskDialog({
             <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
           )}
         </div>
+        <FormErrorSlot>
+          {overLimit === 0
+            ? failure
+            : `The description is ${overLimit.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit.`}
+        </FormErrorSlot>
 
         {phone ? null : (
           <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
@@ -395,7 +435,7 @@ export function NewTaskDialog({
               </span>
             )}
             <span className="flex-1" />
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={onClose} disabled={creating}>
               Cancel
             </Button>
             {submitButton}
@@ -431,6 +471,7 @@ function RunsAsLine({
   const toggle = (): void => {
     setOpen((current) => !current);
   };
+  const inCheckout = !getsWorktree(value, context.project);
   const panel = (
     <Popover
       open={open}
@@ -441,6 +482,7 @@ function RunsAsLine({
       anchor="viewport"
       side="bottom"
       align="start"
+      focusInside
       label="Runs as"
       className="w-[420px] p-[11px]">
       <div className="flex flex-col gap-[8px]">
@@ -483,6 +525,14 @@ function RunsAsLine({
               </span>
               <ChipChevron />
             </PropertyRow>
+            {inCheckout ? (
+              <PropertyRow name="Worktree">
+                <span className="min-w-0 truncate">
+                  {WORKPLACE_META.checkout.label}
+                </span>
+                <ChipChevron />
+              </PropertyRow>
+            ) : null}
           </PropertyGroup>
         </div>
         {panel}
@@ -513,6 +563,9 @@ function RunsAsLine({
             </span>
           </>
         )}
+        {inCheckout ? (
+          <span className="shrink-0">· {WORKPLACE_META.checkout.label}</span>
+        ) : null}
         <span className="shrink-0 text-hint">· {hint}</span>
         <ChipChevron />
       </button>

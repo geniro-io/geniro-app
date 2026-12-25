@@ -1,12 +1,16 @@
 import type { DaemonHandle } from '../shared/contracts';
 import {
+  changedFilesLine,
   daemonRead,
+  isCheckoutNotClean,
+  isRefusedForGood,
   mayGiveBack,
   messageOf,
   prepareRunWorktree,
   reportFailure,
   type RunStartDeps,
   type RunTask,
+  sentenceOf,
   startRunIn,
   startRunOn,
   workPlaceOf,
@@ -20,6 +24,12 @@ import {
  * intake column starts. Change one and change the other.
  */
 const TICK_INTERVAL_MS = 20_000;
+
+/**
+ * How long a nudge waits before its sweep, so the burst of board changes one
+ * move makes (the card, its run settling, the next card's start) is read once.
+ */
+const NUDGE_DELAY_MS = 1_000;
 
 /**
  * The approval mode an autopilot run is forced to.
@@ -61,6 +71,11 @@ interface QueuedTask {
    * branch and makes no worktree.
    */
   runAttached?: boolean;
+  /**
+   * The card gets no worktree and works in `folder`'s current checkout, as the
+   * daemon resolved its option against the project's.
+   */
+  checkout?: boolean;
 }
 
 interface ProjectQueue {
@@ -90,6 +105,7 @@ export interface ConductorDeps extends RunStartDeps {
   log: (message: string) => void;
   /** Injectable so a spec drives the tick without a real clock. */
   intervalMs?: number;
+  nudgeDelayMs?: number;
 }
 
 /**
@@ -112,8 +128,11 @@ export interface ConductorDeps extends RunStartDeps {
  */
 export class AutopilotConductor {
   private timer: ReturnType<typeof setInterval> | null = null;
+  private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
   /** One tick at a time: a slow tick must not overlap the next. */
   private ticking = false;
+  /** A nudge came while a sweep ran, which may have read the board before it. */
+  private sweepAgain = false;
 
   constructor(private readonly deps: ConductorDeps) {}
 
@@ -132,6 +151,30 @@ export class AutopilotConductor {
       clearInterval(this.timer);
       this.timer = null;
     }
+    if (this.nudgeTimer) {
+      clearTimeout(this.nudgeTimer);
+      this.nudgeTimer = null;
+    }
+    this.sweepAgain = false;
+  }
+
+  /**
+   * Sweep soon rather than at the next tick: the board changed (a card moved, a
+   * run settled), which is when a slot frees. Only while started.
+   */
+  nudge(): void {
+    if (this.timer === null || this.nudgeTimer !== null) {
+      return;
+    }
+    this.nudgeTimer = setTimeout(() => {
+      this.nudgeTimer = null;
+      if (this.ticking) {
+        this.sweepAgain = true;
+        return;
+      }
+      void this.tick();
+    }, this.deps.nudgeDelayMs ?? NUDGE_DELAY_MS);
+    this.nudgeTimer.unref?.();
   }
 
   /**
@@ -165,6 +208,10 @@ export class AutopilotConductor {
       );
     } finally {
       this.ticking = false;
+      if (this.sweepAgain) {
+        this.sweepAgain = false;
+        void this.tick();
+      }
     }
   }
 
@@ -204,10 +251,11 @@ export class AutopilotConductor {
       // on the same card used the one it names.
       folder: task.folder,
       attached: task.runAttached === true,
+      checkout: task.checkout === true,
       worktreePath: null,
     };
-    if (run.attached) {
-      await this.startAttached(handle, run);
+    if (run.attached || run.checkout) {
+      await this.startInFolder(handle, run);
       return;
     }
     const prepared = await prepareRunWorktree(this.deps, run);
@@ -215,7 +263,7 @@ export class AutopilotConductor {
       this.deps.log(
         `autopilot could not prepare a worktree for "${task.title}": ${prepared.gitLine}`,
       );
-      await this.reportPrepareFailure(handle, task, prepared.gitLine);
+      await this.reportPrepareFailure(handle, run, prepared.gitLine);
       return;
     }
     const worktree = prepared.worktree;
@@ -237,12 +285,13 @@ export class AutopilotConductor {
       this.deps.log(
         `autopilot did not start "${task.title}": ${messageOf(error)}`,
       );
+      await this.reportRefusedStart(handle, run, error);
       if (worktree.reused) {
         return;
       }
       if (!(await mayGiveBack(this.deps, handle, task.id, error))) {
         this.deps.log(
-          `autopilot left the worktree for "${task.title}" in place: another start of the card is using it`,
+          `autopilot left the worktree for "${task.title}" in place: a start of the card may be using it`,
         );
         return;
       }
@@ -257,10 +306,12 @@ export class AutopilotConductor {
   }
 
   /**
-   * An attached card continues its thread in that thread's own folder: no
-   * worktree and no branch, so a refusal has nothing to give back.
+   * An attached card continues its thread in that thread's own folder, and a
+   * card with no worktree works in its folder's checkout: neither names a
+   * branch, so a refusal has nothing to give back. One over uncommitted changes
+   * is reported, since only git can tell the board about them.
    */
-  private async startAttached(
+  private async startInFolder(
     handle: DaemonHandle,
     run: RunTask,
   ): Promise<void> {
@@ -269,41 +320,73 @@ export class AutopilotConductor {
         this.deps,
         handle,
         run,
-        { stampDir: run.folder, branch: null },
+        {
+          stampDir: run.folder,
+          branch: null,
+          ...(run.checkout ? { checkout: { confirmed: false } } : {}),
+        },
         { startedBy: 'autopilot', approval: AUTOPILOT_APPROVAL },
       );
       this.deps.log(
-        `autopilot continued "${run.title}" in its attached thread`,
+        run.checkout
+          ? `autopilot started "${run.title}" in the current checkout of ${run.folder}`
+          : `autopilot continued "${run.title}" in its attached thread`,
       );
     } catch (error) {
       this.deps.log(
         `autopilot did not start "${run.title}": ${messageOf(error)}`,
       );
+      if (isCheckoutNotClean(error)) {
+        const changed = await this.deps
+          .changedFiles(run.folder)
+          .catch(() => null);
+        await this.reportPrepareFailure(
+          handle,
+          run,
+          changedFilesLine(changed),
+          'checkout',
+        );
+      }
+      await this.reportRefusedStart(handle, run, error);
+    }
+  }
+
+  /** Hold a card whose start was refused for good, or every sweep would cut a worktree for the same answer. */
+  private async reportRefusedStart(
+    handle: DaemonHandle,
+    run: RunTask,
+    error: unknown,
+  ): Promise<void> {
+    if (isRefusedForGood(error)) {
+      await this.reportPrepareFailure(handle, run, sentenceOf(error), 'start');
     }
   }
 
   /**
-   * Tell the daemon this card's worktree could not be made — it cannot see
-   * that otherwise, since no run was started — so it holds the card in
+   * Tell the daemon this card's worktree could not be made, that its checkout
+   * holds uncommitted changes, or that its start was refused — it keeps no
+   * record of that otherwise, since no run was made — so it holds the card in
    * `blocked` instead of handing it out on every tick, and decides the retry
    * itself (`Task.prepareFailedAt`). A report that fails is logged, never
    * thrown: the sweep goes on.
    */
   private async reportPrepareFailure(
     handle: DaemonHandle,
-    task: QueuedTask,
-    gitLine: string,
+    task: Pick<RunTask, 'taskId' | 'title'>,
+    line: string,
+    cause?: 'checkout' | 'start',
   ): Promise<void> {
     try {
       await reportFailure(
         this.deps,
         handle,
-        `/v1/tasks/${encodeURIComponent(task.id)}/prepare-failed`,
-        gitLine,
+        `/v1/tasks/${encodeURIComponent(task.taskId)}/prepare-failed`,
+        line,
+        cause,
       );
     } catch (error) {
       this.deps.log(
-        `autopilot could not report the worktree failure for "${task.title}": ${messageOf(error)}`,
+        `autopilot could not report why it did not start "${task.title}": ${messageOf(error)}`,
       );
     }
   }

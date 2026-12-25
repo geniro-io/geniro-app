@@ -1,4 +1,7 @@
-import type { SearchModelState } from '../../shared/contracts';
+import type {
+  SearchModelState,
+  SpeechModelState,
+} from '../../shared/contracts';
 import {
   applySettingsDeepPatch,
   type BranchCarryResult,
@@ -8,15 +11,18 @@ import {
   type CliDetection,
   type CliInstallResult,
   type CliUpdateResult,
+  type CommitList,
   type DaemonHandle,
   DEFAULT_SETTINGS,
   type FileSaveResult,
   type GeniroApi,
   type GitInfo,
   type PullRequestChanges,
+  type PullRequestCommits,
   type PullRequestRefResult,
   type Settings,
   type TaskRunStartResult,
+  type TaskStartPlaceResult,
   type TaskWorktreeSettleResult,
   type UpdateState,
 } from '../../shared/contracts';
@@ -90,6 +96,16 @@ const IDLE_SEARCH_MODEL: SearchModelState = {
   modelBytes: 0,
 };
 
+const ABSENT_SPEECH_MODEL: SpeechModelState = {
+  phase: 'absent',
+  receivedBytes: 0,
+  totalBytes: 620_869_152,
+  reason: null,
+  modelBytes: 0,
+  leftoverBytes: 0,
+  update: null,
+};
+
 const NO_GIT: GitInfo = {
   isRepo: false,
   branch: null,
@@ -133,6 +149,7 @@ export function createPreloadStub(
         daemon: { connected: false, handle: null, migrating: null },
         isPackaged: false,
         appVersion: '0.0.0-storybook',
+        standLaunch: null,
       });
     },
     getDaemonHandle: (): Promise<DaemonHandle | null> => {
@@ -147,11 +164,13 @@ export function createPreloadStub(
     },
     onDaemonRestarted: () => noSubscription('onDaemonRestarted'),
     onDaemonMigrating: () => noSubscription('onDaemonMigrating'),
+    onDaemonStarting: () => noSubscription('onDaemonStarting'),
     onClearAgentCaches: () => noSubscription('onClearAgentCaches'),
     onOpenGuide: () => noSubscription('onOpenGuide'),
     onOpenPractice: () => noSubscription('onOpenPractice'),
     onMenuCommand: () => noSubscription('onMenuCommand'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
+    onSaveEdits: () => noSubscription('onSaveEdits'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
 
     pickProjectFolder: () => {
@@ -189,8 +208,9 @@ export function createPreloadStub(
       settings = applySettingsDeepPatch(settings, patch);
       return Promise.resolve(settings);
     },
-    applySettingsChange: () => {
+    applySettingsChange: ({ patch }) => {
       note('applySettingsChange');
+      settings = { ...settings, ...patch };
       return Promise.resolve({ ok: true as const, revision: 'stub' });
     },
     completeOnboarding: () => {
@@ -326,6 +346,46 @@ export function createPreloadStub(
       return Promise.resolve();
     },
 
+    getSpeechModelState: () => {
+      note('getSpeechModelState');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    onSpeechModelState: () => noSubscription('onSpeechModelState'),
+    setVoiceInputEnabled: (enabled) => {
+      note('setVoiceInputEnabled');
+      return Promise.resolve({
+        ...DEFAULT_SETTINGS,
+        voiceInput: {
+          ...DEFAULT_SETTINGS.voiceInput,
+          mode: enabled ? 'offer' : 'off',
+        },
+      });
+    },
+    downloadSpeechModel: () => {
+      note('downloadSpeechModel');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    updateSpeechModel: () => {
+      note('updateSpeechModel');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    cancelSpeechModelDownload: () => {
+      note('cancelSpeechModelDownload');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    deleteSpeechModel: () => {
+      note('deleteSpeechModel');
+      return Promise.resolve(ABSENT_SPEECH_MODEL);
+    },
+    askMicrophoneAccess: () => {
+      note('askMicrophoneAccess');
+      return Promise.resolve('granted');
+    },
+    openMicrophoneSettings: () => {
+      note('openMicrophoneSettings');
+      return Promise.resolve();
+    },
+
     getGitInfo: () => {
       note('getGitInfo');
       return Promise.resolve(NO_GIT);
@@ -352,6 +412,7 @@ export function createPreloadStub(
         movedOffStart: false,
         upstreamBase: null,
         baseSha: null,
+        pullRequest: null,
       });
     },
     readFileLines: () => {
@@ -376,9 +437,28 @@ export function createPreloadStub(
       note('lineMeasurementsFlushed');
       return Promise.resolve();
     },
+    editsSaved: () => {
+      note('editsSaved');
+      return Promise.resolve();
+    },
     startTaskRun: (): Promise<TaskRunStartResult> => {
       note('startTaskRun');
       return Promise.resolve({ ok: true });
+    },
+    getTaskStartPlace: (): Promise<TaskStartPlaceResult> => {
+      note('getTaskStartPlace');
+      return Promise.resolve({
+        ok: true,
+        place: {
+          place: 'worktree',
+          folder: '/Users/dev/acme',
+          repository: true,
+          branch: 'main',
+          mainBranch: true,
+          workingThreads: [],
+          changedFiles: 0,
+        },
+      });
     },
     pruneTaskWorktree: (): Promise<boolean> => {
       note('pruneTaskWorktree');
@@ -390,6 +470,10 @@ export function createPreloadStub(
     },
     nudgeSchedules: (): Promise<void> => {
       note('nudgeSchedules');
+      return Promise.resolve();
+    },
+    nudgeAutopilot: (): Promise<void> => {
+      note('nudgeAutopilot');
       return Promise.resolve();
     },
     switchBranch: (
@@ -438,6 +522,25 @@ export function createPreloadStub(
         refs.map((ref) => ({
           ref,
           changes: [],
+          truncated: false,
+          unavailableReason: 'The fixture has no host to read.',
+        })),
+      );
+    },
+    listCommits: (): Promise<CommitList> => {
+      note('listCommits');
+      return Promise.resolve({
+        commits: [],
+        truncated: false,
+        unavailableReason: null,
+      });
+    },
+    getPullRequestCommits: (refs): Promise<PullRequestCommits[]> => {
+      note('getPullRequestCommits');
+      return Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          commits: [],
           truncated: false,
           unavailableReason: 'The fixture has no host to read.',
         })),
@@ -495,6 +598,7 @@ export function createPreloadStub(
         browserCache: [],
         appData: [],
         searchModel: null,
+        speechModel: null,
       });
     },
     removeStorageWorktree: () => {
@@ -521,6 +625,13 @@ export function createPreloadStub(
       return Promise.resolve({
         shown: null,
         reason: 'Storybook has no file manager to open.',
+      });
+    },
+    openInTextEditor: () => {
+      note('openInTextEditor');
+      return Promise.resolve({
+        opened: false,
+        reason: 'Storybook has no text editor to open.',
       });
     },
     toggleDevTools: () => {
@@ -637,6 +748,10 @@ export function createPreloadStub(
       note('browserFocus');
       return Promise.resolve();
     },
+    browserPaneInUse: () => {
+      note('browserPaneInUse');
+      return Promise.resolve();
+    },
     browserForgetRun: () => {
       note('browserForgetRun');
       return Promise.resolve();
@@ -652,6 +767,10 @@ export function createPreloadStub(
     browserAgentRequest: () => {
       note('browserAgentRequest');
       return Promise.resolve({ ok: false, error: 'Storybook has no browser.' });
+    },
+    browserAgentCancel: () => {
+      note('browserAgentCancel');
+      return Promise.resolve();
     },
     onBrowserState: () => noSubscription('onBrowserState'),
 

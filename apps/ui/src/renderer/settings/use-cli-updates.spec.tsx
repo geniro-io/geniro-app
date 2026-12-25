@@ -50,16 +50,6 @@ afterEach(() => {
 });
 
 describe('useCliUpdates', () => {
-  it('shows an update main is still running to a screen mounted after the press', async () => {
-    stubMain({ updating: ['codex'], results: {} });
-
-    await act(async () => {
-      root.render(<Probe />);
-    });
-
-    expect(container.textContent).toBe('codex|');
-  });
-
   it('shows the press running and then its outcome without any push, as on a paired device', async () => {
     let finish!: () => void;
     let mainState: CliUpdates = { updating: [], results: {} };

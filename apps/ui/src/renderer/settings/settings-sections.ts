@@ -3,7 +3,9 @@ import {
   BookOpen,
   Bot,
   Brain,
+  GitCommitHorizontal,
   HardDrive,
+  Mic,
   Plug,
   Puzzle,
   ScanSearch,
@@ -28,12 +30,14 @@ export type SettingsSection =
   | 'fast-actions'
   | 'plugins'
   | 'mcp'
+  | 'git-commits'
   | 'memory'
   | 'knowledge'
   | 'search'
   | 'remote-access'
   | 'sharing'
   | 'general'
+  | 'voice'
   | 'system-analysis'
   | 'storage'
   | 'changelog';
@@ -46,7 +50,7 @@ export interface SettingsNavGroup {
 export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
   {
     title: 'App',
-    sections: ['general', 'system-analysis', 'storage', 'changelog'],
+    sections: ['general', 'voice', 'system-analysis', 'storage', 'changelog'],
   },
   {
     title: 'Agents',
@@ -56,6 +60,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
       'fast-actions',
       'plugins',
       ...(MCP_REGISTRY_VISIBLE ? (['mcp'] as const) : []),
+      'git-commits',
     ],
   },
   { title: 'What agents know', sections: ['memory', 'knowledge', 'search'] },
@@ -71,12 +76,14 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   'fast-actions': 'Fast actions',
   plugins: 'Plugins',
   mcp: 'MCP servers',
+  'git-commits': 'Git & commits',
   memory: 'Memory',
   knowledge: 'Knowledge',
   search: 'Search',
   'remote-access': 'Remote access',
   sharing: 'Sharing',
   general: 'General',
+  voice: 'Voice',
   'system-analysis': 'System analysis',
   storage: 'Storage',
   changelog: 'What’s new',
@@ -88,12 +95,14 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   'fast-actions': Zap,
   plugins: Puzzle,
   mcp: Plug,
+  'git-commits': GitCommitHorizontal,
   memory: Brain,
   knowledge: BookOpen,
   search: Search,
   'remote-access': Smartphone,
   sharing: Share2,
   general: SlidersHorizontal,
+  voice: Mic,
   'system-analysis': ScanSearch,
   storage: HardDrive,
   changelog: Sparkles,
@@ -109,6 +118,8 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
   plugins:
     'Panels an agent builds for a chat’s right side. Each runs a command you approved and shows its result.',
   mcp: 'The MCP servers every agent can use through Geniro, whatever its CLI. Servers your CLIs already have can move here.',
+  'git-commits':
+    'How the commits your team members make are marked, so a history shows who made them.',
   memory:
     'The notes every agent shares, whatever its CLI — saved by agents as they work, or by you.',
   knowledge:
@@ -120,6 +131,8 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
   sharing:
     'Share a page as an encrypted link anyone holding it can open — uploaded through your own gcloud, aws or command, never a Geniro server.',
   general: 'How the app looks and behaves. Changes are saved automatically.',
+  voice:
+    'Dictate into the message field. Speech is turned into text on this Mac and never sent anywhere.',
   'system-analysis':
     'An agent reads the troubled threads of a period — flags agents raised, failed tools, unmet goals — and proposes what to fix in Geniro, your agent instructions and memory.',
   storage:

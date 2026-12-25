@@ -41,6 +41,7 @@ function renderDialog(
         answering={false}
         error={null}
         onAnswer={vi.fn()}
+        onDismiss={vi.fn()}
         {...overrides}
       />,
     );
@@ -58,45 +59,30 @@ function checkboxes(): HTMLButtonElement[] {
 }
 
 describe('HeldRunsDialog', () => {
-  it('shows nothing while closed', () => {
-    renderDialog({ open: false });
+  it('puts itself away from its corner ✕ and from Escape without answering, so the screen under it stays reachable', () => {
+    const onAnswer = vi.fn();
+    const onDismiss = vi.fn();
+    renderDialog({ onAnswer, onDismiss });
 
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-  });
-
-  it('titles the dialog for one run and for several', () => {
-    renderDialog({ runs: RUNS.slice(0, 1) });
-    expect(
-      document.querySelector('[data-slot="dialog-title"]')?.textContent,
-    ).toBe('1 team run was interrupted by a crash');
-
-    renderDialog();
-    expect(
-      document.querySelector('[data-slot="dialog-title"]')?.textContent,
-    ).toBe('3 team runs were interrupted by a crash');
-  });
-
-  it('says the app stopped unexpectedly, not that it crashed, when the cause is not known', () => {
-    renderDialog({
-      runs: [{ runId: 'run-a', title: 'Ship it', cause: 'unknown' }],
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Close"]')!
+        .click(),
+    );
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
     });
-    expect(
-      document.querySelector('[data-slot="dialog-title"]')?.textContent,
-    ).toBe('1 team run was interrupted when Geniro stopped unexpectedly');
+
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    expect(onAnswer).not.toHaveBeenCalled();
   });
 
-  it('offers no corner ✕, so only its buttons close it', () => {
-    renderDialog();
+  it('cannot be put away while its answer is being sent', () => {
+    renderDialog({ answering: true });
 
     expect(document.querySelector('[aria-label="Close"]')).toBeNull();
-  });
-
-  it('lists each run by its title, and an untitled one as Untitled run', () => {
-    renderDialog();
-
-    expect(
-      [...document.querySelectorAll('li')].map((item) => item.textContent),
-    ).toEqual(['Ship the login flow', 'Untitled run', 'Triage the inbox']);
   });
 
   it('opens with Continue all focused, so Enter never declines', () => {
@@ -137,16 +123,6 @@ describe('HeldRunsDialog', () => {
     act(() => button('Continue selected (1)')!.click());
 
     expect(onAnswer).toHaveBeenCalledWith(['run-c'], ['run-a', 'run-b']);
-  });
-
-  it('Back returns to the default buttons', () => {
-    renderDialog();
-
-    act(() => button('Choose…')!.click());
-    act(() => button('Back')!.click());
-
-    expect(checkboxes()).toHaveLength(0);
-    expect(button('Continue all')).toBeDefined();
   });
 
   it('puts the focus back on Continue all after Back, so Enter never declines', () => {

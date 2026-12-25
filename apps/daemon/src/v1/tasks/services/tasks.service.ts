@@ -1,6 +1,12 @@
+import { realpath } from 'node:fs/promises';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import type {
   ChatApprovalMode,
@@ -17,14 +23,17 @@ import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
+import { taskIdOfWorktree } from '../../projects/utils/task-worktree';
 import {
   type AgentKind,
   isTerminalRunStatus,
   type RunStatus,
+  type TaskRunPlace,
 } from '../../runs/runs.types';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
+  type TaskPrepareCause,
   type TaskPriority,
   type TaskSource,
   type TaskStatus,
@@ -35,15 +44,26 @@ import { releaseTaskRuns } from '../utils/release-task-runs';
 import { isRunAttached } from '../utils/run-attached';
 import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
+import { resolveTaskFolder } from '../utils/task-folder';
 import { parseLabels } from '../utils/task-labels';
+import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
 import { isWorkFinished } from '../utils/work-finished';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
+
+/** A run's ending held off for the archive that is closing its card. */
+export interface HeldSettle {
+  runId: string;
+  status: RunStatus;
+  from: 'event' | 'reconcile';
+}
 
 /** What {@link TasksService.update} may change on a card. */
 export type TaskUpdatePatch = {
   title?: string;
   description?: string | null;
+  /** The description the writer started from; one that moved on refuses the patch. */
+  expectedDescription?: string | null;
   labels?: string[];
   /** REPLACES the whole list; `[]` clears it. */
   blockedBy?: string[];
@@ -57,6 +77,7 @@ export type TaskUpdatePatch = {
   approval?: ChatApprovalMode | null;
   configDir?: string | null;
   teamSlug?: string | null;
+  createWorktree?: boolean | null;
   branch?: string | null;
   worktreePath?: string | null;
   runId?: string | null;
@@ -104,13 +125,20 @@ export class TasksService implements OnModuleInit {
   /** What `releaseStart` calls for an owed reconcile — the settle's own. */
   private owedReconcile: ((taskId: string) => void) | null = null;
 
+  /** Cards an archive is closing, each with the settle held off meanwhile. */
+  private readonly closing = new Map<string, HeldSettle | null>();
+
   /**
+   * Cards whose worktree may go once their run is done with it, by run id:
    * Done cards whose settled run still had live work when they would have
-   * finished, by run id: asked again whenever that work may have ended. In
-   * memory: a restart ends monitors and command actions, and main's reaper
-   * asks `finishedAmong` at every daemon start.
+   * finished, and cards deleted while their agent worked. Asked again whenever
+   * that work may have ended. In memory: a restart ends monitors and command
+   * actions, and main's reaper asks `finishedAmong` at every daemon start.
    */
-  private readonly finishWithheld = new Map<string, string>();
+  private readonly finishWithheld = new Map<
+    string,
+    Pick<Task, 'id' | 'projectId' | 'status'>
+  >();
   private readonly finishChecks = new Map<string, Promise<void>>();
 
   constructor(
@@ -176,9 +204,41 @@ export class TasksService implements OnModuleInit {
     this.owedReconcile = reconcile;
   }
 
+  /** Claim `taskId` for an archive closing it; false when one already has. */
+  claimClose(taskId: string): boolean {
+    if (this.closing.has(taskId)) {
+      return false;
+    }
+    this.closing.set(taskId, null);
+    return true;
+  }
+
+  /**
+   * True when an archive holds `taskId`, so `settle` waits for it. An `event`
+   * is kept over a `reconcile`: only it counts the ending of a card that has
+   * left In progress by then.
+   */
+  holdSettle(taskId: string, settle: HeldSettle): boolean {
+    const held = this.closing.get(taskId);
+    if (held === undefined) {
+      return false;
+    }
+    if (held?.from !== 'event' || settle.from === 'event') {
+      this.closing.set(taskId, settle);
+    }
+    return true;
+  }
+
+  /** End the archive's claim; answers the settle it held off. */
+  releaseClose(taskId: string): HeldSettle | null {
+    const held = this.closing.get(taskId) ?? null;
+    this.closing.delete(taskId);
+    return held;
+  }
+
   /**
    * Which of these cards' work is FINISHED (`isWorkFinished`). A card that is
-   * no longer there counts: nothing will ever run in its worktree again.
+   * no longer there counts once no thread works in the worktree it left.
    *
    * Asked by the Electron main process about the worktrees its registry still
    * holds — the one reader that knows which directories exist and nothing
@@ -191,7 +251,11 @@ export class TasksService implements OnModuleInit {
     const finished: string[] = [];
     for (const taskId of new Set(taskIds)) {
       const task = await this.taskDao.getById(taskId, em);
-      if (task === null || (await this.isFinished(task, em))) {
+      const free =
+        task === null
+          ? !(await this.isWorktreeInUse(taskId, em))
+          : await this.isFinished(task, em);
+      if (free) {
         finished.push(taskId);
       }
     }
@@ -237,17 +301,37 @@ export class TasksService implements OnModuleInit {
     });
   }
 
+  /** A card was deleted; with a `reason` only once its worktree is free to go. */
+  private announceDeleted(
+    card: Pick<Task, 'id' | 'projectId' | 'status'>,
+    free: boolean,
+  ): void {
+    this.events.publishTaskChanged({
+      taskId: card.id,
+      projectId: card.projectId,
+      status: card.status,
+      ...(free ? { reason: 'deleted' as const } : {}),
+    });
+  }
+
   /** Ask again whether the withheld card of this run is finished now. */
   async recheckFinish(runId: string): Promise<void> {
     const previous = this.finishChecks.get(runId) ?? Promise.resolve();
     const check = previous.then(async () => {
-      const taskId = this.finishWithheld.get(runId);
-      if (taskId === undefined) {
+      const withheld = this.finishWithheld.get(runId);
+      if (withheld === undefined) {
         return;
       }
       const em = this.em.fork();
-      const task = await this.taskDao.getById(taskId, em);
-      if (task === null || task.runId !== runId || task.status !== 'done') {
+      const task = await this.taskDao.getById(withheld.id, em);
+      if (task === null) {
+        if (!(await this.isWorktreeInUse(withheld.id, em))) {
+          this.finishWithheld.delete(runId);
+          this.announceDeleted(withheld, true);
+        }
+        return;
+      }
+      if (task.runId !== runId || task.status !== 'done') {
         this.finishWithheld.delete(runId);
         return;
       }
@@ -272,7 +356,7 @@ export class TasksService implements OnModuleInit {
    * still holds live work is withheld, to be asked again when that work ends.
    */
   private async judgeFinish(
-    task: Pick<Task, 'id' | 'status' | 'runId'>,
+    task: Pick<Task, 'id' | 'projectId' | 'status' | 'runId'>,
     em: EntityManager,
   ): Promise<boolean> {
     const { status, heldBy } = await this.workOf(task.runId, em);
@@ -287,7 +371,11 @@ export class TasksService implements OnModuleInit {
       heldBy !== null &&
       (status === null || isTerminalRunStatus(status))
     ) {
-      this.finishWithheld.set(task.runId, task.id);
+      this.finishWithheld.set(task.runId, {
+        id: task.id,
+        projectId: task.projectId,
+        status: task.status,
+      });
       if (!wasWithheld) {
         this.logger.log(
           `card ${task.id} is done but its run ${task.runId} still holds ${heldBy}: its worktree is kept until that ends`,
@@ -300,6 +388,38 @@ export class TasksService implements OnModuleInit {
   private async isFinished(task: Task, em: EntityManager): Promise<boolean> {
     const { status, heldBy } = await this.workOf(task.runId, em);
     return isWorkFinished(task.status, status, heldBy !== null);
+  }
+
+  /**
+   * Whether a thread still works in a deleted card's worktree. Asked of the
+   * folder, since the delete let go of the runs that worked the card.
+   */
+  private async isWorktreeInUse(
+    taskId: string,
+    em: EntityManager,
+  ): Promise<boolean> {
+    if (this.starting.has(taskId)) {
+      return true;
+    }
+    // A run stores the resolved path of its folder, and the data folder may be
+    // reached through a link.
+    const root = taskWorktreesRoot();
+    const roots = new Set([root, await realpath(root).catch(() => root)]);
+    for (const place of roots) {
+      const placed = await this.runDao.placedUnder(
+        taskRunFolder(taskId, place),
+        em,
+      );
+      if (
+        placed.some(
+          (run) =>
+            run.status === 'running' || this.liveWork.heldBy(run.id) !== null,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   async listForProject(projectId: string): Promise<TaskWire[]> {
@@ -386,13 +506,14 @@ export class TasksService implements OnModuleInit {
     const blockers = await this.blockersOf(tasks, em);
     return tasks.map((task) =>
       task.runId === null
-        ? toWire(task, [], null, blockers, false)
+        ? toWire(task, [], null, blockers, false, null)
         : toWire(
             task,
             facts.pullRequests.get(task.runId) ?? [],
             facts.stages.get(task.runId) ?? null,
             blockers,
             facts.archived.has(task.runId),
+            facts.workplaces.get(task.runId) ?? null,
           ),
     );
   }
@@ -481,6 +602,7 @@ export class TasksService implements OnModuleInit {
   async recordPrepareFailure(
     taskId: string,
     reason: string,
+    cause: TaskPrepareCause = 'worktree',
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -490,7 +612,7 @@ export class TasksService implements OnModuleInit {
     }
     await this.taskDao.setPrepareFailure(
       taskId,
-      { at: new Date(), reason },
+      { at: new Date(), reason, cause },
       em,
     );
     this.events.publishTaskChanged({
@@ -516,7 +638,7 @@ export class TasksService implements OnModuleInit {
   private async wireOf(task: Task, em: EntityManager): Promise<TaskWire> {
     const blockers = await this.blockersOf([task], em);
     if (task.runId === null) {
-      return toWire(task, [], null, blockers, false);
+      return toWire(task, [], null, blockers, false, null);
     }
     const facts = await this.runDao.boardFactsOf([task.runId], em);
     return toWire(
@@ -525,6 +647,7 @@ export class TasksService implements OnModuleInit {
       facts.stages.get(task.runId) ?? null,
       blockers,
       facts.archived.has(task.runId),
+      facts.workplaces.get(task.runId) ?? null,
     );
   }
 
@@ -551,6 +674,7 @@ export class TasksService implements OnModuleInit {
     approval?: ChatApprovalMode;
     configDir?: string;
     teamSlug?: string;
+    createWorktree?: boolean;
     source?: TaskSource;
     sourceRef?: string;
   }): Promise<TaskWire> {
@@ -599,6 +723,7 @@ export class TasksService implements OnModuleInit {
               ? null
               : resolveTaskConfigDir(input.configDir),
           teamSlug: input.teamSlug ?? null,
+          createWorktree: input.createWorktree ?? null,
           source: input.source ?? 'geniro',
           sourceRef: input.sourceRef ?? null,
           // Appended to the end of its column, never inserted: a new card is
@@ -670,7 +795,10 @@ export class TasksService implements OnModuleInit {
     if (patch.title !== undefined) {
       task.title = patch.title;
     }
-    if (patch.description !== undefined) {
+    if (
+      patch.description !== undefined &&
+      patch.expectedDescription === undefined
+    ) {
       task.description = patch.description;
     }
     if (patch.priority !== undefined) {
@@ -726,6 +854,9 @@ export class TasksService implements OnModuleInit {
     if (patch.teamSlug !== undefined) {
       task.teamSlug = patch.teamSlug;
     }
+    if (patch.createWorktree !== undefined) {
+      task.createWorktree = patch.createWorktree;
+    }
     if (patch.branch !== undefined) {
       task.branch = patch.branch;
     }
@@ -756,7 +887,30 @@ export class TasksService implements OnModuleInit {
       task.reportedAt = patch.report === null ? null : new Date();
     }
 
-    await em.flush();
+    if (
+      patch.description !== undefined &&
+      patch.expectedDescription !== undefined
+    ) {
+      // Held by the database, not by the read above: two writers can both pass
+      // a comparison made before either of them wrote.
+      const written = await this.taskDao.compareAndSetDescription(
+        task.id,
+        patch.expectedDescription,
+        patch.description,
+        new Date(),
+        this.em.fork(),
+      );
+      if (!written) {
+        throw new ConflictException(
+          'TASK_DESCRIPTION_CHANGED',
+          'the description changed since you started editing it',
+        );
+      }
+      await em.flush();
+      await em.refresh(task);
+    } else {
+      await em.flush();
+    }
     this.events.publishTaskChanged({
       taskId: task.id,
       projectId: task.projectId,
@@ -891,6 +1045,7 @@ export class TasksService implements OnModuleInit {
     };
   }
 
+  /** Asks nothing about an agent at work: `TaskRunsService.removeCard` does. */
   async remove(taskId: string): Promise<{ deleted: boolean }> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -918,12 +1073,20 @@ export class TasksService implements OnModuleInit {
     // Captured off the row BEFORE the delete rather than re-read after: a
     // soft-deleted task is invisible to `getById` (the `softDelete` filter),
     // so there is nothing left here to read `status`/`projectId` off of.
-    this.events.publishTaskChanged({
-      taskId: task.id,
+    const card = {
+      id: task.id,
       projectId: task.projectId,
       status: task.status,
-      reason: 'deleted',
-    });
+    };
+    // Withheld before the question, so work ending meanwhile is not missed.
+    if (task.runId !== null) {
+      this.finishWithheld.set(task.runId, card);
+    }
+    const free = !(await this.isWorktreeInUse(taskId, em));
+    if (free && task.runId !== null) {
+      this.finishWithheld.delete(task.runId);
+    }
+    this.announceDeleted(card, free);
     return { deleted: true };
   }
 
@@ -974,6 +1137,8 @@ function toWire(
   /** The live cards this card's blockers name; an id missing here is a deleted card. */
   blockers: ReadonlyMap<string, Task>,
   runArchived: boolean,
+  /** What its run records of where it works (`workplaceOf`). */
+  runPlace: TaskRunPlace | null,
 ): TaskWire {
   return {
     id: task.id,
@@ -1007,8 +1172,10 @@ function toWire(
     approval: task.approval,
     configDir: task.configDir,
     teamSlug: task.teamSlug,
+    createWorktree: task.createWorktree,
     branch: task.branch,
     worktreePath: task.worktreePath,
+    workplace: cardPlaceOf(task, runPlace),
     runId: task.runId,
     runAttached: isRunAttached(task, runArchived),
     attachedRunEnding: task.attachedRunEnding,
@@ -1031,6 +1198,22 @@ function toWire(
   };
 }
 
+/** Where the card's run works: its run's own record, else the folder the card kept. */
+function cardPlaceOf(
+  task: Task,
+  runPlace: TaskRunPlace | null,
+): TaskRunPlace | null {
+  if (task.worktreePath === null || task.runAttachedAt !== null) {
+    return null;
+  }
+  if (runPlace !== null) {
+    return runPlace;
+  }
+  return taskIdOfWorktree(task.worktreePath) === task.id
+    ? 'worktree'
+    : 'checkout';
+}
+
 /** A card as a refusal names it: its key, else its title. */
 function cardName(task: Task, project: Project | null): string {
   return (
@@ -1039,24 +1222,9 @@ function cardName(task: Task, project: Project | null): string {
 }
 
 /**
- * A card's own folder, canonicalized and checked to exist.
- *
- * Its own helper because BOTH writes need it and they are far apart in this
- * file — a create that resolved and an update that did not would let a card be
- * edited into a folder no worktree can be cut from, which is exactly the state
- * the check exists to prevent.
- */
-function resolveTaskFolder(folder: string): string {
-  return resolveValidDirectory(folder, {
-    errorCode: 'INVALID_TASK_FOLDER',
-    noun: 'task folder',
-  });
-}
-
-/**
  * A card's own agent config directory, canonicalized and checked to exist.
  *
- * Its own helper for `resolveTaskFolder`'s reason — both writes need it — and
+ * Its own helper because both writes need it — and
  * checked at all for `Project.configDir`'s: the CLI CREATES whatever directory
  * it is handed and then ends the turn "Not logged in", so a typo here starts a
  * brand-new signed-out profile instead of failing.

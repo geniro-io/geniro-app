@@ -11,6 +11,7 @@ import {
 } from '../../../utils/approved-file-store';
 import {
   MCP_GLOBAL_DIR,
+  MCP_NPX_DIR,
   MCP_PROJECTS_DIR,
   MCP_SERVER_NAME_RE,
   MCP_SERVER_SUFFIX,
@@ -38,6 +39,8 @@ export type StoredMcpServer = StoredApprovedFile<McpServerFile>;
 @Injectable()
 export class McpServerStoreService {
   readonly root: string;
+  /** Where npx, pnpm, yarn and bun find the packages of the global servers, whatever folder those work in. */
+  readonly npxDir: string;
   private readonly stores = new Map<string, ApprovedFileStore<McpServerFile>>();
 
   constructor(
@@ -46,6 +49,7 @@ export class McpServerStoreService {
   ) {
     this.root =
       options.root ?? join(environment.userDataDir, MCP_SERVERS_DIR_NAME);
+    this.npxDir = join(this.root, MCP_NPX_DIR);
   }
 
   /** `global`, or the project's own list. */

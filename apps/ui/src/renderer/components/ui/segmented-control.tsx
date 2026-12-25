@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type React from 'react';
 
+import { TOUCH_REACH_SEGMENT_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -18,7 +19,10 @@ import { cn } from './utils';
  *
  * The sheet's segment: 24px, padding 0 10, radius 6, 12.5px. The selected one
  * takes the chips tone, ink and weight 500; the rest are secondary text whose
- * hover changes tone only. The phone's are 30px and share the width.
+ * hover changes tone only. The phone's are 30px and share the width; a label
+ * longer than its share wraps and the track grows. On a
+ * touch screen each reaches 40px: the row that scrolls pads 6px above and
+ * below for it, over the lines around, so the drawn track keeps its height.
  */
 const segmentVariants = cva(
   'inline-flex items-center justify-center gap-[6px] rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline-inset [&>svg]:size-[14px] [&>svg]:shrink-0',
@@ -27,7 +31,8 @@ const segmentVariants = cva(
       size: {
         default: 'h-[24px] px-[10px] text-[12.5px]',
         sm: 'h-[24px] px-[10px] text-[12.5px]',
-        touch: 'h-[26px] flex-1 px-[10px] text-[14px]',
+        touch:
+          'min-h-[26px] flex-1 px-[10px] py-[4px] text-center text-[14px] leading-[18px] whitespace-normal',
       },
       selected: {
         true: 'bg-accent font-medium text-foreground',
@@ -65,30 +70,30 @@ export function SegmentedControl<T extends string>({
       // leaves dead box to the right of the last segment, which reads as a
       // half-drawn control rather than a chosen width.
       className={cn(
-        // `max-w-full` + its own horizontal scroll: `w-fit` of options that
-        // never wrap outgrew a phone's column — Stats' five periods ran 13px
-        // past the cards under them — so a set too wide for its column now
-        // scrolls inside itself instead of pushing past it.
-        'flex w-fit max-w-full items-center gap-[2px] overflow-x-auto rounded-lg bg-card p-[2px] [scrollbar-width:none]',
+        'flex w-fit max-w-full min-w-0 rounded-lg bg-card',
         size === 'touch' && 'w-full',
         className,
       )}>
-      {options.map((option) => (
-        <button
-          key={option.id}
-          type="button"
-          aria-pressed={option.id === value}
-          disabled={disabled}
-          onClick={() => onSelect(option.id)}
-          className={cn(
-            'shrink-0',
-            segmentVariants({ size, selected: option.id === value }),
-            'disabled:cursor-not-allowed disabled:opacity-45',
-          )}>
-          {option.icon}
-          {option.label}
-        </button>
-      ))}
+      {/* A set too wide for its column scrolls inside itself, never past it. */}
+      <div className="flex min-w-0 flex-auto items-center gap-[2px] overflow-x-auto overflow-y-hidden rounded-lg p-[2px] [scrollbar-width:none] pointer-coarse:-my-[6px] pointer-coarse:py-[8px]">
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={option.id === value}
+            disabled={disabled}
+            onClick={() => onSelect(option.id)}
+            className={cn(
+              'shrink-0',
+              TOUCH_REACH_SEGMENT_CLASS,
+              segmentVariants({ size, selected: option.id === value }),
+              'disabled:cursor-not-allowed disabled:opacity-45',
+            )}>
+            {option.icon}
+            {option.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

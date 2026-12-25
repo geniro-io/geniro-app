@@ -37,6 +37,7 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
 import { originFields } from '../../agents/utils/row-origin';
@@ -72,6 +73,8 @@ interface RouteTerms {
   resending: boolean;
   /** The user's own press, which no cost or rate limit holds back. */
   pressed?: boolean;
+  /** The user's words through the command center, which wake a failed thread as the user's own message does. */
+  forUser?: boolean;
 }
 
 interface Routed {
@@ -272,10 +275,13 @@ export class ThreadDeliveryService implements OnModuleInit {
         : null;
     const { origin, ...message } = draft;
     const accepted = await this.inbox.accept({ ...message, fromMember });
+    const sender = await this.runDao.getById(draft.from.runId, this.em.fork());
+    const forUser = sender?.commandCenter === true;
     const routed = await this.routing.run(draft.toRunId, () =>
       this.route(draft.toRunId, [accepted], {
         mayJoin: true,
         resending: false,
+        forUser,
       }),
     );
     const target = await this.runDao.getById(draft.toRunId, this.em.fork());
@@ -383,7 +389,7 @@ export class ThreadDeliveryService implements OnModuleInit {
   private async route(
     runId: string,
     messages: readonly Routable[],
-    { mayJoin, resending, pressed = false }: RouteTerms,
+    { mayJoin, resending, pressed = false, forUser = false }: RouteTerms,
   ): Promise<Routed> {
     const run = await this.runDao.getById(runId, this.em.fork());
     const [first] = messages;
@@ -402,6 +408,7 @@ export class ThreadDeliveryService implements OnModuleInit {
       mayJoin,
       resending,
       pressed,
+      forUser,
       credited: creditors.length > 0,
     });
     if (routed.outcome === 'joined' || routed.outcome === 'woken') {
@@ -442,6 +449,7 @@ export class ThreadDeliveryService implements OnModuleInit {
       mayJoin,
       resending,
       pressed,
+      forUser,
       credited,
     }: Required<RouteTerms> & { credited: boolean },
   ): Promise<Routed> {
@@ -465,20 +473,19 @@ export class ThreadDeliveryService implements OnModuleInit {
         return this.leave(runId, messages, 'wake_limit');
       }
     }
-    const reason = await this.whyNotWake(
-      run,
-      messages,
+    const reason = await this.whyNotWake(run, messages, {
       resending,
       pressed,
+      forUser,
       credited,
-    );
+    });
     if (reason !== null) {
       return this.leave(runId, messages, reason);
     }
     const woke =
       run.teamId === null
-        ? await this.wakeChat(run, first, messages, resending)
-        : await this.wakeTeam(run, first, messages, resending);
+        ? await this.wakeChat(run, first, messages, resending, forUser)
+        : await this.wakeTeam(run, first, messages, resending, forUser);
     if (woke === 'woken') {
       return { outcome: 'woken', reason: null };
     }
@@ -521,11 +528,7 @@ export class ThreadDeliveryService implements OnModuleInit {
         ? undefined
         : this.adapters.all().get(run.agentKind);
     const followUp = adapter?.getConfig().followUp;
-    if (
-      followUp === undefined ||
-      followUp.unavailableReason !== null ||
-      followUp.interrupts
-    ) {
+    if (followUp === undefined || !joinsRunningTurn(followUp)) {
       return 'busy';
     }
     if (overBudget) {
@@ -605,14 +608,17 @@ export class ThreadDeliveryService implements OnModuleInit {
   private async whyNotWake(
     run: Run,
     messages: readonly Routable[],
-    resending: boolean,
-    pressed: boolean,
-    credited: boolean,
+    {
+      resending,
+      pressed,
+      forUser,
+      credited,
+    }: Omit<Required<RouteTerms>, 'mayJoin'> & { credited: boolean },
   ): Promise<ThreadMessageReason | null> {
     if (run.status === 'cancelled') {
       return 'stopped';
     }
-    if (run.status === 'failed') {
+    if (run.status === 'failed' && !forUser) {
       return 'failed';
     }
     if (run.status === 'pending') {
@@ -679,6 +685,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     first: Routable,
     messages: readonly Routable[],
     resending: boolean,
+    revivesFailed: boolean,
   ): Promise<'woken'> {
     await this.spendWake(run.id, first, messages, resending);
     const wake: HostWake = {
@@ -694,20 +701,23 @@ export class ThreadDeliveryService implements OnModuleInit {
       row: threadWakeRow(first.fromRunId, first.fromTitle),
       note: null,
       onDelivered: () => undefined,
-      stale: () => this.wakeIsStale(run.id),
+      stale: () => this.wakeIsStale(run.id, revivesFailed),
     };
     this.wakes.publish(wake);
     return 'woken';
   }
 
   /** Nothing left to read, or the thread must not start on its own. */
-  private async wakeIsStale(runId: string): Promise<boolean> {
+  private async wakeIsStale(
+    runId: string,
+    revivesFailed: boolean,
+  ): Promise<boolean> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (
       run === null ||
       run.archivedAt !== null ||
       run.status === 'cancelled' ||
-      run.status === 'failed'
+      (run.status === 'failed' && !revivesFailed)
     ) {
       return true;
     }
@@ -719,6 +729,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     first: Routable,
     messages: readonly Routable[],
     resending: boolean,
+    revivesFailed: boolean,
   ): Promise<'woken' | 'busy' | 'refused'> {
     // The woken turn's drain has not run yet, and it takes these too.
     if (this.wakingLeads.has(run.id)) {
@@ -733,6 +744,7 @@ export class ThreadDeliveryService implements OnModuleInit {
       () => {
         this.wakingLeads.delete(run.id);
       },
+      revivesFailed,
     );
     if (woke === 'woken') {
       this.wakingLeads.add(run.id);

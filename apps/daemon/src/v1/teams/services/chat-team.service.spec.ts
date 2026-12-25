@@ -47,6 +47,12 @@ const MANIFEST = {
   name: 'Manifest',
 };
 
+const WORK = {
+  agentKind: 'codex' as const,
+  configDir: '/profiles/work',
+  name: 'Work',
+};
+
 const reviewer = {
   ...dev,
   id: 'reviewer',
@@ -213,18 +219,24 @@ function build() {
   };
 
   const worked = new Set<string>();
+  const known = [MANIFEST, WORK];
   const profiles = {
     cardNameOf: (configDir: string) =>
-      configDir === MANIFEST.configDir ? MANIFEST.name : 'folder',
-    find: vi.fn(async (agent: string, value: string) =>
-      value === MANIFEST.configDir && agent === MANIFEST.agentKind
-        ? { ok: true, profile: MANIFEST }
-        : {
+      known.find((profile) => profile.configDir === configDir)?.name ??
+      'folder',
+    find: vi.fn(async (agent: string, value: string) => {
+      const profile = known.find(
+        (candidate) =>
+          candidate.configDir === value && candidate.agentKind === agent,
+      );
+      return profile === undefined
+        ? {
             ok: false,
             code: 'CONFIG_DIR_UNKNOWN',
             message: `no profile ${value}`,
-          },
-    ),
+          }
+        : { ok: true, profile };
+    }),
   } as unknown as CliProfilesService;
   const nodeStates = {
     getByRunNode: vi.fn(async (_runId: string, memberId: string) => ({
@@ -476,6 +488,7 @@ describe('ChatTeamService.prepareChange', () => {
             after: 'Reviews the code',
           },
         ],
+        profile: null,
         task: null,
       },
     ]);
@@ -1131,6 +1144,80 @@ describe('ChatTeamService — the CLI profile of an agent', () => {
     }
   });
 
+  it('starts each agent on the profile it names when two are known, the card naming both', async () => {
+    const t = build();
+    t.runs.set('run-1', chatRun());
+    const onWork = {
+      ...reviewer,
+      id: 'second',
+      name: 'Second',
+      configDir: WORK.configDir,
+    };
+
+    const result = await t.service.prepareStart('run-1', {
+      ...startRequest,
+      team: { name: 'Builders', members: [reviewer, onWork] },
+    });
+
+    if (!result.ok || result.proposal.mode !== 'run-start') {
+      throw new Error('no start card');
+    }
+    expect(
+      result.proposal.members.map(({ member: shown }) => shown.profile),
+    ).toEqual(['Manifest', 'Work']);
+    await t.service.carryOutVerdict(
+      'run-1',
+      'card-1',
+      result.proposal,
+      true,
+      undefined,
+      t.cards,
+    );
+    await t.held[0]!();
+    const started = t.executor.promoteChat!.mock.calls[0]![1] as Team;
+    expect(
+      started.members.slice(-2).map(({ id, configDir }) => [id, configDir]),
+    ).toEqual([
+      ['reviewer', MANIFEST.configDir],
+      ['second', WORK.configDir],
+    ]);
+  });
+
+  it('names the profile an updated agent runs on, also when only its model changes', async () => {
+    const t = build();
+    const team = teamOf([
+      lead,
+      member('reviewer', {
+        name: 'Reviewer',
+        agent: 'codex',
+        configDir: MANIFEST.configDir,
+      }),
+      member('plain', { name: 'Plain', agent: 'codex' }),
+    ]);
+    t.setTeam(team);
+    t.runs.set('run-1', teamRunOf('run-1', team));
+
+    const result = await t.service.prepareChange(
+      'run-1',
+      change(
+        { op: 'update', memberId: 'reviewer', model: 'gpt-5.5' },
+        { op: 'update', memberId: 'plain', model: 'gpt-5.5' },
+      ),
+    );
+
+    if (!result.ok || result.proposal.mode !== 'run-change') {
+      throw new Error('no change card');
+    }
+    expect(
+      result.proposal.changes.map((entry) =>
+        entry.op === 'update' ? [entry.memberId, entry.profile] : null,
+      ),
+    ).toEqual([
+      ['reviewer', 'Manifest'],
+      ['plain', null],
+    ]);
+  });
+
   it('puts an added agent and one that has not worked yet on the profile, each named on the card', async () => {
     const t = build();
     t.setTeam(teamWithCodex());
@@ -1171,25 +1258,29 @@ describe('ChatTeamService — the CLI profile of an agent', () => {
     ).toEqual([MANIFEST.configDir, MANIFEST.configDir]);
   });
 
-  it('keeps an agent that has worked on its profile, on the card and at the press', async () => {
+  it('moves an agent that has worked to another profile, on the card and at the press', async () => {
     const t = build();
     t.setTeam(teamWithCodex());
     t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
+    t.worked.add('reviewer');
     const move = change({
       op: 'update',
       memberId: 'reviewer',
       configDir: MANIFEST.configDir,
     });
+
     const prepared = await t.service.prepareChange('run-1', move);
     if (!prepared.ok) {
       throw new Error('no change card');
     }
-
-    t.worked.add('reviewer');
-
-    expect(await t.service.prepareChange('run-1', move)).toMatchObject({
-      ok: false,
-      code: 'PROFILE_IN_USE',
+    expect(prepared.proposal).toMatchObject({
+      changes: [
+        {
+          op: 'update',
+          memberId: 'reviewer',
+          fields: [{ field: 'profile', before: null, after: 'Manifest' }],
+        },
+      ],
     });
     await t.service.carryOutVerdict(
       'run-1',
@@ -1199,20 +1290,45 @@ describe('ChatTeamService — the CLI profile of an agent', () => {
       undefined,
       t.cards,
     );
-    expect(t.executor.changeRunTeam).not.toHaveBeenCalled();
-    expect(t.cards.deliverOwnedCardVerdict).toHaveBeenCalledWith(
-      'run-1',
-      'card-1',
-      true,
-      expect.stringContaining('Not applied'),
-      undefined,
-      {
-        kind: 'not-changed',
-        reason: expect.stringContaining('has already worked') as string,
-      },
-    );
+    expect(t.executor.changeRunTeam).toHaveBeenCalledTimes(1);
   });
 
+  it('lets the lead move itself, named self, to another CLI with that CLI’s defaults', async () => {
+    const t = build();
+    t.setTeam(teamWithCodex());
+    t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
+
+    const prepared = await t.service.prepareChange(
+      'run-1',
+      change({
+        op: 'update',
+        memberId: 'self',
+        agent: 'codex',
+        model: 'gpt-5.5',
+      }),
+    );
+
+    if (!prepared.ok) {
+      throw new Error(prepared.message);
+    }
+    const lead = prepared.proposal.team.members.find(
+      ({ id }) => id === 'agent',
+    );
+    expect(lead).toMatchObject({ agent: 'codex', model: 'gpt-5.5' });
+    expect(lead?.effort).toBeUndefined();
+    expect(prepared.proposal).toMatchObject({
+      changes: [
+        {
+          op: 'update',
+          memberId: 'agent',
+          fields: [
+            { field: 'agent', before: 'claude', after: 'codex' },
+            { field: 'model', before: null, after: 'gpt-5.5' },
+          ],
+        },
+      ],
+    });
+  });
   it('never applies a change naming a profile without its card, even right after a start with a note', async () => {
     const t = build();
     t.runs.set('run-1', chatRun());

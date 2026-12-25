@@ -4,6 +4,7 @@ import {
   type AnswerMarkOutcome,
   type AnswerMessage,
   AnswerMessageSchema,
+  COMPACTION_RECORDS_NOTHING,
   RunOutcomeAcceptanceSchema,
   type RunOutcomeInput,
   type RunOutcomeWriteOutcome,
@@ -31,7 +32,7 @@ const RecordOutcomeArgsSchema = z
       .min(1, 'pr_url is empty')
       .max(PR_URL_MAX, `pr_url is over ${PR_URL_MAX} characters`),
     draft: z.boolean(),
-    review_rounds: z.number().int().min(0),
+    review_rounds: z.number().int().min(0).optional(),
     acceptance: RunOutcomeAcceptanceSchema,
     summary: z
       .string()
@@ -56,7 +57,7 @@ export function readRecordOutcome(
     prNumber: read.query.pr_number,
     prUrl: read.query.pr_url,
     draft: read.query.draft,
-    reviewRounds: read.query.review_rounds,
+    reviewRounds: read.query.review_rounds ?? null,
     acceptance: read.query.acceptance,
     summary: read.query.summary || null,
   };
@@ -71,10 +72,14 @@ export function recordOutcomeResultText(
   if (outcome.status === 'unavailable') {
     return `Not recorded: ${outcome.reason}.`;
   }
+  const unmeasured =
+    outcome.reviewRounds === null
+      ? ' review_rounds is not measured, since none was sent: when you know how many reviews ran after the pull request was built, send record_outcome again with the same fields and review_rounds (integer).'
+      : '';
   if (outcome.status === 'unchanged') {
-    return `Unchanged: outcome ${outcome.seq} already records this draft state, review rounds and acceptance for the pull request, so nothing was written.`;
+    return `Unchanged: outcome ${outcome.seq} already records this draft state, review rounds and acceptance for the pull request, so nothing was written.${unmeasured}`;
   }
-  return `Recorded as outcome ${outcome.seq} (${outcome.questionsAsked} ${outcome.questionsAsked === 1 ? 'question' : 'questions'} asked of the user on this run so far).`;
+  return `Recorded as outcome ${outcome.seq} (${outcome.questionsAsked} ${outcome.questionsAsked === 1 ? 'question' : 'questions'} asked of the user on this run so far).${unmeasured}`;
 }
 
 const ThreadOutcomeArgsSchema = z
@@ -107,14 +112,11 @@ const ThreadOutcomeArgsSchema = z
         'needs_you holds a control or format character',
       )
       .optional(),
-    main_page: z
-      .string()
-      .trim()
-      .min(
-        1,
-        'main_page is empty: name the artifact_id of a page you published, or leave it out',
-      )
-      .optional(),
+    main_page: z.preprocess(
+      (page) =>
+        typeof page === 'string' && page.trim() === '' ? undefined : page,
+      z.string().trim().optional(),
+    ),
   })
   .strict();
 
@@ -143,11 +145,16 @@ export function takeAnswer(
 /** The receipt for a marked answer that was not refused. */
 export function answerMarkResultText(
   message: AnswerMessage,
-  outcome:
-    Exclude<AnswerMarkOutcome, { status: 'refused' }> | HostSinkUnavailable,
+  outcome: AnswerMarkOutcome | HostSinkUnavailable,
 ): string {
   if (outcome.status === 'unavailable') {
     return `Answer not marked: ${outcome.reason}.`;
+  }
+  if (outcome.status === 'compacting') {
+    return `Answer not marked: ${COMPACTION_RECORDS_NOTHING}.`;
+  }
+  if (outcome.status === 'in-call') {
+    return "Nothing to mark: you are answering another agent's call, so your reply goes to your caller as its result. End your turn with your full answer.";
   }
   return message === 'final'
     ? 'The message you end this turn with is marked as the answer: write the whole answer in it, and nothing after it.'
@@ -159,14 +166,26 @@ export function isThreadOutcomeCall(args: Record<string, unknown>): boolean {
   return args.outcome !== undefined && args.outcome !== null;
 }
 
+const THREAD_OUTCOME_KEYS: ReadonlySet<string> = new Set([
+  'outcome',
+  'summary',
+  'needs_you',
+  'main_page',
+]);
+
+const PULL_REQUEST_FIELDS_HINT = `nothing was recorded, so send the thread outcome again without the pull request fields, then record the pull request in a second call of its own with "pr_number" (integer), "pr_url", "draft" (true or false) and "acceptance" (${RunOutcomeAcceptanceSchema.options.join(', ')}), and "review_rounds" (integer) and "summary" if you have them`;
+
 /** A thread outcome call's arguments, or what is wrong with them. Never throws. */
 export function readThreadOutcomeCall(
   args: Record<string, unknown>,
 ): ThreadOutcomeInput | { error: string } {
   const read = readToolArgs(ThreadOutcomeArgsSchema, args);
   if (!read.ok) {
+    const hasOtherKeys = Object.entries(args).some(
+      ([key, value]) => value !== null && !THREAD_OUTCOME_KEYS.has(key),
+    );
     return {
-      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you" and "main_page"; record a pull request in a call of its own`,
+      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you" and "main_page"${hasOtherKeys ? `; ${PULL_REQUEST_FIELDS_HINT}` : ''}`,
     };
   }
   return {

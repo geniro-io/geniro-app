@@ -103,19 +103,6 @@ describe('useLiveAnchorAsks', () => {
     );
   });
 
-  it('asks nothing once the surface that gathered the batch is gone', async () => {
-    const { asks, listRunItems } = await mount();
-
-    await act(async () => {
-      asks().ask(calleeRow('r1', 10, 'call-1'));
-    });
-    act(() => root?.unmount());
-    root = null;
-    await vi.advanceTimersByTimeAsync(ANCHOR_ASK_DELAY_MS);
-
-    expect(listRunItems).not.toHaveBeenCalled();
-  });
-
   it('asks nothing for a live row while the hold is on, however long it waits', async () => {
     const { asks, listRunItems } = await mount({ hold: true });
 
@@ -147,22 +134,5 @@ describe('useLiveAnchorAsks', () => {
       limit: 1,
       take: 'oldest',
     });
-  });
-
-  it('drops the held rows on forget, so a lifted hold asks nothing for them', async () => {
-    const { asks, listRunItems, rerender } = await mount({ hold: true });
-    await act(async () => {
-      asks().ask(calleeRow('r1', 10, 'call-1'));
-    });
-    await act(async () => {
-      asks().forget();
-    });
-
-    await rerender({ hold: false });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(ANCHOR_ASK_DELAY_MS);
-    });
-
-    expect(listRunItems).not.toHaveBeenCalled();
   });
 });

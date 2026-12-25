@@ -1,25 +1,63 @@
-import { realpathSync } from 'node:fs';
-import { basename } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join } from 'node:path';
 
 import { executableOnPath } from '../../../utils/executable-on-path';
+import { asRecord } from '../../../utils/json-util';
+import {
+  CURSOR_CONFIG_DIR_ENV,
+  CURSOR_GROK_HOST_PREFIX,
+  CURSOR_SWITCH_RECORD_NAME,
+  CURSOR_SWITCH_STATES,
+} from '../cursor-acp.const';
 
 /**
- * Whether this `cursor-agent` — a path, or a bare name looked up on `PATH` as
- * a spawn would — is Grok Build's binary: Cursor's switch
- * (`cursor-agent update --channel grok`, also run on its own in an interactive
- * terminal) relinks it to `$GROK_HOME/bin/agent-host`, which has no `acp` and
- * opens its terminal UI instead. False when it cannot be found.
+ * Whether the file is Grok Build's binary, which has no `acp`. Both Grok
+ * Build's installer (when the name is free) and Cursor's own switch
+ * (`cursor-agent update --channel grok`) link `cursor-agent` to it.
+ *
+ * TWIN: `isGrokHost` in `apps/ui/src/main/agents/cursor-agent.ts`.
  */
-export function isSwitchedToGrok(
+export function isGrokHost(path: string): boolean {
+  try {
+    return basename(realpathSync(path)).startsWith(CURSOR_GROK_HOST_PREFIX);
+  } catch {
+    return false;
+  }
+}
+
+/** {@link isGrokHost} for a path, or a bare name looked up on `PATH` as a spawn would. */
+export function runsGrokHost(
   command: string,
   path: string | undefined = process.env.PATH,
 ): boolean {
   const found = executableOnPath(command, path);
-  if (found === null) {
-    return false;
-  }
+  return found !== null && isGrokHost(found);
+}
+
+/**
+ * Whether Cursor itself switched to Grok Build, from the record its CLI keeps.
+ *
+ * TWIN: `isSwitchRecorded` in `apps/ui/src/main/agents/cursor-agent.ts`.
+ */
+export function isSwitchRecorded(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const xdg = env.XDG_CONFIG_HOME?.trim();
+  const configDir =
+    env[CURSOR_CONFIG_DIR_ENV]?.trim() ||
+    (xdg ? join(xdg, 'cursor') : join(env.HOME ?? homedir(), '.cursor'));
   try {
-    return basename(realpathSync(found)).startsWith('agent-host');
+    const record = asRecord(
+      JSON.parse(
+        readFileSync(join(configDir, CURSOR_SWITCH_RECORD_NAME), 'utf8'),
+      ),
+    );
+    const { schema, state } = record ?? {};
+    return (
+      schema === 1 &&
+      CURSOR_SWITCH_STATES.some((switched) => switched === state)
+    );
   } catch {
     return false;
   }

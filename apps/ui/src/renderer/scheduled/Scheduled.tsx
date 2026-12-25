@@ -14,6 +14,7 @@ import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -40,6 +41,7 @@ import {
   type ScheduleActions,
   type ScheduleMenuAction,
   ScheduleRow,
+  type TogglePlace,
 } from './schedule-row';
 import { type SchedulesList, useScheduleFires } from './use-schedules';
 
@@ -101,6 +103,9 @@ export function Scheduled({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
+  const [toggling, setToggling] = useState<ReadonlyMap<string, TogglePlace>>(
+    new Map(),
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,
@@ -210,13 +215,23 @@ export function Scheduled({
     marked(setPressed, id, false);
   };
 
-  const toggle = (schedule: Schedule): Promise<void> =>
-    guarded(schedule.id, async (api) => {
+  const toggle = async (
+    schedule: Schedule,
+    place: TogglePlace,
+  ): Promise<void> => {
+    setToggling((previous) => new Map(previous).set(schedule.id, place));
+    await guarded(schedule.id, async (api) => {
       await api.updateSchedule({
         scheduleId: schedule.id,
         updateScheduleDto: { enabled: !schedule.enabled },
       });
     });
+    setToggling((previous) => {
+      const next = new Map(previous);
+      next.delete(schedule.id);
+      return next;
+    });
+  };
 
   const dismissMissed = (schedule: Schedule): Promise<void> =>
     guarded(schedule.id, async (api) => {
@@ -273,7 +288,7 @@ export function Scheduled({
   const actions: ScheduleActions = {
     onOpen: (schedule) => setOpenId(schedule.id),
     onRunNow: (schedule) => void runNow(schedule),
-    onToggle: (schedule) => void toggle(schedule),
+    onToggle: (schedule, place) => void toggle(schedule, place),
     onDismissMissed: (schedule) => void dismissMissed(schedule),
     onMenu: (schedule, action: ScheduleMenuAction) => {
       if (action === 'edit') {
@@ -343,7 +358,10 @@ export function Scheduled({
   const newButton = (
     <Button
       type="button"
-      className="gap-[6px] rounded-control max-sm:size-[34px] max-sm:rounded-full max-sm:px-0"
+      className={cn(
+        'gap-[6px] rounded-control max-sm:rounded-full max-sm:px-0',
+        PHONE_TOUCH_TILE_CLASS,
+      )}
       aria-label="New schedule"
       onClick={startNew}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />
@@ -447,6 +465,7 @@ export function Scheduled({
                               selected={schedule.id === shownId}
                               pressed={pressed.has(schedule.id)}
                               pending={pending.has(schedule.id)}
+                              toggling={toggling.get(schedule.id) ?? null}
                               actions={actions}
                             />
                           ))}
@@ -469,10 +488,11 @@ export function Scheduled({
           history={history}
           pressed={pressed.has(shown.id)}
           pending={pending.has(shown.id)}
+          toggling={toggling.get(shown.id) === 'panel'}
           onClose={closeDetail}
           onEdit={(schedule) => actions.onMenu(schedule, 'edit')}
           onRunNow={(schedule) => void runNow(schedule)}
-          onToggle={(schedule) => void toggle(schedule)}
+          onToggle={(schedule) => void toggle(schedule, 'panel')}
           onOpenThread={onOpenThread}
         />
       )}
@@ -480,6 +500,7 @@ export function Scheduled({
         <ScheduleEditor
           title={editing.title}
           initial={editing.draft}
+          saved={editing.scheduleId === null ? null : editing.draft}
           projects={projects ?? []}
           teams={sources.teams}
           cliDetections={sources.cliDetections}

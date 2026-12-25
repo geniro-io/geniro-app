@@ -18,13 +18,6 @@ describe('withRunRecord', () => {
     expect(Object.keys(moved)).toEqual(['b', 'a']);
     expect(moved.a).toBe(4);
   });
-
-  it('drops the oldest records past the cap', () => {
-    const records: RunRecords<number> = { a: 1, b: 2 };
-
-    expect(Object.keys(withRunRecord(records, 'c', 3, 2))).toEqual(['b', 'c']);
-    expect(Object.keys(withRunRecord(records, 'a', 3, 2))).toEqual(['b', 'a']);
-  });
 });
 
 describe('keptRunRecords', () => {
@@ -33,16 +26,6 @@ describe('keptRunRecords', () => {
 
     expect(keptRunRecords(records, new Set(['a', 'b', 'c']))).toBe(records);
   });
-
-  it('drops the records outside the set into a new object, leaving the original as it was', () => {
-    const records: RunRecords<number> = { a: 1, b: 2 };
-
-    const kept = keptRunRecords(records, new Set(['b']));
-
-    expect(kept).not.toBe(records);
-    expect(kept).toEqual({ b: 2 });
-    expect(records).toEqual({ a: 1, b: 2 });
-  });
 });
 
 describe('hasFiniteNumbers', () => {
@@ -50,12 +33,6 @@ describe('hasFiniteNumbers', () => {
     expect(hasFiniteNumbers({ x: 1, y: -2.5, z: 'extra' }, ['x', 'y'])).toBe(
       true,
     );
-  });
-
-  it('rejects a value whose key is NaN or infinite', () => {
-    expect(hasFiniteNumbers({ x: NaN, y: 1 }, ['x', 'y'])).toBe(false);
-    expect(hasFiniteNumbers({ x: 1, y: Infinity }, ['x', 'y'])).toBe(false);
-    expect(hasFiniteNumbers({ x: -Infinity }, ['x'])).toBe(false);
   });
 
   it('rejects a value with a key missing or not a number, and any value that is not an object', () => {

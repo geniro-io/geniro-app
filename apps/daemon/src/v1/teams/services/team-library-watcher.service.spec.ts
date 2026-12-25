@@ -57,9 +57,7 @@ describe('TeamLibraryWatcher', () => {
     changed('dropped.team.yaml');
     changed(null);
 
-    await vi.waitFor(() => expect(announced).toEqual(['dropped']), {
-      timeout: 5_000,
-    });
+    await vi.waitFor(() => expect(announced).toEqual(['dropped']));
   });
 
   it('does not read the library for a report about another file', async () => {

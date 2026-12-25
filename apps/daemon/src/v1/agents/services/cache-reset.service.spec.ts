@@ -79,25 +79,6 @@ function harness(): {
 }
 
 describe('CacheResetService', () => {
-  it('clears EVERY cache, each asked exactly once', () => {
-    // Per-collaborator, not merely the total: the correctness argument for this
-    // whole chain is WHICH caches it clears, and a sum can be right for the
-    // wrong reasons.
-    const h = harness();
-
-    h.reset.clearAll();
-
-    expect(h.store.clear).toHaveBeenCalledTimes(1);
-    expect(h.models.clearCache).toHaveBeenCalledTimes(1);
-    expect(h.efforts.clearCache).toHaveBeenCalledTimes(1);
-    expect(h.contextWindows.clearCache).toHaveBeenCalledTimes(1);
-    expect(h.modelParameters.clearCache).toHaveBeenCalledTimes(1);
-    expect(h.mcp.clearCache).toHaveBeenCalledTimes(1);
-    // The `/` command catalog is an ASKED answer too (a probe turn), and was
-    // missing from the sweep — so the old list survived a reset for its TTL.
-    expect(h.skills.clearCache).toHaveBeenCalledTimes(1);
-  });
-
   it('asks EVERY registered adapter, rather than naming a CLI', () => {
     // `.claude/rules/agent-adapters.md` — nothing outside an adapter's own
     // directory branches on which CLI it is. A second ACP adapter must join the

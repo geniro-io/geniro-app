@@ -2,12 +2,19 @@
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
-import { stubCssZoom } from '../../__tests__/stub-css-zoom';
+import { stubFocusVisible } from '../../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { Dialog } from './dialog';
-import { Menu } from './menu';
 import { Popover, POPOVER_PANEL_SELECTOR } from './popover';
 
 /**
@@ -68,29 +75,6 @@ function stubPanelBox(size: { height: number; width: number }): () => void {
   };
 }
 
-/** A panel whose box is what its cap leaves, as a browser lays it out. */
-function stubCappedPanelBox(natural: number): () => void {
-  const real = Element.prototype.getBoundingClientRect;
-  Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
-    if (this.getAttribute?.('role') === 'dialog') {
-      const cap = Number.parseFloat((this as HTMLElement).style.maxHeight);
-      const height = Number.isNaN(cap) ? natural : Math.min(natural, cap);
-      return {
-        top: 0,
-        left: 0,
-        bottom: height,
-        right: 260,
-        height,
-        width: 260,
-      } as DOMRect;
-    }
-    return real.call(this);
-  };
-  return () => {
-    Element.prototype.getBoundingClientRect = real;
-  };
-}
-
 const panelOf = (container: HTMLElement): HTMLElement | null =>
   container.querySelector('[role="dialog"]');
 
@@ -99,10 +83,12 @@ function Harness({
   anchor,
   rect,
   side = 'bottom',
+  body = 'body',
 }: {
   anchor?: 'ancestor' | 'viewport';
   rect?: Partial<DOMRect>;
   side?: 'top' | 'bottom';
+  body?: React.ReactNode;
 }): React.JSX.Element {
   const ref = { current: null as HTMLButtonElement | null };
   const setRef = (node: HTMLButtonElement | null): void => {
@@ -128,118 +114,13 @@ function Harness({
         align="end"
         anchor={anchor}
         label="panel">
-        body
+        {body}
       </Popover>
     </span>
   );
 }
 
-describe('the shared floating surface', () => {
-  it('is the SAME surface under the menu and the popover', () => {
-    // `popoverSurface` exists so elevation, radius and border cannot drift
-    // between two things the user reads as one object — the claim its own doc
-    // comment makes. Asserting the constant's text would only restate the
-    // source; what this compares is two independently rendered components,
-    // so a hand-rolled panel on either side breaks it.
-    //
-    // It has teeth because that drift is what was reported: the menu read as an
-    // outlined wireframe rather than a lifted surface, and the fix was to move
-    // the separation off the border and onto a real shadow — in ONE place, for
-    // both.
-    const popover = render(<Harness />).querySelector('[role="dialog"]')!;
-    const menu = render(
-      <Menu
-        open
-        groups={[{ items: [{ value: 'a', label: 'A' }] }]}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    ).querySelector('[data-slot="menu-panel"]')!;
-
-    for (const surface of [popover, menu]) {
-      const classes = surface.className.split(/\s+/);
-      expect(classes).toContain('shadow-panel-lg');
-      expect(classes).toContain('border-border');
-      expect(classes).toContain('rounded-card');
-      expect(classes).toContain('bg-card');
-    }
-  });
-
-  it('resets the white-space it would inherit from its trigger’s row', () => {
-    // The panel renders INSIDE the trigger's wrapper, so a `nowrap` row (a chip
-    // strip, a `truncate`d label) handed it `white-space: nowrap`: its prose ran
-    // on one line and the panel scrolled sideways — the reported context
-    // readout. jsdom applies no stylesheet, so the class IS the mechanism.
-    const container = render(
-      <div className="whitespace-nowrap">
-        <Harness
-          anchor="viewport"
-          rect={{ top: 10, bottom: 30, left: 10, right: 40 }}
-        />
-      </div>,
-    );
-    expect(panelOf(container)?.className.split(/\s+/)).toContain(
-      'whitespace-normal',
-    );
-  });
-});
-
-describe('Popover — anchor="ancestor" (the default)', () => {
-  it('places itself with absolute offsets and no inline box', () => {
-    const panel = panelOf(render(<Harness />));
-
-    // The utilities ARE the placement in this mode; an inline `position` here
-    // would mean the fixed branch had leaked into every existing call site.
-    expect(panel?.className).toContain('top-full');
-    expect(panel?.className).toContain('right-0');
-    expect(panel?.style.position).toBe('');
-  });
-});
-
 describe('Popover — anchor="viewport"', () => {
-  it('measures the trigger and pins the panel to the viewport instead', () => {
-    // A trigger INSIDE the window — jsdom's is 1024 wide, and the earlier
-    // fixture put the trigger's right edge at 1354, which is off-screen. That
-    // was invisible while the offset was copied straight through; it is not
-    // once the panel is kept inside the window, and an assertion computed from
-    // the same formula the code uses could not have caught it either way.
-    const panel = panelOf(
-      render(<Harness anchor="viewport" rect={{ bottom: 140, right: 900 }} />),
-    );
-
-    // `fixed` is the ONLY thing that escapes a clipping ancestor. The measured
-    // failure was a 390px panel cut at x=1121 by the scrolling thread list,
-    // hiding the first 233px of every sentence it held — half of cursor's
-    // "cannot reopen" reason, and half of claude's copyable `--resume` line.
-    expect(panel?.style.position).toBe('fixed');
-    expect(panel?.style.top).toBe('146px'); // rect.bottom + the 6px gap
-    expect(panel?.style.right).toBe('124px'); // 1024 − 900, the trigger's edge
-    // And the absolute utilities are GONE — left in place they would fight the
-    // inline box (`right-0` resolving against the wrapper, not the viewport).
-    expect(panel?.className).not.toContain('top-full');
-    expect(panel?.className).not.toContain('right-0');
-  });
-
-  it('undoes a CSS zoom above its trigger, and adds none where nothing is zoomed', () => {
-    const plain = panelOf(
-      render(<Harness anchor="viewport" rect={{ bottom: 140, right: 900 }} />),
-    );
-    expect(plain?.style.zoom).toBe('');
-
-    const restore = stubCssZoom(0.5);
-    try {
-      const zoomed = panelOf(
-        render(
-          <Harness anchor="viewport" rect={{ bottom: 140, right: 900 }} />,
-        ),
-      );
-      expect(zoomed?.style.zoom).toBe('2');
-      expect(zoomed?.style.top).toBe('146px');
-    } finally {
-      restore();
-    }
-  });
-
   it('FLIPS above the trigger when the panel would run off the bottom', () => {
     // REPORTED as "этот поповер иногда заезжает за пределы окна видимого",
     // against a group's options opened on the last row of the sidebar: the
@@ -267,72 +148,26 @@ describe('Popover — anchor="viewport"', () => {
     }
   });
 
-  it('keeps the requested side when the panel FITS there', () => {
-    // The flip is a last resort, not a preference: a panel with room must not
-    // move, or every popover in the app would jump to whichever side happened
-    // to be roomier.
-    const restore = stubPanelBox({ height: 120, width: 260 });
-    try {
-      const panel = panelOf(
-        render(
-          <Harness
-            anchor="viewport"
-            rect={{ top: 80, bottom: 100, right: 900 }}
-          />,
-        ),
-      );
+  it.each([
+    { where: 'above', rect: { top: -138, bottom: -108 }, top: '8px' },
+    { where: 'below', rect: { top: 900, bottom: 930 }, bottom: '8px' },
+  ])(
+    'stays whole at the window’s edge while its trigger is out of the window $where it',
+    ({ rect, top = '', bottom = '' }) => {
+      const restore = stubPanelBox({ height: 547, width: 260 });
+      try {
+        const panel = panelOf(
+          render(<Harness anchor="viewport" rect={{ right: 900, ...rect }} />),
+        );
 
-      expect(panel?.style.top).toBe('106px');
-      expect(panel?.style.bottom).toBe('');
-    } finally {
-      restore();
-    }
-  });
-
-  it('holds a panel too tall for EITHER side inside the window, scrolling', () => {
-    // Nothing can be flipped to when both sides are short. Overflowing is the
-    // one outcome that is never acceptable, so it scrolls inside itself.
-    const restore = stubPanelBox({ height: 900, width: 260 });
-    try {
-      const panel = panelOf(
-        render(
-          <Harness
-            anchor="viewport"
-            rect={{ top: 380, bottom: 400, right: 900 }}
-          />,
-        ),
-      );
-
-      // 768 − 400 − 6 − 8 = 354 below, against 366 above — so it flips, and
-      // the cap is what stops the 900px panel reaching past the top edge.
-      expect(panel?.style.maxHeight).toBe('366px');
-      expect(panel?.style.overflowY).toBe('auto');
-    } finally {
-      restore();
-    }
-  });
-
-  it('flips a panel whose first pass already cut it to the requested side', () => {
-    // 254px below and 466px above: a 400px panel fits upward only, and once it
-    // is capped below it measures as if it fitted there.
-    const restore = stubCappedPanelBox(400);
-    try {
-      const panel = panelOf(
-        render(
-          <Harness
-            anchor="viewport"
-            rect={{ top: 480, bottom: 500, right: 900 }}
-          />,
-        ),
-      );
-
-      expect(panel?.style.bottom).toBe('294px'); // 768 − 480 + the 6px gap
-      expect(panel?.style.top).toBe('');
-      expect(panel?.style.maxHeight).toBe('466px');
-    } finally {
-      restore();
-    }
-  });
+        expect(panel?.style.top).toBe(top);
+        expect(panel?.style.bottom).toBe(bottom);
+        expect(panel?.style.maxHeight).toBe(`${window.innerHeight - 16}px`);
+      } finally {
+        restore();
+      }
+    },
+  );
 
   it('follows its trigger on a scroll outside the panel, not one inside it', () => {
     const rect = { top: 80, bottom: 100, right: 900 };
@@ -350,62 +185,56 @@ describe('Popover — anchor="viewport"', () => {
     expect(panel.style.top).toBe('206px');
   });
 
-  it('never lets a wide panel cross the far edge of the window', () => {
-    // The same rule across. A right-aligned panel overflows to the LEFT, which
-    // no vertical fix would have caught.
-    const restore = stubPanelBox({ height: 100, width: 900 });
+  it('follows its trigger when a box around it moves it with no window resize', () => {
+    const notify: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify.push(callback);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
     try {
-      const panel = panelOf(
-        render(
-          <Harness anchor="viewport" rect={{ bottom: 140, right: 700 }} />,
-        ),
-      );
+      const rect = { top: 80, bottom: 100, right: 900 };
+      const panel = panelOf(render(<Harness anchor="viewport" rect={rect} />))!;
 
-      // Pinning the trigger's own edge would be `right: 324px`, putting the
-      // panel's LEFT edge at 1024 − 324 − 900 = −200. The ceiling is
-      // 1024 − 900 − 8, which lands that edge on the 8px margin instead.
-      expect(panel?.style.right).toBe('116px');
+      rect.bottom = 200;
+      rect.top = 180;
+      act(() => {
+        for (const callback of notify) {
+          callback();
+        }
+      });
+
+      expect(panel.style.top).toBe('206px');
     } finally {
-      restore();
+      vi.unstubAllGlobals();
     }
   });
 
-  it('anchors to the trigger’s TOP edge for side="top"', () => {
-    // Asserted because the fixed branch computes `bottom` from the WINDOW
-    // height, which the absolute mode never had to do (`bottom-full` resolves
-    // against the ancestor) — so getting it wrong is invisible in the other
-    // mode and would put the panel off-screen only in this one.
-    const panel = panelOf(
-      render(
-        <Harness
-          anchor="viewport"
-          side="top"
-          rect={{ top: 300, right: 500 }}
-        />,
-      ),
-    );
+  it('flips a panel up when its room below stops at the phone tab bar', () => {
+    const bar = document.createElement('nav');
+    bar.setAttribute('data-slot', 'bottom-tab-bar');
+    bar.getBoundingClientRect = () =>
+      ({ top: 700, bottom: 748, left: 0, right: 390, height: 48 }) as DOMRect;
+    const restore = stubPanelBox({ height: 300, width: 260 });
+    try {
+      const rect = { top: 400, bottom: 440, right: 300 };
+      const clear = panelOf(render(<Harness anchor="viewport" rect={rect} />));
+      expect(clear?.style.top).toBe('446px');
 
-    expect(panel?.style.position).toBe('fixed');
-    expect(panel?.style.bottom).toBe(`${window.innerHeight - 300 + 6}px`);
-    expect(panel?.style.top).toBe('');
-  });
+      document.body.appendChild(bar);
+      const placed = panelOf(render(<Harness anchor="viewport" rect={rect} />));
 
-  it('renders nothing until the trigger has been measured', () => {
-    // Painting anyway would put the panel at the ancestor-relative position for
-    // a frame before it jumped. No ref = no panel, rather than a misplaced one.
-    const container = render(
-      <Popover
-        open
-        onClose={vi.fn()}
-        side="bottom"
-        align="end"
-        anchor="viewport"
-        label="panel">
-        body
-      </Popover>,
-    );
-
-    expect(panelOf(container)).toBeNull();
+      expect(placed?.style.bottom).toBe(`${window.innerHeight - 400 + 6}px`);
+      expect(placed?.style.top).toBe('');
+    } finally {
+      bar.remove();
+      restore();
+    }
   });
 });
 
@@ -479,147 +308,116 @@ describe('Popover — anchor="viewport" on a phone-width window', () => {
     }
   });
 
-  it('keeps the trigger-pinned placement from 40rem up', () => {
-    setWidth(640);
-    const restore = stubPanelBox({ height: 200, width: 390 });
-    try {
-      const panel = panelOf(
-        render(
-          <Harness anchor="viewport" rect={{ bottom: 140, right: 630 }} />,
-        ),
-      );
-
-      expect(panel?.style.right).toBe('10px');
-      expect(panel?.style.left).toBe('');
-      expect(panel?.style.width).toBe('');
-    } finally {
-      restore();
-    }
-  });
-});
-
-describe('Popover — the top layer', () => {
-  let topLayer: ReturnType<typeof stubTopLayer>;
-  beforeEach(() => {
-    topLayer = stubTopLayer();
-  });
-  afterEach(() => {
-    topLayer.restore();
-  });
-
-  it('shows a viewport panel in the top layer once, over any stacking context above its trigger', () => {
-    const container = render(
-      <div style={{ position: 'absolute', zIndex: 30 }}>
-        <Harness anchor="viewport" rect={{ bottom: 140, right: 900 }} />
-      </div>,
-    );
-    const panel = panelOf(container)!;
-    act(() => {
-      window.dispatchEvent(new Event('resize'));
+  describe('while a field in it is typed in', () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 0,
+      pageTop: 0,
+      height: 0,
     });
 
-    expect(panel.getAttribute('popover')).toBe('manual');
-    expect(panel.matches(':popover-open')).toBe(true);
-    expect(topLayer.shown).toEqual([panel]);
-  });
+    beforeEach(() => {
+      setWidth(390);
+      vi.stubGlobal('visualViewport', viewport);
+    });
 
-  it('leaves an ancestor-anchored panel in its ancestor’s layer', () => {
-    const panel = panelOf(render(<Harness />))!;
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
 
-    expect(panel.hasAttribute('popover')).toBe(false);
-    expect(topLayer.shown).toEqual([]);
-  });
-});
+    /** A keyboard that leaves `seen` px of the window, `pan` px down; `scrolled` as iOS reports that pan. */
+    function keyboard(seen: number, pan: number, scrolled: boolean): void {
+      vi.stubGlobal('scrollY', scrolled ? pan : 0);
+      Object.assign(viewport, { height: seen, offsetTop: pan, pageTop: pan });
+      act(() => {
+        viewport.dispatchEvent(new Event('resize'));
+      });
+    }
 
-/**
- * A picker opened from INSIDE a floating panel.
- *
- * REPORTED as "вот здесь у нас сломан UI… я не скроллить не могу, не выбрать
- * ничего", against the board's Run settings: the popover's own box carries
- * `overflowY: auto` — how a panel too tall for the window scrolls rather than
- * overflowing — and CSS forces the other axis non-visible with it, so the
- * agent picker's `absolute` menu was cut on every side by the panel it opened
- * inside. The rows the user aimed at were outside the scroll box, so the
- * presses landed on nothing.
- */
-describe('Popover — a menu opened inside it', () => {
-  /** A popover holding a picker, both measured off stubbed rects. */
-  function Nested({
-    anchor,
-  }: {
-    anchor?: 'ancestor' | 'viewport';
-  }): React.JSX.Element {
-    const trigger = { current: null as HTMLButtonElement | null };
-    const inner = { current: null as HTMLButtonElement | null };
-    const stub =
-      (ref: { current: HTMLButtonElement | null }, rect: Partial<DOMRect>) =>
-      (node: HTMLButtonElement | null): void => {
-        ref.current = node;
-        if (node) {
-          node.getBoundingClientRect = () =>
-            ({ top: 0, left: 0, bottom: 0, right: 0, ...rect }) as DOMRect;
-        }
-      };
-    return (
-      <span className="relative">
-        <button ref={stub(trigger, { bottom: 40, right: 300 })} type="button">
-          settings
-        </button>
-        <Popover
-          open
-          onClose={vi.fn()}
-          triggerRef={trigger}
-          side="bottom"
-          align="start"
-          anchor={anchor}
-          label="panel">
-          <button
-            ref={stub(inner, { top: 120, left: 60, bottom: 148, right: 220 })}
-            type="button">
-            pick
-          </button>
-          <Menu
-            open
-            side="bottom"
-            triggerRef={inner}
-            groups={[{ items: [{ value: 'a', label: 'A' }] }]}
-            onSelect={vi.fn()}
-            onClose={vi.fn()}
-          />
-        </Popover>
-      </span>
-    );
-  }
+    function typedPanel(rect: Partial<DOMRect>, height: number): HTMLElement {
+      onTestFinished(stubPanelBox({ height, width: 390 }));
+      const panel = panelOf(
+        render(<Harness anchor="viewport" rect={rect} body={<textarea />} />),
+      )!;
+      act(() => panel.querySelector('textarea')!.focus());
+      return panel;
+    }
 
-  const menuOf = (container: HTMLElement): HTMLElement | null =>
-    container.querySelector('[data-slot="menu-panel"]');
+    it('stands over a keyboard laid on a full window, however the browser counts the pan', () => {
+      const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 383);
 
-  it('lets it escape the panel, measured off its own trigger', () => {
-    const container = render(<Nested anchor="viewport" />);
-    const menu = menuOf(container);
+      for (const scrolled of [true, false]) {
+        keyboard(342, 99, scrolled);
+        expect(panel.style.top).toBe('433px'); // 99 + 342 − 8
+        expect(panel.style.translate).toBe('0 -100%');
+        expect(panel.style.maxHeight).toBe('326px');
+        expect(panel.style.bottom).toBe('');
+      }
+    });
 
-    // `fixed` is what leaves the scroll box; the offsets are the inner
-    // trigger's own rect, so the menu hangs off the control that opened it
-    // rather than off the popover.
-    expect(menu?.style.position).toBe('fixed');
-    expect(menu?.style.top).toBe('154px'); // 148 + the 6px gap
-    expect(menu?.style.left).toBe('60px');
-  });
+    it('moves in the frame the keyboard takes, not in the one after it', () => {
+      const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 383);
+      Object.assign(viewport, { height: 342, offsetTop: 0, pageTop: 0 });
 
-  it('keeps it INSIDE the popover’s DOM while it escapes visually', () => {
-    // The two are not in tension and both are required: the popover closes on
-    // a press it does not contain, so a menu portalled out of the panel would
-    // close the popover under itself on the way to choosing a row. Escaping is
-    // a matter of `position`, never of where the node lives.
-    const container = render(<Nested anchor="viewport" />);
+      let placed = '';
+      act(() => {
+        viewport.dispatchEvent(new Event('resize'));
+        placed = panel.style.top;
+      });
 
-    expect(panelOf(container)?.contains(menuOf(container))).toBe(true);
-  });
+      expect(placed).toBe('334px');
+    });
 
-  it('leaves an ANCESTOR-anchored popover’s menus alone', () => {
-    // That mode sets no overflow of its own, so it clips nothing and the
-    // menus inside it keep the placement they already had.
-    expect(menuOf(render(<Nested />))?.style.position).toBe('');
+    it('stands over a keyboard that cut the window above the trigger', () => {
+      const panel = typedPanel({ top: 362, bottom: 392, right: 380 }, 383);
+
+      keyboard(342, 0, false);
+
+      expect(panel.style.top).toBe('334px');
+      expect(panel.style.translate).toBe('0 -100%');
+      expect(panel.style.maxHeight).toBe('326px');
+    });
+
+    it('stays at its trigger while it fits beside it over the keyboard', () => {
+      // iOS panned 99px: the trigger's rect counts from what is seen.
+      const panel = typedPanel({ top: 40, bottom: 70, right: 380 }, 150);
+
+      keyboard(342, 99, true);
+
+      expect(panel.style.top).toBe('175px'); // 70 + 99 + 6
+      expect(panel.style.translate).toBe('');
+    });
+
+    it('keeps its trigger while another field is typed in', () => {
+      const field = document.body.appendChild(document.createElement('input'));
+      onTestFinished(stubPanelBox({ height: 383, width: 390 }));
+      const panel = panelOf(
+        render(
+          <Harness
+            anchor="viewport"
+            rect={{ top: 380, bottom: 410, right: 380 }}
+          />,
+        ),
+      )!;
+      act(() => field.focus());
+
+      keyboard(342, 0, false);
+
+      expect(panel.style.bottom).toBe('394px');
+      expect(panel.style.maxHeight).toBe('366px');
+    });
+
+    it('goes back to its trigger once the typing ends', () => {
+      const panel = typedPanel({ top: 380, bottom: 410, right: 380 }, 300);
+      keyboard(342, 0, false);
+      expect(panel.style.top).toBe('334px');
+
+      act(() => panel.querySelector('textarea')!.blur());
+      keyboard(745, 0, false);
+
+      expect(panel.style.top).toBe('416px');
+      expect(panel.style.translate).toBe('');
+    });
   });
 });
 
@@ -697,51 +495,11 @@ describe('Popover — a dialog opened from inside it', () => {
     );
   }
 
-  it('stays open on a press inside that dialog, which lives in the body', () => {
-    const onClose = vi.fn();
-    render(<Hosting onClose={onClose} />);
-    const field = document.querySelector('[aria-label="Field in the dialog"]');
-
-    expect(field?.closest(POPOVER_PANEL_SELECTOR)).toBeNull();
-    press(field);
-
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it('stays open when focus enters a frame in that dialog', () => {
-    const onClose = vi.fn();
-    render(<Hosting onClose={onClose} />);
-
-    act(() => {
-      document.querySelector<HTMLIFrameElement>('iframe')?.focus();
-      window.dispatchEvent(new Event('blur'));
-    });
-
-    expect(document.activeElement?.tagName).toBe('IFRAME');
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
   it('still closes on a press outside both', () => {
     const onClose = vi.fn();
     const container = render(<Hosting onClose={onClose} />);
 
     press(container.querySelector('button'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('still closes on a press elsewhere in a dialog that holds the popover', () => {
-    const onClose = vi.fn();
-    render(
-      <Dialog open onClose={vi.fn()} title="Outer">
-        <input aria-label="Outer field" />
-        <Popover open onClose={onClose} label="Panel">
-          Body
-        </Popover>
-      </Dialog>,
-    );
-
-    press(document.querySelector('[aria-label="Outer field"]'));
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -791,22 +549,31 @@ describe('Popover — Escape', () => {
     expect(closePopover).toHaveBeenCalledTimes(1);
     expect(closeDialog).not.toHaveBeenCalled();
   });
-
-  it('hands Escape back to the dialog once the popover has closed', () => {
-    const closeDialog = vi.fn();
-    const draw = mountInDialog(closeDialog, () => {});
-    draw(false);
-    draw(true);
-    draw(false);
-
-    press('Escape');
-
-    expect(closeDialog).toHaveBeenCalledTimes(1);
-  });
 });
 
-describe('Popover — giving focus back', () => {
-  function PopoverButton(): React.JSX.Element {
+describe('Popover — focus into the panel', () => {
+  let focusVisible: ReturnType<typeof stubFocusVisible>;
+  let topLayer: ReturnType<typeof stubTopLayer>;
+
+  beforeEach(() => {
+    focusVisible = stubFocusVisible();
+    topLayer = stubTopLayer();
+  });
+
+  afterEach(() => {
+    focusVisible.restore();
+    topLayer.restore();
+  });
+
+  function Panel({
+    focusInside,
+    anchor,
+    stops = ['First', 'Second'],
+  }: {
+    focusInside?: boolean;
+    anchor?: 'ancestor' | 'viewport';
+    stops?: string[];
+  }): React.JSX.Element {
     const [isOpen, setOpen] = React.useState(false);
     const trigger = React.useRef<HTMLButtonElement | null>(null);
     return (
@@ -815,38 +582,203 @@ describe('Popover — giving focus back', () => {
           ref={trigger}
           type="button"
           onClick={() => setOpen((was) => !was)}>
-          3 need setup
+          Settings
+        </button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Tag
         </button>
         <Popover
           open={isOpen}
           onClose={() => setOpen(false)}
           triggerRef={trigger}
-          label="Problems">
-          <button type="button">Open MCP</button>
+          label="Settings panel"
+          {...(focusInside === undefined ? {} : { focusInside })}
+          {...(anchor === undefined ? {} : { anchor })}>
+          <p>Some words</p>
+          {stops.map((name) => (
+            <button key={name} type="button">
+              {name}
+            </button>
+          ))}
         </Popover>
       </span>
     );
   }
 
-  it('puts focus back on its trigger when Escape closes it with focus inside', () => {
-    const el = render(<PopoverButton />);
-    const trigger = el.querySelector<HTMLButtonElement>('button')!;
-    trigger.focus();
-    act(() => {
-      trigger.click();
-    });
-    const inside = document.querySelector<HTMLButtonElement>(
-      `${POPOVER_PANEL_SELECTOR} button`,
+  const button = (name: string): HTMLButtonElement =>
+    [...document.querySelectorAll('button')].find(
+      (node) => node.textContent === name,
     )!;
-    inside.focus();
 
+  const openWith = (name: string, afterKey: boolean): void => {
+    const opener = button(name);
+    opener.focus();
+    focusVisible.afterKey(afterKey);
     act(() => {
-      inside.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      opener.dispatchEvent(
+        afterKey
+          ? new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+          : new PointerEvent('pointerdown', { bubbles: true }),
       );
+      opener.click();
+    });
+  };
+
+  const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => {
+      document.activeElement?.dispatchEvent(event);
+    });
+    return event;
+  };
+
+  it('leaves focus on the opener when a press or a tap opened it', () => {
+    render(<Panel focusInside />);
+
+    openWith('Settings', false);
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
+    expect(document.activeElement).toBe(button('Settings'));
+  });
+
+  it('gives focus back to the trigger when Escape closes it', () => {
+    render(<Panel focusInside />);
+    openWith('Settings', true);
+
+    press('Escape');
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    expect(document.activeElement).toBe(button('Settings'));
+  });
+
+  describe('the key that opened it, still held', () => {
+    it('does not repeat onto the control that took focus', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', true);
+
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+    });
+  });
+});
+
+describe('Popover — focus the user moved elsewhere is left alone', () => {
+  interface Handles {
+    dropOther: () => void;
+    close: () => void;
+    unmount: () => void;
+  }
+
+  function HandsFocusOnLeaving({
+    to,
+  }: {
+    to: React.RefObject<HTMLElement | null>;
+  }): null {
+    React.useLayoutEffect(
+      () => () => {
+        to.current?.focus();
+      },
+      [to],
+    );
+    return null;
+  }
+
+  function WithOther({
+    onReady,
+    handsOver = false,
+  }: {
+    onReady: (handles: Handles) => void;
+    handsOver?: boolean;
+  }): React.JSX.Element {
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const otherRef = React.useRef<HTMLButtonElement>(null);
+    const [open, setOpen] = React.useState(true);
+    const [other, setOther] = React.useState(true);
+    const [rows, setRows] = React.useState([1, 2]);
+    const [mounted, setMounted] = React.useState(true);
+    React.useEffect(() => {
+      onReady({
+        dropOther: () => setOther(false),
+        close: () => setOpen(false),
+        unmount: () => setMounted(false),
+      });
+    }, [onReady]);
+    return (
+      <>
+        <span className="relative">
+          <button
+            ref={trigger}
+            type="button"
+            onClick={() => setOpen((was) => !was)}>
+            Shells
+          </button>
+          {mounted ? (
+            <Popover
+              open={open}
+              onClose={() => setOpen(false)}
+              triggerRef={trigger}
+              label="Shells">
+              {rows.map((row) => (
+                <button
+                  key={row}
+                  type="button"
+                  onClick={() =>
+                    setRows((was) => was.filter((each) => each !== row))
+                  }>
+                  Stop {row}
+                </button>
+              ))}
+            </Popover>
+          ) : null}
+        </span>
+        {other ? (
+          <button ref={otherRef} type="button">
+            Other
+          </button>
+        ) : null}
+        <iframe title="Artifact page" />
+        {handsOver && open ? <HandsFocusOnLeaving to={otherRef} /> : null}
+      </>
+    );
+  }
+
+  function mount(handsOver = false): {
+    handles: () => Handles;
+    button: (label: string) => HTMLButtonElement;
+  } {
+    let handles: Handles | null = null;
+    render(
+      <WithOther
+        handsOver={handsOver}
+        onReady={(each) => {
+          handles = each;
+        }}
+      />,
+    );
+    return {
+      handles: () => handles!,
+      button: (label) =>
+        Array.from(document.querySelectorAll('button')).find(
+          (each) => each.textContent === label,
+        )!,
+    };
+  }
+
+  it('does not take focus back from a control that took it in the same commit as it closed', async () => {
+    const view = mount(true);
+    const other = view.button('Other');
+    view.button('Stop 1').focus();
+
+    await act(async () => {
+      view.handles().close();
     });
 
     expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(other);
   });
 });

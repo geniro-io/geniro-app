@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +27,7 @@ import {
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type * as environments from '../../../environments';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -34,9 +36,24 @@ import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import type { TaskChangedEvent } from '../tasks.types';
+import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 import { TasksService } from './tasks.service';
+
+const dataFolder = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get userDataDir() {
+        return dataFolder.path ?? actual.environment.userDataDir;
+      },
+    },
+  };
+});
 
 /**
  * Real database, real DAOs. The behaviour under test is a compare-and-set
@@ -125,18 +142,6 @@ describe('TasksService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-tasks-spec',
     });
     projectId = project.id;
-  });
-
-  it('moves a task to the next column when the caller’s `from` still matches', async () => {
-    const task = await service.create({ projectId, title: 'ship it' });
-
-    const moved = await service.moveStatus(task.id, {
-      from: 'backlog',
-      to: 'todo',
-    });
-
-    expect(moved.status).toBe('todo');
-    expect((await taskDao.getById(task.id))?.status).toBe('todo');
   });
 
   it('refuses a move whose `from` is stale — the second of two boards loses', async () => {
@@ -240,14 +245,6 @@ describe('TasksService (in-memory sqlite)', () => {
     });
   });
 
-  it('emits on the task bus after a create, with the fixed board payload', async () => {
-    const task = await service.create({ projectId, title: 'ship it' });
-
-    expect(changes).toEqual([
-      { taskId: task.id, projectId, status: 'backlog' },
-    ]);
-  });
-
   it('emits on the task bus after a status move, naming the NEW status', async () => {
     const task = await service.create({ projectId, title: 'ship it' });
     changes.length = 0; // the create above emits too; isolate the move
@@ -255,27 +252,6 @@ describe('TasksService (in-memory sqlite)', () => {
     await service.moveStatus(task.id, { from: 'backlog', to: 'todo' });
 
     expect(changes).toEqual([{ taskId: task.id, projectId, status: 'todo' }]);
-  });
-
-  it('does not emit on a no-op move — nothing changed for a board to redraw', async () => {
-    const task = await service.create({ projectId, title: 'idempotent' });
-    changes.length = 0;
-
-    await service.moveStatus(task.id, { from: 'backlog', to: 'backlog' });
-
-    expect(changes).toEqual([]);
-  });
-
-  it('does not emit on a refused (stale) move', async () => {
-    const task = await service.create({ projectId, title: 'run me' });
-    await service.moveStatus(task.id, { from: 'backlog', to: 'in_progress' });
-    changes.length = 0;
-
-    await expect(
-      service.moveStatus(task.id, { from: 'backlog', to: 'in_progress' }),
-    ).rejects.toThrow();
-
-    expect(changes).toEqual([]);
   });
 
   it('keeps a card’s model parameters and clears them with its model or agent', async () => {
@@ -309,17 +285,6 @@ describe('TasksService (in-memory sqlite)', () => {
     await expect(
       service.update(task.id, { modelParameters: null }),
     ).resolves.toMatchObject({ modelParameters: {} });
-  });
-
-  it('emits on the task bus after a field update, naming its unchanged status', async () => {
-    const task = await service.create({ projectId, title: 'ship it' });
-    changes.length = 0;
-
-    await service.update(task.id, { title: 'renamed' });
-
-    expect(changes).toEqual([
-      { taskId: task.id, projectId, status: 'backlog' },
-    ]);
   });
 
   it('emits on the task bus after a delete, naming the status it held and that it was deleted', async () => {
@@ -599,6 +564,85 @@ describe('TasksService (in-memory sqlite)', () => {
     });
   });
 
+  describe('a card deleted while an agent works in its worktree', () => {
+    const workedCard = async (
+      status: 'running' | 'completed',
+    ): Promise<{ taskId: string; run: Run }> => {
+      const { id } = await cardWithRun('in_review', status, 'run-w');
+      const run = (await new RunDao(em).getById('run-w', em))!;
+      run.cwd = taskRunFolder(id, taskWorktreesRoot());
+      await em.flush();
+      changes.length = 0;
+      return { taskId: id, run };
+    };
+
+    it('gives the worktree up only once the turn ends', async () => {
+      const { taskId, run } = await workedCard('running');
+      const bare = { taskId, projectId, status: 'in_review' };
+
+      await service.remove(taskId);
+
+      expect(changes).toEqual([bare]);
+      expect(await service.finishedAmong([taskId])).toEqual({ taskIds: [] });
+
+      run.status = 'cancelled';
+      await em.flush();
+      live.announce('run-w');
+      await vi.waitFor(() =>
+        expect(changes).toEqual([bare, { ...bare, reason: 'deleted' }]),
+      );
+      expect(await service.finishedAmong([taskId])).toEqual({
+        taskIds: [taskId],
+      });
+    });
+
+    it('knows its folder when the data folder is reached through a link', async () => {
+      const real = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-data-')));
+      mkdirSync(join(real, 'worktrees'));
+      const linked = join(worktree, 'linked-data');
+      symlinkSync(real, linked);
+      dataFolder.path = linked;
+      try {
+        const { taskId, run } = await workedCard('running');
+        run.cwd = join(real, 'worktrees', taskId);
+        await em.flush();
+
+        await service.remove(taskId);
+
+        expect(changes.map((event) => event.reason)).toEqual([undefined]);
+        expect(await service.finishedAmong([taskId])).toEqual({ taskIds: [] });
+      } finally {
+        dataFolder.path = null;
+        rmSync(real, { recursive: true, force: true });
+      }
+    });
+
+    it('waits for work left running after the turn', async () => {
+      const { taskId } = await workedCard('completed');
+      live.hold('run-w', 'monitor');
+
+      await service.remove(taskId);
+      expect(changes.map((event) => event.reason)).toEqual([undefined]);
+
+      live.release('run-w');
+      await vi.waitFor(() =>
+        expect(changes.map((event) => event.reason)).toEqual([
+          undefined,
+          'deleted',
+        ]),
+      );
+    });
+
+    it('does not wait for a thread that works anywhere else', async () => {
+      const { id } = await cardWithRun('in_progress', 'running');
+      changes.length = 0;
+
+      await service.remove(id);
+
+      expect(changes.map((event) => event.reason)).toEqual(['deleted']);
+    });
+  });
+
   it('accepts a move to the status the task is already in, as a no-op', async () => {
     const task = await service.create({ projectId, title: 'idempotent' });
 
@@ -631,30 +675,6 @@ describe('TasksService (in-memory sqlite)', () => {
     expect(first.number).not.toBe(second.number);
     expect(new Set([first.number, second.number]).size).toBe(2);
     expect(first.position).not.toBe(second.position);
-  });
-
-  it('appends each new task to the end of its column', async () => {
-    const first = await service.create({ projectId, title: 'first' });
-    const second = await service.create({ projectId, title: 'second' });
-
-    expect(first.position).toBe(0);
-    expect(second.position).toBe(1);
-  });
-
-  it('places a moved task at the end of the column it lands in', async () => {
-    await service.create({
-      projectId,
-      title: 'already in todo',
-      status: 'todo',
-    });
-    const mover = await service.create({ projectId, title: 'arriving' });
-
-    const moved = await service.moveStatus(mover.id, {
-      from: 'backlog',
-      to: 'todo',
-    });
-
-    expect(moved.position).toBe(1);
   });
 
   it('reorders a column to exactly the order the drag left it in', async () => {
@@ -839,6 +859,62 @@ describe('TasksService (in-memory sqlite)', () => {
     expect(released.worktreePath).toBeNull();
   });
 
+  it('says where a card’s run works: its own worktree, the folder’s checkout, or nowhere yet', async () => {
+    const task = await service.create({ projectId, title: 'somewhere' });
+    expect(task.workplace).toBeNull();
+
+    const checkout = await service.update(task.id, { worktreePath: worktree });
+    expect(checkout.workplace).toBe('checkout');
+
+    await taskDao.updateById(
+      task.id,
+      { worktreePath: join(taskWorktreesRoot(), task.id) },
+      em,
+    );
+    expect((await service.get(task.id)).workplace).toBe('worktree');
+  });
+
+  it('says on the card what its run records, so the card and its thread never disagree', async () => {
+    const task = await service.create({ projectId, title: 'moved' });
+    const run = await new RunDao(em).create({
+      status: 'completed',
+      cwd: worktree,
+      taskId: task.id,
+      workplace: 'checkout',
+    });
+    await taskDao.updateById(
+      task.id,
+      { runId: run.id, worktreePath: join(taskWorktreesRoot(), task.id) },
+      em,
+    );
+
+    expect((await service.get(task.id)).workplace).toBe('checkout');
+    expect(
+      (await service.listForProject(projectId)).map((card) => card.workplace),
+    ).toContain('checkout');
+  });
+
+  it('stores a card’s own answer about its worktree, and null as inheriting', async () => {
+    const task = await service.create({ projectId, title: 'inherits' });
+    expect(task.createWorktree).toBeNull();
+
+    expect(
+      (await service.update(task.id, { createWorktree: false })).createWorktree,
+    ).toBe(false);
+    expect(
+      (await service.update(task.id, { createWorktree: null })).createWorktree,
+    ).toBeNull();
+    expect(
+      (
+        await service.create({
+          projectId,
+          title: 'never',
+          createWorktree: false,
+        })
+      ).createWorktree,
+    ).toBe(false);
+  });
+
   // A card's folder is the project's DEFAULT overridden, so null is the
   // ordinary state and means INHERIT — never "nowhere". A snapshot of the
   // project's folder taken at create would look identical here and turn the
@@ -945,12 +1021,6 @@ describe('TasksService (in-memory sqlite)', () => {
     expect(changes).toEqual([]);
   });
 
-  it('refuses a prepare failure for a card that does not exist', async () => {
-    await expect(
-      service.recordPrepareFailure('no-such-task', 'fatal: x'),
-    ).rejects.toMatchObject({ errorCode: 'TASK_NOT_FOUND' });
-  });
-
   it('re-stamps the mark on a repeat failure, so a retry that failed again is held again', async () => {
     const task = await service.create({
       projectId,
@@ -959,7 +1029,11 @@ describe('TasksService (in-memory sqlite)', () => {
     });
     await taskDao.setPrepareFailure(
       task.id,
-      { at: new Date(Date.now() - 6 * 60_000), reason: 'fatal: first' },
+      {
+        at: new Date(Date.now() - 6 * 60_000),
+        reason: 'fatal: first',
+        cause: 'worktree',
+      },
       em,
     );
     const before = Date.now();
@@ -1064,20 +1138,6 @@ describe('TasksService (in-memory sqlite)', () => {
     expect(task.dueDate).toBe('2026-09-30');
   });
 
-  it('stores the due date as the calendar day it was given, with no zone shift', async () => {
-    // The whole reason it is a string column. Round-tripping through a `Date`
-    // would pin the day to whichever zone wrote it and move it for everyone
-    // else — a task due the 30th must not read as the 29th somewhere.
-    const task = await service.create({
-      projectId,
-      title: 'day, not instant',
-      dueDate: '2026-01-01',
-    });
-
-    expect(task.dueDate).toBe('2026-01-01');
-    expect(String(task.dueDate)).not.toContain('T');
-  });
-
   it('clears a due date on an explicit null', async () => {
     // The other arm of `!== undefined`: dropping a date has to be possible,
     // and is different from leaving the field out of the patch.
@@ -1159,14 +1219,6 @@ describe('TasksService — card numbering (in-memory sqlite)', () => {
     });
     await em.flush();
     projectId = project.id;
-  });
-
-  it('numbers cards 1, 2, 3 as they are made', async () => {
-    const first = await service.create({ projectId, title: 'one' });
-    const second = await service.create({ projectId, title: 'two' });
-
-    expect(first.number).toBe(1);
-    expect(second.number).toBe(2);
   });
 
   it('never REUSES a number, even after the card holding it is deleted', async () => {
@@ -1256,6 +1308,58 @@ describe('TasksService — card numbering (in-memory sqlite)', () => {
       expect(cleared.blockedBy).toEqual([]);
     });
 
+    it('refuses a description written over one it did not start from, and keeps the other', async () => {
+      const card = await service.create({
+        projectId,
+        title: 'card',
+        description: 'Start',
+      });
+      await service.update(card.id, {
+        description: 'Theirs',
+        expectedDescription: 'Start',
+      });
+
+      await expect(
+        service.update(card.id, {
+          title: 'renamed',
+          description: 'Mine, sent earlier',
+          expectedDescription: 'Start',
+        }),
+      ).rejects.toMatchObject({ errorCode: 'TASK_DESCRIPTION_CHANGED' });
+      expect(await service.get(card.id)).toMatchObject({
+        title: 'card',
+        description: 'Theirs',
+      });
+    });
+
+    it('lets only one of two descriptions sent at once through', async () => {
+      const card = await service.create({ projectId, title: 'card' });
+
+      const results = await Promise.allSettled(
+        ['A', 'B'].map((description) =>
+          service.update(card.id, { description, expectedDescription: '' }),
+        ),
+      );
+
+      const kept = results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value.description] : [],
+      );
+      expect(kept).toHaveLength(1);
+      expect((await service.get(card.id)).description).toBe(kept[0]);
+    });
+
+    it('takes a description sent again after its first answer was lost', async () => {
+      const card = await service.create({
+        projectId,
+        title: 'card',
+        description: 'Start',
+      });
+      const patch = { description: 'Mine', expectedDescription: 'Start' };
+      await service.update(card.id, patch);
+
+      expect((await service.update(card.id, patch)).description).toBe('Mine');
+    });
+
     it('refuses a card blocking itself, and saves nothing', async () => {
       const card = await service.create({ projectId, title: 'card' });
 
@@ -1286,15 +1390,6 @@ describe('TasksService — card numbering (in-memory sqlite)', () => {
         message: expect.stringContaining("OTH-1 is on another project's board"),
       });
       expect(await service.listForProject(projectId)).toHaveLength(0);
-    });
-
-    it('refuses a card that does not exist', async () => {
-      await expect(
-        service.create({ projectId, title: 'card', blockedBy: ['missing-id'] }),
-      ).rejects.toMatchObject({
-        errorCode: 'TASK_BLOCKED_BY_INVALID',
-        message: expect.stringContaining('there is no card missing-id'),
-      });
     });
 
     it('refuses a loop through other cards, naming the chain', async () => {

@@ -7,21 +7,48 @@ paths:
   - "apps/ui/src/renderer/components/ui/context-menu.tsx"
   - "apps/ui/src/renderer/components/ui/bottom-sheet.tsx"
 ---
-
 # Overlay primitives — placement contracts
 
-- `menu` keeps its panel inside the window the way `popover` does: for top/bottom it measures the room around the trigger (`triggerRef`, else the panel's wrapper), keeps the requested side if the natural height fits, flips only to a side with more room, and caps what fits on neither to that room with no floor (rows scroll inside); the flip drives the viewport offset and the ancestor classes alike, and the natural height is measured with any cap lifted.
-- `menu` submenus shift up before they shrink: clamp only what is left after the shift, and bound it by the window.
-- `menu` submenus (`side="right"`, floating only) open right of the panel that holds their row when that is inside the window and clear of every panel above it; else left of it under the same test; else right, then left of it, merely inside the window, covering a panel further up (never the holder), so the pointer reaches the submenu without crossing another row and it never lands on the far side of the whole stack. When neither side fits the window (a phone), a submenu opened from a menu panel is laid over that panel — from its left edge, else grown left from its right edge, whichever stays inside the window and off every panel further up — which hides itself (`invisible`), and leads with a back row naming the row that opened it; such a row opens its level on a press or Enter only, never on hover, since on a touch screen the hover comes from the same tap. One held by a popover takes the roomier side, pulled into the window. A submenu never shows beside or under a visible panel it came from.
-- A `menu` panel is never wider than the window less both margins (`max-w-[min(384px,calc(100vw-16px))]`). A floating panel is kept inside both side edges: one placed by `left` is pulled back from the right edge, one placed by `right` (`align="end"`, growing left with its longest row) is pushed back inside the left edge, each by exactly its overflow plus the margin.
-- A floating panel is placed in two commits, and the first is unplaced. Any new correction in the placement effect must skip that commit, or it freezes a measurement of a panel that was never there (`maxHeight` is never lowered again until close).
-- `popover` keeps its panel inside the window: keep the requested side if it fits, flip only to a side with more room, scroll a panel too tall for either, clamp the cross-axis offset. An unmeasured height means "not known yet", not "fits nowhere". In a phone-width window (`narrowViewportQuery()`, the stylesheet's `sm` breakpoint) a `viewport` panel ignores its caller's width and alignment and spans the window between 12px margins; a caller never adds its own phone width.
-- `menu` and `popover` also close through `closeOnFrameFocus` (`frame-focus.ts`): a press inside a frame never reaches this document, so a panel with its own outside-press listener calls it too.
-- `dialog` Escape closes only the top dialog. A control whose Escape means "abandon this edit" must call `preventDefault()` + `stopPropagation()` (as `menu.tsx`'s `consume()` does), or it closes the dialog underneath and loses its draft.
-- `popover`'s `viewport` panel, a floating `menu` panel (its submenus and `context-menu` included), every `Dialog` overlay and the `tooltip` are shown in the top layer (`components/ui/top-layer.ts`, `popover="manual"`), so no `transform`, `z-index` or stacking context of an ancestor can move or paint over them; a dialog opened from a viewport popover lands over it, and the tooltip is raised again for every tip, so it lands over a panel opened before it. A panel placed against its ancestor is still painted inside its ancestors' stacking contexts.
-- `popover` and `menu` measure a panel's natural height with its cap lifted, inner scroll offsets kept (`components/ui/panel-placement.ts`), and follow their trigger only on a resize or a scroll outside the panel.
-- A scrolling container that clips declares it by providing `MenuAnchorContext` as `viewport` (as `dialog` does), so menus inside go `fixed`. `Popover` takes the same choice per call site via `anchor="viewport"`.
-- A `fixed` panel undoes any CSS `zoom` above it (`counterZoomStyle` in `css-zoom.ts`, read off the trigger for `menu`/`popover`; `context-menu` divides its cursor anchor's offsets by the zoom it was raised in): inside a zoomed ancestor (a command-center card scaled with the graph) its fixed offsets and size would otherwise be scaled too. At zoom 1 it adds nothing.
-- `dialog` portals its overlay to `document.body`, so no ancestor's `overflow`, `transform` or `zoom` reaches it. A `menu` or `popover` treats a press, or focus entering a frame, inside a modal dialog that does not hold its panel as inside (`modal-above.ts`): such a dialog was opened above it, often from its own content.
-- A dismissible viewer — a full-screen `dialog`, or a card marked `viewer` (the image viewer, What's new, the run waterfall) — and any dismissible `dialog` opened inside one holds a browser history entry while open (`usePhoneBackEntry`, owner `full-screen-dialog`): Back closes the top one, and its ✕, Escape and backdrop pop that entry, so `onClose` runs once, on the popstate. A viewer sits inside the safe area and its ✕ is `size-[44px]` (pixels, since the root font size is not 16px).
-- `bottom-sheet` is a phone surface on the dialog's terms: portalled to `document.body`, shown in the top layer (`popover="manual"`), closed by the top Escape layer (`pushEscapeLayer`), by a press on its scrim and by a swipe down (`use-sheet-drag.ts`), and holding a browser history entry while open (`usePhoneBackEntry`, owner `bottom-sheet`), so Back closes it and every way out runs `onClose` once. It stays mounted while it leaves (`use-presence.ts`).
+## Placement
+
+- `menu` and `popover` keep their panel inside the window: the requested side if it fits, a flip only to a side with more room, then a cap with inner scroll. The natural height is measured with any cap lifted (`panel-placement.ts`); an unmeasured height means "not known yet", not "fits nowhere".
+- The window's bottom is `panelFloor()` (the phone's tab bar while it stands), never `window.innerHeight`, which stays only in an upward panel's `bottom:` offset.
+- A floating panel is placed in two commits and the first is unplaced: a new correction in the placement effect must skip it, or it freezes a measurement of a panel that was never there.
+- A submenu shifts up before it shrinks, and never covers the panel that holds its row. Where neither side fits (a phone) it is laid over that panel with a back row and opens on a press or Enter only, never on hover.
+- On a phone-width window a `viewport` popover spans the window; a caller never adds its own phone width.
+- A clipping scroller provides `MenuAnchorContext` as `viewport`, so menus inside go `fixed`.
+- Inside a CSS `zoom` a `fixed` panel undoes it (`counterZoomStyle`).
+
+## Top layer
+
+- Viewport popovers, floating menus, dialogs, sheets and the tooltip stand in the top layer (`top-layer.ts`), so no ancestor's `transform` or `z-index` reaches them.
+- A panel placed by its own inline box takes `TOP_LAYER_PANEL`: without `h-auto` WebKit sizes it to nothing, so every floating menu on an iPhone opens as an empty strip. jsdom lays nothing out; only a real WebKit stand checks the height.
+
+## Closing and focus
+
+- A press inside a frame never reaches this document: a panel with its own outside-press listener also calls `closeOnFrameFocus`. A press inside a modal opened above a panel counts as inside it (`modal-above.ts`).
+- A popover leaves focus where it was and gives it back on close. `focusInside` (off by default: a hover-opened panel never takes focus) moves focus in only when a key opened it: the opener matches `:focus-visible` and the last input was a key, not a press (`pointerWasLastInput`; a control keeps `:focus-visible` after Escape gives focus back, so a later click on it is no key). It never takes focus the user moved elsewhere before the panel mounted. It is only for a panel whose first control merely edits; one whose first control commits, destroys or navigates leaves focus on the trigger. A new task's Labels menu takes focus only while no label is picked: with one, its first control is a chip's Remove. A new panel states which it is.
+- An overlay swallows the auto-repeat of the key that opened it (`swallowHeldKey`) until that key is released or another is pressed, never at another key's release (a chord's Shift), so a held Enter never presses the control that took focus. `useFocusBack` (a rename or comment field closed by a key) does the same before it focuses its control.
+- Escape closes only the top layer. A control whose Escape means "abandon this edit" calls `preventDefault()` + `stopPropagation()`, or it closes the dialog under it and loses the draft.
+- A dialog gives focus back to its opener, else to the app's content. "Focus on nothing" is always read through `focusOnNothing`, never `document.body` alone.
+- A dialog is named by its title, or by `label` where the title holds more than its name.
+- On a touch screen a dialog never focuses a typing field as it opens: that raises the keyboard.
+
+## A dialog whose request is on its way
+
+- It takes `closeHeld`, never a no-op `onClose` (`dialog-close-held.spec.ts`): the ✕ is held like a busy button, and ✕, Escape, backdrop and the tab bar close nothing.
+
+## Phone history
+
+- A full-screen or `viewer` dialog and a bottom sheet each hold a browser history entry while open (`usePhoneBackEntry`): Back closes the top one, every other way out pops the entry, and `onClose` runs once. So does any other dismissible dialog opened inside one of them, or on any screen of a phone: `App` provides `DialogTakesBackContext` once around the screens, and a screen's own spec draws it in `__tests__/in-the-shell.tsx`. Left out: what the shell opens by itself (What's new, the guide, held runs, the MCP migration) and a question a Back opens ("Leave without saving?" in Teams and Knowledge, the plugin editor's and the Stages dialog's discard questions). A full-screen dialog that asks before it drops a draft says so through `Dialog`'s `draft`: it gives up its entry while it asks, and the tab bar, which has asked already, closes it without a second question.
+- During a hold the platform's Back closes nothing, however often it is pressed (`usePhoneBackHold`; a burst that queues while the page is stalled can still get past it): each takes one of `HELD_SPARES` spare entries and the hold goes forward again, and the shell reads no route from that traversal (`keepsHeldAddress`). The spares are stepped back when the hold ends, a task later, unless the address changed by then. Never push an entry after a Back with no press since: a browser's own Back skips every entry of the page from then on.
+- A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) takes the first Back itself; a Back or ‹ that leaves that thread withdraws it, unless its request is already on its way.
+- A pick that closes a sheet leaves its entry in place (`passWhenClosed`): popping it would race whatever the pick opens. The command center's Answer popup holds an entry on a phone the same way.
+- Check a change here with a browser-initiated Back (`chrome.tabs.goBack`), never `history.back()` alone.
+- With no press at all a Back leaves the app, and no history entry can prevent it.
+
+## Tab bar
+
+- Dialogs and sheets end above it and lay their scrim over it with `pointer-events: none`: a tab press still reaches it and closes the layers. "Leave without saving?" closes by itself once no window holds typed text, and takes a Back as Keep editing.
+- A surface holding a chat's field, a dismissible dialog, a bottom sheet and a phone page give the keyboard the bar's height only as the window shrinks, and take the bar back only once the window has its height again (`useHeldTabBar`: `null` in sight, else the px not yet given back). Moving it at the focus, or all at once past a threshold, moves the field and moves it back. A size limit follows the same figure, never the focus: the bottom sheet's cap grows by `--keyboard-taken`.
+- What scrolls a card to its field waits for the keyboard after a tap that raises one (`focusBringsKeyboard`), as the block above a question does.

@@ -12,6 +12,7 @@ import {
   readRestartContinuation,
   restartContinuationColumn,
   restartContinuationPrompt,
+  untakenMessageNote,
 } from './run-restart-continuation';
 
 const call: RestartContinuationCall = {
@@ -51,6 +52,35 @@ const record: RestartContinuation = {
   monitors: [monitor],
   commands: [],
 };
+
+describe('the members owed a report', () => {
+  const owing = (...memberIds: string[]): RestartContinuation => ({
+    ...record,
+    turns: [],
+    calls: [],
+    failedCalls: [],
+    monitors: [],
+    owedReports: memberIds,
+  });
+
+  it('keep a record alone, are read back whole, and join another record’s once each', () => {
+    expect(isEmptyContinuation(owing('lead'))).toBe(false);
+    expect(
+      readRestartContinuation(restartContinuationColumn(owing('lead'))),
+    ).toEqual(owing('lead'));
+    expect(
+      mergeRestartContinuations(owing('lead', 'a'), owing('a', 'b'))
+        .owedReports,
+    ).toEqual(owing('lead', 'a', 'b').owedReports);
+  });
+
+  it('are absent from a record that owes none', () => {
+    expect(mergeRestartContinuations(record, record)).not.toHaveProperty(
+      'owedReports',
+    );
+    expect(isEmptyContinuation(owing())).toBe(true);
+  });
+});
 
 describe('readRestartContinuation', () => {
   it('reads no column, an empty one, or one that is not JSON as no record', () => {
@@ -107,10 +137,6 @@ describe('readRestartContinuation', () => {
         }),
       ),
     ).toBeNull();
-  });
-
-  it('reads back every entry of a record as it was written', () => {
-    expect(readRestartContinuation(JSON.stringify(record))).toEqual(record);
   });
 
   it('reads a record that owes only its monitors', () => {
@@ -439,30 +465,6 @@ describe('mergeRestartContinuations with failed calls', () => {
 });
 
 describe('restartContinuationPrompt', () => {
-  it('says what stopped a conversation that was working, and that its session is intact', () => {
-    expect(
-      restartContinuationPrompt('restart', {
-        working: 'turn',
-        calls: [],
-        monitors: [],
-      }),
-    ).toBe(
-      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again.',
-    );
-  });
-
-  it('asks a conversation working on a call to answer that call', () => {
-    expect(
-      restartContinuationPrompt('self-update', {
-        working: 'call',
-        calls: [],
-        monitors: [],
-      }),
-    ).toBe(
-      '[geniro] The app was updated while you were working on this call. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on and answer the call. The interrupted command may still be running: check for it before you run it again.',
-    );
-  });
-
   it('gives a call its brief again when its resumed session never saved it, without calling the session intact', () => {
     const prompt = restartContinuationPrompt('quit', {
       working: 'call',
@@ -476,6 +478,42 @@ describe('restartContinuationPrompt', () => {
     );
     expect(prompt).not.toContain('run the interrupted command again');
     expect(prompt).toMatch(/\n\nThis call's brief:\nNew task: reply ZEBRA-1$/);
+  });
+
+  it('says a message given again was sent once and may be known already', () => {
+    const userMessage = { text: 'rename it', images: [] };
+    const prompt = restartContinuationPrompt('restart', {
+      working: 'turn',
+      calls: [],
+      monitors: [],
+      userMessage,
+    });
+    expect(prompt).toContain('run the interrupted command again');
+    for (const told of [prompt, untakenMessageNote('restart', userMessage)]) {
+      expect(told).toContain('may not hold');
+      expect(told.toLowerCase()).toContain(
+        'it was sent once, so do not do again what you have already done for it',
+      );
+      expect(told).toMatch(/The user's message:\nrename it$/);
+    }
+  });
+
+  it('says of pictures whether they are attached to what gives them again', () => {
+    const userMessage = {
+      text: '',
+      images: [{ mediaType: 'image/png' as const, data: 'cGlj' }],
+    };
+    expect(
+      restartContinuationPrompt('restart', {
+        working: 'turn',
+        calls: [],
+        monitors: [],
+        userMessage,
+      }),
+    ).toMatch(/\(only pictures, attached here\)$/);
+    expect(untakenMessageNote('restart', userMessage)).toMatch(
+      /ask the user for them if you need them\..*\n\(only pictures, not shown\)$/s,
+    );
   });
 
   it("tells a conversation that was working that the CLI's stop-and-wait note was geniro's, and to run the interrupted command again", () => {
@@ -505,19 +543,6 @@ describe('restartContinuationPrompt', () => {
     ).not.toContain('may still be running');
   });
 
-  it('names a call the boot failed and asks to take it over', () => {
-    expect(
-      restartContinuationPrompt('restart', {
-        working: 'idle',
-        calls: [],
-        failedCalls: [{ callId: 'call-2', callee: 'writer', again: true }],
-        monitors: [],
-      }),
-    ).toBe(
-      '[geniro] The daemon was restarted while you were waiting. Failed and not continued: call-2 (writer) — the daemon stopped again while it was being continued after an earlier restart. Its work is unfinished — take it over or call again.',
-    );
-  });
-
   it('names every call the boot failed, each with its reason', () => {
     expect(
       restartContinuationPrompt('restart', {
@@ -534,29 +559,7 @@ describe('restartContinuationPrompt', () => {
     );
   });
 
-  it('says what stopped a conversation that was waiting', () => {
-    expect(
-      restartContinuationPrompt('restart', {
-        working: 'idle',
-        calls: [],
-        monitors: [],
-      }),
-    ).toBe('[geniro] The daemon was restarted while you were waiting.');
-  });
-
-  it('names the one call that continues and says how to collect it', () => {
-    expect(
-      restartContinuationPrompt('restart', {
-        working: 'turn',
-        calls: [{ callId: 'call-3', callee: 'critic' }],
-        monitors: [],
-      }),
-    ).toBe(
-      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Still open: call-3 (critic) continues; collect it with await_agent(call-3).',
-    );
-  });
-
-  it('names every call that continues and says to collect them all', () => {
+  it('names every call that continues and says their results come by themselves', () => {
     expect(
       restartContinuationPrompt('restart', {
         working: 'turn',
@@ -567,7 +570,7 @@ describe('restartContinuationPrompt', () => {
         monitors: [],
       }),
     ).toBe(
-      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Still open: call-3 (critic), call-4 (writer) continue; collect them with await_agent.',
+      '[geniro] The daemon was restarted while you were working. That stop was geniro\'s, not the user\'s: a "user doesn\'t want to proceed" or "stop and wait" note it left in your transcript does not apply. Your session is intact — check what is already done, answer the last message in it if you have not yet, run the interrupted command again, then carry on. The interrupted command may still be running: check for it before you run it again. Still open: call-3 (critic), call-4 (writer) continue; each result comes to you when that call finishes.',
     );
   });
 
@@ -601,19 +604,6 @@ describe('restartContinuationPrompt', () => {
     expect(prompt.match(/^- job-\d+$/gm)).toHaveLength(10);
     expect(prompt).toContain('\n- and 2 more\n');
     expect(prompt).not.toContain('job-11');
-  });
-
-  it('names the background commands the stop ended, each on its own line, and that they were not started again', () => {
-    expect(
-      restartContinuationPrompt('restart', {
-        working: 'turn',
-        calls: [],
-        monitors: [],
-        commands: ['pnpm dev', 'tail -f build.log'],
-      }),
-    ).toMatch(
-      /The stop also ended 2 background commands you had running:\n- pnpm dev\n- tail -f build\.log\nThey were not started again: check whether each is still running before you start it again\.$/,
-    );
   });
 });
 

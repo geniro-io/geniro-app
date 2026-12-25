@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   Eye,
+  FolderPlus,
   GraduationCap,
   TriangleAlert,
   X,
@@ -14,10 +15,15 @@ import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import { PRACTICE_STEPS, PROJECT_NEEDS_MODEL } from './practice-content';
+import {
+  PRACTICE_STEPS,
+  PROJECT_NEEDS_MODEL,
+  STEP_NEEDS_SAMPLE_PROJECT,
+} from './practice-content';
 import {
   currentStep,
   doneCount,
+  needsSampleProject,
   practiceProgressLine,
   practiceSettled,
 } from './practice-steps';
@@ -236,6 +242,29 @@ function StepRow({
   );
 }
 
+/** One of a button's two names, both laid out so the button keeps its width. */
+function StepAction({
+  shown,
+  icon,
+  label,
+}: {
+  shown: boolean;
+  icon: React.ReactNode;
+  label: string;
+}): React.JSX.Element {
+  return (
+    <span
+      aria-hidden={shown ? undefined : true}
+      className={cn(
+        'col-start-1 row-start-1 inline-flex items-center gap-[6px]',
+        !shown && 'invisible',
+      )}>
+      {icon}
+      {label}
+    </span>
+  );
+}
+
 function NextStepCard({
   controller,
   index,
@@ -246,6 +275,13 @@ function NextStepCard({
     return null;
   }
   const needsModel = step.id === 'project' && controller.sampleProject !== null;
+  const needsProject =
+    controller.sampleProjectMissing && needsSampleProject(step.id);
+  const instead = needsProject
+    ? STEP_NEEDS_SAMPLE_PROJECT
+    : needsModel
+      ? PROJECT_NEEDS_MODEL
+      : null;
   return (
     <>
       <AttentionBar tone="violet" inset="card" />
@@ -263,18 +299,35 @@ function NextStepCard({
       <p
         data-slot="practice-step-sentence"
         className="mt-[6px] text-[13px] leading-[19px] text-foreground">
-        {needsModel ? PROJECT_NEEDS_MODEL : step.sentence}
+        {step.sentence}
       </p>
-      {needsModel ? null : (
-        <p className="mt-[10px] rounded-lg bg-card px-[9px] py-[6px] text-[12.5px] leading-[18px] text-foreground shadow-[0_0_0_1px_var(--violet-soft)]">
+      <div className="mt-[10px] grid rounded-lg bg-card px-[9px] py-[6px] text-[12.5px] leading-[18px] text-foreground shadow-[0_0_0_1px_var(--violet-soft)]">
+        <p
+          data-slot="practice-step-example"
+          aria-hidden={instead === null ? undefined : true}
+          className={cn(
+            'col-start-1 row-start-1',
+            instead !== null && 'invisible',
+          )}>
           <span className="text-hint">Example · </span>
           {step.example}
         </p>
-      )}
+        {instead === null ? null : (
+          <p
+            data-slot="practice-step-instead"
+            className="col-start-1 row-start-1">
+            {instead}
+          </p>
+        )}
+      </div>
       {step.warning === null ? null : (
         <p
           data-slot="practice-step-warning"
-          className="mt-[8px] flex items-start gap-[6px] text-[12.5px] leading-[18px] text-foreground">
+          aria-hidden={needsModel ? true : undefined}
+          className={cn(
+            'mt-[8px] flex items-start gap-[6px] text-[12.5px] leading-[18px] text-foreground',
+            needsModel && 'invisible',
+          )}>
           <TriangleAlert
             aria-hidden="true"
             className="mt-[3px] size-[12px] shrink-0 text-attention"
@@ -284,10 +337,31 @@ function NextStepCard({
       )}
       <div className="mt-[12px] flex flex-wrap gap-[6px]">
         <Button
-          title="Point at the control to use, step by step"
+          title={
+            needsProject
+              ? 'Open Projects and make the sample project, step by step'
+              : 'Point at the control to use, step by step'
+          }
           onClick={() => onShowMe(step.id)}>
-          <Eye aria-hidden="true" />
-          Show me
+          {needsSampleProject(step.id) ? (
+            <span className="grid justify-items-center">
+              <StepAction
+                shown={!needsProject}
+                icon={<Eye aria-hidden="true" />}
+                label="Show me"
+              />
+              <StepAction
+                shown={needsProject}
+                icon={<FolderPlus aria-hidden="true" />}
+                label="Create the sample project"
+              />
+            </span>
+          ) : (
+            <>
+              <Eye aria-hidden="true" />
+              Show me
+            </>
+          )}
         </Button>
         <Button
           variant="ghost"

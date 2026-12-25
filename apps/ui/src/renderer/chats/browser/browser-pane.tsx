@@ -22,7 +22,11 @@ import { ColorRenameMenu } from '../../components/color-rename-menu';
 import { EmptyState } from '../../components/empty-state';
 import { ErrorBanner } from '../../components/error-banner';
 import { InlineRenameInput } from '../../components/inline-rename-input';
-import { tabPanelId, TabStrip } from '../../components/tab-strip';
+import {
+  tabId as tabButtonId,
+  tabPanelId,
+  TabStrip,
+} from '../../components/tab-strip';
 import { Button } from '../../components/ui/button';
 import { Menu, type MenuGroup } from '../../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../../components/ui/palette';
@@ -36,6 +40,7 @@ import { isPasskeyChallengeUrl } from './passkey-challenge';
 import { BrowserPasskeyHint, passkeyHintKey } from './passkey-hint';
 import { useBrowserState } from './use-browser-state';
 import { useBrowserView } from './use-browser-view';
+import { usePaneInUse } from './use-pane-in-use';
 
 /** Below this width the toolbar keeps only back and the address. */
 const COMPACT_WIDTH_PX = 380;
@@ -205,6 +210,7 @@ export function BrowserPane({
     !startPage &&
     !noticeShown;
   const { still } = useBrowserView(runId, placeholderRef, wantsView);
+  usePaneInUse(runId, rootRef, visible);
 
   useEffect(() => {
     const element = rootRef.current;
@@ -229,18 +235,20 @@ export function BrowserPane({
   }, []);
 
   const openAddress = useLatestCallback(
-    (input: string): void => {
-      if (active !== null) {
-        attempt(window.geniro.browserNavigate(runId, active.id, input));
-        return;
-      }
-      attempt(
-        window.geniro
-          .browserOpenTab(runId, null)
-          .then((tabId) => window.geniro.browserNavigate(runId, tabId, input)),
-      );
+    (input: string, typedOver: string | null = active?.id ?? null): void => {
+      const target = tabs.find((tab) => tab.id === typedOver) ?? active;
+      const open = async (): Promise<void> => {
+        const tabId =
+          target?.id ?? (await window.geniro.browserOpenTab(runId, null));
+        if (target !== active) {
+          await window.geniro.browserSelectTab(runId, tabId);
+        }
+        await window.geniro.browserNavigate(runId, tabId, input);
+        await window.geniro.browserFocus(runId);
+      };
+      attempt(open());
     },
-    [runId, active],
+    [runId, active, tabs],
   );
 
   const onMenuSelect = useLatestCallback(
@@ -328,6 +336,11 @@ export function BrowserPane({
                       maxLength={BROWSER_TAB_NAME_MAX}
                       ariaLabel={`Rename tab ${tabLabel(tab)}`}
                       className="w-36"
+                      returnFocus={() =>
+                        document.getElementById(
+                          tabButtonId(`browser-${runId}`, tab.id),
+                        )
+                      }
                       onCommit={(name) => {
                         setRenaming(null);
                         labelTab(tab.id, {
@@ -515,6 +528,7 @@ export function BrowserPane({
         )}
         <BrowserAddressField
           className="min-w-28 flex-1"
+          tabId={active?.id ?? null}
           address={active?.url ?? ''}
           loading={loading}
           onSubmit={openAddress}
@@ -613,7 +627,10 @@ export function BrowserPane({
             Open in its own window
           </EmptyState>
         ) : startPage ? (
-          <BrowserNewTabPage recent={state.recent} onOpen={openAddress} />
+          <BrowserNewTabPage
+            recent={state.recent}
+            onOpen={(url) => openAddress(url)}
+          />
         ) : null}
       </div>
     </div>

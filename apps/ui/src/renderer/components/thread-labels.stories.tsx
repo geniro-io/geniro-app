@@ -92,7 +92,7 @@ function ThreadLabels(): React.JSX.Element {
         slot="thread-flag-beside"
         view={{
           status: {
-            attention: 'monitoring',
+            attention: 'working',
             text: 'On a monitor',
             glyph: 'monitoring',
             flag: 'beside',

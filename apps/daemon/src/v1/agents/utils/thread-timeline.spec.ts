@@ -30,6 +30,61 @@ function tool(
   };
 }
 
+/** The chain a walk over every stretch at each step finds: whichever ended last before the cursor. */
+function lastFinishers(
+  work: readonly (readonly [number, number])[],
+  to: number,
+): [number, number][] {
+  const chain: [number, number][] = [];
+  let cursor = to;
+  for (;;) {
+    const now = cursor;
+    const [best] = work
+      .filter(([start]) => start < now)
+      .sort((a, b) => Math.min(b[1], now) - Math.min(a[1], now) || a[0] - b[0]);
+    if (best === undefined) {
+      return chain.reverse();
+    }
+    chain.push([best[0], Math.min(best[1], now) - best[0]]);
+    cursor = best[0];
+  }
+}
+
+describe('foldThreadTimeline over overlapping members', () => {
+  it('follows the same critical path a walk over every stretch does', () => {
+    const work = Array.from({ length: 240 }, (_, at) => {
+      const start = (at * 7919) % 2_000;
+      return [start, start + 1 + ((at * 104_729) % 90)] as const;
+    });
+
+    const { criticalPath } = foldThreadTimeline(
+      {
+        from: s(0),
+        to: s(2_200),
+        turns: work.map(([start, end], at) => ({
+          memberId: `member-${at}`,
+          startedAt: iso(start),
+          durationMs: (end - start) * 1000,
+          timingSource: 'cli' as const,
+          outcome: 'completed' as const,
+        })),
+        calls: [],
+        waits: [],
+      },
+      [],
+    );
+
+    expect(
+      criticalPath
+        .filter((segment) => segment.kind === 'work')
+        .map((segment) => [
+          (segment.startMs - T0) / 1000,
+          segment.durationMs / 1000,
+        ]),
+    ).toEqual(lastFinishers(work, 2_200));
+  });
+});
+
 describe('pairToolCalls', () => {
   it('times each call to the result carrying its id, whatever order they finish in', () => {
     const spans = pairToolCalls(
@@ -407,5 +462,113 @@ describe('thread timeline edge cases', () => {
     );
 
     expect(spans.map((span) => span.durationMs)).toEqual([5_000, 7_000]);
+  });
+});
+
+describe('foldThreadTimeline over recovered turns', () => {
+  const turn = (
+    memberId: string,
+    from: number,
+    to: number,
+    timingSource: 'cli' | 'derived',
+    outcome: 'completed' | 'failed' | 'cancelled' | 'running',
+  ): TimelineSpans['turns'][number] => ({
+    memberId,
+    startedAt: iso(from),
+    durationMs: (to - from) * 1000,
+    timingSource,
+    outcome,
+  });
+  const spans = (turns: TimelineSpans['turns']): TimelineSpans => ({
+    from: s(0),
+    to: s(60_000),
+    turns,
+    calls: [],
+    waits: [],
+  });
+  const manager = [
+    turn('manager', 100, 41_000, 'derived', 'failed'),
+    turn('manager', 41_000, 60_000, 'derived', 'cancelled'),
+  ];
+  const developer = turn('middle', 30_000, 59_900, 'derived', 'failed');
+  const longThought = turn('engineer', 0, 20_000, 'cli', 'completed');
+  const developerTool = pairToolCalls(
+    [
+      tool(1, 'tool_call', 'a', 30_000, 'middle'),
+      tool(2, 'tool_result', 'a', 30_060, 'middle'),
+    ],
+    s(60_000),
+    false,
+  );
+
+  it('keeps two tool-less turns that ended failed and cancelled out of work, as unknown with their calendar time', () => {
+    const timeline = foldThreadTimeline(
+      spans([...manager, developer, longThought]),
+      developerTool,
+    );
+    const node = (memberId: string) =>
+      timeline.nodes.find((entry) => entry.memberId === memberId);
+
+    expect(node('manager')).toMatchObject({
+      inTurnsMs: 59_900_000,
+      busyMs: 0,
+      unconfirmedMs: 59_900_000,
+      turns: 2,
+    });
+    expect(timeline.from).toBe(s(0));
+    expect(timeline.to).toBe(s(60_000));
+    expect(timeline.sinks.map((sink) => sink.memberId)).not.toContain(
+      'manager',
+    );
+  });
+
+  it('confirms only the tool calls of a parallel unfinished turn and never subtracts other members from an unknown stretch', () => {
+    const timeline = foldThreadTimeline(
+      spans([...manager, developer, longThought]),
+      developerTool,
+    );
+    const node = (memberId: string) =>
+      timeline.nodes.find((entry) => entry.memberId === memberId);
+
+    expect(node('middle')).toMatchObject({
+      inTurnsMs: 29_900_000,
+      busyMs: 60_000,
+      unconfirmedMs: 29_840_000,
+    });
+    expect(timeline.activeMs).toBe(20_060_000);
+    expect(timeline.unconfirmedMs).toBe(59_900_000);
+    expect(timeline.criticalPathMs).toBe(20_060_000);
+    expect(
+      timeline.criticalPath.map((segment) => [
+        segment.kind,
+        segment.memberId,
+        (segment.startMs - T0) / 1000,
+        segment.durationMs / 1000,
+      ]),
+    ).toEqual([
+      ['work', 'engineer', 0, 20_000],
+      ['unconfirmed', 'manager', 20_000, 10_000],
+      ['work', 'middle', 30_000, 60],
+      ['unconfirmed', 'manager', 30_060, 29_940],
+    ]);
+  });
+
+  it('keeps a long tool-less turn its CLI timed, and one still running, as work', () => {
+    const timeline = foldThreadTimeline(
+      spans([
+        longThought,
+        turn('middle', 20_000, 60_000, 'derived', 'running'),
+      ]),
+      [],
+    );
+
+    expect(timeline.unconfirmedMs).toBe(0);
+    expect(timeline.activeMs).toBe(60_000_000);
+    expect(
+      timeline.criticalPath.map((segment) => [segment.kind, segment.memberId]),
+    ).toEqual([
+      ['work', 'engineer'],
+      ['work', 'middle'],
+    ]);
   });
 });

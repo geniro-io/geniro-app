@@ -1,5 +1,6 @@
 import { cva } from 'class-variance-authority';
 
+import { plural } from '../plural';
 import { FoldChevron } from './ui/fold-chevron';
 import { cn } from './ui/utils';
 
@@ -247,10 +248,6 @@ function msOrDash(look: RecommendationsLook, ms: number | null): string {
   return ms === null ? NOT_MEASURED : look.formatMs(ms);
 }
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
 function runsWord(count: number): string {
   return plural(count, 'run');
 }
@@ -281,6 +278,31 @@ function populationLine(
     `${turns} ${turns === 1 ? 'turn' : 'turns'}`,
   ].filter((part): part is string => part !== null);
   return `Read ${stats.runs} of ${runsWord(population.runs)}. Over all ${population.runs}: ${figures.join(' · ')}`;
+}
+
+function notFoldedLine(read: number, notFolded: number): string {
+  const of = `Based on ${read} of ${runsWord(read + notFolded)}`;
+  if (read === 0) {
+    return `${of}: none were read in time, so the card has no figures.`;
+  }
+  return `${of}: ${notFolded === 1 ? 'the other run was' : `the other ${notFolded} were`} not read in time.`;
+}
+
+/** Says in words that the card's figures are over fewer runs than the analysis took, or over none. */
+export function NotFoldedNote({
+  read,
+  notFolded,
+}: {
+  read: number;
+  notFolded: number;
+}): React.JSX.Element | null {
+  return notFolded === 0 ? null : (
+    <p
+      data-slot="analysis-not-folded"
+      className="m-0 text-[11px] leading-snug text-muted-foreground">
+      {notFoldedLine(read, notFolded)}
+    </p>
+  );
 }
 
 function Scorecard({

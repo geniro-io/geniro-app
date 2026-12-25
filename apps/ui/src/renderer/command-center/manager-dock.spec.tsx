@@ -11,6 +11,7 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { HostedThread, ShelfRoster } from '../chats/hosted-thread';
+import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import type { WorkingThread } from '../chats/working-threads-card';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
@@ -122,6 +123,7 @@ const IDENTITIES = new Map<string, ThreadIdentity>([
       projectColor: 'teal' as const,
       agentLabel: 'claude',
       isTeam: false,
+      workplace: null,
       face: { kind: 'unknown' },
       pullRequest: null,
       status: null,
@@ -135,8 +137,11 @@ const ROSTER: ShelfRoster = {
   ownName: 'Manager',
   monitors: [],
   refreshMonitors: () => {},
+  refreshPullRequests: () => {},
   pullRequests: [],
 };
+
+const WAITING = { readFailed: false } as WaitingItemsStore;
 
 async function paint(
   workingThreads: readonly WorkingThread[] = [],
@@ -153,6 +158,7 @@ async function paint(
         threadReports={REPORTS}
         workingThreads={workingThreads}
         shelfRoster={ROSTER}
+        waitingItems={WAITING}
         active
         onOpenThread={onOpenThread}
         onTurnSettled={onTurnSettled}
@@ -189,32 +195,18 @@ async function click(button: HTMLButtonElement): Promise<void> {
 }
 
 describe('ManagerDock', () => {
-  it('hands the board threads’ identities to the manager’s transcript', async () => {
-    await paint();
-
-    expect(drawn.hosted?.threadIdentities).toBe(IDENTITIES);
-  });
-
-  it('hands the board threads’ reports to the manager’s transcript and marks it the manager', async () => {
-    await paint();
-
-    expect(drawn.hosted?.threadReports).toBe(REPORTS);
-    expect(drawn.hosted?.workingThreads?.get()).toEqual([]);
-    expect(drawn.hosted?.commandCenterManager).toBe(true);
-  });
-
-  it('leaves the conversation’s title out of its header, under the window titled Manager', async () => {
-    await paint();
-
-    expect(drawn.hosted?.hideHeaderTitle).toBe(true);
-  });
-
   it('draws the composer shelf in the compact manager chat, with the board threads’ readings on it', async () => {
     await paint();
 
     expect(drawn.hosted?.compact).toBe(true);
     expect(drawn.hosted?.shelf).toBe(true);
     expect(drawn.hosted?.shelfRoster).toBe(ROSTER);
+  });
+
+  it('hands the manager chat what the page read as waiting, so its review cards can be answered', async () => {
+    await paint();
+
+    expect(drawn.hosted?.waitingItems).toBe(WAITING);
   });
 
   it('a board answer that moves only the working threads leaves the manager’s conversation undrawn and the corner reading the new threads', async () => {

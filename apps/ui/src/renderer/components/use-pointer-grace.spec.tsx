@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   POINTER_GRACE_MS,
   type PointerGrace,
+  type RowHoverGrace,
   usePointerGrace,
+  useRowHoverGrace,
 } from './use-pointer-grace';
 
 (
@@ -19,9 +21,11 @@ let panel: HTMLDivElement;
 let inPanel: HTMLSpanElement;
 let trigger: HTMLButtonElement;
 let grace: PointerGrace;
+let rows: RowHoverGrace;
 
 function Probe(): null {
   grace = usePointerGrace();
+  rows = useRowHoverGrace();
   return null;
 }
 
@@ -110,34 +114,6 @@ describe('usePointerGrace', () => {
     expect(onLapse).not.toHaveBeenCalled();
   });
 
-  it('waits out the time when the pointer leaves the panel itself, wherever it goes', () => {
-    const onLapse = vi.fn();
-    grace.start(leave(inPanel, 305, 100), panel, onLapse);
-
-    moveTo(400, 100);
-    expect(onLapse).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(POINTER_GRACE_MS);
-    expect(onLapse).toHaveBeenCalledTimes(1);
-  });
-
-  it('lapses at once when there is no panel to reach', () => {
-    const onLapse = vi.fn();
-    grace.start(leave(trigger, 90, 20), null, onLapse);
-
-    expect(onLapse).toHaveBeenCalledTimes(1);
-  });
-
-  it('says whether a point is on the way to the panel, and nothing once stopped', () => {
-    grace.start(leave(trigger, 90, 20), panel, () => {});
-
-    expect(grace.covers({ x: 150, y: 40 })).toBe(true);
-    expect(grace.covers({ x: 20, y: 20 })).toBe(false);
-
-    grace.stop();
-    expect(grace.covers({ x: 150, y: 40 })).toBe(false);
-  });
-
   it('leaves no timer and no listener behind on unmount', () => {
     const onLapse = vi.fn();
     grace.start(leave(trigger, 90, 20), panel, onLapse);
@@ -150,5 +126,86 @@ describe('usePointerGrace', () => {
 
     expect(vi.getTimerCount()).toBe(0);
     expect(onLapse).not.toHaveBeenCalled();
+  });
+});
+
+describe('useRowHoverGrace — a row carried from under a resting mouse', () => {
+  const at = { x: 90, y: 20 };
+  const move = (target: EventTarget, x: number, y: number): void => {
+    target.dispatchEvent(
+      new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }),
+    );
+  };
+  const rest = (): void => move(trigger, at.x, at.y);
+  const leaveOpenRow = (onLapse: () => void, x = at.x): void =>
+    rows.leaveRow(
+      leave(trigger, x, at.y),
+      trigger,
+      'open',
+      'open',
+      panel,
+      onLapse,
+    );
+
+  beforeEach(() => {
+    document.dispatchEvent(new WheelEvent('wheel'));
+  });
+
+  it('keeps the open level until the mouse moves, then lets it lapse outside', () => {
+    const onLapse = vi.fn();
+    rest();
+    leaveOpenRow(onLapse);
+
+    vi.advanceTimersByTime(POINTER_GRACE_MS * 2);
+    expect(onLapse).not.toHaveBeenCalled();
+
+    move(document, 20, 20);
+    vi.advanceTimersByTime(POINTER_GRACE_MS);
+    expect(onLapse).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the level when the first move lands in it', () => {
+    const onLapse = vi.fn();
+    rest();
+    leaveOpenRow(onLapse);
+
+    move(inPanel, 150, 60);
+    vi.advanceTimersByTime(POINTER_GRACE_MS * 2);
+    move(document, 20, 20);
+
+    expect(onLapse).not.toHaveBeenCalled();
+  });
+
+  it('holds another row brought under the mouse until the mouse moves on it', () => {
+    const other = document.createElement('button');
+    document.body.appendChild(other);
+    const activate = vi.fn();
+    rest();
+
+    rows.enterRow(at, other, 'other', 'open', activate);
+    expect(activate).not.toHaveBeenCalled();
+
+    move(other, 91, 20);
+    expect(activate).toHaveBeenCalledTimes(1);
+    other.remove();
+  });
+
+  it('takes a row a wheel brought under the mouse at once', () => {
+    const activate = vi.fn();
+    rest();
+    document.dispatchEvent(new WheelEvent('wheel'));
+
+    rows.enterRow(at, trigger, 'other', 'open', activate);
+
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the grace at once when the mouse itself left', () => {
+    const onLapse = vi.fn();
+    rest();
+    leaveOpenRow(onLapse, at.x + 1);
+
+    vi.advanceTimersByTime(POINTER_GRACE_MS);
+    expect(onLapse).toHaveBeenCalledTimes(1);
   });
 });

@@ -18,6 +18,7 @@ import {
   type RemoteGatewayState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
+import { answerRemotely } from './after-answer';
 import { isArtifactMediaRequest } from './artifact-media-request';
 import {
   createCompressor,
@@ -26,12 +27,19 @@ import {
   isCompressible,
   negotiateEncoding,
 } from './compression';
-import { type ProxiedUpgrade, proxyHttp, proxyUpgrade } from './daemon-proxy';
+import {
+  type DaemonResponseTimeouts,
+  type ProxiedUpgrade,
+  proxyHttp,
+  proxyUpgrade,
+  responseTimeoutFor,
+} from './daemon-proxy';
 import type { DeviceRegistry } from './device-registry';
 import { isAllowedHost } from './host-guard';
-import { buildRemoteLinks } from './net-links';
+import { buildRemoteLinks, readBonjourName } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
+import { RemoteEvents } from './remote-events';
 import {
   createRemoteRoutes,
   parseCookies,
@@ -97,6 +105,19 @@ function cacheControlFor(pathname: string, filePath: string): string {
   return 'no-cache';
 }
 
+/**
+ * The request line's address, or null when it is none: `//` alone makes
+ * `new URL` throw, and a throw in a `request` or `upgrade` listener takes the
+ * whole gateway down for every device.
+ */
+function requestUrl(req: IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? '/', 'http://internal');
+  } catch {
+    return null;
+  }
+}
+
 function isoOrNull(epochMs: number | null): string | null {
   return epochMs === null ? null : new Date(epochMs).toISOString();
 }
@@ -119,6 +140,8 @@ export interface GatewayOptions {
   preferredPort?: number;
   /** Test seam; defaults to `[os.hostname()]`. */
   allowedHostNames?: readonly string[];
+  /** Test seam; defaults to the windows `daemon-proxy` sets. */
+  responseTimeouts?: DaemonResponseTimeouts;
   /**
    * Host patterns to admit ON TOP of {@link allowedHostNames}, read FRESH on
    * every request.
@@ -130,6 +153,8 @@ export interface GatewayOptions {
    * is exactly as narrow as it was before this existed.
    */
   extraAllowedHosts?: () => readonly string[];
+  /** What the event streams of paired devices are told; defaults to a fresh one. */
+  events?: RemoteEvents;
 }
 
 /**
@@ -160,16 +185,21 @@ export class RemoteGateway {
     { deviceId: string; upgrade: ProxiedUpgrade }
   >();
   private readonly routes: ReturnType<typeof createRemoteRoutes>;
+  private readonly events: RemoteEvents;
+  private bonjourName: string | null = null;
 
   constructor(private readonly options: GatewayOptions) {
+    this.events = options.events ?? new RemoteEvents();
     this.routes = createRemoteRoutes({
       pairing: options.pairing,
       deviceRegistry: options.deviceRegistry,
       ipcRegistry: options.ipcRegistry,
+      events: this.events,
     });
   }
 
   async start(): Promise<void> {
+    this.bonjourName = await readBonjourName();
     // A listener still closing still holds the port, so binding before it is
     // released loses the preferred one to `EADDRINUSE` and silently falls
     // back to a random port.
@@ -224,10 +254,10 @@ export class RemoteGateway {
   }
 
   /**
-   * Ends every proxied `/ws` a device holds open. Revoking a device removes
-   * its registry row, which refuses its NEXT request — but a socket is
-   * authorized once, at the handshake, so one already open would otherwise
-   * outlive the revoke with the daemon's own credential behind it.
+   * Ends every proxied `/ws` and event stream a device holds open. Revoking a
+   * device removes its registry row, which refuses its NEXT request — but a
+   * socket is authorized once, at the handshake, so one already open would
+   * otherwise outlive the revoke with the daemon's own credential behind it.
    */
   disconnectDevice(deviceId: string): void {
     for (const entry of this.upgrades.values()) {
@@ -235,6 +265,7 @@ export class RemoteGateway {
         entry.upgrade.close();
       }
     }
+    this.events.closeDevice(deviceId);
   }
 
   /** The bound port, or `null` when the server is not listening. */
@@ -256,6 +287,7 @@ export class RemoteGateway {
       port !== null
         ? buildRemoteLinks(port, {
             hostname: hostname(),
+            bonjourName: this.bonjourName,
             interfaces: networkInterfaces(),
           })
         : { hostUrl: null, addressUrl: null };
@@ -340,7 +372,12 @@ export class RemoteGateway {
       res.end('forbidden host');
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://internal');
+    const url = requestUrl(req);
+    if (url === null) {
+      res.writeHead(400, { 'content-type': 'text/plain' });
+      res.end('bad request');
+      return;
+    }
     void this.route(req, res, url);
   }
 
@@ -356,7 +393,11 @@ export class RemoteGateway {
       socket.destroy();
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://internal');
+    const url = requestUrl(req);
+    if (url === null) {
+      socket.destroy();
+      return;
+    }
     // `/ws` AND `/ws/…`, because engine.io asks for the trailing-slash form
     // and the daemon answers only that form. Matching `'/ws'` exactly dropped
     // every real handshake at the gateway while still looking correct: the
@@ -417,12 +458,15 @@ export class RemoteGateway {
   }
 
   /**
-   * Whether an `Origin` names this gateway itself.
+   * Whether an `Origin` names this gateway itself, as this request reached it.
    *
    * Absent is allowed: a non-browser client (curl, a native app) sends none,
    * and it has already had to present a paired cookie to get this far. What
    * is refused is a PRESENT origin that is not ours, which is the only shape
-   * a hostile page can produce.
+   * a hostile page can produce. The page is served from the address the
+   * request came to, so its origin names the same host as the `Host` header:
+   * another LAN machine's page on the gateway's port passes the host guard
+   * and is refused here.
    */
   private originAllowed(req: IncomingMessage): boolean {
     const origin = req.headers.origin;
@@ -442,6 +486,13 @@ export class RemoteGateway {
       // on this Mac is a different server. A tunnel's `https://…` origin
       // still passes, because its wildcard is matched before any port.
       const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+      const host = req.headers.host;
+      if (
+        host === undefined ||
+        new URL(`http://${host}`).hostname !== url.hostname
+      ) {
+        return false;
+      }
       return isAllowedHost(
         `${url.hostname}:${port}`,
         this.guardOptions(
@@ -463,7 +514,26 @@ export class RemoteGateway {
     // this same origin, so nothing here is ever answering a legitimate
     // cross-origin request, and a CORS header would only ever help an
     // illegitimate one.
-    if (url.pathname.startsWith(REMOTE_ROUTE_PREFIX)) {
+    const own = url.pathname.startsWith(REMOTE_ROUTE_PREFIX);
+    const proxied =
+      url.pathname === '/health' ||
+      url.pathname.startsWith('/v1/') ||
+      url.pathname === '/ws' ||
+      url.pathname.startsWith('/ws/');
+    // The same Origin check the `/ws` upgrade makes, for the same reason, on
+    // every arm that acts: the gateway's own routes (the bridge starts the
+    // daemon) and the proxied ones. The cookie's `SameSite` ignores PORTS, so
+    // a page served from any other port on this Mac's LAN address is
+    // same-site and the browser attaches the cookie to its requests here. A
+    // request with no Origin is the page's own same-origin GET and passes as
+    // it always has; a same-origin POST names this gateway (or the tunnel's
+    // public origin), which the check admits exactly as it does for `/ws`.
+    if ((own || proxied) && !this.originAllowed(req)) {
+      res.writeHead(403, { 'content-type': 'text/plain' });
+      res.end('forbidden origin');
+      return;
+    }
+    if (own) {
       await this.routeOwn(req, res, url);
       return;
     }
@@ -474,24 +544,7 @@ export class RemoteGateway {
     // that looks like a success. This app's own client asks for websocket
     // only, so nothing today depends on it; answering it correctly is what
     // stops the fallback being a trap for the next client that does.
-    if (
-      url.pathname === '/health' ||
-      url.pathname.startsWith('/v1/') ||
-      url.pathname === '/ws' ||
-      url.pathname.startsWith('/ws/')
-    ) {
-      // The same Origin check the `/ws` upgrade makes, for the same reason.
-      // The cookie's `SameSite` ignores PORTS, so a page served from any
-      // other port on this Mac's LAN address is same-site and the browser
-      // attaches the cookie to its requests here. A request with no Origin
-      // is the page's own same-origin GET and passes as it always has; a
-      // same-origin POST names this gateway (or the tunnel's public origin),
-      // which the check admits exactly as it does for `/ws`.
-      if (!this.originAllowed(req)) {
-        res.writeHead(403, { 'content-type': 'text/plain' });
-        res.end('forbidden origin');
-        return;
-      }
+    if (proxied) {
       // The pairing gate, on the surface that most needs it: `proxyHttp`
       // injects the daemon's bearer token, so an ungated arm here hands an
       // unpaired stranger the credential the daemon's own guard exists to
@@ -510,7 +563,14 @@ export class RemoteGateway {
         res.end('daemon not available');
         return;
       }
-      proxyHttp(req, res, handle, { withToken: paired });
+      proxyHttp(req, res, handle, {
+        withToken: paired,
+        responseTimeoutMs: responseTimeoutFor(
+          req.method,
+          url.pathname,
+          this.options.responseTimeouts,
+        ),
+      });
       return;
     }
     this.serveStatic(req, res, url);
@@ -531,7 +591,11 @@ export class RemoteGateway {
       return;
     }
     if (url.pathname === REMOTE_ROUTE_BRIDGE && req.method === 'POST') {
-      this.writeResult(res, await this.routes.bridge(routeReq));
+      const { answer, runLeft } = await answerRemotely(() =>
+        this.routes.bridge(routeReq),
+      );
+      this.writeResult(res, answer);
+      runLeft();
       return;
     }
     if (url.pathname === REMOTE_ROUTE_EVENTS && req.method === 'GET') {

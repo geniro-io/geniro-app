@@ -71,10 +71,12 @@ export function compactionFacts(payload: unknown): CompactionFacts | null {
  * geniro's own compaction, performed for a CLI that has none of its own.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/services/chat.service.ts` stamps
- * `conversationReplaced` in `commitCarriedCompaction`. A separate key from
+ * `conversationReplaced` on the summary row of a compaction it performed
+ * (`carried-compaction-rows.ts`, beside the `compaction` marker); rows written
+ * before carry it on a sentence of their own. A separate key from
  * {@link compactionFacts}, because they answer different questions: that one
- * identifies a relayed wall of prose to collapse, this one says the readings
- * above it stopped describing this conversation.
+ * identifies a wall of prose to collapse, this one says the readings above it
+ * stopped describing this conversation.
  */
 export function conversationReplaced(payload: unknown): boolean {
   return (
@@ -82,6 +84,21 @@ export function conversationReplaced(payload: unknown): boolean {
     typeof payload === 'object' &&
     (payload as { conversationReplaced?: unknown }).conversationReplaced ===
       true
+  );
+}
+
+/**
+ * Whether this row is a step the agent took on its way to the summary of a
+ * compaction geniro performs: housekeeping, never news to the reader.
+ *
+ * TWIN PARSER: `apps/daemon/src/v1/agents/utils/carried-compaction-rows.ts`
+ * stamps `compactionTurn` on those rows (`CarriedCompactionRows.markOf`).
+ */
+export function writtenByCompaction(payload: unknown): boolean {
+  return (
+    payload !== null &&
+    typeof payload === 'object' &&
+    (payload as { compactionTurn?: unknown }).compactionTurn === true
   );
 }
 
@@ -166,11 +183,16 @@ export function compactionDetail(
  * ending, because then it is reporting on work rather than on housekeeping.
  * The user's own message is not work: it is the instruction that asked for it.
  *
+ * A compaction geniro performed itself (a row carrying the marker and
+ * `conversationReplaced`, `carried-compaction-rows.ts` in the daemon) is the
+ * whole turn's purpose: whatever else that turn holds — a tool the agent
+ * called on its way to the summary — it still ends as housekeeping.
+ *
  * Only the ROW goes. The item is untouched, so the turn still counts toward
  * the header's worked/turns totals and its usage still reaches the ledger.
  *
- * Run-level rows only (`nodeId === null`) — a team node's own turn end is
- * a different statement, and its rows are not this turn's content.
+ * A team's run ending is judged by its members' rows too: their status and
+ * turn ends, and whatever a compaction wrote, are not work.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/services/chat.service.ts` decides the
  * same thing LIVE, from the events of the turn it is running, as its
@@ -187,20 +209,36 @@ export function compactionOnlyTurnEnds(
   const ends = new Set<string>();
   let compactions = 0;
   let work = 0;
+  let replaced = false;
   for (const item of items) {
     if (item.memberId !== null) {
+      if (item.kind === 'system' && compactionFacts(item.payload) !== null) {
+        compactions += 1;
+      } else if (
+        item.kind !== 'status' &&
+        item.kind !== 'turn_complete' &&
+        !writtenByCompaction(item.payload)
+      ) {
+        work += 1;
+      }
       continue;
     }
     if (TERMINAL_KINDS.has(item.kind)) {
-      if (item.kind === 'turn_complete' && compactions > 0 && work === 0) {
+      if (
+        item.kind === 'turn_complete' &&
+        compactions > 0 &&
+        (work === 0 || replaced)
+      ) {
         ends.add(item.id);
       }
       compactions = 0;
       work = 0;
+      replaced = false;
       continue;
     }
     if (item.kind === 'system' && compactionFacts(item.payload) !== null) {
       compactions += 1;
+      replaced ||= conversationReplaced(item.payload);
       continue;
     }
     // The prompt that ASKED for the compaction — including a follow-up steered

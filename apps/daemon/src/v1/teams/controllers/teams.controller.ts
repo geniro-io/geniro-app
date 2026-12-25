@@ -9,6 +9,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -18,6 +19,7 @@ import {
 } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import type {
   ActionPressWire,
@@ -78,6 +80,10 @@ import {
   SaveTeamDto,
   SaveTeamOverlayDto,
   SetPoolMemberResultDto,
+  SetRunMemberAutoCompactDto,
+  SetRunMemberAutoCompactResultDto,
+  SetRunMemberSettingsDto,
+  SetRunMemberSettingsResultDto,
   SetTeamRunPoolMemberDto,
   StageMoveResultDto,
   StalledCallSettledDto,
@@ -93,12 +99,14 @@ import {
   TeamOverlayScopesDto,
   TeamRemovedDto,
   TeamSummaryDto,
+  UnreadableTeamDto,
   UploadTeamAvatarDto,
 } from '../dto/teams.dto';
 import { AnalysisJudgeService } from '../services/analysis-judge.service';
 import { AvatarStoreService } from '../services/avatar-store.service';
 import { FreshSessionBaseService } from '../services/fresh-session-base.service';
 import { InstructionSizesService } from '../services/instruction-sizes.service';
+import { RunMemberSettingsService } from '../services/run-member-settings.service';
 import { RunTeamService } from '../services/run-team.service';
 import { StageWakeService } from '../services/stage-wake.service';
 import { TeamActionsService } from '../services/team-actions.service';
@@ -121,12 +129,15 @@ import type {
   ResetWakesCancelled,
   RunTeamSnapshotWire,
   SetPoolMemberResult,
+  SetRunMemberAutoCompactResult,
+  SetRunMemberSettingsResult,
   StageMoveResultWire,
   TeamHealth,
   TeamOverlayScope,
   TeamOverlayWire,
   TeamSummary,
   TeamWire,
+  UnreadableTeam,
 } from '../teams.types';
 
 /**
@@ -157,6 +168,7 @@ export class TeamsController {
     private readonly overlays: TeamOverlayService,
     private readonly freshSessionBases: FreshSessionBaseService,
     private readonly reviews: TeamReviewService,
+    private readonly memberSettings: RunMemberSettingsService,
   ) {}
 
   /**
@@ -196,6 +208,38 @@ export class TeamsController {
     @Body() dto: SetTeamRunPoolMemberDto,
   ): Promise<SetPoolMemberResult> {
     return this.executor.setOwnPoolMember(runId, memberId, dto.member);
+  }
+
+  /**
+   * Run one member on another CLI, model, effort or profile for this run only,
+   * from its next turn — the lead included. Another profile of the same CLI
+   * carries its session over where the CLI can; another CLI starts a new
+   * session from the transcript.
+   */
+  @Put('runs/:runId/members/:memberId/settings')
+  @ApiOperation({ operationId: 'setTeamRunMemberSettings' })
+  @ZodResponse({ status: 200, type: SetRunMemberSettingsResultDto })
+  setMemberSettings(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: SetRunMemberSettingsDto,
+  ): Promise<SetRunMemberSettingsResult> {
+    return this.memberSettings.change(runId, memberId, dto);
+  }
+
+  /**
+   * Set one member's auto-compact threshold for this run only, on every slot
+   * of its agent pool, from its next turn. The session and the pool slot stay.
+   */
+  @Put('runs/:runId/members/:memberId/auto-compact')
+  @ApiOperation({ operationId: 'setTeamRunMemberAutoCompact' })
+  @ZodResponse({ status: 200, type: SetRunMemberAutoCompactResultDto })
+  setMemberAutoCompact(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: SetRunMemberAutoCompactDto,
+  ): Promise<SetRunMemberAutoCompactResult> {
+    return this.memberSettings.changeAutoCompact(runId, memberId, dto);
   }
 
   /**
@@ -252,6 +296,7 @@ export class TeamsController {
       undefined,
       dto.pressTrace,
       dto.waitForAnswer === true,
+      dto.resends,
     );
   }
 
@@ -323,6 +368,7 @@ export class TeamsController {
     return this.reviews.send(runId, {
       clientMessageId: dto.clientMessageId,
       note: dto.note ?? null,
+      outdated: dto.outdated,
     });
   }
 
@@ -365,6 +411,8 @@ export class TeamsController {
       dto.text,
       dto.images,
       dto.clientMessageId,
+      undefined,
+      dto.resends,
     );
   }
 
@@ -417,7 +465,7 @@ export class TeamsController {
     return { retried: true };
   }
 
-  /** Stop a call whose callee has gone quiet, and tell its caller. Refused like the resume. */
+  /** Stop a running call, working or gone quiet, and tell its caller. 409 `CALL_NOT_RUNNING` once it has settled. */
   @Post('runs/:runId/nodes/:memberId/calls/:callId/stop')
   @ApiOperation({ operationId: 'stopStalledTeamCall' })
   @ZodResponse({ status: 201, type: StalledCallSettledDto })
@@ -450,6 +498,14 @@ export class TeamsController {
     return this.store.list();
   }
 
+  /** The library files `listTeams` leaves out, each with why it does not load. */
+  @Get('unreadable')
+  @ApiOperation({ operationId: 'listUnreadableTeams' })
+  @ZodResponse({ status: 200, type: [UnreadableTeamDto] })
+  listUnreadable(): Promise<UnreadableTeam[]> {
+    return this.store.listUnreadable();
+  }
+
   @Post()
   @ApiOperation({ operationId: 'createTeam' })
   @ZodResponse({ status: 201, type: TeamFileDto })
@@ -458,6 +514,7 @@ export class TeamsController {
   }
 
   @Post('import')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'importTeam' })
   @ZodResponse({ status: 201, type: TeamFileDto })
   import(@Body() dto: ImportTeamDto): Promise<TeamWire> {
@@ -629,19 +686,18 @@ export class TeamsController {
    * Through `TeamChatService` rather than the store, because deleting a
    * team also destroys the builder chat about it — a conversation whose
    * agent still carries a brief naming a file that is gone.
+   *
+   * The slug rides the query: a library file may have a name no path takes.
    */
-  @Delete(':slug')
+  @Delete()
   @ApiOperation({ operationId: 'deleteTeam' })
   @ZodResponse({ status: 200, type: TeamRemovedDto })
-  async delete(
-    @Param('slug') slug: string,
-    @Query() query: DeleteTeamQueryDto,
-  ): Promise<{
+  async delete(@Query() query: DeleteTeamQueryDto): Promise<{
     deleted: boolean;
     knowledgeRenamed: KnowledgeRenamed[];
   }> {
     const knowledgeRenamed = await this.teamChats.deleteTeam(
-      slug,
+      query.slug,
       query.memories ?? 'keep',
       query.knowledge ?? 'global',
     );
@@ -649,8 +705,8 @@ export class TeamsController {
   }
 
   /**
-   * The newest of this team's builder chats — the one its page follows,
-   * archived ones included — or `chat: null` while there is none. Never
+   * The one of this team's builder chats its page follows, archived ones
+   * included — the one at work, else the last used — or `chat: null` while there is none. Never
    * creates one; `POST …/chats` does.
    */
   @Get(':slug/chat')
@@ -773,6 +829,7 @@ export class TeamsController {
   }
 
   @Post(':slug/export')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'exportTeam' })
   @ZodResponse({ status: 200, type: ExportedDto })
   async export(

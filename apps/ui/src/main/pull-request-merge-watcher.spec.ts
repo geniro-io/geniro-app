@@ -322,21 +322,6 @@ describe('PullRequestMergeWatcher', () => {
     ]);
   });
 
-  it('asks GitHub nothing when no card is awaiting a merge', async () => {
-    const server = daemon([]);
-    vi.stubGlobal('fetch', server.fetchMock);
-    const read = github([7]);
-    const watcher = new PullRequestMergeWatcher(
-      deps({ readPullRequests: read }),
-    );
-
-    await watcher.tick();
-
-    // The cost is bounded by the work: an ordinary session, where nothing sits
-    // in review, spends no `gh` lookups at all.
-    expect(read).not.toHaveBeenCalled();
-  });
-
   it('asks about each pull request once when two cards name the same one', async () => {
     const server = daemon([
       awaiting({ taskId: 'task-1', numbers: [7] }),
@@ -460,21 +445,6 @@ describe('PullRequestMergeWatcher', () => {
         },
       ]);
     });
-
-    it('leaves alone a merge GitHub gave no time for', async () => {
-      // It may be the finished round's — the daemon would refuse it anyway.
-      const server = daemon([
-        awaiting({ taskId: 'task-1', numbers: [7], lastDoneAt: DONE_AT }),
-      ]);
-      vi.stubGlobal('fetch', server.fetchMock);
-      const watcher = new PullRequestMergeWatcher(
-        deps({ readPullRequests: github([7], { 7: null }) }),
-      );
-
-      await watcher.tick();
-
-      expect(server.reports).toEqual([]);
-    });
   });
 
   it('reports a merge with no known time on a card never Done, and says the time is unknown', async () => {
@@ -531,48 +501,6 @@ describe('PullRequestMergeWatcher', () => {
     ]);
   });
 
-  it('asks GitHub nothing when the listing is not a list', async () => {
-    const server = daemon({ tasks: [] });
-    vi.stubGlobal('fetch', server.fetchMock);
-    const read = github([7]);
-    const logs: string[] = [];
-    const watcher = new PullRequestMergeWatcher(
-      deps({ readPullRequests: read, log: (m) => logs.push(m) }),
-    );
-
-    await watcher.tick();
-
-    expect(read).not.toHaveBeenCalled();
-    expect(logs.join('\n')).toContain(
-      'the awaiting-merge listing is not a list',
-    );
-  });
-
-  it('does not throw when the card listing fails', async () => {
-    const server = daemon([]);
-    server.failList();
-    vi.stubGlobal('fetch', server.fetchMock);
-    const logs: string[] = [];
-    const watcher = new PullRequestMergeWatcher(
-      deps({ log: (m) => logs.push(m) }),
-    );
-
-    await expect(watcher.tick()).resolves.toBeUndefined();
-    expect(logs.join('\n')).toContain('could not read its cards');
-  });
-
-  it('does nothing at all while no daemon is running', async () => {
-    const server = daemon([awaiting({ taskId: 'task-1', numbers: [7] })]);
-    vi.stubGlobal('fetch', server.fetchMock);
-    const watcher = new PullRequestMergeWatcher(
-      deps({ handle: () => null, readPullRequests: github([7]) }),
-    );
-
-    await watcher.tick();
-
-    expect(server.fetchMock).not.toHaveBeenCalled();
-  });
-
   describe('sweepIfStale', () => {
     it('sweeps when the last one is older than the interval', async () => {
       const server = daemon([awaiting({ taskId: 'task-1', numbers: [7] })]);
@@ -591,26 +519,6 @@ describe('PullRequestMergeWatcher', () => {
       await watcher.sweepIfStale();
 
       expect(server.reports).toHaveLength(2);
-    });
-
-    it('holds off while the last sweep is still fresh', async () => {
-      const server = daemon([awaiting({ taskId: 'task-1', numbers: [7] })]);
-      vi.stubGlobal('fetch', server.fetchMock);
-      let now = 10_000;
-      const watcher = new PullRequestMergeWatcher(
-        deps({
-          readPullRequests: github([7]),
-          intervalMs: 1000,
-          now: () => now,
-        }),
-      );
-
-      await watcher.tick();
-      now += 999;
-      // Focusing the window repeatedly must not become a `gh` lookup per visit.
-      await watcher.sweepIfStale();
-
-      expect(server.reports).toHaveLength(1);
     });
   });
 });

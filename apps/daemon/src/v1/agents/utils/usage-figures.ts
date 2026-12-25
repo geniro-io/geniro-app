@@ -74,7 +74,7 @@ export function carriesUsage(kind: string): boolean {
 
 /**
  * Read one `turn_complete` payload's figures, or null when it carries no usage
- * at all.
+ * at all, or a context reading alone (`AgentUsage.contextOnly`).
  *
  * **This is the single point where "the CLI did not report it" becomes null**,
  * and every field is read independently for exactly that reason. A field this
@@ -86,7 +86,7 @@ export function carriesUsage(kind: string): boolean {
  */
 export function usageFiguresFrom(payload: unknown): UsageFigures | null {
   const usage = asRecord(asRecord(payload)?.usage);
-  if (!usage) {
+  if (!usage || usage.contextOnly === true) {
     return null;
   }
   // `asNumber` answers null for a string, a NaN, an Infinity or a missing key,
@@ -280,9 +280,15 @@ export function turnMemberOf(payload: unknown): TurnMember | null {
   };
 }
 
-/** The CLI {@link turnMemberOf} names, or null. */
+/**
+ * The CLI a team turn ran on, as its usage row says: the pool member's, else
+ * the member's own as it stood then (`turnAgentKind`), which a move to another
+ * CLI leaves in place. Null for a row written before rows named it, and for a
+ * chat's, whose CLI is its run's.
+ */
 export function turnAgentKindOf(payload: unknown): AgentKind | null {
-  return turnMemberOf(payload)?.agentKind ?? null;
+  const own = AgentKindSchema.safeParse(asRecord(payload)?.['turnAgentKind']);
+  return turnMemberOf(payload)?.agentKind ?? (own.success ? own.data : null);
 }
 
 /**

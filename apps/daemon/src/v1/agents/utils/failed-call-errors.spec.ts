@@ -1,7 +1,17 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
-import { failedCallErrors } from './failed-call-errors';
+import { failedCallReadings } from './failed-call-errors';
+
+const failedCallErrors = async (
+  ...args: Parameters<typeof failedCallReadings>
+): Promise<Map<number, string>> =>
+  new Map(
+    [...(await failedCallReadings(...args))].map(([seq, reading]) => [
+      seq,
+      reading.error,
+    ]),
+  );
 
 const em = {} as EntityManager;
 
@@ -18,7 +28,7 @@ function itemDaoWith(rows: Map<number, string>) {
   };
 }
 
-describe('failedCallErrors', () => {
+describe('failedCallReadings error texts', () => {
   it('reads every result row in windows of one statement each, and gives a missing row no entry', async () => {
     const rows = new Map(
       Array.from({ length: 201 }, (_, seq) => [
@@ -67,6 +77,97 @@ describe('failedCallErrors', () => {
     );
 
     expect(errors.get(4)).toBe('INVALID_ARGS: limit is too big');
+  });
+
+  it("reads each failed call's id and the execute call it was made in, and the error an execute answer ended in", async () => {
+    const refusal = 'a pointer needs `subject`';
+    const itemDao = itemDaoWith(
+      new Map([
+        [
+          9537,
+          JSON.stringify({
+            id: 'toolu_a#1',
+            name: 'mcp__geniro__pointer',
+            result: refusal,
+            isError: true,
+            parentCallId: 'toolu_a',
+          }),
+        ],
+        [
+          9538,
+          JSON.stringify({
+            id: 'toolu_a',
+            name: 'mcp__geniro__execute',
+            result: JSON.stringify({
+              logs: [],
+              calls: 1,
+              error: { kind: 'tool', message: refusal },
+            }),
+            isError: true,
+          }),
+        ],
+        [9540, JSON.stringify({ result: 'Exit code 2', isError: true })],
+      ]),
+    );
+
+    const readings = await failedCallReadings(
+      itemDao,
+      'run-1',
+      [9537, 9538, 9540],
+      99_999,
+      em,
+      () => Promise.resolve(),
+    );
+
+    expect(readings.get(9537)).toEqual({
+      error: refusal,
+      callId: 'toolu_a#1',
+      parentCallId: 'toolu_a',
+      scriptFailure: null,
+    });
+    expect(readings.get(9538)).toMatchObject({
+      callId: 'toolu_a',
+      parentCallId: null,
+      scriptFailure: { kind: 'tool', message: refusal },
+    });
+    expect(readings.get(9540)).toEqual({
+      error: 'Exit code 2',
+      callId: null,
+      parentCallId: null,
+      scriptFailure: null,
+    });
+  });
+
+  it("reads an execute answer's error past logs that run beyond the cut a signature reads", async () => {
+    const message = 'the script made more than 200 calls';
+    const itemDao = itemDaoWith(
+      new Map([
+        [
+          7,
+          JSON.stringify({
+            id: 'toolu_b',
+            result: JSON.stringify({
+              logs: ['x'.repeat(9_000)],
+              calls: 200,
+              error: { kind: 'calls', message },
+            }),
+            isError: true,
+          }),
+        ],
+      ]),
+    );
+
+    const readings = await failedCallReadings(
+      itemDao,
+      'run-1',
+      [7],
+      99,
+      em,
+      () => Promise.resolve(),
+    );
+
+    expect(readings.get(7)?.error).toHaveLength(4_000);
+    expect(readings.get(7)?.scriptFailure).toEqual({ kind: 'calls', message });
   });
 
   it('cuts a long error to what a signature needs', async () => {

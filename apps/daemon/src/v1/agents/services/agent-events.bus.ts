@@ -156,7 +156,12 @@ export class AgentEventBus {
     this.closeActivityAtWindowLater(runId);
   }
 
-  /** The announces {@link announceRowWritten} sends on their own, for the gateway alone. */
+  /** A device read the run up to `lastReadRootSeq`: for every client, never for the daemon's status subscribers. */
+  announceRead(runId: string, lastReadRootSeq: number): void {
+    this.activityTimes.next({ runId, status: null, lastReadRootSeq });
+  }
+
+  /** The announces {@link announceRowWritten} and {@link announceRead} send, for the gateway alone. */
   allActivityTimes(): Observable<RunStatusEvent> {
     return this.activityTimes.asObservable();
   }

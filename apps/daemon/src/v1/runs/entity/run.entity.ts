@@ -20,6 +20,7 @@ import type {
   AnalysisPurpose,
   ProjectSource,
   RunStatus,
+  TaskRunPlace,
 } from '../runs.types';
 
 /** One execution of a team or a single-agent chat. */
@@ -387,6 +388,16 @@ export class Run extends TimestampsEntity {
   nativeMemoryOff: boolean | null = null;
 
   /**
+   * How this team run's members mark their commits, resolved when it was
+   * created (`CommitAttributionService.snapshot`: the project's, team's and
+   * app's choice and the app's templates), JSON. A snapshot for
+   * {@link customInstructions}' reason: it is a member process's env. Null for
+   * a chat and every row predating it, read as off.
+   */
+  @Property({ type: 'text', nullable: true })
+  commitIdentity: string | null = null;
+
+  /**
    * What the board card this run works asks of its agent — the card's LABEL
    * instructions and geniro's own report ask, already composed; null for every
    * run no card started.
@@ -435,6 +446,14 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'text', nullable: true })
   pendingQuestion: string | null = null;
+
+  /**
+   * The user's card answers no agent has been handed yet, as JSON
+   * (`AnswerOutbox`), or null. What a launch finds here is shown in the thread
+   * as not sent.
+   */
+  @Property({ type: 'text', nullable: true })
+  undeliveredAnswers: string | null = null;
 
   /**
    * The standing `propose_team` card, as JSON (`PendingTeamProposal`:
@@ -600,6 +619,13 @@ export class Run extends TimestampsEntity {
   taskIdentifier: string | null = null;
 
   /**
+   * Where the run was put to work for that card, written at its start and at
+   * every move; null for a run no card started. Read through `workplaceOf`.
+   */
+  @Property({ type: 'string', nullable: true })
+  workplace: TaskRunPlace | null = null;
+
+  /**
    * The project this run belongs to, settled once at creation
    * (`ProjectScopeService.placeNewRun`) and never moved: its instructions and
    * its shared memory follow it for the run's whole life. A plain id like
@@ -754,9 +780,9 @@ export class Run extends TimestampsEntity {
    * held in memory — a daemon restarted between the compaction and the next
    * message would otherwise lose exactly the thing the compaction was for.
    *
-   * Consumed once: the next turn prepends it and clears the column in the same
-   * write, so it cannot ride a second prompt. A CLI that compacts its own
-   * history never touches this, and neither does a team run.
+   * Every turn prepends it until one shows its agent read the prompt, which
+   * clears the column: a send that failed before that leaves it owed. A CLI that
+   * compacts its own history never touches this, and neither does a team run.
    *
    * TEXT so the `safe: true` schema sync adds it additively, no migration.
    */
@@ -966,16 +992,24 @@ export class Run extends TimestampsEntity {
   attentionAt: Date | null = null;
 
   /**
-   * When the user last LOOKED at this run, on any device, or null while they
-   * never have since {@link attentionAt} began being kept.
+   * How far the user has LOOKED at this run, on any device: the finish they
+   * saw, or the time of a look that named none; null while they never have
+   * since {@link attentionAt} began being kept. Only moves forward.
    *
    * The run is unread exactly while `attentionAt` is later than this. A moment
-   * rather than a flag so the two halves cannot race: a turn that settles
-   * after the user opened the thread is unread again, and one that settled
-   * before is not — whichever device asked, in whatever order the writes land.
+   * rather than a flag so the two halves cannot race: a finish the user has not
+   * seen is later than the one they did, in whatever order the writes land.
    */
   @Property({ type: DateTimeType, nullable: true })
   seenAt: Date | null = null;
+
+  /**
+   * The newest row of the run's own flow the user has read on any device, or
+   * null while none has reported reading it. Only moves forward, without
+   * touching `updatedAt`, and says nothing about {@link seenAt}.
+   */
+  @Property({ type: 'integer', nullable: true })
+  lastReadRootSeq: number | null = null;
 
   /**
    * Each agent's own task list as it stands now, as a JSON array of
@@ -1127,4 +1161,14 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'text', nullable: true })
   delegateSpend: string | null = null;
+
+  /**
+   * JSON: each member whose model or window choice changed → the conversations
+   * that have reported a window since, null while none ever changed
+   * (`PartialStreamService.awaitsMeasurement`). Kept so a restart does not serve
+   * the previous model's breakdown off a CLI's own session file. TEXT for the
+   * same additive schema sync as {@link unrecordedSpend}.
+   */
+  @Property({ type: 'text', nullable: true })
+  unmeasuredContext: string | null = null;
 }

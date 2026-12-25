@@ -45,6 +45,12 @@ export interface MemoryReviewFilter {
   now: Date;
 }
 
+/** The one team or project whose entries a delete settles. */
+export interface FiledUnder {
+  column: 'team_slug' | 'project_id';
+  id: string;
+}
+
 /** What the automatic sweep takes: rows quiet since `before`, in a live scope. */
 export interface MemoryAutoForgetFilter {
   before: Date;
@@ -371,9 +377,9 @@ export class MemoryDao extends BaseDao<Memory> {
     return Number(result.numUpdatedRows);
   }
 
-  /** Forget a team's active and pending entries, each kept restorable. */
-  async forgetTeam(
-    teamSlug: string,
+  /** Forget the active and pending entries of one team or project, each kept restorable. */
+  async forgetFiled(
+    { column, id }: FiledUnder,
     at: Date,
     em: EntityManager = this.em,
   ): Promise<number> {
@@ -387,27 +393,28 @@ export class MemoryDao extends BaseDao<Memory> {
         ...forgottenColumns(at, null),
       }))
       .where('deleted_at', 'is', null)
-      .where('team_slug', '=', teamSlug)
+      .where(column, '=', id)
       .where('status', 'in', ['active', 'pending'])
       .executeTakeFirst();
     return Number(result.numUpdatedRows);
   }
 
-  /** File every entry of a team, whatever its status, as global. */
-  async refileTeamAsGlobal(
-    teamSlug: string,
+  /** File every entry of one team or project, whatever its status, as global. */
+  async refileAsGlobal(
+    { column, id }: FiledUnder,
     at: Date,
     em: EntityManager = this.em,
   ): Promise<number> {
     const result = await this.database(em)
       .updateTable('memories')
       .set((eb) => ({
+        project_id: null,
         team_slug: null,
         rev: eb('rev', '+', 1),
         updated_at: at.getTime(),
       }))
       .where('deleted_at', 'is', null)
-      .where('team_slug', '=', teamSlug)
+      .where(column, '=', id)
       .executeTakeFirst();
     return Number(result.numUpdatedRows);
   }
@@ -486,9 +493,10 @@ export class MemoryDao extends BaseDao<Memory> {
     };
   }
 
-  /** Live rows per status, and how many active ones an agent ever read. */
+  /** Live rows per status, and how many active ones an index may list and an agent ever read. */
   async reviewTotals(em: EntityManager = this.em): Promise<{
     active: number;
+    indexed: number;
     pending: number;
     forgotten: number;
     kept: number;
@@ -509,6 +517,12 @@ export class MemoryDao extends BaseDao<Memory> {
       .where('deleted_at', 'is', null)
       .where('status', 'in', ['active', 'pending'])
       .where('kept_at', 'is not', null)
+      .executeTakeFirst();
+    const indexed = await this.scoped(
+      { statuses: ['active'], places: { any: true }, reach: 'index' },
+      em,
+    )
+      .select((eb) => eb.fn.countAll<number>().as('n'))
       .executeTakeFirst();
     const read = await db
       .selectFrom('memories as m')
@@ -532,6 +546,7 @@ export class MemoryDao extends BaseDao<Memory> {
       .executeTakeFirst();
     return {
       active: count('active'),
+      indexed: Number(indexed?.n ?? 0),
       pending: count('pending'),
       forgotten: count('forgotten'),
       kept: Number(kept?.n ?? 0),
@@ -551,7 +566,8 @@ export class MemoryDao extends BaseDao<Memory> {
 
   /**
    * Forget these active and pending rows as one batch, outside the entity so
-   * the list's order does not move, and name the rows it took.
+   * the list's order does not move, and name the rows it took. `spareKept`
+   * leaves the ones the user keeps.
    */
   async forgetBatch(
     ids: readonly string[],
@@ -560,6 +576,7 @@ export class MemoryDao extends BaseDao<Memory> {
     em: EntityManager = this.em,
     mergedIntoId: string | null = null,
     reason: string | null = null,
+    spareKept = false,
   ): Promise<string[]> {
     if (ids.length === 0) {
       return [];
@@ -577,6 +594,7 @@ export class MemoryDao extends BaseDao<Memory> {
       .where('id', 'in', [...ids])
       .where('deleted_at', 'is', null)
       .where('status', 'in', ['active', 'pending'])
+      .$if(spareKept, (query) => query.where('kept_at', 'is', null))
       .returning('id')
       .execute();
     return rows.map((row) => row.id);

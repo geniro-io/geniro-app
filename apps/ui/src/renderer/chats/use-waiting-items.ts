@@ -143,7 +143,7 @@ export function useWaitingItems(
   apis: DaemonApis | null,
   client: DaemonClient | null,
   enabled: boolean,
-  projects: readonly { id: string; name: string }[],
+  projects: readonly { id: string; name: string }[] | null,
   libraryTeams: readonly MemoryTeamOption[],
 ): WaitingItemsStore | null {
   const teams = useMemo(

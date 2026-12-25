@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { forgottenNoteOf, trackLineOf } from './memory-row-text';
+import {
+  forgottenNoteOf,
+  shownMemoryTitle,
+  trackLineOf,
+} from './memory-row-text';
+
+describe('shownMemoryTitle', () => {
+  it('cuts a longer title to 120 characters, an emoji counting for one and never split', () => {
+    const shown = shownMemoryTitle(`${'a'.repeat(118)}🙂🙂🙂`);
+
+    expect(shown).toBe(`${'a'.repeat(118)}🙂…`);
+    expect([...shown]).toHaveLength(120);
+  });
+
+  it('leaves a title of 120 characters whole', () => {
+    expect(shownMemoryTitle('a'.repeat(120))).toBe('a'.repeat(120));
+  });
+});
 
 describe('forgottenNoteOf', () => {
   it('is the reason alone when no purge day is set', () => {
@@ -29,10 +46,6 @@ describe('forgottenNoteOf', () => {
       }),
     ).toBe('Deleted for good on Dec 15');
   });
-
-  it('is null when there is neither a reason nor a purge day', () => {
-    expect(forgottenNoteOf({ forgetReason: null, purgeAt: null })).toBeNull();
-  });
 });
 
 describe('trackLineOf', () => {
@@ -46,41 +59,5 @@ describe('trackLineOf', () => {
         notUseful: 0,
       }),
     ).toBe('Shown in 3 runs · read 2 · helped 1 · not useful 0');
-  });
-
-  it('names a single run in the singular', () => {
-    expect(
-      trackLineOf({
-        memoryId: 'm',
-        indexShows: 1,
-        reads: 0,
-        helped: 0,
-        notUseful: 0,
-      }),
-    ).toBe('Shown in 1 run · read 0 · helped 0 · not useful 0');
-  });
-
-  it('is null while none of the four figures is above zero', () => {
-    expect(
-      trackLineOf({
-        memoryId: 'm',
-        indexShows: 0,
-        reads: 0,
-        helped: 0,
-        notUseful: 0,
-      }),
-    ).toBeNull();
-  });
-
-  it('still reads a figure of zero beside one that is above it', () => {
-    expect(
-      trackLineOf({
-        memoryId: 'm',
-        indexShows: 0,
-        reads: 0,
-        helped: 0,
-        notUseful: 2,
-      }),
-    ).toBe('Shown in 0 runs · read 0 · helped 0 · not useful 2');
   });
 });

@@ -12,11 +12,13 @@ import { type FigureColumn, FigureTable } from '../../components/figure-table';
 import { useShowAll } from '../../components/show-all';
 import { Button } from '../../components/ui/button';
 import { SegmentedControl } from '../../components/ui/segmented-control';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../../components/ui/touch-reach';
 import { cn } from '../../components/ui/utils';
 import type { DayPoint } from '../chart-data';
 import {
   type DailyMetricId,
   dailyMetricOf,
+  RUNNING_TOTAL_TABLE,
   type TableColumn,
   TOKENS_TABLE,
   tokensTip,
@@ -317,7 +319,10 @@ function TableButton({
       aria-label="Show as a table"
       title="Show as a table"
       aria-pressed={pressed}
-      className={cn(pressed && 'bg-accent text-foreground')}
+      className={cn(
+        PHONE_TOUCH_REACH_TIGHT_CLASS,
+        pressed && 'bg-accent text-foreground',
+      )}
       onClick={onToggle}>
       <Table2 aria-hidden="true" />
     </Button>
@@ -440,11 +445,11 @@ export function DailyChartCard({
       hint={hint}
       control={control}
       className="min-h-[258px]">
-      {view === 'table' ? (
+      {view === 'table' && !(total && ticks === null) ? (
         <DayTable
           days={days}
-          columns={spec.table}
-          ariaLabel={`${spec.title} per day`}
+          columns={total ? RUNNING_TOTAL_TABLE : spec.table}
+          ariaLabel={`${spec.title} ${total ? 'running total' : 'per day'}`}
         />
       ) : ticks === null ? (
         <EmptyState

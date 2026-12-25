@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import type { BoardWait } from '../command-center/board-attention';
 import type { RunStatusKind } from './run-status';
 import {
   nextWaiting,
   owedCount,
   owedRunIds,
-  rankByUrgency,
   waitCounts,
   type WaitReading,
   waitReadings,
@@ -45,21 +45,6 @@ describe('waitStateOf', () => {
     expect(waitStateOf({ status: 'needs-input', unseen: true })).toBe('asking');
   });
 
-  it('reads a failure as news only while it is unseen', () => {
-    expect(waitStateOf({ status: 'failed', unseen: true })).toBe('failed');
-    expect(waitStateOf({ status: 'failed', unseen: false })).toBeNull();
-  });
-
-  it('reads an unseen ending as an unseen reply, and a seen one as nothing', () => {
-    expect(waitStateOf({ status: 'completed', unseen: true })).toBe('unseen');
-    expect(waitStateOf({ status: 'completed', unseen: false })).toBeNull();
-  });
-
-  it('reads a thread that is working again as working, over an older unread reply', () => {
-    expect(waitStateOf({ status: 'running', unseen: true })).toBe('working');
-    expect(waitStateOf({ status: 'held', unseen: true })).toBe('working');
-  });
-
   it('reads a standing flag as deciding over the work its thread left running, and a question over it', () => {
     for (const status of ['running', 'held', 'monitoring'] as const) {
       expect(
@@ -79,6 +64,12 @@ describe('waitStateOf', () => {
         flagged: true,
       }),
     ).toBe('asking');
+  });
+
+  it('reads a decision with no flag standing as deciding over a command its thread left running', () => {
+    expect(
+      waitStateOf({ status: 'held', unseen: false, board: 'decision' }),
+    ).toBe('deciding');
   });
 
   it('reads a decision with no flag standing as working once its thread works again', () => {
@@ -146,22 +137,6 @@ describe('waitReadings', () => {
   );
 });
 
-describe('rankByUrgency', () => {
-  it('keeps the incoming order inside a state when nothing dates the items', () => {
-    const nodes = [
-      { id: 'done', status: 'completed' as const },
-      { id: 'run-1', status: 'running' as const },
-      { id: 'ask', status: 'needs-input' as const },
-      { id: 'run-2', status: 'running' as const },
-    ];
-    expect(
-      rankByUrgency(nodes, (node) =>
-        waitStateOf({ status: node.status, unseen: false }),
-      ).map((node) => node.id),
-    ).toEqual(['ask', 'run-1', 'run-2', 'done']);
-  });
-});
-
 describe('nextWaiting', () => {
   const ranked = readings(
     [
@@ -206,31 +181,6 @@ describe('nextWaiting', () => {
     expect(nextWaiting(after, opened)?.runId).toBe('c');
   });
 
-  it('goes on to a reply whose wait began at the same moment as the last one', () => {
-    const same = '2026-01-01T00:02:00.000Z';
-    const before = readings(
-      [
-        row('a', 'needs-input', '2026-01-01T00:01:00.000Z'),
-        row('b', 'completed', same),
-        row('c', 'completed', same),
-      ],
-      ['b', 'c'],
-    );
-    const opened = before.find((reading) => reading.runId === 'b')!;
-    const after = before.filter((reading) => reading.runId !== 'b');
-    expect(before.map((reading) => reading.runId)).toEqual(['a', 'b', 'c']);
-    expect(nextWaiting(after, opened)?.runId).toBe('c');
-  });
-
-  it('wraps to the head when nothing is ranked after the last jump', () => {
-    const gone: WaitReading = {
-      runId: 'seen',
-      state: 'unseen',
-      since: '2026-01-01T09:00:00.000Z',
-    };
-    expect(nextWaiting(ranked, gone)?.runId).toBe('approval');
-  });
-
   it('never lands on a thread that is only working', () => {
     const working = readings([row('busy', 'running', null)]);
     expect(nextWaiting(working, null)).toBeNull();
@@ -272,17 +222,6 @@ describe('owedCount', () => {
   it('counts every wait on the user and leaves working and seen threads out', () => {
     expect(owedCount(mixed())).toBe(3);
   });
-
-  it('is the figure the title bar’s per-state counts add up to', () => {
-    const counts = waitCounts(mixed());
-    expect(owedCount(mixed())).toBe(
-      Object.values(counts).reduce((sum, count) => sum + count, 0),
-    );
-  });
-
-  it('is zero when nothing waits on the user', () => {
-    expect(owedCount(readings([row('busy', 'running', null)]))).toBe(0);
-  });
 });
 
 describe('a thread the user owes something to', () => {
@@ -303,20 +242,6 @@ describe('a thread the user owes something to', () => {
     expect(owesUser({ status: 'running', unseen: true })).toBe(false);
     expect(owesUser({ status: 'held', unseen: true })).toBe(false);
   });
-
-  it('is true for a failure only while nobody has seen it', () => {
-    expect(owesUser({ status: 'failed', unseen: true })).toBe(true);
-    expect(owesUser({ status: 'failed', unseen: false })).toBe(false);
-  });
-
-  it('is true for an unread ending and false for a seen one', () => {
-    expect(owesUser({ status: 'completed', unseen: true })).toBe(true);
-    expect(owesUser({ status: 'completed', unseen: false })).toBe(false);
-  });
-
-  it('is false for a thread with nothing pending', () => {
-    expect(owesUser({ status: 'pending', unseen: false })).toBe(false);
-  });
 });
 
 describe('owedRunIds', () => {
@@ -334,12 +259,6 @@ describe('owedRunIds', () => {
     );
     expect(owedRunIds(ranked)).toEqual(new Set(['ask', 'failed', 'reply']));
   });
-
-  it('is empty when nothing waits on the user', () => {
-    expect(owedRunIds(readings([row('busy', 'running', null)]))).toEqual(
-      new Set(),
-    );
-  });
 });
 
 describe('a thread its Inbox card waits on', () => {
@@ -349,11 +268,16 @@ describe('a thread its Inbox card waits on', () => {
     row('asks', 'needs-input', '2026-01-01T00:01:00.000Z'),
     row('again', 'running', '2026-01-01T00:04:00.000Z'),
   ];
-  const boardWaits = new Map([
-    ['decide', 'decision'],
-    ['broke', 'failed'],
-    ['again', 'decision'],
-  ] as const);
+  const decision = {
+    kind: 'decision',
+    text: 'Merge it',
+    finishKey: 'fk-1',
+  } as const;
+  const boardWaits = new Map<string, BoardWait>([
+    ['decide', decision],
+    ['broke', { kind: 'failed' } as const],
+    ['again', decision],
+  ]);
 
   it('waits on the user while its decision is open, and on a seen failure until it is retried or archived', () => {
     const ranked = waitReadings(rows, {

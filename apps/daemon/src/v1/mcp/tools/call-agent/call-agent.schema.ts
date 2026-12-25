@@ -24,7 +24,7 @@ export function callAgentSchema(): Record<string, unknown> {
         },
         title: {
           type: 'string',
-          description: `Always give one: a short headline for this call in plain words, as the user would say what the callee is doing (e.g. "Get concrete UAT links from the DB"), shown on the call's card and in the history. Never the language, a ticket or PR number, a commit SHA, a branch or a path. At most ${MAX_CALL_TITLE_LENGTH} characters. Left out, Geniro writes one from \`message\`, skipping its setup lines, which reads worse than yours.`,
+          description: `Always give one: a short headline for this call in plain words, as the user would say what the callee is doing (e.g. "Get concrete UAT links from the DB"), shown on the call's card and in the history. Never the language, a commit SHA, a branch or a path; a pull request or ticket number only when the call is about it. At most ${MAX_CALL_TITLE_LENGTH} characters. Left out, Geniro writes one from \`message\`, skipping its setup lines, which reads worse than yours.`,
         },
         thread: {
           type: 'string',
@@ -39,7 +39,7 @@ export function callAgentSchema(): Record<string, unknown> {
           type: 'string',
           enum: [...CALL_MODES],
           description:
-            'async (preferred) returns a call_id at once — keep working or end your turn, you are notified when it finishes or asks, then collect it with await_agent; sync (the default when omitted) blocks until the result; fire_and_forget never returns a result.',
+            'async (preferred) returns a call_id at once — keep working or end your turn, and the result of a call that finishes after your turn has ended comes to you by itself; sync (the default when omitted) blocks until the result; fire_and_forget never returns a result.',
         },
         async: {
           type: 'boolean',

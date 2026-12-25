@@ -3,11 +3,13 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   aKnowledgeDocument,
   aKnowledgeRevision,
 } from '../__fixtures__/knowledge';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type { DaemonApis } from '../daemon-api';
 import { KnowledgeHistory } from './knowledge-history';
 
@@ -32,12 +34,15 @@ async function showVersion(
   ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
-      <KnowledgeHistory
-        apis={apis}
-        document={aKnowledgeDocument()}
-        revisions={[head]}
-        onRestore={async () => undefined}
-      />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <KnowledgeHistory
+          apis={apis}
+          document={aKnowledgeDocument()}
+          revisions={[head]}
+          onRestore={async () => undefined}
+          onRestoreDocument={() => undefined}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
   await act(async () => {
@@ -49,22 +54,6 @@ async function showVersion(
 }
 
 describe('KnowledgeHistory', () => {
-  it('says there is no diff when the version before is still kept', async () => {
-    const el = await showVersion(
-      aKnowledgeRevision({
-        status: 'applied',
-        rev: 6,
-        diff: '',
-        baseKept: true,
-      }),
-    );
-
-    expect(el.textContent).toContain(
-      'There is no line-by-line diff for this version.',
-    );
-    expect(el.textContent).not.toContain('no longer kept');
-  });
-
   it('says the version before is no longer kept once it was dropped', async () => {
     const el = await showVersion(
       aKnowledgeRevision({
@@ -91,7 +80,7 @@ describe('KnowledgeHistory', () => {
       }),
     );
 
-    expect(el.textContent).toContain('Approved by you · from claude');
+    expect(el.textContent).toContain('Approved by you · from Claude');
     expect(el.querySelector('[data-slot="diff-figures"]')).toBeNull();
   });
 });

@@ -2,9 +2,9 @@ import { ChevronDown } from 'lucide-react';
 import { Fragment, useContext, useId, useRef, useState } from 'react';
 
 import {
-  agentDisplayName,
   agentIconName,
   AgentIdentityContext,
+  agentShortName,
 } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -368,7 +368,7 @@ function CopyRow({
   actions: McpServerActions;
   loaded?: boolean;
 }): React.JSX.Element {
-  const label = copyLabelOf(copy);
+  const label = copyLabelOf(copy, agent);
   const loose = copy.scope === 'plugin' || copy.scope === 'connector';
   const stop = `Stop ${agent} loading its own ${server.name} in Geniro’s chats`;
   return (
@@ -438,7 +438,7 @@ function FoundCopyRow({
   actions: McpServerActions;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const agentOf = (cli: string): string => agentDisplayName(identities, cli);
+  const agentOf = (cli: string): string => agentShortName(identities, cli);
   const unmoved = found.sources.filter((source) => !source.moved);
   const [first] = unmoved;
   const agents = cliNames(unmoved, agentOf);
@@ -525,7 +525,7 @@ function LoadedTwice({
             key={copyKeyOf(copy)}
             server={server}
             copy={copy}
-            agent={agentDisplayName(identities, copy.cli)}
+            agent={agentShortName(identities, copy.cli)}
             actions={actions}
             loaded
           />
@@ -583,7 +583,7 @@ function CopyGroups({
               .filter((copy) => copy.cli === cli)
               .sort(copyOrder);
             const on = group.filter((copy) => copy.on === true).length;
-            const agent = agentDisplayName(identities, cli);
+            const agent = agentShortName(identities, cli);
             return (
               <section key={cli} data-slot="mcp-copy-group" aria-label={agent}>
                 <SettingsList className="overflow-hidden">
@@ -659,7 +659,7 @@ export function McpServerDetails({
     .map((place) => ({ value: place.id, label: place.name }));
   const [clientOpen, setClientOpen] = useState(false);
   const identities = useContext(AgentIdentityContext);
-  const agentOf = (cli: string): string => agentDisplayName(identities, cli);
+  const agentOf = (cli: string): string => agentShortName(identities, cli);
   const status = registryStatus(server);
   const need = needOf(server);
   const problem =

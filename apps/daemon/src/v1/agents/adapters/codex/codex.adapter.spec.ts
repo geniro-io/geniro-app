@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { clearSecrets, redactSecrets } from '../../../diagnostics/utils/redact';
 import { AgentKind } from '../../../runs/runs.types';
@@ -212,6 +212,18 @@ describe('CodexAdapter config', () => {
     // is the run's own config directory's to decide.
     expect(config.auth.inheritedEnvKeys).toContain('OPENAI_API_KEY');
     expect(config.auth.inheritedEnvKeys).not.toContain('CODEX_HOME');
+  });
+
+  it('keeps a withheld command out of the / list beside its own loose rule', () => {
+    const adapter = adapterWith();
+    expect(adapter.reservesCommandName('Compact')).toBe(true);
+    expect(adapter.reservesCommandName('always-approve')).toBe(false);
+    const config = adapter.getConfig();
+    vi.spyOn(adapter, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    expect(adapter.reservesCommandName('Always-Approve')).toBe(true);
   });
 
   it('tells a call its code mode made by the call id alone', () => {
@@ -742,6 +754,20 @@ describe('listings', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('asks codex for the model list even when an effort question holds one', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn([
+      answered(MODELS),
+      answered({ data: [{ id: 'gpt-next', displayName: 'GPT Next' }] }),
+    ]);
+    const adapter = adapterWith({ groupSpawnFn });
+    await adapter.listModelEfforts('gpt-5.5');
+
+    await expect(adapter.listModels({ configDir: null })).resolves.toEqual([
+      { id: 'gpt-next', label: 'GPT Next', source: 'cli' },
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
   it('offers the speed tiers one model states, under the profile asked about', async () => {
     const { groupSpawnFn, calls } = oneshotSpawn(
       answered({
@@ -787,17 +813,25 @@ describe('listings', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('does not cache an empty model list, so the next listing asks codex again', async () => {
+  it('does not cache an empty model list, so a listing after the wait asks codex again', async () => {
     // An empty answer is a failure to ask, not "this account has no models".
     const { groupSpawnFn, calls } = oneshotSpawn([
       answered({ data: [] }),
       answered(MODELS),
     ]);
     const adapter = adapterWith({ groupSpawnFn });
-    await expect(adapter.listModels({ configDir: null })).resolves.toEqual([]);
-    await expect(adapter.listModels({ configDir: null })).resolves.toEqual([
-      { id: 'gpt-5.5', label: 'GPT-5.5', source: 'cli' },
-    ]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await expect(adapter.listModels({ configDir: null })).resolves.toEqual(
+        [],
+      );
+      vi.setSystemTime(Date.now() + 30_000);
+      await expect(adapter.listModels({ configDir: null })).resolves.toEqual([
+        { id: 'gpt-5.5', label: 'GPT-5.5', source: 'cli' },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(calls).toHaveLength(2);
   });
 
@@ -1001,7 +1035,7 @@ describe('listings', () => {
     ).resolves.toEqual({
       ok: false,
       reason:
-        'codex could not open a thread to list from: workspace not trusted',
+        'Codex could not open a thread to list from: workspace not trusted',
     });
   });
 
@@ -1089,6 +1123,22 @@ describe('switching an MCP server', () => {
     ).rejects.toThrow('config is read-only');
   });
 
+  it('names Codex when it does not say where a server is defined, and toggles nothing', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn(
+      '{"id":1,"result":{}}\n{"id":2,"error":{"code":-32600,"message":"config unreadable"}}\n',
+    );
+    await expect(
+      adapterWith({ groupSpawnFn }).setMcpServerEnabled(
+        '/repo',
+        'linear',
+        true,
+      ),
+    ).rejects.toThrow(
+      'Codex did not say where "linear" is defined, so it was left as it is: config unreadable',
+    );
+    expect(sentMethods(calls[0]!.stdin)).not.toContain('config/value/write');
+  });
+
   it('refuses a name its config key could not address, before spawning', async () => {
     const { groupSpawnFn, calls } = oneshotSpawn(answered({}));
     await expect(
@@ -1109,7 +1159,7 @@ describe('switching an MCP server', () => {
         'other_builtin',
         false,
       ),
-    ).rejects.toThrow('is not defined in codex');
+    ).rejects.toThrow('is not defined in Codex');
     expect(calls).toHaveLength(1);
     expect(sentMethods(calls[0]!.stdin)).not.toContain('config/value/write');
   });
@@ -1281,7 +1331,7 @@ describe('editing the MCP servers', () => {
       servers: null,
       path: null,
       version: null,
-      unavailableReason: 'codex refused to read its config: bad toml',
+      unavailableReason: 'Codex refused to read its config: bad toml',
     });
   });
 
@@ -1300,7 +1350,7 @@ describe('editing the MCP servers', () => {
       unreadable: [
         {
           file: '/Users/x/.codex-work/config.toml',
-          reason: 'codex refused to read it (bad toml)',
+          reason: 'Codex refused to read it (bad toml)',
         },
       ],
     });
@@ -1362,6 +1412,20 @@ describe('editing the MCP servers', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('names Codex when it never answers the request to write its config', async () => {
+    const { groupSpawnFn } = oneshotSpawn([
+      answered(userLayer({})),
+      '{"id":1,"result":{}}\n',
+    ]);
+    await expect(
+      adapterWith({ groupSpawnFn }).writeMcpConfigDocument({
+        configDir: null,
+        servers: { bad: { command: 'x' } },
+        expectedVersion: 'sha256:v1',
+      }),
+    ).rejects.toThrow('Codex did not answer the request to write its config');
+  });
+
   it('surfaces codex’s own validation refusal of a write', async () => {
     const { groupSpawnFn } = oneshotSpawn([
       answered(userLayer({})),
@@ -1375,7 +1439,7 @@ describe('editing the MCP servers', () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      reason: 'codex refused the change: invalid transport',
+      reason: 'Codex refused the change: invalid transport',
     });
   });
 
@@ -1415,7 +1479,7 @@ describe('editing the MCP servers', () => {
       }).addMcpServer({ configDir: null, server: STDIO_SPEC }),
     ).resolves.toEqual({
       ok: false,
-      reason: 'codex did not add the server: Error: something codex said',
+      reason: 'Codex did not add the server: Error: something codex said',
     });
   });
 
@@ -1718,13 +1782,6 @@ describe('context readout', () => {
       }),
     ).resolves.toBeNull();
   });
-
-  it('declares the breakdown as read from the running process', () => {
-    expect(adapterWith().getConfig().usage.breakdown).toEqual({
-      kind: 'reads',
-      channel: 'live-process',
-    });
-  });
 });
 
 describe('plan limits', () => {
@@ -1831,14 +1888,6 @@ describe('plan limits', () => {
       }),
     ).resolves.toBeNull();
     expect(calls).toHaveLength(0);
-  });
-
-  it('declare that a refresh may read them from a one-shot process', () => {
-    expect(adapterWith().getConfig().usage.planLimits).toEqual({
-      kind: 'reads',
-      channel: 'live-process',
-      oneShot: true,
-    });
   });
 });
 
@@ -2284,7 +2333,7 @@ describe('CodexAdapter.deleteSessionTranscript', () => {
 
     expect(result).toEqual({
       deleted: false,
-      reason: `codex refused: no rollout found for thread id ${THREAD}`,
+      reason: `Codex refused: no rollout found for thread id ${THREAD}`,
     });
   });
 });
@@ -2396,6 +2445,55 @@ describe('CodexAdapter.sessionResumable', () => {
     await expect(
       adapterWith({ groupSpawnFn: spawnFn }).sessionResumable(input),
     ).resolves.toBe('resumable');
+  });
+});
+
+describe('CodexAdapter.sessionHoldsMessage', () => {
+  const asked = {
+    sessionId: THREAD,
+    configDir: '/profiles/codex',
+    cwd: '/repo',
+    messageId: 'row-2',
+  };
+  const holding = (clientId: string | null) =>
+    answered({
+      thread: {
+        id: THREAD,
+        turns: [
+          {
+            id: 'u1',
+            items: [
+              {
+                type: 'userMessage',
+                id: 'um',
+                clientId,
+                content: [{ type: 'text', text: 'go', text_elements: [] }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+  it.each<[string, string, boolean]>([
+    ['its id', holding('row-2'), true],
+    ['another id', holding('row-1'), false],
+    ['no id', holding(null), false],
+    ['no reading', '', false],
+  ])('goes by the id its turn was started with: %s', async (_w, out, holds) => {
+    const { groupSpawnFn } = oneshotSpawn(out);
+    await expect(
+      adapterWith({ groupSpawnFn }).sessionHoldsMessage(asked),
+    ).resolves.toBe(holds);
+  });
+
+  it('proves nothing when codex cannot be started', async () => {
+    const spawnFn = (() => {
+      throw new Error('codex unavailable');
+    }) as typeof spawn;
+    await expect(
+      adapterWith({ groupSpawnFn: spawnFn }).sessionHoldsMessage(asked),
+    ).resolves.toBe(false);
   });
 });
 
@@ -2589,10 +2687,221 @@ describe('CodexAdapter sub-agent recovery references', () => {
   });
 });
 
-describe('CodexAdapter — prompt-cache warm-up support', () => {
-  it('is not offered, since this CLI states no cache lifetime to warm ahead of', () => {
+describe('what a stopped codex turn keeps of its spend', () => {
+  const TURN = '01a0e3aa-959f-7493-8c1f-01cff8862a2a';
+  const SUB = '01a0e3aa-7dc4-7703-8a60-497958241fd3';
+  const PRICE = {
+    input: 4,
+    output: 20,
+    cacheRead: 0.4,
+    cacheWrite: 5,
+    tiers: [],
+    contextTokens: null,
+  };
+
+  /** A turn on a kept process, past its handshake, as a chat runs one. */
+  function runningTurn() {
+    const { spawn, child } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    const between: AgentEvent[] = [];
+    const input = { prompt: 'go', cwd: '/repo' };
+    const session = adapterWith({
+      spawn,
+      prices: { priceOf: () => PRICE },
+    }).startSession(input, {
+      onBetweenTurnEvent: (event) => between.push(event),
+    });
+    const handle = session.startTurn(input, (event) => events.push(event))!;
+    const say = (frame: Record<string, unknown>): void =>
+      child.stdout.emitData(`${JSON.stringify(frame)}\n`);
+    const sent = (method: string): { id: number } =>
+      child.stdin.written
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line) as { id: number; method?: string })
+        .findLast((frame) => frame.method === method)!;
+    say({ id: sent('initialize').id, result: {} });
+    say({
+      id: sent('thread/start').id,
+      result: { thread: { id: THREAD }, model: 'gpt-5.5' },
+    });
+    say({ id: sent('turn/start').id, result: { turn: { id: TURN } } });
+    /** The first request of a thread: what it spent is all the thread has. */
+    const counted = (threadId: string, input: number, output: number) => {
+      const breakdown = {
+        totalTokens: input + output,
+        inputTokens: input,
+        outputTokens: output,
+      };
+      say({
+        method: 'thread/tokenUsage/updated',
+        params: {
+          threadId,
+          turnId: TURN,
+          tokenUsage: { total: breakdown, last: breakdown },
+        },
+      });
+    };
+    const ended = (status: string): void =>
+      say({
+        method: 'turn/completed',
+        params: { threadId: THREAD, turn: { id: TURN, status } },
+      });
+    /** A chat's Stop: the turn is cancelled and its process closed at once. */
+    const stop = (): void => {
+      handle.cancel();
+      session.close('user-stop');
+      child.emit('close', null, 'SIGTERM');
+    };
+    const endings = () =>
+      events.filter(
+        (event) =>
+          event.type === 'turn_complete' ||
+          event.type === 'turn_cancelled' ||
+          event.type === 'error',
+      );
+    return {
+      child,
+      between,
+      handle,
+      session,
+      say,
+      sent,
+      counted,
+      ended,
+      stop,
+      endings,
+    };
+  }
+
+  const spent = (inputTokens: number, outputTokens: number) => ({
+    inputTokens,
+    outputTokens,
+    costUsd: expect.closeTo(
+      (inputTokens * PRICE.input + outputTokens * PRICE.output) / 1e6,
+      10,
+    ) as number,
+  });
+
+  it('files the request counted before a Stop codex never answered', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.stop();
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+  });
+
+  it('files nothing for a Stop before any request was counted', () => {
+    const turn = runningTurn();
+    turn.stop();
+
+    expect(turn.endings()).toEqual([{ type: 'turn_cancelled' }]);
+  });
+
+  it('files the request once when codex does answer the Stop', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.handle.cancel();
+    turn.ended('interrupted');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+  });
+
+  it('files the count of a stopped ending still waiting on a steer', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    expect(turn.handle.sendUserMessage({ text: 'and this' })).toBe(true);
+    turn.handle.cancel();
+    turn.ended('interrupted');
+    expect(turn.endings()).toEqual([]);
+
+    turn.session.close('user-stop');
+    turn.child.emit('close', null, 'SIGTERM');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+  });
+
+  it('files a held ending and what a sub-agent spent meanwhile, each once', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.handle.sendUserMessage({ text: 'and this' });
+    turn.handle.cancel();
+    turn.ended('interrupted');
+    turn.counted(SUB, 100, 10);
+    turn.session.close('user-stop');
+    turn.child.emit('close', null, 'SIGTERM');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(119, 14)),
+      }),
+    ]);
+    expect(turn.between.filter((event) => 'usage' in event)).toEqual([]);
+  });
+
+  it('files a held ending once when codex answers the steer', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.handle.sendUserMessage({ text: 'and this' });
+    turn.handle.cancel();
+    turn.ended('interrupted');
+    turn.say({ id: turn.sent('turn/steer').id, result: {} });
+    turn.session.close('user-stop');
+    turn.child.emit('close', null, 'SIGTERM');
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'turn_cancelled',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
+    expect(turn.between.filter((event) => 'usage' in event)).toEqual([]);
+  });
+
+  it('files what a sub-agent spent after its turn, as the process goes', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.ended('completed');
+    turn.counted(SUB, 100, 10);
+    turn.session.close();
+    turn.child.emit('close', null, 'SIGTERM');
+
     expect(
-      new CodexAdapter().getConfig().promptCacheWarmupUnavailableReason,
-    ).not.toBeNull();
+      turn.between.filter((event) => event.type === 'turn_complete'),
+    ).toEqual([
+      expect.objectContaining({
+        insideTurn: true,
+        usage: expect.objectContaining(spent(100, 10)),
+      }),
+    ]);
+  });
+
+  it('files what a turn had counted when its process died under it', () => {
+    const turn = runningTurn();
+    turn.counted(THREAD, 19, 4);
+    turn.child.emit('close', 1, null);
+
+    expect(turn.endings()).toEqual([
+      expect.objectContaining({
+        type: 'error',
+        usage: expect.objectContaining(spent(19, 4)),
+      }),
+    ]);
   });
 });

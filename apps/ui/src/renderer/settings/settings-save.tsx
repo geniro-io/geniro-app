@@ -1,25 +1,22 @@
 import { createContext, useContext, useMemo, useRef } from 'react';
 
+import { type LiveValue, useLiveValue } from '../components/live-value';
+import { SaveState } from '../components/save-state';
 import {
-  type LiveValue,
-  useLiveValue,
-  useOwnLiveValue,
-} from '../components/live-value';
-import { SaveState, type SaveStateKind } from '../components/save-state';
-import { useLatestCallback } from '../components/use-latest-callback';
+  type TrackedSave,
+  type TrackedSaveFacts,
+  useTrackedSave,
+} from '../components/use-tracked-save';
 
-export interface SettingsSave {
-  /**
-   * Runs a settings write and reports it in the page header's save state. A
-   * refused write is retried by `again` when the caller passed one — the
-   * caller's own action with the same new value, so a screen rolled back on
-   * refusal re-applies its change — and by `write` itself otherwise.
-   */
-  track: (write: () => Promise<unknown>, again?: () => void) => Promise<void>;
-}
+/**
+ * A settings write reports itself in the page header's save state under the
+ * keys it writes: a setting's own name, or `setting:part` for one entry of it.
+ * A refused write keeps its Retry until the same key is written again.
+ */
+export type SettingsSave = Pick<TrackedSave, 'track'>;
 
 const NO_TRACKING: SettingsSave = {
-  track: async (write) => {
+  track: async (_keys, write) => {
     await write();
   },
 };
@@ -30,27 +27,22 @@ export function useSettingsSave(): SettingsSave {
   return useContext(SettingsSaveContext);
 }
 
-export interface SettingsSaveFacts {
-  /** `null` until the first write of this visit. */
-  kind: SaveStateKind | null;
-  message: string | null;
-  /** Why the latest write failed, in words for the save state; `null` when unknown. */
-  reason: string | null;
-  retry: (() => void) | null;
-}
+export type SettingsSaveFacts = TrackedSaveFacts;
 
 export interface SettingsSaveState {
   /** Read by SettingsSaveStateView alone, so a write redraws that line and no other. */
   facts: LiveValue<SettingsSaveFacts>;
   save: SettingsSave;
+  /** Where the writes stand as a read of settings.json starts, for `isCurrent`. */
+  readMark: () => number;
+  /**
+   * Whether a read started at `mark` still says what `setting` holds: false
+   * when a write of it was on its way at any moment of that read.
+   */
+  isCurrent: (setting: string, mark: number) => boolean;
 }
 
-const NO_FACTS: SettingsSaveFacts = {
-  kind: null,
-  message: null,
-  reason: null,
-  retry: null,
-};
+const settingOf = (key: string): string => key.split(':')[0]!;
 
 const READ_ONLY_CODE = /\b(?:EACCES|EPERM|EROFS)\b/;
 
@@ -64,48 +56,37 @@ export function saveFailureReason(message: string | null): string | null {
     : null;
 }
 
-/**
- * The page's one save state: the latest write decides it, and a failed write
- * keeps what Retry runs — its `again`, or else the write itself.
- */
 export function useSettingsSaveState(): SettingsSaveState {
-  const facts = useOwnLiveValue<SettingsSaveFacts>(NO_FACTS);
-  const latest = useRef(0);
-  const track = useLatestCallback(
-    async (
-      write: () => Promise<unknown>,
-      again?: () => void,
-    ): Promise<void> => {
-      const ticket = ++latest.current;
-      facts.set((held) => ({
-        ...held,
-        kind: 'saving',
-        message: null,
-        reason: null,
-      }));
-      try {
-        await write();
-        if (ticket === latest.current) {
-          facts.set((held) => ({ ...held, kind: 'saved', retry: null }));
-        }
-      } catch (err) {
-        if (ticket === latest.current) {
-          const message = err instanceof Error ? err.message : String(err);
-          facts.set((held) => ({
-            ...held,
-            kind: 'error',
-            message,
-            reason: saveFailureReason(message),
-            retry: again ?? (() => void track(write).catch(() => undefined)),
-          }));
-        }
-        throw err;
+  const { facts, track } = useTrackedSave({ reasonOf: saveFailureReason });
+  const clock = useRef(0);
+  const writes = useRef(new Map<string, { at: number; open: number }>());
+  return useMemo<SettingsSaveState>(() => {
+    const note = (keys: readonly string[], change: 1 | -1): void => {
+      clock.current += 1;
+      for (const setting of new Set(keys.map(settingOf))) {
+        const open = (writes.current.get(setting)?.open ?? 0) + change;
+        writes.current.set(setting, { at: clock.current, open });
       }
-    },
-    [],
-  );
-  const save = useMemo<SettingsSave>(() => ({ track }), [track]);
-  return { facts, save };
+    };
+    return {
+      facts,
+      save: {
+        track: async (keys, write, again) => {
+          note(keys, 1);
+          try {
+            await track(keys, write, again);
+          } finally {
+            note(keys, -1);
+          }
+        },
+      },
+      readMark: () => clock.current,
+      isCurrent: (setting, mark) => {
+        const last = writes.current.get(setting);
+        return last === undefined || (last.open === 0 && last.at <= mark);
+      },
+    };
+  }, [facts, track]);
 }
 
 /** The page's save state, drawn from its store alone. */

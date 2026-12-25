@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { type Observable, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import {
   type ChatSourceProvider,
@@ -337,9 +338,7 @@ describe('EmbeddingIndexService', () => {
   }
 
   const waitReady = () =>
-    vi.waitFor(async () => expect((await index.status()).state).toBe('ready'), {
-      timeout: 3_000,
-    });
+    vi.waitFor(async () => expect((await index.status()).state).toBe('ready'));
 
   const indexedIds = (source: DocumentSource): string[] =>
     process.requests.flatMap((request) =>
@@ -547,11 +546,8 @@ describe('EmbeddingIndexService', () => {
       memory.set('m5', 'five');
       index.enqueue('memory', ['m5']);
 
-      await vi.waitFor(
-        () => expect(process.stored.memory.has('m5')).toBe(true),
-        {
-          timeout: 3_000,
-        },
+      await vi.waitFor(() =>
+        expect(process.stored.memory.has('m5')).toBe(true),
       );
       expect(indexedChatIds()).toEqual([]);
       expect(chats.beforeCalls).toEqual([]);
@@ -569,46 +565,48 @@ describe('EmbeddingIndexService', () => {
       expect((await index.status()).counts.chats.paused).toBeNull();
     });
 
-    it('tells readers a stored chat message moved the totals only while chats wait for power', async () => {
-      chats.add(1, 'r1');
-      index.registerChats(chats);
-      const reasons: string[] = [];
-      index.changes().subscribe((event) => reasons.push(event.reason));
+    it(
+      'tells readers a stored chat message moved the totals only while chats wait for power',
+      withHeartbeatLimit(15_000, async () => {
+        chats.add(1, 'r1');
+        index.registerChats(chats);
+        const reasons: string[] = [];
+        index.changes().subscribe((event) => reasons.push(event.reason));
 
-      await index.setConfig(ON);
-      await waitReady();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      reasons.length = 0;
-      index.chatAdded();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      expect(reasons).toEqual([]);
+        await index.setConfig(ON);
+        await waitReady();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        reasons.length = 0;
+        index.chatAdded();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        expect(reasons).toEqual([]);
 
-      await index.setConfig({ ...ON, onBattery: true });
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      reasons.length = 0;
-      chats.add(2, 'r1');
-      index.chatAdded();
-      await vi.waitFor(() => expect(reasons).toEqual(['progress']), {
-        timeout: 3_000,
-      });
-      expect(
-        (await statusAfter(EMBEDDING_TOTALS_FRESH_MS)).counts.chats,
-      ).toMatchObject({ indexed: 1, total: 2, paused: 'battery' });
+        await index.setConfig({ ...ON, onBattery: true });
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        reasons.length = 0;
+        chats.add(2, 'r1');
+        index.chatAdded();
+        await vi.waitFor(() => expect(reasons).toEqual(['progress']));
+        expect(
+          (await statusAfter(EMBEDDING_TOTALS_FRESH_MS)).counts.chats,
+        ).toMatchObject({ indexed: 1, total: 2, paused: 'battery' });
 
-      await index.setConfig({ ...ON, enabled: false, onBattery: true });
-      reasons.length = 0;
-      index.chatAdded();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1_100);
-      });
-      expect(reasons).toEqual([]);
-    }, 15_000);
+        await index.setConfig({ ...ON, enabled: false, onBattery: true });
+        reasons.length = 0;
+        index.chatAdded();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1_100);
+        });
+        expect(reasons).toEqual([]);
+      }),
+      Infinity,
+    );
 
     it('counts the totals once per freshness window, however many messages are stored meanwhile', async () => {
       chats.add(1, 'r1');
@@ -664,15 +662,12 @@ describe('EmbeddingIndexService', () => {
       };
 
       await index.setConfig({ ...ON, pendingModel: NEXT });
-      await vi.waitFor(
-        () =>
-          expect(
-            process.requests.some(
-              (request) =>
-                request.op === 'missing' && request.slot === 'pending',
-            ),
-          ).toBe(true),
-        { timeout: 3_000 },
+      await vi.waitFor(() =>
+        expect(
+          process.requests.some(
+            (request) => request.op === 'missing' && request.slot === 'pending',
+          ),
+        ).toBe(true),
       );
       expect((await index.status()).pendingModel).toEqual({
         id: 'gemma',
@@ -682,10 +677,8 @@ describe('EmbeddingIndexService', () => {
 
       release();
 
-      await vi.waitFor(
-        async () =>
-          expect((await index.status()).pendingModel?.complete).toBe(true),
-        { timeout: 3_000 },
+      await vi.waitFor(async () =>
+        expect((await index.status()).pendingModel?.complete).toBe(true),
       );
     });
 
@@ -1156,14 +1149,13 @@ describe('EmbeddingIndexService', () => {
         return process.answer(request) as WorkerResults['index'];
       };
       await index.setConfig(ON);
-      await vi.waitFor(() => expect(crashes).toBe(0), { timeout: 3_000 });
+      await vi.waitFor(() => expect(crashes).toBe(0));
       expect(process.stored.memory.has('m1')).toBe(false);
 
       process.crash(10);
 
-      await vi.waitFor(
-        () => expect(process.stored.memory.get('m1')).toBe('hash-one'),
-        { timeout: 3_000 },
+      await vi.waitFor(() =>
+        expect(process.stored.memory.get('m1')).toBe('hash-one'),
       );
     });
 

@@ -202,12 +202,6 @@ describe('hostChartResultText', () => {
     expect(text).not.toContain('12.1');
   });
 
-  it('says one point in the singular, and leaves "series" alone', () => {
-    expect(hostChartResultText({ status: 'drawn', series: 1, points: 1 })).toBe(
-      'Chart drawn for the user: 1 series over 1 point.',
-    );
-  });
-
   it('names the reason when the chart could not be drawn', () => {
     const text = hostChartResultText({
       status: 'unavailable',

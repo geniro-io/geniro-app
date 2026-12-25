@@ -15,10 +15,11 @@ import type {
   KnowledgeStatus,
   KnowledgeTextDatabase,
 } from '../knowledge.types';
-import { GLOBAL_PLACE_KEY } from '../utils/knowledge-text';
+import { GLOBAL_PLACE_KEY, listedInNewChats } from '../utils/knowledge-text';
 
 export interface KnowledgeHeadFilter {
   placeKeys?: readonly string[];
+  handles?: readonly string[];
   statuses: readonly KnowledgeStatus[];
 }
 
@@ -47,6 +48,7 @@ const HEAD_COLUMNS = [
   'status',
   'rev',
   'approved_at',
+  'search_only',
   'source_actor',
   'source_run_id',
   'source_agent_kind',
@@ -77,6 +79,7 @@ function toHead(row: HeadRow): KnowledgeHead {
     status: row.status,
     rev: row.rev,
     approvedAt: dateOf(row.approved_at),
+    listed: listedInNewChats(row.approved_at, row.search_only !== 0),
     sourceActor: row.source_actor,
     sourceRunId: row.source_run_id,
     sourceAgentKind: row.source_agent_kind,
@@ -106,6 +109,9 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     if (filter.placeKeys !== undefined) {
       query = query.where('place_key', 'in', [...filter.placeKeys]);
     }
+    if (filter.handles !== undefined) {
+      query = query.where('handle', 'in', [...filter.handles]);
+    }
     return (await query.execute()).map(toHead);
   }
 
@@ -127,6 +133,27 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
       { fields: ['handle'], disableIdentityMap: true },
     );
     return row?.handle ?? null;
+  }
+
+  /** The live or proposed documents in `placeKeys` whose body is `body`, nearest key first. */
+  async sameBodyIn(
+    placeKeys: readonly string[],
+    body: string,
+    em: EntityManager = this.em,
+  ): Promise<KnowledgeHead[]> {
+    const rows = await this.database(em)
+      .selectFrom('knowledge_documents')
+      .select(HEAD_COLUMNS)
+      .where('deleted_at', 'is', null)
+      .where('status', 'in', ['active', 'proposed'])
+      .where('place_key', 'in', [...placeKeys])
+      .where('body', 'in', [...new Set([body, body.trim()])])
+      .execute();
+    return rows
+      .map(toHead)
+      .sort(
+        (a, b) => placeKeys.indexOf(a.placeKey) - placeKeys.indexOf(b.placeKey),
+      );
   }
 
   async activitySince(since: Date) {
@@ -194,6 +221,56 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
       .orderBy('rank')
       .execute();
     return rows.map((row) => row.document_id);
+  }
+
+  /**
+   * The active documents whose text an FTS5 query matches, with the text a
+   * caller checks again, among its best `limit` matches of any status. `cut`:
+   * the query matches at least that many, so active ones may be left out.
+   */
+  async matchingTexts(
+    matchQuery: string,
+    limit: number,
+    em: EntityManager = this.em,
+  ): Promise<{
+    texts: {
+      id: string;
+      placeKey: string;
+      title: string;
+      whenToRead: string;
+      body: string;
+    }[];
+    cut: boolean;
+  }> {
+    const ids = (
+      await this.database(em)
+        .selectFrom('knowledge_fts')
+        .select('document_id')
+        .where('knowledge_fts', 'match', matchQuery)
+        .orderBy('rank')
+        .limit(limit)
+        .execute()
+    ).map((row) => row.document_id);
+    if (ids.length === 0) {
+      return { texts: [], cut: false };
+    }
+    const rows = await this.database(em)
+      .selectFrom('knowledge_documents')
+      .select(['id', 'place_key', 'title', 'when_to_read', 'body'])
+      .where('deleted_at', 'is', null)
+      .where('status', '=', 'active')
+      .where('id', 'in', ids)
+      .execute();
+    return {
+      texts: rows.map((row) => ({
+        id: row.id,
+        placeKey: row.place_key,
+        title: row.title,
+        whenToRead: row.when_to_read,
+        body: row.body,
+      })),
+      cut: ids.length >= limit,
+    };
   }
 
   /** One page of the user's list, newest edit first. */

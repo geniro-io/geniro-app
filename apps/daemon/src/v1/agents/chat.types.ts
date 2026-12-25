@@ -14,6 +14,7 @@ import {
   ItemKindSchema,
   type RunStatus,
   RunStatusSchema,
+  TaskRunPlaceSchema,
 } from '../runs/runs.types';
 import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
@@ -24,6 +25,7 @@ import type {
 } from './utils/managed-command';
 import {
   isOrderedWindow,
+  type RunActivityCursor,
   UNORDERED_WINDOW_MESSAGE,
 } from './utils/run-activity';
 import { RUN_PROCESS_CAP } from './utils/run-process-scan';
@@ -274,6 +276,8 @@ export interface HostQuestion {
  */
 export type HostQuestionOutcome =
   | { status: 'answered'; answer: string }
+  /** The same words asked again: no answer to this call, only the old one. */
+  | { status: 'already_answered'; earlier: { said: string; at: string } }
   | { status: 'declined' }
   | { status: 'posted' }
   | { status: 'unavailable'; reason: string };
@@ -359,6 +363,8 @@ export const HOST_SAVE_MCP_SERVER_TOOL = 'save_mcp_server';
 export const HOST_DELETE_MCP_SERVER_TOOL = 'delete_mcp_server';
 export const HOST_SWITCH_MCP_SERVER_TOOL = 'switch_mcp_server';
 export const HOST_MOVE_MCP_SERVERS_TOOL = 'move_mcp_servers';
+/** A knowledge document's lifecycle step — move, rename, archive, restore, delete, index — each behind its card. */
+export const HOST_KNOWLEDGE_MANAGE_TOOL = 'knowledge_manage';
 
 /** Every resource tool whose call parks a card. */
 export const HOST_RESOURCE_CARD_TOOLS = [
@@ -377,6 +383,7 @@ export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_DELETE_MCP_SERVER_TOOL,
   HOST_SWITCH_MCP_SERVER_TOOL,
   HOST_MOVE_MCP_SERVERS_TOOL,
+  HOST_KNOWLEDGE_MANAGE_TOOL,
 ] as const;
 export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
 
@@ -623,7 +630,7 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
     .min(0)
     .optional()
     .describe(
-      'digest, item, runs, team, history, spend, project, pr: the `next.offset` the previous page returned',
+      'digest, overview, item, runs, team, history, spend, project, pr: the `next.offset` the previous page returned',
     ),
   section: z
     .enum([
@@ -641,7 +648,7 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
     .union([z.number().int().min(1), z.string().max(200)])
     .optional()
     .describe(
-      'history section=diff: the version, by its number or its hash in section=versions',
+      'history section=diff: the version, by its number or its hash in section=versions. overview: the `next.version` the previous page returned',
     ),
   part: z
     .number()
@@ -804,6 +811,10 @@ export type RecommendationEvidence = z.infer<
   typeof RecommendationEvidenceSchema
 >;
 
+const CONFIDENCE_MIN = 1;
+const CONFIDENCE_MAX = 5;
+const CONFIDENCE_SCALE = `integer ${CONFIDENCE_MIN}..${CONFIDENCE_MAX}, not a percentage or a fraction such as 0.8 — ${CONFIDENCE_MIN} (a guess) to ${CONFIDENCE_MAX} (certain)`;
+
 const RecommendationImpactSchema = z.object({
   minutesSaved: z
     .number()
@@ -825,7 +836,15 @@ const RecommendationImpactSchema = z.object({
     .min(1)
     .max(400)
     .describe('Which figures or spans the estimates are drawn from'),
-  confidence: z.number().int().min(1).max(5),
+  confidence: z
+    .number({
+      error: (issue) =>
+        issue.input === undefined ? undefined : CONFIDENCE_SCALE,
+    })
+    .int({ error: CONFIDENCE_SCALE })
+    .min(CONFIDENCE_MIN, { error: CONFIDENCE_SCALE })
+    .max(CONFIDENCE_MAX, { error: CONFIDENCE_SCALE })
+    .describe(`How sure the estimate is: ${CONFIDENCE_SCALE}`),
   outcome: z
     .string()
     .min(1)
@@ -1143,14 +1162,14 @@ export const RecommendationItemSchema = z.object({
     .min(1)
     .max(40)
     .describe(
-      'team: role|instructions|stage|parallelize|model|effort|termination|member|revert; repo/user: check|standard|rule|skill|pointer|access|remove; memory: add|update|forget; project: add|update|remove; knowledge: add|update|retire; external: as repo, or code; geniro: code|instruction',
+      'team: role|instructions|stage|parallelize|model|effort|termination|member|revert; repo/user: check|standard|rule|skill|pointer|access|remove; memory: add|update|forget; project: add|update|remove; knowledge: add|update|retire; external: as repo, code or instruction; geniro: code|instruction',
     ),
   location: z
     .string()
     .min(1)
     .max(300)
     .describe(
-      'A team member id, a repo file:line, the user-instructions file path, for memory the entry handle (m12) to update or forget, or new to add, for project the projectId view=project names, for knowledge the document handle, or new to add, for external the absolute root folder of that repository on this Mac, or for geniro the component it changes (daemon: read_analyzed_thread, host preamble, lessons reflection guide)',
+      'A team member id, a repo file:line, the user-instructions file path, for memory the entry handle (m12) to update or forget, or new to add, for project the projectId view=project names, for knowledge the document handle, or new to add, for external the folder of the local project that holds that repository, as list_projects names it, or for geniro the component it changes (daemon: read_analyzed_thread, host preamble, lessons reflection guide)',
     ),
   title: z.string().min(1).max(200),
   change: z
@@ -1159,7 +1178,7 @@ export const RecommendationItemSchema = z.object({
     .max(12_000)
     .optional()
     .describe(
-      "Every item but a team one: the exact change — replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes. A team item leaves it out and carries `edits`",
+      "Every item but a team one: the exact change — replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes. A team item leaves it out and carries `edits`. For an overlay item, a YAML fragment in the overlay's own keys (members.<id>.extraInstructions, never instructions).",
     ),
   edits: z
     .array(TeamEditSchema)
@@ -1181,14 +1200,14 @@ export const RecommendationItemSchema = z.object({
     .enum(INSTRUCTION_FINDINGS)
     .optional()
     .describe(
-      "A team item from the review of the team's instruction text: duplicate (the same rule twice, reworded or in another language included), verbose (words that change nothing), stale (names what is gone), contradiction (two rules that cannot both be followed), audience (a rule reaching members it is not for) or language (text not in English)",
+      "A team item from the review of the team's instruction text: duplicate (the same rule twice, reworded or in another language included), verbose (words that change nothing), stale (names what is gone), contradiction (two rules that cannot both be followed), audience (a rule reaching members, or projects, it is not for) or language (text not in English)",
     ),
   sources: z
     .array(InstructionSourceSchema)
     .max(MAX_INSTRUCTION_SOURCES)
     .optional()
     .describe(
-      "An item with `finding`: every place it is read in the team's text, the copy that stays included — at least two for a duplicate or a contradiction",
+      "An item with `finding`: every place it is read in the team's text, the copy that stays included — at least two for a duplicate or a contradiction; on an overlay or project item with `movesWith`, the rule where the team has it",
     ),
   document: z
     .object({
@@ -1225,13 +1244,13 @@ export const RecommendationItemSchema = z.object({
     .optional()
     .describe('Knowledge items only: the document the item acts on'),
   movesWith: RecommendationIdSchema.optional().describe(
-    'Knowledge items only: the W-, R-, U-, P- or O- item on this card holding the other side of a move. The user selects the two together',
+    'The other side of a move, on this card: on a knowledge item, the W-, R-, U-, P- or O- item its text moves from or to; on an overlay or project item, the W- item that removes the rule it adds. The user selects the two together',
   ),
   evidence: z
     .array(RecommendationEvidenceSchema)
     .max(6)
     .describe(
-      "Rows of the analysed runs. [] only for an item with `finding` that the team's text alone shows: its `sources` are the evidence, and it claims no minutes or dollars",
+      "Rows of the analysed runs. [] only for an item with `finding` that the team's text alone shows, or the overlay or project item its rule moves to: its `sources` are the evidence, and it claims no minutes or dollars",
     ),
   addressesFlags: z
     .array(z.string().regex(/^F-[0-9a-f]{6}$/, 'a flag handle is F-<6 hex>'))
@@ -1263,7 +1282,9 @@ export const RecommendationHotspotSchema = z.object({
     .string()
     .min(1)
     .max(160)
-    .describe('Where the time or money went, in one line'),
+    .describe(
+      'Where the time or money went, then what went wrong without costing time, in one line',
+    ),
   node: z
     .string()
     .min(1)
@@ -1353,6 +1374,34 @@ export const InstructionReviewSchema = z.object({
 });
 export type InstructionReview = z.infer<typeof InstructionReviewSchema>;
 
+export const MAX_TOOL_FAILURES_LEFT = 40;
+
+/** A failed tool call a thread analysis files no item for, and why that is right. */
+export const ToolFailureLeftSchema = z.object({
+  tool: z
+    .string()
+    .min(1)
+    .max(120)
+    .describe('The tool by its bare name, e.g. record_outcome'),
+  seq: z
+    .number()
+    .int()
+    .min(0)
+    .describe('The failed call, as view=failures names it'),
+  why: z
+    .enum(['made_good', 'nothing_left', 'no_tool_project'])
+    .describe(
+      'made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply',
+    ),
+  laterSeq: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('made_good: the later tool call that carried that part'),
+});
+export type ToolFailureLeft = z.infer<typeof ToolFailureLeftSchema>;
+
 /** The `report_recommendations` arguments. */
 export const RecommendationsReportSchema = z.object({
   summary: z
@@ -1364,7 +1413,7 @@ export const RecommendationsReportSchema = z.object({
     .array(RecommendationHotspotSchema)
     .max(MAX_RECOMMENDATION_HOTSPOTS)
     .describe(
-      'Where the time and money went, costliest first, and why — the card draws them over the figures the daemon measured',
+      'Where the time and money went, costliest first, then what went wrong without costing time, and why — the card draws them over the figures the daemon measured',
     ),
   items: z.array(RecommendationItemSchema).max(MAX_RECOMMENDATIONS),
   members: z
@@ -1377,6 +1426,13 @@ export const RecommendationsReportSchema = z.object({
   instructionReview: InstructionReviewSchema.optional().describe(
     "A team analysis, always, whatever its runs show: the account of your review of the team's instruction text",
   ),
+  toolFailuresLeft: z
+    .array(ToolFailureLeftSchema)
+    .max(MAX_TOOL_FAILURES_LEFT)
+    .optional()
+    .describe(
+      "A thread analysis: each failed call of geniro's own tools a refusal left undone that no external item (X-) names, and why",
+    ),
 });
 export type RecommendationsReport = z.infer<typeof RecommendationsReportSchema>;
 
@@ -1409,6 +1465,7 @@ export const RecommendationsPatchSchema = z
       .optional()
       .describe("Named by `member`: the fields sent replace that assessment's"),
     instructionReview: RecommendationsReportSchema.shape.instructionReview,
+    toolFailuresLeft: RecommendationsReportSchema.shape.toolFailuresLeft,
     remove: z
       .object({
         hotspots: z
@@ -1503,6 +1560,9 @@ export type CardRecommendationItem = z.infer<
 export const MAX_CARD_CALL_EDGES = 5;
 export const MAX_CARD_AGENTS = 100;
 export const MAX_CARD_AGENT_MODELS = 50;
+
+/** The most runs, or threads, one analysis may be asked to read. */
+export const MAX_ANALYSED_RUNS = 200;
 
 const msSchema = z.number().min(0);
 const countSchema = z.number().int().min(0);
@@ -1640,7 +1700,7 @@ export const RecommendationsTeamStatsSchema = z.object({
     calls: countSchema,
     costUsd: usdSchema,
   }),
-  runList: z.array(RecommendationsRunStatsSchema).max(50),
+  runList: z.array(RecommendationsRunStatsSchema).max(MAX_ANALYSED_RUNS),
   agents: z.array(RecommendationsAgentStatsSchema).max(MAX_CARD_AGENTS),
   callEdges: countSchema,
   calls: z.array(RecommendationsCallStatsSchema).max(MAX_CARD_CALL_EDGES),
@@ -1685,6 +1745,12 @@ export const RecommendationsPayloadSchema = RecommendationsReportSchema.extend({
   sourceKind: z.enum(['team', 'chat', 'system']),
   timing: RecommendationsTimingSchema.nullable(),
   teamStats: RecommendationsTeamStatsSchema.nullable().optional().catch(null),
+  /**
+   * How many analysed runs the card's time ran out before: `teamStats` is
+   * over `teamStats.runs` of `that + notFolded`, or absent when none was
+   * folded. Absent when every run was folded.
+   */
+  notFolded: countSchema.optional().catch(undefined),
   instructionReview: InstructionReviewSchema.extend({
     scope: InstructionReviewScopeSchema.optional().catch(undefined),
   })
@@ -1840,6 +1906,8 @@ export interface ToolSpan {
   seq: number;
   resultSeq: number | null;
   memberId: string | null;
+  /** The call whose conversation made it (`Item.inCall`): `''` the run's own flow, null not stamped. */
+  inCall: string | null;
   name: string;
   startMs: number;
   /** Null when no result was ever written and the run is no longer working. */
@@ -1860,6 +1928,8 @@ export interface TimelineSpans {
     memberId: string | null;
     startedAt: string;
     durationMs: number;
+    timingSource?: RunWaterfallTurn['timingSource'];
+    outcome?: RunWaterfallTurn['outcome'];
   }[];
   calls: readonly {
     callerMemberId: string | null;
@@ -1885,6 +1955,13 @@ export interface NodeTime {
   waitingOnUserMs: number;
   /** In a turn and blocked on neither — the member's own work. */
   busyMs: number;
+  /**
+   * In a turn that ended failed or cancelled with no CLI-reported duration,
+   * covered by none of the member's tool calls or measured turns: a recovered
+   * stretch (a sleep, a lost connection, a wait for the cancel) whose work is
+   * unknown — neither busy nor idle. Its calendar time stays in `inTurnsMs`.
+   */
+  unconfirmedMs: number;
   turns: number;
   /** The member's OWN tool calls. */
   toolCalls: number;
@@ -1897,7 +1974,8 @@ export interface NodeTime {
 }
 
 export interface CriticalSegment {
-  kind: 'work' | 'waiting_on_user' | 'idle';
+  /** `unconfirmed`: a stretch only a member's recovered turn spans (`NodeTime.unconfirmedMs`), named by that member. */
+  kind: 'work' | 'waiting_on_user' | 'unconfirmed' | 'idle';
   memberId: string | null;
   startMs: number;
   durationMs: number;
@@ -1921,6 +1999,8 @@ export interface ThreadTimeline {
   wallMs: number;
   /** Some member was doing its own work. */
   activeMs: number;
+  /** Only a recovered turn spans it, no member's confirmed work (`NodeTime.unconfirmedMs`). */
+  unconfirmedMs: number;
   /** A card was waiting on the user. */
   waitingOnUserMs: number;
   criticalPathMs: number;
@@ -2113,6 +2193,8 @@ export interface RunFold {
   analysed: AnalysedRun;
   run: Run | null;
   folded: FoldedRun | null;
+  /** Not folded: the read's time ran out before this run; `run` is null when its row was not read either. */
+  late?: true;
 }
 
 /** A run's own totals at its snapshot. */
@@ -2292,7 +2374,7 @@ export type AnalysisFiled =
       members?: number;
       /** A mark: every item the Apply selected now has one. */
       allMarked?: boolean;
-      /** A patch: what it named that was not on the card. */
+      /** What the receipt tells the agent beside the card: what a patch named that was not on it, and the runs and reads the card had no time for. */
       notes?: string[];
     }
   | { status: 'refused'; reason: string };
@@ -2879,6 +2961,8 @@ export const SurfacePressBodySchema = z.object({
   changes: z.record(z.string().max(512), z.unknown()),
   userMessage: z.string().max(4000).nullable(),
   context: z.record(z.string().max(200), z.unknown()),
+  /** The pointers of `changes` typed while their field was hidden, whatever the card shows by now. */
+  hidden: z.array(z.string().max(512)).optional(),
   clientMessageId: z.string().min(1).max(200),
 });
 export type SurfacePressBody = z.infer<typeof SurfacePressBodySchema>;
@@ -2906,6 +2990,7 @@ export const HOST_BROWSER_SCROLL_TOOL = 'browser_scroll';
 export const HOST_BROWSER_SCREENSHOT_TOOL = 'browser_screenshot';
 export const HOST_BROWSER_CONSOLE_TOOL = 'browser_console';
 export const HOST_BROWSER_EVALUATE_TOOL = 'browser_evaluate';
+export const HOST_BROWSER_WAIT_FOR_TOOL = 'browser_wait_for';
 export const HOST_BROWSER_TABS_TOOL = 'browser_tabs';
 export const HOST_BROWSER_LABEL_TAB_TOOL = 'browser_label_tab';
 export const HOST_BROWSER_CLOSE_TOOL = 'browser_close';
@@ -2925,6 +3010,7 @@ export const HOST_BROWSER_TOOLS = [
   HOST_BROWSER_SCREENSHOT_TOOL,
   HOST_BROWSER_CONSOLE_TOOL,
   HOST_BROWSER_EVALUATE_TOOL,
+  HOST_BROWSER_WAIT_FOR_TOOL,
   HOST_BROWSER_TABS_TOOL,
   HOST_BROWSER_LABEL_TAB_TOOL,
   HOST_BROWSER_CLOSE_TOOL,
@@ -3128,9 +3214,66 @@ export interface HostArtifactFields {
  * knows its update landed on the page it meant.
  */
 export type HostArtifactOutcome =
-  | { status: 'published'; artifactId: string; version: number; title: string }
+  | {
+      status: 'published';
+      artifactId: string;
+      version: number;
+      title: string;
+      /** What the markup check found, for a version of the component format. */
+      markup?: PublishedArtifactMarkup;
+    }
   | { status: 'rejected'; reason: string; failure?: HostToolFailure }
   | { status: 'unavailable'; reason: string; failure?: HostToolFailure };
+
+/** What a warning of the publish-time markup check is about. */
+export type ArtifactMarkupRule =
+  | 'style-element'
+  | 'stylesheet-link'
+  | 'style-attribute'
+  | 'class'
+  | 'inline-script'
+  | 'inline-handler'
+  | 'layout-container'
+  | 'bare-table'
+  | 'bare-image'
+  | 'bare-media'
+  | 'bare-list'
+  | 'drawing'
+  | 'control'
+  | 'code-block'
+  | 'disclosure'
+  | 'unknown-component'
+  | 'misplaced-component'
+  | 'outside-set';
+
+/** One element outside the component set: where it starts, how, and what to write instead. */
+export interface ArtifactMarkupWarning {
+  line: number;
+  snippet: string;
+  rule: ArtifactMarkupRule;
+  replacement: string;
+}
+
+/** What the publish-time check found on one page (`artifact-markup-check.ts`). */
+export interface ArtifactMarkupReport {
+  warnings: ArtifactMarkupWarning[];
+  /** `<g-custom>` blocks, whose contents are free and not checked. */
+  customBlocks: number;
+  /** The share of the page's body those blocks take, 0 to 1, by characters. */
+  customShare: number;
+}
+
+/**
+ * The check's report on a published version of the component format, with the
+ * warnings the version before it had too — repeated to the agent on every
+ * version until they are fixed.
+ */
+export interface PublishedArtifactMarkup extends ArtifactMarkupReport {
+  /** The version whose warnings were compared, or null when it had none to compare. */
+  previousVersion: number | null;
+  /** 1-based positions in `warnings` of those the previous version had too. */
+  carried: number[];
+}
 
 /**
  * The row `show_artifact` writes, and the whole of what the renderer is told.
@@ -3300,6 +3443,30 @@ export interface HostProjectInstructions {
   cardSeq: number | null;
 }
 
+/** What the team engine alone knows about a team run's row. */
+export type TeamRunFacts = Pick<
+  RunWire,
+  | 'awaitingCalls'
+  | 'rootsWorking'
+  | 'shellsOpen'
+  | 'subagentsOut'
+  | 'callsWaiting'
+> & { newestShellOpenedAt: number | null };
+
+/** The archive is written, the card is not: the one archive failure that must not undo anything asked of it. */
+export const ARCHIVED_CARD_NOT_CLOSED = 'ARCHIVED_CARD_NOT_CLOSED';
+
+/** One archive's claim on its thread's board card. */
+export interface CardClose {
+  /** Move the card to Done; the thread is filed by then. */
+  close(): Promise<void>;
+  /** Let the card's run settle it again, however the archive went. */
+  release(): Promise<void>;
+}
+
+/** Claims a thread's card before anything of the run is stopped — installed by the tasks module (`TaskArchiveCloseService`). */
+export type CardCloser = (runId: string, taskId: string) => Promise<CardClose>;
+
 /**
  * Where a project's own chat is briefed from — installed by the teams module
  * (`ProjectChatService`).
@@ -3362,7 +3529,8 @@ export type ResourceCardResource =
   | 'team'
   | 'plugin'
   | 'settings'
-  | 'mcp_server';
+  | 'mcp_server'
+  | 'knowledge';
 
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
@@ -3378,7 +3546,8 @@ export type ResourceCardVocabulary =
   | 'taskStatus'
   | 'memoryWrites'
   | 'knowledgeWrites'
-  | 'lessonsMode';
+  | 'lessonsMode'
+  | 'commitAttribution';
 
 /** What every card shows for a field that holds nothing. */
 export const RESOURCE_CARD_UNSET = '—';
@@ -3390,6 +3559,18 @@ export interface ResourceCardRow {
   /** A folder or file path, drawn in the monospace face. */
   path?: true;
   vocabulary?: ResourceCardVocabulary;
+  /** The agent whose model list names the value, a model id the renderer shows by its menu label. */
+  modelAgent?: string;
+}
+
+/**
+ * The agents whose model lists name a change's model ids, per side (null: that
+ * side holds no model): the whole value, or the value of its `line` label.
+ */
+export interface ResourceCardModelAgents {
+  was: string | null;
+  becomes: string | null;
+  line?: string;
 }
 
 /** One was → becomes row of a change card. */
@@ -3404,6 +3585,7 @@ export interface ResourceCardChange {
   vocabulary?: ResourceCardVocabulary;
   /** For values written as `Label: value` lines, the vocabulary of each line by its label. */
   lineVocabulary?: Partial<Record<string, ResourceCardVocabulary>>;
+  modelAgents?: ResourceCardModelAgents;
 }
 
 /** One consequence row of a delete card; `none` names what there is none of, drawn without a tag. */
@@ -3491,6 +3673,11 @@ export interface HostResourceCard {
   toolName: HostResourceCardTool;
   plan: Record<string, unknown>;
   input: ResourceCardInput;
+  /**
+   * What the agent is told the card does, in place of `input.summary`: set
+   * when the card's own words name something the calling chat may not see.
+   */
+  told?: string;
 }
 
 /**
@@ -3892,6 +4079,70 @@ export const LocalImageWireSchema = z.object({
 // No `.meta({ id })`: this is a response DTO ROOT — same rule, and same reason,
 // as `ChatMetricsWireSchema` below.
 export type LocalImageWire = z.infer<typeof LocalImageWireSchema>;
+
+/** The largest file the viewer shows whole; a larger one is offered by its head. */
+export const MAX_FILE_VIEW_BYTES = 2 * 1024 * 1024;
+
+/** How much of a file too large to show whole its head reads. */
+export const FILE_VIEW_HEAD_BYTES = 256 * 1024;
+
+/**
+ * What the viewer can show of a file: its text, a question first (it lies
+ * outside the run's folders or looks like a secret), only its size (past
+ * {@link MAX_FILE_VIEW_BYTES}), or nothing as text (bytes that are not UTF-8
+ * text, a folder).
+ */
+export const FILE_VIEW_STATES = [
+  'text',
+  'confirm',
+  'too-large',
+  'binary',
+  'folder',
+] as const;
+
+/**
+ * Why a file is shown only once the user confirms: it lies outside the thread's
+ * folders, its name says it holds a secret, or it is a hard link, whose
+ * contents may also live outside them.
+ */
+export const FILE_VIEW_CONFIRM_REASONS = [
+  'outside',
+  'sensitive',
+  'linked',
+] as const;
+
+/** One local file as the viewer reads it. */
+export const LocalFileWireSchema = z.object({
+  path: z.string().describe('the path as it was asked for'),
+  state: z.enum(FILE_VIEW_STATES),
+  size: z
+    .number()
+    .int()
+    .nullable()
+    .describe('the file size in bytes; null for a folder'),
+  text: z
+    .string()
+    .nullable()
+    .describe(
+      'the text, or its head when truncated; null unless the state is text',
+    ),
+  truncated: z
+    .boolean()
+    .describe('whether the text is only the head of a larger file'),
+  confirmReason: z.enum(FILE_VIEW_CONFIRM_REASONS).nullable(),
+  confirmToken: z
+    .string()
+    .nullable()
+    .describe(
+      'set with state confirm: sent back as confirm, it lets this one file be read once while it is still the same file',
+    ),
+  limitBytes: z
+    .number()
+    .int()
+    .describe('the largest file shown whole, in bytes'),
+});
+// No `.meta({ id })`: a response DTO ROOT, as LocalImageWireSchema above.
+export type LocalFileWire = z.infer<typeof LocalFileWireSchema>;
 
 /**
  * How much of a background command's output file is served at once.
@@ -4351,6 +4602,23 @@ export interface SendMessageImage {
   /** base64-encoded bytes. */
   data: string;
 }
+
+/** What a send carries besides its words and pictures. */
+export interface SendExtras {
+  /**
+   * The `deliveryId`s of the "not sent" messages this one sends again, kept on
+   * its row: each is sent again once, whoever asks.
+   * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
+   */
+  resends?: readonly string[];
+  /** The team member this message answers, on its row; absent when it is for the lead. */
+  answerFor?: string;
+  /** Called right before the message is recorded or handed to the agent; throws to call it off. */
+  beforeHandOff?: () => void;
+}
+
+/** The refusal of a send its sender took back before the agent had it. */
+export const SEND_WITHDRAWN = 'SEND_WITHDRAWN';
 
 export const FollowUpBackgroundWorkSchema = z
   .enum(['ask', 'cancel'])
@@ -5990,7 +6258,9 @@ export const HOST_STOP_MONITOR_TOOL = 'stop_monitor';
 export const HOST_LIST_MONITORS_TOOL = 'list_monitors';
 
 /** Monitor limits. Out-of-range arguments are refused, never clamped. */
-export const MONITOR_RUN_MAX = 8;
+/** One conversation's running monitors, and the whole thread's over all of them. */
+export const MONITOR_CONVERSATION_MAX = 8;
+export const MONITOR_RUN_MAX = 24;
 export const MONITOR_DESCRIPTION_MAX = 60;
 export const MONITOR_COMMAND_MAX = 4000;
 export const MONITOR_TIMEOUT_MIN_MS = 1000;
@@ -6192,6 +6462,8 @@ export interface TeamNotesQuery {
   includeSuperseded: boolean;
   /** No filter given: only notes this conversation was not shown and did not write. */
   unreadOnly: boolean;
+  /** Only the notes with these seqs, replaced ones included; empty = no such filter. */
+  ids: number[];
 }
 
 export type TeamNoteWriteOutcome =
@@ -6260,6 +6532,43 @@ export const AgentFlagCategorySchema = z
   .meta({ id: 'AgentFlagCategory' });
 export type AgentFlagCategory = z.infer<typeof AgentFlagCategorySchema>;
 
+/**
+ * Whose instruction text a flag about instructions concerns, as the agent named
+ * it: the user's own file, the team, the project, the repository's own guide,
+ * geniro's system instructions or the knowledge store. `unknown` when it could
+ * not name where the text lives.
+ */
+export const AgentFlagInstructionSourceSchema = z
+  .enum([
+    'user_file',
+    'team',
+    'project',
+    'repo',
+    'host',
+    'knowledge',
+    'unknown',
+  ])
+  .meta({ id: 'AgentFlagInstructionSource' });
+export type AgentFlagInstructionSource = z.infer<
+  typeof AgentFlagInstructionSourceSchema
+>;
+
+/**
+ * What the raising agent said of whose instruction text a flag concerns, and where it
+ * lives. A claim kept as written: geniro checks its shape, never where it points.
+ */
+export const AgentFlagSourceClaimSchema = z.object({
+  source: AgentFlagInstructionSourceSchema,
+  ref: z.string().nullable(),
+});
+export type AgentFlagSourceClaim = z.infer<typeof AgentFlagSourceClaimSchema>;
+
+/** The categories whose flag says whose instructions it concerns. */
+export const AGENT_FLAG_INSTRUCTION_CATEGORIES: readonly AgentFlagCategory[] = [
+  'user_instructions',
+  'geniro_instructions',
+];
+
 /** What kind of thread a flag was raised in, stamped at the write so it outlives the run. */
 export const AgentFlagRunKindSchema = z
   .enum([
@@ -6292,8 +6601,7 @@ export type SystemChatKind = z.infer<typeof SystemChatKindSchema>;
 export const AGENT_FLAG_SUMMARY_MAX = 300;
 export const AGENT_FLAG_DETAIL_MAX = 2000;
 export const AGENT_FLAG_MINUTES_MAX = 600;
-/** Flags one conversation may raise; the eleventh is refused. */
-export const AGENT_FLAGS_PER_CONVERSATION = 10;
+export const AGENT_FLAG_SOURCE_REF_MAX = 200;
 
 /** One `agent_flags` row as every analysis reads it. */
 export const AgentFlagWireSchema = z
@@ -6316,6 +6624,8 @@ export const AgentFlagWireSchema = z
     summary: z.string(),
     detail: z.string().nullable(),
     automatic: z.boolean(),
+    /** Optional so a flag recorded, or a digest frozen, before it still reads. */
+    sourceClaim: AgentFlagSourceClaimSchema.nullable().optional(),
   })
   .meta({ id: 'AgentFlag' });
 export type AgentFlagWire = z.infer<typeof AgentFlagWireSchema>;
@@ -6327,12 +6637,20 @@ export interface FlagIssueInput {
   summary: string;
   detail: string | null;
   minutesLost: number | null;
+  /** Null for a flag that is not about instructions and names none. */
+  instructionSource: AgentFlagInstructionSource | null;
+  /** Where the instruction lives (never its text); null when none was named. */
+  sourceRef: string | null;
 }
 
-export type FlagIssueRefusal = 'DUPLICATE_FLAG' | 'FLAG_LIMIT';
+export type FlagIssueRefusal = 'DUPLICATE_FLAG';
 
 export type FlagIssueOutcome =
-  | { status: 'recorded'; handle: string; flagsLeft: number }
+  | {
+      status: 'recorded';
+      handle: string;
+      instructionSource: AgentFlagInstructionSource | null;
+    }
   | { status: 'refused'; code: FlagIssueRefusal; reason: string };
 
 /** Consecutive error answers of one geniro tool in one conversation that raise an automatic flag. */
@@ -6381,7 +6699,8 @@ export const RunOutcomePayloadSchema = z.object({
   prNumber: z.number().int(),
   prUrl: z.string(),
   draft: z.boolean(),
-  reviewRounds: z.number().int(),
+  /** Null where the recording call gave no number. */
+  reviewRounds: z.number().int().nullable(),
   acceptance: RunOutcomeAcceptanceSchema,
   questionsAsked: z.number().int(),
   summary: z.string().optional(),
@@ -6552,7 +6871,11 @@ export const PullRequestOutcomeSchema = z
   .object({
     seq: z.number().int().describe('the `run_outcome` row it was read from'),
     draft: z.boolean(),
-    reviewRounds: z.number().int(),
+    reviewRounds: z
+      .number()
+      .int()
+      .nullable()
+      .describe('null where it was not measured'),
     acceptance: RunOutcomeAcceptanceSchema,
     questionsAsked: z.number().int(),
   })
@@ -6565,7 +6888,11 @@ export const RunOutcomeEntrySchema = z
     seq: z.number().int(),
     at: z.string().describe('when the row was written (ISO)'),
     draft: z.boolean(),
-    reviewRounds: z.number().int(),
+    reviewRounds: z
+      .number()
+      .int()
+      .nullable()
+      .describe('null where it was not measured'),
     acceptance: RunOutcomeAcceptanceSchema,
     questionsAsked: z
       .number()
@@ -6734,16 +7061,23 @@ export interface RunOutcomeInput {
   prNumber: number;
   prUrl: string;
   draft: boolean;
-  reviewRounds: number;
+  /** Null when the call gave none. */
+  reviewRounds: number | null;
   acceptance: RunOutcomeAcceptance;
   /** Null when the call gave none. */
   summary: string | null;
 }
 
 export type RunOutcomeWriteOutcome =
-  | { status: 'recorded'; seq: number; questionsAsked: number }
+  | {
+      status: 'recorded';
+      seq: number;
+      questionsAsked: number;
+      /** The number the row holds: the call's, else the one already measured. */
+      reviewRounds: number | null;
+    }
   /** The pull request's newest outcome already holds these figures; nothing was written. */
-  | { status: 'unchanged'; seq: number }
+  | { status: 'unchanged'; seq: number; reviewRounds: number | null }
   | { status: 'refused'; reason: string };
 
 export const HOST_GOALS_TOOL = 'goals';
@@ -6846,7 +7180,13 @@ export type GoalActor =
 
 /** A goals write as its service answers it. */
 export type GoalsWriteOutcome =
-  | { status: 'ok'; goals: RunGoal[]; changed: RunGoal[] }
+  | {
+      status: 'ok';
+      goals: RunGoal[];
+      changed: RunGoal[];
+      /** On `set`: the open goals the user wrote or may have, left standing beside `changed`. */
+      kept?: RunGoal[];
+    }
   | { status: 'unchanged'; goals: RunGoal[]; reason: string }
   | { status: 'refused'; code: GoalRefusalCode; reason: string };
 
@@ -6894,6 +7234,12 @@ export const ReviewCommentWireSchema = z
         'The folder the comment was made in: the chat folder or one of its agent worktrees',
       ),
     path: z.string().describe('The file, relative to its repository root'),
+    pullRequest: z
+      .string()
+      .nullable()
+      .describe(
+        'The pull request the comment was made on, as owner/repo#n or host/path!n; null outside one',
+      ),
     side: ReviewCommentSideSchema.describe(
       'new: lines of the file as it is now; old: removed lines; file: the whole file',
     ),
@@ -6945,6 +7291,7 @@ const ReviewCommentPlaceSchema = z
 export const ReviewCommentCreateSchema = z.object({
   folder: ReviewCommentPlaceSchema,
   path: ReviewCommentPlaceSchema,
+  pullRequest: ReviewCommentPlaceSchema.nullable().optional(),
   side: ReviewCommentSideSchema,
   startLine: z.number().int().min(1).nullable().optional(),
   endLine: z.number().int().min(1).nullable().optional(),
@@ -6975,6 +7322,13 @@ export const ReviewSendSchema = z.object({
     )
     .nullable()
     .optional(),
+  outdated: z
+    .array(z.string().min(1).max(200))
+    .max(REVIEW_MAX_COMMENTS)
+    .optional()
+    .describe(
+      'The drafts the review screen reads as outdated: their lines are no longer in the diff',
+    ),
 });
 export type ReviewSend = z.infer<typeof ReviewSendSchema>;
 
@@ -6995,6 +7349,8 @@ export interface ReviewSnapshot {
   number: number;
   folder: string;
   path: string;
+  /** Absent on a review sent before comments kept it. */
+  pullRequest?: string | null;
   side: ReviewCommentSide;
   startLine: number | null;
   endLine: number | null;
@@ -7010,6 +7366,7 @@ export interface ReviewPayload {
 export interface ReviewCommentDraft {
   folder: string;
   path: string;
+  pullRequest?: string | null;
   side: ReviewCommentSide;
   startLine?: number | null;
   endLine?: number | null;
@@ -7099,7 +7456,13 @@ export const AnswerMarkPayloadSchema = z.object({
 export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
 
 export type AnswerMarkOutcome =
-  { status: 'recorded'; seq: number } | { status: 'refused'; reason: string };
+  | { status: 'recorded'; seq: number }
+  | { status: 'in-call' }
+  | { status: 'compacting' };
+
+/** Why a compaction turn records no thread outcome. */
+export const COMPACTION_RECORDS_NOTHING =
+  'this turn compacts the conversation, so it records no outcome and marks no answer — end it with the summary alone';
 
 /** What a thread's agent told the user last that still matters. */
 export interface ThreadAnswer {
@@ -7307,12 +7670,22 @@ export interface HostRowWire {
   woke: boolean;
   /**
    * A call's result that reached the agent after its `execute` script stopped
-   * waiting: written so the turn has its opening row, never drawn.
+   * waiting: written so the turn has its opening row. Drawn as a divider only
+   * when it opened the turn (`woke`); one that joined a running turn is never
+   * drawn.
    *
-   * TWIN PARSER: read by `isLateResultNotice` in
+   * TWIN PARSER: read by `isUndrawnLateResult` and `readLateResultWake` in
    * `apps/ui/src/renderer/chats/system-payload.ts`.
    */
   lateResult?: true;
+  /**
+   * The calls whose results this `lateResult` row carries, as the script named
+   * them (`call_agent`, `sh.run`). Absent on a row stored before the key.
+   *
+   * TWIN PARSER: read by `readLateResultWake` in
+   * `apps/ui/src/renderer/chats/system-payload.ts`.
+   */
+  lateResultTools?: string[];
   /** The turn only tells the agent that a background command of its own ended. */
   commandEnd?: true;
   callId?: string;
@@ -7387,10 +7760,15 @@ interface CallEventSubject {
   callee: string;
 }
 
-/** A finished call's ending; `result` is the start of the answer, only when it completed. */
+/**
+ * A finished call's ending; `result` is the start of the answer, only when it
+ * completed, and `error` is why it did not, as its caller's envelope words it
+ * (`CALLEE_FAILED[<class>]: …`, `CALLEE_CANCELLED: …`), only when it did not.
+ */
 interface CallEventEnding {
   status?: 'completed' | 'failed' | 'cancelled';
   result?: string;
+  error?: string;
 }
 
 /** The question a parked callee asked. */
@@ -7809,6 +8187,12 @@ export interface HostWake {
    */
   onDelivered: () => void;
   /**
+   * Told as soon as a turn is started on the wake or its note is owed to the
+   * next one, long before {@link onDelivered}: what is sent to the
+   * conversation from then on comes after it.
+   */
+  onStarted?: () => void;
+  /**
    * True once what the wake carries may no longer be sent (a share link after
    * the user stopped letting agents share): it is dropped unsent — neither a
    * turn nor a note — and never settled. Asked at every attempt.
@@ -8202,6 +8586,13 @@ export const RunStateWireSchema = z.object({
     .nullable()
     .describe(
       "a 1:1 chat's open turn: when the hold still standing began; null when none stands",
+    ),
+  turnCardHeldMs: z
+    .number()
+    .int()
+    .min(0)
+    .describe(
+      "a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered",
     ),
 });
 export type RunStateWire = z.infer<typeof RunStateWireSchema>;
@@ -9105,6 +9496,10 @@ export type AgentCacheResetWire = z.infer<typeof AgentCacheResetWireSchema>;
  * `id` is the SAME request id the `approval_request` payload carries, which is
  * what lets the renderer close exactly that card.
  *
+ * `cause` `withdrawn`: the agent stopped waiting while its turn went on (its
+ * MCP request was given up, its CLI took the request back, or the script that
+ * raised it stopped); absent, the turn ended first.
+ *
  * TWIN PARSER: `apps/ui/src/renderer/chats/transcript-item.tsx` reads this
  * shape out of the item's `payload`. Item payloads are `z.unknown()` on the
  * wire BY DESIGN (each kind carries a different shape), so no generated type
@@ -9113,6 +9508,7 @@ export type AgentCacheResetWire = z.infer<typeof AgentCacheResetWireSchema>;
 export interface UnanswerableWire {
   id: string;
   toolName: string;
+  cause?: 'withdrawn';
 }
 
 /** One persisted item, ready to fan out to its run's WS room (persist-then-emit). */
@@ -9374,6 +9770,8 @@ export interface RunStatusEvent {
   monitorsOpen?: number;
   /** {@link RunWire.monitorsStopped}, sent beside {@link monitorsOpen}. */
   monitorsStopped?: number;
+  /** {@link RunWire.scriptWaits}, or `undefined` when this event says nothing about it. */
+  scriptWaits?: string[];
   /**
    * What this team run waits on now (`RunWire.callsWaiting`), or `undefined`
    * when this event says nothing about it.
@@ -9719,6 +10117,8 @@ export interface RunStatusEvent {
    */
   attentionAt?: string;
   seenAt?: string;
+  /** `Run.lastReadRootSeq` after a device read further; absent when it did not move. */
+  lastReadRootSeq?: number;
   /**
    * When this chat's prompt cache lapses (`Run.promptCacheExpiresAt`), sent on
    * a SETTLE alone — the only moment it moves — and absent when no lifetime is
@@ -10125,6 +10525,8 @@ export const RunResetWakeSchema = z
     resetsAt: z.string(),
     /** Every call this reset stopped, which the continue picks back up. */
     callIds: z.array(z.string()),
+    /** Every agent whose own turn this reset stopped, which the continue starts again. */
+    members: z.array(z.object({ memberId: z.string(), name: z.string() })),
   })
   .meta({ id: 'RunResetWake' });
 export type RunResetWake = z.infer<typeof RunResetWakeSchema>;
@@ -10138,7 +10540,12 @@ export interface PersistedResetWake {
   instant: number;
   continuesAt: number;
   resetsAt: string;
-  owners: { owner: string; calls: { callId: string; callee: string }[] }[];
+  owners: {
+    owner: string;
+    calls: { callId: string; callee: string }[];
+    /** The agent's name, when the limit also stopped this owner's own turn. */
+    ownTurn?: string;
+  }[];
 }
 
 /**
@@ -10161,6 +10568,8 @@ export interface RestartContinuation {
   monitors: RestartContinuationMonitor[];
   /** Background commands the stop ended, told to their owner in its continuation. */
   commands: RestartContinuationCommand[];
+  /** Members to wake for a report a call of theirs still owes them; absent when none. */
+  owedReports?: string[];
 }
 
 export interface RestartContinuationTurn {
@@ -10416,6 +10825,11 @@ export const RunWireSchema = z.object({
     .describe(
       'Monitors the user stopped that their agents have not been told about yet; 0 when there are none',
     ),
+  scriptWaits: z
+    .array(z.string())
+    .describe(
+      'The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run',
+    ),
   callsWaiting: RunCallsWaitSchema.nullable().describe(
     'What this team run waits on while no member of it works: sub-agents, a monitor, a background command, or agents that stalled or wait on something else; null while a member works, and for a chat',
   ),
@@ -10477,6 +10891,12 @@ export const RunWireSchema = z.object({
     .nullable()
     .describe(
       'Whether the run folder already had uncommitted changes at that moment; null = never measured, which is not the same as clean',
+    ),
+  commitAddressTemplate: z
+    .string()
+    .nullable()
+    .describe(
+      "The address template the run's commit marking was created with (its own snapshot, Run.commitIdentity), so a commit is matched to a member under the template it was made with; null for a run without commit marking",
     ),
   model: z.string().nullable(),
   approval: ChatApprovalModeSchema.nullable().describe(
@@ -10554,6 +10974,9 @@ export const RunWireSchema = z.object({
     .describe(
       "That card's own identifier — `GEN-12` — or null for a run no card started, and for a task run made before this was recorded. Denormalized onto the run so the chat list can label a thread with the card it is working without joining two more tables",
     ),
+  workplace: TaskRunPlaceSchema.nullable().describe(
+    "Whether this run works in a git worktree of its card's own, in its folder's current checkout or in a folder in no git repository, as recorded when it was put there; null for a run no card started",
+  ),
   scheduleId: z
     .string()
     .nullable()
@@ -10708,6 +11131,13 @@ export const RunWireSchema = z.object({
     .string()
     .nullable()
     .describe('When the user last opened this run on any device, or null'),
+  lastReadRootSeq: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "The newest row of the run's own flow the user has read on any device, or null while no device has reported one",
+    ),
   notes: z
     .string()
     .nullable()
@@ -10913,6 +11343,20 @@ export const RunSeenWireSchema = z.object({
 });
 export type RunSeenWire = z.infer<typeof RunSeenWireSchema>;
 
+/** What a notes write came to: `saved` is false when another device had changed the notes since `base`, and `notes` then are theirs. */
+export const RunNotesWireSchema = z.object({
+  saved: z.boolean(),
+  notes: z.string().nullable(),
+});
+export type RunNotesWire = z.infer<typeof RunNotesWireSchema>;
+
+/** Where a run's read position stands after a device reported reading it. */
+export const RunReadWireSchema = z.object({
+  runId: z.string(),
+  lastReadRootSeq: z.number().int().nullable(),
+});
+export type RunReadWire = z.infer<typeof RunReadWireSchema>;
+
 /**
  * How much of the archive a chat listing covers.
  *
@@ -10934,6 +11378,11 @@ export type ChatListScope = z.infer<typeof ChatListScopeSchema>;
 export interface RunListPage {
   limit?: number;
   before?: { createdAt: Date; id: string };
+  /**
+   * Last active first (`utils/run-activity.ts`) instead of newest made, from
+   * the run after `before`.
+   */
+  byActivity?: { before?: RunActivityCursor };
   runId?: string;
   /** Narrows the listing to these runs; an empty list answers none. */
   runIds?: readonly string[];
@@ -11119,16 +11568,28 @@ export interface CallSeedRecord {
    * fails it.
    */
   continuedAfterRestart?: true;
-  /**
-   * An async call's result as the transcript holds it: `collected` once an
-   * `await_collected` row follows its newest `call_result`, else that row's
-   * payload, which `await_agent` hands over after a restart.
-   */
-  asyncResult?: CallSeedAsyncResult;
+  /** What the call still owes its caller, oldest first, handed over after a restart. */
+  reports?: CallSeedReport[];
+  /** Its caller has collected at least one report of it. */
+  collected?: true;
 }
 
-export type CallSeedAsyncResult =
-  { collected: true } | { collected: false; payload: Record<string, unknown> };
+/** One uncollected report of a call, its envelope among the keys of `payload`. */
+export interface CallSeedReport {
+  /** The call's id for its own result, the row's for a later one. */
+  id: string;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * An `await_collected` row: which of `callId`'s reports ({@link CallSeedReport})
+ * its caller collected — all of them so far on an older row that names none.
+ */
+export interface AwaitCollectedPayload {
+  callId: string;
+  callerNodeId: string;
+  reports?: string[];
+}
 
 /**
  * The AGENT-POOL member a team member's turn ran on, as the turn's usage rows
@@ -11204,6 +11665,8 @@ export interface CallStartedPayload {
   /** The call this one continues; absent for a fresh call. */
   thread?: string;
   title: string;
+  /** The title was written from `message` (`callTitleFromMessage`), so readers write it again under the rule they hold. */
+  titleFromMessage?: true;
   /**
    * The callee pool member the call STARTS on; absent without a pool. A
    * hand-on can move it — the `call_result` row's `member` is the final one.
@@ -11256,6 +11719,8 @@ export interface CallResultPayload {
   contextWindowTokens?: number;
   /** The folder the callee's CLI refused until the user trusts it. */
   untrustedFolder?: UntrustedFolder;
+  /** A sync call whose wait ended before it did: its result waits for `await_agent` or a wake. */
+  collectable?: true;
 }
 
 /**
@@ -11337,7 +11802,15 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   chatTeamSize: true,
   taskIdentifier: true,
   pullRequests: true,
-}).meta({ id: 'ChatSearchThread' });
+})
+  .extend({
+    commandCenter: z
+      .boolean()
+      .describe(
+        "The command center's manager chat, which is read there and in no chat list",
+      ),
+  })
+  .meta({ id: 'ChatSearchThread' });
 export type ChatSearchThread = z.infer<typeof ChatSearchThreadSchema>;
 
 /**
@@ -11446,6 +11919,7 @@ export interface ChatTextDatabase {
     analysis_source_run_id: Run['analysisSourceRunId'];
     analysis_team_slug: Run['analysisTeamSlug'];
     analysis_purpose: Run['analysisPurpose'];
+    updated_at: StoredDate;
     deleted_at: StoredDate | null;
   };
   chat_text: {
@@ -11520,8 +11994,6 @@ export const HOST_THREAD_QUESTION_CARD = 'thread_question';
 /** What a relayed thread-question card's row carries as `input`. */
 export interface ThreadQuestionCardInput {
   threadRunId: string;
-  /** Whether the thread is a team run, which takes a picture sent with the answer through its own route. */
-  threadIsTeam: boolean;
   threadRequestId: string;
   handle: string;
   threadTitle: string;

@@ -16,8 +16,11 @@ import type {
 } from '../components/memory-cleanup-dialog';
 import { teamSlugOfScope } from '../components/memory-form';
 import { useLatestCallback } from '../components/use-latest-callback';
+import {
+  type MemoryChangeClient,
+  useMemoryChanges,
+} from '../components/use-memory-changes';
 import { describeDaemonError } from '../daemon-api';
-import type { DaemonClient } from '../daemon-client';
 import type { AutoForgetFigure } from './memory-auto-forget';
 
 export type CleanupClient = Pick<
@@ -39,7 +42,6 @@ export const CLEANUP_MIN_AGE_DAYS = 14;
 const CLEANUP_PAGE = 30;
 /** TWIN: `MEMORY_REVIEW_LIMIT_MAX` in `apps/daemon/src/v1/memory/memory.types.ts`. */
 const CLEANUP_PAGE_MAX = 100;
-const REFRESH_DELAY_MS = 250;
 
 export const DEFAULT_CLEANUP_FILTERS: MemoryCleanupFilters = {
   sort: 'leastUsed',
@@ -125,7 +127,7 @@ async function listEveryRow(
  */
 export function useMemoryCleanup(
   api: CleanupClient | null,
-  client: Pick<DaemonClient, 'onMemoryChanged'> | null,
+  client: MemoryChangeClient | null,
   autoForgetDays: number | null = null,
 ) {
   const [summary, setSummary] = useState<MemoryReviewSummaryDto | null>(null);
@@ -138,7 +140,14 @@ export function useMemoryCleanup(
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [answered, setAnswered] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** Why the list could not be read; a good read clears it. */
+  const [readError, setReadError] = useState<string | null>(null);
+  /** Why the last press in the dialog did nothing; the next press clears it. */
+  const [actionError, setActionError] = useState<string | null>(null);
+  /** The same for Undo in the page's own Last cleanup row. */
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState<readonly string[]>([]);
+  const undoingRef = useRef(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [warned, setWarned] = useState<ReadonlySet<string>>(new Set());
   const [tickSkipped, setTickSkipped] = useState<number | null>(null);
@@ -157,11 +166,14 @@ export function useMemoryCleanup(
   const everyView = useRef(0);
   const everyRead = useRef(0);
 
-  const readSummary = useLatestCallback(() => {
+  const failed = (err: unknown): void =>
+    setActionError(describeDaemonError(err));
+
+  const readSummary = useLatestCallback(async (): Promise<void> => {
     if (api === null) {
       return;
     }
-    void api
+    await api
       .memoryReviewSummary(autoForgetDays === null ? {} : { autoForgetDays })
       .then(setSummary)
       .catch(() => undefined);
@@ -195,11 +207,11 @@ export function useMemoryCleanup(
         if (recent !== null) {
           setBatches(recent.batches);
         }
-        setError(null);
+        setReadError(null);
       })
       .catch((err: unknown) => {
         if (mine === generation.current) {
-          setError(describeDaemonError(err));
+          setReadError(describeDaemonError(err));
         }
       })
       .finally(() => {
@@ -229,7 +241,7 @@ export function useMemoryCleanup(
       return rows;
     } catch (err: unknown) {
       if (view === everyView.current) {
-        setError(describeDaemonError(err));
+        failed(err);
       }
       return null;
     } finally {
@@ -239,16 +251,16 @@ export function useMemoryCleanup(
     }
   }, [api, open, tab, filters]);
 
-  const refresh = useLatestCallback(() => {
-    readSummary();
+  const refresh = useLatestCallback((): Promise<void> => {
     readPage();
     if (everyRow !== null) {
       void readEvery();
     }
+    return readSummary();
   }, [readSummary, readPage, readEvery]);
 
   useEffect(() => {
-    readSummary();
+    void readSummary();
   }, [readSummary]);
 
   useEffect(() => {
@@ -256,24 +268,8 @@ export function useMemoryCleanup(
     readPage();
   }, [readPage]);
 
-  useEffect(() => {
-    if (client === null) {
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const off = client.onMemoryChanged(() => {
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-      timer = setTimeout(refresh, REFRESH_DELAY_MS);
-    });
-    return () => {
-      off();
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-    };
-  }, [client, refresh]);
+  const refreshSoon = useLatestCallback(() => void refresh(), [refresh]);
+  useMemoryChanges(client, refreshSoon);
 
   const clearPicks = (): void => {
     picks.current += 1;
@@ -294,6 +290,7 @@ export function useMemoryCleanup(
     }
     setTabState(nextTab);
     setNotice(null);
+    setActionError(null);
     setRows([]);
     setAnswered(false);
     clearPicks();
@@ -311,10 +308,12 @@ export function useMemoryCleanup(
   const openDialog = (): void => {
     setOpen(true);
     setNotice(null);
+    setActionError(null);
   };
 
   const closeDialog = (): void => {
     setOpen(false);
+    setActionError(null);
     clearPicks();
     dropEvery();
   };
@@ -343,7 +342,7 @@ export function useMemoryCleanup(
         setTotal(page.total);
         setNext(page.next);
       })
-      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .catch(failed)
       .finally(() => setLoading(false));
   };
 
@@ -375,6 +374,7 @@ export function useMemoryCleanup(
       return;
     }
     setTicking(true);
+    setActionError(null);
     const mine = picks.current;
     void api
       .listMemoryReviewIds(reviewRequest(tab, filters))
@@ -385,16 +385,29 @@ export function useMemoryCleanup(
         setSelected((before) => new Set([...before, ...ids]));
         setTickSkipped(warnedSkipped);
       })
-      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .catch(failed)
       .finally(() => setTicking(false));
   };
 
-  const forget = async (ids: readonly string[]): Promise<void> => {
+  const untick = (ids: readonly string[]): void => {
+    const without = (before: ReadonlySet<string>): ReadonlySet<string> =>
+      new Set([...before].filter((id) => !ids.includes(id)));
+    setSelected(without);
+    setWarned(without);
+  };
+
+  const forget = async (
+    ids: readonly string[],
+    includeKept = false,
+  ): Promise<void> => {
     if (api === null || ids.length === 0) {
       return;
     }
     const result = await api.forgetMemoryBatch({
-      forgetMemoryBatchDto: { ids: [...ids] },
+      forgetMemoryBatchDto: {
+        ids: [...ids],
+        ...(includeKept ? { includeKept } : {}),
+      },
     });
     const skipped =
       result.skipped.length === 0
@@ -404,21 +417,8 @@ export function useMemoryCleanup(
       text: `Forgot ${entries(result.forgotten)}.${skipped}`,
       batchId: result.batchId,
     });
-    setSelected((before) => {
-      const after = new Set(before);
-      for (const id of ids) {
-        after.delete(id);
-      }
-      return after;
-    });
-    setWarned((before) => {
-      const after = new Set(before);
-      for (const id of ids) {
-        after.delete(id);
-      }
-      return after;
-    });
-    refresh();
+    untick(ids);
+    void refresh();
   };
 
   const forgetNow = (ids: readonly string[]): void => {
@@ -426,16 +426,20 @@ export function useMemoryCleanup(
       return;
     }
     setForgetting(true);
-    setError(null);
+    setActionError(null);
     void forget(ids)
-      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .catch(failed)
       .finally(() => setForgetting(false));
   };
 
   const undoPass = (batchIds: readonly string[]): void => {
-    if (api === null) {
+    if (api === null || undoingRef.current) {
       return;
     }
+    undoingRef.current = true;
+    setUndoing(batchIds);
+    const report = open ? setActionError : setUndoError;
+    report(null);
     void Promise.all(
       batchIds.map((batchId) => api.restoreMemoryBatch({ batchId })),
     )
@@ -452,8 +456,13 @@ export function useMemoryCleanup(
           batchId: null,
         });
       })
-      .catch((err: unknown) => setError(describeDaemonError(err)))
-      .finally(refresh);
+      .catch((err: unknown) => report(describeDaemonError(err)))
+      // Held until the figures are read: Last cleanup still names this batch.
+      .then(refresh)
+      .finally(() => {
+        undoingRef.current = false;
+        setUndoing([]);
+      });
   };
 
   const undo = (batchId: string): void => undoPass([batchId]);
@@ -464,12 +473,13 @@ export function useMemoryCleanup(
     text: string,
   ): void => {
     setBusyId(entry.id);
+    setActionError(null);
     void run()
       .then(() => setNotice({ text, batchId: null }))
-      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .catch(failed)
       .finally(() => {
         setBusyId(null);
-        refresh();
+        void refresh();
       });
   };
 
@@ -479,7 +489,8 @@ export function useMemoryCleanup(
     }
     act(
       entry,
-      () => api.keepMemory({ memoryId: entry.id }),
+      () =>
+        api.keepMemory({ memoryId: entry.id }).then(() => untick([entry.id])),
       `Kept ${entry.handle}. It moved to Kept.`,
     );
   };
@@ -523,7 +534,7 @@ export function useMemoryCleanup(
       text: `Deleted ${entry.handle} permanently.`,
       batchId: null,
     });
-    refresh();
+    void refresh();
   };
 
   const autoForgetFigure = async (
@@ -551,7 +562,9 @@ export function useMemoryCleanup(
     next,
     loading,
     answered,
-    error,
+    readError,
+    actionError,
+    undoError,
     selected,
     tickSkipped:
       tickSkipped === null ? null : Math.max(0, tickSkipped - warned.size),
@@ -559,17 +572,18 @@ export function useMemoryCleanup(
     toggle,
     tickShown,
     untickAll: clearPicks,
-    forget,
+    forget: (ids: readonly string[]) => forget(ids, tab === 'kept'),
     forgetNow,
     forgetting,
     undo,
     undoPass,
+    undoing,
     keep,
     unkeep,
     restore,
     purge,
     autoForgetFigure,
-    refreshSummary: readSummary,
+    refreshSummary: () => void readSummary(),
     retry: readPage,
     loadMore,
     everyRow,

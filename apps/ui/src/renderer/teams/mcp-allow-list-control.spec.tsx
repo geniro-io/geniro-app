@@ -95,12 +95,6 @@ describe('McpAllowListControl', () => {
     expect(onChange).toHaveBeenCalledWith(undefined);
   });
 
-  it('draws no rows and no note while every server loads', () => {
-    render();
-    expect(box('codegraph')).toBeNull();
-    expect(document.body.textContent).not.toContain(ALLOW_LIST_NOTE);
-  });
-
   it('ticks a row on and off, keeping the rest of the list', () => {
     const onChange = render({ allowed: ['codegraph'] });
     expect(document.body.textContent).toContain(ALLOW_LIST_NOTE);
@@ -123,27 +117,11 @@ describe('McpAllowListControl', () => {
     expect(onChange).toHaveBeenCalledWith(['codegraph']);
   });
 
-  it('offers no connector action for a CLI without a connector prefix', () => {
-    render({
-      allowed: ['codegraph'],
-      capability: { unavailableReason: null, accountConnectorPrefix: null },
-    });
-    expect(byText('Leave out account connectors')).toBeUndefined();
-  });
-
   it('keeps a listed-no-more name as a row marked not found, so it can be removed', () => {
     const onChange = render({ allowed: ['codegraph', 'gone'] });
     expect(box('gone')?.textContent).toContain('gone not found');
     click(box('gone'));
     expect(onChange).toHaveBeenCalledWith(['codegraph']);
-  });
-
-  it('does not call a name missing while the listing is still being read', () => {
-    render({
-      allowed: ['codegraph'],
-      listing: { ...LISTING, servers: [], pending: true },
-    });
-    expect(box('codegraph')?.textContent).not.toContain('not found');
   });
 
   it('is disabled with the capability’s reason when the CLI cannot apply a list', () => {

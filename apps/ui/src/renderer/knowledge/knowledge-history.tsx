@@ -1,6 +1,7 @@
 import { RotateCcw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   KnowledgeDocumentDetailDto,
   KnowledgeRevisionDetailDto,
@@ -9,12 +10,19 @@ import type {
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { DiffFigures } from '../components/diff-figures';
 import { ErrorBanner } from '../components/error-banner';
+import { Button } from '../components/ui/button';
 import { Row } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { KnowledgeDiff } from './knowledge-diff';
-import { diffFigures, revisionLabel, timeAgo } from './knowledge-text';
+import { KnowledgeNote } from './knowledge-note';
+import {
+  appliedAt,
+  diffFigures,
+  revisionLabel,
+  timeAgo,
+} from './knowledge-text';
 
 /** The versions that were applied, newest first. */
 export function appliedRevisions(
@@ -33,12 +41,17 @@ export function KnowledgeHistory({
   document,
   revisions,
   onRestore,
+  onRestoreDocument,
+  revisit = 0,
 }: {
   apis: DaemonApis;
   document: KnowledgeDocumentDetailDto;
   revisions: readonly KnowledgeRevisionHead[];
   onRestore: (revisionId: string) => Promise<void>;
+  onRestoreDocument: () => void;
+  revisit?: number;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const applied = appliedRevisions(revisions);
   const [picked, setPicked] = useState<string | null>(null);
   const [details, setDetails] = useState<
@@ -53,6 +66,7 @@ export function KnowledgeHistory({
 
   useEffect(() => {
     let live = true;
+    setError(null);
     const ids = key === '' ? [] : key.split(',');
     for (const revisionId of ids) {
       void apis.knowledge
@@ -71,7 +85,7 @@ export function KnowledgeHistory({
     return () => {
       live = false;
     };
-  }, [apis, key, document.rev]);
+  }, [apis, key, document.rev, revisit]);
 
   const detail = selected === null ? undefined : details.get(selected);
   const current = detail?.rev === document.rev;
@@ -99,7 +113,7 @@ export function KnowledgeHistory({
                   )}>
                   <Row gap={1.5}>
                     <span className="text-[13px] font-semibold text-foreground">
-                      rev {revision.rev}
+                      Version {revision.rev}
                     </span>
                     {revision.rev === document.rev ? <Tag>Current</Tag> : null}
                     <span className="ml-auto">
@@ -114,7 +128,8 @@ export function KnowledgeHistory({
                     </span>
                   </Row>
                   <p className="mt-[2px] mb-0 text-muted-foreground">
-                    {revisionLabel(revision)} · {timeAgo(revision.createdAt)}
+                    {revisionLabel(revision, identities)} ·{' '}
+                    {timeAgo(appliedAt(revision))}
                   </p>
                   {revision.reason ? (
                     <p className="m-0 break-words text-hint">
@@ -140,20 +155,33 @@ export function KnowledgeHistory({
             <p className="m-0 text-[12.5px] text-hint">
               This is the current text.
             </p>
+          ) : document.status === 'archived' ? (
+            <KnowledgeNote
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={onRestoreDocument}>
+                  Restore document
+                </Button>
+              }>
+              This document is archived. Restore it first to bring back an older
+              version.
+            </KnowledgeNote>
           ) : (
             <Row gap={3}>
               <span className="min-w-0 flex-1 text-[12.5px] text-hint">
-                Restoring makes a new revision; nothing is lost.
+                Restoring makes a new version; nothing is lost.
               </span>
               <ConfirmActionButton
                 variant="secondary"
-                question={`Restore rev ${detail.rev}?`}
-                description={`Its text becomes rev ${document.rev + 1}; rev ${document.rev} stays in the history.`}
-                confirmLabel={`Restore rev ${detail.rev}`}
+                question={`Restore version ${detail.rev}?`}
+                description={`Its text becomes version ${document.rev + 1}; version ${document.rev} stays in the history.`}
+                confirmLabel={`Restore version ${detail.rev}`}
                 busyLabel="Restoring…"
                 confirmVariant="default"
                 onConfirm={() => onRestore(detail.id)}>
-                <RotateCcw aria-hidden="true" /> Restore rev {detail.rev}
+                <RotateCcw aria-hidden="true" /> Restore version {detail.rev}
               </ConfirmActionButton>
             </Row>
           )}

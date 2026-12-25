@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -184,6 +184,12 @@ describe('CliProfilesService', () => {
   describe('what a card calls a profile', () => {
     it('is the name the user gave it', () => {
       expect(build().cardNameOf(`${dirOf('work')}/`)).toBe('Work');
+    });
+
+    it('is the name the user gave it when the folder is reached through a link', () => {
+      symlinkSync(dirOf('work'), dirOf('work-link'));
+
+      expect(build().cardNameOf(dirOf('work-link'))).toBe('Work');
     });
 
     it('is the folder of one nobody named, though it ends like a named one', () => {

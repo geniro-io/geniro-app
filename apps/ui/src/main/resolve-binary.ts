@@ -1,4 +1,4 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
@@ -28,10 +28,11 @@ export function withWellKnownDirs(path: string | undefined): string {
   return [...entries, ...missing].join(':');
 }
 
-function isExecutable(path: string): boolean {
+/** Whether `path` is a file this Mac can run, as the daemon's `executableOnPath` reads it. */
+export function isExecutable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
-    return true;
+    return statSync(path).isFile();
   } catch {
     return false;
   }
@@ -46,9 +47,16 @@ function isExecutable(path: string): boolean {
  * so `git` resolves and everything installed by Homebrew, npm or bun does not:
  * a bare-name spawn works in development, where the app inherits a terminal's
  * environment, and fails in the shipped build.
+ *
+ * A file `accept` refuses is passed over, as an override and on PATH.
  */
-export function resolveBinary(name: string, override?: string): string | null {
-  if (override && isExecutable(override)) {
+export function resolveBinary(
+  name: string,
+  override?: string,
+  accept: (path: string) => boolean = () => true,
+): string | null {
+  const usable = (path: string): boolean => isExecutable(path) && accept(path);
+  if (override && usable(override)) {
     return override;
   }
   const seen = new Set<string>();
@@ -65,7 +73,7 @@ export function resolveBinary(name: string, override?: string): string | null {
     }
     seen.add(normalized);
     const candidate = join(normalized, name);
-    if (isExecutable(candidate)) {
+    if (usable(candidate)) {
       return candidate;
     }
   }

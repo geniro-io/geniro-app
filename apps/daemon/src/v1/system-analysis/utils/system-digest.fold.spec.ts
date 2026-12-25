@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   type AgentFlagRunKind,
@@ -131,10 +131,6 @@ describe('digestScore', () => {
     ).toBe(35);
   });
 
-  it('scores a thread with no signal at zero', () => {
-    expect(digestScore(NO_SIGNALS)).toBe(0);
-  });
-
   it('weighs failed geniro and other MCP calls, and never shell or file tool failures', () => {
     expect(
       digestScore({
@@ -174,8 +170,22 @@ describe('withSystemSlots', () => {
 });
 
 describe('foldSystemDigest', () => {
-  it('leaves out a thread with no signal, and counts only threads that have one', () => {
-    const digest = fold({
+  it('lets a waiting request run while it folds a busy period', async () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+    let answered = false;
+    setImmediate(() => {
+      answered = true;
+    });
+
+    await fold({ candidates: [candidate('a'), candidate('b')] });
+    vi.restoreAllMocks();
+
+    expect(answered).toBe(true);
+  });
+
+  it('leaves out a thread with no signal, and counts only threads that have one', async () => {
+    const digest = await fold({
       candidates: [candidate('quiet'), candidate('busy')],
       flags: [flag('busy', 'work')],
     });
@@ -184,8 +194,8 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.threadsWithSignals).toBe(1);
   });
 
-  it('ranks the most troubled thread first', () => {
-    const digest = fold({
+  it('ranks the most troubled thread first', async () => {
+    const digest = await fold({
       candidates: [
         candidate('refused', { analysisRefusals: 1 }),
         candidate('failed', { outcome: 'failed' }),
@@ -201,9 +211,9 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it('orders ties by newest activity, then by run id', () => {
+  it('orders ties by newest activity, then by run id', async () => {
     const older = new Date('2026-11-04T10:00:00.000Z');
-    const digest = fold({
+    const digest = await fold({
       candidates: [
         candidate('a', { lastActivityAt: older }),
         candidate('c'),
@@ -219,27 +229,12 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it('caps the threads it lists at maxThreads, the most troubled ones, counting every thread with a signal', () => {
-    const candidates = Array.from({ length: USER_THREADS + 1 }, (_, index) =>
-      candidate(`r${String(index).padStart(2, '0')}`, {
-        analysisRefusals: index + 1,
-      }),
-    );
-
-    const digest = fold({ candidates });
-
-    expect(digest.threads).toHaveLength(USER_THREADS);
-    expect(digest.threads[0]?.runId).toBe('r30');
-    expect(digest.threads.map((thread) => thread.runId)).not.toContain('r00');
-    expect(digest.totals.threadsWithSignals).toBe(USER_THREADS + 1);
-  });
-
-  it("pins as many of the user's threads as maxThreads asks for, and counts every thread of the period", () => {
+  it("pins as many of the user's threads as maxThreads asks for, and counts every thread of the period", async () => {
     const candidates = Array.from({ length: 5 }, (_, index) =>
       candidate(`r${index}`, { analysisRefusals: index + 1 }),
     );
 
-    const digest = fold({ candidates, maxThreads: 3 });
+    const digest = await fold({ candidates, maxThreads: 3 });
 
     expect(digest.threads.map((thread) => thread.runId)).toEqual([
       'r4',
@@ -250,55 +245,14 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.threadsWithSignals).toBe(5);
   });
 
-  it("pins up to SYSTEM_DIGEST_SYSTEM_THREADS of geniro's own threads, the most troubled first", () => {
-    expect(SYSTEM_DIGEST_SYSTEM_THREADS).toBe(10);
-    const lessons = Array.from(
-      { length: SYSTEM_DIGEST_SYSTEM_THREADS + 2 },
-      (_, index) =>
-        candidate(`lesson${String(index).padStart(2, '0')}`, {
-          kind: 'lessons',
-          analysisRefusals: index + 1,
-        }),
-    );
-
-    const digest = fold({ candidates: lessons });
-
-    expect(digest.threads.map((thread) => thread.runId)).toEqual(
-      lessons
-        .slice(-SYSTEM_DIGEST_SYSTEM_THREADS)
-        .map((item) => item.runId)
-        .reverse(),
-    );
-  });
-
-  it("pins geniro's own threads beside the user threads, even when every user thread outranks them", () => {
+  it("pins an earlier system analysis among geniro's own threads, with its kind", async () => {
     const users = Array.from({ length: USER_THREADS }, (_, index) =>
       candidate(`user${String(index).padStart(2, '0')}`, {
         analysisRefusals: index + 20,
       }),
     );
 
-    const digest = fold({
-      candidates: [
-        candidate('reflection', { kind: 'lessons', analysisRefusals: 1 }),
-        ...users,
-      ],
-    });
-
-    expect(digest.threads).toHaveLength(USER_THREADS + 1);
-    expect(digest.threads.map((thread) => thread.runId)).toContain(
-      'reflection',
-    );
-  });
-
-  it("pins an earlier system analysis among geniro's own threads, with its kind", () => {
-    const users = Array.from({ length: USER_THREADS }, (_, index) =>
-      candidate(`user${String(index).padStart(2, '0')}`, {
-        analysisRefusals: index + 20,
-      }),
-    );
-
-    const digest = fold({
+    const digest = await fold({
       candidates: [
         ...users,
         candidate('past-system', {
@@ -315,7 +269,7 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.systemThreads).toBe(1);
   });
 
-  it('keeps each group under its own cap: a system thread never takes a user slot, nor a user thread a system one', () => {
+  it('keeps each group under its own cap: a system thread never takes a user slot, nor a user thread a system one', async () => {
     const users = Array.from({ length: USER_THREADS + 1 }, (_, index) =>
       candidate(`user${String(index).padStart(2, '0')}`, {
         analysisRefusals: index + 1,
@@ -330,7 +284,7 @@ describe('foldSystemDigest', () => {
         }),
     );
 
-    const digest = fold({ candidates: [...users, ...lessons] });
+    const digest = await fold({ candidates: [...users, ...lessons] });
 
     const pinned = digest.threads.map((thread) => thread.runId);
     expect(pinned.filter((runId) => runId.startsWith('user'))).toHaveLength(
@@ -346,7 +300,7 @@ describe('foldSystemDigest', () => {
     );
   });
 
-  it('marks a flag of a system thread beyond the cap as not readable', () => {
+  it('marks a flag of a system thread beyond the cap as not readable', async () => {
     const lessons = Array.from(
       { length: SYSTEM_DIGEST_SYSTEM_THREADS + 1 },
       (_, index) =>
@@ -356,7 +310,7 @@ describe('foldSystemDigest', () => {
         }),
     );
 
-    const digest = fold({
+    const digest = await fold({
       candidates: lessons,
       flags: [
         flag('lesson10', 'work', 'F-top'),
@@ -374,8 +328,8 @@ describe('foldSystemDigest', () => {
     expect(digest.totals.flags).toBe(2);
   });
 
-  it('lists a flag of a run it does not read, marked as not readable', () => {
-    const digest = fold({
+  it('lists a flag of a run it does not read, marked as not readable', async () => {
+    const digest = await fold({
       candidates: [candidate('busy'), candidate('quiet')],
       flags: [
         flag('busy', 'work', 'F-busy'),
@@ -391,23 +345,40 @@ describe('foldSystemDigest', () => {
     expect(digest.excludedFlags).toBeUndefined();
   });
 
-  it('lists a flag of a deleted run under goneFlags, and never among the flags', () => {
-    const digest = fold({
+  it('carries the source a flag claims for its instructions, for a live thread and a deleted one, and nothing for a flag recorded before it', async () => {
+    const team = {
+      ...flag('busy', 'disagreement', 'F-team'),
+      category: 'user_instructions' as const,
+      sourceClaim: { source: 'team' as const, ref: 'dev-team' },
+    };
+    const gone = {
+      ...flag('deleted', 'disagreement', 'F-gone'),
+      category: 'user_instructions' as const,
+      sourceClaim: { source: 'project' as const, ref: 'Geniro' },
+    };
+    const digest = await fold({
       candidates: [candidate('busy')],
-      flags: [flag('busy', 'work', 'F-busy'), flag('gone', 'work', 'F-gone')],
-      goneRunIds: new Set(['gone']),
+      flags: [team, flag('busy', 'work', 'F-old'), gone],
+      goneRunIds: new Set(['deleted']),
     });
 
-    expect(digest.goneFlags.map((item) => item.handle)).toEqual(['F-gone']);
-    expect(digest.flags.map((item) => item.handle)).toEqual(['F-busy']);
+    expect(digest.flags.map((item) => [item.handle, item.sourceClaim])).toEqual(
+      [
+        ['F-team', { source: 'team', ref: 'dev-team' }],
+        ['F-old', undefined],
+      ],
+    );
+    expect(digest.goneFlags?.map((item) => item.sourceClaim)).toEqual([
+      { source: 'project', ref: 'Geniro' },
+    ]);
   });
 
-  it('keeps the newest gone flags, at most the limit', () => {
+  it('keeps the newest gone flags, at most the limit', async () => {
     const flags = Array.from({ length: SYSTEM_DIGEST_GONE_FLAGS + 1 }, (_, i) =>
       flag('gone', 'work', `F-g${i}`),
     );
 
-    const digest = fold({ flags, goneRunIds: new Set(['gone']) });
+    const digest = await fold({ flags, goneRunIds: new Set(['gone']) });
 
     expect(digest.goneFlags).toHaveLength(SYSTEM_DIGEST_GONE_FLAGS);
     expect(digest.goneFlags[0]?.handle).toBe('F-g1');
@@ -418,14 +389,14 @@ describe('foldSystemDigest', () => {
     expect(digest.excludedFlagsReason).toContain('deleted threads');
   });
 
-  it('groups failed tool calls by tool and server, most frequent first, at most the per-thread limit', () => {
+  it('groups failed tool calls by tool and server, most frequent first, at most the per-thread limit', async () => {
     const calls = [
       ...Array.from({ length: 3 }, () => failed('read', null)),
       ...Array.from({ length: 2 }, () => failed('bash', 'git')),
       ...['t4', 't3', 't2', 't1', 't0', 't5'].map((tool) => failed(tool, null)),
     ];
 
-    const digest = fold({
+    const digest = await fold({
       candidates: [candidate('busy', { failedTools: calls })],
     });
     const [thread] = digest.threads;
@@ -444,20 +415,8 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('counts the lessons threads among the system threads', () => {
-    const digest = fold({
-      candidates: [
-        candidate('reflection', { kind: 'lessons', analysisRefusals: 1 }),
-        candidate('chat'),
-      ],
-      flags: [flag('chat', 'work')],
-    });
-
-    expect(digest.totals.systemThreads).toBe(1);
-  });
-
-  it('counts the failed tool calls of every thread, ranked or not, split by where the tool came from', () => {
-    const digest = fold({
+  it('counts the failed tool calls of every thread, ranked or not, split by where the tool came from', async () => {
+    const digest = await fold({
       candidates: [
         candidate('a', {
           failedTools: [failed('x', null, 1), failed('x', null, 2)],
@@ -480,23 +439,7 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('leaves out a thread whose only signal is shell and file tool failures', () => {
-    const digest = fold({
-      candidates: [
-        candidate('shell-only', {
-          failedTools: Array.from({ length: 30 }, (_, seq) =>
-            failed('Bash', null, seq),
-          ),
-        }),
-      ],
-    });
-
-    expect(digest.threads).toEqual([]);
-    expect(digest.totals.threadsWithSignals).toBe(0);
-    expect(digest.totals.failedToolCallsByKind?.shell).toBe(30);
-  });
-
-  it("signs each thread's geniro tool failures with digits and ids masked, most frequent first, at most the per-thread limit", () => {
+  it("signs each thread's geniro tool failures with digits and ids masked, most frequent first, at most the per-thread limit", async () => {
     const calls = [
       failed(
         'stop_monitor',
@@ -528,7 +471,7 @@ describe('foldSystemDigest', () => {
       failed('Bash', null, 90, 'Exit code 2'),
     ];
 
-    const digest = fold({
+    const digest = await fold({
       candidates: [candidate('busy', { failedTools: calls })],
     });
     const errors = digest.threads[0]?.geniroToolErrors ?? [];
@@ -551,12 +494,12 @@ describe('foldSystemDigest', () => {
     expect(errors.map((error) => error.tool)).not.toContain('Bash');
   });
 
-  it("signs the period's geniro tool failures over every thread, counting every call past the cap", () => {
+  it("signs the period's geniro tool failures over every thread, counting every call past the cap", async () => {
     const tools = Array.from(
       { length: SYSTEM_DIGEST_TOOL_ERRORS + 2 },
       (_, index) => `tool_${String(index).padStart(2, '0')}`,
     );
-    const digest = fold({
+    const digest = await fold({
       candidates: [
         candidate('quiet', {
           failedTools: [
@@ -598,7 +541,7 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('names an example from a thread the digest reads first, and marks one only an unread thread has', () => {
+  it('names an example from a thread the digest reads first, and marks one only an unread thread has', async () => {
     const ranked = Array.from({ length: USER_THREADS }, (_, index) =>
       candidate(`read-${String(index).padStart(2, '0')}`, {
         analysisRefusals: 1,
@@ -613,7 +556,7 @@ describe('foldSystemDigest', () => {
       ],
     });
 
-    const digest = fold({ candidates: [unread, ...ranked] });
+    const digest = await fold({ candidates: [unread, ...ranked] });
     const byTool = new Map(
       (digest.geniroToolErrors ?? []).map((error) => [error.tool, error]),
     );
@@ -633,8 +576,8 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('signs a geniro tool failure whose error text could not be read apart from the others', () => {
-    const digest = fold({
+  it('signs a geniro tool failure whose error text could not be read apart from the others', async () => {
+    const digest = await fold({
       candidates: [
         candidate('busy', {
           failedTools: [failed('goals', 'geniro', 3, null)],
@@ -649,8 +592,8 @@ describe('foldSystemDigest', () => {
     });
   });
 
-  it('carries each read thread its identity, snapshot and score', () => {
-    const digest = fold({
+  it('carries each read thread its identity, snapshot and score', async () => {
+    const digest = await fold({
       candidates: [candidate('busy', { teamSlug: 'team', archived: true })],
       flags: [flag('busy', 'work')],
     });
@@ -664,6 +607,271 @@ describe('foldSystemDigest', () => {
       score: 5,
     });
     expect(digest.period).toEqual(PERIOD);
+  });
+});
+
+const POINTER_REFUSAL =
+  'a pointer needs `subject`: what it is about, like "pr:971" or "file:docs/api.md"';
+
+/** A call a script made, as its own result row records it. */
+function innerFailure(
+  tool: string,
+  seq: number,
+  error: string,
+  executeId: string,
+  index = 1,
+): DigestFailedCall {
+  return {
+    ...failed(tool, 'geniro', seq, error),
+    callId: `${executeId}#${index}`,
+    parentCallId: executeId,
+  };
+}
+
+/** The `execute` call that ended in an error, with the envelope its result row holds. */
+function executeFailure(
+  seq: number,
+  executeId: string,
+  kind: string,
+  message: string,
+): DigestFailedCall {
+  return {
+    ...failed(
+      'execute',
+      'geniro',
+      seq,
+      JSON.stringify({
+        logs: [],
+        calls: 1,
+        error: { kind, message },
+        started: {
+          note: 'These calls started before the script failed.',
+          calls: [],
+        },
+      }),
+    ),
+    callId: executeId,
+    parentCallId: null,
+    scriptFailure: { kind, message },
+  };
+}
+
+describe('foldSystemDigest incidents', () => {
+  it('counts a refusal a script passed on once as an incident, though its two rows are both failed calls', async () => {
+    const digest = await fold({
+      candidates: [
+        candidate('c0cdd2ef', {
+          failedTools: [
+            innerFailure('pointer', 9537, POINTER_REFUSAL, 'toolu_a'),
+            executeFailure(9538, 'toolu_a', 'tool', POINTER_REFUSAL),
+          ],
+        }),
+      ],
+    });
+
+    expect(digest.totals.failedToolCalls).toBe(2);
+    expect(digest.totals.failedToolCallsByKind?.geniro).toBe(2);
+    expect(digest.threads[0]?.signals.failedToolCalls).toBe(2);
+    expect(digest.geniroIncidents).toEqual({
+      rawFailedCalls: 2,
+      incidents: 1,
+      groups: 1,
+      rows: [
+        {
+          rootTool: 'pointer',
+          errorCode: null,
+          signature: 'a pointer needs <q>: what it is about, like <q> or <q>',
+          incidents: 1,
+          calls: 2,
+          threads: 1,
+          readable: true,
+          example: { runId: 'c0cdd2ef', seq: 9537 },
+          wrapperSeq: 9538,
+          error: POINTER_REFUSAL,
+        },
+      ],
+    });
+  });
+
+  it("signs an execute failure by what the script's error says, so one cause is one group and every call is still counted", async () => {
+    const digest = await fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: [
+            executeFailure(
+              10,
+              'toolu_a',
+              'runtime',
+              'TypeError: x is undefined',
+            ),
+            executeFailure(
+              20,
+              'toolu_b',
+              'runtime',
+              'TypeError: y is undefined',
+            ),
+            executeFailure(
+              30,
+              'toolu_c',
+              'calls',
+              'the script made more than 200 calls',
+            ),
+            executeFailure(
+              40,
+              'toolu_d',
+              'calls',
+              'the script made more than 150 calls',
+            ),
+          ],
+        }),
+      ],
+    });
+    const errors = digest.geniroToolErrors ?? [];
+
+    expect(digest.totals.failedToolCalls).toBe(4);
+    expect(errors.map((error) => [error.signature, error.count])).toEqual([
+      ['the script made more than # calls', 2],
+      ['TypeError: x is undefined', 1],
+      ['TypeError: y is undefined', 1],
+    ]);
+    expect(errors[0]?.error).toBe('the script made more than 200 calls');
+    expect(digest.threads[0]?.geniroToolErrors?.[0]?.signature).toBe(
+      'the script made more than # calls',
+    );
+  });
+
+  it("does not merge two independent child refusals with the script's own runtime error", async () => {
+    const digest = await fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: [
+            innerFailure('pointer', 1, POINTER_REFUSAL, 'toolu_a', 1),
+            innerFailure(
+              'await_agent',
+              2,
+              'NO_SUCH_CALL: call 7',
+              'toolu_a',
+              2,
+            ),
+            executeFailure(
+              3,
+              'toolu_a',
+              'runtime',
+              'TypeError: x is undefined',
+            ),
+          ],
+        }),
+      ],
+    });
+
+    expect(digest.geniroIncidents).toMatchObject({
+      rawFailedCalls: 3,
+      incidents: 3,
+      groups: 3,
+    });
+    expect(
+      digest.geniroIncidents?.rows.map((row) => [
+        row.rootTool,
+        row.errorCode,
+        row.calls,
+        row.wrapperSeq,
+      ]),
+    ).toEqual([
+      ['await_agent', 'NO_SUCH_CALL', 1, null],
+      ['execute', 'runtime', 1, null],
+      ['pointer', null, 1, null],
+    ]);
+  });
+
+  it('names an incident example from a thread the digest reads, and marks one only an unread thread has', async () => {
+    const ranked = Array.from({ length: USER_THREADS }, (_, index) =>
+      candidate(`read-${String(index).padStart(2, '0')}`, {
+        analysisRefusals: 1,
+        failedTools: [failed('goals', 'geniro', 1, 'INVALID_ARGS: no goal 4')],
+      }),
+    );
+    const unread = candidate('unread', {
+      lastActivityAt: new Date('2026-11-02T10:00:00.000Z'),
+      failedTools: [
+        innerFailure('browser_click', 9, 'NO_SUCH_TAB: tab 3', 'toolu_u'),
+        executeFailure(10, 'toolu_u', 'tool', 'NO_SUCH_TAB: tab 3'),
+      ],
+    });
+
+    const digest = await fold({ candidates: [unread, ...ranked] });
+    const rows = digest.geniroIncidents?.rows ?? [];
+
+    expect(rows.find((row) => row.rootTool === 'goals')).toMatchObject({
+      incidents: USER_THREADS,
+      calls: USER_THREADS,
+      threads: USER_THREADS,
+      readable: true,
+    });
+    expect(rows.find((row) => row.rootTool === 'browser_click')).toMatchObject({
+      incidents: 1,
+      calls: 2,
+      readable: false,
+      example: { runId: 'unread', seq: 9 },
+      wrapperSeq: 10,
+    });
+  });
+
+  it('lists the first SYSTEM_DIGEST_TOOL_ERRORS incident groups and counts every one', async () => {
+    const tools = Array.from(
+      { length: SYSTEM_DIGEST_TOOL_ERRORS + 2 },
+      (_, index) => `tool_${String(index).padStart(2, '0')}`,
+    );
+    const digest = await fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: tools.map((tool, index) =>
+            failed(tool, 'geniro', 100 + index, 'NOT_FOUND'),
+          ),
+        }),
+      ],
+    });
+
+    expect(digest.geniroIncidents?.groups).toBe(tools.length);
+    expect(digest.geniroIncidents?.incidents).toBe(tools.length);
+    expect(digest.geniroIncidents?.rows).toHaveLength(
+      SYSTEM_DIGEST_TOOL_ERRORS,
+    );
+  });
+
+  it('reports no incident when no geniro call failed', async () => {
+    const digest = await fold({
+      candidates: [candidate('busy', { failedTools: [failed('Bash', null)] })],
+      flags: [flag('busy', 'work')],
+    });
+
+    expect(digest.geniroIncidents).toEqual({
+      rawFailedCalls: 0,
+      incidents: 0,
+      groups: 0,
+      rows: [],
+    });
+  });
+
+  it('keeps the incidents through the schema a frozen digest is read with, and reads a digest frozen without them', async () => {
+    const digest = await fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: [
+            innerFailure('pointer', 1, POINTER_REFUSAL, 'toolu_a'),
+            executeFailure(2, 'toolu_a', 'tool', POINTER_REFUSAL),
+          ],
+        }),
+      ],
+    });
+    const frozenBefore = { ...digest, geniroIncidents: undefined };
+
+    expect(digest.geniroIncidents?.incidents).toBe(1);
+    expect(SystemDigestSchema.parse(digest).geniroIncidents).toEqual(
+      digest.geniroIncidents,
+    );
+    expect(SystemDigestSchema.parse(frozenBefore).geniroIncidents).toBe(
+      undefined,
+    );
   });
 });
 

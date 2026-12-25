@@ -1,5 +1,6 @@
 import {
   Clock,
+  GitCommitHorizontal,
   History,
   Inbox,
   type LucideIcon,
@@ -11,9 +12,11 @@ import {
   Wallet,
   Wrench,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
+  AgentIdentityCapability,
   FigureSpread,
   MemberAssessmentEntry,
   MemberAssessmentEntryItemsInnerStatusEnum,
@@ -140,7 +143,7 @@ function perRunFigure(
   };
 }
 
-/** The six figures the member's Results tab opens with: totals, then the measured work. */
+/** The seven figures the member's Results tab opens with: totals, then the measured work. */
 export function resultReadings(row: TeamStatsMember): MemberReading[] {
   const work = row.work === null ? null : workReadings(row.work);
   const measured = (key: string): string =>
@@ -167,6 +170,13 @@ export function resultReadings(row: TeamStatsMember): MemberReading[] {
       icon: MessagesSquare,
       label: 'Turns',
       value: formatCount(row.turns),
+    },
+    {
+      key: 'commits',
+      icon: GitCommitHorizontal,
+      label: 'Commits',
+      value: formatCount(row.commits),
+      title: 'Commits it made in the team’s runs, marked with its name',
     },
     {
       key: 'clean',
@@ -283,7 +293,9 @@ function ReadingTile({
   );
 }
 
-/** The figures as one hairline grid of three columns. */
+const FIGURE_COLUMNS = 3;
+
+/** The figures as one hairline grid of three columns; the last row's empty cells stay on the card's ground. */
 function FigureGrid({
   readings,
   label,
@@ -291,6 +303,8 @@ function FigureGrid({
   readings: readonly MemberReading[];
   label: string;
 }): React.JSX.Element {
+  const spare =
+    (FIGURE_COLUMNS - (readings.length % FIGURE_COLUMNS)) % FIGURE_COLUMNS;
   return (
     <dl
       aria-label={label}
@@ -298,15 +312,21 @@ function FigureGrid({
       {readings.map((reading) => (
         <ReadingTile key={reading.key} reading={reading} />
       ))}
+      {Array.from({ length: spare }, (_, index) => (
+        <div key={`spare-${index}`} aria-hidden className="bg-card" />
+      ))}
     </dl>
   );
 }
 
-function judgeText(judge: MemberAssessmentEntry['judge']): string | null {
+function judgeText(
+  judge: MemberAssessmentEntry['judge'],
+  identities: readonly AgentIdentityCapability[],
+): string | null {
   if (judge.agent === null) {
     return null;
   }
-  return `judged by ${judge.agent}${judge.model === null ? '' : ` · ${judge.model}`}`;
+  return `judged by ${agentShortName(identities, judge.agent)}${judge.model === null ? '' : ` · ${judge.model}`}`;
 }
 
 function AssessmentDetail({
@@ -315,7 +335,8 @@ function AssessmentDetail({
   entry: MemberAssessmentEntry;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const judge = judgeText(entry.judge);
+  const identities = useContext(AgentIdentityContext);
+  const judge = judgeText(entry.judge, identities);
   return (
     <div data-slot="member-assessment" className="flex flex-col gap-2">
       <div className="flex flex-col gap-1">

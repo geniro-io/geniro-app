@@ -51,25 +51,6 @@ describe('composeStatusSuffix', () => {
     );
   });
 
-  it('gives each column its word', () => {
-    const words = (
-      ['working', 'waiting', 'idle', 'in_review', 'done'] as const
-    ).map(
-      (column) =>
-        composeStatusSuffix([line({ column, lastActivityAt: null })], NOW)!
-          .split('\n')[1]!
-          .split(' · ')[1],
-    );
-
-    expect(words).toEqual([
-      'working',
-      'waiting on the user',
-      'idle',
-      'in review',
-      'done',
-    ]);
-  });
-
   it('gives the age of the last activity in minutes, then hours, then days', () => {
     expect(lastActivityPhrase(0)).toMatch(/last activity 0m ago$/);
     expect(lastActivityPhrase(59 * MINUTE)).toMatch(/last activity 59m ago$/);

@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import {
+  clearSecrets,
+  registerSecret,
+} from '../../../diagnostics/utils/redact';
 import {
   MEMORY_RESULT_PREFACE,
   MEMORY_SEARCH_DEFAULT,
@@ -72,6 +76,22 @@ describe('readMemorySearchArgs', () => {
 });
 
 describe('memorySearchResultText', () => {
+  afterEach(() => {
+    clearSecrets();
+  });
+
+  it('masks a secret of a long title before cutting it, so none of it shows', () => {
+    const secret = 'sk-search-secret-0123456789';
+    registerSecret(secret, 'late');
+
+    const text = memorySearchResultText('x', [
+      { ...HIT, title: `${'a'.repeat(100)} ${secret} and the rest` },
+    ]);
+
+    expect(text).toContain('‹late redacted›');
+    expect(text).not.toContain(secret.slice(0, 8));
+  });
+
   it('leads the hits with the data-not-instructions line', () => {
     expect(memorySearchResultText('loopback', [HIT])).toBe(
       [
@@ -79,12 +99,6 @@ describe('memorySearchResultText', () => {
         '- m1 (rev 1, global, project) — Daemon binds loopback: 127.0.0.1 only.',
         'Read whole entries with memory_read.',
       ].join('\n'),
-    );
-  });
-
-  it('says plainly when nothing matches', () => {
-    expect(memorySearchResultText('zzz', [])).toMatch(
-      /^No memory matches "zzz"/,
     );
   });
 

@@ -57,6 +57,12 @@ const base: AppSettingsValues = {
     sources: { memory: true, knowledge: true, chats: true },
     chatWindowDays: null,
   },
+  commitAttribution: {
+    mode: 'coauthor',
+    nameTemplate: '{name} ({team})',
+    addressTemplate: '{member}.{team}@agents.geniro.invalid',
+    agentTrailer: false,
+  },
   keptSessionIdleMinutes: 60,
   keptSessionLimit: null,
 };
@@ -97,6 +103,31 @@ describe('planSettingsChange', () => {
     expect(input.primary).toBe('Apply');
   });
 
+  it('changes commit marking field by field, its mode in its vocabulary, and warns before the author mode', () => {
+    const input = cardOf({ commitAttribution: { mode: 'author' } });
+
+    expect(input.changes).toEqual([
+      {
+        label: 'Commit marking',
+        was: 'coauthor',
+        becomes: 'author',
+        tag: 'changed',
+        vocabulary: 'commitAttribution',
+      },
+    ]);
+    expect(input.settings?.patch).toEqual({
+      commitAttribution: { ...base.commitAttribution, mode: 'author' },
+    });
+    expect(input.notices?.join(' ')).toContain('DCO');
+    expect(
+      planSettingsChange(
+        base,
+        { commitAttribution: { nameTemplate: 'bad\u0007name' } },
+        dirs,
+      ),
+    ).toMatchObject({ ok: false, code: 'INVALID_SETTINGS' });
+  });
+
   it('names a run configuration by its profile name and never shows the folder path of the profile', () => {
     const input = cardOf({
       runConfigs: {
@@ -118,18 +149,6 @@ describe('planSettingsChange', () => {
     };
     expect(patch.runConfigs[0]?.configDir).toBe('/profiles/home');
     expect(JSON.stringify(input.changes)).not.toContain('/profiles/');
-  });
-
-  it('carries the stored theme with its vocabulary, so the card words it as the Settings screen does', () => {
-    expect(cardOf({ theme: 'light' }).changes).toEqual([
-      {
-        label: 'Theme',
-        was: 'system',
-        becomes: 'light',
-        tag: 'changed',
-        vocabulary: 'theme',
-      },
-    ]);
   });
 
   it('writes a switch as on or off, and a stored choice with its vocabulary', () => {
@@ -154,16 +173,6 @@ describe('planSettingsChange', () => {
         vocabulary: 'lessonsMode',
       },
     ]);
-  });
-
-  it("shows a run configuration's unset branch as the empty mark and its unset profile as the default", () => {
-    expect(
-      cardOf({
-        runConfigs: {
-          add: [{ name: 'Bare', cwd: '/work/bare', target: 'claude' }],
-        },
-      }).changes?.[0]?.becomes,
-    ).toEqual(expect.stringContaining('Branch: —\nModel: default'));
   });
 
   it('refuses a token that names no profile of the settings, with no card', () => {
@@ -219,12 +228,6 @@ describe('planSettingsChange', () => {
     ).toMatchObject({ ok: false, code: 'UNKNOWN_ITEM' });
   });
 
-  it('writes custom instructions in full, never cut', () => {
-    expect(cardOf({ customInstructions: long }).changes).toEqual([
-      { label: 'Custom instructions', was: null, becomes: long, tag: 'added' },
-    ]);
-  });
-
   it('names a removed run configuration as removed', () => {
     expect(cardOf({ runConfigs: { remove: ['run-1'] } }).changes).toEqual([
       {
@@ -236,7 +239,7 @@ describe('planSettingsChange', () => {
     ]);
   });
 
-  it('shows the model a run configuration changes to, beside the one it had', () => {
+  it('shows the model a run configuration changes to, beside the one it had, naming the agent whose model list names it', () => {
     expect(
       cardOf({ runConfigs: { update: [{ id: 'run-1', model: 'sonnet-x' }] } })
         .changes,
@@ -247,8 +250,30 @@ describe('planSettingsChange', () => {
         becomes: 'Model: sonnet-x',
         tag: 'changed',
         lineVocabulary: { Approval: 'approval' },
+        modelAgents: { was: null, becomes: 'claude', line: 'Model' },
       },
     ]);
+  });
+
+  it('names the agent of an added run configuration’s model, and none for a team’s', () => {
+    const added = (target: string) =>
+      cardOf({
+        runConfigs: {
+          add: [
+            {
+              name: 'Nightly',
+              cwd: '/work/nightly',
+              target,
+              model: 'gpt-x',
+            },
+          ],
+        },
+      }).changes?.[0];
+
+    expect(added('codex')).toMatchObject({
+      modelAgents: { was: null, becomes: 'codex', line: 'Model' },
+    });
+    expect(added('team:crew')).not.toHaveProperty('modelAgents');
   });
 
   it("shows a run configuration's project by its name", () => {

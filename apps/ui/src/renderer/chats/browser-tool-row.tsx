@@ -5,6 +5,7 @@ import {
   Cookie,
   FileText,
   Globe,
+  Hourglass,
   Keyboard,
   ListChecks,
   MousePointerClick,
@@ -17,6 +18,7 @@ import {
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { type GeniroBrowserTool, geniroBrowserToolOf } from './geniro-tool';
@@ -26,7 +28,6 @@ import {
   resultTextOf,
   toolCallArgsOf,
 } from './tool-result-text';
-import { plural } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
 import { payloadString } from './transcript-payload';
 
@@ -47,6 +48,10 @@ export interface BrowserToolEntry {
   ownLabel: string | null;
   /** The name a label call gave its tab. */
   name: string | null;
+  /** What `browser_wait_for` waited for, worded. */
+  waitedFor: string | null;
+  /** How that wait ended; null while it runs. */
+  waitOutcome: string | null;
   /** The open was put to the user as a card instead of being run. */
   waitingForApproval: boolean;
   /** The first line of a refusal; null when the call did not fail. */
@@ -57,6 +62,34 @@ const WAITING_FOR_APPROVAL = 'Waiting for the user to approve';
 
 function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/** The longest text of a page the row quotes, so a second condition stays in sight. */
+const WAITED_TEXT_MAX = 80;
+
+const quotedText = (text: string): string =>
+  `“${text.length > WAITED_TEXT_MAX ? `${text.slice(0, WAITED_TEXT_MAX).trimEnd()}…` : text}”`;
+
+/** Every condition of the wait: it ends only once all of them hold. */
+function waitedForOf(args: Record<string, unknown>): string | null {
+  const text = readString(args.text);
+  const gone = readString(args.gone);
+  const conditions = [
+    text === null ? null : quotedText(text),
+    gone === null ? null : `${quotedText(gone)} to go`,
+    readString(args.expression) === null ? null : 'a condition',
+  ].filter((condition) => condition !== null);
+  return conditions.length === 0 ? null : conditions.join(' and ');
+}
+
+const WAIT_OUTCOME = /(?:^|\n)(Met|Not met) after ([\d.]+) s[.:]/;
+
+function waitOutcomeOf(text: string): string | null {
+  const found = WAIT_OUTCOME.exec(text);
+  if (found === null) {
+    return null;
+  }
+  return found[1] === 'Met' ? `${found[2]} s` : `not met in ${found[2]} s`;
 }
 
 function hostOf(url: string | null): string | null {
@@ -77,7 +110,9 @@ function hostOf(url: string | null): string | null {
  *
  * TWIN PARSER: the argument names of the schemas in
  * `apps/daemon/src/v1/mcp/tools/browser-<tool>/` (`url`, `tab`, `ref`, `key`,
- * `cookies`, `ownCookies.label`) and the `Tab: <id>` line
+ * `cookies`, `ownCookies.label`, `text`, `gone`, `expression`), the `Met after`
+ * and `Not met after` sentences of `waitFor` (`main/browser/browser-agent.ts`)
+ * and the `Tab: <id>` line
  * `browserDoneText` (`browser-shared/browser-outcome.ts`) adds, and the
  * `Waiting for the user to approve <host>` sentence of `browserStoppedText`.
  */
@@ -107,6 +142,8 @@ export function browserToolEntryOf(pair: ToolPair): BrowserToolEntry | null {
     cookies,
     ownLabel: readString(ownCookies?.label),
     name: readString(args.name),
+    waitedFor: tool === 'browser_wait_for' ? waitedForOf(args) : null,
+    waitOutcome: tool === 'browser_wait_for' ? waitOutcomeOf(text) : null,
     waitingForApproval: text.startsWith(WAITING_FOR_APPROVAL),
     failure: failed && text !== '' ? refusalReason(text) : null,
   };
@@ -123,6 +160,7 @@ const TOOL_ICON = {
   browser_scroll: ArrowDownUp,
   browser_console: Terminal,
   browser_evaluate: Code,
+  browser_wait_for: Hourglass,
   browser_tabs: PanelTop,
   browser_label_tab: Tag,
   browser_close: X,
@@ -213,6 +251,12 @@ function wordsOf(
         object: null,
         aside: null,
       };
+    case 'browser_wait_for':
+      return {
+        verb: on('Waited for', 'Waiting for'),
+        object: entry.waitedFor,
+        aside: entry.waitOutcome,
+      };
     case 'browser_tabs':
       return {
         verb: on('Listed tabs', 'Listing tabs'),
@@ -274,38 +318,60 @@ export function BrowserToolRow({
   const failed = status === 'error';
   const Icon = TOOL_ICON[entry.tool];
   const words = wordsOf(entry, running);
+  // A wait's conditions may take several lines, so its row flows as text and the spinner never leaves the last word.
+  const flows = entry.waitedFor !== null;
+  const spins = running && flows;
   return (
     <div
       data-role="browser-tool"
       data-browser-tool={entry.tool}
-      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 py-0.5 text-xs text-muted-foreground">
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      className={cn(
+        'min-w-0 py-0.5 text-xs text-muted-foreground',
+        flows
+          ? 'wrap-anywhere'
+          : 'flex flex-wrap items-center gap-x-1.5 gap-y-0.5',
+      )}>
+      <Icon
+        aria-hidden="true"
+        className={cn('size-3.5 shrink-0', flows && 'mr-1.5 inline-block')}
+      />
       <span className={cn('font-medium', failed && 'text-destructive')}>
         {words.verb}
       </span>{' '}
       {words.object === null ? null : (
         <>
-          <span className="min-w-0 truncate font-mono text-primary">
-            {words.object}
+          <span
+            className={cn(
+              'min-w-0 font-mono text-primary',
+              !flows && 'truncate',
+            )}>
+            {spins ? (
+              <>
+                {words.object.slice(0, -1)}
+                <span className="whitespace-nowrap">
+                  {words.object.slice(-1)} <Spinner className="align-middle" />
+                </span>
+              </>
+            ) : (
+              words.object
+            )}
           </span>{' '}
         </>
       )}
       {words.aside === null || failed ? null : (
         <>
-          <span className="text-muted-foreground/70">({words.aside})</span>{' '}
+          <span>({words.aside})</span>{' '}
         </>
       )}
       {failed && entry.failure !== null ? (
         <>
-          <span className="min-w-0 truncate text-muted-foreground/70">
-            {entry.failure}
+          <span className={cn('min-w-0', !flows && 'truncate')}>
+            {flows ? `— ${entry.failure}` : entry.failure}
           </span>{' '}
         </>
       ) : null}
-      {running ? <Spinner /> : null}
-      {status === 'stopped' ? (
-        <span className="text-muted-foreground/70">no result</span>
-      ) : null}
+      {running && !spins ? <Spinner /> : null}
+      {status === 'stopped' ? <span>no result</span> : null}
       {pane === null || running || entry.tool === 'browser_close' ? null : (
         <Button
           type="button"

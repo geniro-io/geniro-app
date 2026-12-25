@@ -407,6 +407,39 @@ describe('removeWorktreeOnRequest', () => {
   );
 
   it(
+    "keeps a finished card's worktree holding another repository, and says so",
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      cleanRepoAt(join(made.path, 'new-service'), 'server.txt');
+
+      const outcome = await removeWorktreeOnRequest('t1', allFinished);
+
+      expect(outcome.removed).toBe(false);
+      expect(outcome.reason).toMatch(/another git repository/);
+      expect(existsSync(join(made.path, 'new-service', 'server.txt'))).toBe(
+        true,
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'keeps a locked worktree, and gives git’s reason rather than the command it ran',
+    async () => {
+      const path = strayAt('stray', 'feat/stray');
+      git(repo, 'worktree', 'lock', '--reason', 'on a shared disk', path);
+
+      const outcome = await removeWorktreeOnRequest('stray', allFinished);
+
+      expect(outcome.removed).toBe(false);
+      expect(outcome.reason).toContain('on a shared disk');
+      expect(outcome.reason).not.toContain(path);
+      expect(existsSync(path)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'keeps a worktree on a detached HEAD, whose commits could be lost',
     async () => {
       const path = strayAt('stray', 'feat/stray');

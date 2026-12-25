@@ -8,7 +8,11 @@ import type {
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { AnalysisTurn, RecommendationItem } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
-import { moveOrderRefusal } from '../utils/recommendations-card';
+import {
+  type MovedRuleCheck,
+  moveOrderRefusal,
+  ruleMoveRefusal,
+} from '../utils/recommendations-card';
 import { KnowledgeItemsService } from './knowledge-items.service';
 
 const TURN = { analysisRunId: 'analysis' } as AnalysisTurn;
@@ -288,6 +292,163 @@ describe('moveOrderRefusal', () => {
         'analysis',
         apply,
         ['R-1'],
+      ),
+    ).resolves.toMatchObject({ error: 'RECOMMENDATIONS_NOT_FOUND' });
+  });
+});
+
+describe('ruleMoveRefusal', () => {
+  const RULE_OUT = item({ id: 'W-1', target: 'team', location: 'team' });
+  const RULE_IN = item({
+    id: 'P-1',
+    target: 'project',
+    location: 'p1',
+    movesWith: 'W-1',
+  });
+  const apply = { cardSeq: CARD_SEQ, ids: ['W-1', 'P-1'] };
+  const APPLIED = [[{ id: 'P-1', status: 'applied' }]];
+  function check(
+    written: string[],
+    holds = true,
+    caller: MovedRuleCheck['caller'] = 'analysis',
+  ) {
+    return {
+      caller,
+      written: vi.fn(async () => new Set(written)),
+      holds: vi.fn(async () => holds),
+    };
+  }
+  function refusal(
+    marks: { id: string; status: string }[][],
+    ruleMoves: MovedRuleCheck,
+    items = [RULE_OUT, RULE_IN],
+    ids = ['W-1'],
+  ) {
+    return ruleMoveRefusal(
+      dao({ items, marks }),
+      'analysis',
+      apply,
+      ids,
+      undefined,
+      ruleMoves,
+    );
+  }
+
+  it('lets the rule leave the team when its text stands in the project, marked or not', async () => {
+    const unmarked = check([]);
+    await expect(refusal([], unmarked)).resolves.toBeNull();
+    expect(unmarked.holds).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'P-1' }),
+      null,
+    );
+    expect(unmarked.written).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['nothing is marked or logged', []],
+    ['the project half failed', [[{ id: 'P-1', status: 'failed' }]]],
+  ])(
+    'keeps the rule in the team, the project half first, while its text is missing and %s',
+    async (_name, marks) => {
+      const ruleMoves = check([], false);
+      await expect(refusal(marks, ruleMoves)).resolves.toMatchObject({
+        error: 'MOVE_RULE_FIRST',
+      });
+      expect(ruleMoves.written).toHaveBeenCalledWith('analysis', CARD_SEQ);
+    },
+  );
+
+  it.each([
+    ['marked applied', APPLIED, []],
+    ['logged under the card', [], ['P-1']],
+  ])(
+    'keeps the rule in the team when the project half is %s but its text is missing',
+    async (_name, marks, written) => {
+      const result = await refusal(marks, check(written, false));
+      expect(result).toMatchObject({ error: 'MOVE_RULE_TEXT_MISSING' });
+      expect(result?.message).toContain(
+        "the project's instructions do not hold its text",
+      );
+    },
+  );
+
+  it('asks for an overlay’s text under the card’s team, and names the overlay', async () => {
+    const overlay = { ...RULE_IN, id: 'O-1', target: 'overlay' as const };
+    const ruleMoves = check([], false);
+    const items = [RULE_OUT, overlay];
+    const result = await ruleMoveRefusal(
+      {
+        ...dao({ items }),
+        rowAtSeq: async () => ({
+          kind: 'recommendations',
+          payload: JSON.stringify({
+            sourceRunId: 'source',
+            sourceKind: 'team',
+            timing: null,
+            items,
+            team: { slug: 'dev', hash: 'h' },
+          }),
+        }),
+      } as unknown as ItemDao,
+      'analysis',
+      apply,
+      ['W-1'],
+      undefined,
+      ruleMoves,
+    );
+    expect(result).toMatchObject({ error: 'MOVE_RULE_FIRST' });
+    expect(result?.message).toContain("the project's overlay does not hold");
+    expect(ruleMoves.holds).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'O-1' }),
+      'dev',
+    );
+  });
+
+  it.each([
+    ['MOVE_RULE_FIRST', []],
+    ['MOVE_RULE_TEXT_MISSING', APPLIED],
+  ])(
+    'words %s for the caller: a propose_team card only for a builder chat',
+    async (error, marks) => {
+      const analysis = await refusal(marks, check([], false));
+      const builder = await refusal(marks, check([], false, 'builder'));
+      expect(analysis).toMatchObject({ error });
+      expect(builder).toMatchObject({ error });
+      expect(analysis?.message).not.toContain('propose_team');
+      expect(builder?.message).toContain('propose_team');
+    },
+  );
+
+  it('leaves a card carrying both halves to the check where it is raised', async () => {
+    const ruleMoves = check([], false, 'builder');
+    await expect(
+      refusal([], ruleMoves, [RULE_OUT, RULE_IN], ['W-1', 'P-1']),
+    ).resolves.toBeNull();
+    expect(ruleMoves.holds).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unreadable card alone when its Apply took no project or overlay half', async () => {
+    await expect(
+      ruleMoveRefusal(
+        { rowAtSeq: async () => null } as unknown as ItemDao,
+        'analysis',
+        { cardSeq: CARD_SEQ, ids: ['W-1'] },
+        ['W-1'],
+        undefined,
+        check([]),
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it('keeps the rule when the card cannot be read', async () => {
+    await expect(
+      ruleMoveRefusal(
+        { rowAtSeq: async () => null } as unknown as ItemDao,
+        'analysis',
+        apply,
+        ['W-1'],
+        undefined,
+        check([]),
       ),
     ).resolves.toMatchObject({ error: 'RECOMMENDATIONS_NOT_FOUND' });
   });

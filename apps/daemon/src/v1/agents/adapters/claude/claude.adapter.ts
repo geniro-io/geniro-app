@@ -58,13 +58,16 @@ import type {
   DeleteSessionTranscriptResult,
   FollowUpMessage,
   InstalledApprovalSupport,
+  LoadedPlugin,
   NativeMemoryReading,
+  NextTurnExtras,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
   ScriptHook,
   ScriptHookedAction,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
+  SessionHoldsMessageInput,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -128,6 +131,7 @@ import {
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
   CLAUDE_KEYCHAIN_SERVICE,
+  CLAUDE_LOCAL_SETTINGS_FILE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MANAGED_SETTINGS_FILE,
   CLAUDE_MCP_ADD_ARGS,
@@ -182,6 +186,7 @@ import {
   CLAUDE_SKIP_PERMISSIONS_FLAG,
   CLAUDE_STRICT_MCP_CONFIG_FLAG,
   CLAUDE_SYSTEM_PROMPT_INLINE_MAX_BYTES,
+  CLAUDE_TASK_LIST_TOOLS,
   CLAUDE_THINKING_DISPLAY_ACCEPTED,
   CLAUDE_THINKING_DISPLAY_ARGS,
   CLAUDE_THINKING_DISPLAY_PROBE_ARGS,
@@ -205,6 +210,11 @@ import {
   announceAssignedSession,
   ClaudeTurnDriver,
 } from './claude-turn.driver';
+import {
+  answeringPluginNotices,
+  answeringPluginsOn,
+  mainLocalSettingsPath,
+} from './utils/claude-answering-plugins.utils';
 import {
   codeModeModelRefusal,
   codeModeParameter,
@@ -233,6 +243,7 @@ import {
   isFastModeCapable,
 } from './utils/claude-fast-mode.utils';
 import { buildImageBlocks } from './utils/claude-images.utils';
+import { ClaudeLoadedHooks } from './utils/claude-loaded-hooks.utils';
 import {
   sweepStaleTurnMcpConfigs,
   writeTurnMcpConfig,
@@ -287,22 +298,25 @@ import {
   withResponse,
 } from './utils/claude-question.utils';
 import { ClaudeQuestionLeadIn } from './utils/claude-question-lead-in.utils';
+import { inClaudeTempRoot } from './utils/claude-scratchpad.utils';
 import {
   heldSessionContext,
   hostContextDocument,
+  textDocument,
 } from './utils/claude-session-context.utils';
 import {
   carryClaudeSession,
   claudeProjectDirName,
   deleteClaudeSession,
-  findSessionFile,
   listClaudeSessions,
+  readClaudeMessageIds,
   readClaudeSessionHistory,
 } from './utils/claude-sessions.utils';
 import {
   type ClaudeAllowedMcpServer,
   claudeSettingsArgs,
 } from './utils/claude-settings.utils';
+import { ClaudeCodeModeNotice } from './utils/claude-start-refusal.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
 import {
   sweepStaleTurnSystemPrompts,
@@ -314,9 +328,7 @@ import {
 } from './utils/claude-title.utils';
 import {
   type ClaudePluginHooks,
-  enabledPluginKeysOf,
   hookingPolicyOf,
-  pluginInstallsOf,
   toolHooksOf,
 } from './utils/claude-tool-hooks.utils';
 import {
@@ -399,10 +411,10 @@ export class ClaudeAdapter extends AgentAdapter {
       },
       identity: {
         displayName: 'Claude',
-        shortName: 'claude',
-        summary: 'Anthropic Claude, driven headlessly via the claude CLI.',
+        shortName: 'Claude',
+        summary: 'Anthropic Claude, driven headlessly via the Claude CLI.',
         details: [
-          'Runs one turn per member, headlessly through the claude CLI.',
+          'Runs one turn per member, headlessly through the Claude CLI.',
           'Tool approvals are per member — set the member to auto or ask.',
           'Model is configurable per member (empty = the CLI default).',
         ],
@@ -483,7 +495,7 @@ export class ClaudeAdapter extends AgentAdapter {
        */
       hostQuestionDeferredReason: null,
       resumeKeepsInstructionsReason:
-        'a resumed claude session keeps the system prompt its transcript recorded when it started (its prompt_snapshot) and sends nothing of a new --append-system-prompt (measured on 2.1.331)',
+        'a resumed Claude session keeps the system prompt its transcript recorded when it started (its prompt_snapshot) and sends nothing of a new --append-system-prompt (measured on 2.1.331)',
       // MEASURED on 2.1.295 (2026-10-21) against a stub MCP server: a call
       // under `default` and `acceptEdits` is held for permission (answered on
       // the stdio permission channel), and `plan` refuses it outright.
@@ -516,11 +528,13 @@ export class ClaudeAdapter extends AgentAdapter {
         // each runs on a kept process (`canHostSession`). A backgrounded
         // command holds nothing.
         agentNote:
-          '## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they report, and you are started again automatically with their results. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never start a background timer to check on them, never read their output files, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. Background COMMANDS are different: they are not waited for — run a command whose result you need in the foreground.',
+          "## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they report, and you are started again automatically with their results. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never start a background timer to check on them, never read their output files, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. Background COMMANDS are different: they are not waited for — run a command whose result you need in the foreground, or, when it outlasts the foreground limit, wait for its end with Geniro's `monitor` where you have it, never with a loop of checks.",
+        stretchEndUnreportedReason: null,
       },
       // The Artifact tool, whose reply carries the published page's URL.
       artifactToolNames: ['Artifact'],
       codeModeCallIdPrefix: CLAUDE_CODE_MODE_CALL_ID_PREFIX,
+      taskListTools: CLAUDE_TASK_LIST_TOOLS,
       approval: {
         /** Every `--permission-mode` value the CLI exposes, plus the `auto` bypass. */
         modes: ['auto', 'ask', 'acceptEdits', 'plan'],
@@ -548,7 +562,7 @@ export class ClaudeAdapter extends AgentAdapter {
             to: 'ask',
             /** `acceptEdits` still runs on a probed FAIL — every edit just asks first. */
             reason:
-              "installed claude does not support acceptEdits — this turn runs as 'ask'",
+              "installed Claude does not support acceptEdits — this turn runs as 'ask'",
           },
         },
         /** Four honoured modes — the sole-mode collapse never applies to claude. */
@@ -586,7 +600,7 @@ export class ClaudeAdapter extends AgentAdapter {
       options: [
         {
           id: CLAUDE_BROWSER_TOOLS_OPTION,
-          label: 'Let claude drive your browser (Claude in Chrome)',
+          label: 'Let Claude drive your browser (Claude in Chrome)',
           description: `Needs Anthropic’s Chrome extension in a running Chrome. ${AGENT_OPTION_TIMING}`,
           defaultValue: true,
         },
@@ -597,7 +611,7 @@ export class ClaudeAdapter extends AgentAdapter {
       // IS how a turn opens. Left unhandled it would send the retry's empty
       // string as an ordinary user message and bill a turn for it.
       resumeOnlyUnavailableReason:
-        'claude cannot reopen a conversation without sending a message — send your next message and it continues from where it left off',
+        'Claude cannot reopen a conversation without sending a message — send your next message and it continues from where it left off',
       promptCacheWarmupUnavailableReason: null,
       /**
        * True: this vocabulary belongs to the BINARY, not to a model — the same
@@ -615,7 +629,7 @@ export class ClaudeAdapter extends AgentAdapter {
        * every `unavailableReason` on this config follows.
        */
       contextWindowsUnavailableReason:
-        'claude runs each model at its own context window — pick a different model to change it',
+        'Claude runs each model at its own context window — pick a different model to change it',
       /**
        * The aliases `claude --model` documents: each resolves to the latest
        * model of its tier, so they stay correct across releases without an app
@@ -703,6 +717,7 @@ export class ClaudeAdapter extends AgentAdapter {
           replacesSession: false,
         },
       ],
+      withheldCommands: [],
       mcp: {
         /**
          * The endpoint is handed to claude per turn, so nothing about the
@@ -749,9 +764,9 @@ export class ClaudeAdapter extends AgentAdapter {
          * promise the agent tools it will not have.
          */
         interactiveOnlyNote:
-          'claude also loads claude-in-chrome and computer-use in its own interactive session. They are not loaded in the headless turns geniro runs, so they are not listed here.',
+          'Claude also loads claude-in-chrome and computer-use in its own interactive session. They are not loaded in the headless turns Geniro runs, so they are not listed here.',
         userDisabledReason:
-          'switched off in your own claude settings, which geniro cannot re-enable',
+          'switched off in your own Claude settings, which Geniro cannot re-enable',
         /** `claude mcp login <name>` — probe-verified on 2.1.223. */
         loginArgs: CLAUDE_MCP_LOGIN_ARGS,
         loginUnavailableReason: null,
@@ -790,7 +805,7 @@ export class ClaudeAdapter extends AgentAdapter {
          * exists to prevent.
          */
         approveUnavailableReason:
-          'claude approves a project server in its own /mcp screen, which a headless turn cannot open',
+          'Claude approves a project server in its own /mcp screen, which a headless turn cannot open',
         /**
          * Five minutes, and it is the TRANSPORT's figure rather than the tool
          * timeout geniro writes into the per-turn `--mcp-config`
@@ -1327,6 +1342,7 @@ export class ClaudeAdapter extends AgentAdapter {
     kind: AgentKind,
     profile: string | null,
     version: string | null,
+    options: { refresh?: boolean } = {},
   ): Promise<ClaudeModelResolutions | null> {
     const failedAt = this.modelResolutionFailedAt.get(profile ?? '');
     if (
@@ -1363,6 +1379,7 @@ export class ClaudeAdapter extends AgentAdapter {
           );
           return fresh;
         },
+        options,
       )
       .catch(() => null);
   }
@@ -1540,15 +1557,20 @@ export class ClaudeAdapter extends AgentAdapter {
   override async listModels({
     configDir,
   }: AgentModelsInput): Promise<AgentModel[]> {
-    // Both sources belong to the run's profile: one binary can serve accounts
-    // with different model access.
-    const resolutions = await this.modelResolutions(configDir);
-    return resolutions !== null
-      ? Object.values(resolutions)
-      : claudeModels(
-          this.getConfig().builtinModels,
-          this.modelCacheDir(configDir),
-        );
+    const resolutions = await this.takeModelResolutions(
+      this.getConfig().kind,
+      this.vocabularyProfile(configDir),
+      await this.resolveBinaryVersion({}),
+      { refresh: true },
+    );
+    return Object.values(resolutions ?? {});
+  }
+
+  override fallbackModels(configDir: string | null): AgentModel[] {
+    return claudeModels(
+      this.getConfig().builtinModels,
+      this.modelCacheDir(configDir),
+    );
   }
 
   /**
@@ -1714,21 +1736,36 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   /**
-   * The transcript file exists in the profile. The CLI writes it only once it
-   * reads the first prompt, so an id assigned at spawn names nothing on disk
-   * when the process died before that (`CLAUDE_SESSION_ID_FLAG`). The asked
-   * prompt is not looked for in it.
+   * The transcript holds a user line. The CLI writes one about 0.1 s after the
+   * prompt's first request goes out (2.1.354), so an id assigned at spawn names
+   * no conversation when the process died before that: with no transcript, or
+   * one with no user line, `--resume` is refused (`No conversation found`).
+   * The asked prompt is not looked for in it.
    */
   override async sessionResumable(
     input: SessionResumableInput,
   ): Promise<SessionResumability> {
-    return (await findSessionFile(
-      this.profileDir(input.configDir),
-      input.sessionId,
-      input.cwd,
-    )) !== null
-      ? 'resumable'
-      : 'unsaved';
+    const ids = await this.savedMessageIds(input);
+    return ids?.length === 0 ? 'unsaved' : 'resumable';
+  }
+
+  /** The transcript keeps the `uuid` each prompt was sent under. */
+  override async sessionHoldsMessage(
+    input: SessionHoldsMessageInput,
+  ): Promise<boolean> {
+    return (
+      (await this.savedMessageIds(input))?.includes(input.messageId) ?? false
+    );
+  }
+
+  private savedMessageIds(
+    input: Omit<SessionResumableInput, 'prompts'>,
+  ): Promise<string[] | null> {
+    return readClaudeMessageIds({
+      profileDir: this.profileDir(input.configDir),
+      sessionId: input.sessionId,
+      cwd: input.cwd,
+    });
   }
 
   /** The `pr-link` lines the session's transcript carries. */
@@ -1820,18 +1857,48 @@ export class ClaudeAdapter extends AgentAdapter {
     action: ScriptHookedAction,
   ): Promise<ScriptHook[]> {
     const files = await this.readScriptPolicySettings(place);
-    const plugins =
-      hookingPolicyOf(files) === 'all'
-        ? await this.readScriptPolicyPlugins(enabledPluginKeysOf(files), place)
-        : [];
-    return toolHooksOf(files, plugins, CLAUDE_HOOKED_TOOL_NAMES[action]);
+    const toolName = CLAUDE_HOOKED_TOOL_NAMES[action];
+    const loaded = place.loadedHooks;
+    const pluginsNow = hookingPolicyOf(files) === 'all';
+    if (
+      !loaded ||
+      (loaded.plugins === null &&
+        (pluginsNow || hookingPolicyOf(loaded.settings) === 'all'))
+    ) {
+      throw new Error(
+        'Geniro cannot tell which hooks and which plugins this Claude started with',
+      );
+    }
+    const plugins = loaded.plugins ?? [];
+    const started = toolHooksOf(
+      loaded.settings,
+      plugins.map(({ key, installPath, hooks }) => ({
+        key,
+        installPath,
+        file: hooks,
+      })),
+      toolName,
+    );
+    const now = toolHooksOf(
+      files,
+      pluginsNow ? await this.readPluginHooksNow(plugins) : [],
+      toolName,
+    );
+    return [
+      ...started,
+      ...now.filter(
+        (hook) => !started.some((known) => isDeepStrictEqual(known, hook)),
+      ),
+    ];
   }
 
-  private async readScriptPolicySettings(
-    place: ScriptPolicyPlace,
-  ): Promise<ClaudeSettingsFile[]> {
+  /** Claude's settings files for a turn in `place`, the administrator's first. */
+  private scriptPolicyFiles(
+    place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): Omit<ClaudeSettingsFile, 'settings'>[] {
     const home = this.claudeOptions.homeDir ?? homedir();
-    const candidates: Omit<ClaudeSettingsFile, 'settings'>[] = [
+    const mainLocal = mainLocalSettingsPath(place.cwd, home);
+    return [
       { path: CLAUDE_MANAGED_SETTINGS_FILE, folder: home, managed: true },
       {
         path:
@@ -1845,10 +1912,28 @@ export class ClaudeAdapter extends AgentAdapter {
         path: join(place.cwd, relative),
         folder: place.cwd,
         managed: false,
+        ...(relative === CLAUDE_LOCAL_SETTINGS_FILE
+          ? { local: 'own' as const }
+          : {}),
       })),
+      ...(mainLocal === null
+        ? []
+        : [
+            {
+              path: mainLocal,
+              folder: place.cwd,
+              managed: false,
+              local: 'main' as const,
+            },
+          ]),
     ];
+  }
+
+  private async readScriptPolicySettings(
+    place: ScriptPolicyPlace,
+  ): Promise<ClaudeSettingsFile[]> {
     const read = await Promise.all(
-      candidates.map(async (candidate) => ({
+      this.scriptPolicyFiles(place).map(async (candidate) => ({
         candidate,
         settings: await this.readScriptPolicyJson(candidate.path),
       })),
@@ -1858,22 +1943,12 @@ export class ClaudeAdapter extends AgentAdapter {
     );
   }
 
-  private async readScriptPolicyPlugins(
-    keys: string[],
-    place: ScriptPolicyPlace,
+  /** Each loaded plugin with what its hooks file holds now. */
+  private readPluginHooksNow(
+    plugins: readonly LoadedPlugin[],
   ): Promise<ClaudePluginHooks[]> {
-    if (keys.length === 0) {
-      return [];
-    }
-    const claudeHome =
-      place.configDir ??
-      join(this.claudeOptions.homeDir ?? homedir(), CLAUDE_DEFAULT_PROFILE_DIR);
-    const installed =
-      (await this.readScriptPolicyJson(
-        join(claudeHome, CLAUDE_INSTALLED_PLUGINS_FILE),
-      )) ?? {};
     return Promise.all(
-      pluginInstallsOf(keys, installed).map(async ({ key, installPath }) => ({
+      plugins.map(async ({ key, installPath }) => ({
         key,
         installPath,
         file: await this.readScriptPolicyJson(
@@ -2159,6 +2234,10 @@ export class ClaudeAdapter extends AgentAdapter {
           CLAUDE_MODEL_FLAG,
           local.args.length ? local.model! : CLAUDE_TITLE_MODEL,
           ...local.args,
+          ...claudeSettingsArgs({
+            env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
+          }),
           titlePrompt(input),
         ],
         {
@@ -2205,6 +2284,7 @@ export class ClaudeAdapter extends AgentAdapter {
           ...claudeSettingsArgs({
             modelParameters: input.modelParameters,
             env: local.env,
+            pluginsOff: this.pluginsOff(dir, input.configDir),
           }),
           input.prompt,
         ],
@@ -2552,8 +2632,8 @@ export class ClaudeAdapter extends AgentAdapter {
       ok: false,
       reason:
         said === ''
-          ? 'claude did not add the server and said nothing about why'
-          : `claude did not add the server: ${said.slice(-500)}`,
+          ? 'Claude did not add the server and said nothing about why'
+          : `Claude did not add the server: ${said.slice(-500)}`,
     };
   }
 
@@ -2827,7 +2907,13 @@ export class ClaudeAdapter extends AgentAdapter {
     input: AgentTurnInput,
     sessionContext: string | null = null,
   ): string {
-    return this.userMessageLine(input.prompt, input.images, sessionContext);
+    return this.userMessageLine(
+      input.prompt,
+      input.images,
+      sessionContext,
+      input.promptAside,
+      input.messageId,
+    );
   }
 
   /**
@@ -2924,7 +3010,12 @@ export class ClaudeAdapter extends AgentAdapter {
       ).sort(),
       allowedMcpServers: this.allowedServers(input),
       blockEveryTool: input.promptCacheWarmup === true,
+      pluginsOff: this.pluginsOff(input.cwd, input.configDir),
     });
+  }
+
+  private pluginsOff(cwd: string, configDir?: string | null): string[] {
+    return answeringPluginsOn(cwd, this.profileDir(configDir ?? null));
   }
 
   /**
@@ -3004,8 +3095,15 @@ export class ClaudeAdapter extends AgentAdapter {
   protected override buildNextTurnPayload(
     message: FollowUpMessage,
     sessionContext: string | null = null,
+    { promptAside, messageId }: NextTurnExtras = {},
   ): string {
-    return this.userMessageLine(message.text, message.images, sessionContext);
+    return this.userMessageLine(
+      message.text,
+      message.images,
+      sessionContext,
+      promptAside,
+      messageId,
+    );
   }
 
   /**
@@ -3043,9 +3141,12 @@ export class ClaudeAdapter extends AgentAdapter {
     text: string,
     images: TurnImage[] | undefined,
     sessionContext: string | null = null,
+    promptAside?: string,
+    messageId?: string,
   ): string {
     return `${JSON.stringify({
       type: 'user',
+      ...(messageId === undefined ? {} : { uuid: messageId }),
       message: {
         role: 'user',
         // Attached images ride as real base64 content blocks — the CLI's
@@ -3060,6 +3161,9 @@ export class ClaudeAdapter extends AgentAdapter {
         // 2.1.339), while the model reads the document all the same.
         content: [
           ...buildImageBlocks(images),
+          // Ahead of the text: the CLI reads a slash command only from the last
+          // block (probed on 2.1.354).
+          ...(promptAside ? [textDocument(promptAside)] : []),
           { type: 'text', text },
           ...(sessionContext === null
             ? []
@@ -3206,11 +3310,52 @@ export class ClaudeAdapter extends AgentAdapter {
     return mapClaudeMessage(obj, this.costLedger);
   }
 
+  /**
+   * One process's line mapper. A scratchpad stays on its `session` event only
+   * for the session geniro itself started this process on (`--session-id` or
+   * `--resume`): the id and the folder come in one line, so the line alone
+   * vouches for neither. A session the CLI opened by itself since — a fork, a
+   * cleared conversation — has none until a process is started on it.
+   */
   private messageMapperFor(
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
+    const mapLine = this.lineMapperFor(input);
+    const configDir = input.configDir ?? null;
+    const loadedHooks = new ClaudeLoadedHooks(
+      this.scriptPolicyFiles({ cwd: input.cwd, configDir }),
+      input.cwd,
+      this.profileDir(configDir),
+    );
+    const opened =
+      input.resumeSessionId || this.assignedSessionIds.get(input) || null;
+    const env = { ...process.env, ...input.env };
+    return (obj) =>
+      mapLine(obj).map((event) =>
+        event.type === 'session'
+          ? {
+              ...event,
+              loadedHooks: loadedHooks.asOf(obj),
+              scratchpad:
+                event.scratchpad !== undefined &&
+                event.sessionId === opened &&
+                inClaudeTempRoot(event.scratchpad, env)
+                  ? event.scratchpad
+                  : undefined,
+            }
+          : event,
+      );
+  }
+
+  private lineMapperFor(input: AgentTurnInput): (obj: unknown) => AgentEvent[] {
     if (input.promptCacheWarmup !== true) {
-      return (obj) => this.mapMessage(obj);
+      const codeModeNotice = new ClaudeCodeModeNotice();
+      const pluginsOff = this.pluginsOff(input.cwd, input.configDir);
+      const profileDir = this.profileDir(input.configDir ?? null);
+      return (obj) => [
+        ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
+        ...answeringPluginNotices(pluginsOff, profileDir, obj),
+      ];
     }
     const prices = this.costLedger.prices;
     const ledger = new ClaudeSessionCostLedger(prices);
@@ -3284,7 +3429,7 @@ export class ClaudeAdapter extends AgentAdapter {
       // nothing to wait for, rather than a gate that resolves instantly.
       const driver = super.createTurnDriver(input);
       const modelMismatch = new ClaudeModelMismatchNotice(input.model);
-      const questionLeadIn = new ClaudeQuestionLeadIn();
+      const questionLeadIn = new ClaudeQuestionLeadIn(this.turnCodeMode(input));
       return {
         ...driver,
         onStdinReady: (io) => {
@@ -3311,6 +3456,7 @@ export class ClaudeAdapter extends AgentAdapter {
     }
     return new ClaudeTurnDriver({
       requestedModel: input.model,
+      codeMode: this.turnCodeMode(input),
       mapMessage,
       buildApprovalResponse: (id, allow, updatedInput, option, denyMessage) =>
         this.buildApprovalResponse(
@@ -3324,6 +3470,12 @@ export class ClaudeAdapter extends AgentAdapter {
       delegateSettler,
       assignedSessionId,
       spend: this.costLedger,
+      servedCopies: (input.mcpGateway ?? []).flatMap((server) =>
+        (server.copies ?? []).map((copy) => ({
+          copy,
+          serverName: server.serverName,
+        })),
+      ),
     });
   }
 

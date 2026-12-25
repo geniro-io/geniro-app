@@ -4,11 +4,13 @@ import { join } from 'node:path';
 import {
   app,
   BrowserWindow,
+  dialog,
   nativeImage,
   powerMonitor,
   powerSaveBlocker,
   session,
   shell,
+  systemPreferences,
 } from 'electron';
 
 import { browserWindowHash } from '../shared/browser-window-route';
@@ -18,9 +20,10 @@ import {
   type Settings,
   TRAFFIC_LIGHT_INSET,
 } from '../shared/contracts';
+import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
-import { themeWindowBackground } from '../shared/themes';
+import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
   FIRST_READING_MAX_AGE_MS,
   shareAccountReadings,
@@ -30,6 +33,10 @@ import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
+import {
+  ARTIFACT_PREVIEW_WIDTH,
+  renderArtifactPreview,
+} from './artifact-preview';
 import { AutopilotConductor } from './autopilot-conductor';
 import { BrowserService } from './browser/browser-service';
 import {
@@ -55,7 +62,7 @@ import { installFetchDispatcher } from './fetch-dispatcher';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
 import { geniroToolsConfigOf, GeniroToolsPush } from './geniro-tools-push';
-import { readGitStamp } from './git-info';
+import { countChangedFiles, readGitStamp } from './git-info';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
@@ -65,11 +72,18 @@ import { LessonsConfigPush } from './lessons-config-push';
 import { flushWindowsThen } from './line-measurement-flush';
 import { memoryConfigOf, MemoryConfigPush } from './memory-config-push';
 import {
+  applyFakeMicrophone,
+  askMicrophoneAccess,
+  installMicrophonePermission,
+  MICROPHONE_SETTINGS_URL,
+  readFakeMicrophone,
+} from './microphone-access';
+import {
   applyTheme,
   resolvedTheme,
   watchSystemAppearance,
 } from './native-appearance';
-import { isAllowedTopFrameNavigation } from './navigation-policy';
+import { pinTopFrame } from './navigation-policy';
 import {
   applyNetworkLockdownSwitches,
   blackHoleProxy,
@@ -94,14 +108,29 @@ import {
   SearchModelDownloader,
 } from './search-model/search-model-downloader';
 import { onSettingsWritten, readSettings, updateSettings } from './settings';
-import { notifySettingsChanged } from './settings-changed-notify';
 import { migrateSettingsFile } from './settings-migrations';
+import {
+  settingsWritten,
+  type SettingsWrittenEffect,
+} from './settings-written';
 import { ShareConfigPush } from './share-config-push';
+import {
+  type SpeechConfig,
+  speechConfigOf,
+  SpeechConfigPush,
+} from './speech-config-push';
+import speechModelManifest from './speech-model/speech-model.manifest.json';
+import { SpeechModelService } from './speech-model/speech-model.service';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
 import { ToolUsageConfigPush } from './tool-usage-config-push';
 import { reportUncaughtErrors } from './uncaught-error-report';
+import {
+  discardEditsQuestion,
+  editsSettled,
+  type Leaving,
+} from './unsaved-edits';
 import { createUpdateService } from './update-service';
 import {
   describeLoadFailure,
@@ -110,6 +139,7 @@ import {
   reportMainLog,
   shouldReloadAfterRendererGone,
 } from './window-diagnostics';
+import { reloadFocused } from './window-reload';
 import {
   prepareFireWorktree,
   prepareWorktree,
@@ -178,6 +208,8 @@ if (headless && process.platform === 'darwin') {
  * See `network-lockdown.ts` for what each piece was measured to stop.
  */
 applyNetworkLockdownSwitches(app.commandLine);
+const fakeMicrophone = readFakeMicrophone(process.env, app.isPackaged);
+applyFakeMicrophone(app.commandLine, fakeMicrophone);
 installWebContentsLockdown(app);
 
 /** Absolute path to the app icon (the lightbulb-robot mascot). */
@@ -283,6 +315,11 @@ const searchConfigPush = new SearchConfigPush((message) => {
     source: 'search-config',
   });
 });
+const speechConfigPush = new SpeechConfigPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'speech-config',
+  });
+});
 const lessonsConfigPush = new LessonsConfigPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'lessons-config',
@@ -303,48 +340,52 @@ const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
     source: 'app-settings-snapshot',
   });
 });
+const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
+  (settings, handle) =>
+    appSettingsSnapshotPush.pushIfChanged(
+      handle,
+      appSettingsSnapshotOf(settings),
+    ),
+  (settings, handle) => shareConfigPush.pushIfChanged(handle, settings.sharing),
+  (settings, handle) =>
+    keptSessionConfigPush.pushIfChanged(handle, {
+      idleMinutes: settings.keptSessionIdleMinutes,
+      limit: settings.keptSessionLimit,
+    }),
+  (settings, handle) =>
+    toolUsageConfigPush.pushIfChanged(handle, {
+      toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
+    }),
+  (settings, handle) =>
+    agentOptionsPush.pushIfChanged(handle, { options: settings.agentOptions }),
+  (settings, handle) =>
+    geniroToolsPush.pushIfChanged(handle, geniroToolsConfigOf(settings)),
+  (settings, handle) =>
+    commandCenterInstructionsPush.pushIfChanged(handle, {
+      instructions: settings.commandCenterInstructions,
+    }),
+  (settings, handle) =>
+    memoryConfigPush.pushIfChanged(handle, memoryConfigOf(settings)),
+  (settings, handle) =>
+    lessonsConfigPush.pushIfChanged(handle, settings.lessons),
+  (settings, handle) =>
+    knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
+  (settings, handle) =>
+    resourceAlertsConfigPush.pushIfChanged(handle, settings.resourceAlerts),
+  () => pushSearchConfig(),
+  (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
+];
 onSettingsWritten((settings) => {
-  notifySettingsChanged(BrowserWindow.getAllWindows());
-  void appSettingsSnapshotPush.pushIfChanged(
-    supervisor.getHandle(),
-    appSettingsSnapshotOf(settings),
-  );
-  void shareConfigPush.pushIfChanged(supervisor.getHandle(), settings.sharing);
-  void keptSessionConfigPush.pushIfChanged(supervisor.getHandle(), {
-    idleMinutes: settings.keptSessionIdleMinutes,
-    limit: settings.keptSessionLimit,
+  settingsWritten(settings, {
+    windows: () => BrowserWindow.getAllWindows(),
+    handle: () => supervisor.getHandle(),
+    reportAnnounce: (message) => {
+      void reportMainLog(supervisor.getHandle(), 'warn', message, {
+        source: 'app-settings-announce',
+      });
+    },
+    effects: settingsWrittenEffects,
   });
-  void toolUsageConfigPush.pushIfChanged(supervisor.getHandle(), {
-    toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
-  });
-  void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
-    options: settings.agentOptions,
-  });
-  void geniroToolsPush.pushIfChanged(
-    supervisor.getHandle(),
-    geniroToolsConfigOf(settings),
-  );
-  void commandCenterInstructionsPush.pushIfChanged(supervisor.getHandle(), {
-    instructions: settings.commandCenterInstructions,
-  });
-  void memoryConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    memoryConfigOf(settings),
-  );
-  void lessonsConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.lessons,
-  );
-  void knowledgeConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.knowledge,
-  );
-  void resourceAlertsConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.resourceAlerts,
-  );
-  void pushSearchConfig();
-  keepAwake.setEnabled(settings.preventSleepWhileWorking);
 });
 
 /**
@@ -377,6 +418,37 @@ const searchModel = new SearchModelService({
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onSearchModelState, state);
+      }
+    }
+  },
+  log: (level, message, context) => {
+    void reportMainLog(supervisor.getHandle(), level, message, context);
+  },
+});
+
+/** Voice input: the model on disk, its download and the mode that follows them. */
+const speechModel = new SpeechModelService({
+  manifest: speechModelManifest,
+  modelsDir: () => join(app.getPath('userData'), SPEECH_MODEL_DIR_NAME),
+  readMode: () => readSettings().voiceInput.mode,
+  writeMode: (mode) => {
+    updateSettings({ voiceInput: { ...readSettings().voiceInput, mode } });
+  },
+  download: (manifest, input) =>
+    new SearchModelDownloader({
+      baseUrl: releaseBaseUrl(manifest, {
+        isPackaged: app.isPackaged,
+        override: process.env.GENIRO_SPEECH_MODEL_URL ?? null,
+      }),
+      modelsDir: join(app.getPath('userData'), SPEECH_MODEL_DIR_NAME),
+    }).download(manifest, input),
+  pushConfig: () =>
+    speechConfigPush.pushIfChanged(supervisor.getHandle(), speechConfigNow()),
+  busyModelDir: () => speechConfigPush.busyModelDir(supervisor.getHandle()),
+  broadcast: (state) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC.onSpeechModelState, state);
       }
     }
   },
@@ -441,6 +513,7 @@ const runStartDeps: RunStartDeps = {
     }),
   discardWorktree: pruneWorktreeForTask,
   gitStamp: readGitStamp,
+  changedFiles: countChangedFiles,
   agentOptions: () => readSettings().agentOptions,
   customInstructions: () => readSettings().customInstructions,
   replyLanguage: () => readSettings().replyLanguage,
@@ -456,6 +529,7 @@ const autopilot = new AutopilotConductor({
     });
   },
 });
+keepAlive.onTaskChanged(() => autopilot.nudge());
 
 /**
  * The drain that starts the threads the command center's manager filed and the
@@ -579,6 +653,8 @@ let mainWindow: BrowserWindow | null = null;
  * `close` handler can tell a quit from a ⌘W — see `createWindow`.
  */
 let isQuitting = false;
+/** A ⌘Q is waiting on the window's edits or tearing down, so a second one starts nothing. */
+let quitAsked = false;
 let teardownDone = false;
 /**
  * Built inside `whenReady`, once `registerIpc` has returned the `IpcRegistry`
@@ -701,16 +777,7 @@ function guardRendererWindow(win: BrowserWindow): void {
   // Pin the top frame to its own origin. The renderer is a local SPA (its
   // client-side routing uses history/hash, which doesn't fire these events), so
   // any full navigation to another origin is unexpected and refused.
-  win.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedTopFrameNavigation(url, win.webContents.getURL())) {
-      event.preventDefault();
-    }
-  });
-  win.webContents.on('will-redirect', (event, url) => {
-    if (!isAllowedTopFrameNavigation(url, win.webContents.getURL())) {
-      event.preventDefault();
-    }
-  });
+  pinTopFrame(win.webContents);
 }
 
 function recoverRendererLoads(
@@ -807,6 +874,54 @@ function createBrowserPopout(runId: string, title: string): BrowserWindow {
   return win;
 }
 
+function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
+  return new BrowserWindow({
+    width: ARTIFACT_PREVIEW_WIDTH,
+    height: 900,
+    useContentSize: true,
+    show: false,
+    paintWhenInitiallyHidden: true,
+    focusable: false,
+    skipTaskbar: true,
+    backgroundColor: themeWindowBackground(theme),
+    webPreferences: {
+      ...RENDERER_WEB_PREFERENCES,
+      backgroundThrottling: false,
+    },
+  });
+}
+
+/** Whether the main window may go: its edits are on disk, or the user discards what is not. */
+async function mayLeaveEdits(leaving: Leaving): Promise<boolean> {
+  try {
+    return await editsSettled(
+      mainWindow,
+      async (unsaved) => {
+        if (mainWindow === null || mainWindow.isDestroyed()) {
+          return true;
+        }
+        showWindow(mainWindow);
+        const { response } = await dialog.showMessageBox(
+          mainWindow,
+          discardEditsQuestion(leaving, unsaved),
+        );
+        return response === 0;
+      },
+      (message, context) => {
+        void reportMainLog(supervisor.getHandle(), 'warn', message, context);
+      },
+    );
+  } catch (err) {
+    void reportMainLog(
+      supervisor.getHandle(),
+      'error',
+      `could not ask about unsaved edits: ${err instanceof Error ? err.message : String(err)}`,
+      { source: 'unsaved-edits' },
+    );
+    return true;
+  }
+}
+
 function createWindow(): void {
   // Asked, not applied: `themeSource` is already current (set at launch and by
   // every theme change), so this path only needs to KNOW what is being painted.
@@ -869,6 +984,24 @@ function createWindow(): void {
       event.preventDefault();
       win.hide();
     }
+  });
+
+  // A page that holds edits keeps the window from unloading; Electron then drops the reload in silence.
+  let reloadConfirmed = false;
+  win.webContents.on('will-prevent-unload', (event) => {
+    if (isQuitting || reloadConfirmed) {
+      event.preventDefault();
+      return;
+    }
+    void mayLeaveEdits('reload').then((leave) => {
+      if (leave && !win.isDestroyed()) {
+        reloadConfirmed = true;
+        win.webContents.reload();
+      }
+    });
+  });
+  win.webContents.on('did-finish-load', () => {
+    reloadConfirmed = false;
   });
 
   win.on('ready-to-show', () => showWindow(win));
@@ -970,6 +1103,10 @@ function pushSearchConfig(): Promise<boolean> {
   );
 }
 
+function speechConfigNow(): SpeechConfig {
+  return speechConfigOf(readSettings().voiceInput.mode, speechModel.modelDir());
+}
+
 /** Hand a daemon that just came up every setting it holds in memory only. */
 function pushDaemonConfig(handle: DaemonHandle): void {
   const settings = readSettings();
@@ -988,6 +1125,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   });
   void memoryConfigPush.push(handle, memoryConfigOf(settings));
   void searchConfigPush.push(handle, searchConfigNow());
+  void speechConfigPush.push(handle, speechConfigNow());
   void lessonsConfigPush.push(handle, settings.lessons);
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
@@ -1171,6 +1309,18 @@ function main(): void {
       isDev,
       openGuide: () => showInMain(IPC.onOpenGuide),
       openPractice: () => showInMain(IPC.onOpenPractice),
+      reload: (ignoreCache) => {
+        reloadFocused({ browser: () => browser, terminals }, ignoreCache).catch(
+          (err: unknown) => {
+            void reportMainLog(
+              supervisor.getHandle(),
+              'error',
+              `could not reload: ${err instanceof Error ? err.message : String(err)}`,
+              { source: 'menu' },
+            );
+          },
+        );
+      },
     });
     // The closure below is only ever CALLED once a request reaches one of the
     // three remote-access channels, by which time `remoteAccess` has been
@@ -1202,6 +1352,14 @@ function main(): void {
       },
       runStartDeps,
       () => void schedules.tick(),
+      () => autopilot.nudge(),
+      {
+        model: speechModel,
+        askMicrophoneAccess: () =>
+          askMicrophoneAccess(systemPreferences, fakeMicrophone),
+        openMicrophoneSettings: () =>
+          shell.openExternal(MICROPHONE_SETTINGS_URL),
+      },
     );
     const access = new RemoteAccess({
       ipcRegistry,
@@ -1230,6 +1388,14 @@ function main(): void {
         { source: 'search-model' },
       );
     });
+    speechModel.start().catch((err: unknown) => {
+      void reportMainLog(
+        supervisor.getHandle(),
+        'error',
+        `the speech model could not be read: ${err instanceof Error ? err.message : String(err)}`,
+        { source: 'speech-model' },
+      );
+    });
     // Debris from previous updates, cleared at the one moment nothing here is
     // running. Not gated on the auto-check setting: a user who switched checks
     // off still has whatever the last update left on their disk.
@@ -1243,6 +1409,10 @@ function main(): void {
     schedules.start();
     mergeWatcher.start();
     stateWatcher.start();
+    installMicrophonePermission(
+      session.defaultSession,
+      () => mainWindow?.webContents ?? null,
+    );
     // Before the window exists, so no page it loads ever runs without it. A
     // failure is logged and does not hold the window: the resolver rules were
     // measured to refuse a TCP connect to an address literal as well, so this
@@ -1259,9 +1429,20 @@ function main(): void {
       egressProxy = await startEgressProxy();
       browser = new BrowserService({
         proxyPort: egressProxy.port,
+        tunnelFailure: (url) => egressProxy?.tunnelFailure(url) ?? null,
         ready: browserReady,
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,
+        previewArtifact: (pages, signal) =>
+          renderArtifactPreview(
+            {
+              daemonOrigin: daemonOriginNow,
+              openWindow: createArtifactPreviewWindow,
+              load: loadRenderer,
+            },
+            pages,
+            signal,
+          ),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),
         log: (message) => {
@@ -1325,9 +1506,6 @@ function main(): void {
 
   // Tear the owned daemon down cleanly before the app exits.
   app.on('before-quit', (event) => {
-    // First, and unconditionally: the windows close after this, and each one's
-    // `close` handler must see a quit rather than a ⌘W to hide.
-    isQuitting = true;
     if (teardownDone) {
       return;
     }
@@ -1335,6 +1513,24 @@ function main(): void {
     // whatever any step below does — a step that throws must never be able to
     // swallow the quit.
     event.preventDefault();
+    if (quitAsked) {
+      return;
+    }
+    quitAsked = true;
+    void mayLeaveEdits('quit').then((leave) => {
+      if (leave) {
+        quitNow();
+        return;
+      }
+      quitAsked = false;
+      quitCause = 'quit';
+    });
+  });
+
+  function quitNow(): void {
+    // The windows close after this, and each one's `close` handler must see a
+    // quit rather than a ⌘W to hide.
+    isQuitting = true;
     void teardownThenQuit(
       [
         // Nothing should fire a check into a process that is on its way out —
@@ -1367,10 +1563,13 @@ function main(): void {
       ],
       () => {
         teardownDone = true;
+        if (quitCause === 'self-update') {
+          app.relaunch();
+        }
         app.quit();
       },
     );
-  });
+  }
 
   // Put a downloaded update in place — HERE, and nowhere earlier. By now every
   // window is closed and the daemon has stopped, so nothing is reading the

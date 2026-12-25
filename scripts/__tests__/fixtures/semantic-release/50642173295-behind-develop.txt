@@ -1,0 +1,5 @@
+$ ./scripts/up-versions.sh
+[3:12:50 PM] [semantic-release] › ℹ  Running semantic-release version 25.0.9
+[3:12:50 PM] [semantic-release] › ✔  Loaded plugin "analyzeCommits" from "@semantic-release/commit-analyzer"
+[3:12:52 PM] [semantic-release] › ✔  Run automated release from branch develop on repository https://github.com/geniro-io/geniro-app
+[3:12:53 PM] [semantic-release] › ℹ  The local branch develop is behind the remote one, therefore a new version won't be published.

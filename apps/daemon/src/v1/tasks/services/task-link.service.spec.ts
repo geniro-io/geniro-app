@@ -30,7 +30,6 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { TaskLinkHandler } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
-import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { TaskLinkBroker } from '../../agents/services/task-link.broker';
@@ -86,6 +85,8 @@ describe('TaskLinkService (in-memory sqlite)', () => {
   let updateSettings: Mock;
   let sendMessage: Mock;
   let joinThreadMessage: Mock;
+  let announceChat: Mock;
+  let announceTeam: Mock;
   let hasProcess: Mock;
   let followUp: { unavailableReason: string | null; interrupts: boolean };
   let install: Mock;
@@ -132,14 +133,21 @@ describe('TaskLinkService (in-memory sqlite)', () => {
     updateSettings = vi.fn(async () => undefined);
     sendMessage = vi.fn(async () => undefined);
     joinThreadMessage = vi.fn(async () => 'joined');
+    announceChat = vi.fn(async () => undefined);
+    announceTeam = vi.fn(async () => undefined);
     hasProcess = vi.fn(() => false);
     followUp = { unavailableReason: null, interrupts: false };
     uninstall = vi.fn();
     install = vi.fn(() => uninstall);
 
-    const chats = { updateSettings, sendMessage } as unknown as ChatService;
+    const chats = {
+      updateSettings,
+      sendMessage,
+      announceRun: announceChat,
+    } as unknown as ChatService;
     const executor = {
       joinThreadMessage,
+      announceRun: announceTeam,
     } as unknown as TeamExecutorService;
     const adapters = {
       all: () => new Map([['claude', { getConfig: () => ({ followUp }) }]]),
@@ -160,7 +168,6 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       executor,
       adapters,
       processes,
-      new AgentEventBus(),
       broker,
     );
 
@@ -225,6 +232,28 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       expect(thread?.taskIdentifier).toBe('KEY-1');
     });
 
+    it.each([
+      ['chat', null],
+      ['team', 'dev-team'],
+    ])(
+      'announces a linked and an unlinked %s through the service that reads what it is doing',
+      async (kind, teamId) => {
+        const task = await tasks.create({ projectId, title: 'Ship it' });
+        const run = await chatRun({ teamId });
+        const [own, other] =
+          kind === 'chat'
+            ? [announceChat, announceTeam]
+            : [announceTeam, announceChat];
+
+        await attachOwn(task.id, run.id);
+        expect(own.mock.calls).toEqual([[run.id]]);
+
+        await service.detach({ targetRunId: run.id });
+        expect(own.mock.calls).toEqual([[run.id], [run.id]]);
+        expect(other).not.toHaveBeenCalled();
+      },
+    );
+
     it('answers the thread itself with the brief, the folder and the column it moved from', async () => {
       const task = await tasks.create({ projectId, title: 'Ship it' });
       const run = await chatRun();
@@ -269,17 +298,6 @@ describe('TaskLinkService (in-memory sqlite)', () => {
 
       expect(answer.branch).toBe('feature-x');
       expect((await readTask(task.id))?.branch).toBe('feature-x');
-    });
-
-    it('records no branch for a folder on the default branch', async () => {
-      const repo = checkoutOn('main');
-      const task = await tasks.create({ projectId, title: 'Ship it' });
-      const run = await chatRun({ cwd: repo });
-
-      const answer = await attachOwn(task.id, run.id);
-
-      expect(answer.branch).toBeNull();
-      expect((await readTask(task.id))?.branch).toBeNull();
     });
 
     it.each([

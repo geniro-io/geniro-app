@@ -83,6 +83,23 @@ export const DefaultConfirm: Story = {
   },
 };
 
+/** A safer way to go stands at the footer's left, apart from Cancel and the confirm. */
+export const WithAlternative: Story = {
+  parameters: { docs: { description: { story: PORTAL_NOTE } } },
+  args: {
+    title: 'Delete “Release checklist”?',
+    confirmLabel: 'Delete',
+    busyLabel: 'Deleting…',
+    alternative: {
+      label: 'Archive instead',
+      busyLabel: 'Archiving…',
+      busy: false,
+      onPress: () => {},
+    },
+    children: 'Its text and all 3 versions go for good. This cannot be undone.',
+  },
+};
+
 /** While the action runs both buttons lock and the confirm reads its busy label. */
 export const Busy: Story = {
   parameters: { docs: { description: { story: PORTAL_NOTE } } },

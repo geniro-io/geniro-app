@@ -105,6 +105,7 @@ const MEMBER_FIELDS = [
   'mcpAllowed',
   'mcpRegistryDisabled',
   'pool',
+  'commitEmail',
 ] as const satisfies readonly Exclude<keyof TeamMember, 'id'>[];
 
 const BLOCK_FIELDS = [
@@ -206,7 +207,8 @@ function patchById<T extends { id: string }>(
 type TopLevelPatch = (doc: Document, root: YAMLMap, team: Team) => void;
 
 function patchScalar(
-  key: 'name' | 'description' | 'maxActiveTurns' | 'lessons',
+  key:
+    'name' | 'description' | 'maxActiveTurns' | 'lessons' | 'commitAttribution',
 ): TopLevelPatch {
   return (_doc, root, team) => setOrDelete(root, key, team[key]);
 }
@@ -216,6 +218,7 @@ const MERGED_TOP_LEVEL_PATCHES = {
   description: patchScalar('description'),
   maxActiveTurns: patchScalar('maxActiveTurns'),
   lessons: patchScalar('lessons'),
+  commitAttribution: patchScalar('commitAttribution'),
   members: (doc, root, team) =>
     patchById(doc, root, 'members', team.members, MEMBER_FIELDS),
   triggers: (doc, root, team) =>

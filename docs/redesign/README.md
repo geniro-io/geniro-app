@@ -20,7 +20,7 @@ This folder is the design the owner approved, screen by screen, and the only sou
 3. The mock page's CSS, for a size or a spacing the image leaves unclear.
 4. The board card of the part, which restates all of the above for one part.
 
-Colour never comes from an image or a mock's hex: it comes from the theme tokens by meaning (`.claude/rules/renderer-design-system.md` → Roles). The typeface is the system font; the mocks are drawn in Inter at the same sizes.
+Colour never comes from an image or a mock's hex: it comes from the theme tokens by meaning (`.claude/rules/renderer-design-system.md` → Colours). The typeface is the system font; the mocks are drawn in Inter at the same sizes.
 
 ## The owner's four rules
 
@@ -36,7 +36,7 @@ Colour never comes from an image or a mock's hex: it comes from the theme tokens
 3. For EVERY reference image of the part, reproduce the same view on a stand: the same theme, the same viewport width (desktop 1280, tablet 834, phone 390) and the same state, with data that fills the screen as the mock does. Save the stand screenshot.
 4. Put each stand screenshot beside its reference, in the pull request and in the card's report. Compare them yourself first, element by element: position, size, spacing, radius, weight, order, wording, state, colour by meaning.
 5. Every difference is either fixed or written down for the owner with its reason (the app has no such data, a rule of the repository forbids it, the reference itself is partial there). No difference ships unnamed, and the owner accepts the part on that comparison.
-6. Run `node scripts/stand/cdp.mjs <cdp port> align` on each screen at desktop and phone width: no findings.
+6. Run `node scripts/stand/cdp.mjs <launch id> align` on each screen at desktop and phone width: no findings.
 
 A reference that shows something the app cannot do is not skipped silently and not improvised: say so before building it.
 

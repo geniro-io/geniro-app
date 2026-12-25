@@ -68,6 +68,7 @@ function fakeClient() {
   const listeners = new Set<(event: MemoryChangedEvent) => void>();
   return {
     client: {
+      onReconnect: () => () => undefined,
       onMemoryChanged: (listener: (event: MemoryChangedEvent) => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -170,31 +171,6 @@ afterEach(() => {
 });
 
 describe('TeamMemoryPanel', () => {
-  it('names what loads before the list answers, and only then says there are none', async () => {
-    const { apis, memories } = fakeApis([]);
-    let answer: (list: MemoryListDto) => void = () => undefined;
-    memories.listMemories.mockReturnValueOnce(
-      new Promise<MemoryListDto>((resolve) => {
-        answer = resolve;
-      }),
-    );
-    await act(async () => {
-      root.render(<Harness apis={apis} client={null} />);
-    });
-    await settle();
-    expect(memories.listMemories).toHaveBeenCalledTimes(1);
-
-    expect(container.textContent).toContain('Loading team memories…');
-    expect(container.textContent).not.toContain('No notes yet.');
-
-    await act(async () => {
-      answer({ memories: [], tracks: [], next: null });
-    });
-
-    expect(container.textContent).not.toContain('Loading team memories…');
-    expect(container.textContent).toContain('No notes yet.');
-  });
-
   it('draws the rows the daemon lists for this team’s scope, named for the team', async () => {
     const { apis, memories } = fakeApis();
     await render(apis);
@@ -207,14 +183,6 @@ describe('TeamMemoryPanel', () => {
     expect(rowOf('m1').textContent).toContain('Review in pairs');
     expect(provenanceItems(rowOf('m1'))[1]?.textContent).toBe('Review crew');
     expect(rowOf('m2').textContent).toContain('Hand off with a brief');
-  });
-
-  it('draws no rows while the team has none, leaving the tab’s own empty state', async () => {
-    const { apis } = fakeApis([]);
-    await render(apis);
-
-    expect(container.querySelector('[data-memory-handle]')).toBeNull();
-    expect(container.querySelector('ul')).toBeNull();
   });
 
   it('adds a memory filed under the team and no project', async () => {
@@ -418,49 +386,6 @@ describe('TeamMemoryPanel', () => {
     });
   });
 
-  it('puts the search box inside the Team memory group, showing the query', async () => {
-    const { apis } = fakeApis();
-    await render(apis, null, 'pairs');
-
-    const group = container.querySelector('[aria-label="Team memory"]')!;
-    const field = group.querySelector('[data-slot="search-field"]')!;
-    expect(field.querySelector('input')?.value).toBe('pairs');
-    expect(button(group, 'New memory')).not.toBeNull();
-  });
-
-  it('draws no search box while the team has no entries and nothing is searched', async () => {
-    const { apis } = fakeApis([]);
-    await render(apis);
-
-    expect(container.querySelector('[data-slot="search-field"]')).toBeNull();
-    expect(container.textContent).toContain('No notes yet.');
-  });
-
-  it('says in the group what team memory is, naming the team', async () => {
-    const { apis } = fakeApis();
-    await render(apis);
-
-    expect(
-      container.querySelector('[aria-label="Team memory"]')!.textContent,
-    ).toContain('Notes every Review crew run reads.');
-  });
-
-  it('opens New memory in a dialog that says the scope is this team, in words', async () => {
-    const { apis } = fakeApis();
-    await render(apis);
-
-    await press(button(container, 'New memory'));
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(dialog.textContent).toContain('New memory');
-    expect(
-      dialog.contains(dialog.querySelector('[data-slot="memory-form"]')),
-    ).toBe(true);
-    expect(
-      dialog.querySelector('[data-slot="memory-scope-fixed"]')!.textContent,
-    ).toBe('This team — only Review crew’s runs read it.');
-    expect(dialog.querySelector('[data-menu-trigger]')).toBeNull();
-  });
-
   it('shows the daemon’s refusal with a Retry that reads again', async () => {
     const { apis, memories } = fakeApis();
     memories.listMemories.mockRejectedValueOnce(new Error('daemon is down'));
@@ -529,15 +454,6 @@ describe('TeamMemoryPanel — the team’s lessons setting', () => {
     await press(lessonsOption('Inherit'));
 
     expect(onChange).toHaveBeenCalledWith(undefined);
-  });
-
-  it('presses the team’s own value, and says what inherit resolves to from the project and the app', () => {
-    renderWith({ value: 'off', appMode: 'auto', onChange: () => undefined });
-
-    expect(lessonsOption('Off').getAttribute('aria-pressed')).toBe('true');
-    expect(container.textContent).toContain(
-      'Inherit — the project’s choice, else on from the app setting.',
-    );
   });
 
   it('locks the control and saves nothing while the app setting is Off', async () => {

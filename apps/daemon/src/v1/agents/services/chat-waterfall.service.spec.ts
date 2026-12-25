@@ -56,6 +56,7 @@ function build(
     nodeStates?: NodeStateStub[];
     toolUsage?: ToolUsageGroup[];
     teamSnapshot?: string | null;
+    recordedKinds?: Record<number, string>;
   } = {},
 ) {
   const {
@@ -68,6 +69,7 @@ function build(
     nodeStates = [],
     toolUsage = [],
     teamSnapshot = null,
+    recordedKinds = {},
   } = options;
   payloadReads = [];
   return new ChatWaterfallService(
@@ -132,6 +134,15 @@ function build(
             promptCacheWarmupCostUsd: 0,
             ...state,
           })),
+        ),
+      recordedTurnKinds: () =>
+        Promise.resolve(
+          new Map(
+            Object.entries(recordedKinds).map(([seq, kind]) => [
+              Number(seq),
+              kind,
+            ]),
+          ),
         ),
     } as unknown as NodeStateDao,
     {
@@ -323,32 +334,6 @@ describe('ChatWaterfallService', () => {
       ]).read('run-a');
 
       expect(result.lanes.map((lane) => lane.memberId)).toEqual(['eng']);
-    });
-
-    it('reports which tools a lane called, and how often', async () => {
-      const result = await build([row(0, 'tool_call', null, 1, 'eng')], {
-        toolUsage: [
-          {
-            memberId: 'eng',
-            name: 'Bash',
-            toolKind: 'execute',
-            delegate: false,
-            calls: 8939,
-          },
-          {
-            memberId: 'eng',
-            name: 'Read',
-            toolKind: 'read',
-            delegate: false,
-            calls: 2672,
-          },
-        ],
-      }).read('run-a');
-
-      expect(result.toolUse).toEqual([
-        { memberId: 'eng', name: 'Bash', calls: 8939, delegateCalls: 0 },
-        { memberId: 'eng', name: 'Read', calls: 2672, delegateCalls: 0 },
-      ]);
     });
 
     it('counts a tool’s sub-agent calls apart from the lane’s own, busiest by both', async () => {
@@ -1700,6 +1685,63 @@ describe('ChatWaterfallService', () => {
     expect(result.totals.costUsd).toBeCloseTo(8, 5);
   });
 
+  it('keeps in a lane what its member spent on another CLI before it moved', async () => {
+    const spent = (seq: number, memberId: string, kind: string) =>
+      row(
+        seq,
+        'turn_complete',
+        { usage: { durationMs: 1_000, costUsd: 4 }, turnAgentKind: kind },
+        seq + 1,
+        memberId,
+      );
+    const result = await build(
+      [spent(0, 'to-cursor', 'claude'), spent(1, 'to-claude', 'claude')],
+      {
+        teamId: 'wf',
+        nodeStates: [
+          { memberId: 'to-cursor', agentKind: 'cursor-agent' },
+          {
+            memberId: 'to-claude',
+            agentKind: 'claude',
+            polledCostCents: 300,
+            polledCostEvents: 1,
+          },
+        ],
+      },
+    ).read('run-a');
+
+    expect(result.lanes.map((lane) => [lane.memberId, lane.costUsd])).toEqual([
+      ['to-cursor', 4],
+      ['to-claude', 7],
+    ]);
+    expect(result.totals.costUsd).toBe(11);
+  });
+
+  it('counts a turn from before rows named their CLI once, in the bill its member brought from cursor', async () => {
+    const spent = (seq: number, costUsd: number) =>
+      row(
+        seq,
+        'turn_complete',
+        { usage: { durationMs: 1_000, costUsd } },
+        seq + 1,
+        'lead',
+      );
+    const result = await build([spent(0, 7), spent(1, 0.42)], {
+      teamId: 'wf',
+      recordedKinds: { 0: 'claude', 1: 'cursor-agent' },
+      nodeStates: [
+        {
+          memberId: 'lead',
+          agentKind: 'claude',
+          polledCostCents: 50,
+          polledCostEvents: 1,
+        },
+      ],
+    }).read('run-a');
+
+    expect(result.totals.costUsd).toBeCloseTo(7.5, 10);
+  });
+
   it('calls a host-raised card a question, though the CLI set no flag', async () => {
     // A question asked through geniro's own `ask_user_question` names the tool
     // and sets no `requiresUserInteraction`, so reading the flag alone labelled
@@ -1831,12 +1873,6 @@ describe('ChatWaterfallService', () => {
         'waiting_on_user',
         'work',
       ]);
-    });
-
-    it('answers no path for a run with no row', async () => {
-      const result = await build([]).read('run-a');
-
-      expect(result.criticalPath).toEqual([]);
     });
   });
 

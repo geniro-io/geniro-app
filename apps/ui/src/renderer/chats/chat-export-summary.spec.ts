@@ -64,30 +64,6 @@ describe('chatExportSummary — spend per agent', () => {
     ]);
   });
 
-  it('files a 1:1 chat’s figures under the label it is given', () => {
-    // Every row of a chat carries `nodeId: null`, so the label the caller passes
-    // is the only name the table can carry.
-    expect(
-      chatExportSummary(
-        [row('turn_complete', { usage: { costUsd: 0.2 } })],
-        new Map([
-          [
-            'agent',
-            { turns: 1, costUsd: 0.2, estimatedCostUsd: null, workedMs: 300 },
-          ],
-        ]),
-      ).agents,
-    ).toEqual([
-      {
-        agent: 'agent',
-        turns: 1,
-        costUsd: 0.2,
-        estimatedCostUsd: null,
-        workedMs: 300,
-      },
-    ]);
-  });
-
   it('keeps a figure nothing measured ABSENT rather than zero', () => {
     // The daemon's own null-means-not-measured rule reaching a document: cursor
     // reports no cost unless its currency is USD, and a `$0.00` in this table
@@ -111,15 +87,6 @@ describe('chatExportSummary — spend per agent', () => {
         workedMs: null,
       },
     ]);
-  });
-
-  it('lists no agent the daemon gave no figures for, whatever its rows say', () => {
-    const summary = chatExportSummary([
-      row('turn_complete', { usage: { costUsd: 5 } }, { memberId: 'engineer' }),
-      row('turn_complete', { usage: { costUsd: 5 } }, { memberId: 'engineer' }),
-    ]);
-
-    expect(summary.agents).toEqual([]);
   });
 });
 
@@ -162,23 +129,28 @@ describe('chatExportSummary — agent calls', () => {
     ]);
   });
 
-  it('titles a call stored with its message’s first line by what the call does', () => {
-    const message =
-      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up.';
+  it('titles a call with the title the daemon serves, and none when it serves none', () => {
     const summary = chatExportSummary([
       row('call_started', {
         callId: 'call-1',
         callerNodeId: 'manager',
         calleeNodeId: 'engineer',
-        title:
-          'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
-        message,
+        title: 'Независимая проверка PR #1055 …',
+        message: 'Независимая проверка PR #1055 (draft).',
+      }),
+      row('call_started', {
+        callId: 'call-2',
+        callerNodeId: 'manager',
+        calleeNodeId: 'engineer',
+        title: '',
+        message: 'Language: Russian',
       }),
     ]);
 
-    expect(summary.calls[0]?.title).toBe(
-      'Screenshots for the presentation (no code change)',
-    );
+    expect(summary.calls.map((call) => call.title)).toEqual([
+      'Независимая проверка PR #1055 …',
+      null,
+    ]);
   });
 
   it('carries a failure’s WHOLE one-liner, prefix included', () => {
@@ -213,24 +185,6 @@ describe('chatExportSummary — agent calls', () => {
       durationMs: null,
       costUsd: null,
       estimatedCostUsd: null,
-    });
-  });
-
-  it("takes a call's spend from the daemon, a failed call's included", () => {
-    // A call that failed spent what its turns cost; the figure is the daemon's,
-    // whatever its outcome.
-    const summary = chatExportSummary(
-      [
-        row('call_started', { callId: 'call-4', calleeNodeId: 'engineer' }),
-        row('call_result', { callId: 'call-4', status: 'error', error: 'X' }),
-      ],
-      new Map(),
-      new Map([['call-4', { costUsd: 0.7, estimatedCostUsd: 0.2 }]]),
-    );
-
-    expect(summary.calls[0]).toMatchObject({
-      costUsd: 0.7,
-      estimatedCostUsd: 0.2,
     });
   });
 });

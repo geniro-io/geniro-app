@@ -23,6 +23,7 @@ import { LESSON_WAITING_STATUSES } from '../../lessons/lessons.types';
 import { LessonsEventBus } from '../../lessons/services/lessons-events.bus';
 import { MemoryDao } from '../../memory/dao/memory.dao';
 import { MemoryEventBus } from '../../memory/services/memory-events.bus';
+import { shownTitle } from '../../memory/utils/memory-text';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
 import { ManagerAnnouncementsService } from './manager-announcements.service';
@@ -138,7 +139,7 @@ export class CommandCenterWaitingService
     for (const item of fresh) {
       const written = await this.notices.info(
         managerRunId,
-        `${kind} waits for your review: ${item.title}`,
+        `${kind} waits for your review: ${kind === 'knowledge' ? item.title : shownTitle(item.title)}`,
         { waitingItems: { kind, items: [item] } },
       );
       if (!written) {

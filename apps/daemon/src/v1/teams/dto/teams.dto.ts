@@ -28,6 +28,10 @@ import {
   SaveTeamOverlaySchema,
   SetPoolMemberRequestSchema,
   SetPoolMemberResultSchema,
+  SetRunMemberAutoCompactRequestSchema,
+  SetRunMemberAutoCompactResultSchema,
+  SetRunMemberSettingsRequestSchema,
+  SetRunMemberSettingsResultSchema,
   StageMoveRequestSchema,
   StageMoveResultSchema,
   StartTeamChatSchema,
@@ -42,6 +46,7 @@ import {
   TeamSchema,
   TeamSummarySchema,
   TeamWireSchema,
+  UnreadableTeamSchema,
 } from '../teams.types';
 
 /**
@@ -199,6 +204,9 @@ export class RunTeamSnapshotDto extends createZodDto(
 /** A team as listed from the library (counts, no full definition). */
 export class TeamSummaryDto extends createZodDto(TeamSummarySchema) {}
 
+/** A library file that does not load as a team, and why. */
+export class UnreadableTeamDto extends createZodDto(UnreadableTeamSchema) {}
+
 /** Per-member execution state of one team run. */
 export class NodeStateDto extends createZodDto(NodeStateWireSchema) {}
 
@@ -249,6 +257,18 @@ export class SetTeamRunPoolMemberDto extends createZodDto(
 export class SetPoolMemberResultDto extends createZodDto(
   SetPoolMemberResultSchema,
 ) {}
+export class SetRunMemberSettingsDto extends createZodDto(
+  SetRunMemberSettingsRequestSchema,
+) {}
+export class SetRunMemberSettingsResultDto extends createZodDto(
+  SetRunMemberSettingsResultSchema,
+) {}
+export class SetRunMemberAutoCompactDto extends createZodDto(
+  SetRunMemberAutoCompactRequestSchema,
+) {}
+export class SetRunMemberAutoCompactResultDto extends createZodDto(
+  SetRunMemberAutoCompactResultSchema,
+) {}
 
 export const teamHealthQuerySchema = z.object({
   projectId: z
@@ -268,6 +288,11 @@ export const teamHealthQuerySchema = z.object({
 export class TeamHealthQueryDto extends createZodDto(teamHealthQuerySchema) {}
 
 export const deleteTeamQuerySchema = z.object({
+  slug: z
+    .string()
+    .describe(
+      'The library file to delete, by the name the library lists it under',
+    ),
   memories: z
     .enum(TEAM_MEMORY_FATES)
     .optional()

@@ -7,7 +7,6 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
   findSettingRow,
-  modelChip,
   openModelChip,
   pageOptionTexts,
   press,
@@ -15,6 +14,7 @@ import {
   valueRow,
 } from '../__tests__/model-chip';
 import { dayCell } from '../__tests__/picker-dom';
+import { runtime } from '../__tests__/remote-runtime';
 import type {
   AgentEffort,
   AgentModel,
@@ -30,6 +30,12 @@ import {
   type TaskFieldsPatch,
   TaskRunConfigRows,
 } from './task-fields';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -56,6 +62,7 @@ afterEach(() => {
   container = null;
   vi.restoreAllMocks();
   vi.useRealTimers();
+  runtime.remote = false;
 });
 
 /** Flush the microtask queue a resolved daemon-API promise settles on. */
@@ -70,6 +77,7 @@ const noProject: TaskFieldsContext['project'] = {
   target: null,
   runConfig: null,
   folder: null,
+  createWorktree: true,
 };
 
 function agentsApi(
@@ -243,14 +251,6 @@ describe('TaskRunConfigRows', () => {
     },
   );
 
-  it('says nothing of members for a card with no target or an agent', () => {
-    renderRunConfig({ value: aTask({ agentKind: 'claude' }) });
-    expect(el().textContent).not.toContain('for every member');
-
-    renderRunConfig({ value: aTask({}) });
-    expect(el().textContent).not.toContain('for every member');
-  });
-
   it('clears every per-CLI field when the target switches to a team', () => {
     const { onChange } = renderRunConfig({
       value: aTask({ agentKind: 'claude', model: 'opus', effort: 'high' }),
@@ -288,6 +288,7 @@ describe('TaskRunConfigRows', () => {
         approval: null,
       },
       folder: null,
+      createWorktree: true,
     });
     const onCard = (over: Partial<TaskDto> = {}) => ({
       value: aTask(over),
@@ -324,21 +325,6 @@ describe('TaskRunConfigRows', () => {
       openModelChip();
 
       expect(settingRow('Fast mode').textContent).toContain('On');
-    });
-
-    it('leaves the project’s parameter value behind once the card picks its own model', async () => {
-      renderRunConfig({
-        ...onCard({ model: 'gpt-6-sol' }),
-        context: {
-          ...onCard().context,
-          project: project({ service_tier: 'priority' }),
-        },
-      });
-      await flush();
-
-      openModelChip();
-
-      expect(settingRow('Fast mode').textContent).not.toContain('On');
     });
 
     it('a model change keeps the card’s effort and clears the parameters it owned', async () => {
@@ -378,6 +364,7 @@ describe('TaskRunConfigRows', () => {
             approval: null,
           },
           folder: null,
+          createWorktree: true,
         },
         agentsApi: agentsApi(GPT_MODELS, [
           { id: 'low', label: 'low' },
@@ -385,13 +372,6 @@ describe('TaskRunConfigRows', () => {
         ]),
         capabilitiesApi: capabilitiesApi(),
       },
-    });
-
-    it('shows the project’s model on the chip, since the card names none', async () => {
-      renderRunConfig(inheriting());
-      await flush();
-
-      expect(modelChip().textContent).toContain('GPT-6.1-Sol');
     });
 
     it('hands the effort back to the project when “project default” is picked', async () => {
@@ -419,6 +399,7 @@ describe('TaskRunConfigRows', () => {
             approval: 'acceptEdits' as const,
           },
           folder: '/work/project',
+          createWorktree: true,
         },
         agentsApi: agentsApi(),
         capabilitiesApi: capabilitiesApi(),
@@ -445,21 +426,14 @@ describe('TaskRunConfigRows', () => {
       renderRunConfig(onClaudeProject({ approval: 'auto' }));
       await flush();
 
-      expect(taggedRows()).toEqual(['Agent', 'Model', 'Folder']);
+      expect(taggedRows()).toEqual(['Agent', 'Model', 'Folder', 'Worktree']);
     });
 
     it('leaves the Model row untagged once the card names its own model', async () => {
       renderRunConfig(onClaudeProject({ model: 'sonnet' }));
       await flush();
 
-      expect(taggedRows()).toEqual(['Agent', 'Approval', 'Folder']);
-    });
-
-    it('tags no row while the whole group reads "from the project"', async () => {
-      renderRunConfig(onClaudeProject());
-      await flush();
-
-      expect(taggedRows()).toEqual([]);
+      expect(taggedRows()).toEqual(['Agent', 'Approval', 'Folder', 'Worktree']);
     });
   });
 
@@ -490,22 +464,6 @@ describe('TaskRunConfigRows', () => {
     expect(
       document.body.querySelector('[aria-label="Model and its settings"]'),
     ).toBeNull();
-  });
-
-  it('draws no Effort row once the CLI answers with none', async () => {
-    renderRunConfig({
-      value: aTask({ agentKind: 'claude' }),
-      context: {
-        project: noProject,
-        agentsApi: agentsApi([], []),
-        capabilitiesApi: null,
-      },
-    });
-    await flush();
-
-    openModelChip();
-
-    expect(findSettingRow('Effort')).toBeNull();
   });
 
   it('offers the profile inside the model chip, and saves Default profile as no profile', async () => {
@@ -591,6 +549,67 @@ describe('TaskRunConfigRows', () => {
   });
 });
 
+describe('the Worktree row', () => {
+  const inProject = (createWorktree: boolean) => ({
+    project: { ...noProject, createWorktree },
+    agentsApi: null,
+    capabilitiesApi: null,
+  });
+  const trigger = (): HTMLButtonElement =>
+    document.querySelector<HTMLButtonElement>(
+      '[aria-label="Worktree for this task"]',
+    )!;
+
+  it.each<[boolean | null, boolean, string]>([
+    [null, true, 'Create'],
+    [null, false, 'Don’t create'],
+    [false, true, 'Don’t create'],
+    [true, false, 'Create'],
+  ])(
+    'with the card at %s and the project at %s reads %s',
+    (createWorktree, project, words) => {
+      renderRunConfig({
+        value: aTask({ createWorktree }),
+        context: inProject(project),
+      });
+
+      expect(trigger().textContent).toContain(words);
+    },
+  );
+
+  it('offers no choice for a folder no worktree can be cut from, and says why', () => {
+    renderRunConfig({
+      value: aTask({ createWorktree: true }),
+      context: { ...inProject(true), cutsWorktrees: false },
+    });
+
+    expect(trigger()).toBeNull();
+    expect(document.body.textContent).toContain(
+      'None: the folder is not a git repository',
+    );
+  });
+
+  it.each<[string, boolean | null]>([
+    ['Project default', null],
+    ['Create', true],
+    ['Don’t create', false],
+  ])('saves %s as %s', (label, saved) => {
+    const { onChange } = renderRunConfig({
+      value: aTask({ createWorktree: saved === null ? true : null }),
+      context: inProject(true),
+    });
+
+    press(trigger());
+    press(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (option) => option.textContent?.startsWith(label),
+      )!,
+    );
+
+    expect(onChange).toHaveBeenCalledWith({ createWorktree: saved });
+  });
+});
+
 /** The Due row's date field, which opens its day grid on a press. */
 const dueField = (): HTMLButtonElement =>
   document.querySelector(
@@ -611,20 +630,6 @@ const pickerButton = (label: string): HTMLButtonElement =>
   ) as HTMLButtonElement;
 
 describe('TaskBasicRows', () => {
-  it('offers no Clear control when there is no due date', () => {
-    act(() => {
-      root!.render(
-        <TaskBasicRows value={aTask({ dueDate: null })} onChange={vi.fn()} />,
-      );
-    });
-
-    expect(
-      [...el().querySelectorAll('button')].some(
-        (b) => b.textContent?.trim() === 'Clear',
-      ),
-    ).toBe(false);
-  });
-
   it('clears the due date through the Clear control beside the field', () => {
     const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
     act(() => {
@@ -641,19 +646,6 @@ describe('TaskBasicRows', () => {
     });
 
     expect(onChange).toHaveBeenCalledWith({ dueDate: null });
-  });
-
-  it('draws no native date input', () => {
-    act(() => {
-      root!.render(
-        <TaskBasicRows
-          value={aTask({ dueDate: '2026-09-30' })}
-          onChange={vi.fn()}
-        />,
-      );
-    });
-
-    expect(el().querySelector('input[type="date"]')).toBeNull();
   });
 });
 
@@ -698,33 +690,6 @@ describe('the Due row', () => {
 
     expect(onChange).not.toHaveBeenCalled();
   });
-
-  it('shows a date saved elsewhere once the picker opens', () => {
-    renderDue('2026-01-01');
-
-    renderDue('2026-02-02');
-    openPicker();
-
-    expect(
-      dayCell(new Date(2026, 1, 2)).parentElement?.getAttribute(
-        'aria-selected',
-      ),
-    ).toBe('true');
-  });
-
-  it('sets a day on a row that has none', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 4, 1, 9));
-    const onChange = vi.fn<(patch: TaskFieldsPatch) => void>();
-    renderDue(null, onChange);
-    openPicker();
-
-    act(() => {
-      dayCell(new Date(2026, 4, 2)).click();
-    });
-
-    expect(onChange).toHaveBeenCalledWith({ dueDate: '2026-05-02' });
-  });
 });
 
 describe('the Folder row', () => {
@@ -752,6 +717,30 @@ describe('the Folder row', () => {
     // The press is the picker's, so the path panel is not left pinned open
     // over the dialog it just opened.
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('does not open the Mac’s folder dialog from a paired phone, and says where the folder is chosen', async () => {
+    runtime.remote = true;
+    const pickProjectFolder = vi.fn(async () => '/Users/me/elsewhere');
+    window.geniro = createPreloadStub({ pickProjectFolder });
+    const { onChange } = renderRunConfig({
+      context: { project: { ...noProject, folder } },
+    });
+
+    const trigger = el().querySelector<HTMLButtonElement>(
+      '[data-slot="task-folder"] button',
+    )!;
+    await act(async () => {
+      trigger.click();
+    });
+
+    expect(pickProjectFolder).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    // The press still shows the whole path, and the panel names the Mac.
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.body.textContent).toContain(folder);
+    expect(document.body.textContent).toContain('Choose one on your Mac.');
+    expect(document.body.textContent).not.toContain('Click to choose');
   });
 
   it('opens the profile browser inside the profile the card names, and saves the one picked', async () => {

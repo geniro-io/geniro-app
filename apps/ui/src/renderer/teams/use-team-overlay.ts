@@ -18,12 +18,31 @@ import {
   describeDaemonError,
   describeSaveFailure,
 } from '../daemon-api';
+import { useUnsavedEdits } from '../unsaved-edits';
+import { withoutBlankBlocks } from './team-overlay-doc';
 import { announceOverlaySaved } from './team-write-signals';
+import { sameOverlay, withUnsentEdits } from './unsent-overlay-edits';
 import {
   AUTOSAVE_DELAY_MS,
   type AutosaveState,
   useAutosave,
 } from './use-autosave';
+
+/** What a left page had typed for its team and the daemon did not take. */
+export interface UnsentOverlay {
+  slug: string;
+  overlay: TeamOverlay;
+  /** The file it was typed over: its hash, and its content as a snapshot. */
+  baseHash: string | null;
+  persisted: string;
+  /** The daemon refused it because the file had changed. */
+  stale: boolean;
+  /** The user was told it waits for a team the project no longer runs as. */
+  reported?: boolean;
+}
+
+/** What taking a draft over came to: already on disk, held as changed elsewhere, or about to be written. */
+export type AdoptedDraft = 'written' | 'stale' | 'unwritten';
 
 export interface TeamOverlayState {
   /** The project's overlay as edited, as of this render; null until read. */
@@ -43,9 +62,15 @@ export interface TeamOverlayState {
   /** The fields whose typed text the overlay commits before it writes or reads back. */
   pendingTexts: PendingTexts;
   flush: () => Promise<boolean>;
+  /** Whether what is typed and edited differs from the file as last read or written. */
+  unsaved: () => boolean;
   reload: (keepEdits?: boolean) => Promise<void>;
   /** Re-read the file unless the copy here holds unsaved edits — after an agent may have written it. */
   refresh: () => Promise<void>;
+  /** The copy as it stands and the file it was typed over; null while none is read. */
+  unsent: () => UnsentOverlay | null;
+  /** Puts what a left page could not write back over the copy read since. */
+  adopt: (left: UnsentOverlay) => AdoptedDraft;
 }
 
 function snapshotOf(overlay: TeamOverlay | null): string {
@@ -125,7 +150,17 @@ export function useTeamOverlay(
   /** The error a failed write showed, dropped once that write stops mattering. */
   const writeError = useRef<string | null>(null);
   const [stale, setStale] = useState(false);
+  // Also read after the page is left, when no render follows.
+  const staleRef = useRef(false);
+  const markStale = (next: boolean): void => {
+    staleRef.current = next;
+    setStale(next);
+  };
   const hashRef = useRef<string | null>(null);
+  const persistedRef = useRef<string | null>(null);
+  const readRef = useRef<{ hash: string | null; overlay: TeamOverlay } | null>(
+    null,
+  );
   const keyRef = useRef<string | null>(null);
   const changesRef = useRef(0);
 
@@ -139,6 +174,8 @@ export function useTeamOverlay(
         autosave.markSaved(null);
         keepOrphans([]);
         hashRef.current = null;
+        persistedRef.current = null;
+        readRef.current = null;
         return;
       }
       setLoading(true);
@@ -153,10 +190,12 @@ export function useTeamOverlay(
           return;
         }
         hashRef.current = wire.hash;
+        persistedRef.current = snapshotOf(wire.overlay);
+        readRef.current = { hash: wire.hash, overlay: wire.overlay };
         load(wire.overlay);
         autosave.markSaved(snapshotOf(wire.overlay));
         keepOrphans(wire.orphans);
-        setStale(false);
+        markStale(false);
         setFailure(null);
       } catch (err) {
         if (keyRef.current === key) {
@@ -184,17 +223,23 @@ export function useTeamOverlay(
       return false;
     }
     const key = `${slug}/${projectId}`;
+    const persisted = withoutBlankBlocks(sent);
+    if (snapshotOf(persisted) === persistedRef.current) {
+      autosave.markSaved(snapshotOf(sent));
+      return true;
+    }
     try {
       const wire = await api.saveTeamOverlay({
         slug,
         projectId,
-        saveTeamOverlayDto: { overlay: sent, baseHash: hashRef.current },
+        saveTeamOverlayDto: { overlay: persisted, baseHash: hashRef.current },
       });
       if (keyRef.current !== key) {
         return true;
       }
       changesRef.current += 1;
       hashRef.current = wire.hash;
+      persistedRef.current = snapshotOf(persisted);
       autosave.markSaved(snapshotOf(sent));
       keepOrphans(wire.orphans);
       if (errorRef.current !== null) {
@@ -205,7 +250,7 @@ export function useTeamOverlay(
     } catch (err) {
       if (keyRef.current === key) {
         if (daemonErrorCode(err) === 'TEAM_OVERLAY_CHANGED') {
-          setStale(true);
+          markStale(true);
         } else {
           writeError.current = describeSaveFailure(
             err,
@@ -248,6 +293,17 @@ export function useTeamOverlay(
     return autosave.flush();
   }, [autosave.flush]);
   const pendingTexts = usePendingTexts(() => void flush(), AUTOSAVE_DELAY_MS);
+  useUnsavedEdits({
+    name: 'a project’s changes to its team',
+    commit: pendingTexts.commitNow,
+    unsaved: autosave.unsaved,
+    flush,
+  });
+
+  const unsaved = useLatestCallback((): boolean => {
+    pendingTexts.commitNow();
+    return autosave.unsaved();
+  }, [autosave.unsaved]);
 
   const refresh = useLatestCallback(async (): Promise<void> => {
     pendingTexts.commitNow();
@@ -255,6 +311,53 @@ export function useTeamOverlay(
       await reload(true);
     }
   }, [reload, pendingTexts]);
+
+  const unsent = useLatestCallback((): UnsentOverlay | null => {
+    pendingTexts.commitNow();
+    const current = store.get();
+    const persisted = persistedRef.current;
+    return slug === null || current === null || persisted === null
+      ? null
+      : {
+          slug,
+          overlay: current,
+          baseHash: hashRef.current,
+          persisted,
+          stale: staleRef.current,
+        };
+  }, [slug, pendingTexts]);
+
+  const adopt = useLatestCallback(
+    (left: UnsentOverlay): AdoptedDraft => {
+      pendingTexts.commitNow();
+      const current = store.get();
+      const read = readRef.current;
+      if (current === null || read === null) {
+        return 'written';
+      }
+      const next = withUnsentEdits(
+        JSON.parse(left.persisted) as TeamOverlay,
+        left.overlay,
+        read.overlay,
+        current,
+      );
+      if (sameOverlay(next, current)) {
+        return 'written';
+      }
+      // Written over the file it was typed over, or not at all.
+      const elsewhere = left.stale || read.hash !== left.baseHash;
+      if (elsewhere) {
+        hashRef.current = left.baseHash;
+        persistedRef.current = left.persisted;
+        autosave.markSaved(left.persisted);
+        markStale(true);
+      }
+      changesRef.current += 1;
+      load(next);
+      return elsewhere ? 'stale' : 'unwritten';
+    },
+    [pendingTexts, autosave],
+  );
 
   return {
     overlay,
@@ -268,7 +371,10 @@ export function useTeamOverlay(
     edit,
     pendingTexts,
     flush,
+    unsaved,
     reload,
     refresh,
+    unsent,
+    adopt,
   };
 }

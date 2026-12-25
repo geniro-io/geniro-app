@@ -16,6 +16,7 @@ import type {
 import { BaseMcpTool } from '../base-mcp-tool';
 import { askUserQuestionInstructions } from './ask-user-question.instructions';
 import {
+  earlierAnswerText,
   hostQuestionResultText,
   namedPagesLeftOutText,
   readHostQuestionTitle,
@@ -81,6 +82,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
     if (!artifacts.ok) {
       return this.invalidArgs(artifacts.error);
     }
+    const calledIn = this.questions.turnOf(runId, caller);
     if (artifacts.ids.length > 0 && this.pages !== undefined) {
       const { unknown, published } = await this.pages.unknownPages(
         runId,
@@ -104,7 +106,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
     if (leftOut.length > 0) {
       return this.invalidArgs(namedPagesLeftOutText(leftOut, artifacts.ids));
     }
-    const outcome = await context.whileCancellable((signal) =>
+    const outcome = await this.waiting(context, (signal) =>
       this.questions.ask(
         runId,
         caller,
@@ -113,9 +115,22 @@ export class AskUserQuestionTool extends BaseMcpTool {
         signal,
         artifacts.ids,
         rowOriginOf(context),
+        calledIn,
       ),
     );
-    // None of the three outcomes is a tool FAILURE: a dismissal and an
+    // An error on purpose: a script's call throws, so it has no value to take
+    // for a new yes.
+    if (outcome.status === 'already_answered') {
+      return {
+        content: [
+          { type: 'text', text: hostQuestionResultText(outcome) },
+          { type: 'text', text: earlierAnswerText(outcome.earlier) },
+        ],
+        isError: true,
+        expected: true,
+      };
+    }
+    // None of the other outcomes is a tool FAILURE: a dismissal and an
     // unavailable channel are both answers the agent carries on from,
     // and flagging them as errors is how a model comes to retry a
     // question the user has already declined.

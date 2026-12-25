@@ -18,6 +18,8 @@ import type { DaemonMigration } from '../shared/contracts';
  * It MUST stay identical to the daemon's `DAEMON_PIDFILE_NAME`.
  */
 export const PIDFILE_NAME = 'daemon.json';
+/** TWIN: the daemon's `DAEMON_LOCK_FILE_NAME` in `apps/daemon/src/utils/instance-lock.ts`. */
+export const DAEMON_LOCK_NAME = 'daemon.lock';
 export const DAEMON_LOOPBACK_HOST = '127.0.0.1';
 
 /**
@@ -111,6 +113,7 @@ export interface DaemonExitNote {
   signal: NodeJS.Signals | null;
   at: Date;
   killedAfterMs?: number;
+  outOfMemory?: boolean;
 }
 
 export function writeExitNote(path: string, exit: DaemonExitNote): void {
@@ -122,6 +125,7 @@ export function writeExitNote(path: string, exit: DaemonExitNote): void {
       signal: exit.signal,
       at: exit.at.toISOString(),
       killedAfterMs: exit.killedAfterMs ?? null,
+      ...(exit.outOfMemory === true ? { outOfMemory: true } : {}),
     }),
   );
 }
@@ -247,6 +251,20 @@ export function parseDaemonInfo(raw: unknown): DaemonInfo | null {
 }
 
 /** Read and shape-validate the pidfile at `path`; null if absent or malformed. */
+export function readLockStartTime(path: string, pid: number): number | null {
+  try {
+    const held = JSON.parse(readFileSync(path, 'utf8')) as {
+      pid?: unknown;
+      startedAt?: unknown;
+    };
+    return held.pid === pid && typeof held.startedAt === 'number'
+      ? held.startedAt
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readDaemonInfo(path: string): DaemonInfo | null {
   if (!existsSync(path)) {
     return null;
@@ -267,6 +285,33 @@ export function readDaemonInfo(path: string): DaemonInfo | null {
  * `apps/daemon/src/v1/migrations/migrations.types.ts`.
  */
 export const DAEMON_MIGRATING_PREFIX = 'GENIRO_DAEMON_MIGRATING';
+
+/**
+ * The daemon prints this as each boot step completes: a heartbeat of a start
+ * that is still moving.
+ *
+ * TWIN PARSER: the daemon's `BOOTING_LINE_PREFIX` and `BOOT_STEPS` in
+ * `apps/daemon/src/utils/boot-progress.ts`.
+ */
+export const DAEMON_BOOTING_PREFIX = 'GENIRO_DAEMON_BOOTING';
+export const DAEMON_BOOT_STEPS: readonly string[] = [
+  'locked',
+  'modules',
+  'migrations',
+  'schema',
+  'compaction',
+  'text-indexes',
+  'interrupted-runs',
+  'team-ledger',
+];
+
+/** Where a line's boot step stands in the boot, or -1 for any other line. */
+export function bootStepOf(line: string): number {
+  const prefix = `${DAEMON_BOOTING_PREFIX} `;
+  return line.startsWith(prefix)
+    ? DAEMON_BOOT_STEPS.indexOf(line.slice(prefix.length).trimEnd())
+    : -1;
+}
 
 /**
  * The daemon's exit code when a migration step failed.

@@ -6,7 +6,6 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 import { AgentFlag } from '../../runs/entity/agent-flag.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import {
-  AGENT_FLAGS_PER_CONVERSATION,
   type AutomaticFlagInput,
   type FlagIssueInput,
   type FlagIssueOutcome,
@@ -88,9 +87,9 @@ export class FlagBroker extends HostSinkBroker<FlagSink> {
   }
 
   /**
-   * A flag the daemon raises itself, from a failure it observed. Needs no sink
-   * and counts against no conversation's cap; a cause the run already has is
-   * skipped, the unique (runId, autoCause) index holding that across restarts.
+   * A flag the daemon raises itself, from a failure it observed. Needs no sink;
+   * a cause the run already has is skipped, the unique (runId, autoCause) index
+   * holding that across restarts.
    * Never throws: the handle, or null when nothing was written.
    */
   async raiseAutomatic(
@@ -173,21 +172,9 @@ export class FlagBroker extends HostSinkBroker<FlagSink> {
   ): Promise<FlagIssueOutcome> {
     const em = this.em.fork();
     const raiser = sink.raiser(caller);
-    const raised = await this.flagDao.summariesOf(
-      runId,
-      raiser.memberId,
-      raiser.conversationId,
-      em,
-    );
-    if (raised.conversation.length >= AGENT_FLAGS_PER_CONVERSATION) {
-      return {
-        status: 'refused',
-        code: 'FLAG_LIMIT',
-        reason: `this conversation has already raised ${AGENT_FLAGS_PER_CONVERSATION} flags; flag only what matters most`,
-      };
-    }
+    const raised = await this.flagDao.agentSummaries(runId, em);
     const key = flagSummaryKey(input.summary);
-    if (raised.run.some((summary) => flagSummaryKey(summary) === key)) {
+    if (raised.some((summary) => flagSummaryKey(summary) === key)) {
       return {
         status: 'refused',
         code: 'DUPLICATE_FLAG',
@@ -206,12 +193,15 @@ export class FlagBroker extends HostSinkBroker<FlagSink> {
       minutesLost: input.minutesLost,
       summary: redactSecrets(input.summary),
       detail: input.detail === null ? null : redactSecrets(input.detail),
+      instructionSource: input.instructionSource,
+      sourceRef:
+        input.sourceRef === null ? null : redactSecrets(input.sourceRef),
     });
     const handle = await this.insertWithFreshHandle(flag, em);
     return {
       status: 'recorded',
       handle,
-      flagsLeft: AGENT_FLAGS_PER_CONVERSATION - raised.conversation.length - 1,
+      instructionSource: input.instructionSource,
     };
   }
 

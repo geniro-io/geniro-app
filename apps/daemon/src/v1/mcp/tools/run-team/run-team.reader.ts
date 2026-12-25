@@ -75,6 +75,7 @@ const EditArgsSchema = z.discriminatedUnion('op', [
       role: visible(RUN_TEAM_TEXT_MAX).optional(),
       task: visible(RUN_TEAM_TASK_MAX).optional(),
       instructions: visible(RUN_TEAM_TEXT_MAX).optional(),
+      agent: AgentKindSchema.optional(),
       model: visible(200).optional(),
       effort: visible(40).optional(),
       configDir: visible(PROFILE_MAX).optional(),

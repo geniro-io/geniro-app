@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { tempDir } from '../v1/agents/__tests__/temp-dir';
 import { Run } from '../v1/runs/entity/run.entity';
-import { readOffThread } from './off-thread-read';
+import { readAllOffThread, readOffThread } from './off-thread-read';
 import { GENIRO_ORM_RUNTIME } from './sqlite.driver';
 
 interface Database {
@@ -110,6 +110,34 @@ describe('readOffThread', () => {
       readOffThread(orm.em, db().selectFrom('missing').select('id')),
     ).rejects.toThrow(/no such table: missing/);
   });
+
+  it.each(['file', ':memory:'])(
+    'answers several reads in the order they were asked (%s)',
+    async (where) => {
+      if (where === ':memory:') {
+        await orm.close(true);
+        await open(':memory:');
+      }
+      const titled = (title: string) =>
+        db().selectFrom('runs').select('id').where('title', '=', title);
+
+      expect(
+        await readAllOffThread(orm.em, [
+          titled('Title 9'),
+          titled('none'),
+          titled('Title 2'),
+        ]),
+      ).toEqual([[{ id: 'run-9' }], [], [{ id: 'run-2' }]]);
+      expect(await readAllOffThread(orm.em, [])).toEqual([]);
+      expect(
+        await readAllOffThread(
+          orm.em,
+          [1, 2, 3, 4, 5].map((at) => titled(`Title ${at}`)),
+          3,
+        ),
+      ).toEqual([1, 2, 3, 4, 5].map((at) => [{ id: `run-${at}` }]));
+    },
+  );
 
   it('reads an in-memory database on its own connection', async () => {
     await orm.close(true);

@@ -1,0 +1,97 @@
+# Code map
+
+Where a task lives: the files to open first, the rule to read before editing, and the layer it crosses into. Rule names are files of `.claude/rules/`.
+
+## Conventions that find things
+
+- A file's spec sits beside it with the same base name (`<name>.spec.ts`, `<Name>.spec.tsx`); `*.stories.tsx` is a component's catalog entry, `__tests__/` holds shared helpers. `chats/Chats.spec.tsx` and `teams/Teams.spec.tsx` are the nets for their whole page.
+- Daemon: `v1/<module>/` holds `controllers/ services/ dao/ dto/ entity/ utils/` and `<module>.types.ts` (the wire shapes). A tool agents call is one directory, `mcp/tools/<tool-name>/`. `services/*.broker.ts` is one kind of tool sink, `*.registry.ts` process-wide state, `utils/host-*` the daemon's side of geniro's own tools.
+- UI: pages are PascalCase, everything else kebab-case; `use-*` is a hook, `*-payload.ts` parses one kind of transcript row, `*-store.ts` is state outside React. Shared components live in `components/` and `components/ui/`.
+- A hub file serves many areas, so no rule's `paths:` names them all: `chats/Chats.tsx`, `chat.service.ts`, `run.dao.ts`, `item.dao.ts`, `agent-adapter.ts`, `team-executor.service.ts`, `call-broker.service.ts`, `run-team.service.ts`, `team-chat.service.ts`, `project-scope.service.ts`, `projects.service.ts`. Before changing one, open the rule of the area you are changing.
+
+## How one message travels
+
+1. Daemon `agents/controllers/chat.controller.ts` → `agents/services/chat.service.ts`, which starts a turn through `agents/services/message-send.service.ts` (the one replay boundary for chat, team and call sends).
+2. The CLI's adapter (`agents/adapters/<cli>/`) starts the process (`agents/utils/spawn-cli.ts`) and turns its output into events (`agents/adapters/adapter.types.ts`).
+3. `agents/utils/event-to-item.ts` maps an event to its row, and `agents/utils/persist-item.ts` writes and publishes it, for a chat and a team alike.
+4. `notifications/gateways/notifications.gateway.ts` sends it to the renderer's `daemon-client.ts`; REST reads go through `daemon-api.ts`.
+5. `chats/use-run-stream.ts` takes the rows for `chats/use-chat-run.ts`; `chats/use-run-state.ts` reads what the run holds as a whole.
+6. `chats/durable-transcript.ts` folds the rows and `chats/transcript-groups.ts` groups them; `chats/transcript-item.tsx` and `chats/transcript-row.tsx` draw them.
+
+## UI renderer
+
+Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components.md` and `renderer-design-system.md`.
+
+<!-- prettier-ignore -->
+| Task | Open first | Rule | Crosses into |
+| --- | --- | --- | --- |
+| Send, the queue and its counter, Send now, not sent | `chats/follow-up-delivery.ts`, `chats/use-message-queue.ts`, `chats/queued-strip.tsx` (the counter; `chats/queued-strip.spec.tsx`) | `ui-chats-sending.md` | daemon `agents/services/message-send.service.ts` |
+| Run status, clocks, context ring, money | `chats/run-status.tsx`, `chats/thread-state.ts`, `chats/chat-header.tsx` | `ui-chats-run-status.md` | daemon `runs/runs.types.ts` |
+| The transcript window, scrolling, New messages, jumps | `chats/use-run-stream.ts`, `chats/scroll-follow.ts`, `chats/use-transcript-jump.ts` | `ui-chats-transcript.md` | daemon `agents/dao/item.dao.ts` |
+| How far a thread was read | `chats/use-new-messages-line.ts`, `chats/read-marks.ts`, `chats/read-reports.ts`, `chats/reading-surface.ts` | `ui-chats-transcript.md` | daemon `agents/services/chat.service.ts` (`markRead`), `agents/dao/run.dao.ts` |
+| Calls, sub-agents, system chats, the waterfall | `chats/call-block.tsx`, `chats/agent-standing.ts`, `chats/subagent-block.tsx`, `chats/run-waterfall.tsx` | `ui-chats-calls.md` | daemon `teams/services/call-broker.service.ts` |
+| Cards: approvals, questions, show_ui, artifacts, shells | `chats/approval-card.tsx`, `chats/artifact-frame.tsx`, `chats/a2ui-surface.tsx` | `ui-chats-cards.md` | daemon `mcp/tools/` |
+| Composer chips, model settings, run configurations | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
+| Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
+| Inspector, shelf, browser pane, command center | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/CommandCenter.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
+| Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
+| Teams page | `teams/Teams.tsx`, `teams/team-page.tsx` | `ui-teams.md` | daemon `teams/` |
+| Settings pages, Knowledge | `settings/Settings.tsx`, `knowledge/Knowledge.tsx` | `ui-settings.md` | main `settings.ts` |
+| Projects and the board | `projects/project-detail.tsx`, `tasks/use-board.ts` | `daemon-projects-tasks.md` | daemon `projects/`, `tasks/` |
+| Menus, popovers, dialogs, sheets | `components/ui/menu.tsx`, `components/ui/popover.tsx`, `components/ui/dialog.tsx` | `renderer-overlay-primitives.md` | |
+| A component's story | `components/ui/button.stories.tsx` | `renderer-stories.md` | |
+
+## Electron main
+
+Base: `apps/ui/src/main/`. Guide: `apps/ui/src/main/AGENTS.md`.
+
+<!-- prettier-ignore -->
+| Task | Open first | Rule | Crosses into |
+| --- | --- | --- | --- |
+| A new IPC channel | `ipc-registry.ts`, `ipc-schemas.ts`, `../shared/contracts.ts` | the guide | `../preload/index.ts` |
+| Daemon start, replacement, crash recovery | `daemon-supervisor.ts`, `daemon-pidfile.ts` | the guide | `apps/daemon/src/main.ts` |
+| Phone pairing, the LAN gateway, the tunnel, any new outbound call | `remote/gateway.ts`, `network-lockdown.ts` | `network-constraints.md` | ui `remote/` |
+| Task worktrees, git reads | `worktree-service.ts`, `git-changes.ts` | the guide | daemon `tasks/utils/task-worktree.ts` (its twin) |
+| A settings key | `settings.ts`, `settings-migrations.ts` | `ui-settings.md` | `apps/ui/AGENTS.md` → Settings keys |
+
+## Daemon
+
+Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structure.md` (layout, wire contract, entities, queries).
+
+<!-- prettier-ignore -->
+| Task | Open first | Rule | Crosses into |
+| --- | --- | --- | --- |
+| Team calls: the broker, pools, a call rebuilt after a daemon restart | `teams/services/call-broker.service.ts`; the rebuild is `agents/utils/call-seed.ts` (`agents/utils/call-seed.spec.ts`, and `teams/services/call-broker.service.spec.ts` for the result given once) | `daemon-team-calls.md` | ui `chats/call-block.tsx` |
+| Team passes, an interrupted run continued after a daemon restart, the run's team copy | `teams/services/team-executor.service.ts`, `teams/services/restart-continuation.service.ts`, `teams/services/restart-continuation.service.spec.ts`, `agents/utils/run-restart-continuation.ts`, `teams/services/run-team.service.ts` | `daemon-teams-passes.md` | ui `teams/Teams.tsx` |
+| Agent turns, follow-ups, off-turn work, sub-agent recovery | `agents/services/chat.service.ts`, `agents/services/subagent-recovery.service.ts` | `daemon-agent-turns.md` | ui `chats/use-chat-run.ts` |
+| Runs, items, runtime columns | `agents/dao/run.dao.ts`, `agents/dao/item.dao.ts` | `daemon-run-state.md` | ui `chats/use-run-state.ts` |
+| Processes, kills, idle reap, teardown | `agents/services/run-teardown.service.ts`, `agents/services/run-process-sweep.service.ts` | `daemon-run-processes.md` | |
+| What a turn's instructions hold | `agents/utils/agent-instructions.ts` | `daemon-agent-instructions.md` | |
+| A CLI's adapter | `agents/adapters/agent-adapter.ts` | `agent-adapters.md`, `daemon-agents-adapters.md`; per CLI `codex-adapter.md`, `daemon-cursor-acp.md`, `daemon-grok.md` | ui reads `GET /v1/capabilities` |
+| Compaction, plan limits, a CLI's MCP config | `agents/utils/auto-compact.ts`, `agents/utils/plan-limits-ledger.ts`, `agents/services/agent-mcp.service.ts` | `daemon-auto-compaction.md`, `daemon-plan-limits.md`, `daemon-mcp-config.md` | |
+| Questions and approvals | `agents/utils/standing-questions.ts`, `agents/services/approval-registry.ts` | `daemon-question-cards.md` | ui `chats/approval-card.tsx` |
+| A tool agents call, code mode | `mcp/tools/base-mcp-tool.ts`, `mcp/services/mcp-server.service.ts`, `mcp/code-mode/` | `mcp-tools.md`, then by tool: `daemon-host-tools-render.md` (show_*, propose_plan), `-browser`, `-team-proposal`, `-actions` (buttons), `-threads` (command center, wakes), `-outcomes` (goals, notes, timeline), `-stages`, `-monitors` | ui `chats/` |
+| Pull requests a thread opened, task lists | `agents/services/pull-request-capture.service.ts` | `daemon-pull-requests.md` | ui `chats/use-thread-pull-requests.ts` |
+| Projects, the board, the autopilot | `projects/services/projects.service.ts`, `projects/services/project-queue.service.ts`, `tasks/services/` | `daemon-projects-tasks.md` | main `autopilot-conductor.ts` |
+| Scheduled tasks | `schedules/` | `daemon-schedules.md` | main `schedule-conductor.ts` |
+| Dictation | `speech/` | `daemon-speech.md` | ui `dictation/`, `chats/message-composer.tsx`, `settings/voice.tsx`; main `speech-model/`, `microphone-access.ts` |
+| Memory, knowledge, lessons, search by meaning | `memory/`, `knowledge/`, `lessons/`, `embeddings/` | `daemon-memory.md`, `daemon-knowledge.md`, `daemon-lessons.md`, `daemon-embeddings.md` | ui `settings/` |
+| Thread, team and system analysis | `system-analysis/`, `mcp/tools/read-analyzed-thread/` | `daemon-thread-analysis.md` | ui `components/recommendations-card.tsx` |
+| Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |
+| Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `settings/` |
+| Share links, custom plugins | `shares/`, `plugins/` | `shares.md`, `plugins.md` | ui `chats/plugin-blocks.tsx` |
+| Where new data is stored | `../db/`, `migrations/` | `storage-split.md`, `apps/daemon/AGENTS.md` → Migrations | `pnpm generate:api` |
+
+## Repository
+
+<!-- prettier-ignore -->
+| Task | Open first | Read |
+| --- | --- | --- |
+| Writing or deleting a test | the file's own spec | `testing.md` |
+| Cached checks, `full-check` timing | `turbo.json`, `apps/ui/turbo.json`, `scripts/__tests__/turbo-inputs.test.mjs` | `AGENTS.md` → Testing, `scripts/perf/README.md` |
+| A changelog fragment, a release note, a release | `changelog/unreleased/`, `scripts/release/` | `changelog.md` |
+| Packaging, signing, the DMG | `scripts/build-mac.mjs` | `packaging-config.md` |
+| A local stand, seeds, screenshots | `scripts/stand/boot.mjs` | `scripts/stand/README.md` |
+| A rule, a guide, the files generated from them | `scripts/sync-agent-rules.mjs` | `AGENTS.md` → Repository rules |
+| A redesigned screen's reference | `docs/redesign/README.md` | `renderer-design-system.md` |
+| Vendored packages | `packages/` | `vendored-packages.md` |

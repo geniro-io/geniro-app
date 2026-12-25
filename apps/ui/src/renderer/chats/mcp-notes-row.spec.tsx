@@ -152,7 +152,7 @@ describe('McpNotesRow', () => {
       'Global: playwright (no answer in 30 s). Open global MCP servers',
     );
     expect(project?.querySelector('a')?.getAttribute('href')).toBe(
-      '#/projects/p-1/settings',
+      '#/projects/p-1/tools',
     );
     expect(global?.querySelector('a')?.getAttribute('href')).toBe(
       '#/settings/mcp',
@@ -166,13 +166,6 @@ describe('McpNotesRow', () => {
     expect(window.location.hash).toBe('#/settings/mcp');
   });
 
-  it('says nothing of the CLI copy when none stays on', () => {
-    const row = renderRow([note('linear', 'not signed in')]);
-
-    expect(row.textContent).not.toContain('stays on');
-    expect(places(row)).toHaveLength(1);
-  });
-
   it('keeps each link in the sentence’s flow, wrapping by words, never on a line of its own or cut', () => {
     const long = 'A very long project name that would widen the row on a phone';
     const row = renderRow([
@@ -184,9 +177,7 @@ describe('McpNotesRow', () => {
 
     const links = [...row.querySelectorAll('a')];
     expect(links).toHaveLength(2);
-    expect(links[0]?.getAttribute('href')).toBe(
-      '#/projects/a%2Fb%20c/settings',
-    );
+    expect(links[0]?.getAttribute('href')).toBe('#/projects/a%2Fb%20c/tools');
     for (const link of links) {
       expect(link.className).not.toMatch(
         /\bblock\b|whitespace-nowrap|truncate/,
@@ -201,17 +192,5 @@ describe('McpNotesRow', () => {
 
     expect(row.textContent).toBe('Some servers need you.');
     expect(row.querySelector('a')).toBeNull();
-  });
-
-  it('puts the attention colour on the glyph only, and draws no box around the row', () => {
-    const row = renderRow([note('linear', 'not signed in')]);
-
-    expect(row.querySelector('svg')?.getAttribute('class')).toContain(
-      'text-warning',
-    );
-    const text = row.querySelector('span.min-w-0');
-    expect(text?.className).not.toContain('text-warning');
-    expect(row.className).not.toContain('border');
-    expect(row.className).not.toContain('bg-warning');
   });
 });

@@ -6,6 +6,7 @@ import {
 } from '../../agents/chat.types';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { McpToolResult } from '../mcp.types';
+import { earlierAnswerText } from '../tools/ask-user-question/ask-user-question.reader';
 import {
   type ServedToolCall,
   ToolFailureFlagsService,
@@ -75,6 +76,40 @@ describe('ToolFailureFlagsService', () => {
     expect(raised.map(({ input }) => input.cause)).toEqual([
       'tool_refused:execute',
     ]);
+  });
+
+  it('never counts an expected error answer, nor lets it end a streak', () => {
+    const { raised, service } = setup();
+    const repeat = { ...refused('ALREADY_ANSWERED'), expected: true as const };
+
+    for (let index = 0; index < 5; index += 1) {
+      service.answered(call(), repeat);
+    }
+    expect(raised).toEqual([]);
+    service.answered(call(), refused());
+    service.answered(call(), refused());
+    service.answered(call(), repeat);
+    service.answered(call(), refused());
+
+    expect(raised).toHaveLength(1);
+  });
+
+  it('copies no answer quoted by a repeated question into a flag', () => {
+    const { raised, service } = setup();
+    const quoting = refused(
+      `Error: ${earlierAnswerText({ said: 'my private plan', at: '2026-12-23T00:00:00.000Z' })}`,
+    );
+    const script = call({ tool: 'execute' });
+
+    for (let index = 0; index < 3; index += 1) {
+      service.answered(script, quoting);
+    }
+    service.answered(script, { ...quoting, failure: 'internal' });
+
+    expect(raised).toHaveLength(2);
+    for (const { input } of raised) {
+      expect(input.detail).not.toContain('my private plan');
+    }
   });
 
   it('lets a streak lapse once its last error answer is older than the window', () => {

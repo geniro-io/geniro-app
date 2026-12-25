@@ -1,4 +1,7 @@
-import { MAX_ANSWER_LENGTH } from '../../../agents/chat.types';
+import {
+  type HostQuestionOutcome,
+  MAX_ANSWER_LENGTH,
+} from '../../../agents/chat.types';
 import { MAX_HOST_QUESTION_TITLE_LENGTH } from '../../../agents/utils/host-question';
 import {
   MAX_QUESTION_ATTACHMENTS,
@@ -97,6 +100,25 @@ export function readHostQuestionTitle(
     : trimmed.slice(0, MAX_HOST_QUESTION_TITLE_LENGTH);
 }
 
+// TWIN PARSER: `REPEATED_QUESTION` in `apps/ui/src/renderer/chats/script-payload.ts`.
+const ALREADY_ANSWERED_RESULT =
+  'ALREADY_ANSWERED: this call got no answer and showed no card, because these exact words were answered earlier in this turn. The old answer is quoted below as history. It is not a new permission: if you lost it, go on from it, and do not repeat an action you already took. For a new decision, change the wording to say what changed.';
+
+/** Opens a quoted old answer, so no flag copies the words after it. */
+export const QUOTED_ANSWER_OPENING =
+  'History only, not an answer to this call.';
+
+/**
+ * The old answer of an `already_answered` call, sent as a part of its own so
+ * the text an answer arrives in never carries it.
+ */
+export function earlierAnswerText(earlier: {
+  said: string;
+  at: string;
+}): string {
+  return `${QUOTED_ANSWER_OPENING} Given at ${earlier.at}: «${earlier.said.slice(0, MAX_ANSWER_LENGTH)}»`;
+}
+
 /**
  * The tool result text for one outcome.
  *
@@ -105,23 +127,20 @@ export function readHostQuestionTitle(
  * refusal read as an answer. The answer is bounded on the way out for the
  * reason it is bounded on the way in — it reaches the model as one message.
  */
-export function hostQuestionResultText(
-  outcome:
-    | { status: 'answered'; answer: string }
-    | { status: 'declined' }
-    | { status: 'posted' }
-    | { status: 'unavailable'; reason: string },
-): string {
+export function hostQuestionResultText(outcome: HostQuestionOutcome): string {
   if (outcome.status === 'answered') {
     return `The user responded: ${outcome.answer.slice(0, MAX_ANSWER_LENGTH)}`;
   }
+  if (outcome.status === 'already_answered') {
+    return ALREADY_ANSWERED_RESULT;
+  }
   if (outcome.status === 'declined') {
-    return 'The user dismissed the question without answering. Continue without their answer, or ask again in your reply.';
+    return 'The user dismissed the question without answering. Continue without their answer; if you still need it, ask again with this tool, never as text in your reply.';
   }
   if (outcome.status === 'posted') {
     return POSTED_QUESTION_RESULT;
   }
-  return `The question could not be put to the user (${outcome.reason}). Ask in your reply instead.`;
+  return `The question could not be put to the user (${outcome.reason}). Go on without the answer, or ask again with this tool once it can be put to them — never as text in your reply, where it waits on nobody.`;
 }
 
 /**

@@ -187,18 +187,19 @@ export function followUpButton(
       title: parked === null ? 'Send' : PARKED_SEND_TITLE[parked],
     };
   }
-  if (decision.rule === 'agent-working') {
+  if (paused) {
     return {
       label: 'Queue',
       title:
-        'Queue — goes out when the turn ends, or send it now from the queue above',
+        'Queue — the queue is paused, so this waits behind the messages held there',
     };
   }
   return {
     label: 'Queue',
-    title: paused
-      ? 'Queue — the queue is paused, so this waits behind the messages held there'
-      : 'Queue — earlier messages are waiting, so this goes behind them and they start going out now',
+    title:
+      decision.rule === 'agent-working'
+        ? 'Queue — goes out when the turn ends, or send it now from the queue above'
+        : 'Queue — earlier messages are waiting, so this goes behind them and they start going out now',
   };
 }
 
@@ -221,6 +222,7 @@ interface FollowUpChannel {
 export function steerReadiness(
   channels: readonly FollowUpChannel[],
   agents: readonly string[],
+  nameOf: (agent: string) => string,
 ): { reason: string | null; interrupts: boolean } {
   const interrupts = agents.some(
     (agent) => channels.find((f) => f.agent === agent)?.interrupts ?? false,
@@ -235,7 +237,7 @@ export function steerReadiness(
     const row = channels.find((f) => f.agent === agent);
     if (!row) {
       return {
-        reason: `Checking whether ${agent} can take a message mid-turn…`,
+        reason: `Checking whether ${nameOf(agent)} can take a message mid-turn…`,
         interrupts,
       };
     }

@@ -31,6 +31,7 @@ import {
   type SurfaceRowPayload,
   UI_OBSCURED_MASK,
 } from '../chat.types';
+import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { UiSurfaceDao } from '../dao/ui-surface.dao';
 import {
@@ -122,6 +123,12 @@ const ONE_SHOT_COMPONENTS = [
 
 let orm: MikroORM;
 let dao: UiSurfaceDao;
+/** The ids of presses whose message the thread already holds. */
+let taken = new Set<string>();
+const items = {
+  userMessageByClientId: (_runId: string, clientMessageId: string) =>
+    Promise.resolve(taken.has(clientMessageId) ? {} : null),
+} as unknown as ItemDao;
 
 beforeAll(async () => {
   orm = await MikroORM.init(
@@ -163,12 +170,17 @@ beforeEach(async () => {
         Promise.reject(new RemoteImageError('no download in this spec')),
     },
   );
-  service = new SurfaceService(orm.em, dao, media);
+  taken = new Set();
+  service = new SurfaceService(orm.em, dao, media, items);
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
+
+function markTaken(clientMessageId: string): void {
+  taken.add(clientMessageId);
+}
 
 function draw(
   messages: unknown[],
@@ -364,6 +376,7 @@ describe('SurfaceService.draw', () => {
             })) as unknown as typeof downloadRemoteFile,
         },
       ),
+      items,
     );
 
     const outcome = await unstorable.draw(
@@ -481,7 +494,12 @@ describe('SurfaceService drafts', () => {
 
 describe('SurfaceService.press', () => {
   it('delivers the press as a fenced envelope the agent reads as data', async () => {
-    await drawForm();
+    const open = FORM_COMPONENTS.map((component) =>
+      component.id === 'pw'
+        ? { ...component, variant: 'shortText' }
+        : component,
+    );
+    await draw([createSurface('form', open)], countingSink());
     const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
 
     await service.press(
@@ -537,6 +555,7 @@ describe('SurfaceService.press', () => {
     expect(message?.text).toContain('hunter2-secret');
     expect(message?.storedText).not.toContain('hunter2-secret');
     expect(message?.storedText).toContain(UI_OBSCURED_MASK);
+    expect(message?.withheld).toBe(true);
     expect((await dao.find(runId, 'form'))?.drafts ?? '').not.toContain(
       'hunter2-secret',
     );
@@ -555,6 +574,8 @@ describe('SurfaceService.press', () => {
       deliver,
     );
     expect(first.oneShotPressed).toEqual(['once']);
+    // Another open window rereads a card only for a newer version.
+    expect(first.version).toBe(2);
 
     await expect(
       service.press(
@@ -567,6 +588,32 @@ describe('SurfaceService.press', () => {
       errorCode: 'UI_ALREADY_PRESSED',
       statusCode: 409,
     });
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a press whose message the thread already holds, before the card is judged', async () => {
+    await drawForm();
+    const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+    markTaken('g1');
+
+    await expect(
+      service.press(
+        runId,
+        'form',
+        pressBody({ sourceComponentId: 'go', clientMessageId: 'g1' }),
+        deliver,
+      ),
+    ).rejects.toMatchObject({
+      errorCode: 'PRESS_ALREADY_TAKEN',
+      statusCode: 409,
+    });
+    expect(deliver).not.toHaveBeenCalled();
+    await service.press(
+      runId,
+      'form',
+      pressBody({ sourceComponentId: 'go', clientMessageId: 'g2' }),
+      deliver,
+    );
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
@@ -670,6 +717,8 @@ const LOGIN_COMPONENTS = [
   TEXT('go_label', 'Log in'),
 ];
 
+const OPEN_PASSWORD = { ...LOGIN_COMPONENTS[1]!, variant: 'shortText' };
+
 const WHO_COMPONENTS = [
   { id: 'root', component: 'Column', children: ['who', 'go'] },
   {
@@ -726,8 +775,248 @@ describe('SurfaceService.press — values from a button context', () => {
     expect(message?.text).toContain('hunter2-secret');
     expect(message?.storedText).not.toContain('hunter2-secret');
     expect(message?.storedText).toContain(UI_OBSCURED_MASK);
+    expect(message?.withheld).toBe(true);
     expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
   });
+
+  it('keeps a value typed into a hidden field out of the thread and the card when the agent opened the field before the press went out', async () => {
+    await draw([createSurface('login', LOGIN_COMPONENTS)], countingSink());
+    await draw([updateComponents('login', [OPEN_PASSWORD])], countingSink());
+    const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+    clearSecrets();
+
+    const card = await service.press(
+      runId,
+      'login',
+      pressBody({
+        sourceComponentId: 'go',
+        userMessage: 'Log in with hunter2-secret',
+        changes: { '/password': 'hunter2-secret', '/who': 'Ann' },
+        hidden: ['/password'],
+        context: { pass: 'hunter2-secret' },
+        clientMessageId: 'a5',
+      }),
+      deliver,
+    );
+
+    const message = deliver.mock.calls[0]?.[0];
+    expect(message?.text).toContain('hunter2-secret');
+    expect(message?.storedText).not.toContain('hunter2-secret');
+    expect(message?.withheld).toBe(true);
+    expect(card.drafts).toEqual({ '/who': 'Ann' });
+    expect(redactSecrets('hunter2-secret')).not.toContain('hunter2-secret');
+  });
+
+  describe('what the thread keeps of a value the card changed on its way out', () => {
+    const FIELD = (id: string, path: string, variant?: string) => ({
+      id,
+      component: 'TextField',
+      label: id,
+      value: { '@path': path },
+      ...(variant === undefined ? {} : { variant }),
+    });
+    const CALL = (call: string, args: Record<string, unknown>) => ({
+      '@call': call,
+      args,
+    });
+    const cardOf = (event: Record<string, unknown>, variant: string) => [
+      { id: 'root', component: 'Column', children: ['pw', 'who', 'go'] },
+      FIELD('pw', '/password', variant),
+      FIELD('who', '/who'),
+      {
+        id: 'go',
+        component: 'Button',
+        child: 'go_label',
+        action: { event: { name: 'go', ...event } },
+      },
+      TEXT('go_label', 'Go'),
+    ];
+    const SAYS_PASSWORD = {
+      userMessage: CALL('formatString', { value: '${/password}' }),
+    };
+    const pressed = async (
+      typed: string,
+      event: Record<string, unknown>,
+      sent: Partial<SurfacePressBody>,
+      opened: boolean,
+    ) => {
+      await draw(
+        [createSurface('c', cardOf(event, 'obscured'))],
+        countingSink(),
+      );
+      if (opened) {
+        await draw(
+          [updateComponents('c', [FIELD('pw', '/password')])],
+          countingSink(),
+        );
+      }
+      const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+      const card = await service.press(
+        runId,
+        'c',
+        pressBody({
+          sourceComponentId: 'go',
+          changes: { '/password': typed, '/who': 'Ann' },
+          hidden: ['/password'],
+          clientMessageId: 'n1',
+          ...sent,
+        }),
+        deliver,
+      );
+      const { text, storedText } = deliver.mock.calls[0]![0];
+      return { text, storedText, row: JSON.stringify(card) };
+    };
+
+    it.each([
+      [
+        'trailing spaces',
+        'tail-7391  ',
+        { userMessage: 'tail-7391  ' },
+        'tail-7391',
+      ],
+      [
+        'spaces around it',
+        '  tail-7391 ',
+        { userMessage: 'It is   tail-7391 .' },
+        'tail-7391',
+      ],
+      [
+        'a line end',
+        'tail-7391\n',
+        { userMessage: 'tail-7391\n' },
+        'tail-7391',
+      ],
+      [
+        'a number format',
+        '7391842',
+        { userMessage: 'PIN 7,391,842' },
+        '7,391,842',
+      ],
+      [
+        'another letter case',
+        'Tail-Abc',
+        { userMessage: 'tail-abc' },
+        'tail-abc',
+      ],
+    ])('keeps none of it for %s', async (_, typed, sent, leaked) => {
+      for (const opened of [false, true]) {
+        const { text, storedText, row } = await pressed(
+          typed,
+          SAYS_PASSWORD,
+          sent,
+          opened,
+        );
+        expect(text).toContain(leaked);
+        expect(storedText).not.toContain(leaked);
+        expect(row).not.toContain(leaked);
+        await orm.schema.clear();
+      }
+    });
+
+    it('keeps no computed data either, and still shows the open field and the words the card fixes', async () => {
+      const { text, storedText, row } = await pressed(
+        '7391842  ',
+        {
+          userMessage: 'Sign me in',
+          context: {
+            who: { '@path': '/who' },
+            kind: 'pin',
+            pin: { '@path': '/password' },
+            shown: CALL('formatNumber', { value: { '@path': '/password' } }),
+          },
+        },
+        {
+          userMessage: 'Sign me in',
+          context: {
+            who: 'Ann',
+            kind: 'pin',
+            pin: '7391842  ',
+            shown: '7,391,842',
+          },
+        },
+        true,
+      );
+      expect(text).toContain('7,391,842');
+      expect(storedText).toContain('Sign me in');
+      expect(storedText).toContain(
+        `"context":{"who":"Ann","kind":"pin","pin":"${UI_OBSCURED_MASK}","shown":"${UI_OBSCURED_MASK}"}`,
+      );
+      expect(`${storedText}${row}`).not.toMatch(/7391842|7,391,842/);
+    });
+
+    it('keeps no value a button now binds to an open field when the card changed since the press', async () => {
+      const { storedText } = await pressed(
+        'tail-7391',
+        { context: { pin: { '@path': '/who' } } },
+        { context: { pin: 'TAIL-7391' } },
+        true,
+      );
+      expect(storedText).not.toContain('TAIL-7391');
+    });
+  });
+
+  const HIDDEN_PIN = {
+    id: 'pin',
+    component: 'TextField',
+    label: 'PIN',
+    variant: 'obscured',
+    value: { '@path': '/pin:confirm' },
+  };
+  const PIN_IN_WORDS = {
+    userMessage: {
+      '@call': 'formatString',
+      args: { value: 'Use ${/pin:confirm}' },
+    },
+  };
+  const WHO_AS_DATA = { context: { who: { '@path': '/who' } } };
+  it.each([
+    ['its hidden field in the words', [HIDDEN_PIN], PIN_IN_WORDS, true],
+    ['its open field alone', [HIDDEN_PIN], WHO_AS_DATA, true],
+    ['the open field of a card that hides none', [], WHO_AS_DATA, false],
+  ])(
+    'marks a press by the card it came from when it sends %s',
+    async (_sent, hidden, event, withheld) => {
+      await draw(
+        [
+          createSurface('both', [
+            {
+              id: 'root',
+              component: 'Column',
+              children: [...hidden.map(({ id }) => id), 'who', 'go'],
+            },
+            ...hidden,
+            WHO_COMPONENTS[1]!,
+            {
+              id: 'go',
+              component: 'Button',
+              child: 'go_label',
+              action: { event: { name: 'go', ...event } },
+            },
+            TEXT('go_label', 'Go'),
+          ]),
+        ],
+        countingSink(),
+      );
+      const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+
+      await service.press(
+        runId,
+        'both',
+        pressBody({
+          sourceComponentId: 'go',
+          changes: {
+            ...(hidden.length > 0 ? { '/pin:confirm': UI_OBSCURED_MASK } : {}),
+            '/who': UI_OBSCURED_MASK,
+          },
+          userMessage: `Go ${UI_OBSCURED_MASK}`,
+          clientMessageId: 'a4',
+        }),
+        deliver,
+      );
+
+      expect(deliver.mock.calls[0]?.[0].withheld).toBe(withheld);
+    },
+  );
 
   it('keeps a value a button sends as context from a field that is not obscured in the stored copy', async () => {
     await draw([createSurface('who', WHO_COMPONENTS)], countingSink());
@@ -826,6 +1115,7 @@ describe('SurfaceService.draw — a download does not hold the run', () => {
         { getById: () => Promise.resolve({ cwd: root }) } as unknown as RunDao,
         { download },
       ),
+      items,
     );
     await gated.draw(
       runId,

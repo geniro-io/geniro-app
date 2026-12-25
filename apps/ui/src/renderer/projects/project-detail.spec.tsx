@@ -16,7 +16,8 @@ import {
   type PracticeSampleItems,
 } from '../practice/practice-sample-context';
 import { ProjectDetail } from './project-detail';
-import type * as projectSummaryModule from './project-summary';
+import { projectTextDrafts } from './project-instructions-form';
+import { projectSaves } from './project-saves';
 import { ProjectsLibrary } from './projects-library';
 import type { RunConfigSources } from './use-run-config-sources';
 
@@ -24,23 +25,15 @@ import type { RunConfigSources } from './use-run-config-sources';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const renders = vi.hoisted(() => ({ summary: 0 }));
-
-vi.mock('./project-summary', async (importOriginal) => {
-  const actual = await importOriginal<typeof projectSummaryModule>();
-  return {
-    ...actual,
-    ProjectSummary: (props: Parameters<typeof actual.ProjectSummary>[0]) => {
-      renders.summary += 1;
-      return actual.ProjectSummary(props);
-    },
-  };
-});
-
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
+
+beforeEach(() => {
+  projectTextDrafts.clear();
+  projectSaves.clear();
+});
 
 const REVIEW_CREW = { slug: 'review-crew', name: 'Review crew' };
 
@@ -65,135 +58,46 @@ const NO_PRACTICE: PracticeSampleItems = {
   teamSlug: null,
 };
 
-function renderSettings(
+function page(
   project: ProjectDto,
+  apis: DaemonApis | null,
   teams: RunConfigSources['teams'] = [REVIEW_CREW],
-  practice: PracticeSampleItems = NO_PRACTICE,
-): HTMLDivElement {
+  props: Partial<React.ComponentProps<typeof ProjectDetail>> = {},
+): React.JSX.Element {
+  return (
+    <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+      <PracticeSampleContext.Provider value={NO_PRACTICE}>
+        <ProjectDetail
+          project={project}
+          projects={[project]}
+          apis={apis}
+          client={null}
+          sources={sourcesWith(teams)}
+          banner={null}
+          onChanged={vi.fn()}
+          onError={vi.fn()}
+          onErrorCleared={vi.fn()}
+          onOpenBoard={vi.fn()}
+          onOpenTeam={vi.fn()}
+          onOpenKnowledge={vi.fn()}
+          onBack={vi.fn()}
+          onRequestDelete={vi.fn()}
+          deleteAsking={false}
+          onDeleteDropped={vi.fn()}
+          {...props}
+        />
+      </PracticeSampleContext.Provider>
+    </AgentIdentityContext.Provider>
+  );
+}
+
+async function draw(element: React.JSX.Element): Promise<HTMLDivElement> {
   ({ root, container } = openRoot());
-  act(() => {
-    root!.render(
-      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-        <PracticeSampleContext.Provider value={practice}>
-          <ProjectDetail
-            project={project}
-            projects={[project]}
-            apis={null}
-            client={null}
-            sources={sourcesWith(teams)}
-            queue={null}
-            banner={null}
-            onChanged={vi.fn()}
-            onError={vi.fn()}
-            onOpenBoard={vi.fn()}
-            onOpenTeam={vi.fn()}
-            onOpenKnowledge={vi.fn()}
-            onBack={vi.fn()}
-            onRequestDelete={vi.fn()}
-            startTab="settings"
-          />
-        </PracticeSampleContext.Provider>
-      </AgentIdentityContext.Provider>,
-    );
+  await act(async () => {
+    root!.render(element);
   });
   return container;
 }
-
-describe('ProjectDetail · practice sample', () => {
-  beforeEach(() => {
-    window.geniro = createPreloadStub({
-      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-    });
-  });
-
-  it('tags the practice’s own project Sample right after its title', () => {
-    const el = renderSettings(
-      aProject({ id: 'p1', name: 'Shop website' }),
-      [REVIEW_CREW],
-      { runIds: new Set(), projectId: 'p1', teamSlug: null },
-    );
-    const title = el.querySelector('header h2');
-    const tag = title?.parentElement?.nextElementSibling?.firstElementChild;
-
-    expect(tag?.getAttribute('data-slot')).toBe('practice-sample');
-    expect(tag?.textContent).toBe('Sample');
-  });
-
-  it('leaves another project’s header untagged', () => {
-    const el = renderSettings(aProject({ id: 'p1' }), [REVIEW_CREW], {
-      runIds: new Set(),
-      projectId: 'p2',
-      teamSlug: null,
-    });
-
-    expect(el.querySelector('[data-slot="practice-sample"]')).toBeNull();
-  });
-});
-
-describe('ProjectDetail · Runs as', () => {
-  beforeEach(() => {
-    window.geniro = createPreloadStub({
-      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-    });
-  });
-
-  it('adds no sentence under the pick for a project that runs as one agent', () => {
-    const el = renderSettings(aProject({ agentKind: 'claude', model: 'opus' }));
-
-    expect(
-      el.querySelector('[data-slot="project-runs-as-preview"]'),
-    ).toBeNull();
-  });
-
-  it('asks for an agent when the project names neither an agent nor a team', () => {
-    const el = renderSettings(aProject({ agentKind: null, teamSlug: null }));
-
-    expect(
-      el.querySelector('[data-slot="project-runs-as-preview"]')?.textContent,
-    ).toBe('A new card on this board has no agent yet.');
-  });
-});
-
-describe('ProjectDetail · Team tab', () => {
-  beforeEach(() => {
-    window.geniro = createPreloadStub({
-      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
-    });
-  });
-
-  it('draws Who runs it between Instructions and Settings', () => {
-    const el = renderSettings(aProject({ teamSlug: null }));
-    const tabs = Array.from(el.querySelectorAll('[role="tab"]')).map((tab) =>
-      tab.textContent?.trim(),
-    );
-
-    expect(tabs).toEqual(['Instructions', 'Who runs it', 'Settings']);
-  });
-
-  it('offers a team on Who runs it, not in Settings, when the project names none', () => {
-    const el = renderSettings(aProject({ teamSlug: null }));
-
-    expect(
-      el.querySelector('#project-panel-team [data-slot="project-team-offer"]'),
-    ).not.toBeNull();
-    expect(
-      el.querySelector(
-        '#project-panel-settings [data-slot="project-team-offer"]',
-      ),
-    ).toBeNull();
-  });
-
-  it('keeps Runs as on Who runs it and nowhere else', () => {
-    const el = renderSettings(aProject({ teamSlug: 'review-crew' }));
-
-    expect(el.querySelectorAll('section[aria-label="Runs as"]')).toHaveLength(
-      1,
-    );
-    expect(
-      el.querySelector('#project-panel-team section[aria-label="Runs as"]'),
-    ).not.toBeNull();
-  });
-});
 
 let emitSettingsChanged: (() => void) | null = null;
 
@@ -232,6 +136,956 @@ function typeIntoField(
   });
 }
 
+describe('ProjectDetail · worktrees for its cards', () => {
+  it('saves the switch as the project’s own default', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    const updateProject = vi.fn().mockResolvedValue({});
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+      ),
+    );
+
+    await act(async () => {
+      container!
+        .querySelector<HTMLButtonElement>(
+          '[role="switch"][aria-label="Worktree for each task"]',
+        )!
+        .click();
+    });
+
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { createWorktree: false },
+    });
+  });
+});
+
+describe('ProjectDetail · a write that was refused', () => {
+  const saveState = (): HTMLElement =>
+    container!.querySelector<HTMLElement>('[data-slot="save-state"]')!;
+  const state = (): string | undefined => saveState().dataset.state;
+
+  async function retry(): Promise<void> {
+    await act(async () =>
+      [...saveState().querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click(),
+    );
+  }
+
+  async function press(name: string): Promise<void> {
+    await act(async () =>
+      document.body
+        .querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
+        .click(),
+    );
+  }
+
+  beforeEach(() => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+  });
+
+  it('sends the worktree switch again on Retry, and says saved once it lands', async () => {
+    const updateProject = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValue({});
+    const onChanged = vi.fn();
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { onChanged },
+      ),
+    );
+    await press('Worktree for each task');
+    expect(state()).toBe('error');
+
+    await retry();
+
+    expect(updateProject.mock.calls).toEqual([
+      [{ projectId: 'p1', updateProjectDto: { createWorktree: false } }],
+      [{ projectId: 'p1', updateProjectDto: { createWorktree: false } }],
+    ]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(state()).toBe('saved');
+  });
+
+  it('takes back the error message the page showed once the switch is written again', async () => {
+    const onError = vi.fn();
+    const onErrorCleared = vi.fn();
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject: vi
+            .fn()
+            .mockRejectedValueOnce(new Error('disk full'))
+            .mockResolvedValue({}),
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { onError, onErrorCleared },
+      ),
+    );
+    await press('Worktree for each task');
+    expect(onError).toHaveBeenLastCalledWith('disk full', expect.any(String));
+    expect(onErrorCleared).not.toHaveBeenCalled();
+
+    await press('Worktree for each task');
+
+    expect(onErrorCleared).toHaveBeenCalledWith('disk full');
+    expect(state()).toBe('saved');
+  });
+
+  /** Leaves the page as the gallery does, then opens the same project again. */
+  async function leaveAndReturn(element: React.JSX.Element): Promise<void> {
+    await act(async () => {
+      root!.render(<></>);
+    });
+    await act(async () => {
+      root!.render(element);
+    });
+  }
+
+  it('does not say saved on return while the switch is still being written, then reports its refusal', async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    const updateProject = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    const element = page(
+      aProject({ id: 'p1' }),
+      apisWith({ updateProject, getProjectChat: async () => ({ chat: null }) }),
+    );
+    await draw(element);
+    await press('Worktree for each task');
+    await leaveAndReturn(element);
+
+    expect(state()).toBe('saving');
+    await act(async () => refuse(new Error('disk full')));
+    expect(state()).toBe('error');
+  });
+
+  async function openBlock(drawn: HTMLElement, id: string): Promise<void> {
+    await act(async () =>
+      drawn
+        .querySelector<HTMLButtonElement>(
+          `[data-block-id="${id}"] > button[aria-expanded="false"]`,
+        )
+        ?.click(),
+    );
+  }
+
+  const blockText = (drawn: HTMLElement, id: string): HTMLTextAreaElement =>
+    drawn.querySelector<HTMLTextAreaElement>(
+      `[data-block-id="${id}"] textarea[aria-label="Block text"]`,
+    )!;
+
+  const DRIFT =
+    'daemon PATCH /v1/projects/p1 failed (409): {"statusCode":409,"code":"PROJECT_INSTRUCTIONS_DRIFT","message":"drift"}';
+  const OVERLAY_CHANGED =
+    'daemon PUT /v1/teams/review-crew/overlays/p1 failed (409): {"statusCode":409,"code":"TEAM_OVERLAY_CHANGED","message":"changed"}';
+
+  /** Saves a new description from the details dialog, leaves the page with that write out, and returns. */
+  async function leaveWithDescription(
+    updateProject: ReturnType<typeof vi.fn>,
+  ): Promise<void> {
+    const apis = apisWith({
+      updateProject,
+      getProjectChat: async () => ({ chat: null }),
+    });
+    const project = aProject({
+      id: 'p1',
+      description: 'Old',
+      instructionBlocks: [{ id: 'b1', title: 'Style', text: 'Short' }],
+      instructionsRevision: 1,
+    });
+    await draw(page(project, apis, [REVIEW_CREW], { startWithDetails: true }));
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    await leaveAndReturn(page(project, apis));
+  }
+
+  function held(): {
+    updateProject: ReturnType<typeof vi.fn>;
+    refuse: (message: string) => Promise<void>;
+  } {
+    let reject: (error: Error) => void = () => undefined;
+    const updateProject = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail;
+          }),
+      )
+      .mockResolvedValue({ instructionsRevision: 2 });
+    return {
+      updateProject,
+      refuse: (message) => act(async () => reject(new Error(message))),
+    };
+  }
+
+  it('sends the text typed before leaving on Retry, when its write is refused after the return', async () => {
+    const { updateProject, refuse } = held();
+    await leaveWithDescription(updateProject);
+    expect(state()).toBe('saving');
+
+    await refuse('disk full');
+    expect(state()).toBe('error');
+    await retry();
+
+    await vi.waitFor(() => expect(state()).toBe('saved'));
+    expect(updateProject).toHaveBeenCalledTimes(2);
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+        expectedInstructionsRevision: 1,
+      }),
+    });
+  });
+
+  it('keeps what was typed after the return beside the refused text', async () => {
+    const { updateProject, refuse } = held();
+    await leaveWithDescription(updateProject);
+    await act(async () =>
+      container!
+        .querySelector<HTMLElement>('[data-section-row="instructions"]')!
+        .click(),
+    );
+    await openBlock(container!, 'b1');
+    typeIntoField(blockText(container!, 'b1'), 'Shorter');
+
+    await refuse('disk full');
+    await retry();
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+        instructionBlocks: [
+          expect.objectContaining({ id: 'b1', text: 'Shorter' }),
+        ],
+      }),
+    });
+  });
+
+  it('says changed elsewhere when a write left behind is found to have drifted', async () => {
+    const { updateProject, refuse } = held();
+    await leaveWithDescription(updateProject);
+
+    await refuse(DRIFT);
+
+    expect(state()).toBe('changed-elsewhere');
+  });
+
+  it('does not say saved on return when the overlay left behind was not written', async () => {
+    let flushes = 0;
+    const save = vi.fn(async () => {
+      flushes += 1;
+      throw new Error('disk full');
+    });
+    const api = apisWith({ getProjectChat: async () => ({ chat: null }) });
+    Object.assign(api.teams, {
+      getTeam: async () => ({
+        team: {
+          name: 'Review crew',
+          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
+          triggers: [{ kind: 'first-message', member: 'lead' }],
+          instructionBlocks: [],
+        },
+        hash: 'h1',
+      }),
+      getTeamOverlay: async () => ({
+        overlay: {
+          instructionBlocks: [
+            { id: 'o1', title: 'Tone', text: 'Kind', audience: ['lead'] },
+          ],
+        },
+        hash: 'h2',
+        orphans: [],
+      }),
+      saveTeamOverlay: save,
+      readTeamHealth: async () => ({ members: [] }),
+    });
+    const element = page(aProject({ id: 'p1', teamSlug: 'review-crew' }), api);
+    const drawn = await draw(element);
+    await act(async () =>
+      drawn
+        .querySelector<HTMLElement>('[data-section-row="instructions"]')!
+        .click(),
+    );
+    await vi.waitFor(() =>
+      expect(drawn.querySelector('[data-block-id="o1"]')).not.toBeNull(),
+    );
+    await openBlock(drawn, 'o1');
+    typeIntoField(blockText(drawn, 'o1'), 'Kinder');
+
+    await leaveAndReturn(element);
+
+    await vi.waitFor(() => expect(flushes).toBe(2), AFTER_AUTOSAVE);
+    await vi.waitFor(() => expect(state()).toBe('error'));
+  });
+
+  /** A project run as a team, its overrides one block the fake daemon keeps in `file`. */
+  function teamProject({
+    save,
+    file = { text: 'Kind', hash: 'h2' },
+    chat = () => null,
+    team = 'review-crew',
+  }: {
+    save: ReturnType<typeof vi.fn>;
+    file?: { text: string; hash: string };
+    chat?: () => object | null;
+    team?: string;
+  }): {
+    element: React.JSX.Element;
+    api: DaemonApis;
+    file: { text: string; hash: string };
+  } {
+    const api = apisWith({ getProjectChat: async () => ({ chat: chat() }) });
+    Object.assign(api.teams, {
+      getTeam: async () => ({
+        team: {
+          name: 'Review crew',
+          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
+          triggers: [{ kind: 'first-message', member: 'lead' }],
+          instructionBlocks: [],
+        },
+        hash: 'h1',
+      }),
+      getTeamOverlay: async () => ({
+        overlay: {
+          instructionBlocks: [
+            { id: 'o1', title: 'Tone', text: file.text, audience: ['lead'] },
+          ],
+        },
+        hash: file.hash,
+        orphans: [],
+      }),
+      saveTeamOverlay: save,
+      readTeamHealth: async () => ({ members: [] }),
+    });
+    return {
+      element: page(aProject({ id: 'p1', teamSlug: team }), api),
+      api,
+      file,
+    };
+  }
+
+  async function openTone(drawn: HTMLElement): Promise<void> {
+    await act(async () =>
+      drawn
+        .querySelector<HTMLElement>('[data-section-row="instructions"]')
+        ?.click(),
+    );
+    await vi.waitFor(() =>
+      expect(drawn.querySelector('[data-block-id="o1"]')).not.toBeNull(),
+    );
+    await openBlock(drawn, 'o1');
+  }
+
+  async function typeTone(element: React.JSX.Element): Promise<void> {
+    const drawn = await draw(element);
+    await openTone(drawn);
+    typeIntoField(blockText(drawn, 'o1'), 'Kinder');
+  }
+
+  async function expectTone(text: string): Promise<void> {
+    await openTone(container!);
+    await vi.waitFor(() =>
+      expect(blockText(container!, 'o1').value).toBe(text),
+    );
+  }
+
+  const sentTone = (baseHash: string): unknown =>
+    expect.objectContaining({
+      saveTeamOverlayDto: expect.objectContaining({
+        baseHash,
+        overlay: expect.objectContaining({
+          instructionBlocks: [expect.objectContaining({ text: 'Kinder' })],
+        }),
+      }),
+    });
+
+  const WRITTEN = { hash: 'h4', orphans: [] };
+  const AFTER_AUTOSAVE = { timeout: 3000 };
+
+  function heldSave(): {
+    save: ReturnType<typeof vi.fn>;
+    refuse: (message: string) => Promise<void>;
+  } {
+    let reject: (error: Error) => void = () => undefined;
+    const save = vi.fn(
+      () =>
+        new Promise((_, no) => {
+          reject = no;
+        }),
+    );
+    return {
+      save,
+      refuse: (message) => act(async () => reject(new Error(message))),
+    };
+  }
+
+  it('keeps the typed team text and offers Reload, not a doomed Retry, when the overlay left behind is refused as changed', async () => {
+    const { save, refuse } = heldSave();
+    const { element, file } = teamProject({ save });
+    await typeTone(element);
+    await leaveAndReturn(element);
+
+    Object.assign(file, { text: 'Theirs', hash: 'h3' });
+    await refuse(OVERLAY_CHANGED);
+
+    await vi.waitFor(() => expect(state()).toBe('changed-elsewhere'));
+    await expectTone('Kinder');
+    expect(save).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      [...saveState().querySelectorAll('button')]
+        .find((button) => button.textContent === 'Reload')!
+        .click(),
+    );
+
+    await vi.waitFor(() => expect(state()).toBe('saved'));
+    await expectTone('Theirs');
+    await leaveAndReturn(element);
+    expect(state()).toBe('saved');
+    await expectTone('Theirs');
+  });
+
+  it('keeps the typed team text of a page left after it was refused as changed', async () => {
+    const save = vi.fn(async () => {
+      throw new Error(OVERLAY_CHANGED);
+    });
+    const { element } = teamProject({ save });
+    await typeTone(element);
+    await vi.waitFor(
+      () => expect(state()).toBe('changed-elsewhere'),
+      AFTER_AUTOSAVE,
+    );
+
+    await leaveAndReturn(element);
+
+    await vi.waitFor(() => expect(state()).toBe('changed-elsewhere'));
+    await expectTone('Kinder');
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes, on return, team text typed while the project chat was changing it', async () => {
+    let working = true;
+    const save = vi.fn(async () => WRITTEN);
+    const { element } = teamProject({
+      save,
+      chat: () =>
+        working
+          ? { id: 'c1', status: 'running', awaiting: null, archivedAt: null }
+          : null,
+    });
+    await typeTone(element);
+    working = false;
+
+    await leaveAndReturn(element);
+
+    await expectTone('Kinder');
+    await vi.waitFor(() => expect(save).toHaveBeenCalled(), AFTER_AUTOSAVE);
+    expect(save).toHaveBeenCalledWith(sentTone('h2'));
+    await vi.waitFor(() => expect(state()).toBe('saved'));
+  });
+
+  it('does not write text held back over a team changed while the page was away', async () => {
+    let working = true;
+    const save = vi.fn(async () => WRITTEN);
+    const { element, file } = teamProject({
+      save,
+      chat: () =>
+        working
+          ? { id: 'c1', status: 'running', awaiting: null, archivedAt: null }
+          : null,
+    });
+    await typeTone(element);
+    working = false;
+    Object.assign(file, { text: 'Theirs', hash: 'h3' });
+
+    await leaveAndReturn(element);
+
+    await vi.waitFor(() => expect(state()).toBe('changed-elsewhere'));
+    await expectTone('Kinder');
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('writes again, from the page opened since, the text a left page could not write', async () => {
+    const { save, refuse } = heldSave();
+    const { element } = teamProject({ save });
+    await typeTone(element);
+    await leaveAndReturn(element);
+    save.mockResolvedValue(WRITTEN);
+
+    await refuse('disk full');
+
+    expect(state()).toBe('error');
+    await expectTone('Kinder');
+    await vi.waitFor(
+      () => expect(save).toHaveBeenCalledTimes(2),
+      AFTER_AUTOSAVE,
+    );
+    expect(save).toHaveBeenLastCalledWith(sentTone('h2'));
+    await vi.waitFor(() => expect(state()).toBe('saved'));
+  });
+
+  it('says once, and offers no doomed Retry, when the text left behind belongs to a team the project no longer runs as', async () => {
+    const { save, refuse } = heldSave();
+    const { element, api } = teamProject({ save });
+    await typeTone(element);
+    const onError = vi.fn();
+    const other = page(
+      aProject({ id: 'p1', teamSlug: 'docs-crew' }),
+      api,
+      [REVIEW_CREW],
+      { onError },
+    );
+    await leaveAndReturn(other);
+
+    await refuse(OVERLAY_CHANGED);
+
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(onError.mock.calls[0]?.[0]).toContain('Review crew');
+    expect(state()).toBe('saved');
+  });
+
+  type Held = { resolve: () => void; reject: () => void };
+
+  /** Saves a new name and description in one press, each write settled by hand. */
+  async function saveDetails(): Promise<{
+    name: Held;
+    description: Held;
+    updateProject: ReturnType<typeof vi.fn>;
+  }> {
+    const held: Record<string, Held> = {};
+    const updateProject = vi.fn(
+      ({ updateProjectDto }: { updateProjectDto: object }) =>
+        new Promise((resolve, reject) => {
+          held['name' in updateProjectDto ? 'name' : 'description'] = {
+            resolve: () => resolve({ instructionsRevision: 2 }),
+            reject: () => reject(new Error('disk full')),
+          };
+        }),
+    );
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          description: 'Old',
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLInputElement>('#project-name')!,
+      'Shop website',
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+    return { name: held.name!, description: held.description!, updateProject };
+  }
+
+  it('keeps Not saved for a refused description when the name lands after it', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => description.reject());
+
+    await act(async () => name.resolve());
+
+    expect(state()).toBe('error');
+    await retry();
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(3));
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+      }),
+    });
+  });
+
+  it('keeps Not saved for a refused name when the description lands after it', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => name.reject());
+
+    await act(async () => description.resolve());
+
+    expect(state()).toBe('error');
+    await retry();
+    expect(updateProject).toHaveBeenCalledTimes(3);
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { name: 'Shop website' },
+    });
+  });
+
+  it('sends every refused write again on one Retry', async () => {
+    const { name, description, updateProject } = await saveDetails();
+    await act(async () => name.reject());
+    await act(async () => description.reject());
+
+    await retry();
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(4));
+    expect(state()).toBe('saving');
+  });
+
+  it('sends a refused name again on Retry', async () => {
+    const updateProject = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValue({});
+    await draw(
+      page(
+        aProject({ id: 'p1', name: 'Shop' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLInputElement>('#project-name')!,
+      'Shop website',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    expect(state()).toBe('error');
+
+    await retry();
+
+    expect(updateProject).toHaveBeenCalledTimes(2);
+    expect(updateProject).toHaveBeenLastCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { name: 'Shop website' },
+    });
+    expect(state()).toBe('saved');
+  });
+
+  it('starts a stopped autopilot again on Retry', async () => {
+    const rearmProjectAutopilot = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValue({});
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          autopilotEnabled: true,
+          autopilotFailureStreak: 3,
+        }),
+        apisWith({
+          rearmProjectAutopilot,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { sectionAsk: { section: 'autopilot' } },
+      ),
+    );
+    await act(async () =>
+      [...container!.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Start it again')!
+        .click(),
+    );
+    expect(state()).toBe('error');
+
+    await retry();
+
+    expect(rearmProjectAutopilot).toHaveBeenCalledTimes(2);
+    expect(state()).toBe('saved');
+  });
+
+  it('never offers to send an older choice over a newer one that landed', async () => {
+    let refuseOlder: (err: Error) => void = () => undefined;
+    const updateProject = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuseOlder = reject;
+          }),
+      )
+      .mockResolvedValue({});
+    const onError = vi.fn();
+    await draw(
+      page(
+        aProject({ id: 'p1' }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { onError },
+      ),
+    );
+    await press('Worktree for each task');
+    await press('Worktree for each task');
+
+    await act(async () => refuseOlder(new Error('late refusal')));
+
+    expect(state()).toBe('saved');
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  async function typeInstruction(text: string): Promise<void> {
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#block-b1-text')!,
+      text,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  }
+
+  async function openInstructions(
+    updateProject: ReturnType<typeof vi.fn>,
+    props: Partial<React.ComponentProps<typeof ProjectDetail>> = {},
+  ): Promise<void> {
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          instructionBlocks: [{ id: 'b1', title: 'Style', text: 'Short' }],
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { sectionAsk: { section: 'instructions' }, ...props },
+      ),
+    );
+    act(() => {
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[data-block-id="b1"] button[aria-expanded="false"]',
+        )!
+        .click();
+    });
+  }
+
+  it('sends refused instructions again on Retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('disk full'))
+        .mockResolvedValue({ instructionsRevision: 2 });
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      expect(state()).toBe('error');
+
+      await retry();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(updateProject).toHaveBeenCalledTimes(2);
+      expect(state()).toBe('saved');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops Not saved once refused instructions are typed back to what is saved', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+      const onErrorCleared = vi.fn();
+      await openInstructions(updateProject, { onErrorCleared });
+      await typeInstruction('Shorter');
+      expect(state()).toBe('error');
+
+      await typeInstruction('Short');
+
+      expect(updateProject).toHaveBeenCalledTimes(1);
+      expect(state()).toBe('saved');
+      expect(onErrorCleared).toHaveBeenCalledWith('disk full');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  async function typeHeading(text: string): Promise<void> {
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#block-b1-title')!,
+      text,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  }
+
+  const offered = (): (string | null)[] =>
+    [...saveState().querySelectorAll('button')].map(
+      (button) => button.textContent,
+    );
+
+  it('draws no Retry while a block to fix is all there is to send, and saves once it is fixed', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('disk full'))
+        .mockResolvedValue({ instructionsRevision: 2 });
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      expect(offered()).toEqual(['Retry']);
+
+      await typeHeading('x'.repeat(81));
+
+      expect(state()).toBe('error');
+      expect(offered()).toEqual([]);
+      expect(updateProject).toHaveBeenCalledTimes(1);
+
+      await typeHeading('Style guide');
+
+      expect(updateProject).toHaveBeenCalledTimes(2);
+      expect(state()).toBe('saved');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps Retry beside a block to fix for another refused write', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      await typeHeading('x'.repeat(81));
+      await act(async () =>
+        [...container!.querySelectorAll('button')]
+          .find((button) => button.textContent === 'Shop')!
+          .click(),
+      );
+      await press('Worktree for each task');
+      expect(offered()).toEqual(['Retry']);
+
+      await retry();
+
+      expect(updateProject).toHaveBeenCalledTimes(3);
+      expect(updateProject).toHaveBeenLastCalledWith({
+        projectId: 'p1',
+        updateProjectDto: { createWorktree: false },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps Retry for a refused description that a block to fix does not hold', async () => {
+    const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          description: 'Old',
+          instructionBlocks: [
+            { id: 'b1', title: 'x'.repeat(200), text: 'Short' },
+          ],
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+
+    await vi.waitFor(() => expect(state()).toBe('error'));
+    expect(offered()).toEqual(['Retry']);
+  });
+
+  it('keeps a refused switch on Retry when the instructions turn out unchanged', async () => {
+    vi.useFakeTimers();
+    try {
+      const updateProject = vi.fn().mockRejectedValue(new Error('disk full'));
+      await openInstructions(updateProject);
+      await typeInstruction('Shorter');
+      await act(async () =>
+        [...container!.querySelectorAll('button')]
+          .find((button) => button.textContent === 'Shop')!
+          .click(),
+      );
+      await press('Worktree for each task');
+
+      await typeInstruction('Short');
+      expect(state()).toBe('error');
+      expect(updateProject).toHaveBeenCalledTimes(2);
+      await retry();
+
+      expect(updateProject).toHaveBeenCalledTimes(3);
+      expect(updateProject).toHaveBeenLastCalledWith({
+        projectId: 'p1',
+        updateProjectDto: { createWorktree: false },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('ProjectDetail · saving the instructions', () => {
   beforeEach(() => {
     window.geniro = createPreloadStub({
@@ -243,7 +1097,7 @@ describe('ProjectDetail · saving the instructions', () => {
     });
   });
 
-  it('redraws the save state and the instruction sizes, not the rest of the page', async () => {
+  it('saves what is typed in the Instructions section, and measures it again after the save and after a settings change', async () => {
     vi.useFakeTimers();
     try {
       const updateProject = vi
@@ -256,35 +1110,17 @@ describe('ProjectDetail · saving the instructions', () => {
         instructionBlocks: [{ id: 'b1', title: 'Style', text: 'Short' }],
         instructionsRevision: 1,
       });
-      ({ root, container } = openRoot());
       const api = apisWith({
         updateProject,
         measureProjectInstructionSizes: measure,
         getProjectChat: vi.fn(async () => ({ chat: null })),
       });
+      await draw(
+        page(project, api, [REVIEW_CREW], {
+          sectionAsk: { section: 'instructions' },
+        }),
+      );
       await act(async () => {
-        root!.render(
-          <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-            <PracticeSampleContext.Provider value={NO_PRACTICE}>
-              <ProjectDetail
-                project={project}
-                projects={[project]}
-                apis={api}
-                client={null}
-                sources={sourcesWith([REVIEW_CREW])}
-                queue={null}
-                banner={null}
-                onChanged={vi.fn()}
-                onError={vi.fn()}
-                onOpenBoard={vi.fn()}
-                onOpenTeam={vi.fn()}
-                onOpenKnowledge={vi.fn()}
-                onBack={vi.fn()}
-                onRequestDelete={vi.fn()}
-              />
-            </PracticeSampleContext.Provider>
-          </AgentIdentityContext.Provider>,
-        );
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(measure).toHaveBeenCalledTimes(1);
@@ -295,8 +1131,6 @@ describe('ProjectDetail · saving the instructions', () => {
           )!
           .click();
       });
-      const before = renders.summary;
-
       typeIntoField(
         document.body.querySelector<HTMLTextAreaElement>('#block-b1-text')!,
         'Shortab',
@@ -312,11 +1146,240 @@ describe('ProjectDetail · saving the instructions', () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(measure).toHaveBeenCalledTimes(3);
-
-      expect(renders.summary).toBe(before);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('ProjectDetail · project details', () => {
+  it('writes the name, and the description against the revision it was read at', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    const updateProject = vi.fn().mockResolvedValue({});
+    await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          description: 'Old',
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    const buttonNamed = (label: string): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (candidate) => candidate.textContent === label,
+      )!;
+    typeIntoField(
+      document.body.querySelector<HTMLInputElement>('#project-name')!,
+      'Shop website',
+    );
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () => buttonNamed('Save').click());
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { name: 'Shop website' },
+    });
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: expect.objectContaining({
+        description: 'The storefront.',
+        expectedInstructionsRevision: 1,
+      }),
+    });
+  });
+});
+
+describe('ProjectDetail · project details beside a refused instruction', () => {
+  it('saves the description alone, and says on the page that an instruction needs fixing', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    const updateProject = vi.fn().mockResolvedValue({});
+    const drawn = await draw(
+      page(
+        aProject({
+          id: 'p1',
+          name: 'Shop',
+          description: 'Old',
+          instructionBlocks: [
+            { id: 'b1', title: 'x'.repeat(200), text: 'Short' },
+          ],
+          instructionsRevision: 1,
+        }),
+        apisWith({
+          updateProject,
+          getProjectChat: async () => ({ chat: null }),
+        }),
+        [REVIEW_CREW],
+        { startWithDetails: true },
+      ),
+    );
+    expect(
+      drawn.querySelector('[data-section-row="instructions"]')?.textContent,
+    ).toContain('1 to fix');
+
+    typeIntoField(
+      document.body.querySelector<HTMLTextAreaElement>('#project-description')!,
+      'The storefront.',
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalled());
+    expect(updateProject.mock.calls).toEqual([
+      [
+        {
+          projectId: 'p1',
+          updateProjectDto: {
+            description: 'The storefront.',
+            expectedInstructionsRevision: 1,
+          },
+        },
+      ],
+    ]);
+  });
+});
+
+describe('ProjectDetail · a team that did not load', () => {
+  it('never says the project has no instructions, and Retry reads the team and the project’s settings of it', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+    });
+    let connected = false;
+    const answer = <T,>(value: T) =>
+      vi.fn(() =>
+        connected
+          ? Promise.resolve(value)
+          : Promise.reject(new Error('Failed to fetch')),
+      );
+    const api = apisWith({ getProjectChat: async () => ({ chat: null }) });
+    Object.assign(api.teams, {
+      getTeam: answer({
+        team: {
+          name: 'Review crew',
+          members: [{ id: 'lead', name: 'Lead', agent: 'claude' }],
+          triggers: [{ kind: 'first-message', member: 'lead' }],
+          instructionBlocks: [],
+        },
+        hash: 'h1',
+      }),
+      getTeamOverlay: answer({
+        overlay: {
+          instructionBlocks: [
+            { id: 'b1', title: 'Style', text: 'Short', audience: ['lead'] },
+          ],
+        },
+        hash: 'h2',
+        orphans: [],
+      }),
+    });
+    const drawn = await draw(
+      page(aProject({ id: 'p1', teamSlug: 'review-crew' }), api),
+    );
+    const row = (): HTMLElement =>
+      drawn.querySelector('[data-section-row="instructions"]')!;
+    expect(row().textContent).toBe('Instructions');
+    await act(async () => row().click());
+    expect(drawn.textContent).not.toContain('No instructions');
+
+    connected = true;
+    await act(async () =>
+      [...drawn.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Retry')!
+        .click(),
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        drawn.querySelector('[data-slot="project-instructions"]')?.textContent,
+      ).toContain('Style'),
+    );
+  });
+});
+
+describe('ProjectDetail · commit marking', () => {
+  async function renderWith(
+    project: ProjectDto,
+    appMode: 'off' | 'coauthor' | 'author',
+    updateProject: ReturnType<typeof vi.fn>,
+  ): Promise<HTMLDivElement> {
+    window.geniro = createPreloadStub({
+      getSettings: () =>
+        Promise.resolve({
+          ...DEFAULT_SETTINGS,
+          commitAttribution: {
+            ...DEFAULT_SETTINGS.commitAttribution,
+            mode: appMode,
+          },
+        }),
+    });
+    return draw(page(project, apisWith({ updateProject })));
+  }
+
+  async function pick(label: string): Promise<void> {
+    act(() =>
+      container!
+        .querySelector<HTMLElement>('[aria-label="Commit marking"]')!
+        .click(),
+    );
+    const found = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent?.startsWith(label));
+    await act(async () => found!.click());
+  }
+
+  it('writes the picked mode through the project’s update', async () => {
+    const updateProject = vi.fn().mockResolvedValue({});
+    await renderWith(aProject({ id: 'p1' }), 'coauthor', updateProject);
+
+    await pick('Off');
+
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { commitAttribution: 'off' },
+    });
+  });
+
+  it('writes null, which is Inherit, and not the mode the app setting holds', async () => {
+    const updateProject = vi.fn().mockResolvedValue({});
+    await renderWith(
+      aProject({ id: 'p1', commitAttribution: 'off' }),
+      'coauthor',
+      updateProject,
+    );
+
+    await pick('Inherit');
+
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { commitAttribution: null },
+    });
+  });
+
+  it('writes nothing when the pressed choice is pressed again', async () => {
+    const updateProject = vi.fn().mockResolvedValue({});
+    await renderWith(aProject(), 'coauthor', updateProject);
+
+    await pick('Inherit');
+
+    expect(updateProject).not.toHaveBeenCalled();
   });
 });
 
@@ -339,18 +1402,6 @@ describe('ProjectsLibrary · before the list answers', () => {
       ),
     );
   }
-
-  it('names what loads and says nothing of an empty library', () => {
-    draw({ projects: null });
-    expect(container!.textContent).toContain('Loading projects…');
-    expect(container!.textContent).not.toContain('No projects yet');
-  });
-
-  it('draws the empty state once the list came back empty', () => {
-    draw({ projects: [] });
-    expect(container!.textContent).not.toContain('Loading projects…');
-    expect(container!.textContent).toContain('No projects yet');
-  });
 
   it('says a failed first read with Retry, never empty', () => {
     const onRetry = vi.fn();

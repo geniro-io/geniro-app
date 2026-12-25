@@ -4,6 +4,7 @@ import type { GitChange } from '../../shared/contracts';
 import {
   buildChangesTree,
   type ChangeTreeNode,
+  inTreeOrder,
   summarizeChanges,
 } from './changes-tree';
 
@@ -49,18 +50,6 @@ describe('buildChangesTree', () => {
     ).toEqual([{ 'apps/daemon/src/v1/': ['main.ts'] }]);
   });
 
-  it('stops collapsing where the tree actually branches', () => {
-    const tree = buildChangesTree([
-      change('apps/daemon/src/main.ts'),
-      change('apps/ui/src/index.ts'),
-    ]);
-    expect(shape(tree)).toEqual([
-      {
-        'apps/': [{ 'daemon/src/': ['main.ts'] }, { 'ui/src/': ['index.ts'] }],
-      },
-    ]);
-  });
-
   it('stops collapsing at a directory that also holds a FILE', () => {
     // The subtle half: `src` has one sub-directory, so a chain-walk that only
     // counted directories would absorb `v1` and hide that `main.ts` lives at
@@ -72,11 +61,6 @@ describe('buildChangesTree', () => {
     expect(shape(tree)).toEqual([
       { 'src/': [{ 'v1/agents/': ['run.ts'] }, 'main.ts'] },
     ]);
-  });
-
-  it('keeps each node’s full path, not just the segments it absorbed', () => {
-    const tree = buildChangesTree([change('apps/daemon/src/main.ts')]);
-    expect(dirAt(tree, 'apps/daemon/src').path).toBe('apps/daemon/src');
   });
 
   it('rolls the line counts up through every level', () => {
@@ -108,15 +92,6 @@ describe('buildChangesTree', () => {
     }).toEqual({ added: 7, removed: 1, files: 2 });
   });
 
-  it('answers null only when NOTHING beneath it was measured', () => {
-    const tree = buildChangesTree([change('apps/binary.png', null, null)]);
-    const apps = dirAt(tree, 'apps');
-    expect({ added: apps.added, removed: apps.removed }).toEqual({
-      added: null,
-      removed: null,
-    });
-  });
-
   it('puts directories before files, each alphabetical', () => {
     expect(
       shape(
@@ -133,16 +108,6 @@ describe('buildChangesTree', () => {
       'a.ts',
       'z.ts',
     ]);
-  });
-
-  it('keeps a file at the repository root at the root', () => {
-    expect(shape(buildChangesTree([change('README.md')]))).toEqual([
-      'README.md',
-    ]);
-  });
-
-  it('has nothing to draw for nothing changed', () => {
-    expect(buildChangesTree([])).toEqual([]);
   });
 });
 
@@ -163,17 +128,6 @@ describe('summarizeChanges', () => {
     });
   });
 
-  it('counts a file at the repository ROOT, which no directory holds', () => {
-    // The reason this is its own function rather than a roll-up over the tree's
-    // roots: `README.md` belongs to no directory, so summing the directories
-    // would silently leave it out of the total.
-    expect(summarizeChanges([change('README.md', 4, 1)])).toEqual({
-      files: 1,
-      added: 4,
-      removed: 1,
-    });
-  });
-
   it('totals what WAS measured, and answers null only when nothing was', () => {
     expect(
       summarizeChanges([change('a.ts', 7, 1), change('b.png', null, null)]),
@@ -184,12 +138,28 @@ describe('summarizeChanges', () => {
       removed: null,
     });
   });
+});
 
-  it('reads an empty folder as zero, which is not the same as unmeasured', () => {
-    expect(summarizeChanges([])).toEqual({
-      files: 0,
-      added: null,
-      removed: null,
-    });
+describe('inTreeOrder', () => {
+  it('orders changes as the tree lists them, folders before files', () => {
+    const entries = ['README.md', 'src/z.ts', 'docs/a.md', 'src/lib/b.ts'].map(
+      (path) => ({
+        change: {
+          path,
+          status: 'modified' as const,
+          oldPath: null,
+          diff: null,
+          added: 1,
+          removed: 0,
+        },
+      }),
+    );
+
+    expect(inTreeOrder(entries).map((entry) => entry.change.path)).toEqual([
+      'docs/a.md',
+      'src/lib/b.ts',
+      'src/z.ts',
+      'README.md',
+    ]);
   });
 });

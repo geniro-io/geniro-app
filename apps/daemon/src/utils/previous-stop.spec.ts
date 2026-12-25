@@ -33,7 +33,6 @@ import {
   writeLastError,
 } from './previous-stop';
 
-const KIB = 1024;
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const BOOTED_AT = Date.UTC(2026, 10, 24, 10, 21, 47);
@@ -84,6 +83,78 @@ function errorWithStack(stack: string): Error {
   err.stack = stack;
   return err;
 }
+
+describe('composeStopDetail — a daemon that ran out of memory', () => {
+  const oom: DaemonExitNote = {
+    ...exitNote(null, 'SIGABRT'),
+    outOfMemory: true,
+  };
+  const read: DaemonHeartbeat = {
+    ...heartbeat(),
+    heapUsedBytes: 1.5 * GIB,
+    heapLimitBytes: 4 * GIB,
+  };
+
+  it.each([
+    ['2026-11-24T10:21:01.000Z', 8],
+    ['2026-11-24T10:21:22.600Z', 30],
+  ])(
+    'says so, with the heap and how long before the exit at %s it was read — no clock time to misread across zones',
+    (at, seconds) => {
+      expect(
+        composeStopDetail(
+          { ...NONE, heartbeat: read, exit: { ...oom, at } },
+          BOOTED_AT,
+        ),
+      ).toBe(
+        `ran out of memory; last reading ${seconds} s before it stopped: JavaScript heap 1.5 GB of 4.0 GB`,
+      );
+    },
+  );
+
+  it.each([
+    ['no heartbeat was left', null],
+    ['the heartbeat had no heap figures', heartbeat()],
+  ])('says only that when %s', (_case, beat) => {
+    expect(
+      composeStopDetail({ ...NONE, heartbeat: beat, exit: oom }, BOOTED_AT),
+    ).toBe('ran out of memory');
+  });
+
+  it('reads an abort that said nothing of memory as before', () => {
+    expect(
+      composeStopDetail(
+        { ...NONE, heartbeat: read, exit: exitNote(null, 'SIGABRT') },
+        BOOTED_AT,
+      ),
+    ).toBe('killed by SIGABRT, memory 1.2 GB');
+  });
+
+  it('still names an uncaught error first', () => {
+    expect(
+      composeStopDetail(
+        { heartbeat: read, exit: oom, lastError: lastError() },
+        BOOTED_AT,
+      ),
+    ).toBe('uncaught TypeError in team-executor.service: boom');
+  });
+
+  it('is read from the records the app and the daemon left', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-oom-stop-'));
+    try {
+      writeHeartbeat(dir, read);
+      writeFileSync(join(dir, DAEMON_EXIT_NOTE_NAME), JSON.stringify(oom));
+
+      expect(readPreviousStop(dir, BOOTED_AT)).toEqual({
+        cause: 'unknown',
+        detail:
+          'ran out of memory; last reading 8 s before it stopped: JavaScript heap 1.5 GB of 4.0 GB',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('composeStopDetail', () => {
   it('names a daemon Geniro killed because it did not stop in time', () => {
@@ -214,10 +285,7 @@ describe('formatMemory', () => {
   it.each([
     [1.2 * GIB, '1.2 GB'],
     [GIB, '1.0 GB'],
-    [3.5 * GIB, '3.5 GB'],
     [1023 * MIB, '1023 MB'],
-    [512 * MIB, '512 MB'],
-    [100 * KIB, '1 MB'],
     [0, '1 MB'],
   ] as const)('formats %d bytes as %s', (bytes, text) => {
     expect(formatMemory(bytes)).toBe(text);

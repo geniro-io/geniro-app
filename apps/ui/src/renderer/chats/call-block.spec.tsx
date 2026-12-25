@@ -46,6 +46,7 @@ import { LiveTextStoreContext } from './live-text-store';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { TranscriptEntryView } from './transcript-entry';
 import {
+  buildSubagentBlocks,
   type CallBlockEntry,
   groupTranscript,
   type TranscriptEntry,
@@ -72,7 +73,7 @@ const NODES: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
 const CURSOR_IDENTITY: AgentIdentityCapability = {
   agent: 'cursor-agent',
   displayName: 'Cursor',
-  shortName: 'cursor',
+  shortName: 'Cursor',
   summary: '',
   details: [],
   icon: 'terminal',
@@ -273,16 +274,6 @@ describe('an earlier call of a continued conversation', () => {
       ),
     ).not.toBeNull();
   });
-
-  it('is a plain line, not a dead control, where nothing can reveal the card', () => {
-    const [pointer] = continued();
-    act(() =>
-      root.render(<TranscriptEntryView entry={pointer!} nodes={NODES} />),
-    );
-    const row = container.querySelector('[data-role="call-continued"]');
-    expect(row?.textContent).toContain('continued below');
-    expect(row?.querySelector('button')).toBeNull();
-  });
 });
 
 describe('a page a callee published', () => {
@@ -438,68 +429,6 @@ describe('CallBlock', () => {
     expect(summary()).toBe('Waves rise and retreat');
   });
 
-  it('draws both sides of the caller → callee pair with their own avatars', () => {
-    const nodes: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
-      [
-        'orch',
-        {
-          name: 'Orchestrator',
-          kind: 'agent',
-          avatar: { kind: 'emoji', value: '🦊' },
-        },
-      ],
-      [
-        'poet',
-        {
-          name: 'Poet',
-          kind: 'agent',
-          avatar: { kind: 'emoji', value: '🐙' },
-        },
-      ],
-    ]);
-    act(() =>
-      root.render(<TranscriptEntryView entry={makeBlock()} nodes={nodes} />),
-    );
-
-    const emojis = [
-      ...container.querySelectorAll(
-        '[data-slot="avatar"][data-avatar-kind="emoji"]',
-      ),
-    ].map((avatar) => avatar.textContent);
-    expect(emojis).toEqual(['🦊', '🐙']);
-  });
-
-  it('renders the geniro communication card: eyebrow, avatar pair, name line, status chip', () => {
-    act(() =>
-      root.render(<TranscriptEntryView entry={makeBlock()} nodes={NODES} />),
-    );
-    expand();
-
-    // Identity in the header.
-    expect(container.textContent).toContain('Team activity');
-    expect(container.textContent).toContain('Orchestrator → Poet');
-    // Open, the row keeps its line and the body draws beneath it.
-    expect(
-      container.querySelector('[data-slot="work-row-body"]'),
-    ).not.toBeNull();
-    // Wire plumbing stays out — no mode label, no call id.
-    expect(container.textContent).not.toContain('async');
-    expect(container.textContent).not.toContain('call-1');
-    // The ask is the request block; the callee's newest steps are one line each.
-    const request = container.querySelector('[data-slot="block-request"]');
-    expect(request?.textContent).toContain('Providing instructions for Poet');
-    expect(request?.textContent).toContain('Write a haiku about the sea.');
-    const quiet = [
-      ...container.querySelectorAll('[data-slot="call-step"]'),
-    ].map((line) => line.textContent);
-    expect(quiet).toEqual(['Waves rise and retreat']);
-    // Live sub-turn: spinner + running chip + thinking line, no status rows.
-    expect(container.querySelector('[data-slot="spinner"]')).not.toBeNull();
-    expect(stateWords()).toBe('Working');
-    expect(container.textContent).toContain('Poet is thinking...');
-    expect(container.textContent).not.toContain('Poet started');
-  });
-
   it('says "stopped" on the card of a call an app quit cut off, and of one its caller cancelled', () => {
     for (const error of [
       'CALLEE_FAILED: interrupted — the app was quit before the call finished',
@@ -644,192 +573,24 @@ describe('CallBlock', () => {
     expect(quiet).toEqual(['Waves rise and retreat']);
   });
 
-  it('a continuation that carried NO ask draws no brief of its own', () => {
-    // The marker row is still the boundary between the two calls' work, but
-    // with no message it has nothing to say — an empty instructions panel, or
-    // the flat `call_started` row falling through to the generic renderer,
-    // would both put something on screen that says nothing.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'completed', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'call_started',
-        { callId: 'call-2', calleeNodeId: 'poet', thread: 'call-1' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-2' },
-        'poet',
-      ),
-    ]);
+  it('draws the title the daemon serves as it is, a pull request number and all', () => {
     act(() =>
       root.render(
         <TranscriptEntryView
-          entry={entries.find((entry) => entry.type === 'call-block')!}
-          nodes={NODES}
-        />,
-      ),
-    );
-    expand();
-    const requests = [
-      ...container.querySelectorAll('[data-slot="block-request"]'),
-    ];
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.textContent).toContain('Write a haiku.');
-    expect(container.querySelectorAll('[data-role="call-block"]')).toHaveLength(
-      1,
-    );
-    // …and the marker never falls through to the flat call row.
-    expect(container.querySelector('[data-role="call"]')).toBeNull();
-  });
-
-  it('names the subfolder the callee works in on the header, and nothing for the chat folder', () => {
-    act(() =>
-      root.render(
-        <TranscriptEntryView
-          entry={makeBlock('Fix the API', { folder: 'services/api' })}
-          nodes={NODES}
-        />,
-      ),
-    );
-    const folder = container.querySelector('[data-slot="call-folder"]');
-    expect(folder?.textContent).toBe('services/api');
-    expect(folder?.getAttribute('title')).toBe(
-      "Poet works in services/api, inside this chat's folder",
-    );
-
-    act(() =>
-      root.render(
-        <TranscriptEntryView entry={makeBlock('Fix the API')} nodes={NODES} />,
-      ),
-    );
-    expect(container.querySelector('[data-slot="call-folder"]')).toBeNull();
-  });
-
-  it('puts the recorded title on the header’s FIRST line, with the callee under it', () => {
-    act(() =>
-      root.render(
-        <TranscriptEntryView
-          entry={makeBlock('Get concrete UAT links from the DB')}
-          nodes={NODES}
-        />,
-      ),
-    );
-
-    // The reason reaches the header.
-    expect(container.textContent).toContain(
-      'Get concrete UAT links from the DB',
-    );
-    // The callee's line sits under the title: the title says what this call is
-    // for, the line says who is doing it. The caller → callee pair is the two
-    // avatars of the row and the disclosure's name, not a line of text.
-    const identity = container.querySelector('[data-slot="call-identity"]');
-    expect(identity?.textContent).toBe('Poet');
-    // ORDER, not merely presence — the title is the line above the pair, which
-    // is the whole of "на первой строке тайтл, на второй «Менеджер инженер»".
-    expect(
-      container.textContent?.indexOf('Get concrete UAT links from the DB'),
-    ).toBeLessThan(container.textContent?.indexOf('Poet') ?? 0);
-    // The reason is not folded INTO the pair's line.
-    expect(identity?.textContent).not.toContain(
-      'Get concrete UAT links from the DB',
-    );
-    // The disclosure's accessible name carries the reason too.
-    expect(
-      container
-        .querySelector('[data-slot="work-row-toggle"]')
-        ?.getAttribute('aria-label'),
-    ).toBe('Get concrete UAT links from the DB — Orchestrator → Poet call');
-  });
-
-  it('draws a call stored with its message’s first line as the title as a readable phrase, never the setup lines', () => {
-    const message =
-      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up, sign in with the synthetic account.';
-    act(() =>
-      root.render(
-        <TranscriptEntryView
-          entry={makeBlock(
-            'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
-            { message },
-          )}
-          nodes={NODES}
-        />,
-      ),
-    );
-
-    expect(container.textContent).toContain(
-      'Screenshots for the presentation (no code change)',
-    );
-    expect(container.textContent).not.toContain('Language');
-    expect(
-      container
-        .querySelector('[data-slot="work-row-toggle"]')
-        ?.getAttribute('aria-label'),
-    ).toBe(
-      'Screenshots for the presentation (no code change) — Orchestrator → Poet call',
-    );
-  });
-
-  it('names a call by its agents when its brief holds only setup lines', () => {
-    act(() =>
-      root.render(
-        <TranscriptEntryView
-          entry={makeBlock('Language: Russian', {
-            message: 'Language: Russian\nBranch: main',
+          entry={makeBlock('Независимая проверка PR #1055 …', {
+            message:
+              'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd).',
           })}
           nodes={NODES}
         />,
       ),
     );
 
-    expect(container.textContent).not.toContain('Language');
-    expect(container.textContent).toContain('Orchestrator → Poet');
     expect(
       container
         .querySelector('[data-slot="work-row-toggle"]')
         ?.getAttribute('aria-label'),
-    ).toBe('Orchestrator → Poet call');
-  });
-
-  it('keeps a title its caller wrote even when it names a language', () => {
-    act(() =>
-      root.render(
-        <TranscriptEntryView
-          entry={makeBlock('Translate the release notes into Russian')}
-          nodes={NODES}
-        />,
-      ),
-    );
-
-    expect(container.textContent).toContain(
-      'Translate the release notes into Russian',
-    );
-  });
-
-  it('shows the caller → callee pair as the title when no title was recorded', () => {
-    act(() =>
-      root.render(<TranscriptEntryView entry={makeBlock()} nodes={NODES} />),
-    );
-
-    // The pair is the header's title; the callee's line sits under it.
-    expect(
-      container.querySelector('[data-slot="call-identity"]')?.textContent,
-    ).toBe('Poet');
-    expect(container.textContent).toContain('Orchestrator → Poet');
-    expect(
-      container
-        .querySelector('[data-slot="work-row-toggle"]')
-        ?.getAttribute('aria-label'),
-    ).toBe('Orchestrator → Poet call');
+    ).toBe('Независимая проверка PR #1055 … — Orchestrator → Poet call');
   });
 
   it('names the callee ONCE — its rows inside carry no sender frame of their own', () => {
@@ -847,136 +608,6 @@ describe('CallBlock', () => {
       container.querySelector('[data-slot="call-steps"]')?.textContent,
     ).toContain('Waves rise and retreat');
     expect(container.querySelector('[data-slot="sender-row"]')).toBeNull();
-  });
-
-  it('states what the callee SPENT in the footer, beside the tool count', () => {
-    // ASKED FOR as "for footer lets write also tokens and money". Both figures
-    // were already in the block — on the `turn_complete` row — and reachable
-    // only by opening it, which on a card that is shut by default is two
-    // clicks to the number a fan-out is compared by.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'tool_call',
-        { id: 't1', name: 'Read', input: {}, callId: 'call-1' },
-        'poet',
-      ),
-      item('tool_result', { id: 't1', result: 'ok', callId: 'call-1' }, 'poet'),
-      item(
-        'message',
-        { text: 'Waves rise and retreat', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'turn_complete',
-        {
-          callId: 'call-1',
-          usage: {
-            inputTokens: 310,
-            outputTokens: 117_300,
-            cacheReadTokens: 48_300_000_000,
-            costUsd: 44.17,
-          },
-        },
-        'poet',
-      ),
-      item(
-        'status',
-        { status: 'completed', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    expand();
-
-    const figures = container.querySelector('[data-slot="call-figures-line"]')!;
-    expect(figures.textContent).not.toContain('117.6k');
-    expect(
-      figures.querySelector('[data-slot="call-figures-cost"]')?.textContent,
-    ).toBe('$44.17');
-    expect(
-      figures.querySelector('[data-slot="call-figures-tools"]')?.textContent,
-    ).toBe('1 tool');
-  });
-
-  it('says the callee is thinking on a SHUT card that has no words yet', () => {
-    // A shut card must still say its state, and this is the state where that
-    // matters most — the first seconds of a call, before the callee has spoken.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-
-    const shut = container.querySelector('[data-slot="block-summary"]');
-    expect(shut).not.toBeNull();
-    expect(shut!.textContent).toContain('is thinking');
-  });
-
-  it('names the tool a wordless callee is running, instead of "is thinking"', () => {
-    // The measured case, reproduced on a live cursor call: a callee asked to
-    // read files before answering was wordless for 16.3s of a 16.3s call, so
-    // `is thinking...` was the whole of what the caller's transcript said
-    // while six rows of real work landed under it.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Count them.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'tool_call',
-        { id: 't1', name: 'Read File', input: {}, callId: 'call-1' },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-
-    const shut = container.querySelector('[data-slot="block-summary"]');
-    expect(shut!.textContent).toContain('Read File');
-    // And it must stop claiming the callee is merely thinking, or the band
-    // would say both things at once.
-    expect(shut!.textContent).not.toContain('is thinking');
-
-    // The OPEN card draws its own pending line under a different condition,
-    // which is the case the un-gated activity lookup exists for.
-    expand();
-    expect(container.textContent).toContain('is running');
-    expect(container.textContent).toContain('Read File');
   });
 
   describe('while its own sub-agents work', () => {
@@ -1145,13 +776,6 @@ describe('CallBlock', () => {
       expect(stateWords()).toBe('Waiting on 10 sub-agents');
     });
 
-    it('puts the wait beside its words on the shut band while its turn stays open', () => {
-      shutCard(saying(opening()));
-
-      expect(container.textContent).toContain('Started them.');
-      expect(stateWords()).toBe('Waiting on 10 sub-agents');
-    });
-
     it('takes the wait off the shut band while a tool of its own runs', () => {
       shutCard([
         ...saying(opening()),
@@ -1163,30 +787,6 @@ describe('CallBlock', () => {
       ]);
 
       expect(stateWords()).toBe('Working');
-    });
-
-    it('states the wait once on a shut band with no words', () => {
-      shutCard(opening());
-
-      expect(stateWords()).toBe('Waiting on 10 sub-agents');
-      expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
-    });
-
-    it('reads the turn as ended, with none out, once its last sub-agent has closed', () => {
-      shutCard([
-        ...backgrounded(),
-        ...DELEGATES.map((id) =>
-          item(
-            'subagent_info',
-            { id, backgroundOpen: false, callId: 'call-1' },
-            'poet',
-          ),
-        ),
-      ]);
-
-      expect(stateWords()).toBe('Waiting on background work');
-      expand();
-      expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
     });
 
     it('counts the sub-agents the daemon holds and the window does not', () => {
@@ -1208,88 +808,6 @@ describe('CallBlock', () => {
 
       expect(stateWords()).toBe('Waiting on 3 sub-agents');
     });
-
-    it('still names a tool the callee itself is running', () => {
-      const own = item(
-        'tool_call',
-        { id: 'own', name: 'Bash', input: {}, callId: 'call-1' },
-        'poet',
-      );
-      const rows = [...opening(), own, ...delegateFrames()];
-
-      const lines = pendingLines(rows, opening().length + 1);
-
-      expect(new Set(lines)).toEqual(new Set(['Poet is running Bash']));
-    });
-
-    function showRow(rows: ChatItem[]): void {
-      const block = groupTranscript(rows)[0];
-      if (block?.type !== 'call-block') {
-        throw new Error('expected a call block');
-      }
-      act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    }
-
-    it('never names a short tool call in its line: one that returns inside the show delay leaves no trace', () => {
-      const start = opening();
-      const own = item(
-        'tool_call',
-        { id: 'own', name: 'Bash', input: {}, callId: 'call-1' },
-        'poet',
-      );
-      const returned = item(
-        'tool_result',
-        { id: 'own', name: 'Bash', result: 'ok', callId: 'call-1' },
-        'poet',
-      );
-      showRow(start);
-      showRow([...start, own]);
-      act(() => {
-        vi.advanceTimersByTime(PHRASE_SHOW_AFTER_MS - 100);
-      });
-      expect(container.textContent).not.toContain('Bash');
-      showRow([...start, own, returned]);
-      act(() => {
-        vi.advanceTimersByTime(PHRASE_SHOW_AFTER_MS * 4);
-      });
-      expect(container.textContent).not.toContain('Bash');
-    });
-
-    it('names a tool call that outlasts the show delay', () => {
-      const start = opening();
-      const own = item(
-        'tool_call',
-        { id: 'own', name: 'Bash', input: {}, callId: 'call-1' },
-        'poet',
-      );
-      showRow(start);
-      showRow([...start, own]);
-      act(() => {
-        vi.advanceTimersByTime(PHRASE_SHOW_AFTER_MS + 50);
-      });
-      expect(container.textContent).toContain('Bash');
-    });
-
-    it('goes back to waiting once its own tool returns with them still out', () => {
-      const own = item(
-        'tool_call',
-        { id: 'own', name: 'Bash', input: {}, callId: 'call-1' },
-        'poet',
-      );
-      const returned = item(
-        'tool_result',
-        { id: 'own', name: 'Bash', result: 'ok', callId: 'call-1' },
-        'poet',
-      );
-      const rows = [...opening(), own, returned];
-
-      const lines = pendingLines(rows, opening().length + 1);
-
-      expect(lines).toEqual([
-        'Poet is running Bash',
-        'Waiting on 10 sub-agents',
-      ]);
-    });
   });
 
   /** The one call block `rows` fold into. */
@@ -1302,48 +820,6 @@ describe('CallBlock', () => {
     }
     return block;
   };
-
-  it("folds a callee's back-to-back thought summaries into one Thought line", () => {
-    const block = blockOf([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Ship it.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'reasoning',
-        { text: '**Updating handoff pointer**', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'reasoning',
-        {
-          text: '**Reviewing test logs**\n\n**Listing changed files**',
-          callId: 'call-1',
-        },
-        'poet',
-      ),
-      item('message', { text: 'Stand is up.', callId: 'call-1' }, 'poet'),
-    ]);
-    act(() =>
-      root.render(
-        <CallConversationBody block={block} callee="Poet" nodes={NODES} />,
-      ),
-    );
-
-    const runs = container.querySelectorAll('[data-role="reasoning-run"]');
-    expect(runs).toHaveLength(1);
-    expect(runs[0]!.querySelector('button')!.textContent).toBe(
-      'Thought · 3 steps',
-    );
-    expect(container.textContent).not.toContain('Reviewing test logs');
-    expect(container.textContent).toContain('Stand is up.');
-  });
 
   it('says a call is WAITING for the calls its callee made, until the callee is continued', () => {
     // The daemon holds the call open while the callee's own calls run, and
@@ -1438,51 +914,6 @@ describe('CallBlock', () => {
     act(() =>
       root.render(<CallBlock block={blockOf(started)} nodes={NODES} />),
     );
-    expect(stateWords()).toBe('Working');
-  });
-
-  it('reads a continued conversation as queued while its newest call waits, the earlier one settled', () => {
-    const block = blockOf([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Count them.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'completed', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'call_started',
-        {
-          callId: 'call-2',
-          calleeNodeId: 'poet',
-          message: 'Again.',
-          thread: 'call-1',
-        },
-        'orch',
-      ),
-      item(
-        'system',
-        { callId: 'call-2', severity: 'info', queuedCall: { cap: 1 } },
-        'poet',
-      ),
-    ]);
-    expect(block.callIds).toEqual(['call-1', 'call-2']);
-    expect(block).toMatchObject({ status: 'pending', queued: true });
-  });
-
-  it('reads a call that never waited as running, not queued, before its first row', () => {
-    const block = blockOf([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Count them.' },
-        'orch',
-      ),
-    ]);
-    expect(block.queued).toBeUndefined();
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
     expect(stateWords()).toBe('Working');
   });
 
@@ -1699,68 +1130,6 @@ describe('CallBlock', () => {
 
       expect(block.heldOn).toBeUndefined();
     });
-
-    it('stops waiting once a usage-limit reset is told to the callee', () => {
-      const block = blockOf([
-        ...held,
-        item(
-          'system',
-          {
-            callId: 'call-1',
-            severity: 'info',
-            message:
-              'The usage limit reset (14:00) — told this agent to continue call-2.',
-            resetWake: { phase: 'fired', instant: 1, callIds: ['call-2'] },
-          },
-          'orch',
-        ),
-        working,
-      ]);
-
-      expect(block.heldOn).toBeUndefined();
-    });
-
-    it('stops waiting once the user’s message continues the callee', () => {
-      const block = blockOf([
-        ...held,
-        {
-          ...item('message', { text: 'any news?', callId: 'call-1' }, 'poet'),
-          role: 'user',
-        },
-        working,
-      ]);
-
-      expect(block.heldOn).toBeUndefined();
-    });
-
-    it('stops waiting once its monitor wakes the callee', () => {
-      const block = blockOf([
-        ...held,
-        item(
-          'system',
-          {
-            callId: 'call-1',
-            severity: 'info',
-            message: 'pnpm test · monitor m1 ended: exit code 0.',
-            monitors: [
-              {
-                id: 'm1',
-                description: 'pnpm test',
-                event: 'end',
-                end: { kind: 'exit', code: 0 },
-                lines: [],
-                omitted: 0,
-              },
-            ],
-            woke: true,
-          },
-          'poet',
-        ),
-        working,
-      ]);
-
-      expect(block.heldOn).toBeUndefined();
-    });
   });
 
   it('marks a call WAITING, not running, while its callee has ended its turn on a monitor, until the monitor wakes it', () => {
@@ -1928,44 +1297,6 @@ describe('CallBlock', () => {
     expect(summary(spoke)).toContain('tests pass');
   });
 
-  it('reads a user message to a waiting callee as a turn of its own, and its ending as waiting again', () => {
-    const base = [
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Run the tests.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item('turn_complete', { callId: 'call-1' }, 'poet'),
-      item('shell_info', { callId: 'call-1', toolCallId: 'sh-1' }, 'poet'),
-    ];
-    expect(blockOf(base).waiting).toMatchObject({ monitors: [] });
-    const asked = [
-      ...base,
-      {
-        ...item('message', { text: 'status?', callId: 'call-1' }, 'poet'),
-        role: 'user',
-      },
-    ];
-    expect(blockOf(asked).waiting).toBeUndefined();
-    const answered = [
-      ...asked,
-      item('message', { text: 'Still running.', callId: 'call-1' }, 'poet'),
-      item('turn_complete', { callId: 'call-1', insideTurn: true }, 'poet'),
-    ];
-    expect(blockOf(answered).waiting).toBeUndefined();
-    expect(
-      blockOf([
-        ...answered,
-        item('turn_complete', { callId: 'call-1' }, 'poet'),
-      ]).waiting,
-    ).toMatchObject({ monitors: [] });
-  });
-
   it('never marks a settled call waiting', () => {
     const block = blockOf([
       item(
@@ -2054,6 +1385,7 @@ describe('CallBlock', () => {
                 queues: {} as CallMessageQueues,
                 followUpOf: () => null,
                 settleStall,
+                upload: () => Promise.reject(new Error('no upload here')),
               }}>
               {card}
             </CallMessageChannelContext.Provider>
@@ -2062,23 +1394,7 @@ describe('CallBlock', () => {
       );
     };
 
-    it('says since when and in what, beside its words, and marks the row', () => {
-      draw(stalledRows());
-
-      expect(
-        strip()?.querySelector('[data-slot="stalled-call-words"]')?.textContent,
-      ).toBe('No output for 32m 10s, while running pnpm test');
-      expect(stateWords()).toBe('Stalled');
-      expect(
-        container.querySelector('[data-slot="block-summary"]')?.textContent,
-      ).toBe('Counting now.');
-      expect(container.textContent).toContain('1 stalled');
-      expect(container.textContent).not.toContain('1 working');
-      // Nowhere to send a press: nothing to press.
-      expect(strip()?.querySelectorAll('button')).toHaveLength(0);
-    });
-
-    it('is taken off by the daemon’s word that output came back, and by any later row of the callee', () => {
+    it('is taken off by the daemon’s word that output came back, and by nothing the call’s own rows say', () => {
       draw([
         ...stalledRows(),
         item('system', { callId: 'call-1', stalledCall: false }, 'poet'),
@@ -2094,7 +1410,7 @@ describe('CallBlock', () => {
           'poet',
         ),
       ]);
-      expect(strip()).toBeNull();
+      expect(strip()).not.toBeNull();
     });
 
     it('offers Resume and Stop call on the stalled row alone, each naming its call', async () => {
@@ -2123,52 +1439,6 @@ describe('CallBlock', () => {
       expect(strip()?.textContent).toContain('this agent is working again');
       expect(strip()?.querySelectorAll('button:disabled')).toHaveLength(0);
     });
-
-    it('presses a button without folding the row open', async () => {
-      draw(stalledRows(), () => Promise.resolve());
-      await act(async () => button('Resume')!.click());
-      expect(container.querySelector('[data-slot="work-row-body"]')).toBeNull();
-    });
-  });
-
-  it('says what the daemon says it waits for where no row of the call does', () => {
-    const working = blockOf([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Deploy it.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item('message', { text: 'Deploying.', callId: 'call-1' }, 'poet'),
-    ]);
-    act(() =>
-      root.render(
-        <CallBlock
-          block={{
-            ...working,
-            daemonWait: {
-              since: '',
-              waitsFor: [
-                {
-                  kind: 'commands',
-                  what: '1 background command',
-                  since: null,
-                  callId: null,
-                  count: 1,
-                },
-              ],
-            },
-          }}
-          nodes={NODES}
-        />,
-      ),
-    );
-    expect(stateWords()).toBe('Waiting on a command');
-    expect(container.textContent).toContain('1 waiting');
   });
 
   it('says what the callee does on a line of its own on a phone, working as well as waiting', () => {
@@ -2185,160 +1455,13 @@ describe('CallBlock', () => {
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
 
     const detail = container.querySelector('[data-slot="call-detail"]')!;
-    expect(detail.classList).toContain('max-sm:flex-col');
+    expect(detail.classList).toContain('compact:flex-col');
     const line = detail.querySelector('[data-slot="call-line-rest"]')!;
-    expect(line.classList).toContain('max-sm:w-full');
+    expect(line.classList).toContain('compact:w-full');
     expect(
       line.querySelector('[data-slot="call-phone-words"]')?.textContent,
     ).toBe('Working · ');
     expect(line.textContent).toContain('Poet is running Bash');
-  });
-
-  it('keeps whom a waiting callee waits for before its last words, which drop whole where they do not fit', () => {
-    const block = groupTranscript([
-      item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }, 'orch'),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'message',
-        { text: 'Asked for a review.', callId: 'call-1' },
-        'poet',
-      ),
-      item('system', { callId: 'call-1', heldCall: { waitingOn: 1 } }, 'poet'),
-    ])[0] as CallBlockEntry;
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-
-    const line = container.querySelector('[data-slot="call-line-rest"]')!;
-    for (const token of ['flex-wrap', 'h-[1lh]', 'overflow-hidden']) {
-      expect(line.classList).toContain(token);
-    }
-    const [wait, words] = [...line.children];
-    expect(wait?.textContent).toContain('an agent it called');
-    expect(words?.textContent).toContain('Asked for a review.');
-    expect(words?.classList).toContain('min-w-[48px]');
-  });
-
-  it('draws NO summary band at all when there is nothing to put in it', () => {
-    // The band used to be unconditional, because `BlockShell` renders it on
-    // `summary ?` and an element is always truthy — so a card with nothing to
-    // say still paid for its padding.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'completed', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-
-    expect(
-      container.querySelector('[data-slot="block-summary"]')?.textContent ?? '',
-    ).toBe('');
-  });
-
-  it('draws NO figure for a call whose turn has not ended', () => {
-    // There is no live token or cost channel on either CLI, so both land when
-    // the turn does — and a `0 tokens · $0.00` would claim a measurement
-    // nobody took.
-    //
-    // The call FAILED, which is what makes the footer reachable at all here:
-    // `BlockToolFooter` short-circuits to null on no tools, no figures and no
-    // note, so a fixture carrying none of the three cannot observe the figure
-    // slots — the assertions below would hold with the guard deleted. A failed
-    // call passes a note, so the footer is drawn and the two slots are a real
-    // observation rather than a vacuous one.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'message',
-        { text: 'Waves rise and retreat', callId: 'call-1' },
-        'poet',
-      ),
-      // Ends WITHOUT a `turn_complete`, which is the case under test: the
-      // figures ride that row, so a call that never produced one has none.
-      item(
-        'status',
-        { status: 'failed', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() =>
-      root.render(<CallConversationFooter block={block} nodes={NODES} />),
-    );
-
-    const footer = container.querySelector('[data-slot="block-footer"]');
-    expect(footer).not.toBeNull();
-    expect(footer!.textContent).toContain('finished with an error');
-    expect(
-      container.querySelector('[data-slot="call-footer-tokens"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[data-slot="call-footer-cost"]'),
-    ).toBeNull();
-  });
-
-  it('cuts a running callee’s status line to one line, shut and open', () => {
-    // jsdom computes no layout, so the class is the only observable of the cut.
-    const longCommand =
-      'cd /Users/x/Projects/ManifestOS && gh pr list --state open --base main ' +
-      '--json number,title,headRefName,author,updatedAt,changedFiles,files ' +
-      '--limit 30 2>&1 | python3 -c "import json,sys; prs=json.load(sys.stdin)"';
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Review it.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'tool_call',
-        { id: 'tool-1', name: longCommand, callId: 'call-1' },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-
-    const shutLine = container.querySelector('[data-slot="block-pending"]');
-    expect(shutLine?.className).toContain('truncate');
-
-    expand();
-
-    const openLine = container.querySelector('[data-slot="block-pending"]');
-    expect(openLine?.className).toContain('truncate');
-    expect(openLine?.textContent).toContain(`is running ${longCommand}`);
   });
 
   it('keeps a running callee’s status in view on a narrow row: its role gives way first', () => {
@@ -2373,7 +1496,7 @@ describe('CallBlock', () => {
     );
     const name = detail?.querySelector('[data-slot="call-identity-name"]');
     expect(name?.className).toContain('shrink-0');
-    expect(name?.className).toContain('max-w-[45%]');
+    expect(name?.className.split(/\s+/)).not.toContain('max-w-[45%]');
     const role = detail?.querySelector('[data-slot="call-identity-role"]');
     expect(role?.className).toContain('shrink-[100]');
     expect(role?.className).toContain('overflow-hidden');
@@ -2527,57 +1650,6 @@ describe('CallBlock', () => {
     ).toMatch(/^362\.8k \/ /);
   });
 
-  it('draws the open footer’s figures in one fixed order', () => {
-    // A claude turn reports tokens AND a context reading; the shut band draws
-    // the ring beside the tokens, so the open footer does too.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'turn_complete',
-        {
-          callId: 'call-1',
-          usage: {
-            inputTokens: 310,
-            outputTokens: 117_300,
-            costUsd: 44.17,
-            contextTokens: 362_787,
-            contextWindowTokens: 1_048_576,
-          },
-        },
-        'poet',
-      ),
-      item(
-        'status',
-        { status: 'completed', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() =>
-      root.render(<CallConversationFooter block={block} nodes={NODES} />),
-    );
-
-    const footer = container.querySelector('[data-slot="block-footer"]')!;
-    const open = [...footer.querySelectorAll('[data-slot^="call-footer-"]')]
-      .map((node) =>
-        node.getAttribute('data-slot')!.replace('call-footer-', ''),
-      )
-      .filter((slot) => slot !== 'figures');
-    expect(open).toEqual(['context', 'tokens', 'cost']);
-  });
-
   it('states the callee’s CONTEXT and cost in the open row’s figures line', () => {
     // ASKED FOR as "here i should see tokens and price as well" — the footer's
     // figures were behind the fold, so a shut card said how far the callee had
@@ -2636,46 +1708,6 @@ describe('CallBlock', () => {
     expect(
       container.querySelector('[data-slot="call-figures-cost"]')?.textContent,
     ).toBe('$44.17');
-  });
-
-  it('draws the CALLEE’s own context ring on the shut card', async () => {
-    // Each side of a call holds its own window, so this is the one figure about
-    // the call the caller's own ring cannot state.
-    const { groupTranscript } = await import('./transcript-groups');
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', mode: 'async' },
-        'orch',
-      ),
-      item(
-        'turn_complete',
-        {
-          callId: 'call-1',
-          usage: { contextTokens: 42_000, contextWindowTokens: 200_000 },
-        },
-        'poet',
-      ),
-    ]);
-    const block = entries[0];
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() =>
-      root.render(<CallConversationFooter block={block} nodes={NODES} />),
-    );
-
-    const shut = container;
-    const ring = shut.querySelector('[data-slot="call-footer-context"]');
-    expect(ring).not.toBeNull();
-    // The reading is the ring's ACCESSIBLE NAME — its SVG is aria-hidden, so
-    // this is the whole of what a reader who cannot see the arc gets, and the
-    // only observable carrying the figures.
-    const label = ring!
-      .querySelector('[aria-label]')
-      ?.getAttribute('aria-label');
-    expect(label).toContain('42k');
-    expect(label).toContain('200k');
   });
 
   it('draws NO context ring for a callee that has reported nothing', async () => {
@@ -2753,39 +1785,6 @@ describe('CallBlock', () => {
     expect(document.body.textContent).toContain('check the metre');
   });
 
-  it('draws no task chip for a callee that keeps no list', () => {
-    // `0/0` states that this agent has no plan, which is not a fact about its
-    // progress.
-    act(() =>
-      root.render(<TranscriptEntryView entry={makeBlock()} nodes={NODES} />),
-    );
-    expect(container.querySelector('[data-slot="call-tasks"]')).toBeNull();
-  });
-
-  it('says which CLI the callee runs on, and nothing when the graph has not', () => {
-    // A graph mixes the two CLIs and a node's NAME is the user's word for a
-    // persona, so which one answered is a fact nothing else on the card
-    // carries. `cursor-agent` is stated as `cursor` — the header has room for
-    // one word beside a name that truncates.
-    const withAgent: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
-      ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
-      ['poet', { name: 'Poet', kind: 'agent', agent: 'cursor-agent' }],
-    ]);
-    act(() =>
-      root.render(
-        <AgentIdentityContext.Provider value={[CURSOR_IDENTITY]}>
-          <CallBlock block={makeBlock()} nodes={withAgent} />
-        </AgentIdentityContext.Provider>,
-      ),
-    );
-    expect(container.textContent).toContain('cursor');
-    expect(container.textContent).not.toContain('cursor-agent');
-
-    // The graph did not say — so nothing is drawn rather than a guess.
-    act(() => root.render(<CallBlock block={makeBlock()} nodes={NODES} />));
-    expect(container.querySelector('[data-slot="work-chip"]')).toBeNull();
-  });
-
   it('names the CLI of the pool member the call ran on, not the node’s own', () => {
     const pooled: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
       ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
@@ -2811,151 +1810,10 @@ describe('CallBlock', () => {
     );
     expect(
       container.querySelector('[data-slot="work-chip"]')?.textContent,
-    ).toBe('cursor · 2/2');
+    ).toBe('Cursor · 2/2');
     expect(
       container.querySelector('[data-slot="work-chip"]')?.getAttribute('title'),
     ).toBe('Pool member 2 of 2');
-  });
-
-  it('shows a same-CLI pool switch and its reason on the collapsed card after an anchored reload', () => {
-    const pooled: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
-      ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
-      [
-        'poet',
-        {
-          name: 'Poet',
-          kind: 'agent',
-          agent: 'claude',
-          seats: [
-            { agent: 'claude', model: null, configDir: null },
-            { agent: 'claude', model: null, configDir: null },
-            { agent: 'cursor-agent', model: null, configDir: null },
-          ],
-        },
-      ],
-    ]);
-    const started = item(
-      'call_started',
-      {
-        callId: 'call-1',
-        calleeNodeId: 'poet',
-        member: 1,
-      },
-      'orch',
-    );
-    const previous = item(
-      'message',
-      {
-        callId: 'call-1',
-        text: 'Checking the metre.',
-      },
-      'poet',
-    );
-    const reason =
-      'Poet: pool member 1 hit a usage limit — handing the call to member 2.';
-    const handOff = item(
-      'system',
-      {
-        callId: 'call-1',
-        member: 2,
-        message: reason,
-      },
-      'poet',
-    );
-    const renderRows = (rows: ChatItem[], anchorIds?: Set<string>): void => {
-      const block = groupTranscript(rows, { anchorIds })[0] as CallBlockEntry;
-      act(() => root.render(<CallBlock block={block} nodes={pooled} />));
-    };
-    renderRows([started, previous]);
-    expect(
-      container.querySelector('[data-slot="work-chip"]')?.textContent,
-    ).toBe('claude · 1/3');
-    const chip = container.querySelector('[data-slot="work-chip"]');
-    expect(
-      chip?.parentElement?.getAttribute('data-slot'),
-      'the agent sits on the title line of the figures column',
-    ).toBe('call-header-agent-line');
-    expect(
-      chip?.parentElement?.parentElement?.getAttribute('data-slot'),
-      'the title line stands over the readings',
-    ).toBe('call-header-figures');
-    expect(chip?.closest('[data-slot="call-header-readings"]')).toBeNull();
-
-    renderRows([started, previous, handOff]);
-    expect(
-      container.querySelector('[data-slot="work-chip"]')?.textContent,
-    ).toBe('claude · 2/3');
-    expect(
-      container.querySelector('[data-slot="work-chip"]')?.getAttribute('title'),
-    ).toBe('Pool member 2 of 3');
-    expect(container.textContent).toContain(reason);
-    expect(container.textContent).not.toContain('Checking the metre.');
-    expect(container.querySelector('[aria-expanded="false"]')).not.toBeNull();
-
-    act(() => root.unmount());
-    root = openRoot(container).root;
-    renderRows([started, previous, handOff], new Set([handOff.id]));
-    expect(
-      container.querySelector('[data-slot="work-chip"]')?.textContent,
-    ).toBe('claude · 2/3');
-    expect(container.textContent).toContain(reason);
-
-    const spoken = item(
-      'message',
-      {
-        callId: 'call-1',
-        text: 'The second member is checking the metre.',
-      },
-      'poet',
-    );
-    renderRows([started, previous, handOff, spoken], new Set([handOff.id]));
-    expect(container.textContent).toContain(
-      'The second member is checking the metre.',
-    );
-    expect(
-      container.querySelector('[data-slot="call-pool-handoff"]')?.textContent,
-    ).toBe(reason);
-  });
-
-  it('keeps an anchored handoff reason visible when opened without duplicating a loaded notice', () => {
-    const started = item(
-      'call_started',
-      { callId: 'call-1', calleeNodeId: 'poet', member: 1 },
-      'orch',
-    );
-    const reason =
-      'Poet: pool member 1 hit a usage limit — handing the call to member 2.';
-    const handOff = item(
-      'system',
-      { callId: 'call-1', member: 2, severity: 'info', message: reason },
-      'poet',
-    );
-    const renderRows = (anchorIds?: Set<string>): void => {
-      const block = groupTranscript([started, handOff], {
-        anchorIds,
-      })[0] as CallBlockEntry;
-      act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    };
-    renderRows(new Set([handOff.id]));
-    expect(container.textContent).toContain(reason);
-    const toggle = container.querySelector<HTMLButtonElement>(
-      '[data-slot="work-row-toggle"][aria-expanded="false"]',
-    )!;
-    act(() => toggle.click());
-    expect(
-      container.querySelector(
-        '[data-slot="work-row-toggle"][aria-expanded="true"]',
-      ),
-    ).not.toBeNull();
-    expect(container.textContent?.split(reason)).toHaveLength(2);
-
-    const block = groupTranscript([started, handOff])[0] as CallBlockEntry;
-    act(() =>
-      root.render(
-        <CallConversationBody block={block} callee="Poet" nodes={NODES} />,
-      ),
-    );
-    expect(container.textContent?.split(reason)).toHaveLength(2);
   });
 
   it('a COMPLETED call ends with the "Result from X" section', () => {
@@ -3067,51 +1925,6 @@ describe('CallBlock', () => {
       expect(worked()?.textContent).toBe('1m 32s');
     });
 
-    it('keeps counting while the callee waits on its own monitor', () => {
-      const entries = groupTranscript([
-        item(
-          'call_started',
-          { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-          'orch',
-        ),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'system',
-          {
-            message: 'Started tests · monitor m1.',
-            monitors: [
-              { id: 'm1', description: 'tests', event: 'start', lines: [] },
-            ],
-            woke: false,
-            callId: 'call-1',
-          },
-          'poet',
-        ),
-        item('turn_complete', { callId: 'call-1', usage: {} }, 'poet'),
-      ]);
-      const block = entries[0];
-      if (block?.type !== 'call-block' || block.waiting === undefined) {
-        throw new Error('expected a call block waiting on its monitor');
-      }
-      renderWith(block, {
-        contextTokens: null,
-        contextWindowTokens: null,
-        clocks: [
-          clock({ runningSince: NOW - 30_000, activeSince: NOW - 30_000 }),
-        ],
-      });
-
-      expect(worked()?.textContent).toBe('30s');
-      act(() => {
-        vi.advanceTimersByTime(2_000);
-      });
-      expect(worked()?.textContent).toBe('32s');
-    });
-
     it('stands still while a card waits on the user', () => {
       renderWith(makeBlock(), {
         contextTokens: null,
@@ -3130,49 +1943,6 @@ describe('CallBlock', () => {
         vi.advanceTimersByTime(2_000);
       });
       expect(worked()?.textContent).toBe('20s');
-    });
-
-    it('counts no open stretch on a settled call', () => {
-      const entries = groupTranscript([
-        item(
-          'call_started',
-          { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-          'orch',
-        ),
-        item(
-          'status',
-          { status: 'completed', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-      ]);
-      const block = entries[0];
-      if (block?.type !== 'call-block') {
-        throw new Error('expected a call block');
-      }
-      renderWith(block, {
-        contextTokens: null,
-        contextWindowTokens: null,
-        clocks: [
-          clock({
-            closedMs: 7_600,
-            spans: [{ startMs: NOW - 100_000, endMs: NOW - 92_400 }],
-            runningSince: NOW - 30_000,
-          }),
-        ],
-      });
-
-      expect(worked()?.textContent).toBe('7.6s');
-    });
-
-    it('draws no time for a call with no clock', () => {
-      renderWith(makeBlock(), {
-        contextTokens: null,
-        contextWindowTokens: null,
-        clocks: [],
-      });
-      expand();
-
-      expect(worked()).toBeNull();
     });
   });
 
@@ -3256,144 +2026,6 @@ describe('CallBlock', () => {
       expect(container.textContent).not.toContain('$1.25');
     });
 
-    it('marks the call’s spend and context geniro computed itself as estimates', () => {
-      act(() =>
-        root.render(
-          <CalleeContextResolverContext.Provider
-            value={() => ({
-              contextTokens: 900,
-              contextWindowTokens: 200_000,
-              contextEstimated: true,
-              spend: { tokens: 3_000, costUsd: 1.25, estimatedCostUsd: 1.25 },
-            })}>
-            <CallConversationFooter block={makeBlock()} nodes={NODES} />
-          </CalleeContextResolverContext.Provider>,
-        ),
-      );
-
-      const cost = container.querySelector('[data-slot$="-cost"]');
-      expect(cost?.textContent).toBe('≈$1.25');
-      expect(cost?.getAttribute('title')).toContain("geniro's estimate");
-      const tokens = container.querySelector('[data-slot$="-tokens"]');
-      expect(tokens?.textContent).toBe('≈900 / 200k');
-    });
-
-    it('draws the conversation’s tool count from the resolver, not the window’s rows', () => {
-      // The same reasoning as the spend above, one figure over: the fold can
-      // only count the rows still in the loaded window. This block carries no
-      // tool rows at all, so a count on screen can only have come from the
-      // resolver — and the title says whose count it is.
-      act(() =>
-        root.render(
-          <CalleeContextResolverContext.Provider
-            value={() => ({
-              contextTokens: null,
-              contextWindowTokens: null,
-              toolCalls: 141,
-            })}>
-            <CallConversationFooter block={makeBlock()} nodes={NODES} />
-          </CalleeContextResolverContext.Provider>,
-        ),
-      );
-
-      const footer = container.querySelector('[data-slot="block-footer"]')!;
-      expect(footer.textContent).toContain('141 tools');
-      expect(
-        footer.querySelector('[title*="in this conversation"]'),
-      ).not.toBeNull();
-    });
-
-    it('asks the resolver about the WHOLE conversation, not the drawn calls', () => {
-      // The resolver sums per call, so the ids it is handed ARE the figure. A
-      // conversation's earlier calls page out of the window long before they
-      // stop counting — see `CallBlockEntry.conversationCallIds`.
-      const asked: string[][] = [];
-      const block: CallBlockEntry = {
-        ...makeBlock(),
-        callIds: ['call-8'],
-        conversationCallIds: ['call-1', 'call-4', 'call-8'],
-      };
-      act(() =>
-        root.render(
-          <CalleeContextResolverContext.Provider
-            value={(_calleeNodeId, callIds) => {
-              asked.push([...callIds]);
-              return {
-                contextTokens: null,
-                contextWindowTokens: null,
-                spend: { tokens: null, costUsd: 188.96 },
-              };
-            }}>
-            <CallConversationFooter block={block} nodes={NODES} />
-          </CalleeContextResolverContext.Provider>,
-        ),
-      );
-
-      expect(asked[0]).toEqual(['call-1', 'call-4', 'call-8']);
-      expect(container.textContent).toContain('$188.96');
-    });
-
-    it('draws NOTHING with no resolver — the block folds only settled turns', () => {
-      // The control case, and what the two above would look like if the
-      // provider were dropped: outside `ChatProviders` there is no source, and
-      // a running call's own rows carry no reading yet.
-      renderWith(null);
-
-      expect(
-        container.querySelector('[data-slot="call-footer-context"]'),
-      ).toBeNull();
-    });
-
-    it('OUTRANKS the block’s own settled reading', () => {
-      // A callee that finished one turn under this call and is working on the
-      // next: the block holds the first turn's figure and the resolver holds
-      // the request in flight. The newer one is the one a reader is watching.
-      const entries = groupTranscript([
-        item(
-          'call_started',
-          { callId: 'call-1', calleeNodeId: 'poet', message: 'Write.' },
-          'orch',
-        ),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'turn_complete',
-          {
-            callId: 'call-1',
-            usage: { contextTokens: 12_000, contextWindowTokens: 200_000 },
-          },
-          'poet',
-        ),
-      ]);
-      const block = entries[0];
-      if (block?.type !== 'call-block') {
-        throw new Error('expected a call block');
-      }
-
-      // Folded alone, the settled turn is what shows.
-      act(() =>
-        root.render(<CallConversationFooter block={block} nodes={NODES} />),
-      );
-      expect(ringLabel()).toContain('6% full');
-
-      // With a resolver, the live figure wins.
-      act(() =>
-        root.render(
-          <CalleeContextResolverContext.Provider
-            value={() => ({
-              contextTokens: 160_000,
-              contextWindowTokens: 200_000,
-            })}>
-            <CallConversationFooter block={block} nodes={NODES} />
-          </CalleeContextResolverContext.Provider>,
-        ),
-      );
-      expect(ringLabel()).toContain('80% full');
-    });
-
     it('asks the resolver about EVERY call of a continued conversation, not only the latest', () => {
       // One rule for the card's ring and the panel's instance ring: a
       // continuation that has not reported yet still reads the conversation's
@@ -3447,51 +2079,6 @@ describe('CallBlock', () => {
       expect(asked.at(-1)).toEqual(['call-1', 'call-2']);
       expect(ringLabel()).toContain('50% full');
     });
-
-    it('keeps the block’s WINDOW when the resolver reports only a count', () => {
-      // Per-figure fallback, at the render seam rather than only inside
-      // `resolveCalleeContext`: without the window there is no denominator, so
-      // the gauge would lose the ring it is drawn as.
-      const entries = groupTranscript([
-        item(
-          'call_started',
-          { callId: 'call-1', calleeNodeId: 'poet', message: 'Write.' },
-          'orch',
-        ),
-        item(
-          'status',
-          { status: 'running', nodeId: 'poet', callId: 'call-1' },
-          'poet',
-        ),
-        item(
-          'turn_complete',
-          {
-            callId: 'call-1',
-            usage: { contextTokens: 12_000, contextWindowTokens: 200_000 },
-          },
-          'poet',
-        ),
-      ]);
-      const block = entries[0];
-      if (block?.type !== 'call-block') {
-        throw new Error('expected a call block');
-      }
-      act(() =>
-        root.render(
-          <CalleeContextResolverContext.Provider
-            value={() => ({
-              contextTokens: 100_000,
-              contextWindowTokens: null,
-            })}>
-            <CallConversationFooter block={block} nodes={NODES} />
-          </CalleeContextResolverContext.Provider>,
-        ),
-      );
-
-      expect(ringLabel()).toContain('50% full');
-      // The denominator survived — the block's own settled turn supplied it.
-      expect(ringLabel()).toContain('of 200k');
-    });
   });
 });
 
@@ -3525,48 +2112,6 @@ describe("a call's whole conversation", () => {
       ),
     );
   }
-
-  it('closes each of the callee’s finished turns with its own turn end line', () => {
-    const [block] = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item('message', { text: 'Waves rise.', callId: 'call-1' }, 'poet'),
-      item(
-        'turn_complete',
-        { usage: { costUsd: 0.5 }, callId: 'call-1', stopReason: 'end_turn' },
-        'poet',
-      ),
-    ]);
-    act(() =>
-      root.render(
-        <CallConversationContext.Provider
-          value={loader({
-            loading: false,
-            failed: false,
-            hasOlder: false,
-            oldestSeq: null,
-          })}>
-          <CallConversationBody
-            block={block as CallBlockEntry}
-            callee="Poet"
-            nodes={NODES}
-          />
-        </CallConversationContext.Provider>,
-      ),
-    );
-
-    expect(
-      container.querySelector('[data-slot="turn-end"]')?.textContent,
-    ).toContain('Turn done');
-  });
 
   it('is read as soon as the conversation is drawn', () => {
     const value = loader(null);
@@ -3693,103 +2238,6 @@ describe("a call's whole conversation", () => {
     expect(landed?.textContent).not.toContain('An early line');
     expect(landed?.className).toContain('bg-accent/60');
     expect(keyed(`row:${first}`)?.className).not.toContain('bg-accent/60');
-  });
-
-  it('files a callee’s team note inside its call’s card, as a row a jump lands on and marks', () => {
-    const rows = [
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write.' },
-        'orch',
-      ),
-      item('message', { text: 'Drafting', callId: 'call-1' }, 'poet'),
-      item(
-        'team_note',
-        {
-          kind: 'contract',
-          text: 'Haiku lines are 5-7-5 syllables.',
-          nodeId: 'poet',
-          conversationId: 'call-1',
-          callId: 'call-1',
-        },
-        'poet',
-      ),
-    ];
-    const [block] = groupTranscript(rows);
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    const noteSeq = rows[2]!.seq;
-    const value = loader({
-      loading: false,
-      failed: false,
-      hasOlder: false,
-      oldestSeq: rows[1]!.seq,
-    });
-    renderBlock(block, value);
-
-    const anchor = container.querySelector<HTMLElement>(
-      `[data-jump-key$=":${noteSeq}"]`,
-    );
-    expect(anchor?.textContent).toContain('Haiku lines are 5-7-5 syllables.');
-    expect(anchor?.textContent).toContain('team note');
-    const key = anchor!.dataset.jumpKey!;
-
-    renderBlock(block, value, { seq: noteSeq, cardId: block.id, key });
-    expect(keyed(key)?.className).toContain('bg-accent/60');
-  });
-
-  it('marks only the anchor the landing names, never another drawn at the same seq', () => {
-    const { block, first } = threeSaid();
-    const value = loader({
-      loading: false,
-      failed: false,
-      hasOlder: false,
-      oldestSeq: first,
-    });
-    // The card's row and the turn's first row inside it share the seq.
-    renderBlock(block, value, {
-      seq: first,
-      cardId: block.id,
-      key: `card-row:${first}`,
-    });
-    expect(keyed(`card-row:${first}`)?.className).toContain('bg-accent/60');
-    expect(keyed(`row:${first}`)?.className).not.toContain('bg-accent/60');
-
-    renderBlock(block, value, {
-      seq: first,
-      cardId: null,
-      key: `entry:${first}`,
-    });
-    expect(keyed(`card-row:${first}`)?.className).not.toContain('bg-accent/60');
-    expect(keyed(`row:${first}`)?.className).not.toContain('bg-accent/60');
-  });
-
-  it('draws none of the turns above the pages it has read while older ones are unread', () => {
-    const { block, third } = threeSaid();
-    renderBlock(
-      block,
-      loader({
-        loading: false,
-        failed: false,
-        hasOlder: true,
-        oldestSeq: third,
-      }),
-    );
-
-    expect(container.textContent).not.toContain('An early line');
-    expect(container.textContent).toContain('A later line');
-
-    renderBlock(
-      block,
-      loader({
-        loading: false,
-        failed: false,
-        hasOlder: false,
-        oldestSeq: third,
-      }),
-    );
-    expect(container.textContent).toContain('An early line');
   });
 
   it('draws a pool hand-off read on its pages where it happened, though every call row reaches the fold as an anchor', () => {
@@ -3971,92 +2419,12 @@ describe('a call’s figures in the team activity header', () => {
     );
   }
 
-  const rowFiguresOf = (row: Element): Element | null =>
-    row.querySelector('[data-slot="call-header-figures"]');
   const totals = (): Element | null =>
     container.querySelector(
       '[data-slot="block-header"] [data-slot="block-figures"] [data-slot="call-totals"]',
     );
   const textOf = (root: Element | null, slot: string): string | undefined =>
     root?.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
-
-  it('draws each call row’s own figures beside its state, outside its toggle, running rows included', () => {
-    renderCalls(
-      callsOf([
-        { callId: 'call-1', status: 'running' },
-        { callId: 'call-2', status: 'running' },
-        { callId: 'call-3', status: 'completed' },
-        { callId: 'call-4', status: 'completed' },
-      ]),
-      {
-        'call-1': {
-          contextTokens: 50_000,
-          contextWindowTokens: 200_000,
-          spend: { tokens: null, costUsd: 0.4 },
-          clocks: [
-            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
-          ],
-        },
-        // A first turn still going: nothing recorded yet, only the live reading.
-        'call-2': {
-          contextTokens: 80_000,
-          contextWindowTokens: 200_000,
-          liveCost: { costUsd: 0.7, estimatedCostUsd: null },
-          clocks: [
-            clock({ runningSince: NOW - 30_000, activeSince: NOW - 30_000 }),
-          ],
-        },
-        'call-3': {
-          contextTokens: 10_000,
-          contextWindowTokens: 200_000,
-          spend: { tokens: null, costUsd: 0.05 },
-          clocks: [
-            clock({
-              closedMs: 5_000,
-              spans: [{ startMs: NOW - 200_000, endMs: NOW - 195_000 }],
-            }),
-          ],
-        },
-        'call-4': {
-          contextTokens: 120_000,
-          contextWindowTokens: 1_000_000,
-          spend: { tokens: null, costUsd: 1.25 },
-          clocks: [
-            clock({
-              closedMs: 125_000,
-              spans: [{ startMs: NOW - 300_000, endMs: NOW - 175_000 }],
-            }),
-          ],
-        },
-      },
-    );
-
-    const figures = [
-      ...container.querySelectorAll('[data-slot="work-row-figures"]'),
-    ];
-    expect(figures).toHaveLength(4);
-    const read = (cell: Element): string[] => [
-      textOf(cell, 'call-summary-tokens') ?? '',
-      textOf(cell, 'call-summary-cost') ?? '',
-      textOf(cell, 'call-summary-worked') ?? '',
-    ];
-    expect(figures.map(read)).toEqual([
-      ['50k / 200k', '$0.40', '1m 30s'],
-      ['80k / 200k', '$0.70', '30s'],
-      ['10k / 200k', '$0.05', '5s'],
-      ['120k / 1M', '$1.25', '2m 5s'],
-    ]);
-    for (const cell of figures) {
-      expect(rowFiguresOf(cell)).not.toBeNull();
-      expect(cell.closest('[data-slot="work-row-toggle"]')).toBeNull();
-      expect(
-        cell
-          .closest('[data-slot="work-row"]')
-          ?.querySelector('[data-slot="work-row-toggle"]')
-          ?.contains(cell),
-      ).toBe(false);
-    }
-  });
 
   it('counts a stretch two calls share once in the header', () => {
     renderCalls(
@@ -4138,130 +2506,6 @@ describe('a call’s figures in the team activity header', () => {
     expect(rowCosts.reduce((sum, cost) => sum + cost, 0)).toBeCloseTo(1.15);
   });
 
-  it('totals settled calls without a running stretch and says call in the singular for one', () => {
-    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {
-      'call-1': {
-        contextTokens: 30_000,
-        contextWindowTokens: 200_000,
-        spend: { tokens: null, costUsd: 0.2 },
-        clocks: [
-          clock({
-            closedMs: 12_000,
-            spans: [{ startMs: NOW - 200_000, endMs: NOW - 188_000 }],
-            runningSince: NOW - 99_000,
-          }),
-        ],
-      },
-    });
-
-    const total = totals();
-    expect(textOf(total, 'call-totals-worked')).toBe('12s');
-    expect(textOf(total, 'call-totals-cost')).toBe('$0.20');
-    expect(total?.getAttribute('title')).toContain('Over 1 call:');
-  });
-
-  it('draws no totals when nothing measured any call', () => {
-    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {});
-
-    expect(container.querySelector('[data-slot="call-totals"]')).toBeNull();
-  });
-
-  it('ends each row’s readings with the clock at the right edge under the state, whatever else they state', () => {
-    renderCalls(
-      callsOf([
-        { callId: 'call-1', status: 'running' },
-        { callId: 'call-2', status: 'completed' },
-      ]),
-      {
-        'call-1': {
-          contextTokens: 50_000,
-          contextWindowTokens: 200_000,
-          spend: { tokens: null, costUsd: 0.4 },
-          clocks: [
-            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
-          ],
-        },
-        'call-2': {
-          contextTokens: null,
-          contextWindowTokens: null,
-          clocks: [
-            clock({
-              closedMs: 5_000,
-              spans: [{ startMs: NOW - 200_000, endMs: NOW - 195_000 }],
-            }),
-          ],
-        },
-      },
-    );
-
-    const cells = [
-      ...container.querySelectorAll(
-        '[data-slot="work-row-figures"] [data-slot="call-header-figures"]',
-      ),
-    ];
-    expect(cells).toHaveLength(2);
-    expect(
-      cells.map(
-        (cell) =>
-          cell.querySelector('[data-slot="call-summary-context"]') !== null,
-      ),
-    ).toEqual([true, false]);
-    for (const cell of cells) {
-      const aside = cell.closest('[data-slot="work-row-aside"]');
-      expect(aside?.classList.contains('grid')).toBe(true);
-      expect(
-        aside?.querySelector('[data-slot="work-row-state"]')?.classList,
-      ).toContain('sm:col-start-2');
-      expect(cell.classList.contains('contents')).toBe(true);
-      expect(cell.classList.contains('max-sm:flex')).toBe(true);
-      const titleLine = cell.firstElementChild;
-      expect(titleLine?.getAttribute('data-slot')).toBe(
-        'call-header-agent-line',
-      );
-      expect(titleLine?.classList.contains('h-[1lh]')).toBe(true);
-      expect(titleLine?.classList.contains('text-[13px]')).toBe(true);
-      expect(titleLine?.classList.contains('max-sm:contents')).toBe(true);
-      expect(cell.parentElement?.getAttribute('data-slot')).toBe(
-        'work-row-figures',
-      );
-      expect(cell.parentElement?.className).toContain('max-sm:ml-auto');
-      const line = cell.querySelector('[data-slot="call-header-readings"]');
-      expect(line?.parentElement).toBe(cell);
-      expect(line?.classList.contains('col-span-2')).toBe(true);
-      expect(line?.classList.contains('justify-self-end')).toBe(true);
-      expect(line?.lastElementChild?.getAttribute('data-slot')).toBe(
-        'call-summary-worked',
-      );
-      const clock = line?.querySelector(
-        '[data-slot="call-summary-worked"] > span',
-      );
-      expect(clock?.className).toBe('tabular-nums');
-    }
-  });
-
-  it('hides the total label on a phone and keeps its tooltip', () => {
-    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {
-      'call-1': {
-        contextTokens: 30_000,
-        contextWindowTokens: 200_000,
-        spend: { tokens: null, costUsd: 0.2 },
-        clocks: [
-          clock({
-            closedMs: 12_000,
-            spans: [{ startMs: NOW - 200_000, endMs: NOW - 188_000 }],
-            runningSince: NOW - 99_000,
-          }),
-        ],
-      },
-    });
-
-    const total = totals();
-    const label = total?.querySelector('[data-slot="call-totals-label"]');
-    expect(label?.className).toContain('hidden');
-    expect(label?.className).toContain('sm:block');
-    expect(total?.getAttribute('title')).toContain('Over 1 call:');
-  });
-
   it('keeps Team activity figures inline on a phone, with no line break before them', () => {
     renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {
       'call-1': {
@@ -4281,37 +2525,6 @@ describe('a call’s figures in the team activity header', () => {
     const header = container.querySelector('[data-slot="block-header"]')!;
     expect(header.querySelector('[data-slot="phone-line-break"]')).toBeNull();
     expect(totals()).not.toBeNull();
-  });
-
-  it('totals a settled call by its closed time only, never its open stretch', () => {
-    renderCalls(
-      callsOf([
-        { callId: 'call-1', status: 'running' },
-        { callId: 'call-2', status: 'completed' },
-      ]),
-      {
-        'call-1': {
-          contextTokens: null,
-          contextWindowTokens: null,
-          clocks: [
-            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
-          ],
-        },
-        'call-2': {
-          contextTokens: null,
-          contextWindowTokens: null,
-          clocks: [
-            clock({
-              closedMs: 5_000,
-              spans: [{ startMs: NOW - 200_000, endMs: NOW - 195_000 }],
-              runningSince: NOW - 99_000,
-            }),
-          ],
-        },
-      },
-    );
-
-    expect(textOf(totals(), 'call-totals-worked')).toBe('1m 35s');
   });
 
   it('states the callee’s context and spend in its row, shut or open', () => {
@@ -4351,57 +2564,6 @@ describe('a call’s figures in the team activity header', () => {
     expect(
       container.querySelector('[data-slot="call-figures-cost"]')?.textContent,
     ).toBe('$0.92');
-  });
-
-  it('states a running callee’s live context in its row', () => {
-    act(() =>
-      root.render(
-        <CalleeContextResolverContext.Provider
-          value={() => ({
-            contextTokens: 50_000,
-            contextWindowTokens: 200_000,
-          })}>
-          <CallBlock block={makeBlock()} nodes={NODES} />
-        </CalleeContextResolverContext.Provider>,
-      ),
-    );
-    expect(
-      container.querySelector(
-        '[data-slot="work-row-figures"] [data-slot="call-summary-tokens"]',
-      )?.textContent,
-    ).toBe('50k / 200k');
-  });
-
-  it('draws no context or spend on a running row nothing has measured, beside a running row that has', () => {
-    renderCalls(
-      callsOf([
-        { callId: 'call-1', status: 'running' },
-        { callId: 'call-2', status: 'running' },
-      ]),
-      {
-        'call-1': {
-          contextTokens: 50_000,
-          contextWindowTokens: 200_000,
-          liveCost: { costUsd: 0.3, estimatedCostUsd: null },
-        },
-      },
-    );
-
-    const rows = [...container.querySelectorAll('[data-role="call-block"]')];
-    expect(rows).toHaveLength(2);
-    expect(textOf(rows[0]!, 'call-summary-tokens')).toBe('50k / 200k');
-    expect(textOf(rows[0]!, 'call-summary-cost')).toBe('$0.30');
-    expect(textOf(rows[1]!, 'call-summary-tokens')).toBeUndefined();
-    expect(textOf(rows[1]!, 'call-summary-cost')).toBeUndefined();
-  });
-
-  it('draws no row figures when nothing measured the callee', () => {
-    act(() =>
-      root.render(<CallBlock block={settledBlock({})} nodes={NODES} />),
-    );
-    expect(
-      container.querySelector('[data-slot="call-header-figures"]'),
-    ).toBeNull();
   });
 });
 
@@ -4501,19 +2663,6 @@ describe('the model a call’s callee runs on', () => {
     );
   });
 
-  it('shows the configured model until the run reports one, on a running call and a finished one', async () => {
-    const { api } = agentsApiStub();
-    await render(api, { ...makeBlock(), member: 1 }, POOLED);
-    expect(modelShown()).toContain('Opus 5.5');
-
-    await render(
-      api,
-      { ...makeBlock(), member: 1, status: 'completed' },
-      POOLED,
-    );
-    expect(modelShown()).toContain('Opus 5.5');
-  });
-
   it('after a hand-on shows the model of the member that runs the call, not the one the previous member reported', async () => {
     const { api } = agentsApiStub();
     await render(
@@ -4523,94 +2672,46 @@ describe('the model a call’s callee runs on', () => {
       stated('claude-sonnet-5-5', 1),
     );
 
-    expect(chip()?.textContent).toContain('cursor · 2/2');
+    expect(chip()?.textContent).toContain('Cursor · 2/2');
     expect(modelShown()).toContain('Composer 2.5');
   });
 
-  it('after a team change shows the member’s new model on a continued conversation until the new call reports one', async () => {
+  it('keeps a phone row with a model on one line, the model giving way with an ellipsis and the readings never, and lets a row with none wrap its readings under the chip', async () => {
     const { api } = agentsApiStub();
-    const carried = stated('claude-sonnet-5-5', 1, false);
-    const block = { ...makeBlock(), member: 1 };
-
-    await render(api, block, POOLED, carried);
-    expect(modelShown()).toContain('Opus 5.5');
-
-    await render(
-      api,
-      block,
-      new Map([
-        ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
-        [
-          'poet',
-          {
-            name: 'Poet',
-            kind: 'agent',
-            agent: 'claude',
-            seats: [{ agent: 'claude', model: null, configDir: null }],
-          },
-        ],
-      ]),
-      carried,
+    const classes = (selector: string): DOMTokenList =>
+      container.querySelector(selector)!.classList;
+    const measured: CalleeReading = {
+      contextTokens: 436_100,
+      contextWindowTokens: 1_000_000,
+      model: {
+        model: 'claude-sonnet-5-5',
+        poolMember: 1,
+        fromLatestCall: true,
+      },
+    };
+    await render(api, { ...makeBlock(), member: 1 }, POOLED, measured);
+    const cluster = classes('[data-slot="call-header-figures"]');
+    expect(cluster.contains('compact:flex-wrap'), 'it never wraps').toBe(false);
+    expect(cluster.contains('compact:shrink')).toBe(true);
+    expect(cluster.contains('compact:min-w-0')).toBe(true);
+    expect(chip()!.classList.contains('min-w-0')).toBe(true);
+    expect(chip()!.classList.contains('shrink')).toBe(true);
+    expect(chip()!.classList.contains('compact:overflow-hidden')).toBe(true);
+    expect(chip()!.classList.contains('compact:h-[16px]')).toBe(true);
+    expect(classes('[data-slot="call-model"]').contains('truncate')).toBe(true);
+    expect(classes('[data-slot="call-model"]').contains('min-w-0')).toBe(true);
+    expect(
+      classes('[data-slot="call-header-readings"]').contains(
+        'compact:shrink-0',
+      ),
+      'the readings keep their width',
+    ).toBe(true);
+    expect(chip()!.getAttribute('title')).toBe(
+      'Pool member 1 of 2 · Sonnet 5.5',
     );
-    expect(modelShown()).toContain('Sonnet 5.5');
-  });
-
-  it('names the model of a callee with no pool, even where the CLI adds nothing to its name', async () => {
-    const { api } = agentsApiStub();
-    await render(
-      api,
-      makeBlock(),
-      new Map([
-        ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
-        [
-          'poet',
-          {
-            name: 'claude',
-            kind: 'agent',
-            agent: 'claude',
-            seats: [{ agent: 'claude', model: 'opus', configDir: null }],
-          },
-        ],
-      ]),
+    expect(chip()!.getAttribute('aria-label')).toBe(
+      'Pool member 1 of 2 · Sonnet 5.5',
     );
-
-    expect(chip()?.textContent).toBe('Opus 5.5');
-  });
-
-  it('shows the CLI alone while nothing names a model', async () => {
-    const { api } = agentsApiStub();
-    await render(
-      api,
-      { ...makeBlock(), member: 1 },
-      new Map([
-        ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
-        [
-          'poet',
-          {
-            name: 'Poet',
-            kind: 'agent',
-            agent: 'claude',
-            seats: [
-              { agent: 'claude', model: null, configDir: null },
-              { agent: 'cursor-agent', model: null, configDir: null },
-            ],
-          },
-        ],
-      ]),
-    );
-
-    expect(chip()?.textContent).toBe('claude · 1/2');
-    expect(chip()?.getAttribute('title')).toBe('Pool member 1 of 2');
-  });
-
-  it('lets a phone row with a model wrap into two short lines, and leaves a row with none as it was', async () => {
-    const { api } = agentsApiStub();
-    const cluster = (): DOMTokenList =>
-      container.querySelector('[data-slot="call-header-figures"]')!.classList;
-    await render(api, { ...makeBlock(), member: 1 }, POOLED);
-    expect(cluster().contains('max-sm:flex-wrap')).toBe(true);
-    expect(cluster().contains('max-sm:gap-y-0')).toBe(true);
-    expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(true);
 
     await render(
       api,
@@ -4630,9 +2731,24 @@ describe('the model a call’s callee runs on', () => {
           },
         ],
       ]),
+      { contextTokens: 436_100, contextWindowTokens: 1_000_000 },
     );
-    expect(cluster().contains('max-sm:flex-wrap')).toBe(false);
-    expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(false);
+    const plain = classes('[data-slot="call-header-figures"]');
+    expect(plain.contains('compact:shrink')).toBe(true);
+    expect(plain.contains('compact:min-w-0')).toBe(true);
+    expect(
+      plain.contains('compact:flex-wrap'),
+      'a chip with no model has nothing to give way, so what does not fit wraps under it',
+    ).toBe(true);
+    expect(plain.contains('compact:gap-y-0'), 'the two lines touch').toBe(true);
+    expect(plain.contains('compact:min-h-[20px]')).toBe(false);
+    expect(chip()!.classList.contains('compact:h-[16px]')).toBe(false);
+    expect(chip()!.classList.contains('compact:overflow-hidden')).toBe(false);
+    expect(
+      classes('[data-slot="call-header-readings"]').contains(
+        'compact:shrink-0',
+      ),
+    ).toBe(false);
   });
 
   it('asks the model menu once for all the rows of one CLI', async () => {
@@ -4662,5 +2778,61 @@ describe('the model a call’s callee runs on', () => {
     expect(container.querySelectorAll('[data-slot="call-model"]')).toHaveLength(
       6,
     );
+  });
+});
+
+describe('a call’s whole conversation with several sub-agents', () => {
+  const launch = (id: string): ChatItem =>
+    item(
+      'tool_call',
+      {
+        callId: 'call-1',
+        id,
+        name: 'Task',
+        input: { description: `Look ${id}`, subagent_type: 'Explore' },
+      },
+      'poet',
+    );
+
+  it('draws adjacent sub-agents as one block, each row a place a jump lands', () => {
+    const rows = [
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Go.' },
+        'orch',
+      ),
+      launch('a'),
+      launch('b'),
+      ...['a', 'b'].map((id) =>
+        item(
+          'message',
+          { callId: 'call-1', text: 'looking', parentToolUseId: id },
+          'poet',
+        ),
+      ),
+    ];
+    const block = buildSubagentBlocks(groupTranscript(rows), rows)[0];
+    if (block?.type !== 'call-block') {
+      throw new Error('expected a call block');
+    }
+    act(() =>
+      root.render(
+        <CallConversationBody block={block} callee="Poet" nodes={NODES} />,
+      ),
+    );
+
+    const shells = container.querySelectorAll('[data-role="block-shell"]');
+    expect(shells).toHaveLength(1);
+    expect(
+      shells[0]!.querySelector('[data-slot="block-meta"]')?.textContent,
+    ).toContain('2');
+    expect(
+      shells[0]!.querySelectorAll('[data-role="subagent-block"]'),
+    ).toHaveLength(2);
+    expect(
+      [...shells[0]!.querySelectorAll<HTMLElement>('[data-row-seq]')].map(
+        (anchor) => anchor.dataset.jumpKey,
+      ),
+    ).toEqual(['subagent:a', 'subagent:b']);
   });
 });

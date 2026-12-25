@@ -40,6 +40,12 @@ export function isTerminalRunStatus(status: RunStatus): boolean {
   return !LIVE_RUN_STATUSES.has(status);
 }
 
+/** Where a card's run works: a git worktree of its own, its folder's current checkout, or a folder in no git repository. */
+export const TaskRunPlaceSchema = z
+  .enum(['worktree', 'checkout', 'folder'])
+  .meta({ id: 'TaskRunPlace' });
+export type TaskRunPlace = z.infer<typeof TaskRunPlaceSchema>;
+
 /**
  * How a run came by its project when it was created: chosen (`explicit`, a
  * project or deliberately none), its task card's, the nearest project folder

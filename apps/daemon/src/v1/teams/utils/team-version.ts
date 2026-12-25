@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 
 import { Document } from 'yaml';
 
-import { type LegacyTeamGraph, type Team, TeamSchema } from '../teams.types';
+import {
+  type LegacyTeamGraph,
+  type Team,
+  type TeamMember,
+  TeamSchema,
+} from '../teams.types';
 import {
   isLegacyTeamGraph,
   teamFromLegacyDocument,
@@ -11,8 +16,9 @@ import {
 /**
  * The part of a team that decides how a run executes: the members, the trigger, the instruction blocks and the stage graph, each
  * list in its authored order (member and block order shape every prompt), and
- * the active-turn cap. The team's own name and description, and its members'
- * avatars, are left out, so editing them never makes a new version.
+ * the active-turn cap. The team's own name, description, lessons setting and
+ * commit marking, and its members' avatars and commit addresses, are left out,
+ * so editing them never makes a new version.
  */
 export interface CanonicalTeam {
   maxActiveTurns: number | null;
@@ -23,6 +29,9 @@ export interface CanonicalTeam {
   instructionBlocks: Team['instructionBlocks'];
   stages?: Team['stages'];
 }
+
+type VersionedTeam = Record<keyof Team & keyof CanonicalTeam, unknown> &
+  Pick<Team, keyof Team & keyof CanonicalTeam>;
 
 function byText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -44,6 +53,39 @@ function sortKeys(value: unknown): unknown {
   return value;
 }
 
+/** A member split into what a version records and what it leaves out. */
+function splitMember({ avatar, commitEmail, ...versioned }: TeamMember): {
+  versioned: TeamMember;
+  unversioned: Pick<TeamMember, 'avatar' | 'commitEmail'>;
+} {
+  return { versioned, unversioned: { avatar, commitEmail } };
+}
+
+/**
+ * `current` with everything a version records taken from `recorded`. What a
+ * version leaves out stays as `current` has it: a new `Team` field is kept
+ * until {@link CanonicalTeam} names it, and naming it there fails the type here.
+ */
+export function withVersionedPartOf(current: Team, recorded: Team): Team {
+  const kept = new Map(
+    current.members.map((member) => [
+      member.id,
+      splitMember(member).unversioned,
+    ]),
+  );
+  const versioned: VersionedTeam = {
+    maxActiveTurns: recorded.maxActiveTurns,
+    members: recorded.members.map((member) => ({
+      ...splitMember(member).versioned,
+      ...kept.get(member.id),
+    })),
+    triggers: recorded.triggers,
+    instructionBlocks: recorded.instructionBlocks,
+    stages: recorded.stages,
+  };
+  return { ...current, ...versioned };
+}
+
 /**
  * Takes a team as the library and run snapshots both hold it — already
  * through `TeamYamlSchema`'s defaults — so a field the YAML left to its
@@ -53,8 +95,7 @@ export function canonicalGraphOf(team: Team): CanonicalTeam {
   return {
     maxActiveTurns: team.maxActiveTurns ?? null,
     mode: 'lead',
-    // A member's face is display only: changing it is not a new version.
-    members: team.members.map(({ avatar: _avatar, ...member }) => member),
+    members: team.members.map((member) => splitMember(member).versioned),
     triggers: team.triggers,
     instructionBlocks: team.instructionBlocks,
     stages: team.stages?.length ? team.stages : undefined,

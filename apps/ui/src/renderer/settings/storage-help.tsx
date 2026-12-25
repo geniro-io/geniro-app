@@ -70,10 +70,10 @@ export function cleanHelp(
     case StorageCleanTarget.TeamBackups:
       return {
         subject: 'Delete team backups',
-        what: 'Deletes the copies Geniro saved before a team was replaced, changed by an analysis or restored.',
+        what: 'Deletes the copies Geniro saved before a team was replaced, changed by an analysis, restored or deleted.',
         how: 'Your teams and their version history stay as they are; only these copy files are deleted.',
         worth:
-          'Yes, unless you want to roll a team back by hand to one of these copies.',
+          'Yes, unless you want to roll a team back, or bring a deleted one back, by hand from one of these copies.',
       };
     case StorageCleanTarget.Logs:
       return {

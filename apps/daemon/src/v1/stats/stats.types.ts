@@ -253,7 +253,8 @@ export interface RunOutcomeLedgerRow {
   prNumber: number;
   prUrl: string;
   draft: boolean;
-  reviewRounds: number;
+  /** Null where it was not measured. */
+  reviewRounds: number | null;
   acceptance: RunOutcomeAcceptance;
   /** Questions put to the user on the run before this outcome. */
   questionsAsked: number;
@@ -849,6 +850,30 @@ export type LineSnapshotInput = z.infer<typeof LineSnapshotWireSchema>;
 /** The acknowledgement a recorded measurement earns. */
 export const LineSnapshotAckSchema = z.object({ recorded: z.literal(true) });
 
+/** At most this many commits in one post (a thread's listing is capped the same). */
+export const MEMBER_COMMITS_MAX = 500;
+
+/** The commits of one team run the desktop app read as its members', for the team's statistics. */
+export const MemberCommitsInputSchema = z.object({
+  runId: z.string().min(1).max(128),
+  commits: z
+    .array(
+      z.object({
+        sha: z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/),
+        memberId: z.string().min(1).max(200),
+        committedAt: z.iso.datetime({ offset: true }),
+      }),
+    )
+    .max(MEMBER_COMMITS_MAX),
+});
+export type MemberCommitsInputWire = z.infer<typeof MemberCommitsInputSchema>;
+
+export const MemberCommitsAckSchema = z.object({
+  recorded: z
+    .number()
+    .describe('commits named by this post, recorded now or before'),
+});
+
 /**
  * Which commit a thread's folder is measured against. Every thread in one folder and branch
  * measures against the same commit, so the folder's lines are one series and work two threads
@@ -954,7 +979,9 @@ export const GoalFiguresSchema = z
       .describe(
         'achieved over every goal not dropped, an open one counting as not achieved; null with no such goal',
       ),
-    runsWithGoals: z.number(),
+    runsWithGoals: z
+      .number()
+      .describe('measured runs with at least one goal recorded'),
     measuredRuns: z
       .number()
       .describe(
@@ -963,9 +990,7 @@ export const GoalFiguresSchema = z
     coverage: z
       .number()
       .nullable()
-      .describe(
-        'runs with goals over measured runs; null with no measured run',
-      ),
+      .describe('runsWithGoals over measuredRuns; null with no measured run'),
   })
   .meta({ id: 'GoalFigures' });
 export type GoalFiguresWire = z.infer<typeof GoalFiguresSchema>;
@@ -1554,6 +1579,11 @@ export const TeamStatsMemberSchema = z
     measuredWorkedMs: z
       .number()
       .describe('the part of workedMs geniro measured by the clock'),
+    commits: z
+      .number()
+      .describe(
+        'commits marked as this member’s that the desktop app read in its runs’ folders, a deleted run’s included',
+      ),
     runs: z.number().describe('runs it took part in'),
     perRun: z
       .object({

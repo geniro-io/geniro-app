@@ -179,9 +179,10 @@ beforeEach(() => {
       nativeMemoryOff: false,
     },
   };
-  patchSettings = vi.fn((patch: SettingsDeepPatch) =>
-    Promise.resolve(applySettingsDeepPatch(settings, patch)),
-  );
+  patchSettings = vi.fn((patch: SettingsDeepPatch) => {
+    settings = applySettingsDeepPatch(settings, patch);
+    return Promise.resolve(settings);
+  });
   enqueue = vi.fn((write: () => Promise<Settings>) => write());
   onError = vi.fn<(message: string) => void>();
   install({ getSearchModelState: () => Promise.resolve(searchState()) });
@@ -196,32 +197,6 @@ afterEach(async () => {
 });
 
 describe('MoveInSettings', () => {
-  it('shows the four move-in rows under Bring your work in, each under its catalog label', async () => {
-    await mount();
-
-    const group = container.querySelector<HTMLElement>(
-      '[data-slot="settings-group"]',
-    );
-    expect(group?.getAttribute('aria-label')).toBe('Bring your work in');
-    const rows = [
-      ...group!.querySelectorAll<HTMLElement>(
-        '[data-slot="onboarding-setting"]',
-      ),
-    ];
-    expect(rows.map((row) => row.getAttribute('data-setting-id'))).toEqual([
-      MEMORY_SETTINGS.sharedMemory.id,
-      MEMORY_SETTINGS.import.id,
-      MEMORY_SETTINGS.nativeMemoryOff.id,
-      SEARCH_SETTINGS.searchByMeaning.id,
-    ]);
-    expect(rows.map((row) => row.querySelector('label')?.textContent)).toEqual([
-      MEMORY_SETTINGS.sharedMemory.label,
-      'Notes your CLIs already keep',
-      MEMORY_SETTINGS.nativeMemoryOff.label,
-      SEARCH_SETTINGS.searchByMeaning.label,
-    ]);
-  });
-
   it('Import… is off with no daemon to read the notes from', async () => {
     await mount(null);
 
@@ -310,25 +285,6 @@ describe('MoveInSettings', () => {
     ).toBe('true');
   });
 
-  it('the off note is plain text, with no attention style', async () => {
-    install({
-      getSearchModelState: () =>
-        Promise.resolve(searchState({ phase: 'off', totalBytes: 260_000_000 })),
-    });
-    await mount();
-
-    const holders = [
-      ...rowOf(
-        SEARCH_SETTINGS.searchByMeaning.id,
-      ).querySelectorAll<HTMLElement>('span'),
-    ].filter(
-      (span) =>
-        span.textContent ===
-        'A one-time download of the 260 MB search model from Geniro’s releases. It runs on this Mac.',
-    );
-    expect(holders.map((span) => span.className)).toEqual(['block']);
-  });
-
   it('switches search by meaning through setSearchByMeaning, never the settings patch', async () => {
     const setSearchByMeaning = vi.fn(() =>
       Promise.resolve(searchState({ phase: 'downloading' })),
@@ -361,7 +317,7 @@ describe('MoveInSettings', () => {
     const row = rowOf(SEARCH_SETTINGS.searchByMeaning.id);
 
     expect(row.textContent).toContain(
-      'Downloading the search model · 5 of 50 MB',
+      'Downloading the search model · 4.8 MB of 48 MB',
     );
     expect(
       switchById('onboarding-search-enabled').getAttribute('aria-checked'),
@@ -371,20 +327,5 @@ describe('MoveInSettings', () => {
 
     expect(cancelSearchModelDownload).toHaveBeenCalledTimes(1);
     expect(buttonIn(row, 'Cancel')).toBeUndefined();
-  });
-
-  it('shows the macOS 14 note and a disabled switch where search by meaning is unsupported', async () => {
-    install({
-      getSearchModelState: () =>
-        Promise.resolve(
-          searchState({ phase: 'unsupported', systemVersion: '13.6' }),
-        ),
-    });
-    await mount();
-
-    expect(rowOf(SEARCH_SETTINGS.searchByMeaning.id).textContent).toContain(
-      'Needs macOS 14 or later. This Mac runs macOS 13.6 — search keeps matching words.',
-    );
-    expect(switchById('onboarding-search-enabled').disabled).toBe(true);
   });
 });

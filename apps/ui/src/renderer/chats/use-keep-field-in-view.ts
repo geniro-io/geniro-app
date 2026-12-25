@@ -1,7 +1,12 @@
 import { useLayoutEffect, useState } from 'react';
 
+import { focusBringsKeyboard } from '../components/hardware-keyboard';
 import { cssZoomOf } from '../components/ui/css-zoom';
-import { takesTyping } from '../components/use-soft-keyboard-open';
+import { mediaMatches } from '../components/use-media-query';
+import {
+  KEYBOARD_RISE_MS,
+  takesTyping,
+} from '../components/use-soft-keyboard-open';
 import { watchPress } from '../components/watch-press';
 
 const FOOTER = '[data-slot="transcript-card-footer"]';
@@ -61,6 +66,22 @@ function freeRoom(
   return { top, bottom: top + scrollerHeight * zoom - covered };
 }
 
+const SCROLL_PADDING = 'scroll-padding-bottom';
+
+// A browser scrolls the caret to its box's edge, which on a touch screen is
+// under the pinned buttons unless the box keeps their height as scroll padding.
+function keepOffFooter(field: HTMLElement, scroller: HTMLElement): void {
+  if (!mediaMatches('(pointer: coarse)')) {
+    return;
+  }
+  const footer =
+    footerOver(field, scroller)?.getBoundingClientRect().height ?? 0;
+  scroller.style.setProperty(
+    SCROLL_PADDING,
+    footer === 0 ? '' : `${footer / cssZoomOf(scroller) + FIELD_GAP}px`,
+  );
+}
+
 function caretAtEnd(field: HTMLElement): boolean {
   return (
     (field instanceof HTMLInputElement ||
@@ -70,7 +91,7 @@ function caretAtEnd(field: HTMLElement): boolean {
 }
 
 // A field's ceiling below its own, which `ExpandableTextarea` honours.
-const FIELD_ROOM = '--field-room';
+export const FIELD_ROOM = '--field-room';
 
 // A tall answer gives up lines, down to two, while that keeps the question and
 // its options above the card's buttons.
@@ -95,10 +116,20 @@ function fitField(field: HTMLElement, scroller: HTMLElement): void {
     const px = (value: string): number => Number.parseFloat(value) || 0;
     const line = px(style.lineHeight) || 20;
     const chrome = px(style.paddingTop) + px(style.paddingBottom);
-    const lines = Math.floor(
-      (field.getBoundingClientRect().height / zoom - over - chrome) / line,
-    );
-    if (lines >= 2) {
+    const linesIn = (height: number): number =>
+      Math.floor((height - chrome) / line);
+    const height = field.getBoundingClientRect().height / zoom;
+    let lines = linesIn(height - over);
+    // A desktop window keeps the field's lines and scrolls the card instead.
+    if (lines < 2 && mediaMatches('(pointer: coarse)')) {
+      // The question cannot stay too: the field still keeps above the buttons.
+      const footer =
+        (footerOver(field, scroller)?.getBoundingClientRect().height ?? 0) /
+        zoom;
+      const above = scroller.clientHeight - footer - FIELD_GAP;
+      lines = above < height ? linesIn(above) : 0;
+    }
+    if (lines >= 2 || (lines === 1 && mediaMatches('(pointer: coarse)'))) {
       field.style.setProperty(FIELD_ROOM, `${lines * line + chrome}px`);
     }
   }
@@ -109,8 +140,7 @@ function fitField(field: HTMLElement, scroller: HTMLElement): void {
       : typed;
 }
 
-function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
-  fitField(field, scroller);
+function scrollToField(field: HTMLElement, scroller: HTMLElement): void {
   const room = freeRoom(field, scroller, scroller.clientHeight, FIELD_GAP);
   if (room.bottom <= room.top) {
     return;
@@ -135,6 +165,11 @@ function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
   }
 }
 
+function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
+  fitField(field, scroller);
+  scrollToField(field, scroller);
+}
+
 // The on-screen keyboard shrinks a card's box from below and a growing field
 // reaches down, and the browser leaves what is typed under the pinned buttons.
 export function useKeepFieldInView(): (root: HTMLElement | null) => void {
@@ -147,6 +182,13 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     let height = 0;
     let owed = false;
     let frame = 0;
+    // A keyboard on its way resizes the box, and the field is brought into view
+    // then: moved at the tap too, it would move twice.
+    let rising: ReturnType<typeof setTimeout> | undefined;
+    const settleFocus = (): void => {
+      clearTimeout(rising);
+      rising = undefined;
+    };
     const typed = (): HTMLElement | null =>
       scroller === null ? null : typedIn(scroller);
     // A field squeezed while typed in gets its lines back once its box has room.
@@ -176,12 +218,20 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       }
     });
 
-    const follow = (): void => {
+    const follow = (entries: ResizeObserverEntry[]): void => {
       if (scroller === null) {
         return;
       }
       const before = height;
       height = scroller.clientHeight;
+      // A field whose focus still waits was never brought into view.
+      const waited = rising !== undefined;
+      if (waited) {
+        if (height === before) {
+          return;
+        }
+        settleFocus();
+      }
       const field = typed();
       if (field === null) {
         if (press.held()) {
@@ -192,18 +242,29 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
         frame = requestAnimationFrame(giveBackLines);
         return;
       }
+      keepOffFooter(field, scroller);
       // Only a field still in sight before the change: one scrolled away from stays away.
       const room = freeRoom(field, scroller, before);
       const box = field.getBoundingClientRect();
-      if (box.top >= room.bottom || box.bottom <= room.top) {
+      if (!waited && (box.top >= room.bottom || box.bottom <= room.top)) {
         return;
       }
       if (press.held()) {
         owed = true;
         return;
       }
-      // Out of the observer's callback, since fitting resizes the watched field.
       const target = scroller;
+      // Before this frame is painted, or the shrunk box shows once without the
+      // field, or with a long one that has yet to give up its lines.
+      if (entries.some((entry) => entry.target === target)) {
+        if (height < before) {
+          bringIntoView(field, target);
+        } else {
+          scrollToField(field, target);
+        }
+      }
+      // Out of the observer's callback, since a field given its lines back
+      // resizes the watched box.
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => bringIntoView(field, target));
     };
@@ -224,21 +285,38 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       height = box.clientHeight;
       observer?.observe(box);
       observer?.observe(field);
-      if (press.held()) {
-        owed = true;
+      keepOffFooter(field, box);
+      settleFocus();
+      const show = (): void => {
+        if (press.held()) {
+          owed = true;
+          return;
+        }
+        bringIntoView(field, box);
+      };
+      if (focusBringsKeyboard(event)) {
+        rising = setTimeout(() => {
+          rising = undefined;
+          if (typed() === field) {
+            show();
+          }
+        }, KEYBOARD_RISE_MS);
         return;
       }
-      bringIntoView(field, box);
+      show();
     };
     const blurred = (event: FocusEvent): void => {
       if (event.target instanceof HTMLElement && event.target !== scroller) {
+        settleFocus();
         observer?.unobserve(event.target);
+        scroller?.style.removeProperty(SCROLL_PADDING);
       }
     };
     root.addEventListener('focusin', focused);
     root.addEventListener('focusout', blurred);
     return () => {
       press.stop();
+      settleFocus();
       cancelAnimationFrame(frame);
       observer?.disconnect();
       root.removeEventListener('focusin', focused);
@@ -246,4 +324,38 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     };
   }, [root]);
   return setRoot;
+}
+
+/**
+ * Shows the answer a card holds while it is sent and after a refusal, when no
+ * field is typed in: what stands above it takes room back, and a refusal's
+ * reason makes the pinned buttons taller. Kept there until the user moves the
+ * card.
+ */
+export function useKeptAnswerInView(
+  kept: 'sending' | 'refused' | null,
+): (panel: HTMLElement | null) => void {
+  const [panel, setPanel] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const scroller = panel?.closest<HTMLElement>(CARD_SCROLLERS);
+    const field = panel?.querySelector<HTMLElement>(
+      'textarea, input[type="password"]',
+    );
+    if (kept === null || !scroller || !field) {
+      return;
+    }
+    const show = (): void => bringIntoView(field, scroller);
+    show();
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(show);
+    [scroller, ...scroller.children].forEach((box) => observer?.observe(box));
+    const stop = (): void => observer?.disconnect();
+    const moves = ['pointerdown', 'wheel', 'keydown'];
+    moves.forEach((move) => scroller.addEventListener(move, stop));
+    return () => {
+      stop();
+      moves.forEach((move) => scroller.removeEventListener(move, stop));
+    };
+  }, [panel, kept]);
+  return setPanel;
 }

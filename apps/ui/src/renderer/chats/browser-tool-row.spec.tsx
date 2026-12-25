@@ -127,59 +127,64 @@ describe('a browser tool row', () => {
     expect(openPane).toHaveBeenCalledWith('t3');
   });
 
-  it('offers no Show in browser on a close, whether it worked or not', () => {
-    draw(pair('browser_close', { tab: 't2' }, { text: 'Closed.' }));
-    expect(line()).toContain('Closed tab t2');
-    expect(showButton()).toBeUndefined();
+  it('names what a wait waits for and how it ended', () => {
+    const waited = (args: object, text: string): string => {
+      draw(pair('browser_wait_for', args, { text }));
+      return line();
+    };
 
-    draw(
-      pair(
-        'browser_close',
-        { tab: 't2' },
-        { text: 'no such tab', isError: true },
+    expect(
+      waited(
+        { tab: 't1', text: 'Saved' },
+        'Page content follows.\nMet after 2.3 s. Tab t1 shows https://a.b/ — A.',
       ),
-      {
-        status: 'error',
-      },
-    );
-    expect(showButton()).toBeUndefined();
+    ).toContain('Waited for “Saved” (2.3 s)');
+    expect(
+      waited(
+        { tab: 't1', gone: 'Loading' },
+        'Page content follows.\nNot met after 15.0 s: the text "Loading" was still on the page.',
+      ),
+    ).toContain('Waited for “Loading” to go (not met in 15.0 s)');
+    expect(
+      waited({ tab: 't1', expression: 'window.ready' }, 'Met after 0.1 s.'),
+    ).toContain('Waited for a condition (0.1 s)');
 
-    draw(
-      pair(
-        'browser_navigate',
-        { tab: 't1', url: 'https://acme.dev/a' },
-        { text: 'ok' },
-      ),
-    );
-    expect(showButton()).toBeDefined();
+    draw(pair('browser_wait_for', { tab: 't1', text: 'Saved' }), {
+      status: 'running',
+    });
+    expect(line()).toContain('Waiting for “Saved”');
   });
 
-  it.each([
-    [
-      'browser_navigate',
-      { tab: 't1', url: 'https://acme.dev/a' },
-      'Navigated to acme.dev',
-    ],
-    ['browser_snapshot', { tab: 't1' }, 'Read the page'],
-    ['browser_click', { tab: 't1', ref: 'e12' }, 'Clicked e12'],
-    [
-      'browser_type',
-      { tab: 't1', ref: 'e7', text: 'hunter2' },
-      'Typed into e7',
-    ],
-    ['browser_press', { tab: 't1', key: 'Enter' }, 'Pressed Enter'],
-    ['browser_tabs', {}, 'Listed tabs'],
-    ['browser_close', { tab: 't2' }, 'Closed tab t2'],
-    [
-      'browser_label_tab',
-      { tab: 't2', name: 'API docs', color: 'teal' },
-      'Labelled tab t2',
-    ],
-    ['browser_get_cookies', {}, 'Read cookies'],
-    ['browser_clear_cookies', {}, 'Cleared cookies'],
-  ])('words %s as a short sentence', (tool, input, words) => {
-    draw(pair(tool, input, { text: 'ok' }));
-    expect(line()).toContain(words);
+  it('names every condition a wait was given, however long the first', () => {
+    const args = {
+      tab: 't1',
+      text: 'All changes saved '.repeat(12),
+      gone: 'Loading',
+      expression: 'window.ready',
+    };
+    draw(pair('browser_wait_for', args), { status: 'running' });
+
+    expect(line()).toMatch(
+      /^Waiting for “All changes saved .{40,80}…” and “Loading” to go and a condition/,
+    );
+    const row = container.querySelector('[data-role="browser-tool"]');
+    expect(row?.querySelector('.truncate')).toBeNull();
+    const tail = row?.querySelector('[data-slot="spinner"]')?.parentElement;
+    expect(tail?.className).toContain('whitespace-nowrap');
+    expect(tail?.textContent?.trim()).toBe('n');
+  });
+
+  it('keeps a stopped wait’s cause apart from what it waited for', () => {
+    draw(
+      pair(
+        'browser_wait_for',
+        { tab: 't1', expression: 'window.ready' },
+        { text: 'The user stopped the turn.', isError: true },
+      ),
+      { status: 'error', pane: false },
+    );
+
+    expect(line()).toBe('Waited for a condition — The user stopped the turn.');
   });
 
   it('counts the cookies set and never shows a value or the typed text', () => {

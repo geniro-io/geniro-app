@@ -75,6 +75,26 @@ describe('buildChildEnv', () => {
     }
   });
 
+  it('strips commit marking it inherited and keeps the one a member is handed', () => {
+    const saved = process.env.__GENIRO_COMMIT_TRAILERS;
+    process.env.__GENIRO_COMMIT_TRAILERS =
+      'Co-authored-by: Outer <outer@agents.geniro.invalid>';
+    try {
+      expect('__GENIRO_COMMIT_TRAILERS' in buildChildEnv()).toBe(false);
+      expect(
+        buildChildEnv({
+          __GENIRO_COMMIT_TRAILERS: 'Co-authored-by: Inner <i@x.invalid>',
+        }).__GENIRO_COMMIT_TRAILERS,
+      ).toBe('Co-authored-by: Inner <i@x.invalid>');
+    } finally {
+      if (saved === undefined) {
+        delete process.env.__GENIRO_COMMIT_TRAILERS;
+      } else {
+        process.env.__GENIRO_COMMIT_TRAILERS = saved;
+      }
+    }
+  });
+
   it('strips a registered name and nothing it was not told about', () => {
     // The set is the union adapters register as they are constructed, so the
     // strip must follow the registry exactly: a name nobody registered is an

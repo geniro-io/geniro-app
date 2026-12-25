@@ -14,21 +14,68 @@ import {
 } from './compression';
 
 /**
- * How long the daemon has to answer an ordinary request before the client is
- * let go. This is a LAN gateway forwarding to a process on the same machine —
- * a daemon that has not answered in this window is hung or dead, not merely
- * slow, and a client left waiting forever on it is the actual failure mode
- * this guards against.
+ * How long the daemon has to answer a request before the client is let go.
+ * This is a LAN gateway forwarding to a process on the same machine — a daemon
+ * that has not answered in this window is hung or dead, not merely slow, and a
+ * client left waiting forever on it is the actual failure mode this guards
+ * against.
+ *
+ * `mcpCheckMs` is for one route only, the Check of an MCP server, which waits
+ * on a third party: the daemon gives the server 30 s to answer (twin:
+ * `CONNECT_TIMEOUT_MS` in `mcp-client-pool.service.ts`) and then lists what it
+ * offers, so its own answer, "No answer in 30 s", arrives after the ordinary
+ * window has closed. Cut there, a paired phone read "daemon unreachable" over
+ * a check that was about to say what went wrong. It sits between the daemon's
+ * deadline and the renderer's `MCP_ROUTE_TIMEOUT_MS`, so the daemon always
+ * speaks first and a dead one is still let go before the client gives up.
+ *
+ * `pluginRunMs` and `pluginPressMs` are for a plugin's command and its button,
+ * each past the longest time the plugin file may give it (twins:
+ * `PLUGIN_TIMEOUT_SECONDS_MAX` and `PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX` in the
+ * daemon's `plugins.types.ts`) and under the renderer's own
+ * `PLUGIN_RUN_TIMEOUT_MS` and `PLUGIN_PRESS_TIMEOUT_MS`. No other route gets
+ * more than the ordinary window.
  */
-const DAEMON_RESPONSE_TIMEOUT_MS = 30_000;
+export interface DaemonResponseTimeouts {
+  ordinaryMs: number;
+  mcpCheckMs: number;
+  pluginRunMs: number;
+  pluginPressMs: number;
+}
+
+export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
+  ordinaryMs: 30_000,
+  mcpCheckMs: 45_000,
+  pluginRunMs: 135_000,
+  pluginPressMs: 60.5 * 60_000,
+};
+
+const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
+  [/^\/v1\/mcp-registry\/servers\/[^/]+\/[^/]+\/check$/, 'mcpCheckMs'],
+  [/^\/v1\/plugins\/[^/]+\/run$/, 'pluginRunMs'],
+  [/^\/v1\/plugins\/[^/]+\/buttons\/[^/]+\/press$/, 'pluginPressMs'],
+];
+
+/** The response window of one request: the ordinary one, or its route's own. */
+export function responseTimeoutFor(
+  method: string | undefined,
+  pathname: string,
+  timeouts: DaemonResponseTimeouts = DAEMON_RESPONSE_TIMEOUTS,
+): number {
+  const long =
+    method === 'POST'
+      ? LONG_POSTS.find(([path]) => path.test(pathname))
+      : undefined;
+  return timeouts[long?.[1] ?? 'ordinaryMs'];
+}
 
 /** How long a WebSocket upgrade has to reach the daemon's loopback port. */
 const DAEMON_CONNECT_TIMEOUT_MS = 10_000;
 
 /**
  * Stamped on every request this gateway forwards, so the daemon can refuse
- * what only the Mac's own user may do (sharing a page through their CLI
- * logins) however the phone phrases the request.
+ * what only the Mac's own user may do (signing in to a CLI, changing the
+ * sharing settings) however the phone phrases the request.
  *
  * TWIN PARSER: `REMOTE_VIA_HEADER` in `apps/daemon/src/auth/remote-marker.ts`,
  * which reads it.
@@ -82,7 +129,7 @@ export function proxyHttp(
   handle: DaemonHandle,
   {
     withToken = true,
-    responseTimeoutMs = DAEMON_RESPONSE_TIMEOUT_MS,
+    responseTimeoutMs = DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
   }: { withToken?: boolean; responseTimeoutMs?: number } = {},
 ): void {
   const headers = forwardableHeaders(req.headers);

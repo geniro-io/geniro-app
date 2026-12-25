@@ -1,13 +1,17 @@
 import { PanelTop } from 'lucide-react';
 import { useContext, useEffect, useMemo, useState } from 'react';
 
-import { Dialog } from '../components/ui/dialog';
+import { ErrorBanner } from '../components/error-banner';
+import { Button } from '../components/ui/button';
+import { Dialog, VIEWER_HEADER_BUTTON_CLASS } from '../components/ui/dialog';
 import { ArtifactFrame } from './artifact-frame';
+import { ArtifactSaveButton, type ArtifactSaver } from './artifact-save';
 import { ArtifactShareButton } from './artifact-share';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
   ArtifactAnswersContext,
   type PublishedArtifact,
+  updatedText,
 } from './published-artifact';
 
 /**
@@ -18,11 +22,11 @@ import {
  * card's size limits and padding so the page reaches every window edge below
  * the header.
  *
- * The header holds the page's title, its version, Share and the caller's
- * action (the save button, shared with the card). Under the page a footer
- * states what the page holds: the answers saved on it, read from the same
- * store the frame writes to. The row a page arrives on keeps no update time,
- * so the footer says that rather than showing one.
+ * The header holds the page's title, its version, Share and Save (the card's
+ * saver, so a press here and on the card is one act), each in the corner ✕'s
+ * size; a failed save is said under the header, with Try again. Under the page a footer
+ * states what the page holds, the answers saved on it, read from the same
+ * store the frame writes to, and when this version was published.
  *
  * It takes the dialog's scrolling-content escape hatch, which that component
  * documents: the ROOT goes `h-full` and the part that should move owns its own
@@ -35,20 +39,16 @@ export function ArtifactDialog({
   artifact,
   open,
   onClose,
-  action,
+  saver = null,
 }: {
   artifact: PublishedArtifact | null;
   open: boolean;
   onClose: () => void;
   /**
-   * A control for the header, pushed to the far edge beside the ✕ — the save
-   * button. The dialog's `title` slot is a full-width row precisely so a
-   * caller can do this (see `Dialog`), and the control is passed IN rather
-   * than built here because the press belongs to the CARD: it and the
-   * transcript heading's button are one act on one document, sharing one
-   * saver.
+   * The card's saver: its Save stands in the header beside the ✕, and the
+   * card's own control is the same act on the same document.
    */
-  action?: React.ReactNode;
+  saver?: ArtifactSaver | null;
 }): React.JSX.Element | null {
   const answers = useContext(ArtifactAnswersContext);
   const owner = useMemo(() => Symbol('artifact-dialog'), []);
@@ -80,6 +80,7 @@ export function ArtifactDialog({
     return null;
   }
 
+  const updated = updatedText(artifact);
   const savedText =
     saved === 0
       ? 'No answers saved'
@@ -114,13 +115,42 @@ export function ArtifactDialog({
               v{artifact.version}
             </span>
           )}
-          <span className="ml-auto flex shrink-0 items-center gap-1.5">
-            <ArtifactShareButton artifact={artifact} />
-            {action}
+          <span className="ml-auto flex shrink-0 items-center">
+            <ArtifactShareButton
+              artifact={artifact}
+              className={VIEWER_HEADER_BUTTON_CLASS}
+            />
+            {saver === null ? null : (
+              <ArtifactSaveButton
+                artifact={artifact}
+                saver={saver}
+                className={VIEWER_HEADER_BUTTON_CLASS}
+              />
+            )}
           </span>
         </div>
       }>
       <div className="flex h-full min-h-0 flex-col">
+        {saver?.failure ? (
+          <ErrorBanner
+            data-slot="artifact-save-failure"
+            className="shrink-0 rounded-none border-x-0 border-t-0"
+            message={saver.failure.message}
+            detail={saver.failure.detail}
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                busy={saver.savingFrom === 'retry'}
+                disabled={saver.savingFrom === 'save'}
+                onClick={() => saver.save(artifact, 'retry')}>
+                Try again
+              </Button>
+            }
+            onDismiss={saver.dismiss}
+          />
+        ) : null}
         <div className="min-h-0 flex-1">
           {/* The full-screen page hides the chat browser, so its links go to the system one. */}
           <BrowserPaneContext.Provider value={null}>
@@ -136,8 +166,8 @@ export function ArtifactDialog({
           data-slot="artifact-footer">
           <FooterNote full={answersText[0]} short={answersText[1]} />
           <FooterNote
-            full="Updated time is not recorded for this page"
-            short="Update time not recorded"
+            full={updated ?? 'Updated time is not recorded for this page'}
+            short={updated ?? 'Update time not recorded'}
           />
         </footer>
       </div>

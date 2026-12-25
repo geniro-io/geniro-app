@@ -1,12 +1,21 @@
 import type { Project } from '../../projects/entity/project.entity';
-import type { TaskStatus } from '../tasks.types';
+import { AutopilotIntakeStatusSchema, type TaskStatus } from '../tasks.types';
+
+/** Whether the autopilot takes cards from this column at all — never from `done`. */
+export function takesCardsFrom(intake: TaskStatus): boolean {
+  return AutopilotIntakeStatusSchema.safeParse(intake).success;
+}
 
 /** Whether a card in `status` is one an armed autopilot starts by itself. */
 export function landsInArmedIntake(
   project: Pick<Project, 'autopilotEnabled' | 'autopilotIntakeStatus'>,
   status: TaskStatus,
 ): boolean {
-  return project.autopilotEnabled && project.autopilotIntakeStatus === status;
+  return (
+    project.autopilotEnabled &&
+    project.autopilotIntakeStatus === status &&
+    takesCardsFrom(status)
+  );
 }
 
 /** Where a card waits with nothing starting it — `backlog`, unless that is the armed intake. */
@@ -23,6 +32,16 @@ export function quietColumn(
  * where a card is put back to wait.
  */
 export const WAITING_COLUMNS: readonly TaskStatus[] = ['backlog', 'todo'];
+
+/** Whether an armed autopilot would start a card again once the run working it put it in `status` and ended. */
+export function restartsFinishedCard(
+  project: Pick<Project, 'autopilotEnabled' | 'autopilotIntakeStatus'>,
+  status: TaskStatus,
+): boolean {
+  return (
+    landsInArmedIntake(project, status) && !leavesFinishedCardsAlone(status)
+  );
+}
 
 /**
  * Whether an armed autopilot leaves a card whose run has finished alone in

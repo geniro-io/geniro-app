@@ -10,7 +10,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { AgentFlag } from '../../runs/entity/agent-flag.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
-import { AGENT_FLAGS_PER_CONVERSATION, type UsageSignal } from '../chat.types';
+import type { UsageSignal } from '../chat.types';
 import { AgentFlagDao } from '../dao/agent-flag.dao';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
@@ -104,6 +104,8 @@ describe('FlagBroker.raiseAutomatic', () => {
       summary,
       detail: null,
       minutesLost: 5,
+      instructionSource: null,
+      sourceRef: null,
     });
 
   it('writes a work flag in geniro_tool marked automatic, stamped from the run', async () => {
@@ -260,7 +262,7 @@ describe('FlagBroker.raiseAutomatic', () => {
     expect(await flags.forRun('run-gone', 100)).toEqual([]);
   });
 
-  it('neither counts against an agent’s cap nor blocks its flag with the same summary', async () => {
+  it('does not block an agent’s flag with the same summary', async () => {
     await seedRun('run-1');
     disposers.push(
       broker.register('run-1', 'senior', {
@@ -273,21 +275,16 @@ describe('FlagBroker.raiseAutomatic', () => {
         }),
       }),
     );
-    for (let index = 0; index < AGENT_FLAGS_PER_CONVERSATION; index += 1) {
-      await broker.raiseAutomatic('run-1', {
-        ...auto(`tool_failure:tool-${index}`),
-        memberId: 'senior',
-        conversationId: null,
-        summary: index === 0 ? 'The browser timed out' : `auto ${index}`,
-      });
-    }
+    await broker.raiseAutomatic('run-1', {
+      ...auto('tool_failure:browser_open'),
+      memberId: 'senior',
+      conversationId: null,
+      summary: 'The browser timed out',
+    });
 
     const same = await agentFlag('run-1', 'The browser timed out');
 
-    expect(same).toMatchObject({
-      status: 'recorded',
-      flagsLeft: AGENT_FLAGS_PER_CONVERSATION - 1,
-    });
+    expect(same).toMatchObject({ status: 'recorded' });
     const agentRow = (await flags.forRun('run-1', 100)).find(
       (row) => !row.automatic,
     );

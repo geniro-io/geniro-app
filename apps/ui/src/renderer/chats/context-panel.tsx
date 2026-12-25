@@ -599,13 +599,10 @@ function PlanRefreshButton({
       className="shrink-0"
       aria-label="Refresh plan limits"
       title="Refresh — ask the agent for its current plan limits"
-      disabled={refreshing}
+      busy={refreshing}
       onClick={onRefresh}>
       {refreshing || flash === null ? (
-        <RefreshCw
-          aria-hidden="true"
-          className={cn('size-3 shrink-0', refreshing && 'animate-spin')}
-        />
+        <RefreshCw aria-hidden="true" className="size-3 shrink-0" />
       ) : flash === 'done' ? (
         <Check aria-hidden="true" className="size-3 shrink-0 text-success" />
       ) : (

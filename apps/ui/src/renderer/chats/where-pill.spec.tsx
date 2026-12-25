@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { type GitInfo, PROFILE_COLORS } from '../../shared/contracts';
+import { type GitInfo } from '../../shared/contracts';
 import { aProject } from '../__fixtures__/projects';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { PALETTE_DOT_CLASS } from '../components/ui/palette';
+import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { WherePill, type WhereProject } from './where-pill';
+
+// jsdom has no preload bridge, so the runtime check reads every spec as a
+// paired phone; this file is the Mac's pill unless a test says it is a phone.
+const runtime = vi.hoisted(() => ({ remote: false }));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteRemoteSessionModule>()),
+  isRemoteRuntime: () => runtime.remote,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -120,18 +128,13 @@ describe('WherePill', () => {
     expect(pill(el).textContent).toContain('main');
   });
 
-  it('draws the project dot in the colour the app gives that project', () => {
-    const el = render();
-    const dot = el.querySelector<HTMLElement>(
-      '[data-slot="where-pill"] [aria-hidden="true"]',
-    );
-    expect(dot?.className).toContain(PALETTE_DOT_CLASS[PROFILE_COLORS[0]]);
-  });
-
-  it('names the folder when no project applies', () => {
-    const el = render({ projectId: null });
-    expect(pill(el).textContent).toContain('atlas-web');
-    expect(pill(el).textContent).not.toContain('Atlas');
+  it('leaves a phone room for a folder beside a long project name', () => {
+    const el = render({ folder: '/Users/me/code/geniro-app' });
+    const name = [...pill(el).querySelectorAll('span')].find(
+      (node) => node.textContent === 'Atlas',
+    )!;
+    expect(pill(el).textContent).toBe('inAtlas·geniro-app·main');
+    expect(name.className.split(' ')).toContain('max-sm:max-w-[80px]');
   });
 
   it('choosing None under Project clears the project', () => {
@@ -146,6 +149,29 @@ describe('WherePill', () => {
     expect(onProjectChange).toHaveBeenCalledWith(null);
   });
 
+  it('tells two projects of one name apart by where their folders are', () => {
+    const el = render({
+      projects: [
+        ...PROJECTS,
+        aProject({
+          id: 'p-copy',
+          name: 'Geniro app',
+          folder: '/Users/me/forks/geniro-app',
+        }),
+      ],
+    });
+    press(pill(el));
+    press(rowNamed(el, 'Project'));
+    const named = (label: string): (string | null)[] =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .map((option) => option.textContent)
+        .filter((text) => text?.includes(label));
+    const [first, second] = named('Geniro app');
+    expect(first).toContain('code/geniro-app');
+    expect(second).toContain('forks/geniro-app');
+    expect(named('Atlas')).toEqual(['Atlas']);
+  });
+
   it('Choose folder… under Folder opens the native dialog', () => {
     const onBrowseFolder = vi.fn();
     const el = render({ onBrowseFolder });
@@ -156,5 +182,34 @@ describe('WherePill', () => {
     ].find((option) => option.textContent?.includes('Choose folder'))!;
     press(browse);
     expect(onBrowseFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Choose folder… greyed on a phone, naming the Mac, and never opens the dialog', () => {
+    runtime.remote = true;
+    onTestFinished(() => {
+      runtime.remote = false;
+    });
+    const onBrowseFolder = vi.fn();
+    const onChooseFolder = vi.fn();
+    const el = render({ onBrowseFolder, onChooseFolder });
+    press(pill(el));
+    press(rowNamed(el, 'Folder'));
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ];
+    const browse = rows.find((option) =>
+      option.textContent?.includes('Choose folder'),
+    )!;
+    expect(browse.disabled).toBe(true);
+    expect(browse.textContent).toContain('On your Mac');
+    press(browse);
+    expect(onBrowseFolder).not.toHaveBeenCalled();
+
+    const recent = rows.find((option) =>
+      option.textContent?.includes('geniro-app'),
+    )!;
+    expect(recent.disabled).toBe(false);
+    press(recent);
+    expect(onChooseFolder).toHaveBeenCalledWith('/Users/me/code/geniro-app');
   });
 });

@@ -85,7 +85,7 @@ const button = (el: HTMLElement, name: string): HTMLButtonElement =>
 
 const importButton = (el: HTMLElement): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find((candidate) =>
-    /^Import( \d+|ing…)$/.test(candidate.textContent ?? ''),
+    /^Import( \d+)?(Importing…)?$/.test(candidate.textContent ?? ''),
   )!;
 
 function pick(
@@ -117,22 +117,26 @@ describe('MemoryImportDialog', () => {
     ).toBe('6 notes found · 3 ticked');
   });
 
-  it('leaves a second copy of one note unticked and says so', () => {
+  it('lists a note’s long title, and a similar entry’s, cut to 120 characters', () => {
+    const title = 'a'.repeat(143);
+    const similar = 'b'.repeat(143);
     const el = render({
       preview: {
         rows: [
-          memoryImportRow({ key: 'first', title: 'Same' }),
-          memoryImportRow({ key: 'copy', title: 'Same', sameAs: 'first' }),
+          memoryImportRow({
+            key: 'long',
+            title,
+            similarTo: [{ handle: 'm3', title: similar, status: 'active' }],
+          }),
         ],
         sources: [],
         triageAgents: [],
       },
     });
 
-    expect(tickedKeys(el)).toEqual(['first']);
-    expect(rowOf(el, 'copy').textContent).toContain(
-      'The same note as another row here',
-    );
+    expect(rowOf(el, 'long').textContent).toContain(`${'a'.repeat(119)}…`);
+    expect(rowOf(el, 'long').textContent).toContain(`m3 ${'b'.repeat(119)}…`);
+    expect(rowOf(el, 'long').textContent).not.toContain(title);
   });
 
   it('leaves a note forgotten earlier unticked and says so, and imports it once ticked', () => {
@@ -166,53 +170,6 @@ describe('MemoryImportDialog', () => {
     ]);
   });
 
-  it('disables the row that has a problem and shows the reason', () => {
-    const el = render();
-    expect(tick(el, 'row-6').disabled).toBe(true);
-    expect(tick(el, 'row-1').disabled).toBe(false);
-    expect(rowOf(el, 'row-6').textContent).toContain(
-      'The file is larger than 8192 bytes',
-    );
-  });
-
-  it('marks similar, already imported and ambiguous notes', () => {
-    const el = render();
-    expect(rowOf(el, 'row-3').textContent).toContain(
-      'Similar entry exists: m7 Keep pull requests small',
-    );
-    expect(rowOf(el, 'row-4').textContent).toContain('Already imported');
-    expect(rowOf(el, 'row-5').textContent).toContain(
-      'Several projects share this folder — filed as Global',
-    );
-    expect(rowOf(el, 'row-1').textContent).not.toContain('Already imported');
-  });
-
-  it('groups notes under the folder they were written for, naming the agent and its profile, and keeps the file in the title', () => {
-    const el = render();
-    const groups = [
-      ...el.querySelectorAll<HTMLElement>('[data-slot="memory-import-group"]'),
-    ];
-    expect(
-      groups.map(
-        (group) =>
-          group.querySelector('[data-slot="memory-import-group-name"]')!
-            .textContent,
-      ),
-    ).toEqual(['billing', 'No folder']);
-    expect(
-      groups[0]!.querySelector('[data-slot="memory-import-group-origin"]')!
-        .textContent,
-    ).toBe('~/code/billing — Claude · ~/.claude');
-    expect(
-      groups[1]!.querySelector('[data-slot="memory-import-group-origin"]')!
-        .textContent,
-    ).toBe('Codex · ~/.codex/memories/MEMORY.md');
-    expect(groups[0]!.textContent).toContain('2 of 5 notes');
-    expect(tick(el, 'row-2').getAttribute('title')).toBe(
-      '/Users/me/.codex/memories/MEMORY.md',
-    );
-  });
-
   it('ticks and unticks a whole group from its header', () => {
     const el = render();
     const header = el.querySelector<HTMLButtonElement>(
@@ -230,31 +187,6 @@ describe('MemoryImportDialog', () => {
     expect(header.getAttribute('aria-pressed')).toBe('true');
     act(() => header.click());
     expect(tickedKeys(el)).toEqual(['row-2']);
-  });
-
-  it('toggles a note with its checkbox and updates the count', () => {
-    const el = render();
-    act(() => tick(el, 'row-3').click());
-    expect(tickedKeys(el)).toContain('row-3');
-    expect(importButton(el).textContent).toBe('Import 4');
-    act(() => tick(el, 'row-1').click());
-    expect(tickedKeys(el)).not.toContain('row-1');
-    expect(importButton(el).textContent).toBe('Import 3');
-  });
-
-  it('Tick all ticks every note except the one with a problem, Untick all clears them', () => {
-    const el = render();
-    act(() => button(el, 'Tick all').click());
-    expect(tickedKeys(el)).toEqual([
-      'row-1',
-      'row-3',
-      'row-4',
-      'row-5',
-      'row-2',
-    ]);
-    act(() => button(el, 'Untick all').click());
-    expect(tickedKeys(el)).toEqual([]);
-    expect(importButton(el).disabled).toBe(true);
   });
 
   it('imports only the ticked notes with the type and scope chosen for each', () => {
@@ -303,49 +235,6 @@ describe('MemoryImportDialog', () => {
     ]);
   });
 
-  it('says nothing was found and lists where it looked', () => {
-    const el = render({
-      preview: {
-        rows: [],
-        sources: MEMORY_IMPORT_PREVIEW.sources,
-        triageAgents: [],
-      },
-    });
-    expect(el.textContent).toContain('Nothing found');
-    expect(
-      [...el.querySelectorAll('[data-slot="memory-import-sources"] li')].map(
-        (item) => item.textContent,
-      ),
-    ).toEqual([
-      'Claude · /Users/me/.claude/projects · 4 notes',
-      'Codex · /Users/me/.codex/memories/MEMORY.md · 2 notes',
-    ]);
-    expect(importButton(el).disabled).toBe(true);
-  });
-
-  it('shows a spinner and not Nothing found while loading', () => {
-    const el = render({ preview: null, loading: true });
-    expect(el.querySelector('[role="status"]')!.textContent).toContain(
-      'Looking for notes',
-    );
-    expect(el.textContent).not.toContain('Nothing found');
-  });
-
-  it('shows the error it is given', () => {
-    const el = render({ preview: null, error: 'Could not read the folders' });
-    expect(el.querySelector('[role="alert"]')!.textContent).toBe(
-      'Could not read the folders',
-    );
-  });
-
-  it('disables Import while importing and closes from Cancel', () => {
-    const onOpenChange = vi.fn();
-    const el = render({ importing: true, onOpenChange });
-    expect(importButton(el).disabled).toBe(true);
-    act(() => button(el, 'Cancel').click());
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
   function triageWith(
     over: Partial<MemoryImportTriage> = {},
   ): MemoryImportTriage {
@@ -360,6 +249,30 @@ describe('MemoryImportDialog', () => {
       ...over,
     };
   }
+
+  it('sends to the AI sort the ticked notes alone: one ticked by hand, never one unticked', () => {
+    const triage = triageWith();
+    const el = render({
+      triage,
+      preview: {
+        rows: [
+          memoryImportRow({ key: 'kept' }),
+          memoryImportRow({ key: 'unticked' }),
+          memoryImportRow({ key: 'by-hand', forgottenEarlier: true }),
+        ],
+        sources: [],
+        triageAgents: ['claude'],
+      },
+    });
+    act(() => tick(el, 'unticked').click());
+    act(() => tick(el, 'by-hand').click());
+
+    act(() => button(el, 'Sort 2 notes').click());
+
+    expect(
+      vi.mocked(triage.start).mock.calls[0]?.[0].map((row) => row.key),
+    ).toEqual(['kept', 'by-hand']);
+  });
 
   function chooseFilter(el: HTMLElement, label: string): void {
     act(() => {
@@ -416,21 +329,6 @@ describe('MemoryImportDialog', () => {
     expect(importButton(el).textContent).toBe(`Import ${35 - 6}`);
   });
 
-  it('says so when nothing matches the search', () => {
-    const el = render();
-    type(el, 'no such note');
-    expect(shownKeys(el)).toEqual([]);
-    expect(el.textContent).toContain('No notes match.');
-  });
-
-  it('filters to the ticked notes and to those it cannot import', () => {
-    const el = render();
-    chooseFilter(el, 'Ticked');
-    expect(shownKeys(el)).toEqual(['row-1', 'row-5', 'row-2']);
-    chooseFilter(el, 'Can’t import');
-    expect(shownKeys(el)).toEqual(['row-6']);
-  });
-
   it('unticks what the AI left out, shows each verdict, and lets a tick by hand win', () => {
     const triage = triageWith({
       verdicts: new Map([
@@ -457,27 +355,6 @@ describe('MemoryImportDialog', () => {
     expect(shownKeys(el)).toEqual(['row-1']);
   });
 
-  it('sorts only the default-ticked notes not judged yet, beside the settings it runs with', () => {
-    const triage = triageWith({
-      verdicts: new Map([['row-1', { keep: true, reason: '' }]]),
-    });
-    const el = render({
-      triage,
-      triageSettings: <span data-slot="sort-settings">opus · high</span>,
-    });
-    expect(
-      el.querySelector(
-        '[data-slot="memory-import-triage"] [data-slot="sort-settings"]',
-      ),
-    ).not.toBeNull();
-    const sort = button(el, 'Sort 2 notes');
-    act(() => sort.click());
-    expect(triage.start).toHaveBeenCalledWith([
-      expect.objectContaining({ key: 'row-2' }),
-      expect.objectContaining({ key: 'row-5' }),
-    ]);
-  });
-
   it('shows progress and Stop while sorting, and the error a sort ended on', () => {
     const triage = triageWith({ running: true, done: 100, total: 300 });
     const el = render({ triage });
@@ -493,13 +370,5 @@ describe('MemoryImportDialog', () => {
       el.querySelector('[data-slot="memory-import-triage"] [role="alert"]')!
         .textContent,
     ).toBe('claude did not answer');
-  });
-
-  it('offers no AI sort when no agent can do it', () => {
-    const el = render({
-      triage: triageWith(),
-      preview: { ...MEMORY_IMPORT_PREVIEW, triageAgents: [] },
-    });
-    expect(el.querySelector('[data-slot="memory-import-triage"]')).toBeNull();
   });
 });

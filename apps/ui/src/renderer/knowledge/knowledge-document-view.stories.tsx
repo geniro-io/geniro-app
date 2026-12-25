@@ -5,7 +5,10 @@ import {
   aKnowledgeRevision,
 } from '../__fixtures__/knowledge';
 import type { DaemonApis } from '../daemon-api';
-import { KnowledgeDocumentView } from './knowledge-document-view';
+import {
+  KnowledgeDocumentLoading,
+  KnowledgeDocumentView,
+} from './knowledge-document-view';
 
 const applied = (rev: number) =>
   aKnowledgeRevision({
@@ -44,7 +47,10 @@ const meta: Meta<typeof KnowledgeDocumentView> = {
     threadTitle: null,
     tab: 'document',
     phone: false,
+    listed: true,
     onTab: () => {},
+    onListed: () => {},
+    onRestore: () => {},
     onApprove: async () => {},
     onReject: async () => {},
     onRestoreRevision: async () => {},
@@ -56,8 +62,16 @@ type Story = StoryObj<typeof KnowledgeDocumentView>;
 
 export const Read: Story = {};
 
-export const SearchOnly: Story = {
-  args: { document: aKnowledgeDocument({ approvedAt: null }) },
+export const NotListed: Story = {
+  args: { document: aKnowledgeDocument({ approvedAt: null }), listed: false },
+};
+
+export const PartNotShown: Story = {
+  args: {
+    document: aKnowledgeDocument({
+      body: '# Gateway\n\nRetry on `429` only.\n\n[spec]: https://pay.example.test/spec',
+    }),
+  },
 };
 
 export const Archived: Story = {
@@ -73,6 +87,25 @@ export const ReviewChange: Story = {
     threadTitle: 'Refund flow fix',
     tab: 'change',
   },
+};
+
+export const ArchivedHistory: Story = {
+  args: {
+    document: aKnowledgeDocument({ status: 'archived', rev: 3 }),
+    tab: 'history',
+  },
+};
+
+export const ArchivedChange: Story = {
+  args: {
+    document: aKnowledgeDocument({ status: 'archived', pending: 1 }),
+    revision: aKnowledgeRevision(),
+    tab: 'change',
+  },
+};
+
+export const Loading: Story = {
+  render: () => <KnowledgeDocumentLoading phone={false} onBack={() => {}} />,
 };
 
 export const ReviewNewDocument: Story = {

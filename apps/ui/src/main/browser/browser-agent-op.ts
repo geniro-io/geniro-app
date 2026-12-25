@@ -10,6 +10,13 @@ export interface AgentOpInit {
   allowedHosts: readonly string[] | null;
   /** Hosts the daemon already vetted for this very operation. */
   vettedHosts?: readonly string[];
+  /**
+   * An operation that only watches the page: it causes no navigation, so it
+   * holds none and leaves the page's dialogs to the user.
+   */
+  observes?: boolean;
+  /** An operation that waits on a page, whose load is its own only when the page began one meanwhile. */
+  waits?: boolean;
 }
 
 /**
@@ -18,6 +25,7 @@ export interface AgentOpInit {
  */
 export class AgentOp {
   readonly memberName: string;
+  readonly observes: boolean;
   step = 'starting';
   /** Set once input has left for the page. */
   sent = false;
@@ -26,6 +34,11 @@ export class AgentOp {
   /** Set when the page's beforeunload guard kept it. */
   unloadBlocked = false;
   leavesGuardedPage = false;
+  /** Whether the load under way is one the page itself began while the operation ran. */
+  startedLoad = false;
+  /** The dialogs the page opened under the operation, each closed at once; `message` is null where the agent may not read the page. */
+  readonly dialogs: { type: string; message: string | null }[] = [];
+  private readonly waits: boolean;
   private readonly allowed: ReadonlySet<string> | null;
   private readonly controller = new AbortController();
   private onEnd: (() => void) | null = null;
@@ -33,6 +46,8 @@ export class AgentOp {
 
   constructor(init: AgentOpInit) {
     this.memberName = init.memberName;
+    this.observes = init.observes === true;
+    this.waits = init.waits === true;
     this.allowed =
       init.allowedHosts === null
         ? null
@@ -41,6 +56,11 @@ export class AgentOp {
               host.toLowerCase(),
             ),
           );
+  }
+
+  /** Whether giving the operation up ends the tab's load, which may be the user's own. */
+  get stopsLoad(): boolean {
+    return !this.waits || this.startedLoad;
   }
 
   get signal(): AbortSignal {
@@ -65,19 +85,21 @@ export class AgentOp {
 
   /** False, and remembers the host, when the navigation reaches one nobody approved. */
   permitsNavigation(url: string): boolean {
-    if (this.allowed === null) {
-      return true;
-    }
     let host: string;
     try {
       host = new URL(url).hostname.toLowerCase();
     } catch {
       return true;
     }
-    if (this.allowed.has(host)) {
+    if (this.approves(host)) {
       return true;
     }
     this.blockedHost = host;
     return false;
+  }
+
+  /** Whether a page of this host may be read; one that belongs to no host only where every host may. */
+  approves(host: string | null): boolean {
+    return this.allowed === null || (host !== null && this.allowed.has(host));
   }
 }

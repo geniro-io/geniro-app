@@ -7,6 +7,7 @@ import {
   ChatApprovalModeSchema,
   hasControlCharacters,
 } from '../agents/chat.types';
+import { COMMIT_ATTRIBUTION_MODES } from '../agents/utils/commit-identity';
 import type { Run } from '../runs/entity/run.entity';
 import {
   type AgentKind,
@@ -122,6 +123,23 @@ export type ProjectRemovalParticipant = (
   tx: EntityManager,
 ) => Promise<ProjectKnowledgeRemoval>;
 
+/** What a deleted project's memory entries become; a forgotten one stays restorable. */
+export const PROJECT_MEMORY_FATES = ['global', 'forget'] as const;
+export type ProjectMemoryFate = (typeof PROJECT_MEMORY_FATES)[number];
+
+/** What a project's removal did to the memory entries filed under it. */
+export interface ProjectMemoryRemoval {
+  /** Announce the change; called once the removal has committed. */
+  announce: () => void;
+}
+
+/** {@link ProjectRemovalParticipant} for the project's memory. */
+export type ProjectMemoryRemovalParticipant = (
+  projectId: string,
+  fate: ProjectMemoryFate,
+  tx: EntityManager,
+) => Promise<ProjectMemoryRemoval>;
+
 /** What deleting a project answers. */
 export interface ProjectDeleted {
   deleted: boolean;
@@ -181,6 +199,11 @@ export type LessonOverride = (typeof LESSON_OVERRIDES)[number];
 export const LessonOverrideSchema = z
   .enum(LESSON_OVERRIDES)
   .meta({ id: 'LessonOverride' });
+
+/** A project's or a team's own commit marking; null or absent inherits. */
+export const CommitAttributionModeSchema = z
+  .enum(COMMIT_ATTRIBUTION_MODES)
+  .meta({ id: 'CommitAttributionMode' });
 
 /**
  * One project on the wire.
@@ -254,6 +277,11 @@ export const ProjectWireSchema = z.object({
     .string()
     .nullable()
     .describe('A team to run a task through instead of a single agent'),
+  createWorktree: z
+    .boolean()
+    .describe(
+      "Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout",
+    ),
   autopilotEnabled: z.boolean(),
   autopilotIntakeStatus: TaskStatusSchema.describe(
     'The column the autopilot picks work up from',
@@ -276,6 +304,9 @@ export const ProjectWireSchema = z.object({
   ),
   lessons: LessonOverrideSchema.nullable().describe(
     "Whether this project's threads are offered lessons reflections; null inherits the app setting, and a team's own setting wins over it",
+  ),
+  commitAttribution: CommitAttributionModeSchema.nullable().describe(
+    "How team members mark commits in this project's runs; null inherits the team's and then the app's choice, and this wins over both",
   ),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -367,6 +398,11 @@ export const QueuedTaskSchema = z
       .describe(
         'Whether the card is linked to a thread attach_task attached and that is not archived: the start continues that thread in its own folder, so no worktree is made for it',
       ),
+    checkout: z
+      .boolean()
+      .describe(
+        "Whether the run works in the folder's current checkout, with no worktree cut for it",
+      ),
   })
   .meta({ id: 'QueuedTask' });
 export type QueuedTask = z.infer<typeof QueuedTaskSchema>;
@@ -415,10 +451,12 @@ export const BlockedTaskSchema = z
         'worktree',
         'overlay',
         'dependency',
+        'checkout',
+        'start',
       ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), or the cards it is blocked by reaching done (dependency)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)",
       ),
     retryInMs: z
       .number()
@@ -513,6 +551,8 @@ export interface ProjectQueueRaw {
   /** Set while the autopilot waits out a spent usage limit. */
   limitHoldUntil: Date | null;
   active: RawActiveTask[];
+  /** {@link active}, and the cards an agent works in a column that holds no slot. */
+  working: RawActiveTask[];
   /** What a card inherits when it names no folder of its own. */
   folder: string;
   /**
@@ -528,6 +568,9 @@ export interface ProjectQueueRaw {
   approval: ChatApprovalMode | null;
   configDir: string | null;
   teamSlug: string | null;
+  createWorktree: boolean;
+  /** Every setting the project's runs start with, as one comparable text. */
+  runSettings: string;
   /**
    * Every task sitting in the intake column, UNFILTERED — the rows a splitter
    * walks to decide `eligible` vs `blocked`. Full entities rather than a
@@ -626,7 +669,12 @@ export const ProjectQueueSchema = z.object({
   active: z
     .array(ActiveTaskSchema)
     .describe(
-      'The cards whose agent is working right now, in no particular order — `running` is this list’s length',
+      'The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length',
+    ),
+  working: z
+    .array(ActiveTaskSchema)
+    .describe(
+      'Every card an agent is working, whatever its column: `active`, and the cards in review, done or failed whose agent still works though they take no slot',
     ),
   statusCounts: z
     .record(TaskStatusSchema, z.number().int())
@@ -651,6 +699,7 @@ export interface ProjectCreateInput {
   approval?: Project['approval'];
   configDir?: string;
   teamSlug?: string;
+  createWorktree?: boolean;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
   autopilotMaxConcurrent?: number;
@@ -670,6 +719,7 @@ export type ExpectableProjectField =
   | 'approval'
   | 'configDir'
   | 'teamSlug'
+  | 'createWorktree'
   | 'autopilotEnabled'
   | 'autopilotIntakeStatus'
   | 'autopilotMaxConcurrent';
@@ -694,6 +744,7 @@ export interface SaveProjectArgs {
   /** A `<set:…>` token from `list_projects` or `read_teams`, restored to its path by the card. */
   configDir?: string;
   teamSlug?: string;
+  createWorktree?: boolean;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: TaskStatus;
   autopilotMaxConcurrent?: number;

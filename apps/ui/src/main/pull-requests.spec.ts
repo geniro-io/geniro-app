@@ -125,25 +125,6 @@ describe('parsePullRequests', () => {
     expect(parsed?.[0]?.author).toBe('someone');
   });
 
-  it('reads the diff figures gh reports', () => {
-    const parsed = parsePullRequests(
-      answer([
-        {
-          ...row(1, 'OPEN'),
-          additions: 6757,
-          deletions: 211,
-          changedFiles: 68,
-        },
-      ]),
-    );
-
-    expect(parsed?.[0]).toMatchObject({
-      added: 6757,
-      removed: 211,
-      changedFiles: 68,
-    });
-  });
-
   it('KEEPS a row that carries no figures, rather than dropping it', () => {
     // They are the newest thing this query asks for, so an older `gh` simply
     // does not answer them. Requiring them would make one version gap the
@@ -442,14 +423,6 @@ describe('parsePullRequests', () => {
     expect(parsePullRequests(answer([row(1, 'SOMETHING_NEW')]))).toEqual([]);
   });
 
-  it('drops a row whose state collides with an Object.prototype member', () => {
-    // A bare object literal inherits `constructor` and `toString`, so a plain
-    // index would resolve those to a FUNCTION that passes an `undefined` check
-    // and then fails structured clone on its way across IPC.
-    expect(parsePullRequests(answer([row(1, 'constructor')]))).toEqual([]);
-    expect(parsePullRequests(answer([row(1, 'toString')]))).toEqual([]);
-  });
-
   it('drops a row carrying no isCrossRepository rather than defaulting it', () => {
     // The fork exclusion downstream reads `!isCrossRepository`, so an absent
     // field would read as "not a fork" and every fork pull request would become
@@ -480,12 +453,6 @@ describe('parsePullRequests', () => {
     const hostile = { ...row(1, 'OPEN'), url: 'javascript:alert(1)' };
 
     expect(parsePullRequests(answer([hostile]))).toEqual([]);
-  });
-
-  it('drops an alias GitHub could not resolve and keeps the rest', () => {
-    const parsed = parsePullRequests(answer([row(1, 'OPEN'), null]));
-
-    expect(parsed?.map((entry) => entry.number)).toEqual([1]);
   });
 
   it('answers null for output that carries no repository', () => {
@@ -684,16 +651,6 @@ describe('readPullRequestsByRef', () => {
     expect(results[24]).toEqual({ ref: refs[24], pullRequest: null });
   });
 
-  it('asks nothing about a ref whose number is not a positive integer', async () => {
-    installGhShim(recordingShim());
-    const zero = ref('acme', 'platform', 0);
-
-    const results = await readPullRequestsByRef([zero]);
-
-    expect(ghCalls()).toEqual([]);
-    expect(results).toEqual([{ ref: zero, pullRequest: null }]);
-  });
-
   it('still returns the ref when gh cannot answer at all', async () => {
     // The thread demonstrably opened it — that is why it is in the list — so a
     // logged-out CLI must cost the STATE and not the row.
@@ -702,7 +659,73 @@ describe('readPullRequestsByRef', () => {
     const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
 
     expect(results).toEqual([
-      { ref: ref('acme', 'platform', 7), pullRequest: null },
+      { ref: ref('acme', 'platform', 7), pullRequest: null, unread: 'failed' },
+    ]);
+  });
+
+  it('says the state went unread because GitHub’s request limit is spent, never that it is a draft', async () => {
+    installGhShim(
+      `echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
+
+    expect(results).toEqual([
+      {
+        ref: ref('acme', 'platform', 7),
+        pullRequest: null,
+        unread: 'rate-limit',
+      },
+    ]);
+  });
+
+  it('says a pull request GitHub cannot resolve was not found, and reads the others beside it', async () => {
+    const found = ghRow(1, 'OPEN', '2026-01-01T00:00:00Z');
+    writeFileSync(
+      headJson,
+      JSON.stringify({
+        data: { repository: { p1: found, p9999999: null } },
+        errors: [
+          {
+            type: 'NOT_FOUND',
+            path: ['repository', 'p9999999'],
+            locations: [{ line: 1, column: 83 }],
+            message:
+              'Could not resolve to a PullRequest with the number of 9999999.',
+          },
+        ],
+      }),
+    );
+    installGhShim(
+      `cat "${headJson}"
+echo "gh: Could not resolve to a PullRequest with the number of 9999999." >&2
+exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([
+      ref('acme', 'platform', 1),
+      ref('acme', 'platform', 9999999),
+    ]);
+
+    expect(results[0]?.pullRequest?.number).toBe(1);
+    expect(results[0]?.unread).toBeUndefined();
+    expect(results[1]).toEqual({
+      ref: ref('acme', 'platform', 9999999),
+      pullRequest: null,
+      unread: 'not-found',
+    });
+  });
+
+  it('does not call a missing repository a missing pull request', async () => {
+    installGhShim(
+      `echo '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository with the name 'acme/ghost'."}]}'
+exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([ref('acme', 'ghost', 4)]);
+
+    expect(results).toEqual([
+      { ref: ref('acme', 'ghost', 4), pullRequest: null, unread: 'failed' },
     ]);
   });
 

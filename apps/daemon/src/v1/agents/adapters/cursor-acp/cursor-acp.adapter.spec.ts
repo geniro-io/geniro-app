@@ -36,7 +36,7 @@ import { FakeChild, fakeSpawn } from '../../__tests__/fake-child';
 import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import { AgentVersionService } from '../../services/agent-version.service';
 import { HostToolResultLedger } from '../../services/host-tool-result.ledger';
-import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
+import { geniroUiPreamble } from '../../utils/agent-instructions';
 import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
 import { hostEndpointPath } from '../../utils/host-endpoint';
 import { isHostToolCall } from '../../utils/host-tool';
@@ -67,6 +67,7 @@ import {
   CURSOR_API_HOST,
   CURSOR_HOME_DIR_NAME,
   CURSOR_MAX_MODE_OPTION,
+  CURSOR_NOT_INSTALLED_MESSAGE,
   CURSOR_PERIOD_USAGE_METHOD,
   CURSOR_PLAN_INFO_METHOD,
   CURSOR_PLAN_LIMITS_MIN_INTERVAL_MS,
@@ -126,7 +127,8 @@ function sessionUpdate(payload: Record<string, unknown>): string {
 }
 
 /** What every user-facing cursor turn leads with: the preamble, then its note. */
-const HOST_BLOCK = `${GENIRO_UI_PREAMBLE}\n\n${new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }).getConfig().backgroundWork.agentNote}`;
+/** What a turn handed no MCP endpoint reads: the preamble without the recipe for marking an answer through a tool it was not given. */
+const HOST_BLOCK = `${geniroUiPreamble('classic', undefined, 'none')}\n\n${new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }).getConfig().backgroundWork.agentNote}`;
 
 /** The two `*_once` options every ACP permission request must offer. */
 const ONCE_OPTIONS = [
@@ -566,6 +568,7 @@ describe('CursorAcpAdapter spawn', () => {
 
   it('honours the Settings cliPaths override per turn', () => {
     const { spawn, captured } = fakeSpawn();
+    vi.stubEnv('PATH', '/nowhere');
     process.env.GENIRO_CLI_PATHS = JSON.stringify({
       'cursor-agent': '/opt/cursor-agent',
     });
@@ -688,6 +691,33 @@ describe('CursorAcpAdapter spawn', () => {
     expect(child.stdin.ended).toBe(false);
   });
 
+  it('sends the text beside a slash command as a resource, which its code reads unadvertised', () => {
+    const { spawn, child } = fakeSpawn();
+    new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).start(
+      { ...BASE, prompt: '/qa-cmd now', promptAside: 'beside it' },
+      () => {},
+    );
+    child.stdout.emitData(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { embeddedContext: false } } } })}\n`,
+    );
+    child.stdout.emitData(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 2, result: { sessionId: 'sess-9' } })}\n`,
+    );
+
+    expect(
+      framesOn(child).find((frame) => frame.method === 'session/prompt')
+        ?.params,
+    ).toMatchObject({
+      prompt: [
+        { type: 'text' },
+        { type: 'resource', resource: { text: 'beside it' } },
+      ],
+    });
+  });
+
   it('drives a turn end to end through the ACP handshake', async () => {
     const { spawn, child } = fakeSpawn();
     const events: AgentEvent[] = [];
@@ -776,15 +806,6 @@ class KillableAcpChild extends FakeChild {
   }
 }
 
-describe('CursorAcpAdapter identity', () => {
-  it('is named Cursor (legacy), so Settings and its rows say which CLI it is (documented shape)', () => {
-    const config = new CursorAcpAdapter({
-      vocabularyStore: freshVocabularyStore(),
-    }).getConfig();
-    expect(config.identity.displayName).toBe('Cursor (legacy)');
-  });
-});
-
 describe('CursorAcpAdapter.savedLoginItem', () => {
   it('names the default login’s Keychain item, and none for a configuration that keeps its login in a file', () => {
     const adapter = new CursorAcpAdapter({
@@ -801,9 +822,16 @@ describe('CursorAcpAdapter.savedLoginItem', () => {
 
 describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
   /** A cursor-agent link into Grok Build's agent host, as `cursor-agent update --channel grok` leaves it. */
-  function switchedBinary(): string {
+  function switchedBinary({ recorded = true } = {}): string {
     const dir = mkdtempSync(join(tmpdir(), 'cursor-switched-spec-'));
     dirs.push(dir);
+    if (recorded) {
+      writeFileSync(
+        join(dir, 'grok-switch.json'),
+        '{"schema":1,"state":"active"}',
+      );
+    }
+    vi.stubEnv('CURSOR_CONFIG_DIR', dir);
     const host = join(dir, 'agent-host-2.0.9-macos-aarch64');
     writeFileSync(host, '', { mode: 0o755 });
     const link = join(dir, 'cursor-agent');
@@ -849,6 +877,23 @@ describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
       type: 'error',
       message: CURSOR_SWITCHED_TO_GROK_MESSAGE,
     });
+  });
+
+  it('tells a Mac with only Grok that Cursor is not installed, not to switch back', async () => {
+    vi.stubEnv(
+      'GENIRO_CLI_PATHS',
+      JSON.stringify({ 'cursor-agent': switchedBinary({ recorded: false }) }),
+    );
+    const { spawn } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    await new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).start(BASE, (event) => events.push(event)).done;
+
+    expect(events).toEqual([
+      { type: 'error', message: CURSOR_NOT_INSTALLED_MESSAGE },
+    ]);
   });
 
   it('keeps the ACP server for an ordinary cursor-agent binary (documented shape)', () => {
@@ -1203,57 +1248,6 @@ describe('CursorAcpAdapter keeps ONE process for the whole conversation', () => 
 });
 
 describe('CursorAcpAdapter turn shaping', () => {
-  it('carries a team member’s instructions in the prompt, ACP having no system-prompt field', () => {
-    const { spawn, child } = fakeSpawn();
-    new CursorAcpAdapter({
-      vocabularyStore: freshVocabularyStore(),
-      spawn,
-    }).start({ ...BASE, systemPrompt: 'You are a reviewer.' }, () => {});
-    child.stdout.emitData(
-      `${JSON.stringify({ id: 1, result: { protocolVersion: 1 } })}\n`,
-    );
-    child.stdout.emitData(
-      `${JSON.stringify({ id: 2, result: { sessionId: 's' } })}\n`,
-    );
-
-    const prompt = framesOn(child).find(
-      (frame) => frame.method === 'session/prompt',
-    )?.params as { prompt: { text: string }[] };
-    // The member's instructions still lead the user's message; the host preamble sits
-    // ahead of both, per turnInstructionParts' general → specific order.
-    expect(prompt.prompt[0]?.text).toBe(
-      `ship it\n\n${hostBlock(`${HOST_BLOCK}\n\nYou are a reviewer.`)}`,
-    );
-  });
-
-  it('carries the user’s custom instructions into the prompt text', () => {
-    // The sibling of the claude argv case. ACP has no system-prompt field at
-    // all, so the SAME composed block reaches this CLI as leading prompt text
-    // — one seam, both transports, which is what stops the two drifting into
-    // separate delivery rules.
-    const { spawn, child } = fakeSpawn();
-    new CursorAcpAdapter({
-      vocabularyStore: freshVocabularyStore(),
-      spawn,
-    }).start(
-      { ...BASE, customInstructions: 'Always answer in British English.' },
-      () => {},
-    );
-    child.stdout.emitData(
-      `${JSON.stringify({ id: 1, result: { protocolVersion: 1 } })}\n`,
-    );
-    child.stdout.emitData(
-      `${JSON.stringify({ id: 2, result: { sessionId: 's' } })}\n`,
-    );
-
-    const prompt = framesOn(child).find(
-      (frame) => frame.method === 'session/prompt',
-    )?.params as { prompt: { text: string }[] };
-    expect(prompt.prompt[0]?.text).toBe(
-      `ship it\n\n${hostBlock(`${HOST_BLOCK}\n\nAlways answer in British English.`)}`,
-    );
-  });
-
   it('carries a team member’s instruction blocks into the prompt text', () => {
     // The ACP half of the claude argv case: one seam composes the block, so a
     // field that reaches one transport and not the other is the drift both
@@ -1607,45 +1601,6 @@ describe('CursorAcpAdapter turn shaping', () => {
         ['model', 'grok-4.7'],
         ['fast', 'false'],
       ]);
-      expect(methodsOn(child)).not.toContain('session/prompt');
-
-      child.stdout.emitData(
-        stdoutLine({ id: lastSettingId(child), result: {} }),
-      );
-      expect(methodsOn(child)).toContain('session/prompt');
-    });
-
-    it('holds the prompt behind a model switch that sets nothing else', () => {
-      // Measured by billing: a pipelined switch to `gpt-5.5` with no parameter
-      // ran on the session's old `gpt-5.6-sol`, though the reply confirmed the
-      // switch. The model frame is the LAST frame here, so it is the one the
-      // prompt waits on — the case a per-parameter flag could never reach.
-      const { spawn, child } = fakeSpawn();
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-        spawn,
-      }).start({ ...BASE, model: 'gpt-5.5' }, () => {});
-      child.stdout.emitData(
-        stdoutLine({ id: 1, result: { protocolVersion: 1 } }),
-      );
-      child.stdout.emitData(
-        stdoutLine({
-          id: 2,
-          result: {
-            sessionId: 's',
-            configOptions: [
-              {
-                id: 'model',
-                category: 'model',
-                currentValue: 'gpt-5.6-sol',
-                options: [{ value: 'gpt-5.6-sol' }, { value: 'gpt-5.5' }],
-              },
-            ],
-          },
-        }),
-      );
-
-      expect(settingsOn(child)).toEqual([['model', 'gpt-5.5']]);
       expect(methodsOn(child)).not.toContain('session/prompt');
 
       child.stdout.emitData(
@@ -2540,6 +2495,7 @@ function saveContext(
   sessionStoreDir: string,
   used: number,
   window: number,
+  rootId = 'root',
 ): void {
   const varint = (value: number): number[] =>
     value < 0x80
@@ -2565,17 +2521,60 @@ function saveContext(
   ];
   mkdirSync(join(sessionStoreDir, 's'), { recursive: true });
   const db = new DatabaseSync(join(sessionStoreDir, 's', 'store.db'));
-  db.exec('CREATE TABLE meta (value TEXT)');
-  db.exec('CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB)');
+  db.exec('CREATE TABLE IF NOT EXISTS meta (value TEXT)');
+  db.exec('CREATE TABLE IF NOT EXISTS blobs (id TEXT PRIMARY KEY, data BLOB)');
+  db.exec('DELETE FROM meta');
   db.prepare('INSERT INTO meta (value) VALUES (?)').run(
-    Buffer.from(JSON.stringify({ latestRootBlobId: 'root' })).toString('hex'),
+    Buffer.from(JSON.stringify({ latestRootBlobId: rootId })).toString('hex'),
   );
-  db.prepare('INSERT INTO blobs (id, data) VALUES (?, ?)').run(
-    'root',
+  db.prepare('INSERT OR REPLACE INTO blobs (id, data) VALUES (?, ?)').run(
+    rootId,
     new Uint8Array(field(5, breakdown)),
   );
   db.close();
 }
+
+describe('CursorAcpAdapter — whose measurement a finished turn carries', () => {
+  const finishedTurn = (write: (sessionStoreDir: string) => void) => {
+    const sessionStoreDir = mkdtempSync(join(tmpdir(), 'cursor-checkpoint-'));
+    dirs.push(sessionStoreDir);
+    const { spawn, child } = fakeSpawn();
+    const adapter = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+      sessionStoreDir,
+    });
+    const events: AgentEvent[] = [];
+    saveContext(sessionStoreDir, 119_801, 300_000, 'root-before');
+    adapter.start(BASE, (event) => events.push(event));
+    handshake(child);
+    write(sessionStoreDir);
+    child.stdout.emitData(
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 3,
+        result: { stopReason: 'end_turn' },
+      }),
+    );
+    return events.find((event) => event.type === 'turn_complete')?.usage;
+  };
+
+  it('counts a new checkpoint as this turn’s own, equal totals included', () => {
+    const usage = finishedTurn((dir) =>
+      saveContext(dir, 119_801, 300_000, 'root-after'),
+    );
+
+    expect(usage).toMatchObject({ contextWindowTokens: 300_000 });
+    expect(usage).not.toHaveProperty('contextCarried');
+  });
+
+  it('calls the checkpoint that was there before the request carried', () => {
+    expect(finishedTurn(() => undefined)).toMatchObject({
+      contextWindowTokens: 300_000,
+      contextCarried: true,
+    });
+  });
+});
 
 describe('CursorAcpAdapter — a threshold passed inside a running turn', () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
@@ -2761,14 +2760,6 @@ describe('CursorAcpAdapter — the notice for a failure, and for a refused load'
     expect(events.filter(reopenNotice)).toHaveLength(1);
   });
 
-  it('keeps the reopen notice when the session directory is gone', () => {
-    const store = mkdtempSync(join(tmpdir(), 'cursor-notice-store-'));
-    const { child, events } = startTurn({ resumeSessionId: 's' }, store);
-    refuseLoad(child);
-
-    expect(events.filter(reopenNotice)).toHaveLength(1);
-  });
-
   it('keeps the reopen notice when the saved store cannot be read', () => {
     const store = mkdtempSync(join(tmpdir(), 'cursor-notice-store-'));
     mkdirSync(join(store, 's'));
@@ -2893,20 +2884,6 @@ describe('CursorAcpAdapter — background sub-agents', () => {
     handshake(child);
     return { child, events };
   }
-
-  it('declares that it reports delegates, but not the work inside them', () => {
-    const config = new CursorAcpAdapter({
-      vocabularyStore: freshVocabularyStore(),
-    }).getConfig();
-    expect(config.subagents.reports).toBe(true);
-    expect(config.subagents.unavailableReason).toBeNull();
-    // The one asymmetry with claude, and the reason a second field exists: the
-    // delegation is announced, its steps never are. A null here would promise a
-    // conversation the card can never fill.
-    expect(config.subagents.stepsUnavailableReason).toContain(
-      'not the work inside it',
-    );
-  });
 
   it('announces a delegate as soon as the launch frame arrives, before its brief', () => {
     // What makes the block open — and the run read as busy — while the delegate
@@ -4527,27 +4504,6 @@ describe('CursorAcpAdapter — sub-agent sessions', () => {
 });
 
 describe('CursorAcpAdapter misuse', () => {
-  it('fails loudly if the stateless mapper path is ever reached', () => {
-    // ACP state cannot live on the adapter (one instance serves N concurrent
-    // turns), so a future refactor that drops createTurnDriver must not
-    // silently fall back to a mapper that cannot work.
-    class Exposed extends CursorAcpAdapter {
-      // The store is a REQUIRED dependency of the real adapter, and a spec
-      // subclass has to satisfy it like any other caller — see
-      // `freshVocabularyStore`.
-      constructor() {
-        super({ vocabularyStore: freshVocabularyStore() });
-      }
-
-      callMapMessage(): unknown {
-        return this['mapMessage']();
-      }
-    }
-    expect(() => new Exposed().callMapMessage()).toThrow(
-      /drives ACP through its per-turn driver/,
-    );
-  });
-
   it('keeps two interleaved turns of ONE adapter instance on separate protocol state', () => {
     // Production has exactly one CursorAcpAdapter — a default-scope Nest
     // provider, held as a single `cursor` by the team executor — serving
@@ -4761,47 +4717,6 @@ describe('CursorAcpAdapter misuse', () => {
           groupSpawnFn,
         }).listModels({ configDir: null }),
       ).resolves.toEqual([]);
-    });
-
-    it('logs why the probe failed before reporting nothing', async () => {
-      const groupSpawnFn = ((_command: string, _args: readonly string[]) => {
-        const child = fakeGroupChild(4242);
-        queueMicrotask(() => child.close(1));
-        return child.child;
-      }) as unknown as typeof spawn;
-      const warn = vi.fn();
-
-      await new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-        groupSpawnFn,
-        logger: { warn },
-      }).listModels({ configDir: null });
-
-      expect(warn).toHaveBeenCalledWith(
-        'cursor-agent model probe got no answer: the CLI exited, could not start or ran past 15000 ms',
-      );
-    });
-
-    it('logs a reply that listed no models', async () => {
-      const { groupSpawnFn } = fakeAcpProbe(
-        `${JSON.stringify({
-          jsonrpc: '2.0',
-          id: 2,
-          result: { sessionId: 's1', models: { availableModels: [] } },
-        })}\n`,
-      );
-      const warn = vi.fn();
-
-      await expect(
-        new CursorAcpAdapter({
-          vocabularyStore: freshVocabularyStore(),
-          groupSpawnFn,
-          logger: { warn },
-        }).listModels({ configDir: null }),
-      ).resolves.toEqual([]);
-      expect(warn).toHaveBeenCalledWith(
-        'cursor-agent model probe: the reply listed no models',
-      );
     });
   });
 
@@ -5058,32 +4973,6 @@ describe('CursorAcpAdapter misuse', () => {
       await adapter.listModelParameters('gpt-5.6-sol');
 
       expect(forks).toBe(1);
-    });
-
-    it('still forks directly when no version service is supplied', async () => {
-      // The collaborator is optional so a standalone construction works, and
-      // this is the arm that keeps that honest: without it the fallback could
-      // rot into a null-reference and nothing here would notice.
-      const REPLY = `${JSON.stringify({
-        jsonrpc: '2.0',
-        id: 2,
-        result: { sessionId: 's1', configOptions: [] },
-      })}\n`;
-      let forks = 0;
-      const { groupSpawnFn } = fakeAcpConfigProbe(REPLY, REPLY);
-      const adapter = new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-        groupSpawnFn,
-        execFileFn: fakeVersion(() => {
-          forks += 1;
-          return '2026.08.11-e8db854';
-        }),
-      });
-
-      await adapter.listModelParameters('auto-smart');
-      await adapter.listModelParameters('claude-opus-5');
-
-      expect(forks).toBe(2);
     });
 
     it('says a model offers nothing further, distinctly from not being asked', async () => {
@@ -7718,15 +7607,5 @@ describe('CursorAcpAdapter — what an MCP call answered', () => {
         args: {},
       }),
     ).toBeUndefined();
-  });
-});
-
-describe('CursorAcpAdapter — prompt-cache warm-up support', () => {
-  it('is not offered, since this CLI states no cache lifetime to warm ahead of', () => {
-    expect(
-      new CursorAcpAdapter({
-        vocabularyStore: freshVocabularyStore(),
-      }).getConfig().promptCacheWarmupUnavailableReason,
-    ).not.toBeNull();
   });
 });

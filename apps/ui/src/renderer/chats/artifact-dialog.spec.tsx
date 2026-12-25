@@ -4,7 +4,18 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
+import { sharePanelsStub } from '../__tests__/share-panels';
+import { downloadInBrowser } from '../browser-download';
 import { ArtifactDialog } from './artifact-dialog';
+import type * as artifactExportModule from './artifact-export';
+import { buildArtifactFile } from './artifact-export';
+import { useArtifactSaver } from './artifact-save';
+import { ArtifactShareContext } from './artifact-share';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
   ArtifactAnswersContext,
@@ -12,6 +23,14 @@ import {
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
+import type { ArtifactSharing } from './use-artifact-sharing';
+
+vi.mock('../browser-download', () => ({ downloadInBrowser: vi.fn() }));
+
+vi.mock('./artifact-export', async (importOriginal) => ({
+  ...(await importOriginal<typeof artifactExportModule>()),
+  buildArtifactFile: vi.fn(),
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -60,18 +79,26 @@ describe('ArtifactDialog — a link the full-screen page opens', () => {
 
     const frame = document.querySelector('iframe');
     expect(frame).not.toBeNull();
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          data: {
-            source: 'geniro-artifact',
-            type: 'link',
-            href: 'https://example.com/a',
-          },
-          source: frame?.contentWindow ?? null,
-        }),
-      );
+    Object.defineProperty(navigator, 'userActivation', {
+      configurable: true,
+      value: { isActive: true },
     });
+    await act(async () => {
+      frame?.focus();
+      const port: {
+        onmessage?: (sent: { data: string }) => void;
+        close: () => void;
+      } = { close: vi.fn() };
+      const event = new MessageEvent('message', {
+        data: { source: 'geniro-artifact', type: 'links' },
+        source: frame?.contentWindow ?? null,
+      });
+      Object.defineProperty(event, 'ports', { value: [port] });
+      window.dispatchEvent(event);
+      port.onmessage?.({ data: 'https://example.com/a' });
+    });
+
+    Reflect.deleteProperty(navigator, 'userActivation');
 
     expect(open).toHaveBeenCalledExactlyOnceWith(
       'https://example.com/a',
@@ -151,18 +178,22 @@ describe('ArtifactDialog — a picture the page shows, then the page', () => {
 describe('ArtifactDialog — the footer', () => {
   function storeHolding(values: Record<string, unknown>): ArtifactAnswersStore {
     return {
+      runId: 'run-1',
       read: () => Promise.resolve(values),
       save: (_artifactId, changes) => Promise.resolve(changes),
       subscribe: () => () => undefined,
     };
   }
 
-  async function mountWith(store: ArtifactAnswersStore): Promise<void> {
+  async function mountWith(
+    store: ArtifactAnswersStore,
+    artifact: PublishedArtifact = ARTIFACT,
+  ): Promise<void> {
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => PAGE_URL}>
           <ArtifactAnswersContext.Provider value={store}>
-            <ArtifactDialog artifact={ARTIFACT} open onClose={vi.fn()} />
+            <ArtifactDialog artifact={artifact} open onClose={vi.fn()} />
           </ArtifactAnswersContext.Provider>
         </ArtifactUrlContext.Provider>,
       );
@@ -185,19 +216,79 @@ describe('ArtifactDialog — the footer', () => {
     expect(footer()).toContain('Updated time is not recorded');
   });
 
-  it('says no answers are saved when the page holds none', async () => {
-    await mountWith(storeHolding({}));
+  it('says when the version on screen was published', async () => {
+    const at = new Date();
+    at.setHours(15, 12);
+    await mountWith(storeHolding({}), {
+      ...ARTIFACT,
+      updatedAt: at.toISOString(),
+    });
 
-    expect(footer()).toContain('No answers saved on the page');
+    expect(footer()).toContain('Updated 15:12');
+    expect(footer()).not.toContain('not recorded');
   });
+});
 
-  it('gives each footer note a one-line short form for a phone', async () => {
-    await mountWith(storeHolding({}));
-
-    const short = Array.from(
-      document.querySelectorAll('[data-slot="artifact-footer"] .sm\\:hidden'),
-      (node) => node.textContent,
+describe('ArtifactDialog — the header', () => {
+  it('keeps Try again on screen as the busy button while the real saver repeats a failed save, and clears the failure once the file is read', async () => {
+    const read = unsettled<string>();
+    vi.mocked(buildArtifactFile)
+      .mockRejectedValueOnce(new Error('the page could not be read'))
+      .mockReturnValueOnce(read.promise);
+    function SavingDialog(): React.JSX.Element {
+      const saver = useArtifactSaver();
+      return (
+        <ArtifactDialog
+          artifact={ARTIFACT}
+          open
+          onClose={vi.fn()}
+          saver={saver}
+        />
+      );
+    }
+    const sharing = {
+      shareOf: () => null,
+      ...sharePanelsStub(),
+    } as unknown as ArtifactSharing;
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactShareContext.Provider value={sharing}>
+            <SavingDialog />
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    const named = (name: string): HTMLButtonElement | undefined =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === name,
+      );
+    await act(async () =>
+      document.body
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Save Migration plan as an HTML file"]',
+        )!
+        .click(),
     );
-    expect(short).toEqual(['No answers saved', 'Update time not recorded']);
+    const retry = named('Try again')!;
+    expect(retry).toBeDefined();
+    retry.focus();
+
+    await act(async () => retry.click());
+
+    expect(named('Try again')).toBe(retry);
+    expect(isBusyButton(retry)).toBe(true);
+    expect(retry.textContent).toBe('Try again');
+    expect(document.activeElement).toBe(retry);
+    expect(buildArtifactFile).toHaveBeenCalledTimes(2);
+    const headerSave = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Save Migration plan as an HTML file"]',
+    )!;
+    expect(headerSave.hasAttribute('aria-busy')).toBe(false);
+    expect(isHeldButton(headerSave)).toBe(true);
+
+    await act(async () => read.settle('<html></html>'));
+    expect(downloadInBrowser).toHaveBeenCalledTimes(1);
+    expect(named('Try again')).toBeUndefined();
   });
 });

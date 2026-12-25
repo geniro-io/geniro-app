@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { SettingsGroup, SettingsGroups } from './settings-group';
+import { SettingsGroup } from './settings-group';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -24,33 +24,6 @@ afterEach(() => {
 });
 
 describe('SettingsGroup', () => {
-  it('draws the explanation as the title tooltip, with no "?" after the title', () => {
-    act(() => {
-      root.render(
-        <SettingsGroups>
-          <SettingsGroup
-            title="Notifications"
-            description="How Geniro tells you an agent needs you."
-            hint="Banners come from macOS.">
-            <button type="button">Send a test</button>
-          </SettingsGroup>
-        </SettingsGroups>,
-      );
-    });
-
-    const section = container.querySelector('section');
-    expect(section?.getAttribute('aria-label')).toBe('Notifications');
-    const heading = section?.querySelector('h2');
-    expect(heading?.textContent).toBe('Notifications');
-    expect(heading?.getAttribute('title')).toBe('Banners come from macOS.');
-    expect(section?.textContent).toContain(
-      'How Geniro tells you an agent needs you.',
-    );
-    expect(
-      container.querySelector('button[aria-label="About Notifications"]'),
-    ).toBeNull();
-  });
-
   it('draws help as a "?" after the title that a press opens', () => {
     act(() => {
       root.render(
@@ -80,55 +53,20 @@ describe('SettingsGroup', () => {
     ).toBe('-1');
   });
 
-  it('draws the group actions at the right of its title row, above the rows', () => {
-    act(() => {
-      root.render(
-        <SettingsGroup
-          title="Entries"
-          actions={<button type="button">New entry</button>}>
-          <p data-testid="rows">rows</p>
-        </SettingsGroup>,
-      );
-    });
-
-    const actions = container.querySelector(
-      '[data-slot="settings-group-actions"]',
-    );
-    expect(actions?.textContent).toBe('New entry');
-    expect(actions?.closest('header')?.querySelector('h2')?.textContent).toBe(
-      'Entries',
-    );
-    expect(actions?.className).toContain('ml-auto');
-    expect(
-      actions!.compareDocumentPosition(
-        container.querySelector('[data-testid="rows"]')!,
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('lets the group actions wrap inside their own box, so a row wider than the page wraps instead of overflowing', () => {
+  it('keeps a wrapped line of the title row 11px below the line above it on a phone, clear of the "?" reach box', () => {
     act(() => {
       root.render(
         <SettingsGroup
           title="Servers"
-          actions={
-            <>
-              <button type="button">Re-check</button>
-              <button type="button">Add server</button>
-              <button type="button">Move from your CLIs…</button>
-            </>
-          }>
+          help="What the list holds."
+          actions={<button type="button">Add server</button>}>
           <p>rows</p>
         </SettingsGroup>,
       );
     });
 
-    const actions = container.querySelector(
-      '[data-slot="settings-group-actions"]',
-    );
-    expect(actions?.className).toContain('flex-wrap');
-    expect(actions?.className).toContain('max-w-full');
-    expect(actions?.className).toContain('min-w-0');
-    expect(actions?.className).not.toContain('shrink-0');
+    const header = container.querySelector('header')!;
+    expect(header.className).toContain('max-sm:gap-y-[11px]');
+    expect(header.className).toContain('gap-[8px]');
   });
 });

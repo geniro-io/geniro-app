@@ -58,12 +58,31 @@ export const WarningWithAction: Story = {
   },
 };
 
+/** It goes only with an answer to it, so it has no close button. */
+export const WithoutDismiss: Story = {
+  args: {
+    message:
+      'Couldn’t finish the text. The recording is kept; discarding it leaves the message as it is.',
+    action: RETRY,
+    onDismiss: undefined,
+  },
+};
+
 /** The message wraps inside the strip; the glyph and the controls stay on its first line. */
 export const LongMessage: Story = {
   args: {
     message:
       'daemon POST /v1/chats/run-42/messages failed (409): RUN_ARCHIVED — this chat has been archived and no longer accepts new messages until it is restored',
     action: RETRY,
+  },
+};
+
+/** A slash command moves to the next line whole instead of splitting at its hyphen. */
+export const WithCommand: Story = {
+  decorators: [(story) => <div className="w-[300px]">{story()}</div>],
+  args: {
+    message:
+      'Geniro sets Grok’s approval mode, so /always-approve is not passed to Grok. Change the mode with Geniro’s approval chip instead.',
   },
 };
 

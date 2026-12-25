@@ -22,17 +22,22 @@ import { ChatService } from '../../agents/services/chat.service';
 import { RunGroupsService } from '../../agents/services/run-groups.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import {
+  type CheckoutState,
+  checkoutStateOf,
+} from '../../agents/utils/repository-root';
+import {
   callsClosedBy,
   interruptionOf,
 } from '../../agents/utils/run-interruption';
 import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
+import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
 import { Run } from '../../runs/entity/run.entity';
-import { isTerminalRunStatus } from '../../runs/runs.types';
+import { isTerminalRunStatus, type TaskRunPlace } from '../../runs/runs.types';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TaskDao } from '../dao/task.dao';
@@ -62,9 +67,11 @@ import {
 } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import {
+  checkoutInstructions,
   composeTaskInstructions,
   composeTaskPrompt,
   tellsOfAttachedCard,
+  tellsOfCheckout,
 } from '../utils/task-prompt';
 import {
   scheduleFireFolder,
@@ -72,10 +79,22 @@ import {
   taskWorktreesRoot,
 } from '../utils/task-worktree';
 import { LabelInstructionsService } from './label-instructions.service';
+import {
+  TaskWorkplaceService,
+  workingThreadsText,
+} from './task-workplace.service';
 import { TasksService } from './tasks.service';
 
 /** A card's start with the folder its run works in, which the daemon decides. */
-type PlacedTaskRun = StartTaskRun & { cwd: string };
+type PlacedTaskRun = StartTaskRun & {
+  cwd: string;
+  /** The checkout it works in; null when it has a worktree of its own. */
+  inCheckout: CheckoutState | null;
+};
+
+function placeOf({ inCheckout }: PlacedTaskRun): TaskRunPlace {
+  return inCheckout === null ? 'worktree' : checkoutPlaceOf(inCheckout);
+}
 
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
@@ -93,7 +112,9 @@ interface NewRunSpec {
   groupId: string | null;
   taskInstructions: (kind: 'agent' | 'team') => string | undefined;
   /** The card the run works, or the project a cardless run belongs to. */
-  owner: { taskId: string; taskIdentifier?: string } | { projectId: string };
+  owner:
+    | { taskId: string; taskIdentifier?: string; workplace: TaskRunPlace }
+    | { projectId: string };
   startedBy: TaskRunStarter;
 }
 
@@ -145,6 +166,7 @@ export class TaskRunsService implements OnModuleInit {
     private readonly turnFolders: TurnFolderService,
     private readonly itemDao: ItemDao,
     private readonly bus: AgentEventBus,
+    private readonly workplaces: TaskWorkplaceService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() worktreesRoot?: string,
   ) {
@@ -184,6 +206,38 @@ export class TaskRunsService implements OnModuleInit {
     } finally {
       this.tasks.releaseStart(taskId);
     }
+  }
+
+  /**
+   * Delete a card, never from under an agent. One at work on it is stopped
+   * first when the caller asked for that, and the delete is refused otherwise,
+   * with nothing changed: a board that has not read the queue yet, or another
+   * agent, does not know. Every delete of a card comes through here.
+   */
+  async removeCard(
+    taskId: string,
+    stopAgent = false,
+  ): Promise<{ deleted: boolean }> {
+    if (this.tasks.isStarting(taskId)) {
+      throw new ConflictException(
+        'TASK_RUN_STARTING',
+        'an agent is being started on this task — delete it once it has started',
+      );
+    }
+    const task = await this.taskDao.getById(taskId, this.em.fork());
+    const run = task === null ? null : await this.queue.runAtWorkOn(task);
+    if (run !== null) {
+      if (!stopAgent) {
+        throw new ConflictException(
+          'TASK_AGENT_WORKING',
+          'an agent is working this task, so it was not deleted — stop the agent first, or delete the task on the board, which stops it',
+        );
+      }
+      await (run.teamId === null
+        ? this.chats.cancel(run.id)
+        : this.executor.cancel(run.id));
+    }
+    return this.tasks.remove(taskId);
   }
 
   /**
@@ -253,15 +307,82 @@ export class TaskRunsService implements OnModuleInit {
     }
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
-    const placed: PlacedTaskRun = {
-      ...input,
-      cwd: taskRunFolder(
+    const folder = task.folder ?? project.folder;
+    const inCheckout = await checkoutStateOf(folder);
+    if (!this.workplaces.usesCheckout(task, project, inCheckout)) {
+      if (input.checkout === true || input.branch === undefined) {
+        throw workplaceChanged(task);
+      }
+      const cwd = taskRunFolder(task.id, this.worktreesRoot);
+      return this.startPlaced(
         task,
-        project.folder,
-        input.branch,
-        this.worktreesRoot,
-      ),
-    };
+        project,
+        target,
+        { ...input, cwd, inCheckout: null },
+        found,
+        em,
+      );
+    }
+    if (input.checkout !== true) {
+      throw workplaceChanged(task);
+    }
+    return this.queued(`checkout:${inCheckout.root}`, async () => {
+      await this.assertCheckoutFree(task, inCheckout, input);
+      return this.startPlaced(
+        task,
+        project,
+        target,
+        { ...input, cwd: folder, inCheckout },
+        found,
+        em,
+      );
+    });
+  }
+
+  /**
+   * Refuse a start in a checkout another thread works in or that holds
+   * uncommitted changes, unless a person was shown both and confirmed.
+   */
+  private async assertCheckoutFree(
+    task: Task,
+    checkout: CheckoutState,
+    input: StartTaskRun,
+  ): Promise<void> {
+    if (
+      (input.startedBy ?? 'user') === 'user' &&
+      input.checkoutConfirmed === true
+    ) {
+      return;
+    }
+    const others = await this.workplaces.threadsAtWorkIn(
+      checkout.root,
+      task.runId,
+    );
+    const anyway = `and the task has no worktree of its own. ${capitalized(runTaskStep(task))} to start it anyway`;
+    if (others.length > 0) {
+      throw new ConflictException(
+        'TASK_CHECKOUT_BUSY',
+        `${capitalized(workingThreadsText(others))}, ${anyway}`,
+      );
+    }
+    if (checkout.repository && input.startDirty !== false) {
+      throw new ConflictException(
+        'TASK_CHECKOUT_NOT_CLEAN',
+        `Its folder ${input.startDirty === true ? 'has uncommitted changes' : 'may have uncommitted changes (git could not say)'}, ${anyway}`,
+      );
+    }
+  }
+
+  private async startPlaced(
+    task: Task,
+    project: Project,
+    target: ResolvedRunTarget,
+    placed: PlacedTaskRun,
+    found: RunEdge,
+    em: EntityManager,
+  ): Promise<TaskWire> {
+    const taskId = task.id;
+    const input: StartTaskRun = placed;
 
     // Read before the move below, so a failed lookup has no reservation to
     // undo.
@@ -295,7 +416,7 @@ export class TaskRunsService implements OnModuleInit {
     const resumed =
       target.kind === 'agent'
         ? await this.resume(task, placed, target, labelInstructions, em)
-        : await this.resumeTeam(task, placed, target, em);
+        : await this.resumeTeam(task, placed, target, labelInstructions, em);
     if (resumed !== null) {
       return resumed;
     }
@@ -321,8 +442,12 @@ export class TaskRunsService implements OnModuleInit {
         settings: input,
         groupId,
         taskInstructions: (kind) =>
-          composeTaskInstructions(labelInstructions, kind),
-        owner: { taskId: task.id, ...identifierOf(task, project) },
+          cardInstructions(labelInstructions, kind, placed),
+        owner: {
+          taskId: task.id,
+          ...identifierOf(task, project),
+          workplace: placeOf(placed),
+        },
         startedBy: input.startedBy ?? 'user',
       });
       runId = run.id;
@@ -540,7 +665,7 @@ export class TaskRunsService implements OnModuleInit {
       // create path's own reasoning: `recordRun` also writes the worktree and
       // branch this press prepared, and the settle path reads them.
       const wire = await this.recordRun(task.id, run.id, input);
-      await this.returnToWorktree(run, input);
+      await this.moveToWorkplace(run, input);
       // ONLY the fields that actually resolved, because `updateSettings`
       // branches on a key's PRESENCE and not on its value. A null carried
       // through is not "leave it alone" but an instruction: `configDir: null`
@@ -578,7 +703,7 @@ export class TaskRunsService implements OnModuleInit {
         // that changed respawns the thread's kept CLI process on this turn —
         // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
         // explicit press of Run, and is the only way the change can reach it.
-        taskInstructions: composeTaskInstructions(labelInstructions, 'agent'),
+        taskInstructions: cardInstructions(labelInstructions, 'agent', input),
       };
       // Before the send, which reads the run row for the turn.
       await this.chats.updateSettings(run.id, resolved);
@@ -591,17 +716,19 @@ export class TaskRunsService implements OnModuleInit {
   }
 
   /**
-   * Put a run its folder's deletion moved back into the worktree this press
-   * just cut for its card, before the turn reads the row.
+   * Put a run that works elsewhere where this press starts it, before the turn
+   * reads the row: the worktree just cut for its card, or its folder's checkout.
    */
-  private async returnToWorktree(
-    run: Run,
-    input: PlacedTaskRun,
-  ): Promise<void> {
-    await this.turnFolders.returnTo(run.id, input.cwd, {
-      startSha: input.startSha ?? null,
-      startDirty: input.startDirty ?? null,
-    });
+  private async moveToWorkplace(run: Run, input: PlacedTaskRun): Promise<void> {
+    await this.turnFolders.returnTo(
+      run.id,
+      input.cwd,
+      {
+        startSha: input.startSha ?? null,
+        startDirty: input.startDirty ?? null,
+      },
+      placeOf(input),
+    );
   }
 
   /**
@@ -629,6 +756,7 @@ export class TaskRunsService implements OnModuleInit {
     task: Task,
     input: PlacedTaskRun,
     target: ResolvedTeamTarget,
+    labelInstructions: string | null,
     em: EntityManager,
   ): Promise<TaskWire | null> {
     const run = await this.resumableRun(task, target, em);
@@ -644,7 +772,14 @@ export class TaskRunsService implements OnModuleInit {
       // them.
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
-      await this.returnToWorktree(run, input);
+      await this.moveToWorkplace(run, input);
+      if (input.inCheckout !== null || tellsOfCheckout(run.taskInstructions)) {
+        await this.runDao.setTaskInstructions(
+          run.id,
+          cardInstructions(labelInstructions, 'team', input),
+          em,
+        );
+      }
       await this.executor.putMembersInAuto(run.id);
       await this.executor.sendMessage(run.id, message);
       return wire;
@@ -854,7 +989,10 @@ export class TaskRunsService implements OnModuleInit {
   ): Promise<TaskWire> {
     return this.tasks.update(taskId, {
       runId,
-      branch: input.branch ?? null,
+      branch:
+        input.inCheckout === null
+          ? (input.branch ?? null)
+          : input.inCheckout.branch,
       worktreePath: input.cwd,
     });
   }
@@ -1119,6 +1257,31 @@ function isRunOf(run: Run, target: ResolvedRunTarget): boolean {
   return target.kind === 'team'
     ? run.teamId === target.teamSlug
     : run.teamId === null && run.agentKind === target.agentKind;
+}
+
+/** The card's option, or the worktree it kept, moved between the caller's read and this start. */
+function workplaceChanged(task: Task): ConflictException {
+  return new ConflictException(
+    'TASK_WORKPLACE_CHANGED',
+    `Whether task ${task.id} gets a worktree changed while it was starting — start it again`,
+  );
+}
+
+function cardInstructions(
+  labelInstructions: string | null,
+  kind: 'agent' | 'team',
+  { cwd, inCheckout }: PlacedTaskRun,
+): string {
+  return composeTaskInstructions(
+    labelInstructions,
+    kind,
+    null,
+    inCheckout === null ? null : checkoutInstructions(cwd, inCheckout),
+  );
+}
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The card's end of the run↔task edge — the three fields a start writes. */

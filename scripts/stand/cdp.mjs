@@ -5,20 +5,28 @@ import {
   cdpSession,
   clickTargetProbe,
   cssFinder,
-  isRendererTarget,
-  pageTargets,
   pointerClick,
+  REACH_PROBE,
+  summarizeReach,
   tap,
   textFinder,
 } from './lib.mjs';
+import {
+  LaunchRefused,
+  REFUSED_EXIT_CODE,
+  parseLaunchId,
+  proofTarget,
+  verifyLaunch,
+} from './launch.mjs';
 
-const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width|phone <px>[x<px>]] [cpu <rate>] <command> [then <command> …]
+const USAGE = `usage: node scripts/stand/cdp.mjs <launch id> [tab <n>] [width|phone <px>[x<px>]] [cpu <rate>] <command> [then <command> …]
   eval '<js>'            print the value of an expression (promises awaited)
   shot <file.png>        save the viewport
   click '<css>'          click the first visible, uncovered match with a real pointer
   text-click '<text>'    click what reads exactly <text> (its text, own text or aria-label), controls first: dialogs, then main, then the page
   reload                 reload ignoring the cache
   align                  list the centred rows on screen whose items' centres differ by more than 1px
+  reach                  list the controls on screen whose press area is under 40px either way (fields apart) and every invisible box that takes a neighbour's
   raw <Method> ['<json>'] any other CDP method
   width <w>[x<h>]        emulate a viewport <w> wide (and <h> tall) for the rest of this call, then wait for the layout to settle (0 clears); alone it prints the size
   phone <w>x<h>          the same as width, as a phone: a mobile viewport with touch input, so (pointer: coarse) matches
@@ -30,7 +38,11 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width|pho
   wait <ms>              pause, keeping the session
   preload '<js>'         reload with <js> run before the page's own scripts (for this load only)
   tab                    list the page targets with their index
-  tab <n> <command>      run <command> on the n-th page target (default: the renderer)`;
+  tab <n> <command>      run <command> on the n-th page target (default: the renderer, or a phone's page on its stand's gateway)
+<launch id> is the launchId boot.mjs or phone.mjs printed. Before every command (each one of a then chain too) the
+launch must still own its CDP port (the recorded pid and start time, the recorded browser) and its page must prove
+it (the app names that launch; a phone's page is served by its stand's app); otherwise nothing is sent, and the
+call exits ${REFUSED_EXIT_CODE}.`;
 
 const ALIGN_PROBE = `(() => {
   const shown = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -73,8 +85,8 @@ const TYPE_GAP_MS = 100;
 const TYPE_TAIL_MS = 1000;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const [, , portArg, ...argv] = process.argv;
-if (!portArg || !/^\d+$/.test(portArg) || argv.length === 0) {
+const [, , launchArg, ...argv] = process.argv;
+if (!launchArg || argv.length === 0) {
   console.error(USAGE);
   process.exit(2);
 }
@@ -176,6 +188,8 @@ async function run(session, command, args) {
     }
     case 'align':
       return JSON.stringify(await evaluate(ALIGN_PROBE), null, 2);
+    case 'reach':
+      return JSON.stringify(summarizeReach(await evaluate(REACH_PROBE)), null, 2);
     case 'raw': {
       if (!args[0]) throw new Error('raw needs a CDP method');
       return JSON.stringify(
@@ -188,9 +202,10 @@ async function run(session, command, args) {
 }
 
 async function main() {
+  const launchId = parseLaunchId(launchArg);
   const steps = [...argv];
-  const targets = await pageTargets(portArg);
-  let target = targets.find(isRendererTarget);
+  const { record, targets } = await verifyLaunch(launchId);
+  let target = proofTarget(record, targets);
   if (steps[0] === 'tab') {
     steps.shift();
     if (steps.length === 0) {
@@ -209,7 +224,9 @@ async function main() {
 
   const session = await cdpSession(target);
   const { call, evaluate } = session;
+  const verify = () => verifyLaunch(launchId, { session, targetId: target.id });
   try {
+    await verify();
     if (steps[0] === 'width' || steps[0] === 'phone') {
       const mobile = steps.shift() === 'phone';
       const [px, tall] = String(steps.shift()).split('x').map(Number);
@@ -256,6 +273,7 @@ async function main() {
     if (commands.length > 1 && commands[0].length === 0) commands.shift();
     for (const [command, ...args] of commands) {
       if (command === undefined) throw new Error('then needs a command after it');
+      await verify();
       console.log(await run(session, command, args));
     }
   } finally {
@@ -265,5 +283,5 @@ async function main() {
 
 main().catch((error) => {
   console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
+  process.exitCode = error instanceof LaunchRefused ? REFUSED_EXIT_CODE : 1;
 });

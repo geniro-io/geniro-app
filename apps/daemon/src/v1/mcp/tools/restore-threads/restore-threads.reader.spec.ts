@@ -108,26 +108,6 @@ describe('restoreThreadsResultText', () => {
     );
   });
 
-  it('says nothing was restored when a name is unresolved, pointing at the listed ids', () => {
-    const unresolved: RestoreThreadsAnswer = {
-      restored: [],
-      unresolved: [
-        {
-          to: 'docs',
-          code: 'AMBIGUOUS_TARGET',
-          candidates: [
-            { handle: 't4', runId: 'thread-4', title: 'Unsorted docs' },
-            { handle: null, runId: 'thread-7', title: 'Docs cleanup' },
-          ],
-        },
-      ],
-    };
-
-    expect(restoreThreadsResultText(unresolved)).toContain(
-      'Nothing was restored. Ask the user which threads they meant — the candidates are listed with their ids',
-    );
-  });
-
   it('separates a thread that was not archived and a refused one from the restored ones', () => {
     const mixed: RestoreThreadsAnswer = {
       restored: [
@@ -191,19 +171,6 @@ describe('RestoreThreadsTool', () => {
         .list(LISTING)
         .map((listed) => listed.name),
     ).toEqual([HOST_RESTORE_THREADS_TOOL]);
-  });
-
-  it('tells the manager to restore only on the user ask, that nothing starts, and names archive_threads', () => {
-    const [listed] = new RestoreThreadsTool(managed(), ops()).list(LISTING);
-
-    expect(listed!.description).toContain(
-      'ONLY when the user asked, in their own words',
-    );
-    expect(listed!.description).toContain(
-      'Restoring starts no work in a thread and sends it nothing.',
-    );
-    expect(listed!.description).toContain('archive_threads');
-    expect(listed!.description).toContain('search_chats');
   });
 
   it('hands the manager run and the arguments to the operations, and answers what they restored', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   aDiscoveredSource as aSource,
   aRegistryServer,
@@ -82,55 +83,19 @@ describe('movedStateOf', () => {
         .keyNeeded,
     ).toBe(false);
   });
-
-  it('reads a server as being checked only while a check of it is under way, whatever its sign-in, and a failed one as failed', () => {
-    for (const signIn of ['unknown', 'none', 'env_secrets'] as const) {
-      const checked = aRegistered({
-        signIn,
-        status: 'not_checked',
-        checking: true,
-      });
-      expect(movedStateOf(aDone({}), checked, EMPTY_STEP)).toMatchObject({
-        checking: true,
-        settled: null,
-      });
-      const left = aRegistered({ signIn, status: 'not_checked' });
-      expect(movedStateOf(aDone({}), left, EMPTY_STEP)).toMatchObject({
-        checking: false,
-        settled: left,
-      });
-    }
-    const failed = aRegistered({ status: 'failed' });
-    expect(movedStateOf(aDone({}), failed, EMPTY_STEP)).toMatchObject({
-      failed,
-      settled: null,
-    });
-  });
-
-  it('settles only once no sign-in, key or check is waited for', () => {
-    const ready = aRegistered({ status: 'ready' });
-    expect(movedStateOf(aDone({}), ready, EMPTY_STEP).settled).toBe(ready);
-    expect(
-      movedStateOf(aDone({ secretCount: 1 }), ready, EMPTY_STEP).settled,
-    ).toBeNull();
-    expect(
-      movedStateOf(
-        aDone({}),
-        aRegistered({ signIn: 'oauth', status: 'needs_sign_in' }),
-        EMPTY_STEP,
-      ).settled,
-    ).toBeNull();
-  });
 });
 
 describe('sourceLabels', () => {
   it('reads two default-profile copies of one CLI by their scope alone', () => {
-    const labels = sourceLabels([
-      aSource({ id: 'src-user', scope: 'user' }),
-      aSource({ id: 'src-project', scope: 'project' }),
-    ]);
+    const labels = sourceLabels(
+      [
+        aSource({ id: 'src-user', scope: 'user' }),
+        aSource({ id: 'src-project', scope: 'project' }),
+      ],
+      PUBLISHED_IDENTITIES,
+    );
 
-    expect(labels.get('src-user')).toBe('claude · user');
-    expect(labels.get('src-project')).toBe('claude · project');
+    expect(labels.get('src-user')).toBe('Claude · user');
+    expect(labels.get('src-project')).toBe('Claude · project');
   });
 });

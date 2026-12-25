@@ -39,6 +39,11 @@ const DOCUMENT = {
   reason: 'The user asked for it.',
 };
 
+/** A result without its line marking which document it speaks of, whose id is new on every run. */
+function unmarked(text: string): string {
+  return text.replace(/\nDocument #[0-9a-f]{8}\./, '');
+}
+
 describe("a team's knowledge from an ordinary chat", () => {
   let orm: MikroORM;
   let knowledge: KnowledgeService;
@@ -107,7 +112,7 @@ describe("a team's knowledge from an ordinary chat", () => {
     const answer = await tool.call(name, args, context);
     const [content] = answer.content;
     return {
-      text: content?.type === 'text' ? content.text : '',
+      text: unmarked(content?.type === 'text' ? content.text : ''),
       isError: answer.isError === true,
     };
   }
@@ -204,7 +209,10 @@ describe("a team's knowledge from an ordinary chat", () => {
     }
     expect(await all()).toEqual([]);
 
-    await call('background', 'knowledge_save', DOCUMENT);
+    await call('background', 'knowledge_save', {
+      ...DOCUMENT,
+      place: 'project',
+    });
     expect((await all()).map(({ place }) => place)).toEqual(['project:p1']);
   });
 
@@ -229,8 +237,21 @@ describe("a team's knowledge from an ordinary chat", () => {
   });
 
   it("files nothing in a project's default team, or any team, when the call names none", async () => {
-    await call('chat', 'knowledge_save', DOCUMENT);
-    await call('no-project', 'knowledge_save', DOCUMENT);
+    for (const run of ['chat', 'no-project']) {
+      expect(await call(run, 'knowledge_save', DOCUMENT)).toMatchObject({
+        isError: true,
+        text: expect.stringContaining(
+          'INVALID_DOCUMENT: say who reads it',
+        ) as string,
+      });
+    }
+    expect(await all()).toEqual([]);
+
+    await call('chat', 'knowledge_save', { ...DOCUMENT, place: 'project' });
+    await call('no-project', 'knowledge_save', {
+      ...DOCUMENT,
+      place: 'global',
+    });
 
     expect((await all()).map(({ place }) => place)).toEqual([
       'global',
@@ -301,13 +322,15 @@ describe("a team's knowledge from an ordinary chat", () => {
     expect(await all()).toEqual([]);
   });
 
-  it('refuses a second identical save and a change at a revision that moved', async () => {
+  it('answers a second identical save with the document it repeats, and refuses a change at a revision that moved', async () => {
     await call('chat', 'knowledge_save', { ...DOCUMENT, team: 'team-a' });
 
     expect(
-      (await call('chat', 'knowledge_save', { ...DOCUMENT, team: 'team-a' }))
-        .text,
-    ).toContain('An identical document already exists in this place');
+      await call('chat', 'knowledge_save', { ...DOCUMENT, team: 'team-a' }),
+    ).toEqual({
+      isError: false,
+      text: 'Already saved: `release-steps` (rev 1, team `team-a`) holds this text. Nothing new was written; use that handle.',
+    });
     expect(
       (
         await call('chat', 'knowledge_save', {

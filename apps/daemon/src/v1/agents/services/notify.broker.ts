@@ -9,16 +9,18 @@ import type { Subscription } from 'rxjs';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
   HostNotifyOutcome,
+  HostRowWire,
   ItemWire,
   RowOrigin,
   UserFlag,
   UserFlagPayload,
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
+import { ThreadMessageDao } from '../dao/thread-message.dao';
 import { asRecord } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
 import { originFields } from '../utils/row-origin';
-import { writeUserFlag } from '../utils/user-flag';
+import { readUserFlag, writeUserFlag } from '../utils/user-flag';
 import { AgentEventBus } from './agent-events.bus';
 import { HostSinkBroker } from './host-sink.broker';
 
@@ -62,13 +64,23 @@ function isUserMessageToThread(item: ItemWire): boolean {
   );
 }
 
+/** The messages from other threads a row says its agent now has; none for any other row. */
+function receivedMessageIds(item: ItemWire): string[] {
+  const { threadMessages } =
+    item.kind === 'system'
+      ? ((asRecord(item.payload) ?? {}) as Pick<HostRowWire, 'threadMessages'>)
+      : {};
+  return (threadMessages ?? []).map((message) => message.id);
+}
+
 /**
  * `notify_user`: the agent with a request for the user raises a flag on
  * its thread — a `user_flag` row, drawn where it was raised, and the run's
  * standing flag (`Run.userFlag`), announced on `run_status` with the message
  * for the system notification. The flag stands, whatever monitors or commands
- * the thread left running, until the user writes to the thread or dismisses
- * its card ({@link clear}). Writes of one run are serialized.
+ * the thread left running, until the user writes to the thread, their answer
+ * reaches it through the command center's manager, or they dismiss its card
+ * ({@link clear}). Writes of one run are serialized.
  */
 @Injectable()
 export class NotifyBroker
@@ -82,6 +94,7 @@ export class NotifyBroker
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly bus: AgentEventBus,
+    private readonly messages: ThreadMessageDao,
   ) {
     super();
   }
@@ -90,6 +103,11 @@ export class NotifyBroker
     this.subscription = this.bus.all().subscribe(({ runId, item }) => {
       if (isUserMessageToThread(item)) {
         void this.clear(runId);
+        return;
+      }
+      const messageIds = receivedMessageIds(item);
+      if (messageIds.length > 0) {
+        void this.clearAnswered(runId, messageIds);
       }
     });
   }
@@ -133,12 +151,57 @@ export class NotifyBroker
     );
   }
 
-  /** Lower the run's flag, if one stands, and announce it. Never throws. */
-  async clear(runId: string): Promise<void> {
+  /** Lower the run's flag, if one stands (only the one raised at `seq`, when given), and announce it. Never throws. */
+  async clear(runId: string, seq?: number): Promise<void> {
+    await this.lower(
+      runId,
+      seq === undefined ? null : async (flag) => flag?.seq === seq,
+    );
+  }
+
+  /**
+   * The agent received messages from other threads. The command center's
+   * manager passes on the user's own words, so they answer the flag that stood
+   * when they were sent; one raised since stays.
+   */
+  private async clearAnswered(
+    runId: string,
+    messageIds: readonly string[],
+  ): Promise<void> {
+    await this.lower(runId, async (flag) => {
+      if (flag === null) {
+        return false;
+      }
+      const em = this.em.fork();
+      const raisedAt = Date.parse(flag.at);
+      for (const message of await this.messages.listByIds(messageIds, em)) {
+        const sender = await this.runDao.getById(message.fromRunId, em);
+        if (
+          sender?.commandCenter === true &&
+          message.createdAt.getTime() >= raisedAt
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }
+
+  private async lower(
+    runId: string,
+    only: ((flag: UserFlag | null) => Promise<boolean>) | null,
+  ): Promise<void> {
     try {
-      const cleared = await this.writes.run(runId, () =>
-        this.runDao.clearUserFlag(runId, this.em.fork()),
-      );
+      const cleared = await this.writes.run(runId, async () => {
+        const em = this.em.fork();
+        if (
+          only !== null &&
+          !(await only(readUserFlag(await this.runDao.userFlagOf(runId, em))))
+        ) {
+          return false;
+        }
+        return this.runDao.clearUserFlag(runId, em);
+      });
       if (cleared) {
         this.bus.publishRunStatus({ runId, status: null, flag: null });
       }

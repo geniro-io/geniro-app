@@ -8,6 +8,7 @@ import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.r
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
+import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { RunOutcomeHistoryService } from '../../agents/services/run-outcome-history.service';
@@ -54,6 +55,7 @@ describe('an outcome recorded again after the user answered', () => {
       {} as PullRequestCaptureService,
       bus,
       {} as ChatArtifactsService,
+      new GoalWritersBroker(),
     );
     broker.register('thread', 'agent', {
       persistItem: async (_member, kind, role, payload) => {

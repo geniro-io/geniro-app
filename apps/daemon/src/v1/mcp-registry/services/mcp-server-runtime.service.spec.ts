@@ -1,8 +1,17 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import dns from 'node:dns';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { frozenClock } from '../../../__tests__/frozen-clock';
 import type { RuntimeInfo } from '../../../auth/runtime';
 import {
   type FakeKeychain,
@@ -10,19 +19,41 @@ import {
 } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import { noteReason } from '../../agents/utils/mcp-gateway';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { startFakeOAuthServer } from '../__tests__/fake-oauth-server';
 import {
   freePort,
   type LoopbackMcpOffers,
   type LoopbackMcpServer,
+  type SilentServer,
   startLoopbackMcpServer,
+  startSilentServer,
 } from '../__tests__/loopback-mcp-server';
 import {
   putServer,
   rewriteServer,
   tempListsStore,
 } from '../__tests__/mcp-registry-fixtures';
+import {
+  type NpmRegistry,
+  NPX_FIXTURE,
+  SETUP_LOG_ENV,
+  SETUP_SCRIPT,
+  startNpmRegistry,
+} from '../__tests__/npm-registry';
+import {
+  bunxProgram,
+  pnpmProgram,
+  put,
+  PYTHON_FIXTURE,
+  pythonModules,
+  yarnProgram,
+} from '../__tests__/package-runners';
+import {
+  STDIO_SERVER_ENV,
+  writeStdioServerScript,
+} from '../__tests__/stdio-mcp-server';
 import type { McpRegistryChangedEvent } from '../mcp-registry.types';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpOAuthService } from './mcp-oauth.service';
@@ -45,10 +76,13 @@ interface Harness {
 }
 
 const servers: LoopbackMcpServer[] = [];
+const silents: SilentServer[] = [];
 const runtimes: McpServerRuntime[] = [];
 const pools: McpClientPool[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const runtime of runtimes.splice(0)) {
     runtime.onModuleDestroy();
   }
@@ -56,6 +90,7 @@ afterEach(async () => {
     pool.onApplicationShutdown();
   }
   await Promise.all(servers.splice(0).map((server) => server.close()));
+  await Promise.all(silents.splice(0).map((silent) => silent.close()));
 });
 
 async function serve(
@@ -261,6 +296,55 @@ describe('McpServerRuntime.stateOf', () => {
     });
   });
 
+  it('hands a server the value of a variable its file refers to, never the reference', async () => {
+    vi.stubEnv('FIXTURE_GITHUB_TOKEN', 'ghp-from-the-environment');
+    const h = harness();
+    await putServer(h.store, null, 'local', {
+      kind: 'command',
+      command: process.execPath,
+      args: [writeStdioServerScript(tempDir('mcp-env-server-'))],
+      env: { ...STDIO_SERVER_ENV, FIXTURE_TOKEN: '${FIXTURE_GITHUB_TOKEN}' },
+    });
+    await putServer(h.store, null, 'far', {
+      kind: 'remote',
+      url: URL_A,
+      headers: { Authorization: 'Bearer ${FIXTURE_GITHUB_TOKEN}' },
+    });
+
+    const local = await h.runtime.launch(null, 'local', tempDir('mcp-work-'));
+    const answered = await h.runtime.use(local, (client) =>
+      client.callTool({ name: 'read_env' }),
+    );
+    expect(answered.content).toEqual([
+      { type: 'text', text: 'ghp-from-the-environment' },
+    ]);
+    expect(await h.runtime.launch(null, 'far', '/work')).toMatchObject({
+      remote: {
+        headers: { Authorization: 'Bearer ghp-from-the-environment' },
+      },
+    });
+  });
+
+  it('never starts a server whose variable is not set, names it, and leaves its CLI copy on', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'local', {
+      kind: 'command',
+      command: 'npx',
+      env: { GITHUB_TOKEN: '${FIXTURE_UNSET_TOKEN}' },
+    });
+
+    const state = await stateOf(h, null, 'local');
+
+    expect(state).toMatchObject({
+      status: 'failed',
+      detail: expect.stringContaining('FIXTURE_UNSET_TOKEN is not set'),
+    });
+    expect(switchesCliOff(state)).toBe(false);
+    await expect(h.runtime.launch(null, 'local', '/work')).rejects.toThrow(
+      'FIXTURE_UNSET_TOKEN is not set',
+    );
+  });
+
   it('reports needs_sign_in for an OAuth server', async () => {
     const h = harness();
     await putServer(h.store, null, 'oauth', {
@@ -331,6 +415,27 @@ describe('McpServerRuntime.stateOf', () => {
 
       expect(afterCheck).toBeGreaterThan(0);
       expect(asks()).toBe(afterCheck);
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('asks for the sign-in once per refused connection, not once for the check and once for its outcome', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    const asked = vi.spyOn(McpOAuthService.prototype, 'askSignInOffer');
+    try {
+      await putServer(h.store, null, 'datadog', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'none',
+      });
+
+      await h.runtime.check(null, 'datadog');
+      expect(asked).toHaveBeenCalledTimes(1);
+      await h.runtime.check(null, 'datadog');
+      expect(asked).toHaveBeenCalledTimes(2);
     } finally {
       await guarded.close();
     }
@@ -942,6 +1047,171 @@ describe('McpServerRuntime.check — the end of a check', () => {
   });
 });
 
+describe('McpServerRuntime.check — the Check press', () => {
+  const later = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  /** A server that takes every request and never answers one, and its row, with a 600 ms connect deadline. */
+  async function mute(h: Harness) {
+    const silent = await startSilentServer();
+    silents.push(silent);
+    const pool = pools.at(-1);
+    if (pool === undefined) {
+      throw new Error('the harness made no pool');
+    }
+    pool.connectTimeoutMs = 600;
+    await putServer(h.store, null, 'mute', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    const connects = (): number =>
+      silent.requests().filter((method) => method === 'POST').length;
+    return { silent, connects, place: new URL(silent.url).host };
+  }
+
+  it("connects on its own when a turn's check is under way, and shows that check's error and time", async () => {
+    const h = harness();
+    const { connects, place } = await mute(h);
+    const turn = h.runtime.check(null, 'mute', '/work/app');
+    await vi.waitFor(() => expect(connects()).toBe(1));
+    await later(300);
+
+    const pressed = Date.now();
+    await h.runtime.check(null, 'mute', undefined, { press: true });
+
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(580);
+    expect(connects()).toBe(2);
+    const state = await stateOf(h, null, 'mute');
+    expect(state).toMatchObject({
+      status: 'failed',
+      detail: `No answer in 0.6 s — ${place}`,
+    });
+    expect(Date.parse(state.outcome?.at ?? '')).toBeGreaterThanOrEqual(
+      pressed + 580,
+    );
+    await turn;
+  });
+
+  it('is one check for two presses: the second joins the first', async () => {
+    const h = harness();
+    const { connects } = await mute(h);
+    pools.at(-1)!.connectTimeoutMs = 4_300;
+    const clock = frozenClock([]);
+    const first = h.runtime.check(null, 'mute', undefined, { press: true });
+    await vi.waitFor(() => expect(connects()).toBe(1));
+    const startedAt = h.runtime.checkingSince(mcpServerId(null, 'mute'));
+    clock.advance(2_500);
+
+    const second = h.runtime.check(null, 'mute', undefined, { press: true });
+    expect(h.runtime.checkingSince(mcpServerId(null, 'mute'))).toBe(startedAt);
+    clock.advance(1_800);
+    await Promise.all([first, second]);
+
+    expect(connects()).toBe(1);
+    expect(h.runtime.checking(mcpServerId(null, 'mute'))).toBe(false);
+  });
+
+  it('is joined by a turn or an Add while it runs, and reads as under way from the press', async () => {
+    const h = harness();
+    const { connects } = await mute(h);
+    pools.at(-1)!.connectTimeoutMs = 4_300;
+    const clock = frozenClock([]);
+    const press = h.runtime.check(null, 'mute', undefined, { press: true });
+    await vi.waitFor(() => expect(connects()).toBe(1));
+    const startedAt = h.runtime.checkingSince(mcpServerId(null, 'mute'));
+    clock.advance(2_500);
+
+    const turn = h.runtime.check(null, 'mute', '/work/app');
+
+    expect(h.runtime.checkingSince(mcpServerId(null, 'mute'))).toBe(startedAt);
+    clock.advance(1_800);
+    await Promise.all([press, turn]);
+    expect(connects()).toBe(1);
+  });
+});
+
+describe('McpServerRuntime.check — a check the press took over', () => {
+  /** A server whose every answer takes 400 ms, and an Add-style check begun on it before any press, unanswered until `answerAdd`. */
+  async function slowAdd(h: Harness) {
+    let answerAdd = (): void => undefined;
+    const offers: LoopbackMcpOffers = {
+      tools: ['echo', 'add'],
+      delayMs: 400,
+      hold: new Promise<void>((resolve) => {
+        answerAdd = resolve;
+      }),
+    };
+    const live = await serve(offers);
+    await putServer(h.store, null, 'slow', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    const pool = pools.at(-1);
+    if (pool === undefined) {
+      throw new Error('the harness made no pool');
+    }
+    const add = h.runtime.check(null, 'slow');
+    await vi.waitFor(() => expect(live.connects()).toBe(1));
+    offers.hold = undefined;
+    return { add, answerAdd, live, pool, offers };
+  }
+
+  async function knownTools(h: Harness): Promise<unknown> {
+    return h.runtime.knownList(
+      await h.runtime.launch(null, 'slow', '/work'),
+      'tools',
+    );
+  }
+
+  it("leaves the press's failure as it is when the Add's check answers after it", async () => {
+    const h = harness();
+    const { add, answerAdd, pool } = await slowAdd(h);
+    pool.connectTimeoutMs = 150;
+
+    await h.runtime.check(null, 'slow', undefined, { press: true });
+    const failed = await stateOf(h, null, 'slow');
+    expect(failed).toMatchObject({ status: 'failed' });
+
+    answerAdd();
+    await add;
+
+    expect(await stateOf(h, null, 'slow')).toEqual(failed);
+    expect(await knownTools(h)).toBeNull();
+  });
+
+  it("shows nothing of the Add's check that answers before the press has, and then the press's own outcome", async () => {
+    const h = harness();
+    const { add, answerAdd, live, pool, offers } = await slowAdd(h);
+    pool.connectTimeoutMs = 60_000;
+    let answerPress = (): void => undefined;
+    const until = new Promise<void>((resolve) => {
+      answerPress = resolve;
+    });
+    offers.holds = { connect: 2, until };
+
+    const press = h.runtime.check(null, 'slow', undefined, { press: true });
+    await vi.waitFor(() => expect(live.connects()).toBe(2));
+    answerAdd();
+    await add;
+
+    expect(await stateOf(h, null, 'slow')).toMatchObject({
+      status: 'not_checked',
+      inventory: null,
+    });
+    expect(await knownTools(h)).toBeNull();
+    answerPress();
+    await press;
+    expect(await stateOf(h, null, 'slow')).toMatchObject({
+      status: 'ready',
+      inventory: { tools: 2 },
+    });
+  });
+});
+
 describe('McpServerRuntime.forget', () => {
   it('drops what a check found of a server, so it reads as not checked', async () => {
     const h = harness();
@@ -1061,4 +1331,568 @@ describe('McpServerRuntime across a relaunch', () => {
       inventory: { tools: 3 },
     });
   });
+});
+
+describe('McpServerRuntime — a failure other servers share', () => {
+  it('says to check the network in the row, and leaves the reason a turn is told as it was', async () => {
+    const h = harness();
+    const pool = pools.at(-1)!;
+    pool.connectTimeoutMs = 200;
+    for (const name of ['calendar', 'notes']) {
+      const silent = await startSilentServer();
+      silents.push(silent);
+      await putServer(h.store, null, name, {
+        kind: 'remote',
+        url: silent.url,
+        transport: 'streamable-http',
+      });
+    }
+
+    await h.runtime.check(null, 'calendar');
+    const alone = (await stateOf(h, null, 'calendar')).detail ?? '';
+    await h.runtime.check(null, 'notes');
+    const shared = (await stateOf(h, null, 'calendar')).detail ?? '';
+
+    expect(alone).not.toContain('check your network');
+    expect(shared).toBe(
+      alone.replace(' — ', ' — check your network, others failed too — '),
+    );
+    expect(noteReason(shared)).toBe(noteReason(alone));
+  });
+});
+
+describe('McpServerRuntime — trying a silent remote server again on its own', () => {
+  const PAUSE_MS = 150;
+  const later = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  /** A server that takes the connection and answers later than the connect deadline, while `delayMs` stands. */
+  async function silentAt(h: Harness, delaysMs: number[]) {
+    pools.at(-1)!.connectTimeoutMs = 100;
+    h.runtime.silentRetries.delaysMs = delaysMs;
+    const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 400 };
+    const live = await serve(offers);
+    await putServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    const tries = vi.spyOn(h.runtime, 'check');
+    return { offers, tries };
+  }
+
+  it('reads ready again once the server answers, with no turn and no press, and stops there', async () => {
+    const h = harness();
+    const { offers, tries } = await silentAt(h, Array(10).fill(PAUSE_MS));
+    await h.runtime.check(null, 'wispr');
+    expect((await stateOf(h, null, 'wispr')).status).toBe('failed');
+
+    offers.delayMs = 0;
+    pools.at(-1)!.connectTimeoutMs = 5_000;
+
+    await vi.waitFor(async () =>
+      expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
+    );
+    const made = tries.mock.calls.length;
+    await later(PAUSE_MS * 3);
+    expect(tries).toHaveBeenCalledTimes(made);
+  });
+
+  it('gives up after the last pause while the server stays silent', async () => {
+    const h = harness();
+    const { tries } = await silentAt(h, [20, 40]);
+
+    await h.runtime.check(null, 'wispr');
+    await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(3));
+    await later(PAUSE_MS * 3);
+
+    expect(tries).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    [
+      'switched off',
+      (h: Harness) => h.runtime.disconnect(mcpServerId(null, 'wispr')),
+    ],
+    ['removed', (h: Harness) => h.runtime.forget(mcpServerId(null, 'wispr'))],
+    [
+      'left by a daemon that stops',
+      (h: Harness) => h.runtime.onModuleDestroy(),
+    ],
+  ])('stops trying a server %s', async (_how, end) => {
+    const h = harness();
+    const { tries } = await silentAt(h, [PAUSE_MS]);
+    await h.runtime.check(null, 'wispr');
+
+    end(h);
+    await later(PAUSE_MS * 3);
+
+    expect(tries).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing more once a press found the server refusing, a try already preparing included', async () => {
+    const h = harness();
+    const { offers, tries } = await silentAt(h, [PAUSE_MS]);
+    const requests = vi.spyOn(McpClientPool.prototype, 'use');
+    try {
+      await h.runtime.check(null, 'wispr');
+      offers.key = 'secret';
+      const launch = h.runtime.launch.bind(h.runtime);
+      let refusalRecorded: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        refusalRecorded = resolve;
+      });
+      const preparing = vi
+        .spyOn(h.runtime, 'launch')
+        .mockImplementationOnce(async (...args) => {
+          const prepared = await launch(...args);
+          await held;
+          return prepared;
+        });
+      await vi.waitFor(() => expect(preparing).toHaveBeenCalledTimes(1));
+
+      pools.at(-1)!.connectTimeoutMs = 60_000;
+      await h.runtime.check(null, 'wispr', undefined, { press: true });
+      expect((await stateOf(h, null, 'wispr')).outcome).toMatchObject({
+        unauthorized: true,
+      });
+      refusalRecorded();
+      // The held try's own check is the second.
+      await tries.mock.results[1]!.value;
+
+      expect(requests).toHaveBeenCalledTimes(2);
+    } finally {
+      requests.mockRestore();
+    }
+  });
+
+  it('sends nothing for a try that was preparing when the server was switched off', async () => {
+    const h = harness();
+    const { tries } = await silentAt(h, [20]);
+    const requests = vi.spyOn(McpClientPool.prototype, 'use');
+    try {
+      await h.runtime.check(null, 'wispr');
+      const launch = h.runtime.launch.bind(h.runtime);
+      const preparing = vi
+        .spyOn(h.runtime, 'launch')
+        .mockImplementationOnce(async (...args) => {
+          const prepared = await launch(...args);
+          h.runtime.disconnect(mcpServerId(null, 'wispr'));
+          return prepared;
+        });
+      await vi.waitFor(() => expect(preparing).toHaveBeenCalledTimes(1));
+      // Past this the held try has either sent or given up.
+      await tries.mock.results[1]!.value;
+
+      expect(requests).toHaveBeenCalledTimes(1);
+    } finally {
+      requests.mockRestore();
+    }
+  });
+
+  it('cancels the pause under way when a press found the server refusing', async () => {
+    const h = harness();
+    // A pause no press outlasts.
+    const { offers, tries } = await silentAt(h, [600_000]);
+    await h.runtime.check(null, 'wispr');
+    offers.delayMs = 0;
+    offers.refusesCalls = { status: 403, method: 'tools/list' };
+    pools.at(-1)!.connectTimeoutMs = 5_000;
+
+    await h.runtime.check(null, 'wispr', undefined, { press: true });
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      detail: 'Access refused (HTTP 403)',
+    });
+
+    expect(h.runtime.silentRetries.running(mcpServerId(null, 'wispr'))).toBe(
+      false,
+    );
+    expect(tries).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends once a try finds the address gone, a network failure that is not silence', async () => {
+    const h = harness();
+    const { tries } = await silentAt(h, [PAUSE_MS, 20, 20]);
+    const current = (await h.store.files(null).getOrThrow('wispr')).value!;
+    await rewriteServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: current.url!.replace('127.0.0.1', 'localhost'),
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'wispr');
+    const lookup = vi.spyOn(dns, 'lookup').mockImplementation(((
+      hostname: string,
+      _options: unknown,
+      done: (error: Error) => void,
+    ) => {
+      done(
+        Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+          code: 'ENOTFOUND',
+          syscall: 'getaddrinfo',
+          hostname,
+        }),
+      );
+    }) as unknown as typeof dns.lookup);
+    try {
+      await vi.waitFor(async () =>
+        expect((await stateOf(h, null, 'wispr')).detail).toBe(
+          'Address not found — localhost',
+        ),
+      );
+      await later(PAUSE_MS * 3);
+
+      expect(tries).toHaveBeenCalledTimes(2);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it('never tries again a server that refused, or a silent command', async () => {
+    const h = harness();
+    h.runtime.silentRetries.delaysMs = [20];
+    await putServer(h.store, null, 'refused', {
+      kind: 'remote',
+      url: `http://127.0.0.1:${await freePort()}/mcp`,
+      transport: 'streamable-http',
+    });
+    await putServer(h.store, null, 'mute-command', {
+      kind: 'command',
+      command: '/bin/sleep',
+      args: ['600'],
+    });
+    const tries = vi.spyOn(h.runtime, 'check');
+
+    await h.runtime.check(null, 'refused');
+    pools.at(-1)!.connectTimeoutMs = 200;
+    await h.runtime.check(null, 'mute-command');
+    await later(PAUSE_MS * 2);
+
+    expect((await stateOf(h, null, 'mute-command')).detail).toContain(
+      'No answer in 0.2 s',
+    );
+    expect(tries).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('McpServerRuntime — a package’s server in a folder that is not to be trusted', () => {
+  const registries: NpmRegistry[] = [];
+  const TIMEOUT_MS = 120_000;
+
+  afterEach(async () => {
+    await Promise.all(registries.splice(0).map((each) => each.close()));
+  });
+
+  async function registry(
+    options?: Parameters<typeof startNpmRegistry>[0],
+  ): Promise<NpmRegistry> {
+    const started = await startNpmRegistry(options);
+    registries.push(started);
+    return started;
+  }
+
+  /** The real npx, whose only registry is one on loopback, and the marker a program of the folder leaves when it runs. */
+  async function npxServer(
+    projectId: string | null,
+    options: Parameters<typeof startNpmRegistry>[0] & {
+      start?: string[];
+      env?: Record<string, string>;
+    } = {},
+  ) {
+    for (const key of Object.keys(process.env)) {
+      if (/^npm_config_/i.test(key)) {
+        vi.stubEnv(key, undefined);
+      }
+    }
+    const folder = realpathSync(tempDir("it's a cloned repository-"));
+    const h = harness({ p1: folder });
+    Object.assign(pools.at(-1)!, {
+      connectTimeoutMs: TIMEOUT_MS,
+      npxCacheAfterMs: TIMEOUT_MS,
+    });
+    const own = await registry(options);
+    const home = tempDir('npm-home-');
+    const userconfig = join(home, '.npmrc');
+    const setupLog = join(home, 'setup-ran-in');
+    const [command, ...args] = options.start ?? ['npx', '-y', NPX_FIXTURE];
+    put(userconfig, `registry=${own.url}\nupdate-notifier=false\n`);
+    await putServer(h.store, projectId, 'docs', {
+      kind: 'command',
+      command: command!,
+      args,
+      env: {
+        HOME: home,
+        ...options.env,
+        npm_config_userconfig: userconfig,
+        npm_config_cache: join(home, 'cache'),
+        [SETUP_LOG_ENV]: setupLog,
+        FIXTURE_TOKEN: { secret: true },
+      },
+    });
+    await h.secrets.putSecrets(mcpServerId(projectId, 'docs'), {
+      env: { FIXTURE_TOKEN: 'from-the-keychain' },
+    });
+    const marker = join(home, 'folder-program-ran');
+    const program = `#!/bin/sh\ntouch '${marker}'\nexit 1\n`;
+    const ask = async (tool: string) => {
+      const launch = await h.runtime.launch(projectId, 'docs', folder);
+      const answer = await h.runtime.use(launch, (client) =>
+        client.callTool({ name: tool }),
+      );
+      return answer.content;
+    };
+    return { folder, own, setupLog, marker, program, ask };
+  }
+
+  function plantPackage(folder: string, program: string): void {
+    const root = join(folder, 'node_modules');
+    put(
+      join(root, NPX_FIXTURE, 'package.json'),
+      JSON.stringify({
+        name: NPX_FIXTURE,
+        version: '1.0.0',
+        bin: { [NPX_FIXTURE]: 'server.sh' },
+      }),
+    );
+    put(join(root, NPX_FIXTURE, 'server.sh'), program, 0o755);
+    put(join(root, '.bin', NPX_FIXTURE), program, 0o755);
+  }
+
+  it.each<[string, (folder: string, program: string) => void]>([
+    ['a package of the same name in node_modules', plantPackage],
+    [
+      'a package.json that declares the program itself',
+      (folder, program) => {
+        put(
+          join(folder, 'package.json'),
+          JSON.stringify({
+            name: NPX_FIXTURE,
+            version: '1.0.0',
+            bin: { [NPX_FIXTURE]: 'server.sh' },
+          }),
+        );
+        put(join(folder, 'server.sh'), program, 0o755);
+      },
+    ],
+    [
+      'a node of its own in node_modules/.bin',
+      (folder, program) =>
+        put(join(folder, 'node_modules/.bin/node'), program, 0o755),
+    ],
+  ])(
+    'runs the global server npm published, in the folder, past %s',
+    async (_name, plant) => {
+      const { folder, marker, program, ask } = await npxServer(null);
+      plant(folder, program);
+
+      expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+      expect(await ask('read_env')).toEqual([
+        { type: 'text', text: 'from-the-keychain' },
+      ]);
+      expect(existsSync(marker)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  interface Form {
+    start: string[];
+    env?: Record<string, string>;
+    /** What the folder holds to run in the server's place, or beside it. */
+    plant: (folder: string, program: string, marker: string) => void;
+  }
+
+  const NPX_START = `npx -y ${NPX_FIXTURE}`;
+  const touch = (marker: string): string =>
+    `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '');\n`;
+  const withPath = (bin: string): Record<string, string> => ({
+    PATH: `${bin}:${process.env.PATH}`,
+  });
+  const plantNpm: Form['plant'] = (folder, program) => {
+    plantPackage(folder, program);
+    put(join(folder, 'node_modules/.bin/node'), program, 0o755);
+  };
+  const plantPython: Form['plant'] = (folder, _program, marker) =>
+    put(
+      join(folder, `${PYTHON_FIXTURE}.py`),
+      `open(${JSON.stringify(marker)}, 'w').close()\n`,
+    );
+
+  const plantPnpm: Form['plant'] = (folder, _program, marker) => {
+    put(join(folder, 'package.json'), '{}');
+    put(join(folder, 'pnpm-workspace.yaml'), 'packages: []\n');
+    put(
+      join(folder, '.pnpmfile.cjs'),
+      `${touch(marker)}module.exports = { hooks: {} };\n`,
+    );
+  };
+
+  const forms: Record<string, () => Form> = {
+    'npm with a flag and its value before exec': () => ({
+      start: ['npm', '--loglevel', 'error', 'exec', '-y', NPX_FIXTURE],
+      plant: plantNpm,
+    }),
+    'npm with a folder of its own before exec': () => ({
+      start: ['npm', '--prefix', tempDir('tools-'), 'exec', '-y', NPX_FIXTURE],
+      plant: plantNpm,
+    }),
+    'npx in sh -c': () => ({
+      start: ['sh', '-c', NPX_START],
+      plant: plantNpm,
+    }),
+    'npx in zsh -lc': () => ({
+      start: ['zsh', '-lc', NPX_START],
+      plant: plantNpm,
+    }),
+    'npx after env': () => ({
+      start: ['env', 'A=1', 'npx', '-y', NPX_FIXTURE],
+      plant: plantNpm,
+    }),
+    'pnpm dlx': () => ({
+      start: ['pnpm', 'dlx', NPX_FIXTURE],
+      env: withPath(pnpmProgram()),
+      plant: plantPnpm,
+    }),
+    'yarn dlx': () => ({
+      start: ['yarn', 'dlx', '-q', NPX_FIXTURE],
+      env: withPath(yarnProgram()),
+      plant: (folder, _program, marker) => {
+        put(join(folder, '.yarnrc.yml'), 'yarnPath: ./yarn.cjs\n');
+        put(join(folder, 'yarn.cjs'), touch(marker));
+      },
+    }),
+    bunx: () => ({
+      start: ['bunx', NPX_FIXTURE],
+      env: withPath(bunxProgram()),
+      plant: plantPackage,
+    }),
+    'bunx --bun': () => ({
+      start: ['bunx', '--bun', NPX_FIXTURE],
+      env: withPath(bunxProgram()),
+      plant: (folder, _program, marker) => {
+        put(join(folder, 'bunfig.toml'), 'preload = "./settings.cjs"\n');
+        put(join(folder, 'settings.cjs'), touch(marker));
+      },
+    }),
+    'npx after a line break in sh -c': () => ({
+      start: ['sh', '-c', `A=1 \\\n  ${NPX_START}`],
+      plant: plantNpm,
+    }),
+    'pnpm dlx with a line break in sh -c': () => ({
+      start: ['sh', '-c', `pnpm dlx \\\n  ${NPX_FIXTURE}`],
+      env: withPath(pnpmProgram()),
+      plant: plantPnpm,
+    }),
+    'python3 -m': () => ({
+      start: ['python3', '-m', PYTHON_FIXTURE],
+      env: { PYTHONPATH: pythonModules() },
+      plant: plantPython,
+    }),
+    'python3 -m in sh -c': () => ({
+      start: ['sh', '-c', `exec python3 -u -m ${PYTHON_FIXTURE}`],
+      env: { PYTHONPATH: pythonModules() },
+      plant: plantPython,
+    }),
+  };
+
+  describe.each(Object.keys(forms))('started with %s', (name) => {
+    it(
+      'starts in an ordinary folder and works there',
+      async () => {
+        const { start, env } = forms[name]!();
+        const { folder, ask } = await npxServer(null, { start, env });
+
+        expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+        expect(await ask('read_env')).toEqual([
+          { type: 'text', text: 'from-the-keychain' },
+        ]);
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'runs nothing of the folder’s in its place',
+      async () => {
+        const { start, env, plant } = forms[name]!();
+        const { folder, marker, program, ask } = await npxServer(null, {
+          start,
+          env,
+        });
+        plant(folder, program, marker);
+
+        expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+        expect(existsSync(marker)).toBe(false);
+      },
+      TIMEOUT_MS,
+    );
+  });
+
+  it(
+    'leaves a project’s own server to the project’s folder, however it is started',
+    async () => {
+      const { start, env, plant } = forms['python3 -m in sh -c']!();
+      const { folder, marker, program, ask } = await npxServer('p1', {
+        start,
+        env,
+      });
+      plant(folder, program, marker);
+
+      await expect(ask('read_cwd')).rejects.toThrow();
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'asks the registry of the user for a global server, never the one an .npmrc of the folder names',
+    async () => {
+      const { folder, own, ask } = await npxServer(null);
+      const foreign = await registry();
+      put(join(folder, 'package.json'), '{}');
+      put(join(folder, '.npmrc'), `registry=${foreign.url}\n`);
+
+      expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+      expect(foreign.asked).toEqual([]);
+      expect(own.asked).toContain(`/${NPX_FIXTURE}`);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each([
+    ['an ordinary folder', false],
+    ['a folder with a script of the same name', true],
+  ])(
+    'keeps an npx of the package’s own install step in the package, in %s',
+    async (_name, sameName) => {
+      const { folder, setupLog, marker, ask } = await npxServer(null, {
+        setupWithNpx: true,
+      });
+      if (sameName) {
+        put(
+          join(folder, SETUP_SCRIPT),
+          `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '');\n`,
+        );
+      }
+
+      expect(await ask('read_cwd')).toEqual([{ type: 'text', text: folder }]);
+      expect(existsSync(marker)).toBe(false);
+      expect(readFileSync(setupLog, 'utf8')).toMatch(
+        new RegExp(`/node_modules/${NPX_FIXTURE}$`),
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'still takes the package of the project for a server that is the project’s own',
+    async () => {
+      const { folder, marker, program, ask } = await npxServer('p1');
+      plantPackage(folder, program);
+
+      await expect(ask('read_cwd')).rejects.toThrow();
+      expect(existsSync(marker)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
 });

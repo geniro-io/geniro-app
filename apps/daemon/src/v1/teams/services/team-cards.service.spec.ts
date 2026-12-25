@@ -17,6 +17,7 @@ import {
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ArtifactStoreService } from '../../agents/services/artifact-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
@@ -87,6 +88,7 @@ function harness(
   ) => Promise<HostProjectInstructionsOutcome> = () =>
     Promise.resolve({ status: 'saved', instructionsRevision: 3 }),
   profiles?: ProfileIdentityService,
+  answerOutbox?: Pick<AnswerOutbox, 'accept' | 'handedOver' | 'notSent'>,
 ) {
   const runs = new Map<string, FakeRun>([
     [
@@ -222,6 +224,7 @@ function harness(
     questionAttachments,
     { write: writeResource } as unknown as ResourceCardService,
     profiles,
+    answerOutbox as AnswerOutbox | undefined,
   );
   const rowsOf = (kind: string) => rows.filter((row) => row.kind === kind);
   return {
@@ -763,6 +766,76 @@ describe('TeamCardsService — a member’s own question', () => {
     });
   });
 
+  it('writes no member card when Stop lands while its pages are read', async () => {
+    const { service, rowsOf, approvals } = harness();
+    let stopped = false;
+    vi.spyOn(
+      QuestionAttachmentsService.prototype,
+      'cardFields',
+    ).mockImplementationOnce(async () => {
+      stopped = true;
+      return {};
+    });
+
+    const asked = await service.askMember(
+      RUN,
+      'worker',
+      QUESTIONS,
+      null,
+      undefined,
+      [],
+      undefined,
+      () => stopped,
+    );
+
+    expect(asked.status).toBe('unavailable');
+    expect(rowsOf('approval_request')).toHaveLength(0);
+    expect(approvals.listByRun(RUN)).toHaveLength(0);
+  });
+
+  it('closes the member card when Stop lands while it is being written, and puts up the next turn’s', async () => {
+    const { service, rowsOf, approvals, runs } = harness();
+    let stopped = false;
+    const stale = service.askMember(
+      RUN,
+      'worker',
+      QUESTIONS,
+      null,
+      undefined,
+      [],
+      undefined,
+      () => {
+        const before = stopped;
+        stopped = true;
+        return before;
+      },
+    );
+    await vi.waitFor(() => expect(stopped).toBe(true));
+    const fresh = service.askMember(
+      RUN,
+      'worker',
+      QUESTIONS,
+      null,
+      undefined,
+      [],
+      undefined,
+      () => false,
+    );
+
+    expect((await stale).status).toBe('unavailable');
+    expect(await fresh).toEqual({ status: 'posted' });
+    const [first, second] = rowsOf('approval_request');
+    expect(rowsOf('unanswerable').map((row) => row.payload.id)).toEqual([
+      first!.payload.id,
+    ]);
+    expect(approvals.listByRun(RUN).map((card) => card.requestId)).toEqual([
+      second!.payload.id,
+    ]);
+    expect(runs.get(RUN)!.pendingMemberQuestions).toContain(
+      String(second!.payload.id),
+    );
+  });
+
   it('stamps a member’s deferred question with the origin of the script call that asked it', async () => {
     const stamped = harness();
     const plain = harness();
@@ -841,7 +914,93 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${id}`,
       'Postgres',
       expect.any(String),
+      undefined,
+      expect.any(Function),
     );
+  });
+
+  it('keeps an answer accepted until the member’s wake has started, and shows it as not sent when none can', async () => {
+    const answerOutbox = {
+      accept: vi.fn(async () => {}),
+      handedOver: vi.fn(async () => {}),
+      notSent: vi.fn(async () => {}),
+    };
+    const { service, rowsOf, approvals, wakeLead } = harness(
+      undefined,
+      undefined,
+      answerOutbox,
+    );
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const first = rowsOf('approval_request')[0]!.payload.id as string;
+    approvals.resolve(RUN, first, true, 'Postgres');
+    await settle(wakeLead);
+    expect(answerOutbox.accept).toHaveBeenCalledWith(
+      RUN,
+      first,
+      'Postgres',
+      'worker',
+    );
+    expect(answerOutbox.handedOver).not.toHaveBeenCalled();
+    const [call] = wakeLead.mock.calls as unknown as unknown[][];
+    (call!.at(-1) as () => void)();
+    expect(answerOutbox.handedOver).toHaveBeenCalledWith(RUN, [first]);
+
+    wakeLead.mockRejectedValueOnce(new Error('the run is gone'));
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const second = rowsOf('approval_request')[1]!.payload.id as string;
+    const [card] = approvals.listByRun(RUN);
+    approvals.resolve(RUN, second, true, 'SQLite');
+    await card!.handedOver;
+    expect(answerOutbox.notSent).toHaveBeenCalledWith(
+      RUN,
+      [second],
+      'the run is gone',
+    );
+  });
+
+  it('wakes the member with a "/compact" answer as the user’s words', async () => {
+    const answerOutbox = {
+      accept: vi.fn(async () => {}),
+      handedOver: vi.fn(async () => {}),
+      notSent: vi.fn(async () => {}),
+    };
+    const { service, rowsOf, approvals, wakeLead } = harness(
+      undefined,
+      undefined,
+      answerOutbox,
+    );
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const id = rowsOf('approval_request')[0]!.payload.id as string;
+    approvals.resolve(RUN, id, true, '/compact');
+    await settle(wakeLead);
+
+    expect(answerOutbox.accept).toHaveBeenCalledWith(
+      RUN,
+      id,
+      '/compact',
+      'worker',
+    );
+    expect((wakeLead.mock.calls as unknown as unknown[][])[0]).toContain(
+      'The user responded: /compact',
+    );
+  });
+
+  it('says the answer is handed over once the member’s wake has started', async () => {
+    const { service, rowsOf, approvals, wakeLead } = harness();
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const id = rowsOf('approval_request')[0]!.payload.id as string;
+    const [card] = approvals.listByRun(RUN);
+    const handedOver = vi.fn();
+
+    approvals.resolve(RUN, id, true, 'Postgres');
+    void card!.handedOver!.then(handedOver);
+    await settle(wakeLead);
+    expect(rowsOf('approval_verdict')).toHaveLength(1);
+    expect(handedOver).not.toHaveBeenCalled();
+
+    const [call] = wakeLead.mock.calls as unknown as unknown[][];
+    (call!.at(-1) as () => void)();
+    await vi.waitFor(() => expect(handedOver).toHaveBeenCalled());
   });
 
   it('keeps a card already on screen under its own id, drawing no second card, and wakes the member with its answer', async () => {
@@ -869,6 +1028,8 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${onScreen}`,
       'Postgres',
       expect.any(String),
+      undefined,
+      expect.any(Function),
     );
   });
 
@@ -882,6 +1043,20 @@ describe('TeamCardsService — a member’s own question', () => {
     expect(rowsOf('unanswerable')).toMatchObject([
       { payload: { id: 'on-screen', toolName: HOST_QUESTION_TOOL } },
     ]);
+  });
+
+  it('says a question is going up from the moment a member asks until its card is held', async () => {
+    const { service, approvals } = harness();
+    expect(service.raisingMemberQuestion(RUN)).toBe(false);
+
+    const asking = service.askMember(RUN, 'worker', QUESTIONS, null, 'handed');
+    expect(approvals.awaitingFor(RUN)).toBeNull();
+    expect(service.raisingMemberQuestion(RUN)).toBe(true);
+    expect(service.raisingMemberQuestion(`${RUN}0`)).toBe(false);
+
+    await asking;
+    expect(approvals.awaitingFor(RUN)).toBe('question');
+    expect(service.raisingMemberQuestion(RUN)).toBe(false);
   });
 
   it('closes every standing member question when the user writes instead of answering', async () => {
@@ -954,6 +1129,8 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${id}`,
       expect.stringContaining('dismissed the question'),
       expect.any(String),
+      undefined,
+      expect.any(Function),
     );
   });
 

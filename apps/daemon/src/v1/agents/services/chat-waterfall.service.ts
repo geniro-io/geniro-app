@@ -26,6 +26,7 @@ import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { isUserQuestion } from '../utils/approval-answer';
+import { budgetedReads } from '../utils/before-deadline';
 import {
   type CardTime,
   cardTimeOf,
@@ -36,13 +37,21 @@ import {
   workedByAgent,
   workedNetOfCards,
 } from '../utils/card-holds';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { firstIndexWhere } from '../utils/first-index-where';
 import { asBoolean, asNumber, asRecord, asString } from '../utils/json-util';
+import {
+  firstRowWithin,
+  type Lane,
+  laneOf,
+  type LaneRow,
+  lastRowBefore,
+} from '../utils/lane-rows';
 import { splitOf } from '../utils/model-costs';
 import { delegateIdOf } from '../utils/open-delegates';
 import {
   addPolledSpendToTotals,
   applyPolledSpend,
-  nodePolledSpend,
   polledDollars,
   type PolledSpend,
 } from '../utils/polled-spend';
@@ -50,16 +59,13 @@ import {
   addPromptCacheWarmupSpend,
   type PromptCacheWarmupSpent,
 } from '../utils/prompt-cache-warmup-spend';
-import {
-  snapshotNodePoolProfiles,
-  snapshotPoolKinds,
-} from '../utils/snapshot-config-dirs';
+import { snapshotNodePoolProfiles } from '../utils/snapshot-config-dirs';
 import { foldThreadTimeline } from '../utils/thread-timeline';
 import { foldToolUsage } from '../utils/tool-usage';
+import { turnKindReader } from '../utils/turn-kinds';
 import {
   carriesUsage,
   sumUsagePayloads,
-  turnAgentKindOf,
   turnMemberOf,
   USAGE_ITEM_KINDS,
   type UsageFigures,
@@ -150,12 +156,18 @@ const MAX_TOOL_GROUPS = 2_000;
 export class ChatWaterfallService {
   constructor(
     private readonly em: EntityManager,
-    private readonly itemDao: ItemDao,
-    private readonly nodeStateDao: NodeStateDao,
-    private readonly runDao: RunDao,
-    private readonly polledSpend: PolledSpendService,
-    private readonly kindRows: RunKindRowsCache,
-  ) {}
+    private itemDao: ItemDao,
+    private nodeStateDao: NodeStateDao,
+    private runDao: RunDao,
+    private polledSpend: PolledSpendService,
+    private kindRows: RunKindRowsCache,
+  ) {
+    this.itemDao = budgetedReads(itemDao);
+    this.nodeStateDao = budgetedReads(nodeStateDao);
+    this.runDao = budgetedReads(runDao);
+    this.polledSpend = budgetedReads(polledSpend);
+    this.kindRows = budgetedReads(kindRows);
+  }
 
   async read(runId: string): Promise<RunWaterfallWire> {
     const em = this.em.fork();
@@ -219,6 +231,7 @@ export class ChatWaterfallService {
     workingAtSnapshot?: boolean,
   ): Promise<RunWaterfallFold | null> {
     const em = txEm ?? this.em.fork();
+    const slice = eventLoopSlicer();
     const run = await this.runDao.getById(runId, em);
     if (run === null) {
       throw new NotFoundException('RUN_NOT_FOUND', `no run: ${runId}`);
@@ -239,6 +252,7 @@ export class ChatWaterfallService {
           ? Promise.resolve([])
           : this.itemDao.poolHandOffRows(runId, em, maxSeq),
       ]);
+    await slice();
     const delegated = new Set(delegateSeqs);
 
     if (spine.length === 0) {
@@ -302,19 +316,15 @@ export class ChatWaterfallService {
 
     const pollsSpend = (kind: string | null): boolean =>
       this.polledSpend.pollsSpend(kind);
-    const poolKinds = snapshotPoolKinds(run.teamSnapshot);
     const polledByNode = new Map<string | null, PolledSpend>(
-      nodeStates
-        .filter(
-          (state) =>
-            pollsSpend(state.agentKind) ||
-            (poolKinds.get(state.memberId) ?? []).some(pollsSpend),
-        )
-        .map((state) => [
-          state.memberId,
-          nodePolledSpend(state, pollsSpend, poolKinds.get(state.memberId)),
-        ]),
+      nodeStates.map((state) => [state.memberId, state]),
     );
+    const usageRows = payloadRows.filter((row) => carriesUsage(row.kind));
+    const kindOf = await turnKindReader(usageRows, agentKinds, () =>
+      this.nodeStateDao.recordedTurnKinds(runId, em),
+    );
+    const selfPriced = (row: PayloadRow, body: unknown): boolean =>
+      !pollsSpend(kindOf(row, body));
     // A chat produces exactly ONE lane, so the run row answers for it whatever
     // key that lane ended up under — which is what keeps this independent of
     // the sentinel a chat's rows happen to be filed under.
@@ -326,7 +336,7 @@ export class ChatWaterfallService {
     }
 
     const lanes = foldLanes({
-      spend: spendByMember(payloadRows, agentKinds, pollsSpend),
+      spend: spendByMember(usageRows, selfPriced),
       warmed: warmupsByMember(isChat ? [] : nodeStates),
       worked: workedByAgent(payloadRows, cards),
       spine,
@@ -356,26 +366,16 @@ export class ChatWaterfallService {
       // and the polled member's bill goes on top.
       totals: withPolledSpend(
         {
-          ...sumUsagePayloads(
-            payloadRows
-              .filter((row) => carriesUsage(row.kind))
-              .map((row) => row.payload),
-          ),
+          ...sumUsagePayloads(usageRows.map((row) => row.payload)),
           workedMs: workedNetOfCards(payloadRows, cards),
         },
         // A team's own figure judged per TURN, as `ChatMetricsService`
         // totals it: a polled CLI's turns are its bill's to account for.
         sumUsagePayloads(
-          payloadRows
+          usageRows
             .filter(
               (row) =>
-                carriesUsage(row.kind) &&
-                (row.memberId === null ||
-                  !pollsSpend(
-                    turnAgentKindOf(parsed(row.payload)) ??
-                      agentKinds.get(row.memberId) ??
-                      null,
-                  )),
+                row.memberId === null || selfPriced(row, parsed(row.payload)),
             )
             .map((row) => row.payload),
         ),
@@ -448,7 +448,7 @@ function criticalPathOf(
     [],
   );
   return timeline.criticalPath.map((segment) => ({
-    kind: segment.kind,
+    kind: segment.kind === 'unconfirmed' ? 'work' : segment.kind,
     memberId: segment.memberId,
     startedAt: new Date(segment.startMs).toISOString(),
     durationMs: Math.round(segment.durationMs),
@@ -506,7 +506,7 @@ function parsed(payload: string): Record<string, unknown> | null {
  */
 function foldTurns(
   rows: readonly PayloadRow[],
-  laneRows: ReadonlyMap<string | null, readonly LaneRow[]>,
+  laneRows: ReadonlyMap<string | null, Lane>,
   pooled: PoolMembers,
 ): { turns: RunWaterfallTurn[]; ends: Map<string, number[]> } {
   const out: RunWaterfallTurn[] = [];
@@ -995,9 +995,10 @@ function withToolCounts(
     const startMs = Date.parse(turn.startedAt);
     // Both ends inclusive: a tool call landing on the very instant a turn
     // opened or closed belongs to it.
+    const endMs = startMs + turn.durationMs;
     return (
-      countBefore(times, (at) => at <= startMs + turn.durationMs) -
-      countBefore(times, (at) => at < startMs)
+      firstIndexWhere(times.length, (index) => times[index]! > endMs) -
+      firstIndexWhere(times.length, (index) => times[index]! >= startMs)
     );
   };
   return turns.map((turn) => ({
@@ -1007,31 +1008,13 @@ function withToolCounts(
   }));
 }
 
-/** How many leading entries of sorted `times` satisfy `before` (a prefix test). */
-function countBefore(
-  times: readonly number[],
-  before: (at: number) => boolean,
-): number {
-  let low = 0;
-  let high = times.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (before(times[mid]!)) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
-}
-
 /**
  * When each lane wrote something, in order — the evidence a derived span reads.
  *
  * Built off the SPINE, which carries no payload, so this costs nothing beyond
  * the walk the fold already makes.
  */
-function laneRows(spine: readonly SpineRow[]): Map<string | null, LaneRow[]> {
+function laneRows(spine: readonly SpineRow[]): Map<string | null, Lane> {
   const byLane = new Map<string | null, LaneRow[]>();
   for (const row of spine) {
     const entry = {
@@ -1046,11 +1029,10 @@ function laneRows(spine: readonly SpineRow[]): Map<string | null, LaneRow[]> {
       own.push(entry);
     }
   }
-  return byLane;
+  return new Map(
+    [...byLane].map(([memberId, rows]) => [memberId, laneOf(rows)]),
+  );
 }
-
-/** One row a lane wrote: when, its seq, and the call it is drawn in. */
-type LaneRow = { at: number; seq: number; inCall: string | null };
 
 /**
  * Where a reader is taken for a turn: the first row its lane wrote inside the
@@ -1065,19 +1047,16 @@ type LaneRow = { at: number; seq: number; inCall: string | null };
  * still counts — it is the member's, and the closing row is no closer.
  */
 function firstSeqWithin(
-  rows: readonly LaneRow[] | undefined,
+  lane: Lane | undefined,
   startMs: number,
   endMs: number,
   closingSeq: number,
   callId: string | null,
 ): number {
-  const conversation = callId ?? '';
-  const first = rows?.find(
-    (row) =>
-      row.at >= startMs &&
-      row.at <= endMs &&
-      (row.inCall === null || row.inCall === conversation),
-  );
+  const first =
+    lane === undefined
+      ? null
+      : firstRowWithin(lane, startMs, endMs, callId ?? '');
   return first?.seq ?? closingSeq;
 }
 
@@ -1094,25 +1073,19 @@ function firstSeqWithin(
  * stretch, so nothing is invented.
  */
 function derivedSpan(
-  laneRows: ReadonlyMap<string | null, readonly LaneRow[]>,
+  laneRows: ReadonlyMap<string | null, Lane>,
   row: PayloadRow,
 ): number | null {
-  const rows = laneRows.get(row.memberId);
-  if (rows === undefined) {
+  const lane = laneRows.get(row.memberId);
+  if (lane === undefined) {
     return null;
   }
   const endedMs = row.createdAt.getTime();
-  let previous: number | null = null;
-  for (const { at } of rows) {
-    if (at >= endedMs) {
-      break;
-    }
-    previous = at;
-  }
+  const previous = lastRowBefore(lane, endedMs);
   if (previous === null) {
     return null;
   }
-  const span = endedMs - previous;
+  const span = endedMs - previous.at;
   return span > 0 && span <= MAX_SPAN_MS ? span : null;
 }
 
@@ -1341,14 +1314,10 @@ interface MemberSpend {
  */
 function spendByMember(
   rows: readonly PayloadRow[],
-  agentKinds: ReadonlyMap<string | null, AgentKind | null>,
-  pollsSpend: (kind: string | null) => boolean,
+  selfPriced: (row: PayloadRow, body: unknown) => boolean,
 ): Map<string | null, MemberSpend> {
   const spend = new Map<string | null, MemberSpend>();
   for (const row of rows) {
-    if (!carriesUsage(row.kind)) {
-      continue;
-    }
     const body = parsed(row.payload);
     const figures = usageFiguresFrom(body);
     if (figures === null) {
@@ -1358,13 +1327,8 @@ function spendByMember(
       selfPricedCostUsd: null,
       estimatedCostUsd: null,
     };
-    const selfPriced =
-      figures.costUsd !== null &&
-      !pollsSpend(
-        turnAgentKindOf(body) ?? agentKinds.get(row.memberId) ?? null,
-      );
     spend.set(row.memberId, {
-      selfPricedCostUsd: selfPriced
+      selfPricedCostUsd: selfPriced(row, body)
         ? addMeasured(current.selfPricedCostUsd, figures.costUsd)
         : current.selfPricedCostUsd,
       estimatedCostUsd: addMeasured(

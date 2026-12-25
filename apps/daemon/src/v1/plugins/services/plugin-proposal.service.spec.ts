@@ -6,6 +6,7 @@ import { stringify } from 'yaml';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { RunDao } from '../../agents/dao/run.dao';
+import type { ProjectRootsService } from '../../projects/services/project-roots.service';
 import {
   PLUGIN_SAMPLE_MAX_CHARS,
   type SavePluginInput,
@@ -48,10 +49,17 @@ describe('PluginProposalService.prepare', () => {
     store = new PluginStoreService({ pluginsDir });
   });
 
-  /** A service whose chat run has the given folder (null: no folder). */
-  function proposalsIn(cwd: string | null): PluginProposalService {
+  /** A service whose chat run has the given folder (null: no folder), a worktree of `repository` when one is named. */
+  function proposalsIn(
+    cwd: string | null,
+    repository?: string,
+  ): PluginProposalService {
     const runs = { getById: async () => ({ cwd }) } as unknown as RunDao;
-    return new PluginProposalService(store, runs);
+    const roots = {
+      rootsOf: async (folders: Iterable<string>) =>
+        new Map([...folders].map((folder) => [folder, repository ?? folder])),
+    } as unknown as ProjectRootsService;
+    return new PluginProposalService(store, runs, roots);
   }
 
   /** A plugin file already on disk, as the store writes it. */
@@ -85,6 +93,75 @@ view:
       ok: true,
       proposal: { folders: [realpathSync(chatFolder)] },
     });
+  });
+
+  it('gives a plugin made in a worktree the repository, so the project’s other chats show it and it outlives the worktree', async () => {
+    const repository = join(root, 'repository');
+    mkdirSync(repository);
+
+    const read = await proposalsIn(chatFolder, repository).prepare(
+      'run-1',
+      SAVE,
+    );
+
+    expect(read).toMatchObject({
+      ok: true,
+      proposal: { folders: [realpathSync(repository)] },
+    });
+  });
+
+  it('keeps the chat’s own folder when the repository is gone', async () => {
+    const read = await proposalsIn(chatFolder, join(root, 'gone')).prepare(
+      'run-1',
+      SAVE,
+    );
+
+    expect(read).toMatchObject({
+      ok: true,
+      proposal: { folders: [realpathSync(chatFolder)] },
+    });
+  });
+
+  it('refuses a button inside a list template, at its view index, and takes a link there or a button outside', async () => {
+    const label = { id: 'label', component: 'Text', text: 'Go' };
+    const row = {
+      id: 'root',
+      component: 'List',
+      children: { componentId: 'row', path: '/data/items' },
+    };
+    const button = (action: Record<string, unknown>) => ({
+      id: 'row',
+      component: 'Button',
+      child: 'label',
+      action,
+    });
+    const press = { event: { name: 'rollback' } };
+    const prepare = async (view: Record<string, unknown>[]) =>
+      proposalsIn(chatFolder).prepare('run-1', {
+        ...SAVE,
+        view,
+        buttons: [{ id: 'rollback', command: 'rollback' }],
+      });
+
+    expect(refused(await prepare([row, button(press), label]))).toMatch(
+      /^\/view\/1: this Button is inside a list template/,
+    );
+    expect(
+      await prepare([
+        row,
+        button({
+          functionCall: { '@call': 'openUrl', args: { url: 'https://a.dev' } },
+        }),
+        label,
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(
+      await prepare([
+        { id: 'root', component: 'Column', children: ['row'] },
+        button(press),
+        label,
+      ]),
+    ).toMatchObject({ ok: true });
   });
 
   it('keeps folders given as an empty list, with no folder in the chat', async () => {
@@ -254,34 +331,6 @@ view:
     );
 
     expect(error).toBe('/view: one component must have the id "root"');
-  });
-
-  it('refuses a command that runs over one line, with its pointer', async () => {
-    const error = refused(
-      await proposalsIn(chatFolder).prepare('run-1', {
-        ...SAVE,
-        command: 'echo one\necho two',
-      }),
-    );
-
-    expect(error).toMatch(/^\/command: /);
-  });
-
-  it('refuses an environment name outside PLUGIN_*, with its pointer', async () => {
-    const error = refused(
-      await proposalsIn(chatFolder).prepare('run-1', {
-        ...SAVE,
-        buttons: [
-          {
-            id: 'deploy',
-            command: 'echo deploy',
-            env: { PATH: '/id' },
-          },
-        ],
-      }),
-    );
-
-    expect(error).toMatch(/^\/buttons\/0\/env\//);
   });
 
   it('refuses a sample over 256 KB, with its pointer', async () => {

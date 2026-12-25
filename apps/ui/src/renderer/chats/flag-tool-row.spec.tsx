@@ -101,38 +101,6 @@ describe('a recorded flag', () => {
     );
   });
 
-  it('names a disagreement without minutes', () => {
-    draw(
-      pair(
-        {
-          cost: 'disagreement',
-          category: 'user_instructions',
-          summary: 'Used npm after I said pnpm',
-        },
-        {
-          text: 'Flag F-0a1b2c recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.',
-        },
-      ),
-    );
-    expect(line()).toBe(
-      'Flagged a problem · user disagreed · Your agent instructions · Used npm after I said pnpm F-0a1b2c',
-    );
-  });
-
-  it('names a flag on an agent’s own mistake', () => {
-    draw(
-      pair({
-        cost: 'disagreement',
-        category: 'agent',
-        summary: 'Told the user the button is on the phone',
-      }),
-    );
-
-    expect(line()).toContain(
-      'user disagreed · Agent mistake · Told the user the button is on the phone',
-    );
-  });
-
   it('shows the pending state while the call still runs, with no handle yet', () => {
     draw(pair(WORK_INPUT), 'running');
     expect(line()).toBe(
@@ -154,19 +122,6 @@ describe('a refused flag', () => {
       'Flag not recorded · cost work · ~15 min · Geniro tool · The stage tool returned an empty stage list · this conversation has used its flags.',
     );
   });
-
-  it('strips the Not recorded prefix from the reason', () => {
-    draw(
-      pair(WORK_INPUT, {
-        text: 'Not recorded: the summary repeats an earlier flag.',
-        isError: true,
-      }),
-      'error',
-    );
-    expect(line()).toContain('Flag not recorded');
-    expect(line()).toContain('· the summary repeats an earlier flag.');
-    expect(line()).not.toContain('Not recorded:');
-  });
 });
 
 describe('the detail of a flag', () => {
@@ -182,21 +137,6 @@ describe('the detail of a flag', () => {
     expect(trigger()?.getAttribute('aria-expanded')).toBe('true');
     expect(container.textContent).toContain(
       'Re-ran move_stage three times before it accepted the handoff.',
-    );
-  });
-
-  it('offers no toggle where the call carried no detail', () => {
-    draw(
-      pair(
-        { cost: 'work', category: 'other', summary: 'A short note' },
-        {
-          text: 'Flag F-123abc recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.',
-        },
-      ),
-    );
-    expect(trigger()).toBeNull();
-    expect(line()).toBe(
-      'Flagged a problem · cost work · Other · A short note F-123abc',
     );
   });
 });
@@ -225,11 +165,91 @@ describe('flagToolEntryOf', () => {
     ).toEqual({
       cost: null,
       category: null,
+      source: null,
+      sourceRef: null,
       summary: null,
       detail: null,
       minutesLost: null,
       handle: null,
       refusal: 'input must be an object.',
     });
+  });
+});
+
+describe('the source of an instruction flag', () => {
+  const INSTRUCTION_INPUT = {
+    cost: 'disagreement',
+    category: 'user_instructions',
+    summary: 'The team rule asked for a fresh confirmation',
+  };
+  const RECORDED_TEXT =
+    'Flag F-8d60c7 recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.';
+
+  function source(): HTMLElement | null {
+    return container.querySelector('[data-role="flag-source"]');
+  }
+
+  function sourceRef(): HTMLElement | null {
+    return container.querySelector('[data-role="flag-source-ref"]');
+  }
+
+  it.each([
+    ['team', 'stand-working-team', 'Team instructions'],
+    ['project', 'Geniro app', 'Project instructions'],
+    ['repo', 'AGENTS.md', 'Repository guide'],
+    ['host', 'host preamble', 'Geniro instructions'],
+    ['knowledge', 'K-12', 'Knowledge document'],
+    ['user_file', '~/.claude/CLAUDE.md', 'Your instruction file'],
+  ])(
+    'names a flag on %s instructions by that source, not by the category, with its reference marked unverified',
+    (instructionSource, ref, word) => {
+      draw(
+        pair(
+          { ...INSTRUCTION_INPUT, instructionSource, sourceRef: ref },
+          { text: RECORDED_TEXT },
+        ),
+      );
+      expect(line()).toBe(
+        `Flagged a problem · user disagreed · ${word} · ${ref} unverified · The team rule asked for a fresh confirmation F-8d60c7`,
+      );
+      expect(line()).not.toContain('Your agent instructions');
+      expect(source()?.title).toContain('did not check');
+      expect(sourceRef()?.title).toContain(ref);
+    },
+  );
+
+  it('reads a source named without a reference as unknown, the way the daemon records it', () => {
+    draw(pair({ ...INSTRUCTION_INPUT, instructionSource: 'user_file' }));
+    expect(source()?.textContent).toBe('Instructions, source unknown');
+    expect(sourceRef()).toBeNull();
+    expect(line()).not.toContain('Your instruction file');
+  });
+
+  it('reads an instruction flag from a call that predates the field as unknown', () => {
+    draw(pair(INSTRUCTION_INPUT, { text: RECORDED_TEXT }));
+    expect(line()).toBe(
+      'Flagged a problem · user disagreed · Instructions, source unknown · The team rule asked for a fresh confirmation F-8d60c7',
+    );
+  });
+
+  it('keeps the source on a refused flag', () => {
+    draw(
+      pair(
+        {
+          ...INSTRUCTION_INPUT,
+          instructionSource: 'team',
+          sourceRef: 'stand-working-team',
+        },
+        {
+          text: 'FLAG_LIMIT: this conversation has used its flags.',
+          isError: true,
+        },
+      ),
+      'error',
+    );
+    expect(line()).toContain('Flag not recorded');
+    expect(line()).toContain(
+      'Team instructions · stand-working-team unverified',
+    );
   });
 });

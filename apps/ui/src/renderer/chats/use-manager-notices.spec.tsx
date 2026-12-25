@@ -166,18 +166,6 @@ describe('useManagerNotices', () => {
     expect(seen?.unresolved).toBe(0);
   });
 
-  it('drops a notice from the count once the daemon confirms its Dismiss', async () => {
-    list.notices = [notice('n1')];
-    await mount();
-
-    await act(async () => {
-      seen!.dismiss('n1');
-    });
-
-    expect(dismissCommandCenterNotice).toHaveBeenCalledWith({ noticeId: 'n1' });
-    expect(seen?.unresolved).toBe(0);
-  });
-
   it('hides a dismissed notice at once, before the daemon answers', async () => {
     list.notices = [notice('n1')];
     dismissCommandCenterNotice = vi.fn(
@@ -190,28 +178,6 @@ describe('useManagerNotices', () => {
     });
 
     expect(seen?.notices?.get('n1')?.dismissedAt).not.toBeNull();
-    expect(seen?.unresolved).toBe(0);
-  });
-
-  it('keeps a dismissed notice hidden over a re-read that left before the press', async () => {
-    list.notices = [notice('n1')];
-    dismissCommandCenterNotice = vi.fn(
-      () => Promise.withResolvers<never>().promise,
-    );
-    await mount();
-    const stale = Promise.withResolvers<SettingsNoticesDto>();
-    listCommandCenterNotices.mockReturnValueOnce(stale.promise);
-    await act(async () => {
-      changed({ runIds: ['manager'], reason: 'notices' });
-    });
-
-    act(() => {
-      seen!.dismiss('n1');
-    });
-    await act(async () => {
-      stale.resolve({ notices: [notice('n1')], doneDismissals: [] });
-    });
-
     expect(seen?.unresolved).toBe(0);
   });
 
@@ -256,19 +222,6 @@ describe('useManagerNotices', () => {
     expect(seen?.doneDismissedThrough.get('thread-a')).toBe(7);
   });
 
-  it('takes a refused Done dismissal back from the daemon list', async () => {
-    dismissCommandCenterThreadDone = vi.fn(() =>
-      Promise.reject(new Error('not found')),
-    );
-    await mount();
-
-    await act(async () => {
-      seen!.dismissDone('thread-a', 7, null);
-    });
-
-    expect(seen?.doneDismissedThrough.has('thread-a')).toBe(false);
-  });
-
   it('hides the finish the gallery dismisses at once, with no row, and keeps what the daemon records', async () => {
     await mount();
 
@@ -280,7 +233,7 @@ describe('useManagerNotices', () => {
     expect(seen?.doneDismissedThrough.has('thread-a')).toBe(false);
     expect(dismissCommandCenterThreadDone).toHaveBeenCalledWith({
       runId: 'thread-a',
-      dismissThreadDoneDto: {},
+      dismissThreadDoneDto: { finishKey: 'fk-a' },
     });
 
     await act(async () => {

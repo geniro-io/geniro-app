@@ -7,6 +7,7 @@ import {
   type AnswerMarkOutcome,
   type AnswerMarkPayload,
   type AnswerMessage,
+  COMPACTION_RECORDS_NOTHING,
   type ItemWire,
   type PullRequestOutcome,
   type RowOrigin,
@@ -25,6 +26,7 @@ import {
 } from '../utils/pull-request-ref';
 import { originFields } from '../utils/row-origin';
 import {
+  openGoalsRefusal,
   readRunGoals,
   readThreadOutcome,
   threadOutcomeOf,
@@ -39,6 +41,7 @@ import {
 } from '../utils/run-outcomes';
 import { AgentEventBus } from './agent-events.bus';
 import { ChatArtifactsService } from './chat-artifacts.service';
+import { GoalWritersBroker } from './goal-writers.broker';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
@@ -65,6 +68,8 @@ export interface RunOutcomeSink {
     payload: unknown,
   ): Promise<ItemWire>;
   recorder(caller: string): RunOutcomeRecorder;
+  /** Whether this caller's turn is a compaction geniro asked for, which answers nothing. */
+  compacting?(caller: string): boolean;
 }
 
 /**
@@ -92,6 +97,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     private readonly captures: PullRequestCaptureService,
     private readonly bus: AgentEventBus,
     private readonly artifacts: ChatArtifactsService,
+    private readonly goalWriters: GoalWritersBroker,
   ) {
     super();
   }
@@ -133,9 +139,21 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       'no pass is running that could record it',
       'record how the thread ended',
       (sink) =>
-        this.writes.run(runId, () =>
-          this.recordThreadNow(runId, memberId, caller, input, sink, origin),
-        ),
+        sink.compacting?.(caller) === true
+          ? Promise.resolve({
+              status: 'refused' as const,
+              reason: COMPACTION_RECORDS_NOTHING,
+            })
+          : this.writes.run(runId, () =>
+              this.recordThreadNow(
+                runId,
+                memberId,
+                caller,
+                input,
+                sink,
+                origin,
+              ),
+            ),
     );
   }
 
@@ -157,13 +175,12 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       'mark the answer',
       (sink) =>
         this.writes.run(runId, async () => {
+          if (sink.compacting?.(caller) === true) {
+            return { status: 'compacting' };
+          }
           const recorder = sink.recorder(caller);
           if (recorder.callId !== null || recorder.conversationId !== null) {
-            return {
-              status: 'refused',
-              reason:
-                'answer marks what the user reads in this thread, and you are answering a call: your reply goes to your caller, so leave answer out',
-            };
+            return { status: 'in-call' };
           }
           const payload: AnswerMarkPayload = {
             message,
@@ -197,6 +214,18 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     const run = await this.runDao.getById(runId, em);
     if (run === null) {
       return { status: 'refused', reason: 'this run no longer exists' };
+    }
+    const recorder = sink.recorder(caller);
+    if (
+      input.kind === 'success' &&
+      this.goalWriters.canWrite(runId, memberId, recorder.conversationId)
+    ) {
+      const open = readRunGoals(run.goals).filter(
+        (goal) => goal.status === 'open',
+      );
+      if (open.length > 0) {
+        return { status: 'refused', reason: openGoalsRefusal(open) };
+      }
     }
     let published: boolean;
     try {
@@ -233,7 +262,6 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       ...(input.needsYou === null ? {} : { needsYou: input.needsYou }),
       ...(mainPage === null ? {} : { mainPage }),
     };
-    const recorder = sink.recorder(caller);
     const payload: ThreadOutcomePayload = {
       kind: input.kind,
       summary: input.summary,
@@ -321,16 +349,17 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
         ? [{ pullRequest: entry, outcome }]
         : [];
     });
+    const reviewRounds = input.reviewRounds ?? newest?.reviewRounds ?? null;
     if (
       newest !== undefined &&
       newest.draft === input.draft &&
-      newest.reviewRounds === input.reviewRounds &&
+      newest.reviewRounds === reviewRounds &&
       newest.acceptance === input.acceptance
     ) {
       if (lagging.length > 0) {
         await this.writeColumn(runId, run.runOutcomes, lagging, em);
       }
-      return { status: 'unchanged', seq: newest.seq };
+      return { status: 'unchanged', seq: newest.seq, reviewRounds };
     }
     const questionsAsked = history.questionsAsked;
     const recorder = sink.recorder(caller);
@@ -340,7 +369,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       prNumber: pullRequest.number,
       prUrl: pullRequest.url ?? input.prUrl,
       draft: input.draft,
-      reviewRounds: input.reviewRounds,
+      reviewRounds,
       acceptance: input.acceptance,
       questionsAsked,
       ...(input.summary === null ? {} : { summary: input.summary }),
@@ -362,7 +391,12 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       ],
       em,
     );
-    return { status: 'recorded', seq: item.seq, questionsAsked };
+    return {
+      status: 'recorded',
+      seq: item.seq,
+      questionsAsked,
+      reviewRounds,
+    };
   }
 
   /**

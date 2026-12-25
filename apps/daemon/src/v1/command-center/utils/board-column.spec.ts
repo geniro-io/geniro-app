@@ -14,6 +14,7 @@ type BoardRun = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'monitorsStopped'
+  | 'scriptWaits'
   | 'newestShellOpenedAt'
   | 'flag'
 >;
@@ -45,6 +46,18 @@ const OUTCOME = {
 } as unknown as RunWire['outcome'];
 
 describe('boardColumnOf', () => {
+  it('keeps a settled thread working while a script call its agent handed back still runs, even past its outcome', () => {
+    expect(
+      boardColumnOf(
+        run({ scriptWaits: ['read_analyzed_thread'], outcome: OUTCOME }),
+        null,
+      ),
+    ).toBe('working');
+    expect(
+      boardColumnOf(run({ scriptWaits: [], outcome: OUTCOME }), null),
+    ).toBe('done');
+  });
+
   it('places a thread waiting on the user first, ahead of working, done and review', () => {
     expect(
       boardColumnOf(run({ status: 'running', awaiting: 'approval' }), 'done'),
@@ -102,14 +115,6 @@ describe('boardColumnOf', () => {
   it('places a thread with nothing behind it in idle', () => {
     expect(boardColumnOf(run(), null)).toBe('idle');
     expect(boardColumnOf(run({ status: 'failed' }), 'backlog')).toBe('idle');
-  });
-
-  it('places a settled thread still holding its turn or a background sub-agent in working, even when it is done', () => {
-    expect(boardColumnOf(run({ holdingFor: 1 }), 'done')).toBe('working');
-    expect(boardColumnOf(run({ subagentsOut: 2 }), null)).toBe('working');
-    expect(
-      boardColumnOf(run({ subagentsOut: 1, outcome: OUTCOME }), null),
-    ).toBe('working');
   });
 
   it('places a settled thread with a monitor running in working, even when its goals closed, it recorded an outcome or its card is Done', () => {

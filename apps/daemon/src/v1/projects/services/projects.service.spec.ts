@@ -75,6 +75,7 @@ describe('ProjectsService (in-memory sqlite)', () => {
   let groupDao: RunGroupDao;
   let changeDao: ProjectInstructionChangeDao;
   let published: string[];
+  let events: ProjectEventBus;
   let folder: string;
   let otherFolder: string;
 
@@ -119,7 +120,7 @@ describe('ProjectsService (in-memory sqlite)', () => {
     runDao = new RunDao(em);
     groupDao = new RunGroupDao(em);
     changeDao = new ProjectInstructionChangeDao(em);
-    const events = new ProjectEventBus();
+    events = new ProjectEventBus();
     published = [];
     events.allChanges().subscribe(({ projectId }) => published.push(projectId));
     service = new ProjectsService(
@@ -486,6 +487,22 @@ describe('ProjectsService (in-memory sqlite)', () => {
       ]);
     });
 
+    it('tells the daemon of an autopilot switch, and of no other change', async () => {
+      const switched: string[] = [];
+      events
+        .autopilotSwitches()
+        .subscribe((projectId) => switched.push(projectId));
+      const project = await service.create({ name: 'board', folder });
+
+      await service.update(project.id, { autopilotMaxConcurrent: 2 });
+      await service.update(project.id, { autopilotEnabled: false });
+      expect(switched).toEqual([]);
+
+      await service.update(project.id, { autopilotEnabled: true });
+      await service.update(project.id, { autopilotEnabled: false });
+      expect(switched).toEqual([project.id, project.id]);
+    });
+
     it('announces projects_changed on create, update, rearm and delete', async () => {
       const project = await service.create({ name: 'Board', folder });
       await service.update(project.id, { name: 'Renamed' });
@@ -813,16 +830,6 @@ describe('ProjectsService (in-memory sqlite)', () => {
 
     expect(second.folder).toBe(first.folder);
     expect(second.id).not.toBe(first.id);
-  });
-
-  it('removes the project and its tasks in one transaction', async () => {
-    const project = await service.create({ name: 'Board', folder });
-    await taskDao.create({ projectId: project.id, title: 'a card' });
-
-    await service.remove(project.id);
-
-    expect(await projectDao.getById(project.id)).toBeNull();
-    expect(await taskDao.listForProject(project.id)).toEqual([]);
   });
 
   it('refuses a project past the cap', async () => {

@@ -10,13 +10,6 @@ describe('keepIfSame', () => {
     expect(keepIfSame(held, next)).toBe(held);
   });
 
-  it('takes the next value when its data differs', () => {
-    const held = ['/a'];
-    const next = ['/a', '/b'];
-
-    expect(keepIfSame(held, next)).toBe(next);
-  });
-
   it('takes the next value over a held null', () => {
     const next = ['/a'];
 

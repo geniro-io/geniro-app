@@ -2,39 +2,35 @@
 
 Guidance for AI coding agents (Claude Code, Codex, Cursor) working in this repository.
 
-- Guidance lives only in `AGENTS.md` files — this one, `apps/daemon/AGENTS.md`, `apps/ui/AGENTS.md` and `apps/ui/src/main/AGENTS.md` — and the rules under `.claude/rules/`. `.geniro/instructions/` holds the Geniro plugin's own run rules (Claude Code only).
-- Each of those directories also has a `CLAUDE.md` that is exactly one line, `@AGENTS.md`. Never write guidance in a `CLAUDE.md`; a guide added in a new directory gets both files.
-- Why both: Codex reads only `AGENTS.md` (root down to its start directory); Cursor reads `AGENTS.md` at every level; Claude Code receives a nested guide whole only through the `CLAUDE.md` import.
-- Codex cuts the chain at `project_doc_max_bytes`. `.codex/config.toml` raises it to 128 KiB, but Codex reads that file only in a project the user trusted (untrusted: 32 KiB), so keep the rules an agent must not miss near the top of this file.
-- Codex reaches the rules and the nested guides as skills: `.agents/skills/rule-<name>/` and `.agents/skills/guide-<dir>/`, generated (see below).
+- Guidance lives only in `AGENTS.md` files (this one, `apps/daemon/AGENTS.md`, `apps/ui/AGENTS.md`, `apps/ui/src/main/AGENTS.md`) and the path-scoped rules in `.claude/rules/`. `.geniro/instructions/` holds the Geniro plugin's own run rules (Claude Code only).
+- Beside each `AGENTS.md` stands a `CLAUDE.md` that is exactly one line, `@AGENTS.md`: Claude Code reads nested guides only through it. Never write guidance in a `CLAUDE.md`.
+- Codex reads only the `AGENTS.md` files from the root down to its start directory; it reaches the rules and the nested guides as the skills `rule-<name>` and `guide-<dir>`. `.codex/config.toml` raises its size limit only in a project the user trusted, so keep what an agent must not miss near the top.
+- State each fact once, where the reader who needs it already is; elsewhere link to it.
 
-**Contents**: [Issues and pull requests](#issues-and-pull-requests) · [Project Overview](#project-overview) · [Commands](#commands) · [Coding conventions](#coding-conventions) · [Testing conventions](#testing-conventions) · [Constraints (local-first & security)](#constraints-local-first--security) · [Repository rules](#repository-rules) · [Architecture](#architecture) · [A note on vendored packages](#a-note-on-vendored-packages)
+**Contents**: [Issues and pull requests](#issues-and-pull-requests) · [Project overview](#project-overview) · [Commands](#commands) · [Coding conventions](#coding-conventions) · [Testing conventions](#testing-conventions) · [Constraints (local-first & security)](#constraints-local-first--security) · [Repository rules](#repository-rules) · [Architecture](#architecture)
 
 ---
 
 ## Issues and pull requests
 
-Agents may file issues and open pull requests. The human version is [`CONTRIBUTING.md`](CONTRIBUTING.md).
+The human version is [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 **Filing an issue**
 
 - Search first (`gh issue list -R geniro-io/geniro-app --state all --search "<words>"`); comment on a match instead of opening a duplicate.
-- The forms in `.github/ISSUE_TEMPLATE/` are web-only. From `gh issue create` or the API, write the body with the same `###` headings the form produces, and pass `--label bug` or `--label enhancement`.
-- Bug: `### Geniro version`, `### macOS version and chip`, `### Which agent was involved?` (claude / cursor-agent / grok / codex / a team / none), `### Agent CLI version`, `### Steps to reproduce`, `### What happened, and what did you expect?`, `### Debug log`, `### Anything else?`. Write "unknown" rather than guessing a version.
-- Feature: `### What problem are you trying to solve?`, `### What would you like to happen?`, `### What do you do today instead?`, `### Would you like to work on it?`. A request that needs a cloud service, telemetry or an account is out of scope (see _Constraints_).
+- The forms in `.github/ISSUE_TEMPLATE/` are web-only. From `gh` or the API, write one `###` heading per field `label` of `bug_report.yml` or `feature_request.yml`, in order, and pass `--label bug` or `--label enhancement`. Write "unknown" rather than guessing a version.
+- A request that needs a cloud service, telemetry or an account is out of scope (see _Constraints_).
 - Never paste a debug log you have not read: it can hold paths and, with `agent-stdio` on, the user's conversation.
 
 **Opening a pull request**
 
-1. Work on a branch and open the pull request against `develop`, the default branch; never push to `develop` or `main` (their rulesets require a pull request passing `CI Pass`, but admins can bypass them, so never push directly anyway). Without push access: `gh repo fork geniro-io/geniro-app --clone`, push to the fork, `gh pr create -R geniro-io/geniro-app`.
-2. The PR title is the release: squash-merge PRs into `develop` so semantic-release reads the title (a merge commit makes it read the branch's own commit messages instead), so use `type(scope): subject` (`fix(ui): …`, `feat(daemon): …`). Commit messages use the same format. Only the maintainer merges into `main`, always with a merge commit: the release PR `develop` → `main`, and a hotfix PR (see _Releases_ below).
-3. Every PR body follows `.github/pull_request_template.md`. `gh pr create --body` replaces the template, so write its headings yourself, in order: `## Why` (with `Closes #N` when there is an issue), `## What changed`, `## How it was verified`, `## Not in this PR` ("nothing" when empty), `## AI assistance` (name the agent), `## Checklist` (tick only what was actually done).
-4. Before pushing, `pnpm full-check` passes; it runs `lint` as CI does, without fixing. When lint reports a problem, run `pnpm lint:fix` and commit what it changed. A changed daemon route or wire schema also needs `pnpm generate:api` with the regenerated client committed.
-5. A change that adds a user-facing feature or changes how one behaves also updates that feature's page under `docs/features/` (or adds a page and lists it in `docs/features/README.md`), with any figure or screenshot it cites. `README.md` changes only when one of its six headline features, the install steps or the agents table change. A removed feature leaves its page, and the README too if it was a headline. Internal refactors, fixes that change nothing a user sees, and docs-only changes need no feature-page edit. For the same change, ask the person you work for whether geniro.io should show it too; the site lives in its own repository, so never change it from a pull request here.
-6. Every PR adds one changelog fragment, `changelog/unreleased/<short-slug>.md`: what changed, in a user's words, under `### New` (each with a short description under it), `### Improved`, `### Fixed` or `### Internal` (nothing user-visible). Never edit `CHANGELOG.md` or write a version in a feature PR; the release that carries the fragment is read from git at build time. Before a stable release the maintainer has the release note drafted (`changelog/releases/<YYYY-MM-DD>/notes.md`); a feature PR never writes one. Format and rules: `.claude/rules/changelog.md`.
-7. One concern per PR; open it with `--draft` while unfinished.
-
-The issue-heading and PR-heading lists above are twins of the forms and the template: change one, change the other in the same commit.
+1. Work on a branch and open the pull request against `develop`, the default branch. Never push to `develop` or `main`, even where an admin bypass would allow it. Without push access: `gh repo fork geniro-io/geniro-app --clone`, push to the fork, `gh pr create -R geniro-io/geniro-app`.
+2. The PR title is the release: PRs into `develop` are squash-merged so semantic-release reads the title. Use `type(scope): subject` (`fix(ui): …`, `feat(daemon): …`), for commit messages too. Only the maintainer merges into `main` (see _Releases_).
+3. The body follows `.github/pull_request_template.md`, every heading in its order. `gh pr create --body` replaces the template, so write the headings yourself; "nothing" where a section is empty, name the agent under _AI assistance_, tick only what was actually done.
+4. Before pushing, `pnpm full-check` passes. A changed daemon route or wire schema also needs `pnpm generate:api` with the regenerated client committed.
+5. A change a user sees also updates that feature's page under `docs/features/` (a new page is listed in `docs/features/README.md`), with any figure or screenshot it cites. `README.md` changes only with one of its six headline features, the install steps or the agents table. A removed feature leaves its page, and the README if it was a headline. For the same change, ask the person you work for whether geniro.io should show it too; the site lives in its own repository, so never change it from here.
+6. Every PR adds one changelog fragment, `changelog/unreleased/<short-slug>.md` (`.claude/rules/changelog.md`). Never edit `CHANGELOG.md`, write a version or write a release note in a feature PR.
+7. Open it with `--draft` while unfinished.
 
 **Never, in a contribution**
 
@@ -42,29 +38,28 @@ The issue-heading and PR-heading lists above are twins of the forms and the temp
 - Hand-edit `apps/ui/src/renderer/autogenerated/` (regenerate it).
 - Add a cloud service, telemetry or an account.
 - Reformat or restructure code the change does not need, especially vendored `packages/*` files.
-- Delete a persisted settings key without migrating what it holds (see `.claude/rules/storage-split.md` → Settings).
+- Delete a persisted settings key without migrating what it holds (`.claude/rules/ui-settings.md` → _Data-loss rules_).
 
-**Where checks run**: CI is `ubuntu-22.04`, headless, so a Linux sandbox can run all of `pnpm full-check`. `pnpm generate:api` also needs a JVM. Driving the real UI on headless Linux is the `run-desktop` skill (`.claude/skills/run-desktop/`); on a Mac use `pnpm dev`.
+CI is `ubuntu-22.04`, headless, so a Linux sandbox can run all of `pnpm full-check`. `pnpm generate:api` also needs a JVM. Driving the real UI on headless Linux is the `run-desktop` skill (`.claude/skills/run-desktop/`); on a Mac use `pnpm dev` or a stand.
 
 ---
 
-## Project Overview
+## Project overview
 
 geniro-app is a local-first macOS desktop app for composing and running teams of CLI coding agents. Everything runs on the user's machine; there is no cloud.
 
 - An Electron UI (`apps/ui`) supervises a bundled NestJS daemon (`apps/daemon`) that listens on loopback only.
-- The daemon is built on packages vendored from the sibling Geniro monorepo, adapted for local use (SQLite, no Sentry/Redis/cloud).
+- The daemon is built on packages vendored from the sibling Geniro monorepo, adapted for local use (`.claude/rules/vendored-packages.md`).
 - Agents are driven headlessly through their CLIs only: `claude -p`, `cursor-agent acp` (ACP), `grok agent --no-leader stdio` (ACP) and `codex app-server` (its own JSON-RPC). No SDKs, no LangGraph, no Python.
 - Every fact about one CLI lives in its own adapter: `v1/agents/adapters/<cli>/` in the daemon, `main/agents/<cli>.ts` in Electron main. The renderer reads per-agent facts from `GET /v1/capabilities` and never spells an agent's name.
-- Scope and milestones live in `.geniro/planning/geniro-app-v1/` (local, gitignored).
 
-Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3, React 19 + Tailwind v4 (electron-vite), pnpm 11 + Turbo, swc, Vitest, ESLint + Prettier.
+Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3, React 19 + Tailwind v4 (electron-vite), pnpm 11 + Turbo, swc, Vitest, ESLint + oxlint + Prettier.
 
 ---
 
 ## Commands
 
-Run from the repo root. pnpm only. Run `pnpm install` first.
+Run from the repo root. pnpm only.
 
 ### Daily development
 
@@ -76,7 +71,7 @@ pnpm daemon:dev         # daemon-only watch loop from TS source under Electron-n
 pnpm storybook          # component catalog (dev only, never packaged)
 ```
 
-- Run `pnpm rebuild:native` after every `pnpm install` and after any Electron or Node version change. The daemon and the `@packages/mikroorm` tests run under Electron's Node (`ELECTRON_RUN_AS_NODE`), so `better-sqlite3` must load there. better-sqlite3 13 is N-API and loads its bundled `prebuilds/<platform>-<arch>.node` ahead of `build/Release/`, so electron-rebuild compiles nothing while that prebuild exists and an empty `build/Release/` is normal. The command then opens a database under Electron (`scripts/check-native.mjs`), prints the binary it loaded, and exits non-zero with the load error when it does not load.
+- Run `pnpm rebuild:native` after every `pnpm install` and after any Electron or Node version change: the daemon and several test suites run under Electron's Node. It opens a database there and exits non-zero with the load error when that fails. An empty `build/Release/` is normal (better-sqlite3 ships a prebuild).
 - Beside an installed Geniro, run `GENIRO_UI_USER_DATA=<dir> pnpm dev`; otherwise dev shares the real profile's single-instance lock and quits silently.
 - Never move `pnpm daemon:dev` to `tsx`/esbuild: esbuild emits no decorator metadata, so Nest DI breaks.
 - Never add `--watch-kill-signal=SIGKILL`: the default SIGTERM lets Nest shutdown hooks remove the pidfile and reap spawned agents.
@@ -85,12 +80,16 @@ pnpm storybook          # component catalog (dev only, never packaged)
 
 ```bash
 pnpm build              # turbo: swc → dist/ (packages, daemon); electron-vite → out/ (UI)
-                        # swc emits CommonJS with decorator metadata (`legacyDecorator` + `decoratorMetadata`) from one root `.swcrc`; entities and Nest DI depend on it
-pnpm check-types        # tsc --noEmit per workspace (swc does not type-check)
-                        # `@packages/*` resolve to TypeScript source via the root tsconfig paths, so packages ship no `.d.ts`; this is the only type-check
-pnpm lint               # eslint, no fixes
-pnpm lint:fix           # eslint + prettier auto-fix
+pnpm check-types        # tsc --noEmit per workspace; the only type-check, swc does none
+pnpm lint               # oxlint, then eslint; no fixes
+pnpm lint:fix           # oxlint auto-fix, eslint + prettier auto-fix, then oxlint again to check
 ```
+
+- One root `.swcrc` emits CommonJS with decorator metadata; entities and Nest DI depend on it. `@packages/*` resolve to TypeScript source through the root tsconfig paths.
+- Two linters, no rule in both. oxlint (`.oxlintrc.json`) runs the rules that need types on TypeScript's Go port, without a Node heap; ESLint (`eslint.config.mjs`) runs everything else and Prettier, and never builds a program. A new type-aware rule goes to `.oxlintrc.json`: in ESLint it fails for want of type information, and turning `projectService` back on costs about 4 GB on the daemon.
+- Silence an oxlint rule with `// oxlint-disable-next-line typescript/<rule> -- <why>` and an ESLint rule with `eslint-disable-next-line`; each linter ignores the other's comments and warns about its own unused ones.
+- `oxlint` runs with `--no-ignore=vcs`: by default it skips what `.gitignore` names, and ESLint does not.
+- `oxlint` and `oxlint-tsgolint` are exact pins, moved together; `oxlint`'s peer range names the oldest `oxlint-tsgolint` it takes.
 
 ### Testing
 
@@ -100,45 +99,29 @@ Always use the package scripts, never `vitest` directly.
 pnpm test:unit                                   # all unit tests
 pnpm --filter @geniro/daemon test:unit           # one workspace
 pnpm --filter @geniro/ui test:unit src/shared/themes.spec.ts   # one spec, path relative to the workspace
-pnpm test:cov                                    # coverage, vendored packages only (common, http-server, metrics); the apps define no `test:cov`
+pnpm test:scripts                                # scripts/ and scripts/stand/
+pnpm test:cov                                    # coverage, vendored packages only
 ```
 
-- `apps/ui/turbo.json` drops `^build` from the UI's `check-types` and test tasks, so a daemon-only edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces, and while every file outside `apps/ui` that a UI spec reads from disk (the daemon sources its twin checks read) is listed in the `inputs` of the UI test tasks there; a change that needs an import restores `^build` there and lifts the rule, and a spec that reads a new daemon file adds it to those `inputs`.
-
-### Seeding a throwaway profile
-
-```bash
-GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" \
-  pnpm --filter @geniro/daemon seed
-```
-
-Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends; `inbox-cards` is the Inbox's four states (a decision with a plan and an acceptance page, a finish with no action, a question and a failure); `crowded-threads` is fourteen threads waiting on the user, each on a card of one project, for the command center's long threads list; `team-analysis-runs` is a library team with 140 finished runs for an analysis's run limit and count line; `all` leaves it out, since it crowds the chat list. `readme` alone is the world the README's, the `docs/features/` pages' and the LinkedIn images' screenshots are shot from (`docs/screenshots/`, `docs/brand/linkedin/shots/`), with no default fixtures beside it; `all` leaves it out.
-
-### Brand images and README screenshots
-
-```bash
-node scripts/stand/boot.mjs <worktree> --seed readme      # a stand on the README world
-node scripts/brand/shoot.mjs <cdp port>                   # re-shoot docs/screenshots and docs/brand/linkedin/shots
-node scripts/brand/render.mjs                             # slides, carousel PDF and covers into docs/brand/linkedin/out
-```
-
-- The templates live in `docs/brand/linkedin/`: one `slide.html` drawn once per entry of `slides.json` (the ten slides and the covers), with the shared `brand.css`. A new slide is a new `slides.json` entry.
+- `apps/ui/turbo.json` drops `^build` from the UI's tasks, so a daemon or package edit replays them from turbo's cache. That is sound only while the UI imports no workspace package, which eslint enforces; a change that needs such an import restores `^build` there and lifts the rule.
+- Every file outside a workspace's `src/` that one of its tasks reads, the oxlint, ESLint, Prettier and Vitest configs included, must be listed in that task's `inputs` (root, `apps/ui` and `apps/daemon` `turbo.json`), or a stale cached result passes. `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
 
 ### A local stand (macOS)
 
-A worktree's own Electron app and daemon on a scratch profile, beside the installed Geniro. One command per action, from any directory:
+A worktree's own Electron app and daemon on a scratch profile, beside the installed Geniro:
 
 ```bash
-node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh] [--headed] [--no-stand-mode]   # prints one JSON line: pids, ports, profile, standMode, log, headless
-node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reload|raw|width|cpu|type|preload|tab …
-node scripts/stand/stop.mjs <worktree> [--dry-run]                                  # explicit PIDs from the printed list only
+node scripts/stand/boot.mjs <worktree> [--seed <scenarios>] [--fresh] …   # prints one JSON line with its launchId
+node scripts/stand/cdp.mjs <launch id> eval|shot|click|align|reach|…
+node scripts/stand/phone.mjs start --launch <stand launch id>              # the paired phone
+node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 ```
 
-- Slot k is daemon port 47625+10k and CDP port 9333+10k; `boot.mjs` takes the lowest free one, builds the daemon, waits on `/health/check` and the vite URL, and turns onboarding off, the Geniro guide and the offer to move the CLIs' MCP servers (a profile's `settings.json`, `standSettings` in `scripts/stand/lib.mjs`), so neither popup opens on a fresh stand and the Mac's own MCP servers are never listed in a screenshot. It marks the practice offer shown through the app's own settings patch once the renderer is up (`STAND_RENDERER_SETTLE`), so the offer strip is not under the title bar either. The profile lives under `$TMPDIR/geniro-stands/`, never the real one.
-- A stand runs headless by default: its window is never shown, it has no Dock icon and it never takes focus, yet the page paints, reads `visible` and answers every `cdp.mjs` command, screenshots included. `--headed` shows the window as `pnpm dev` does. Headless is `GENIRO_UI_HEADLESS=1`, which a packaged app ignores.
-- A stand's daemon runs with `GENIRO_STAND=1` (set by `boot.mjs`): it continues or wakes no run after any stop, its board's autopilot starts no card, no schedule fires by itself (Run now still does), and it restores no monitor a previous daemon left. Every run also carries the profile that started it, so a run copied in from another profile's database is read-only anywhere: never reconciled, continued or given a turn. A stand also treats every run of a database it did not create as copied — rows it finds unstamped, or a whole `geniro.db` cloned from another profile's folder.
-- `--no-stand-mode` runs the seed and the daemon without `GENIRO_STAND`, as a real profile runs: every boot stamps the unstamped runs it finds as its own, runs continue after a restart, the autopilot and schedules run. It is for checking what a real profile does; the profile is still a scratch one under `$TMPDIR/geniro-stands/` (`--profile` elsewhere is refused), never the user's own. It drops a `GENIRO_STAND` the calling shell sets too.
-- `stop.mjs` refuses the main checkout and any path that is not a linked worktree, and signals only processes started in the worktree and their children, never its caller, an agent CLI or anything under `/Applications`.
+- Read [`scripts/stand/README.md`](scripts/stand/README.md) before the first one: every option, the seed scenarios, and re-shooting the README and brand images.
+- Drive a stand only by its launch id. A port is never proof: stands of other sessions take the same slots.
+- A dev or `--built` boot rebuilds what the stand runs: the daemon, and the app with `--built`. `--no-build` serves what is already built. `--app` does not rebuild the daemon inside the given bundle.
+- A stand starts no real agent unless booted with `--real-agents`, which spends the user's own account.
+- Never start Chrome, Chromium or Chrome for Testing by hand, or from a script, without `--use-mock-keychain --password-store=basic`: macOS then asks the user for their login Keychain. `phone.mjs`, Playwright and `agent-browser` pass them.
 
 ### Before finishing any work
 
@@ -146,33 +129,24 @@ node scripts/stand/stop.mjs <worktree> [--dry-run]                              
 pnpm full-check         # must pass
 ```
 
-- It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration. `build:tests`, `test:integration` and `test:e2e*` are placeholders no workspace implements yet.
-- CI (`.github/workflows/ci.yaml`) and `full-check` both run `lint` without fixing, so run `pnpm lint:fix` and commit its changes when lint fails. CI also runs `pnpm build-storybook`, the only gate that compiles story files, and runs `rebuild:native` before `test:unit`.
+- It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration (`build:tests`, `test:integration` and `test:e2e*` are placeholders). It runs `lint` without fixing, as CI does: on a failure run `pnpm lint:fix` and commit what it changed. CI also runs `pnpm build-storybook`, the only gate that compiles story files.
+- To time its steps, or run them on a cold cache: `scripts/perf/README.md`.
 - `turbo.json` sets `agentGuidance: false`. If turbo ever injects a managed block into `AGENTS.md`, delete it by hand.
 
-### Packaging (macOS)
+### Packaging, changelog and releases
 
 ```bash
-node scripts/make-signing-identity.mjs   # once: the release signing certificate
 pnpm --filter @geniro/ui build:mac       # DMG + zip into release/dist/
-```
-
-- `build:mac` signs with the certificate named by `GENIRO_SIGN_IDENTITY`, ad-hoc without it. An ad-hoc build looks like a new app to macOS and loses every privacy grant, so the release workflow fails rather than ship one. Details: `.claude/rules/packaging-config.md` → _macOS packaging_.
-
-### Changelog
-
-```bash
 pnpm changelog:check    # parse CHANGELOG.md, every changelog/unreleased/ fragment and every release note
-pnpm changelog:changes  # every change no stable release carries yet, by kind, with its PR — the input of a release note
-pnpm changelog:fold     # move released fragments into CHANGELOG.md (its own PR, never a feature PR; never run unasked)
+pnpm changelog:changes  # every change no stable release carries yet, by kind, with its PR
 ```
 
-### Releases
-
-- Two channels. Every merge into `develop` publishes a beta, `vX.Y.Z-beta.N`, as a GitHub pre-release (the newest five are kept); a stable `vX.Y.Z` is cut only when the maintainer merges the release PR `develop` → `main` with a merge commit, and only with a new release note (the `release.yaml` guards and the `Release notes` check). The app's Settings → General → Updates picks Stable (default) or Beta.
-- After every stable, the release workflow opens `back-merge/vX.Y.Z` → `develop`; the maintainer merges it with a merge commit, and no beta is cut until then.
-- An urgent fix goes on `hotfix/<slug>` from `main`, into `main` by PR with a merge commit, a fragment and a short note; it is merged back like any release.
-- Workflow logic lives in `scripts/release/` (tested by `scripts/__tests__/release-scripts.test.mjs`); rules: `.claude/rules/changelog.md` → _Release notes_.
+- `build:mac` signs with the certificate named by `GENIRO_SIGN_IDENTITY`; without it the build is ad hoc and never a release (`.claude/rules/packaging-config.md`).
+- Two channels. Every merge into `develop` publishes a beta, `vX.Y.Z-beta.N` (the newest five are kept); a stable `vX.Y.Z` is cut only when the maintainer merges the release PR `develop` → `main` with a merge commit and a new release note.
+- After every stable, the workflow opens `back-merge/vX.Y.Z` → `develop`; the maintainer merges it with a merge commit, and no beta is cut until then.
+- An urgent fix goes on `hotfix/<slug>` from `main`, into `main` by PR with a merge commit, a fragment and a short note, and is merged back like any release.
+- Maintainer only, never unasked: `pnpm changelog:fold` (its own PR), `pnpm up-versions` (cuts a release tag), a release note.
+- Workflow logic lives in `scripts/release/`; the rules are in `.claude/rules/changelog.md` → _Release notes_.
 
 ### Regenerating the renderer's daemon client
 
@@ -190,18 +164,14 @@ pnpm run upgrade        # bump workspace deps (ncu, peer-aware) + reinstall
 pnpm commit             # conventional commit via commitizen
 ```
 
-- Use `pnpm run upgrade`, never bare `pnpm upgrade` (that is pnpm's own `update`).
-- It holds back `typescript`, `zod` and `nestjs-zod` (`scripts/upgrade.sh` says why). The `fastify` / `socket.io` pins under `overrides` in `pnpm-workspace.yaml` are set by hand to what the Nest platform packages pin; never move them in an upgrade.
+- Use `pnpm run upgrade`, never bare `pnpm upgrade` (that is pnpm's own `update`). It holds back `typescript`, `zod` and `nestjs-zod` (`scripts/upgrade.sh` says why). The `fastify` / `socket.io` pins under `overrides` in `pnpm-workspace.yaml` match what the Nest platform packages pin; never move them in an upgrade.
 - After an upgrade: `pnpm generate:api` must produce an empty diff, `apps/daemon/src/main.boot.spec.ts` must pass, and drive a real chat turn in the app.
-- Commits are conventional (`type(scope): subject`); the husky `commit-msg` hook rejects anything else.
-- The husky `pre-commit` hook refuses a staged `.ts`/`.tsx` that git would treat as binary (a NUL in the first 8000 bytes). Write the control character as an escape (`\u0000`).
-- Never `--no-verify`.
-- `pnpm up-versions` is maintainer-only: it runs `semantic-release --no-ci` locally and cuts a release tag. Releases run in `.github/workflows/release.yaml`; never run it unasked.
+- The husky `commit-msg` hook rejects a message that is not conventional. The `pre-commit` hook refuses a staged `.ts`/`.tsx` that git would treat as binary: write a control character as an escape (`\u0000`). Never `--no-verify`.
 
 ### Database schema
 
 - The daemon syncs the SQLite schema additively at launch (`orm.schema.update({ safe: true })`). A new column or table needs nothing more.
-- What the sync cannot express (a rename, a data or YAML rewrite) is a step in the daemon's journaled runner (`apps/daemon/src/v1/migrations/`, `apps/daemon/AGENTS.md` → *Migrations*), run BEFORE the sync and recorded in `app_migrations`. Never MikroORM's Migrator, never a raw-SQL migration.
+- What the sync cannot express (a rename, a data or YAML rewrite) is a step in the daemon's journaled runner (`apps/daemon/AGENTS.md` → _Migrations_), run BEFORE the sync. Never MikroORM's Migrator, never a raw-SQL migration.
 - A `settings.json` key rename or reshape is a step in `apps/ui/src/main/settings-migrations.ts`, applied to the raw file before `readSettings` (`settingsVersion`).
 
 ---
@@ -212,10 +182,8 @@ pnpm commit             # conventional commit via commitizen
 - No `any`: use specific types, generics, or `unknown` with type guards.
 - Throw the custom exceptions from `@packages/common` (`NotFoundException`, `BadRequestException`, …). Never swallow errors silently.
 - Import shared packages as `@packages/*`.
-- Daemon modules and entities: `.claude/rules/daemon-module-structure.md`.
-- CLI agent adapters: `.claude/rules/agent-adapters.md`. geniro's MCP tools: `.claude/rules/mcp-tools.md`.
-- "Team" is the thing, in code, wire, storage and copy (`Team`, `TeamsApi`, `TeamStoreService`, the daemon's `v1/teams/`). A team is members (each with a public `role`, private `instructions` and an optional `character`), one first-message trigger naming a member, instruction blocks addressed to an audience, and optional stages with responsible members; nothing is wired — any member may call any other. New code says "member". "Graph" and "node" survive for teams written before that (the legacy reader, `teamFromWorkflow`), the stage graph, the stored payload keys `nodeId` / `callerNodeId` / `calleeNodeId`, and the run-state code over the `node_state` table (`NodeStateDao`, `NodeStateWire`, the `runs/:runId/nodes` route). "Workflow" stays only where it is someone else's word: Claude Code's own dynamic workflows (`workflow_info`, `workflow-block.tsx`), GitHub Actions, and the readers of rows stored before the rename.
-- Renderer UI follows the design system (see _Design system (renderer)_).
+- Statistics of a run, thread, call conversation, agent or sub-agent are counted by the daemon over every row of the run, never folded from the renderer's loaded window or bounded by a listing cap (`.claude/rules/daemon-stats.md` → _Whole-history figures_).
+- "Team" is the thing, in code, wire, storage and copy (`Team`, `TeamsApi`, `TeamStoreService`, the daemon's `v1/teams/`). A team is members (each with a public `role`, private `instructions` and an optional `character`), one first-message trigger naming a member, instruction blocks addressed to an audience, and optional stages with responsible members; nothing is wired — any member may call any other. New code says "member". "Graph" and "node" survive for teams written before that (the legacy reader, `teamFromWorkflow`), the stage graph, the stored payload keys `nodeId` / `callerNodeId` / `calleeNodeId`, and the run-state code over the `node_state` table. "Workflow" stays only where it is someone else's word: Claude Code's own dynamic workflows, GitHub Actions, and the readers of rows stored before the rename.
 
 ---
 
@@ -229,7 +197,9 @@ pnpm commit             # conventional commit via commitizen
 - React component tests put `// @vitest-environment jsdom` on line 1. Wrap module-scope spies used in a `vi.mock` factory in `vi.hoisted(() => ({ … }))`.
 - Never skip on a missing env or service; a missing prerequisite fails loudly.
 - No flaky tests: fix nondeterminism at the source, never retry around it. Surface any pre-existing failure you meet and propose a fix.
-- No false pins (`.claude/rules/testing.md`).
+- Time is their usual source, since the machine may be starved. In the daemon and UI suites a test's default limit counts its worker's own heartbeats, not the clock (`vitest.test-limit.ts`): 5 s on a free machine, longer on a busy one. `vi.waitFor` and `expect.poll` last as long as the test, not Vitest's one second. So a wait names no `timeout`, a hand-written one reads no clock, and a test names a limit only when it takes longer than 5 s on a free machine. A spec that reads the real process table drops the daemon's own deadline on it (`apps/daemon/src/__tests__/patient-ps.ts`).
+- The files of those two suites share worker processes (`isolate: false`). A file puts back what it changes in the process (fake timers, `process.env`, the cwd), and mocks a built-in (`node:fs`, …) with a factory spreading `importOriginal`, never `{ spy: true }`, which patches the shared module itself. `vitest.process-state.ts` fails the file that leaves any of it behind, and puts it back before the next one. What each file starts on: the _Specs_ section of its app's guide.
+- **Before you write, change or delete a test, read `.claude/rules/testing.md`**: which tests are worth having, which to leave out, when one may be deleted, and no false pins. It loads by itself only once a spec file is open, so read it before you plan one.
 
 ---
 
@@ -240,85 +210,33 @@ pnpm commit             # conventional commit via commitizen
 **Other hard rules**
 
 - No Python runtime; the whole stack is TypeScript.
-- Secrets live in the macOS Keychain only, never SQLite or a file (accepted exceptions: an agent's own share link, key included, also lands in that agent's transcript — see `.claude/rules/storage-split.md` → `artifact_shares`; and the in-app browser's per-chat cookie jars persist in Chromium's own store in plaintext, as Cursor's and VS Code's browsers do — user decision, see `.claude/rules/storage-split.md` → browser jars). The app stores two kinds — a share key (service `geniro.share`, account = share id) and one item per MCP registry server (service `geniro.mcp`, account = server id, `.claude/rules/mcp-registry.md`) — each written through `/usr/bin/security -i` on stdin (`agents/utils/keychain-store.ts`) so it never rides argv. The loopback token in `daemon.json` is not a user secret.
-- Child env: `buildChildEnv` (`utils/child-env.ts`) strips every `GENIRO_`-prefixed key, the daemon's own `ELECTRON_RUN_AS_NODE` and every adapter's `auth.isolatedEnvKeys`, then each adapter re-injects only its own `auth.inheritedEnvKeys`. Never un-strip a name: an inherited user credential must not reach another CLI's child. A child whose env sets none of `LC_ALL`, `LC_CTYPE`, `LANG` gets `LANG` = the Mac's locale with `.UTF-8` when installed, else `en_US.UTF-8` (`utils/child-locale.ts`; a Finder launch passes no locale, and coreutils then count bytes). It then adds the kill guard last (`utils/child-kill-guard.ts`, `.claude/rules/daemon-run-processes.md` → Kill guard), so every zsh and bash a child starts refuses a `kill` of PID 1, 0, -1, a macOS system process or more than 60 targets.
-- Every child process the daemon spawns registers with `ProcessRegistry`, and every detached group is recorded in the child journal; never spawn an unmanaged child. The three resident owners are the exception to the registry, never to the journal: `AgentSessionRegistry` (kept CLI processes), `EmbeddingProcessService` (the search model's child) and `McpServerProcesses` (the registry's command servers) own their processes, close them on shutdown and from the pidfile and instance-lock hooks, and stay out of `ProcessRegistry`, whose count would block the idle exit and database compaction (`.claude/rules/daemon-embeddings.md`). The reaper never kills on a pid alone: it re-confirms identity through `utils/process-identity` and leaves an unconfirmable entry alone.
+- Secrets live in the macOS Keychain only, never SQLite or a file. The app stores two kinds — a share key (service `geniro.share`) and one item per MCP registry server (service `geniro.mcp`) — each written through `/usr/bin/security -i` on stdin (`agents/utils/keychain-store.ts`) so it never rides argv. Two accepted exceptions: an agent's own share link in its transcript, and the in-app browser's cookie jars (both in `.claude/rules/storage-split.md`). The loopback token in `daemon.json` is not a user secret.
+- Child env: `buildChildEnv` (`utils/child-env.ts`) strips every `GENIRO_`-prefixed key, the daemon's own `ELECTRON_RUN_AS_NODE` and every adapter's `auth.isolatedEnvKeys`, then each adapter re-injects only its own `auth.inheritedEnvKeys`. Never un-strip a name: an inherited user credential must not reach another CLI's child. It gives a child without a locale one (`utils/child-locale.ts`), and adds the kill guard last (`utils/child-kill-guard.ts`; what a child's shell then refuses to kill: `.claude/rules/daemon-run-processes.md` → _Kill guard_).
+- Every child process the daemon spawns registers with `ProcessRegistry`, and every detached group is recorded in the child journal; never spawn an unmanaged child. The resident owners (`AgentSessionRegistry`, `EmbeddingProcessService`, `SpeechProcessService`, `McpServerProcesses`) stay out of the registry, never out of the journal, and close what they own on shutdown. The reaper never kills on a pid alone: it re-confirms identity through `utils/process-identity` and leaves an unconfirmable entry alone.
 - Run-scoped kills (archive, delete, the sweeps) follow `.claude/rules/daemon-run-processes.md`; never widen them.
-- Team definitions are YAML; SQLite holds runtime/history only.
+- Team definitions are YAML; SQLite holds runtime and history only. Where every kind of data lives and what outlives a run's teardown: `.claude/rules/storage-split.md`.
+- Persist, then emit: a streamed, replayable row gets its monotonic `seq` and is written before it is published.
 - The daemon binds `127.0.0.1` only and gates every non-public route with the per-launch token.
 - No tmux or PTY scraping for graph execution. Inspection is a handoff to the user's own terminal (`v1/handoff/`).
-- Never use `--no-verify`.
 
 ---
 
 ## Repository rules
 
-The rules under `.claude/rules/` are part of this file's contract. Claude Code loads each one by itself when a file under its `paths:` is touched; Cursor and Codex read generated copies (`.cursor/rules/<name>.mdc`, `.agents/skills/rule-<name>/SKILL.md`).
+The rules under `.claude/rules/` are part of this file's contract. Each loads by itself when a file under its `paths:` is touched: in Claude Code from the rule, in Cursor from its generated copy `.cursor/rules/<name>.mdc`. On Codex, and on Cursor when the rule is not in context, open the rule for the area before editing it: [`docs/code-map.md`](docs/code-map.md) names it.
 
-On Codex, and on Cursor when the rule is not already in context, open `.claude/rules/INDEX.md` to find the rule for the path you are about to edit, and follow it.
-
-A new rule gets its row in `.claude/rules/INDEX.md` in the same change, then `pnpm sync:agent-rules`; how a rule is written and generated is in that file.
+- A rule's frontmatter holds only a one-line `description:` and a `paths:` block list, one quoted pattern a line with no brace group or comma. Name only the paths whose editor needs the rule.
+- After adding, renaming or editing a rule or a nested `AGENTS.md`, run `pnpm sync:agent-rules` and commit what it writes; never edit a generated file. A new rule also gets its place in the code map.
+- A rule states what must stay true and why when the reason is not obvious. It does not describe what the code or the screen already shows.
 
 ---
 
 ## Architecture
 
-### The daemon (`apps/daemon`)
+`docs/code-map.md` maps a task to its entry points, its rule and the layers it crosses.
 
-Full guide: `apps/daemon/AGENTS.md`, with its area rules `.claude/rules/daemon-*.md`. Codex started at the root does not load it (its skill `guide-daemon` points at it); read it yourself before working there. Cross-cutting facts:
-
-- Writes the pidfile (`daemon.json`: pid, host, port, per-launch token, version, entry, startedAt) only after the schema sync and a healthy listen, then prints `GENIRO_DAEMON_READY {port}`. The UI reads host/port from the pidfile and never assumes them.
-- Every route needs the per-launch bearer token except the public prefixes `/health` and `/v1/artifacts` and the one exact path `/v1/mcp/oauth/callback`, where an MCP server's sign-in returns (`auth/token.guard.ts`); never put the launch token in a URL. Bind, port, shutdown, env, artifact keys, call tokens and the WebSocket handshake: `apps/daemon/AGENTS.md` → _Daemon endpoints_.
-
-### The UI (`apps/ui`)
-
-Full guides: `apps/ui/AGENTS.md` (renderer shell, design system, settings keys, notifications; the chats, teams and settings pages are `.claude/rules/ui-*.md`) and `apps/ui/src/main/AGENTS.md` (Electron main process: IPC, git and worktrees, daemon supervision, terminal, LAN gateway, app updates, security); macOS packaging: `.claude/rules/packaging-config.md`. Codex started at the root does not load them (skills `guide-ui`, `guide-ui-src-main`); read them yourself before working there.
-
-### Agent instructions — the host preamble and the user's own
-
-- The preamble exists to contradict the CLI's own claim that output goes to a terminal, and to say when each of geniro's own tools is the move. Every claim in it must match this renderer: GFM renders, local-path images render, remote images do not (CSP `img-src 'self' data:`). Never promise remote images or image output blocks, and say nothing about response length.
-- Composition, order, per-CLI delivery, and the custom-instruction / reply-language snapshots: `.claude/rules/daemon-agent-instructions.md`. The Settings and team-inspector readouts of it: `.claude/rules/ui-settings.md`.
-
-### The daemon API client (generated — never hand-mirrored)
-
-- `pnpm generate:api` emits a typed client (openapi-generator `typescript-fetch`) into `apps/ui/src/renderer/autogenerated/` from the daemon's OpenAPI document: every wire type (`RunDto`, `ItemDto`, `Team`, …) plus one API class per swagger tag.
-- It is committed, excluded from eslint/prettier, and never edited by hand. The renderer never restates a daemon HTTP shape.
-- `renderer/daemon-api.ts` is the only hand-written transport: loopback base URL from the pidfile, per-launch bearer token, request timeout, and the error shape `daemon <METHOD> <path> failed (<status>): <detail>`. `createDaemonApis(handle)` binds every API class; the `DaemonApis` interface is the authoritative list.
-
-Daemon side of the contract (zod wire schemas, `@ZodResponse`, operationIds, `setupSwagger` boot checks): `.claude/rules/daemon-module-structure.md`.
-
-### Design system (renderer)
-
-- Rules: `.claude/rules/renderer-design-system.md` and `.claude/rules/renderer-components.md` (both enforced: eslint colour override, `components/catalog-coverage.spec.ts`).
-- Themes, theme application and Storybook: `apps/ui/AGENTS.md` → _Design system_.
-- The redesign in progress is built to `docs/redesign/` (its `README.md` says how): decisions, mock pages and reference screenshots. An implementation never differs from its reference unnamed.
-
-### Storage split
-
-Where each kind of data lives, and what outlives a run's teardown, in full: `.claude/rules/storage-split.md`.
-
-- **Team definitions → YAML.** Never in SQLite.
-- **Plugins → `<userData>/plugins/<slug>.plugin.yaml`**, the approved copy in `.approved/`, backups in `.backups/` (newest 20 per plugin); YAML files, never SQLite or settings.json (`.claude/rules/plugins.md`).
-- **Settings → `settings.json`** in the Electron userData dir. The key list is `apps/ui/AGENTS.md` → **Settings keys (`settings.json`).**
-- **MCP config → each CLI's own config files**
-- **Secrets → the Keychain only.**
-- **SQLite (`geniro.db`) → runtime and history only**: `runs`, `items`, `node_state`, and the usage tables.
-- **Persist-then-emit** for streamed, replayable data (chat and team-member items): allocate the monotonic `seq`, write the row, then publish.
-- **Debug log → 0600 JSONL** under `<userData>/logs/`, rotated. Every entry is scrubbed of registered secrets (`v1/diagnostics/utils/redact.ts`).
-- **UI freezes → `<userData>/logs/ui-freezes.jsonl`** (0600 JSONL, moved to `.1` at 1 MB): every time a window — the desktop one or a paired device's — stopped answering, as it saw it (`POST /v1/diagnostics/ui-freezes`, `UiFreezeLogService`; the renderer's `debug/ui-freeze-recorder.ts`). Sizes, screen names, request paths without their query or ids and timings only, never a title or any text, at most six a minute per origin; each is also one `ui` line in the debug log.
-- **In-app browser jars → `<userData>/Partitions/geniro-browser-<runId>/`** (Chromium's `persist:` partition, one per chat; user decision: plaintext on disk, like Cursor).
-- **Search by meaning → `<userData>/models/<id>-<rev7>/` and `<userData>/embeddings.db`.** The model folder is Electron main's (`main/search-model/`): downloaded when the user turns the feature on, kept when it is turned off, deleted by the user (Settings → Search, Settings → Storage).
-- **Pasted images → `<userData>/attachments/<runId>/`.** Only `{id, mediaType}` rides the item payload; never put blobs in the DB.
-- **Member pictures → `<userData>/avatars/<sha256>.<ext>`** (`POST /v1/teams/avatars`, png/jpeg/webp/gif judged by bytes, at most 1 MB).
-- **Uploaded files (phone) → `<userData>/chat-uploads/<uuid>/<name>`** (`POST /v1/chats/uploads`), collected by the teardown of the run whose user messages name them.
-- **Published artifacts → `<userData>/artifacts/<runId>/<artifactId>/v<N>.html`** plus `meta.json` (version, serving key). The `show_artifact` row carries only the descriptor.
-- **Configurations geniro made → `<userData>/agent-configs/<cli>/<slug>/`**
-- **Task worktrees → `<userData>/worktrees/<taskId>/`**, registry `<userData>/worktrees.json` (`apps/ui/src/main/worktree-service.ts`).
-- **What the data folder holds, and its clean-ups → Settings → Storage** (`v1/storage` in the daemon, `app-storage.ts` in main). Every delete is a press with a confirm; chats go only through the archive sweep's teardown.
-- **Daemon inspector**: the `daemonInspect` setting (off by default) spawns the daemon with `--inspect=127.0.0.1:47619` (never node's default 9229). The flag goes before the entry script, or node passes it to the daemon as an argument.
-
----
-
-## A note on vendored packages
-
-`packages/{common,http-server,metrics,mikroorm}` are copied from the sibling Geniro monorepo; keep changes minimal so fixes flow between the repos. The deliberate local changes: `.claude/rules/vendored-packages.md`.
+- **The daemon** (`apps/daemon`): `apps/daemon/AGENTS.md`. It writes the pidfile (`daemon.json`: pid, host, port, per-launch token, version, entry, startedAt) only after the schema sync and a healthy listen, then prints `GENIRO_DAEMON_READY {port}`; the UI reads host and port from it and never assumes them. Which few paths are public, and why the launch token never goes into a URL: `apps/daemon/AGENTS.md` → _Daemon endpoints_.
+- **The UI** (`apps/ui`): `apps/ui/AGENTS.md` (the renderer) and `apps/ui/src/main/AGENTS.md` (Electron main: IPC, git and worktrees, daemon supervision, terminal, LAN gateway, app updates, security).
+- **The daemon API client is generated, never hand-mirrored.** `pnpm generate:api` emits every wire type and one API class per swagger tag into `apps/ui/src/renderer/autogenerated/`; the renderer never restates a daemon HTTP shape. `renderer/daemon-api.ts` is the only hand-written transport, and `createDaemonApis(handle)` binds every API class, one object per daemon launch that every screen shares. The daemon's side: `.claude/rules/daemon-module-structure.md`.
+- **Design system**: `.claude/rules/renderer-design-system.md` and `.claude/rules/renderer-components.md`. The redesign in progress is built to `docs/redesign/` (its `README.md` says how); an implementation never differs from its reference unnamed.
+- **Agent instructions**: geniro's preamble contradicts the CLI's own claim that output goes to a terminal, and says when each of geniro's tools is the move. Every claim in it must match this renderer; never promise remote images or image output blocks, and say nothing about response length (`.claude/rules/daemon-agent-instructions.md`).

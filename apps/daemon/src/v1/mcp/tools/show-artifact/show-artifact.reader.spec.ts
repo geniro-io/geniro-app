@@ -5,7 +5,9 @@ import {
   MAX_ARTIFACT_TITLE_LENGTH,
 } from '../../../agents/chat.types';
 import {
+  artifactPreviewResultText,
   hostArtifactResultText,
+  MAX_RECEIPT_WARNINGS,
   readHostArtifact,
   readShareRequested,
 } from './show-artifact.reader';
@@ -287,17 +289,6 @@ describe('hostArtifactResultText', () => {
     ).toContain('base_version 3');
   });
 
-  it('states the version on a revision, so a silent no-op is visible', () => {
-    expect(
-      hostArtifactResultText({
-        status: 'published',
-        artifactId: 'plan',
-        version: 4,
-        title: 'Plan',
-      }),
-    ).toContain('version 4');
-  });
-
   it('carries the reason a publish was refused', () => {
     expect(
       hostArtifactResultText({
@@ -327,6 +318,68 @@ describe('hostArtifactResultText', () => {
     ] as const) {
       expect(hostArtifactResultText(outcome)).not.toContain('<');
     }
+  });
+});
+
+describe('artifactPreviewResultText for a page that never finished drawing', () => {
+  const shot = (scanned: boolean) => ({
+    theme: 'light' as const,
+    png: 'bGlnaHQ=',
+    height: 640,
+    clipped: false,
+    findings: [],
+    more: 0,
+    unscored: { count: 0, examples: [] },
+    unsettled: {
+      waitedFor: [
+        'These libraries had not loaded: https://cdn.jsdelivr.net/npm/x.js.',
+        "The page's height had not held still long enough to count as drawn (57 changes, last 640 px).",
+      ],
+      scanned,
+    },
+  });
+  const text = (scanned: boolean): string =>
+    artifactPreviewResultText(
+      {
+        status: 'previewed',
+        page: { artifactId: 'busy', title: 'Busy', kind: null, markup: null },
+        shots: [shot(scanned)],
+      },
+      ['/attachments/run-1/shot-1.png'],
+    );
+
+  it('says the picture was taken early and names what was observed', () => {
+    expect(text(true)).toContain('before the preview finished');
+    expect(text(true)).toContain('https://cdn.jsdelivr.net/npm/x.js');
+    expect(text(true)).toContain('57 changes');
+  });
+
+  it('claims no contrast result for a picture whose texts were never scanned', () => {
+    expect(text(false)).not.toContain('No text reads below');
+    expect(text(false)).toContain('not checked');
+  });
+
+  it('counts the pictures, not the windows, since a theme may be drawn twice', () => {
+    const settled = artifactPreviewResultText(
+      {
+        status: 'previewed',
+        page: { artifactId: 'busy', title: 'Busy', kind: null, markup: null },
+        shots: [{ ...shot(true), unsettled: undefined }],
+      },
+      ['/attachments/run-1/shot-1.png'],
+    );
+    for (const receipt of [text(true), text(false), settled]) {
+      expect(receipt).not.toContain('once per theme');
+      expect(receipt).toContain('one picture of each theme is attached');
+    }
+  });
+
+  it('claims neither applied theme colours nor a whole page for what it did not see finish', () => {
+    for (const scanned of [true, false]) {
+      expect(text(scanned)).not.toContain('theme colours applied');
+      expect(text(scanned)).not.toContain('still changing or loading');
+    }
+    expect(text(true)).toContain('No text in what was drawn reads below');
   });
 });
 
@@ -378,5 +431,92 @@ describe('hostArtifactResultText with a share', () => {
     );
     expect(text).toContain('do not call show_artifact again to retry');
     expect(text).not.toContain('Shared link:');
+  });
+});
+
+describe('hostArtifactResultText — the markup check', () => {
+  const warning = (line: number) => ({
+    line,
+    snippet: `<div class="row-${line}">`,
+    rule: 'layout-container' as const,
+    replacement: '<g-section>, <g-card> or <g-grid>, by what it holds',
+  });
+  const published = (markup: object) =>
+    hostArtifactResultText({
+      status: 'published',
+      artifactId: 'report-x',
+      version: 3,
+      title: 'Report',
+      markup: {
+        warnings: [],
+        customBlocks: 0,
+        customShare: 0,
+        previousVersion: 2,
+        carried: [],
+        ...markup,
+      },
+    });
+
+  it('opens with the warnings, each with its line, tag and replacement, before the publish line', () => {
+    const text = published({
+      warnings: [
+        warning(14),
+        {
+          line: 31,
+          snippet: '<table>',
+          rule: 'bare-table',
+          replacement: '<g-table><table>…</table></g-table>',
+        },
+      ],
+      carried: [1],
+    });
+    const lines = text.split('\n');
+
+    expect(lines[0]).toBe(
+      'Published with 2 warnings — this page is not finished until they are fixed (artifact_id: report-x, version 3).',
+    );
+    expect(lines[1]).toBe(
+      '1. line 14  <div class="row-14">  → <g-section>, <g-card> or <g-grid>, by what it holds',
+    );
+    expect(lines[2]).toBe(
+      '2. line 31  <table>  → <g-table><table>…</table></g-table>',
+    );
+    expect(lines[3]).toBe(
+      'Still open from version 2: 1. Fix them with edits (base_version 3).',
+    );
+    expect(lines[4]).toMatch(/^Artifact report-x updated to version 3/);
+  });
+
+  it(`lists at most ${MAX_RECEIPT_WARNINGS} and counts the rest, the carried ones past the cap too`, () => {
+    const many = Array.from({ length: MAX_RECEIPT_WARNINGS + 5 }, (_, i) =>
+      warning(i + 1),
+    );
+    const text = published({ warnings: many, carried: [1, 2, 22, 23] });
+
+    expect(text).toContain(
+      `${MAX_RECEIPT_WARNINGS}. line ${MAX_RECEIPT_WARNINGS} `,
+    );
+    expect(text).not.toContain(`${MAX_RECEIPT_WARNINGS + 1}. line`);
+    expect(text).toContain(
+      '…and 5 more, the same kinds of markup further down the page.',
+    );
+    expect(text).toContain('Still open from version 2: 1, 2, 2 more.');
+  });
+
+  it('says nothing of the check on a clean page, and counts g-custom blocks and their share', () => {
+    expect(published({})).toBe(
+      'Artifact report-x updated to version 3 and shown to the user. Edits to it next take base_version 3.',
+    );
+    expect(
+      published({ customBlocks: 2, customShare: 0.354 }).split('\n')[0],
+    ).toBe(
+      '2 <g-custom> blocks hold 35% of the page — keep <g-custom> for what no component expresses.',
+    );
+  });
+
+  it('names no carried warnings on the first version of the format', () => {
+    expect(
+      published({ warnings: [warning(1)], previousVersion: null }),
+    ).toContain('\nFix them with edits (base_version 3).');
   });
 });

@@ -51,39 +51,6 @@ describe('passLabel and passTitles', () => {
       /^Forgot 2 entries in one pass · 2h ago · 2 by agents' marks · deleted for good on [A-Z][a-z]{2} \d{1,2}$/,
     );
   });
-
-  it('names an expired lesson in the singular and in the plural', () => {
-    const lesson = batch({
-      kind: 'expired_lesson',
-      count: 1,
-      forgottenAt: at,
-      purgeAt,
-    });
-
-    expect(passLabel([lesson])).toContain('· 1 auto lesson nobody confirmed');
-    expect(passLabel([lesson, { ...lesson, batchId: 'b2' }])).toContain(
-      '· 2 auto lessons nobody confirmed',
-    );
-  });
-
-  it('leaves the deleted-for-good clause out when the batches do not share one purge date', () => {
-    const label = passLabel([
-      batch({ kind: 'marks', count: 1, forgottenAt: at, purgeAt: null }),
-      batch({ kind: 'expired_lesson', count: 1, forgottenAt: at, purgeAt }),
-    ]);
-
-    expect(label).toContain("1 by agents' marks");
-    expect(label).not.toContain('deleted for good');
-  });
-
-  it('lists the titles in order, and reads an untitled batch as its entry count', () => {
-    expect(
-      passTitles([
-        batch({ title: 'Use pnpm' }),
-        batch({ title: null, count: 2 }),
-      ]),
-    ).toBe('Use pnpm · 2 entries');
-  });
 });
 
 describe('batchLabel', () => {
@@ -92,21 +59,6 @@ describe('batchLabel', () => {
     expect(
       batchLabel(batch({ kind: 'automatic', automatic: true, count: 1 })),
     ).toMatch(/^Automatic cleanup · Forgot 1 entry · /);
-  });
-
-  it("names a marks cleanup by its entry's title, or by how many entries it forgot", () => {
-    expect(
-      batchLabel(batch({ kind: 'marks', title: 'Invoice template' })),
-    ).toBe("Forgotten by agents' marks — Invoice template");
-    expect(batchLabel(batch({ kind: 'marks', title: null, count: 2 }))).toBe(
-      "Forgotten by agents' marks — 2 entries",
-    );
-  });
-
-  it('names an expired-lesson cleanup with its count and when it happened', () => {
-    expect(
-      batchLabel(batch({ kind: 'expired_lesson', count: 5, reason: 'x' })),
-    ).toMatch(/^Auto lessons nobody confirmed in 90 days · 5 entries · /);
   });
 
   it('appends the day a batch is deleted for good', () => {
@@ -121,6 +73,18 @@ describe('batchLabel', () => {
     ).toBe(
       "Forgotten by agents' marks — Invoice template · deleted for good on Dec 12",
     );
+  });
+});
+
+describe('a forgotten entry’s long title', () => {
+  const title = 'a'.repeat(143);
+
+  it('is cut to 120 characters on its batch and on its pass', () => {
+    const marks = batch({ kind: 'marks', count: 1, title });
+
+    expect(batchLabel(marks)).toContain(`— ${'a'.repeat(119)}…`);
+    expect(batchLabel(marks)).not.toContain(title);
+    expect(passTitles([marks])).toBe(`${'a'.repeat(119)}…`);
   });
 });
 
@@ -144,35 +108,5 @@ describe('BatchSummary', () => {
     expect(container.textContent).toContain(
       "Forgotten by agents' marks — Invoice template",
     );
-  });
-
-  it('draws no reason line for a batch that gave none', () => {
-    ({ root, container } = openRoot());
-    act(() => {
-      root!.render(<BatchSummary batch={batch()} />);
-    });
-
-    expect(
-      container.querySelector('[data-slot="memory-batch-reason"]'),
-    ).toBeNull();
-  });
-
-  it('draws no reason line for an expired-lesson cleanup, whose line already says why', () => {
-    ({ root, container } = openRoot());
-    act(() => {
-      root!.render(
-        <BatchSummary
-          batch={batch({
-            kind: 'expired_lesson',
-            count: 2,
-            reason: 'An auto lesson no thread marked helped in 90 days',
-          })}
-        />,
-      );
-    });
-
-    expect(
-      container.querySelector('[data-slot="memory-batch-reason"]'),
-    ).toBeNull();
   });
 });

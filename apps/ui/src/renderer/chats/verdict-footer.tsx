@@ -6,6 +6,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
 import { useThreadOverride } from './thread-ui-memory';
@@ -66,13 +67,7 @@ export function VerdictFooter({
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
-    return (
-      <TranscriptCardFooter>
-        <p className="m-0 text-[12px] text-hint">
-          ⏱ expired — the turn ended before an answer
-        </p>
-      </TranscriptCardFooter>
-    );
+    return <ExpiredFoot />;
   }
   if (sending) {
     return (
@@ -90,6 +85,7 @@ export function VerdictFooter({
   }
   return (
     <TranscriptCardFooter className="flex-col items-stretch">
+      <AnswerRefusalNote />
       {/* Deny is never gated here — refusing a suspicious call must stay
           one click, on the same rule the question card's arity warning
           follows: only the button that COMMITS needs a second thought. */}

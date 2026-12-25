@@ -48,8 +48,9 @@ function Row({
  * A text item of a {@link Row}: one line, cut with an ellipsis. `wrapOnPhone`
  * lets it wrap below `sm` instead, for a name or a line a phone would cut to
  * nothing readable beside the row's tag or actions. While a press inside it
- * (`ROW_TEXT_PRESS_CLASS`, which cuts its own words) holds the keyboard's
- * focus it stops clipping, or it would cut that press's focus ring away.
+ * (`ROW_TEXT_PRESS_CLASS`, which cuts its own words, or a popover trigger that
+ * wraps its button) holds the keyboard's focus it stops clipping, or it would
+ * cut that press's focus ring away.
  */
 function RowText({
   className,
@@ -62,7 +63,7 @@ function RowText({
     <span
       data-slot="row-text"
       className={cn(
-        'min-w-0 truncate has-[>button:focus-visible]:overflow-visible',
+        'min-w-0 truncate has-[button:focus-visible]:overflow-visible',
         wrapOnPhone && 'max-sm:whitespace-normal max-sm:break-words',
         className,
       )}
@@ -77,4 +78,14 @@ function RowText({
  */
 const ROW_TEXT_PRESS_CLASS = 'max-w-full min-w-0 truncate text-left';
 
-export { Row, ROW_TEXT_PRESS_CLASS, RowText, rowVariants };
+/**
+ * The ink of the muted words a row carries at its right (a qualifier, a count,
+ * where the row works). A withheld row's words say why it is withheld, so they
+ * read in the body's muted ink, never in the lighter hint ink the row's own
+ * label takes when it is dimmed.
+ */
+function rowHintInk(disabled: boolean | undefined): string {
+  return disabled === true ? 'text-muted-foreground' : 'text-hint';
+}
+
+export { Row, ROW_TEXT_PRESS_CLASS, rowHintInk, RowText, rowVariants };

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   codexThreadHistory,
+  codexThreadMessageIds,
   codexThreadUserTexts,
   readCodexThreads,
 } from './codex-threads.utils';
@@ -123,6 +124,37 @@ describe('codexThreadHistory', () => {
   it('answers null for a reply carrying no thread', () => {
     expect(codexThreadHistory({}, 10)).toBeNull();
   });
+
+  it('shows only the words of a message that invoked a skill, never the skill item', () => {
+    const history = codexThreadHistory(
+      {
+        thread: {
+          turns: [
+            {
+              items: [
+                {
+                  type: 'userMessage',
+                  id: 'um',
+                  content: [
+                    {
+                      type: 'skill',
+                      name: 'proj-probe',
+                      path: '/repo/.codex/skills/proj-probe/SKILL.md',
+                    },
+                    { type: 'text', text: '/proj-probe', text_elements: [] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      10,
+    );
+    expect(history?.events).toEqual([
+      { type: 'user_message', text: '/proj-probe' },
+    ]);
+  });
 });
 
 describe('codexThreadUserTexts', () => {
@@ -172,4 +204,31 @@ describe('codexThreadUserTexts', () => {
   it('answers null for a reply carrying no thread', () => {
     expect(codexThreadUserTexts({})).toBeNull();
   });
+});
+
+it('names a message of pictures alone by the id its turn was started with (recorded 0.177.4)', () => {
+  const result = {
+    thread: {
+      id: 't',
+      turns: [
+        {
+          items: [
+            {
+              type: 'userMessage',
+              id: 'um',
+              clientId: 'row-1',
+              content: [
+                { type: 'localImage', detail: null, path: '/att/pic.png' },
+                { type: 'text', text: '', text_elements: [] },
+              ],
+            },
+            { type: 'agentMessage', id: 'am', text: 'done' },
+          ],
+        },
+      ],
+    },
+  };
+  expect(codexThreadMessageIds(result)).toEqual(['row-1']);
+  expect(codexThreadUserTexts(result)).toEqual(['']);
+  expect(codexThreadMessageIds({})).toEqual([]);
 });

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
@@ -9,28 +11,53 @@ import {
 import { DEFAULT_ANALYSED_RUNS } from '../../agents/dto/chat.dto';
 import { ChatService } from '../../agents/services/chat.service';
 import {
+  beforeDeadline,
+  RUN_OUT_OF_TIME,
+} from '../../agents/utils/before-deadline';
+import {
   systemAnalysisBrief,
   systemAnalysisGuide,
 } from '../../agents/utils/thread-analysis-guide';
 import { MemoryService } from '../../memory/services/memory.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { TeamRecommendationDao } from '../../stats/dao/team-recommendation.dao';
+import { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import type { TeamRecommendationRow } from '../../stats/stats.types';
 import {
   type StartSystemAnalysis,
   SYSTEM_DIGEST_REUSE_MS,
+  SYSTEM_SCOPE_WAIT_MS,
   type SystemAnalysisList,
   type SystemAnalysisRow,
   type SystemAnalysisScope,
+  type SystemAnalysisScopeAnswer,
   type SystemAnalysisStatus,
   type SystemDigest,
   SystemDigestSchema,
 } from '../system-analysis.types';
 import { ensureSystemAnalysisFolder } from '../utils/system-analysis-folder';
 import { SystemAnalysisEventBus } from './system-analysis-events.bus';
-import { SystemDigestService, systemPeriodOf } from './system-digest.service';
+import {
+  type DigestBuild,
+  type DigestGathering,
+  type FoldedDigest,
+  SystemDigestService,
+  systemPeriodOf,
+} from './system-digest.service';
 
-type DigestBuild = Awaited<ReturnType<SystemDigestService['build']>>;
+interface KeptBuild {
+  /** The reading of the store behind it: ranked under another limit, it stays the same one. */
+  readingId: string;
+  maxThreads: number;
+  /** When the store was read: its start while the read runs, then its end. */
+  at: number;
+  gathered: Promise<DigestGathering>;
+  scope: Promise<SystemAnalysisScope>;
+  /** The scope is still being read, so the same read joins it. */
+  answering: boolean;
+  /** Ranked; a start pins its threads, so a read nobody starts from pins nothing. */
+  folded: Promise<FoldedDigest>;
+}
 
 /**
  * Settings' system analysis: what a period holds, starting an analysis over
@@ -39,12 +66,8 @@ type DigestBuild = Awaited<ReturnType<SystemDigestService['build']>>;
  */
 @Injectable()
 export class SystemAnalysisService {
-  private kept: {
-    days: number;
-    maxThreads: number;
-    at: number;
-    build: Promise<DigestBuild>;
-  } | null = null;
+  /** The newest build of each period length, so two devices on two periods never throw out each other's. */
+  private readonly kept = new Map<number, KeptBuild>();
 
   constructor(
     private readonly em: EntityManager,
@@ -53,19 +76,59 @@ export class SystemAnalysisService {
     private readonly ledger: TeamRecommendationDao,
     private readonly memory: MemoryService,
     private readonly events: SystemAnalysisEventBus,
+    private readonly usage: UsageEventDao,
     /** The analyses' working folder; a test seam. */
     @Optional() private readonly folder?: string,
   ) {}
 
-  async scope(days: number, maxThreads?: number): Promise<SystemAnalysisScope> {
-    const limit = maxThreads ?? DEFAULT_ANALYSED_RUNS;
-    const { digest } = await this.buildFresh(days, limit);
+  /**
+   * The period's count and ranked threads, once they are ranked: the threads'
+   * snapshots and what only a start freezes are built by the start that takes
+   * this reading, so the page's other reads never wait on them. A reading that
+   * outlasts `SYSTEM_SCOPE_WAIT_MS` answers no scope yet; it goes on, and a
+   * request that names it gets its result. Another thread limit for the same
+   * period ranks the kept reading again instead of reading the store.
+   */
+  async scope(
+    days: number,
+    maxThreads?: number,
+    readingId?: string,
+  ): Promise<SystemAnalysisScopeAnswer> {
+    const build = this.buildFor(
+      days,
+      maxThreads ?? DEFAULT_ANALYSED_RUNS,
+      readingId,
+    );
+    const scope = await beforeDeadline(
+      () => build.scope,
+      Date.now() + SYSTEM_SCOPE_WAIT_MS,
+    );
     return {
-      period: digest.period,
-      totals: digest.totals,
-      threads: digest.threads,
-      maxThreads: limit,
+      readingId: build.readingId,
+      scope: scope === RUN_OUT_OF_TIME ? null : scope,
     };
+  }
+
+  private buildFor(
+    days: number,
+    maxThreads: number,
+    readingId: string | undefined,
+  ): KeptBuild {
+    const kept = this.kept.get(days);
+    if (kept === undefined) {
+      return this.buildFresh(days, maxThreads, null);
+    }
+    const reusable = Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS;
+    if (kept.maxThreads !== maxThreads) {
+      return this.buildFresh(
+        days,
+        maxThreads,
+        reusable || kept.answering ? kept : null,
+      );
+    }
+    return kept.answering || (reusable && kept.readingId === readingId)
+      ? kept
+      : this.buildFresh(days, maxThreads, null);
   }
 
   async start(input: StartSystemAnalysis): Promise<RunWire> {
@@ -104,32 +167,65 @@ export class SystemAnalysisService {
     return (await this.chats.findSystemAnalysis(run.id)) ?? run;
   }
 
-  private buildFresh(days: number, maxThreads: number): Promise<DigestBuild> {
-    const entry = {
-      days,
+  private buildFresh(
+    days: number,
+    maxThreads: number,
+    regathered: KeptBuild | null,
+  ): KeptBuild {
+    const gathered =
+      regathered?.gathered ?? this.digests.gather(systemPeriodOf(days));
+    const folded = gathered.then((gathering) =>
+      this.digests.fold(gathering, maxThreads),
+    );
+    const scope = folded.then(({ digest }): SystemAnalysisScope => ({
+      period: digest.period,
+      totals: structuredClone(digest.totals),
+      threads: structuredClone(digest.threads),
       maxThreads,
-      at: Date.now(),
-      build: this.digests.build(systemPeriodOf(days), maxThreads),
+    }));
+    const entry: KeptBuild = {
+      readingId: regathered?.readingId ?? randomUUID(),
+      maxThreads,
+      at: regathered?.at ?? Date.now(),
+      gathered,
+      scope,
+      answering: true,
+      folded,
     };
-    this.kept = entry;
-    entry.build.catch(() => {
-      if (this.kept === entry) {
-        this.kept = null;
+    const answered = () => {
+      entry.answering = false;
+      if (regathered === null) {
+        entry.at = Date.now();
+      }
+    };
+    scope.then(answered, answered);
+    this.dropStale();
+    this.kept.set(days, entry);
+    folded.catch(() => {
+      if (this.kept.get(days) === entry) {
+        this.kept.delete(days);
       }
     });
-    return entry.build;
+    return entry;
+  }
+
+  private dropStale(): void {
+    for (const [days, build] of this.kept) {
+      if (!build.answering && Date.now() - build.at >= SYSTEM_DIGEST_REUSE_MS) {
+        this.kept.delete(days);
+      }
+    }
   }
 
   /** The scope read's build for the same `days` while it is fresh, taken so no second start reads it; a build that fails is made again. */
   private takeBuild(days: number, maxThreads: number): Promise<DigestBuild> {
-    const kept = this.kept;
-    this.kept = null;
+    const kept = this.kept.get(days);
+    this.kept.delete(days);
     const fresh = () => this.digests.build(systemPeriodOf(days), maxThreads);
-    return kept !== null &&
-      kept.days === days &&
+    return kept !== undefined &&
       kept.maxThreads === maxThreads &&
       Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS
-      ? kept.build.catch(fresh)
+      ? kept.folded.then((folded) => this.digests.complete(folded)).catch(fresh)
       : fresh();
   }
 
@@ -143,9 +239,15 @@ export class SystemAnalysisService {
     });
     const shown = listed.slice(0, page.limit);
     const analyses: SystemAnalysisRow[] = [];
+    const costs = await this.costsOf(shown.map(({ run }) => run.id));
     for (const { run, wire } of shown) {
       analyses.push(
-        rowOf(run, wire, await this.ledger.rowsOfChat(run.id, this.em.fork())),
+        rowOf(
+          run,
+          wire,
+          await this.ledger.rowsOfChat(run.id, this.em.fork()),
+          costs.get(run.id) ?? null,
+        ),
       );
     }
     return {
@@ -155,6 +257,21 @@ export class SystemAnalysisService {
           ? (shown.at(-1)?.wire.createdAt ?? null)
           : null,
     };
+  }
+
+  private async costsOf(
+    runIds: readonly string[],
+  ): Promise<Map<string, number>> {
+    const costs = new Map<string, number>();
+    for (const { runId, costUsd } of await this.usage.rowsByRuns(
+      runIds,
+      this.em.fork(),
+    )) {
+      if (costUsd !== null) {
+        costs.set(runId, (costs.get(runId) ?? 0) + costUsd);
+      }
+    }
+    return costs;
   }
 }
 
@@ -177,6 +294,7 @@ function rowOf(
   run: Run,
   wire: RunWire,
   items: readonly TeamRecommendationRow[],
+  costUsd: number | null,
 ): SystemAnalysisRow {
   const digest = systemDigestOf(run);
   const newestCard = items.reduce(
@@ -191,6 +309,9 @@ function rowOf(
       item.applyAction === 'started',
   ).length;
   const started = card.filter((item) => item.applyAction === 'started').length;
+  const applied = card.filter(
+    (item) => item.outcome === 'applied' && item.applyAction === null,
+  ).length;
   const failed = card.filter((item) => item.outcome === 'failed').length;
   return {
     run: wire,
@@ -200,7 +321,9 @@ function rowOf(
     status: statusOf(run, card, { filed, started, failed }),
     filed,
     started,
+    applied,
     failed,
+    costUsd,
   };
 }
 
@@ -224,5 +347,8 @@ function statusOf(
   if (counts.failed > 0 || (card.length === 0 && run.status === 'failed')) {
     return 'failed';
   }
-  return 'waiting';
+  if (card.length === 0) {
+    return run.status === 'cancelled' ? 'stopped' : 'empty';
+  }
+  return card.some((item) => item.selectedAt !== null) ? 'applied' : 'waiting';
 }

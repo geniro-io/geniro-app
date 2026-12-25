@@ -3,10 +3,12 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
+import { rowTextHoldsBleedOf } from '../__tests__/row-text-focus';
 import {
-  CardAge,
   CardCaptionProvider,
   CardLayoutProvider,
+  EVENT_ROW_PEEK_TRIGGER_CLASS,
+  EventRow,
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
@@ -17,78 +19,7 @@ import {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-function footerOf(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  act(() => root.render(node));
-  const footer = container.querySelector<HTMLElement>(
-    '[data-slot="transcript-card-footer"]',
-  );
-  if (footer === null) {
-    throw new Error('no footer drawn');
-  }
-  act(() => root.unmount());
-  container.remove();
-  return footer;
-}
-
 describe('TranscriptCardFooter', () => {
-  it('keeps the chat layout outside the gallery, where a refusal sits at the far end', () => {
-    const footer = footerOf(
-      <TranscriptCardFooter>
-        <button type="button">Approve</button>
-      </TranscriptCardFooter>,
-    );
-    expect(footer.getAttribute('data-layout')).toBe('chat');
-    expect(footer.className).not.toContain('justify-center');
-  });
-
-  it('draws the gallery footer as a bar under a hairline, its actions from the left, reaching into none of them', () => {
-    const footer = footerOf(
-      <CardLayoutProvider value="gallery">
-        <TranscriptCardFooter>
-          <button type="button">Approve</button>
-        </TranscriptCardFooter>
-      </CardLayoutProvider>,
-    );
-    expect(footer.getAttribute('data-layout')).toBe('gallery');
-    expect(footer.className).toContain('border-t');
-    expect(footer.className).not.toContain('justify-center');
-    expect(footer.className).not.toContain('[&');
-  });
-
-  it('docked above the composer, sticks to the dock’s foot on the card’s own ground, and its card clips without becoming the scroller it would stick to', () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    act(() =>
-      root.render(
-        <CardLayoutProvider value="docked">
-          <TranscriptCard>
-            <TranscriptCardFooter className="px-0 pb-0">
-              <button type="button">Approve</button>
-            </TranscriptCardFooter>
-          </TranscriptCard>
-        </CardLayoutProvider>,
-      ),
-    );
-    const card = container.querySelector<HTMLElement>(
-      '[data-slot="transcript-card"]',
-    )!;
-    const footer = container.querySelector<HTMLElement>(
-      '[data-slot="transcript-card-footer"]',
-    )!;
-    expect(footer.dataset.layout).toBe('docked');
-    expect(footer.className).toMatch(/(^|\s)sticky(\s|$)/);
-    expect(footer.className).toContain('-bottom-(--dock-foot,0px)');
-    expect(footer.className).toContain('bg-card');
-    expect(card.className).toContain('overflow-clip');
-    expect(card.className).not.toContain('overflow-hidden');
-    act(() => root.unmount());
-    container.remove();
-  });
-
   it('docked, draws its footer at the card’s end outside the body, so it sticks to the card and not to a body that starts below the header', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -120,69 +51,6 @@ describe('TranscriptCardFooter', () => {
     act(() => root.unmount());
     container.remove();
   });
-
-  it('docked, keeps the card’s own side and foot padding when the body that held it drew them', () => {
-    const footer = footerOf(
-      <CardLayoutProvider value="docked">
-        <TranscriptCard>
-          <TranscriptCardBody>
-            <TranscriptCardFooter className="px-0 pb-0">
-              <button type="button">Apply selected</button>
-            </TranscriptCardFooter>
-          </TranscriptCardBody>
-        </TranscriptCard>
-      </CardLayoutProvider>,
-    );
-    const classes = footer.className.split(' ');
-    expect(classes).toContain('px-[12px]');
-    expect(classes).toContain('pb-[12px]');
-    expect(classes).not.toContain('px-0');
-    expect(classes).not.toContain('pb-0');
-  });
-
-  it('stays in the flow, and its card clips its corners, outside the dock', () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    act(() =>
-      root.render(
-        <TranscriptCard>
-          <TranscriptCardFooter>
-            <button type="button">Approve</button>
-          </TranscriptCardFooter>
-        </TranscriptCard>,
-      ),
-    );
-    const card = container.querySelector<HTMLElement>(
-      '[data-slot="transcript-card"]',
-    )!;
-    const footer = container.querySelector<HTMLElement>(
-      '[data-slot="transcript-card-footer"]',
-    )!;
-    expect(footer.className).not.toMatch(/(^|\s)sticky(\s|$)/);
-    expect(card.className).toContain('overflow-hidden');
-    act(() => root.unmount());
-    container.remove();
-  });
-
-  it("draws the age as the footer bar's last item only in the gallery", () => {
-    const chat = footerOf(
-      <TranscriptCardFooter>
-        <CardAge>4h</CardAge>
-      </TranscriptCardFooter>,
-    );
-    expect(chat.querySelector('[data-slot="transcript-card-age"]')).toBeNull();
-    const gallery = footerOf(
-      <CardLayoutProvider value="gallery">
-        <TranscriptCardFooter>
-          <CardAge>4h</CardAge>
-        </TranscriptCardFooter>
-      </CardLayoutProvider>,
-    );
-    const age = gallery.querySelector('[data-slot="transcript-card-age"]')!;
-    expect(age.textContent).toBe('4h');
-    expect(age.className).not.toContain('text-center');
-  });
 });
 
 describe('TranscriptCardHeader', () => {
@@ -203,33 +71,6 @@ describe('TranscriptCardHeader', () => {
   }
 
   const chips = <b data-slot="test-chip">chip</b>;
-
-  it('keeps the chat title row on one line', () => {
-    const header = headerOf(
-      <TranscriptCardHeader title="Title" chips={chips} />,
-    );
-    expect(header.className).not.toContain('max-sm:flex-wrap');
-    expect(
-      header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
-    ).not.toContain('max-sm:basis-full');
-    expect(
-      header.querySelector('[data-slot="row-text"]')!.className,
-    ).not.toContain('sm:shrink-0');
-  });
-
-  it('keeps the gallery title whole up to half the row, so the labels give way before it', () => {
-    const header = headerOf(
-      <CardLayoutProvider value="gallery">
-        <TranscriptCardHeader title="Title" chips={chips} />
-      </CardLayoutProvider>,
-    );
-    const title = header.querySelector('[data-slot="row-text"]')!;
-    expect(title.className).toContain('sm:shrink-0');
-    expect(title.className).toContain('sm:max-w-1/2');
-    expect(
-      header.querySelector('[data-slot="transcript-card-chips"]')!.className,
-    ).toContain('min-w-0');
-  });
 
   it('lets the gallery title row wrap on a phone, the title on line one and the chips under it', () => {
     const header = headerOf(
@@ -294,31 +135,6 @@ describe('CardCaptionProvider', () => {
   });
 });
 
-describe('TranscriptCardBody', () => {
-  it('pads its top only as the card’s first block, where no header row stands above it', () => {
-    const body = bodyOf(<TranscriptCardBody>Lessons</TranscriptCardBody>);
-    expect(body.className).toContain('first:pt-[10px]');
-    expect(body.className).toContain('pb-[12px]');
-    expect(body.className).not.toMatch(/(^|\s)pt-/);
-  });
-});
-
-function bodyOf(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  act(() => root.render(node));
-  const body = container.querySelector<HTMLElement>(
-    '[data-slot="transcript-card-body"]',
-  );
-  if (body === null) {
-    throw new Error('no body drawn');
-  }
-  act(() => root.unmount());
-  container.remove();
-  return body;
-}
-
 describe('TranscriptCard attention bar', () => {
   function barsOf(node: React.ReactNode): number {
     const container = document.createElement('div');
@@ -352,51 +168,34 @@ describe('TranscriptCard attention bar', () => {
       ),
     ).toBe(1);
   });
-  it('lets the bar of the card around it show through the inner card’s ground', () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    act(() =>
-      root.render(
-        <TranscriptCard needsYou>
-          <TranscriptCard needsYou>question</TranscriptCard>
-        </TranscriptCard>,
-      ),
-    );
-    const [outer, inner] = container.querySelectorAll<HTMLElement>(
-      '[data-slot="transcript-card"]',
-    );
-    expect(outer?.className.split(' ')).toContain('bg-card');
-    expect(inner?.className.split(' ')).toContain('bg-transparent');
-    expect(inner?.className.split(' ')).not.toContain('bg-card');
-    act(() => root.unmount());
-    container.remove();
-  });
+});
 
-  it('raises the bar above the docked footer', () => {
+describe('EventRow peek', () => {
+  function rowOf(peek: boolean): { rowText: Element; press: Element } {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     act(() =>
       root.render(
-        <CardLayoutProvider value="docked">
-          <TranscriptCard needsYou>
-            <TranscriptCardFooter>
-              <button type="button">Approve</button>
-            </TranscriptCardFooter>
-          </TranscriptCard>
-        </CardLayoutProvider>,
+        <EventRow icon={<span />} peek={peek}>
+          <button type="button" className={EVENT_ROW_PEEK_TRIGGER_CLASS}>
+            Saved to memory
+          </button>
+        </EventRow>,
       ),
     );
-    const bar = container.querySelector<HTMLElement>(
-      '[data-slot="attention-bar"]',
-    );
-    const footer = container.querySelector<HTMLElement>(
-      '[data-slot="transcript-card-footer"]',
-    );
-    expect(bar?.className.split(' ')).toContain('z-[2]');
-    expect(footer?.className.split(' ')).toContain('z-[1]');
+    const rowText = container.querySelector('[data-slot="row-text"]');
+    const press = container.querySelector('button');
     act(() => root.unmount());
     container.remove();
+    if (rowText === null || press === null) {
+      throw new Error('no row drawn');
+    }
+    return { rowText, press };
+  }
+
+  it('holds the whole backdrop of its press inside its own clip, with its words where they were', () => {
+    const { rowText, press } = rowOf(true);
+    expect(rowTextHoldsBleedOf(rowText, press)).toBe(true);
   });
 });

@@ -5,7 +5,7 @@ const VACUUM_BUSY_TIMEOUT_MS = 60_000;
 
 /**
  * Raw SQL by necessity: no builder expresses `VACUUM`, and it is recorded as an
- * exception in `.claude/rules/database-queries.md`. Constants only.
+ * exception in `.claude/rules/daemon-module-structure.md`. Constants only.
  */
 const VACUUM_BODY = `(Database, { file, busyTimeoutMs }) => {
   const db = new Database(file, { timeout: busyTimeoutMs });

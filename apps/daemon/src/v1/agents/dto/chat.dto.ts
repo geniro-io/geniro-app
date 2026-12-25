@@ -29,8 +29,12 @@ import {
   FollowUpBackgroundWorkSchema,
   hasControlCharacters,
   ItemWireSchema,
+  LocalFileWireSchema,
   LocalImageWireSchema,
+  MAX_ANALYSED_RUNS,
+  MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_OPTION_ID_LENGTH,
   MAX_RUN_NOTES_LENGTH,
   PressTraceSchema,
   RecommendationApplySchema,
@@ -46,8 +50,10 @@ import {
   RunGoalCreateSchema,
   RunGoalEditSchema,
   RunGoalsWireSchema,
+  RunNotesWireSchema,
   RunOutcomesWireSchema,
   RunProcessesWireSchema,
+  RunReadWireSchema,
   RunSeenWireSchema,
   RunStateWireSchema,
   RunTeamNotesWireSchema,
@@ -271,9 +277,6 @@ export class AnalyzeThreadDto extends createZodDto(analyzeThreadSchema) {}
 /** How many of a team's runs, or of a user's threads, one analysis reads when its start names no limit. */
 export const DEFAULT_ANALYSED_RUNS = 100;
 
-/** The most runs, or threads, one analysis may be asked to read. */
-export const MAX_ANALYSED_RUNS = 200;
-
 /** How many runs or threads one analysis reads: 1 to MAX_ANALYSED_RUNS. */
 export const AnalysedRunsLimitSchema = z
   .number()
@@ -434,6 +437,14 @@ export const sendMessageSchema = z
       .max(128)
       .optional()
       .describe('ID generated once per send and reused for retries'),
+    resends: z
+      .array(z.string().min(1).max(128))
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        'The deliveryId of each "not sent" message this one sends again. Each is sent again once: a repeat answers with the message that did, or 409 ALREADY_RESENT when its text differs',
+      ),
     backgroundWork: FollowUpBackgroundWorkSchema.optional().describe(
       'What a press does about background sub-agents the message would cancel: ask refuses with FOLLOW_UP_CANCELS_SUBAGENTS, cancel sends anyway. Absent, the message is refused RUN_BUSY and stays queued',
     ),
@@ -453,6 +464,39 @@ export const sendMessageSchema = z
   );
 export class SendMessageDto extends createZodDto(sendMessageSchema) {}
 
+/** `POST /v1/chats/:runId/questions/:requestId/answer` — an answer and the pictures pasted into it. */
+export const answerWithImagesSchema = z.object({
+  answer: z.string().min(1).max(MAX_ANSWER_LENGTH),
+  images: messageImagesSchema.default([]),
+  unsentAnswer: z
+    .string()
+    .min(1)
+    .max(MAX_ANSWER_LENGTH)
+    .optional()
+    .describe(
+      'The same answer as one message with its pictures reads: what the thread keeps when it was not sent',
+    ),
+});
+export class AnswerWithImagesDto extends createZodDto(answerWithImagesSchema) {}
+
+/** `POST /v1/chats/:runId/questions/:requestId/verdict` — a yes or a no to a card. */
+export const cardVerdictSchema = z.object({
+  allow: z.boolean(),
+  answer: z
+    .string()
+    .min(1)
+    .max(MAX_ANSWER_LENGTH)
+    .optional()
+    .describe('The note typed beside the buttons, or what a card asks to do'),
+  optionId: z
+    .string()
+    .min(1)
+    .max(MAX_OPTION_ID_LENGTH)
+    .optional()
+    .describe('The remembering option picked off a permission card'),
+});
+export class CardVerdictDto extends createZodDto(cardVerdictSchema) {}
+
 export const renameRunSchema = z.object({
   /** New sidebar label for the run — non-blank, sanely bounded. */
   title: z.string().trim().min(1).max(200),
@@ -465,8 +509,30 @@ export const setRunNotesSchema = z.object({
    * rides every chat-list response and every `runs_changed` broadcast.
    */
   notes: z.string().max(MAX_RUN_NOTES_LENGTH),
+  base: z
+    .string()
+    .max(MAX_RUN_NOTES_LENGTH)
+    .describe(
+      'The notes this edit began from, blank for none; a thread whose notes no longer read so keeps them and answers saved: false',
+    ),
 });
 export class SetRunNotesDto extends createZodDto(setRunNotesSchema) {}
+
+export const markRunReadSchema = z.object({
+  /** The newest row of the run's own flow this device has shown its reader. */
+  seq: z.number().int().min(0),
+});
+export class MarkRunReadDto extends createZodDto(markRunReadSchema) {}
+
+export const markRunSeenQuerySchema = z.object({
+  attentionAt: z.iso
+    .datetime()
+    .optional()
+    .describe(
+      "The run's `attentionAt` the reader saw, so a later finish stays unread; omitted, the look is dated now",
+    ),
+});
+export class MarkRunSeenQueryDto extends createZodDto(markRunSeenQuerySchema) {}
 
 export const historyQuerySchema = z
   .object({
@@ -578,6 +644,14 @@ export const listChatsQuerySchema = z
      * alone would skip or repeat a run created in the same millisecond.
      */
     beforeCreatedAt: z.iso.datetime().optional(),
+    /**
+     * What the pages are ordered by: `created`, the default and the order a
+     * reader of every run walks, since no run moves in it — or `activity`, the
+     * run's last activity, which is how the chat list draws a page.
+     */
+    order: z.enum(['created', 'activity']).optional(),
+    /** {@link beforeCreatedAt} of an `activity` page: the last row's `lastActivityAt`, else its `updatedAt`. */
+    beforeActivityAt: z.iso.datetime().optional(),
     beforeId: z.string().min(1).max(200).optional(),
     /**
      * Only this run, projected exactly as the listing projects it — how a
@@ -594,8 +668,17 @@ export const listChatsQuerySchema = z
   })
   .refine(
     (query) =>
-      (query.beforeCreatedAt === undefined) === (query.beforeId === undefined),
-    { message: 'beforeCreatedAt and beforeId name one cursor together' },
+      query.order === 'activity'
+        ? query.beforeCreatedAt === undefined &&
+          (query.beforeActivityAt === undefined) ===
+            (query.beforeId === undefined)
+        : query.beforeActivityAt === undefined &&
+          (query.beforeCreatedAt === undefined) ===
+            (query.beforeId === undefined),
+    {
+      message:
+        'beforeId names one cursor together with beforeCreatedAt, or with beforeActivityAt under order=activity',
+    },
   )
   .refine(isOrderedWindow, { message: UNORDERED_WINDOW_MESSAGE });
 export class ListChatsQueryDto extends createZodDto(listChatsQuerySchema) {}
@@ -607,8 +690,29 @@ export const archiveRunQuerySchema = z.object({
     .describe(
       'What becomes of the stretch this archive closes: `reflect` queues its reflection even with lessons off for the thread, `skip` moves past it unreflected. Without it, the lessons settings decide',
     ),
+  closeTaskId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'The board card this thread works, moved to Done once the archive is written; refused before anything is stopped when the card is not the thread’s',
+    ),
 });
 export class ArchiveRunQueryDto extends createZodDto(archiveRunQuerySchema) {}
+
+export const unarchiveRunQuerySchema = z.object({
+  pinnedPosition: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'The slot the thread held in its pinned band before the archive, for an Undo; without it the thread comes back unpinned',
+    ),
+});
+export class UnarchiveRunQueryDto extends createZodDto(
+  unarchiveRunQuerySchema,
+) {}
 
 export const searchChatQuerySchema = z.object({
   /**
@@ -670,6 +774,12 @@ export class ThreadOverviewDto extends createZodDto(ThreadOverviewWireSchema) {}
 
 /** A run's unread moments once a device has opened it. */
 export class RunSeenDto extends createZodDto(RunSeenWireSchema) {}
+
+/** Response of `PATCH /v1/chats/:runId/notes`. */
+export class RunNotesDto extends createZodDto(RunNotesWireSchema) {}
+
+/** Where a run's read position stands. */
+export class RunReadDto extends createZodDto(RunReadWireSchema) {}
 
 /** One persisted transcript item. */
 export class ItemDto extends createZodDto(ItemWireSchema) {}
@@ -743,6 +853,30 @@ export class LocalImageQueryDto extends createZodDto(
  * daemon minted nothing here.
  */
 export class LocalImageDto extends createZodDto(LocalImageWireSchema) {}
+
+/** Which local file the viewer reads, and how. */
+export const LocalFileQuerySchema = z.object({
+  path: z
+    .string()
+    .min(1)
+    .max(4096)
+    .describe('an absolute path on this machine, as the link names it'),
+  confirm: z
+    .string()
+    .max(128)
+    .optional()
+    .describe(
+      'the confirmToken an earlier read answered for this file, sent once the user confirmed reading it',
+    ),
+  head: z
+    .stringbool()
+    .optional()
+    .describe('read only the head of a file too large to show whole'),
+});
+export class LocalFileQueryDto extends createZodDto(LocalFileQuerySchema) {}
+
+/** One local file as the viewer reads it. */
+export class LocalFileDto extends createZodDto(LocalFileWireSchema) {}
 
 /** Which command's terminal to open — the tool call that started it. */
 export class ShellOutputQueryDto extends createZodDto(
@@ -832,6 +966,19 @@ export class RetriedDto extends createZodDto(
     retried: z
       .boolean()
       .describe('True when the conversation was reopened without re-prompting'),
+  }),
+) {}
+
+export class RetryChatDto extends createZodDto(
+  z.object({
+    seq: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        'the seq of the error row pressed; absent takes the newest failed turn',
+      ),
   }),
 ) {}
 

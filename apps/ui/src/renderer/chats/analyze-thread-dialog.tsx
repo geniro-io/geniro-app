@@ -28,6 +28,8 @@ import {
   daemonErrorCode,
   describeDaemonError,
 } from '../daemon-api';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { analysisRunLimitGroups } from './analysis-run-limit';
 import { PLAN_WITHHELD } from './approval-mode-select';
 import { AttachFilesButton } from './attach-files-button';
@@ -39,6 +41,7 @@ import { formatDuration } from './turn-duration';
 import {
   ACCEPTED_IMAGE_TYPES,
   MAX_ATTACHMENT_BYTES,
+  MAX_SOURCE_IMAGE_BYTES,
   useAttachments,
 } from './use-attachments';
 import { AGENT_BLANK, useSetupModelSettings } from './use-setup-model-settings';
@@ -161,6 +164,7 @@ export function AnalyzeThreadDialog({
   } | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   const [folderGone, setFolderGone] = useState(false);
+  const macOnly = isRemoteRuntime();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [judge, setJudge] = useState<AnalysisJudgeCheckDto | null>(null);
@@ -370,13 +374,10 @@ export function AnalyzeThreadDialog({
   return (
     <Dialog
       open={open}
-      // Escape and the backdrop cancel — except while the analysis is being
-      // started, when closing would hide whether it started at all.
-      onClose={() => {
-        if (!starting) {
-          onClose();
-        }
-      }}
+      onClose={onClose}
+      // Held while the analysis is being started: closing then would hide
+      // whether it started at all.
+      closeHeld={starting}
       initialFocus={cancelRef}
       title={team === null ? 'Analyze thread' : 'Analyze team'}
       className="max-w-[480px]">
@@ -502,12 +503,13 @@ export function AnalyzeThreadDialog({
         </div>
 
         {folderGone ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={starting}
+              disabled={starting || macOnly}
+              caption={macOnly ? ON_YOUR_MAC : undefined}
               onClick={() =>
                 browse((chosen) => {
                   setFolder(chosen);
@@ -553,11 +555,13 @@ export function AnalyzeThreadDialog({
               label="Attach images"
               disabled={starting}
               onFiles={(files) => {
-                const refused = attachments.addFiles(files);
+                const refused = attachments.addFiles(files, {
+                  shrink: true,
+                });
                 setRefusedFiles(
                   refused.length === 0
                     ? null
-                    : `${refused.map((file) => file.name).join(', ')} — only PNG, JPEG, GIF or WebP images up to ${Math.floor(MAX_ATTACHMENT_BYTES / 1024 / 1024)}MB can be attached`,
+                    : `${refused.map((file) => file.name).join(', ')} — only PNG, JPEG, GIF or WebP images up to ${MAX_SOURCE_IMAGE_BYTES / 1024 / 1024}MB can be attached (a GIF up to ${MAX_ATTACHMENT_BYTES / 1024 / 1024}MB)`,
                 );
               }}
             />
@@ -573,24 +577,26 @@ export function AnalyzeThreadDialog({
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
         )}
 
-        <div className="flex justify-end gap-2">
+        <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button
             ref={cancelRef}
             variant="ghost"
+            className="max-sm:h-touch"
             disabled={starting}
             onClick={onClose}>
             Cancel
           </Button>
           <Button
+            className="max-sm:h-touch"
+            busy={starting}
             disabled={
               !open ||
-              starting ||
               attachments.reading ||
               (folderGone && folder === null) ||
               noRunsInPeriod
             }
             onClick={() => void start()}>
-            {starting ? 'Starting…' : 'Start analysis'}
+            Start analysis
           </Button>
         </div>
       </div>

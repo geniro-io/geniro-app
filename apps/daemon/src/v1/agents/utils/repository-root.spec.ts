@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   checkedOutBranchOf,
+  checkoutHeadOf,
+  checkoutStateOf,
   mainRepositoryOfWorktree,
 } from './repository-root';
 
@@ -158,5 +161,108 @@ describe('checkedOutBranchOf', () => {
     await expect(
       checkedOutBranchOf(join(root, 'never-created')),
     ).resolves.toBeNull();
+  });
+});
+
+describe('checkoutStateOf', () => {
+  it.each<[string, string | undefined, boolean]>([
+    ['feature/login', undefined, false],
+    ['main', undefined, true],
+    ['develop', undefined, true],
+    ['trunk', 'trunk', true],
+    ['main', 'develop', true],
+  ])(
+    'on %s with origin/HEAD at %s, a main branch: %s',
+    async (branch, defaultBranch, mainBranch) => {
+      const path = checkout('repo', branch, defaultBranch);
+
+      await expect(
+        checkoutStateOf(dir('repo', 'packages', 'app')),
+      ).resolves.toEqual({
+        root: path,
+        repository: true,
+        cutsWorktrees: true,
+        branch,
+        mainBranch,
+      });
+    },
+  );
+
+  it('has no branch on a detached HEAD, and is its own root outside a repository', async () => {
+    const path = dir('repo');
+    writeFileSync(join(dir('repo', '.git'), 'HEAD'), '9fceb02d0ae598e95d\n');
+    const plain = dir('plain');
+
+    await expect(checkoutStateOf(path)).resolves.toMatchObject({
+      root: path,
+      repository: true,
+      branch: null,
+    });
+    await expect(checkoutStateOf(plain)).resolves.toEqual({
+      root: plain,
+      repository: false,
+      cutsWorktrees: false,
+      branch: null,
+      mainBranch: false,
+    });
+  });
+
+  it('leaves a missing folder and a bare repository to main, which refuses one and cuts from the other', async () => {
+    const bare = dir('bare.git');
+    writeFileSync(join(bare, 'HEAD'), 'ref: refs/heads/main\n');
+    dir('bare.git', 'refs');
+    const objects = dir('bare.git', 'objects');
+
+    for (const folder of [join(bare, 'gone'), bare, objects]) {
+      await expect(checkoutStateOf(folder)).resolves.toMatchObject({
+        repository: false,
+        cutsWorktrees: true,
+      });
+    }
+  });
+});
+
+describe('checkoutHeadOf', () => {
+  it('reads a checkout, a linked worktree, a detached HEAD and a plain folder as checkoutStateOf does', async () => {
+    const repo = checkout('repo', 'feat/card');
+    const tree = worktree(repo, 'tree');
+    writeFileSync(
+      join(repo, '.git', 'worktrees', 'tree', 'HEAD'),
+      'ref: refs/heads/feat/own\n',
+    );
+    const detached = dir('detached');
+    writeFileSync(
+      join(dir('detached', '.git'), 'HEAD'),
+      '9fceb02d0ae598e95d\n',
+    );
+    const plain = dir('plain');
+    const link = join(root, 'link');
+    symlinkSync(dir('repo', 'packages'), link);
+
+    for (const folder of [repo, tree, detached, plain, link]) {
+      const { root: at, repository, branch } = await checkoutStateOf(folder);
+      expect(checkoutHeadOf(folder)).toEqual({ root: at, repository, branch });
+    }
+    expect(checkoutHeadOf(tree).branch).toBe('feat/own');
+    expect(checkoutHeadOf(link)).toMatchObject({ root: repo });
+  });
+
+  it('reads a branch holding a line separator, as git accepts it', async () => {
+    const repo = checkout('repo', 'qa/line\u2028break');
+
+    expect(checkoutHeadOf(repo).branch).toBe('qa/line\u2028break');
+    await expect(checkoutStateOf(repo)).resolves.toMatchObject({
+      branch: 'qa/line\u2028break',
+    });
+  });
+
+  it('is its own root for a folder that is not there', () => {
+    const gone = join(root, 'gone');
+
+    expect(checkoutHeadOf(gone)).toEqual({
+      root: gone,
+      repository: false,
+      branch: null,
+    });
   });
 });

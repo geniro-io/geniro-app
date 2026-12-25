@@ -1,10 +1,14 @@
 import { z } from 'zod';
 
 import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
+import {
   MEMORY_BODY_MAX_BYTES,
   MEMORY_HANDLE_PATTERN,
   MEMORY_RESULT_PREFACE,
-  MEMORY_TITLE_MAX_CHARS,
+  MEMORY_TITLE_SHOWN_CHARS,
   MEMORY_TYPES,
   type MemorySaveInput,
   type MemorySaveOutcome,
@@ -39,7 +43,7 @@ export const MemorySaveArgsSchema = z
     title: z
       .string()
       .describe(
-        `One line naming the fact, at most ${MEMORY_TITLE_MAX_CHARS} characters — it is what other agents see in their index.`,
+        `One line naming the fact, at most ${MEMORY_TITLE_SHOWN_CHARS} characters — it is what other agents see in their index.`,
       ),
     body: z
       .string()
@@ -68,10 +72,22 @@ export const MemorySaveArgsSchema = z
   })
   .strict();
 
+export const MEMORY_SAVE_SYNONYMS: ArgSynonyms = { content: 'body' };
+/** Taken only where `kind` holds one of the types. */
+export const MEMORY_SAVE_TYPE_SYNONYMS: ArgSynonyms = { kind: 'type' };
+
 export function readMemorySaveArgs(
   args: Record<string, unknown>,
 ): ToolArgs<MemorySaveInput> {
-  const read = readToolArgs(MemorySaveArgsSchema, args);
+  const namesType = (MEMORY_TYPES as readonly unknown[]).includes(args.kind);
+  const renamed = applyArgSynonyms(args, {
+    ...MEMORY_SAVE_SYNONYMS,
+    ...(namesType ? MEMORY_SAVE_TYPE_SYNONYMS : {}),
+  });
+  if (!renamed.ok) {
+    return renamed;
+  }
+  const read = readToolArgs(MemorySaveArgsSchema, renamed.args);
   if (!read.ok) {
     return read;
   }

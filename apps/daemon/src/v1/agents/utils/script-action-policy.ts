@@ -14,7 +14,12 @@ import type { ChatApprovalMode } from '../chat.types';
  * a file read, a shell command, or a tool of an MCP server Geniro keeps.
  */
 export type ScriptAction =
-  | { class: 'read'; path: string }
+  /**
+   * A read: `path` as the script wrote it. `file` is there for one file's
+   * content (`fs.read`), held to the CLI's hooks as well: its real path and
+   * the turn's own folder. A listing or a search has none.
+   */
+  | { class: 'read'; path: string; file?: { real: string; folder: string } }
   /**
    * A file change: `edit` replaces text in an existing file (which reads it
    * first), `write` writes a whole one. `path` is where it lands — its real
@@ -60,7 +65,7 @@ export interface ScriptPolicyInput {
   shellRefusal: string | null;
   /** The CLI's own permission rules, or null when it keeps none Geniro reads. */
   rules: ScriptPermissionRules | null;
-  /** Commands and file changes: what the CLI's hooks said. */
+  /** Commands, file changes and reads of a file: what the CLI's hooks said. */
   hook: ScriptHookVerdict;
   /** The user allowed this class of call here for the rest of the chat. */
   granted: boolean;
@@ -86,7 +91,12 @@ export function decideScriptAction(input: ScriptPolicyInput): ScriptVerdict {
   }
   switch (action.class) {
     case 'read':
-      return ruled === 'ask' ? { kind: 'card' } : { kind: 'allow' };
+      if (input.hook?.kind === 'deny') {
+        return { kind: 'deny', reason: input.hook.reason };
+      }
+      return input.hook?.kind === 'ask' || ruled === 'ask'
+        ? { kind: 'card' }
+        : { kind: 'allow' };
     case 'mcp':
       if (input.hostDecision === false) {
         return {
@@ -116,7 +126,7 @@ export function decideScriptAction(input: ScriptPolicyInput): ScriptVerdict {
 function decideEdit(
   input: ScriptPolicyInput,
   action: Extract<ScriptAction, { class: 'edit' }>,
-  ruled: 'ask' | 'allow' | null,
+  ruled: UndeniedRuling,
 ): ScriptVerdict {
   if (input.readOnly || input.mode === 'plan') {
     return {
@@ -216,7 +226,7 @@ export function editInFolder(
 
 function decideCommand(
   input: ScriptPolicyInput,
-  ruled: 'ask' | 'allow' | null,
+  ruled: UndeniedRuling,
 ): ScriptVerdict {
   if (input.readOnly || input.mode === 'plan') {
     return {
@@ -230,7 +240,11 @@ function decideCommand(
   if (input.hook?.kind === 'deny') {
     return { kind: 'deny', reason: input.hook.reason };
   }
-  if (input.hook?.kind === 'ask' || ruled === 'ask') {
+  if (
+    input.hook?.kind === 'ask' ||
+    ruled === 'ask' ||
+    (ruled === 'unread' && input.mode !== 'auto')
+  ) {
     return { kind: 'card' };
   }
   if (input.mode === 'auto' || input.granted || ruled === 'allow') {
@@ -239,11 +253,19 @@ function decideCommand(
   return { kind: 'card' };
 }
 
+/**
+ * What the CLI's own rules say of one call. `unread`: a command line running
+ * code no reading follows, beside ask rules its text does not name.
+ */
+type Ruling = 'deny' | 'ask' | 'unread' | 'allow' | null;
+
+type UndeniedRuling = Exclude<Ruling, 'deny'>;
+
 /** How the CLI's own rules read for one call: deny over ask over allow. */
 export function ruleVerdict(
   rules: ScriptPermissionRules,
   action: ScriptAction,
-): 'deny' | 'ask' | 'allow' | null {
+): Ruling {
   if (action.class === 'command') {
     return commandVerdict(rules, action.command);
   }
@@ -268,15 +290,15 @@ export function ruleVerdict(
  * words do not name (`$CMD`, a glob) is refused while any deny rule stands,
  * as the CLI's own shell tool refuses it; one running code no reading
  * follows (a script file, an interpreter, a nested substitution) goes on a
- * card, and so does one a rule could reach once an argument's expansion
- * takes a value (`git push $F` and a deny of `git push --force`). A rule that lets a
+ * card while a deny rule for commands stands; beside ask rules it goes on one
+ * while a deny rule of any kind stands (it may do what that denies) or where
+ * its text names an ask rule, and is `unread` otherwise. A command a rule could reach once an
+ * argument's expansion takes a value (`git push $F` and a deny of
+ * `git push --force`) goes on a card too. A rule that lets a
  * command run without a card reaches only a single plain command:
  * `git status; rm -rf x` is never allowed by `git status`.
  */
-function commandVerdict(
-  rules: ScriptPermissionRules,
-  line: string,
-): 'deny' | 'ask' | 'allow' | null {
+function commandVerdict(rules: ScriptPermissionRules, line: string): Ruling {
   const reading = readCommandLine(line);
   const deny = commandRulesOf(rules.deny);
   const ask = commandRulesOf(rules.ask);
@@ -289,11 +311,13 @@ function commandVerdict(
   if (deny.some(reaches) || (reading.unnamed && deny.length > 0)) {
     return 'deny';
   }
-  if ((reading.hidden || reading.unnamed) && deny.length + ask.length > 0) {
-    return 'ask';
-  }
   if (deny.some(mayReach) || ask.some(mayReach)) {
     return 'ask';
+  }
+  if ((reading.hidden || reading.unnamed) && deny.length + ask.length > 0) {
+    return rules.deny.length > 0 || ask.some((rule) => textNames(rule, line))
+      ? 'ask'
+      : 'unread';
   }
   const plain = plainCommand(line);
   return plain !== null &&
@@ -355,9 +379,14 @@ function mcpName(text: string): string {
 function matches(rule: ScriptPermissionRule, action: ScriptAction): boolean {
   switch (rule.kind) {
     case 'command':
+    case 'other':
       return false;
     case 'read':
-      return action.class === 'read' && pathMatches(rule, action.path);
+      return (
+        action.class === 'read' &&
+        (pathMatches(rule, action.path) ||
+          (action.file !== undefined && pathMatches(rule, action.file.real)))
+      );
     case 'edit':
       return (
         action.class === 'edit' &&
@@ -409,6 +438,100 @@ function commandMayMatch(rule: CommandRule, command: string): boolean {
   return ruled.startsWith(fixed) || fixed.startsWith(ruled);
 }
 
+/**
+ * Whether a line's text names what a rule is about, in whatever language it is
+ * written: the rule's words in order, the program under any path, with only
+ * options, their values, expansions and placeholders between them (`['gsutil', '-m', 'rm']`
+ * names `gsutil rm`). An expansion stands for a program the text names
+ * elsewhere (`P=gsutil; $P rm`).
+ */
+function textNames(rule: CommandRule, line: string): boolean {
+  if (rule.match === 'any') {
+    return true;
+  }
+  const ruled = textWords(
+    rule.match === 'wildcard'
+      ? rule.pattern.replace(/\*+/g, '* * *')
+      : rule.command,
+    ' ',
+  );
+  const first = ruled.findIndex((word) => word !== '*');
+  if (first === -1) {
+    return true;
+  }
+  const program = wildcardRegExp(ruled[first]!.replace(/^.*\//, ''));
+  const rest = ruled.flatMap((word, at) =>
+    at <= first || word === '*'
+      ? []
+      : [{ word: wildcardRegExp(word), afterAny: ruled[at - 1] === '*' }],
+  );
+  return [' ', ''].some((quote) =>
+    namesInOrder(program, rest, textWords(line, quote)),
+  );
+}
+
+/** The word an end of a command reads as in a text: an operator, or a line's end outside a list. */
+const COMMAND_END = ';';
+
+/** How many words of a text one option's value may take: `"-C", str(repo)`. */
+const OPTION_VALUE_WORDS = 3;
+
+/** Text as words in lower case, each quote and escape read as `quote`: a space splits `f"gsutil`, nothing joins `gs''util`. */
+function textWords(text: string, quote: string): string[] {
+  return text
+    .replace(/[;|&]+|(?<![,[(+\\][ \t]*)\n/g, ` ${COMMAND_END} `)
+    .replace(quote === '' ? /\\\n|[\\'"\x60]/g : /\\[nrt]|[\\'"\x60]/g, quote)
+    .toLowerCase()
+    .split(/[\s,()[\]<>+]+/)
+    .filter((word) => word !== '');
+}
+
+/**
+ * One pass over the text, so a long line costs no more than its length:
+ * `reached` holds, for each count of `rest` already met, how many words the
+ * last option's value may still take.
+ */
+function namesInOrder(
+  program: RegExp,
+  rest: readonly { word: RegExp; afterAny: boolean }[],
+  text: readonly string[],
+): boolean {
+  const isProgram = (word: string): boolean =>
+    program.test(word.replace(/^.*(?:[/=]|:-)/, '').replace(/\}$/, ''));
+  const named = text.some(isProgram);
+  if (!named || rest.length === 0) {
+    return named;
+  }
+  let reached = new Map<number, number>();
+  for (const word of text) {
+    const next = new Map<number, number>();
+    const stand = (met: number, left: number): void => {
+      next.set(met, Math.max(left, next.get(met) ?? 0));
+    };
+    for (const [met, left] of reached) {
+      const wanted = rest[met]!;
+      if (wanted.word.test(word)) {
+        if (met + 1 === rest.length) {
+          return true;
+        }
+        stand(met + 1, 0);
+      }
+      if (word.startsWith('-')) {
+        stand(met, OPTION_VALUE_WORDS);
+      } else if (wanted.afterAny || /^[$*{%]/.test(word)) {
+        stand(met, left);
+      } else if (left > 0 && word !== COMMAND_END) {
+        stand(met, left - 1);
+      }
+    }
+    if (isProgram(word) || /^\$\{?\w/.test(word)) {
+      stand(0, 0);
+    }
+    reached = next;
+  }
+  return false;
+}
+
 /** A rule's own text with its spacing read as single spaces and its program in lower case, as a command's words are read. */
 function words(text: string): string {
   const [program = '', ...rest] = text.trim().split(/\s+/);
@@ -436,6 +559,9 @@ function pathMatches(
   return matcher.ignores(posix) || matcher.ignores(`${posix}/`);
 }
 
+/** The value of each variable a line sets to several literal words, which an unquoted `$name` is split into. */
+type HeldWords = Map<string, string>;
+
 /** One command line read as words, as far as a plain reading goes. */
 interface ParsedLine {
   /**
@@ -455,6 +581,8 @@ interface ParsedLine {
    * glob qualifier, parameter flags or `=(…)`, a control character.
    */
   unfollowed: boolean;
+  /** Whether a variable of {@link HeldWords} was split into words. */
+  split: boolean;
 }
 
 const WORD_CHAR = /[A-Za-z0-9_@%+=:,./*?[\]~^!-]/;
@@ -514,8 +642,12 @@ function expansionAt(
     : null;
 }
 
-/** Read a command line into its simple commands' words; never runs anything. */
-function parseCommandLine(line: string): ParsedLine {
+/**
+ * Read a command line into its simple commands' words; never runs anything.
+ * With `held`, a variable the line sets to several words is split into them
+ * where the shell splits it: outside quotes, an assignment and a redirection.
+ */
+function parseCommandLine(line: string, held?: HeldWords): ParsedLine {
   const commands: string[][] = [];
   let words: string[] = [];
   let word: string | null = null;
@@ -524,6 +656,7 @@ function parseCommandLine(line: string): ParsedLine {
   let redirectTarget = false;
   let groups = 0;
   let bareWord = false;
+  let split = false;
   const cases: ('subject' | 'pattern' | 'body')[] = [];
   const append = (text: string, bare = false): void => {
     bareWord = word === null ? bare : bareWord && bare;
@@ -531,6 +664,10 @@ function parseCommandLine(line: string): ParsedLine {
   };
   const endWord = (): void => {
     const clause = cases[cases.length - 1];
+    const assigned = /^(\w+)=([^$\x60]*)$/.exec(word ?? '');
+    if (assigned !== null && /\s/.test(assigned[2]!)) {
+      held?.set(assigned[1]!, assigned[2]!);
+    }
     if (word !== null && !redirectTarget) {
       if (clause === 'pattern') {
         if (word === 'esac') {
@@ -558,6 +695,32 @@ function parseCommandLine(line: string): ParsedLine {
       redirectTarget = false;
     }
     word = null;
+  };
+  const heldBy = (expansion: string): string | undefined => {
+    const name = /^\$\{?(\w+)\}?$/.exec(expansion)?.[1];
+    const program = words.find(
+      (before) => !COMMAND_OPENERS.has(before) && !/^\w+\+?=/.test(before),
+    );
+    const assigns =
+      /^\w+\+?=/.test(word ?? '') &&
+      (program === undefined || DECLARERS.has(program));
+    return name === undefined ||
+      assigns ||
+      redirectTarget ||
+      cases[cases.length - 1] === 'subject'
+      ? undefined
+      : held?.get(name);
+  };
+  const appendSplit = (value: string): void => {
+    split = true;
+    for (const [at, piece] of value.split(/\s+/).entries()) {
+      if (at > 0) {
+        endWord();
+      }
+      if (piece !== '') {
+        append(piece);
+      }
+    }
   };
   const endCommand = (): void => {
     endWord();
@@ -674,7 +837,12 @@ function parseCommandLine(line: string): ParsedLine {
         unfollowed = true;
         append(ch);
       } else {
-        append(text);
+        const value = heldBy(text);
+        if (value === undefined) {
+          append(text);
+        } else {
+          appendSplit(value);
+        }
         i += text.length - 1;
       }
     } else if (ch === ' ' || ch === '\t') {
@@ -757,7 +925,7 @@ function parseCommandLine(line: string): ParsedLine {
   if (groups !== 0 || cases.length > 0) {
     unfollowed = true;
   }
-  return { commands, opaque, unfollowed };
+  return { commands, opaque, unfollowed, split };
 }
 
 /** Shells whose `-c` runs the line given as its value. */
@@ -1129,11 +1297,16 @@ export function readCommandLine(line: string): CommandReading {
     hidden: false,
     lines: [],
   };
-  readLine(line, reading, 0);
+  readLine(line, reading, 0, new Map());
   return reading;
 }
 
-function readLine(line: string, reading: CommandReading, depth: number): void {
+function readLine(
+  line: string,
+  reading: CommandReading,
+  depth: number,
+  held: HeldWords,
+): void {
   if (depth > MAX_NESTING) {
     reading.unnamed = true;
     return;
@@ -1150,10 +1323,16 @@ function readLine(line: string, reading: CommandReading, depth: number): void {
   for (const words of parsed.commands) {
     readWords(words, reading, depth);
   }
+  const asRun = parseCommandLine(line, held);
+  for (const words of asRun.split ? asRun.commands : []) {
+    if (words[0] !== 'eval') {
+      readWords(words, reading, depth);
+    }
+  }
   for (const match of line.matchAll(/[$<>=]\(([^()]*)\)|\x60([^\x60]*)\x60/g)) {
     const inner = match[1] ?? match[2] ?? '';
     reading.lines.push(inner);
-    readLine(inner, reading, depth + 1);
+    readLine(inner, reading, depth + 1, held);
   }
 }
 
@@ -1167,7 +1346,7 @@ function readNested(
     reading.hidden = true;
   }
   reading.lines.push(line);
-  readLine(line, reading, depth + 1);
+  readLine(line, reading, depth + 1, new Map());
 }
 
 function readWords(

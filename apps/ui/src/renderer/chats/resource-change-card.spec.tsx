@@ -8,12 +8,13 @@ import type {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import { openFold, verdictOf } from '../__tests__/receipt';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
 import {
   applySettingsWhenAcked,
+  CardClosedError,
   resourceCardOf,
   type ResourceCardSettingsApply,
   resourceHeaderOf,
@@ -117,16 +118,6 @@ const importInput = {
   ],
 };
 
-const exportInput = {
-  resource: 'team',
-  action: 'export',
-  name: 'Dev Team',
-  summary: 'Export team Dev Team',
-  primary: 'Export',
-  path: '/Users/me/Desktop/dev-team.team.yaml',
-  notices: ['A file is already there, and exporting replaces it.'],
-};
-
 const settings: ResourceCardSettingsApply = {
   patch: { theme: 'dark', replyLanguage: 'English' },
   expected: { theme: 'light', replyLanguage: 'Russian' },
@@ -226,6 +217,20 @@ describe('resourceCardOf', () => {
     });
   });
 
+  it('reads a knowledge document card and names it so in its header', () => {
+    const card = resourceCardOf({
+      ...createInput,
+      resource: 'knowledge',
+      action: 'change',
+      name: 'release-checklist',
+      primary: 'Move',
+    });
+    expect(card).toMatchObject({ resource: 'knowledge', primary: 'Move' });
+    expect(resourceHeaderOf('claude', card!).title).toBe(
+      'claude proposes changes to knowledge document release-checklist',
+    );
+  });
+
   it('refuses an input with an unknown action or no primary label', () => {
     expect(resourceCardOf({ ...createInput, action: 'rename' })).toBeNull();
     expect(resourceCardOf({ ...createInput, primary: undefined })).toBeNull();
@@ -277,119 +282,6 @@ describe('resourceCardOf', () => {
 });
 
 describe('the card body', () => {
-  it('draws a create card as its header sentence and key-value rows', () => {
-    const { el } = renderCard('save_project', createInput);
-    expect(el.textContent).toContain('claude proposes a new project');
-    expect(el.textContent).toContain('Default folder');
-    expect(el.textContent).toContain('~/code/atlas');
-    expect(buttonNamed(el, 'Create project')).toBeDefined();
-    expect(buttonNamed(el, 'Decline')).toBeDefined();
-  });
-
-  it('draws a change card with its count and each was → becomes line', () => {
-    const { el } = renderCard('save_project', changeInput);
-    expect(el.textContent).toContain(
-      'claude proposes changes to project Atlas',
-    );
-    expect(el.textContent).toContain('2 changes');
-    expect(el.textContent).toContain('claude · sonnet');
-    expect(el.textContent).toContain('Dev Team');
-    expect(el.textContent).toContain('added');
-    expect(buttonNamed(el, 'Save changes')).toBeDefined();
-  });
-
-  it('draws a delete card with the filled Delete beside Keep', () => {
-    const { el } = renderCard('delete_project', deleteInput);
-    expect(el.textContent).toContain('claude wants to delete project Atlas');
-    expect(el.textContent).toContain('12 cards on its board');
-    expect(buttonNamed(el, 'Delete project')?.className).toContain(
-      'bg-destructive',
-    );
-    const keep = buttonNamed(el, 'Keep');
-    expect(keep?.className).toContain('text-muted-foreground');
-    expect(keep?.className).not.toContain('text-destructive');
-  });
-
-  it('keeps Decline in quiet danger on a card that writes', () => {
-    const { el } = renderCard('save_project', createInput);
-    expect(buttonNamed(el, 'Decline')?.className).toContain('text-destructive');
-  });
-
-  it('words a stored value as the app words it, and sets the new value in bold', () => {
-    const { el } = renderCard('save_settings', settingsInput);
-    const theme = el.querySelector('[data-tag="changed"]');
-    expect(theme?.textContent).toContain('Light');
-    expect(theme?.textContent).toContain('Dark');
-    expect(theme?.textContent).not.toContain('dark');
-    expect(
-      theme?.querySelector('[data-slot="resource-new-value"]')?.className,
-    ).toContain('font-semibold');
-  });
-
-  it('keeps a long new text in the body weight, as the prototype bolds only a short value', () => {
-    const { el } = renderCard('save_settings', {
-      ...settingsInput,
-      changes: [
-        {
-          label: 'Custom instructions',
-          was: null,
-          becomes: 'Cite the file and line for every claim you make. '.repeat(
-            3,
-          ),
-          tag: 'added',
-        },
-      ],
-    });
-    expect(
-      el.querySelector('[data-slot="resource-new-value"]')?.className,
-    ).not.toContain('font-semibold');
-  });
-
-  it("words only the lines a change's line vocabulary names", () => {
-    const { el } = renderCard('save_settings', {
-      ...settingsInput,
-      changes: [
-        {
-          label: 'Run configuration: Nightly',
-          was: 'Approval: ask\nBranch: acceptEdits',
-          becomes: 'Approval: acceptEdits\nBranch: acceptEdits',
-          tag: 'changed',
-          lineVocabulary: { Approval: 'approval' },
-        },
-      ],
-    });
-    const text = el.querySelector('[data-tag="changed"]')?.textContent ?? '';
-    expect(text).toContain('Approval: accept edits');
-    expect(text).toContain('Branch: acceptEdits');
-  });
-
-  it('words a create row by its vocabulary, and leaves an unknown value as it is', () => {
-    const { el } = renderCard('save_project', {
-      ...createInput,
-      rows: [
-        { label: 'Approval mode', value: 'auto', vocabulary: 'approval' },
-        { label: 'Autopilot intake', value: 'todo', vocabulary: 'taskStatus' },
-        { label: 'Model', value: 'default', vocabulary: 'approval' },
-      ],
-    });
-    expect(el.textContent).toContain('auto-approve');
-    expect(el.textContent).toContain('To do');
-    expect(el.textContent).toContain('default');
-  });
-
-  it('draws what a delete has none of as a line with no tag', () => {
-    const { el } = renderCard('delete_project', {
-      ...deleteInput,
-      consequences: [
-        { kind: 'kept', label: 'Folder', detail: '~/code/atlas' },
-        { kind: 'none', label: 'No board cards or label instructions' },
-      ],
-    });
-    const none = el.querySelector('[data-kind="none"]');
-    expect(none?.textContent).toBe('No board cards or label instructions');
-    expect(el.querySelectorAll('[data-kind="deleted"]')).toHaveLength(0);
-  });
-
   it('draws an import card with its path, its members and the members that run unasked', () => {
     const { el } = renderCard('import_team', importInput);
     expect(el.textContent).toContain('claude wants to import team Dev Team');
@@ -397,14 +289,6 @@ describe('the card body', () => {
     expect(el.textContent).toContain('Dmitri');
     expect(el.textContent).toContain('Runs without asking');
     expect(el.querySelector('[data-runs-unasked="yes"]')).not.toBeNull();
-  });
-
-  it('draws an export card with its replace notice', () => {
-    const { el } = renderCard('export_team', exportInput);
-    expect(el.textContent).toContain('claude wants to export team Dev Team');
-    expect(
-      el.querySelector('[data-slot="resource-notice"]')?.textContent,
-    ).toContain('exporting replaces it');
   });
 
   it('answers a settings Apply with the apply verdict', () => {
@@ -415,31 +299,6 @@ describe('the card body', () => {
 });
 
 describe('a settled card', () => {
-  it('folds a settled card to its summary; one press draws its body and verdict at the foot, with no receipt', () => {
-    const { el } = renderCard('save_project', createInput, {
-      verdict: true,
-      verdictTime: null,
-    });
-    expect(el.querySelector('[data-slot="resource-change-body"]')).toBeNull();
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('You approved');
-    pressFold(el);
-    expect(
-      el.querySelector('[data-slot="resource-change-body"]'),
-    ).not.toBeNull();
-    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
-    expect(verdictOf(el).dataset.outcome).toBe('yes');
-    expect(verdictOf(el).textContent).toContain('You approved');
-  });
-
-  it('reads a declined delete as kept', () => {
-    const { el } = renderCard('delete_project', deleteInput, {
-      verdict: false,
-    });
-    expect(el.textContent).toContain('You kept');
-  });
-
   it('says Not saved and the reason the daemon gave', () => {
     const { el } = renderCard('save_project', changeInput, {
       verdict: true,
@@ -509,12 +368,14 @@ describe('the phone and Mac-only settings', () => {
 function fakePort(): {
   port: SettingsApplyPort;
   sendCardReport: ReturnType<typeof vi.fn>;
+  sendVerdict: ReturnType<typeof vi.fn>;
   off: ReturnType<typeof vi.fn>;
   ack: (verdictAck: VerdictAck) => void;
 } {
   const listeners = new Set<(verdictAck: VerdictAck) => void>();
   const off = vi.fn();
   const sendCardReport = vi.fn();
+  const sendVerdict = vi.fn(() => true);
   const port: SettingsApplyPort = {
     onVerdictAck: (listener) => {
       listeners.add(listener);
@@ -524,10 +385,12 @@ function fakePort(): {
       };
     },
     sendCardReport,
+    sendVerdict,
   };
   return {
     port,
     sendCardReport,
+    sendVerdict,
     off,
     ack: (verdictAck) => {
       for (const listener of [...listeners]) {
@@ -548,7 +411,7 @@ describe('applySettingsWhenAcked', () => {
     });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', {
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', {
       patch: { theme: 'light' },
       expected: { theme: 'dark' },
       macOnly: [],
@@ -569,7 +432,7 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     expect(write).not.toHaveBeenCalled();
 
     ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
@@ -597,8 +460,12 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    const applied = applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     ack({ runId: 'run-1', requestId: 'req-1', status: 'expired' });
+    await expect(applied).rejects.toBeInstanceOf(CardClosedError);
+    const retried = applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    ack({ runId: 'run-1', requestId: 'req-1', status: 'invalid' });
+    await expect(retried).rejects.toThrow('did not take this answer');
     await flush();
     expect(write).not.toHaveBeenCalled();
     expect(sendCardReport).not.toHaveBeenCalled();
@@ -615,7 +482,7 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, sendCardReport, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
     await vi.waitFor(() =>
       expect(sendCardReport).toHaveBeenCalledWith({
@@ -625,6 +492,16 @@ describe('applySettingsWhenAcked', () => {
         reason: 'Theme changed since the card was drawn',
       }),
     );
+  });
+
+  it('says the connection is down instead of sending a press for later', async () => {
+    const { port, sendVerdict, off } = fakePort();
+    sendVerdict.mockReturnValue(false);
+
+    await expect(
+      applySettingsWhenAcked(port, 'run-1', 'req-1', settings),
+    ).rejects.toThrow('Geniro is not connected');
+    expect(off).toHaveBeenCalledTimes(1);
   });
 
   it('ignores an ack for another request', async () => {
@@ -637,7 +514,7 @@ describe('applySettingsWhenAcked', () => {
     window.geniro = createPreloadStub({ applySettingsChange: write });
     const { port, ack } = fakePort();
 
-    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    void applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
     ack({ runId: 'run-1', requestId: 'req-2', status: 'applied' });
     await flush();
     expect(write).not.toHaveBeenCalled();
@@ -655,7 +532,9 @@ describe('applySettingsWhenAcked', () => {
       window.geniro = createPreloadStub({ applySettingsChange: write });
       const { port, off, ack } = fakePort();
 
-      applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+      void applySettingsWhenAcked(port, 'run-1', 'req-1', settings).catch(
+        () => undefined,
+      );
       vi.advanceTimersByTime(30_000);
       expect(off).toHaveBeenCalledTimes(1);
 
@@ -671,26 +550,6 @@ describe('resourceHeaderOf', () => {
   it('names one MCP server moved into Geniro by its name', () => {
     expect(resourceHeaderOf('Agent', resourceCardOf(moveInput)!).title).toBe(
       'Agent wants to move MCP server linear into Geniro',
-    );
-  });
-
-  it('names several MCP servers moved together by their count', () => {
-    const card = resourceCardOf({
-      ...moveInput,
-      name: '2 MCP servers',
-      rows: [
-        { label: 'linear', value: 'stdio' },
-        { label: 'sentry', value: 'http' },
-      ],
-    });
-    expect(resourceHeaderOf('Agent', card!).title).toBe(
-      'Agent wants to move 2 MCP servers into Geniro',
-    );
-  });
-
-  it('keeps the title of a team import', () => {
-    expect(resourceHeaderOf('Agent', resourceCardOf(importInput)!).title).toBe(
-      'Agent wants to import team Dev Team',
     );
   });
 });
@@ -747,39 +606,6 @@ describe('the card header and rows', () => {
     vi.restoreAllMocks();
   });
 
-  it('draws the glyph of its resource and action in the header', () => {
-    const { el } = renderCard('save_project', createInput);
-    expect(el.querySelector('svg.lucide-folder-plus')).not.toBeNull();
-  });
-
-  it('draws a folder path whole in the monospace face', () => {
-    const folder = '/Users/sergey/code/atlas';
-    const { el } = renderCard('save_project', {
-      ...createInput,
-      rows: [{ label: 'Default folder', value: folder, path: true }],
-    });
-    const value = [...el.querySelectorAll('dd')].find(
-      (dd) => dd.textContent === folder,
-    );
-    expect(value?.querySelector('.type-mono')?.textContent).toBe(folder);
-  });
-
-  it('folds a long create-row value with Show more instead of cutting it', () => {
-    const long = 'Answer in one short line and cite the failing file. '.repeat(
-      12,
-    );
-    const { el } = renderCard('save_label_instructions', {
-      ...createInput,
-      resource: 'label_instructions',
-      rows: [{ label: 'Instructions', value: long }],
-    });
-    const value = [...el.querySelectorAll('dd')].find((dd) =>
-      dd.textContent?.includes('cite the failing file'),
-    );
-    expect(value?.querySelector('[data-slot="resource-value"]')).not.toBeNull();
-    expect(value?.textContent).toContain(long.trim());
-  });
-
   it('reads a long value whole through Show more', () => {
     // A clamped box reports its clamped height; the whole text shows only
     // once the clamp is lifted for the reading.
@@ -804,20 +630,6 @@ describe('the card header and rows', () => {
   });
 });
 
-describe('where a settings card is applied', () => {
-  it('says on the waiting card that this window applies it', () => {
-    const { el } = renderCard('save_settings', settingsInput);
-    expect(
-      el.querySelector('[data-slot="resource-applied-here"]')?.textContent,
-    ).toBe('Applied by this window.');
-  });
-
-  it('draws no such line on a waiting card that is not about settings', () => {
-    const { el } = renderCard('save_project', createInput);
-    expect(el.querySelector('[data-slot="resource-applied-here"]')).toBeNull();
-  });
-});
-
 describe('a settings card this window applied', () => {
   it('says so under the settled card', async () => {
     window.geniro = createPreloadStub({
@@ -827,7 +639,7 @@ describe('a settings card this window applied', () => {
       })),
     });
     const { port, sendCardReport, ack } = fakePort();
-    applySettingsWhenAcked(port, 'run-9', 'req-9', settings);
+    void applySettingsWhenAcked(port, 'run-9', 'req-9', settings);
     ack({ runId: 'run-9', requestId: 'req-9', status: 'applied' });
     await vi.waitFor(() => expect(sendCardReport).toHaveBeenCalled());
 

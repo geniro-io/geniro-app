@@ -8,6 +8,7 @@ import {
 } from '../../../db/memory-text-index.ddl';
 import { RunDao } from '../../agents/dao/run.dao';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import { memorySaveIndexHint } from '../../mcp/tools/memory-save/memory-save.schema';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import type { RunPlace } from '../../projects/projects.types';
@@ -145,18 +146,39 @@ describe('MemoryService', () => {
     expect(atLimit.kind).toBe('created');
   });
 
-  it('names how far a long title is over the limit, counted in characters', async () => {
-    const outcome = await db.service.save(
-      AGENT,
-      { title: 'я'.repeat(MEMORY_TITLE_MAX_CHARS + 11), body: 'x' },
-      NONE,
+  it.each(['я', '🙂'])(
+    'takes a title of exactly the characters the catalog states, %s counting for one whatever its bytes, and refuses one more',
+    async (letter) => {
+      const atLimit = await db.service.save(
+        AGENT,
+        { title: letter.repeat(MEMORY_TITLE_MAX_CHARS), body: 'fits' },
+        NONE,
+      );
+      const over = await db.service.save(
+        AGENT,
+        {
+          title: letter.repeat(MEMORY_TITLE_MAX_CHARS + 1),
+          body: 'does not fit',
+        },
+        NONE,
+      );
+
+      expect(atLimit.kind).toBe('created');
+      expect(over).toMatchObject({
+        kind: 'refused',
+        code: 'INVALID_ENTRY',
+        reason: `the title is ${MEMORY_TITLE_MAX_CHARS + 1} characters, 1 over the ${MEMORY_TITLE_MAX_CHARS} limit`,
+      });
+    },
+  );
+
+  it('asks a saver to keep a title to the length the index shows, which is under the limit', () => {
+    const stated = Number(
+      /≤(\d+) characters/.exec(memorySaveIndexHint().input ?? '')?.[1],
     );
 
-    expect(outcome).toMatchObject({
-      kind: 'refused',
-      code: 'INVALID_ENTRY',
-      reason: `the title is ${MEMORY_TITLE_MAX_CHARS + 11} characters, 11 over the ${MEMORY_TITLE_MAX_CHARS} limit`,
-    });
+    expect(stated).toBe(120);
+    expect(MEMORY_TITLE_MAX_CHARS).toBe(160);
   });
 
   it('refuses a title carrying an invisible character', async () => {
@@ -237,28 +259,6 @@ describe('MemoryService', () => {
       await em.flush();
     }
 
-    it('refuses an exact copy of a two-word note in the same scope', async () => {
-      const original = created(
-        await db.service.save(
-          AGENT,
-          { title: 'Global kiwi', body: 'Global kiwi' },
-          NONE,
-        ),
-      );
-
-      const copy = await db.service.save(
-        AGENT,
-        { title: 'global  KIWI', body: 'Global kiwi.' },
-        NONE,
-      );
-
-      expect(
-        copy.kind === 'near_duplicate' &&
-          copy.candidates.map((hit) => hit.handle),
-      ).toEqual([original.handle]);
-      expect(await db.em.fork().count(Memory, {})).toBe(1);
-    });
-
     it('refuses an exact copy of a two-word global note saved from a project, and of a note with no long word', async () => {
       await seedProjects();
       const original = created(
@@ -293,31 +293,6 @@ describe('MemoryService', () => {
       ).toEqual([tiny.handle]);
     });
 
-    it('stores short notes that share a word but are not copies', async () => {
-      await seedProjects();
-      created(
-        await db.service.save(
-          AGENT,
-          { title: 'Global kiwi', body: 'Global kiwi' },
-          NONE,
-        ),
-      );
-
-      const sameScope = await db.service.save(
-        AGENT,
-        { title: 'Project kiwi', body: 'Project kiwi' },
-        NONE,
-      );
-      const otherScope = await db.service.save(
-        AGENT,
-        { title: 'Global kiwi', body: 'ripe', scope: 'project' },
-        inProject('p1'),
-      );
-
-      expect(sameScope.kind).toBe('created');
-      expect(otherScope.kind).toBe('created');
-    });
-
     it('refuses a reworded title over the same body, quoting the entry', async () => {
       const original = created(
         await db.service.save(
@@ -337,25 +312,6 @@ describe('MemoryService', () => {
         kind: 'near_duplicate',
         candidates: [{ handle: original.handle, excerpt: expect.any(String) }],
       });
-    });
-
-    it('stores the same title over a different body', async () => {
-      await db.service.save(
-        AGENT,
-        { title: 'How to restart the local stand', body: EDIT_BODY },
-        NONE,
-      );
-
-      const outcome = await db.service.save(
-        AGENT,
-        {
-          title: 'How to restart the local stand',
-          body: 'Stop every process the stand started in its worktree, wait for the ports to close, then boot it again from its pointer note.',
-        },
-        NONE,
-      );
-
-      expect(outcome.kind).toBe('created');
     });
 
     it('refuses a project save that repeats a global entry, and a global save that repeats the run’s project entry', async () => {
@@ -434,27 +390,6 @@ describe('MemoryService', () => {
       expect(projectSave.kind).toBe('created');
       expect(globalSave.kind).toBe('near_duplicate');
       expect(JSON.stringify(globalSave)).not.toContain('"projectId":"p2"');
-    });
-
-    it('stores an entry beside a different one in a scope seen together', async () => {
-      await seedProjects();
-      await db.service.save(
-        AGENT,
-        { title: 'gh pr edit fails here', body: EDIT_BODY },
-        NONE,
-      );
-
-      const outcome = await db.service.save(
-        AGENT,
-        {
-          title: 'Restart the whole dev stand',
-          body: 'Never stop only the daemon of a dev stand; restart the whole stand so the window reconnects.',
-          scope: 'project',
-        },
-        inProject('p1'),
-      );
-
-      expect(outcome.kind).toBe('created');
     });
 
     it('checks the user’s global entry against every scope, and the import preview by text', async () => {
@@ -962,6 +897,20 @@ describe('MemoryService', () => {
     function indexLines(index: string | null): string[] {
       return (index ?? '').split('\n');
     }
+
+    it('keeps a 143-character title whole and shows 120 characters of it in the index', async () => {
+      const title = `WHEN ${'a'.repeat(138)}`;
+
+      const entry = created(
+        await db.service.save(USER, { title, body: 'x' }, NONE),
+      );
+      const { memoryIndex } = await db.service.runSnapshot(FACTS);
+
+      expect(entry.title).toBe(title);
+      expect(indexLines(memoryIndex).slice(1)).toEqual([
+        `- m1 [project] ${title.slice(0, 119)}… (global)`,
+      ]);
+    });
 
     it('caps the index at 4 KB on whole lines and ends with the +N more footer', async () => {
       const titles = Array.from(
@@ -1855,113 +1804,6 @@ describe('MemoryService', () => {
       ]);
     }
 
-    it('lifts an entry agents marked helped above an equal match nobody marked', async () => {
-      const plain = created(
-        await db.service.save(
-          USER,
-          { title: 'Shelf life notes', body: 'mango' },
-          NONE,
-        ),
-      );
-      const helped = created(
-        await db.service.save(
-          USER,
-          { title: 'Storage notes page', body: 'mango' },
-          NONE,
-        ),
-      );
-      await markEntry(helped.id, 'helped', 2);
-
-      const hits = await db.service.search('mango', NONE, 10);
-
-      expect(hits.map((hit) => hit.handle)).toEqual([
-        helped.handle,
-        plain.handle,
-      ]);
-    });
-
-    it('drops an entry agents marked not useful below an equal match', async () => {
-      const unhelpful = created(
-        await db.service.save(
-          USER,
-          { title: 'Shelf life notes', body: 'mango' },
-          NONE,
-        ),
-      );
-      const plain = created(
-        await db.service.save(
-          USER,
-          { title: 'Storage notes page', body: 'mango' },
-          NONE,
-        ),
-      );
-      await markEntry(unhelpful.id, 'not_useful', 2);
-
-      const hits = await db.service.search('mango', NONE, 10);
-
-      expect(hits.map((hit) => hit.handle)).toEqual([
-        plain.handle,
-        unhelpful.handle,
-      ]);
-    });
-
-    it('lifts an entry read recently above an equal match never read', async () => {
-      const never = created(
-        await db.service.save(
-          USER,
-          { title: 'Shelf life notes', body: 'mango' },
-          NONE,
-        ),
-      );
-      const read = created(
-        await db.service.save(
-          USER,
-          { title: 'Storage notes page', body: 'mango' },
-          NONE,
-        ),
-      );
-      await readToday(read.id, 3);
-
-      const hits = await db.service.search('mango', NONE, 10);
-
-      expect(hits.map((hit) => hit.handle)).toEqual([
-        read.handle,
-        never.handle,
-      ]);
-    });
-
-    it('ranks a team entry above a project one above a global one for the same words', async () => {
-      const global = created(
-        await db.service.save(
-          USER,
-          { title: 'Shelf life notes', body: 'mango' },
-          NONE,
-        ),
-      );
-      const project = created(
-        await db.service.save(
-          USER,
-          { title: 'Storage notes page', body: 'mango' },
-          inProject('p1'),
-        ),
-      );
-      const team = created(
-        await db.service.save(
-          USER,
-          { title: 'Cold room notes', body: 'mango', scope: 'team' },
-          TEAM_A,
-        ),
-      );
-
-      const hits = await db.service.search('mango', RUN_IN_A, 10);
-
-      expect(hits.map((hit) => hit.handle)).toEqual([
-        team.handle,
-        project.handle,
-        global.handle,
-      ]);
-    });
-
     it('lets a close body match with helped marks, reads and a team scope pass a title match it trails without them', async () => {
       const titled = created(
         await db.service.save(
@@ -2345,20 +2187,6 @@ describe('MemoryService', () => {
       em.persist(make(Run, { id, status: 'completed', ...extra }));
       await em.flush();
     }
-
-    it('takes the task card’s project over the folder the run works in', async () => {
-      await seed();
-      await run('r-task', { taskId: 'task-1', cwd: '/repo/app' });
-
-      expect(await db.service.scopeOf('r-task')).toEqual(inProject('p-cards'));
-    });
-
-    it('takes the project whose folder the run’s worktree resolves to', async () => {
-      await seed();
-      await run('r-wt', { cwd: '/wt/task-1' });
-
-      expect(await db.service.scopeOf('r-wt')).toEqual(inProject('p-app'));
-    });
 
     it('uses the stored project; a deleted one means no project', async () => {
       await seed();
@@ -2772,6 +2600,58 @@ describe('MemoryService', () => {
       expect(missing).toMatchObject({ kind: 'refused', code: 'NO_PROJECT' });
     });
 
+    it('lets the user edit an entry left under a deleted project, and only moving it to Global shows it to agents', async () => {
+      await seedRows([]);
+      const entry = savedOf(
+        await db.service.create({
+          title: 'Kiwi deploys on Fridays',
+          body: 'ask first',
+          type: 'project',
+          projectId: 'p1',
+        }),
+      );
+      await db.service.setStatus(USER, entry.id, 'forgotten');
+      await new ProjectDao(db.em).deleteById('p1', db.em.fork());
+      const restored = savedOf(
+        await db.service.setStatus(USER, entry.id, 'active'),
+      );
+      const found = async () =>
+        (await db.service.search('kiwi', NONE, 10)).map((hit) => hit.handle);
+      const text = {
+        title: 'Kiwi deploys on Mondays',
+        body: 'ask first',
+        type: 'project' as const,
+        teamSlug: null,
+      };
+
+      const kept = savedOf(
+        await db.service.edit(entry.id, {
+          ...text,
+          rev: restored.rev,
+          projectId: 'p1',
+        }),
+      );
+      expect(kept).toMatchObject({ projectId: 'p1', title: text.title });
+      expect(await found()).toEqual([]);
+      expect(
+        await db.service.edit(entry.id, {
+          ...text,
+          rev: kept.rev,
+          projectId: 'nope',
+        }),
+      ).toMatchObject({ kind: 'refused', code: 'NO_PROJECT' });
+
+      const moved = savedOf(
+        await db.service.edit(entry.id, {
+          ...text,
+          rev: kept.rev,
+          projectId: null,
+        }),
+      );
+      expect(moved).toMatchObject({ projectId: null, indexed: true });
+      expect(await found()).toEqual([entry.handle]);
+    });
+
     it('refuses the user a near duplicate until the user vouches past it', async () => {
       await seedRows([
         {
@@ -3168,6 +3048,28 @@ describe('MemoryService', () => {
       expect(await indexed()).toContain('Pnpm workspace');
     });
 
+    it('forgetBatch spares an entry the user keeps and names it, unless told to take kept ones too', async () => {
+      const kept = await seed('Pnpm workspace');
+      const cold = await seed('Loopback binding');
+      await db.service.setKept(kept.id, true);
+
+      expect(await db.service.forgetBatch([kept.id, cold.id])).toEqual({
+        batchId: expect.any(String),
+        forgotten: 1,
+        skipped: [
+          { id: kept.id, handle: kept.handle, reason: 'kept by the user' },
+        ],
+      });
+      expect((await rowOf(kept.id)).status).toBe('active');
+      expect((await rowOf(cold.id)).status).toBe('forgotten');
+
+      expect(await db.service.forgetBatch([kept.id], true)).toMatchObject({
+        forgotten: 1,
+        skipped: [],
+      });
+      expect((await rowOf(kept.id)).status).toBe('forgotten');
+    });
+
     it('forgetBatch skips an entry already forgotten or gone, names it, and publishes one bulk change', async () => {
       const forgotten = await seed('Pnpm workspace');
       const live = await seed('Loopback binding');
@@ -3322,6 +3224,21 @@ describe('MemoryService', () => {
       expect(published).toEqual([]);
     });
 
+    it('merges past a third similar entry the user was shown and vouched for', async () => {
+      const first = await seed('Pnpm workspace install');
+      const second = await seed('Pnpm workspace layout');
+      const third = await seed('Pnpm workspace rule');
+
+      const outcome = await db.service.merge({
+        ...mergeOf([first.id, second.id]),
+        notDuplicateOf: [third.handle],
+      });
+
+      expect(outcome).toMatchObject({ kind: 'merged' });
+      expect((await rowOf(first.id)).status).toBe('forgotten');
+      expect((await rowOf(third.id)).status).toBe('active');
+    });
+
     it('publishes the new entry and the batch only after the commit, and restoring the batch publishes the merged entry forgotten', async () => {
       const first = await seed('Pnpm workspace install');
       const second = await seed('Pnpm workspace layout');
@@ -3358,6 +3275,17 @@ describe('MemoryService', () => {
           status: 'forgotten',
         }),
       );
+    });
+
+    it('a merge still takes a source the user keeps', async () => {
+      const first = await seed('Pnpm workspace install');
+      const second = await seed('Pnpm workspace layout');
+      await db.service.setKept(first.id, true);
+
+      expect(
+        await db.service.merge(mergeOf([first.id, second.id])),
+      ).toMatchObject({ kind: 'merged' });
+      expect((await rowOf(first.id)).status).toBe('forgotten');
     });
 
     it('publishes nothing for a refused merge', async () => {

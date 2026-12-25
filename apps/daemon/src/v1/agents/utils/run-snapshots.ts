@@ -5,6 +5,7 @@ import { isTerminalRunStatus } from '../../runs/runs.types';
 import type { AnalysedRun } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
+import { eventLoopSlicer } from './event-loop-slices';
 
 /** What reading a run's snapshot needs. */
 export interface RunSnapshotReaders {
@@ -62,6 +63,7 @@ export async function teamRunSnapshots(
     readers.em.fork(),
   );
   const runs: (AnalysedRun & { cwd: string | null })[] = [];
+  const slice = eventLoopSlicer();
   for (const candidate of candidates) {
     const { snapshotSeq, working } = await runSnapshotOf(readers, candidate.id);
     if (snapshotSeq >= 0) {
@@ -72,6 +74,7 @@ export async function teamRunSnapshots(
         cwd: candidate.cwd,
       });
     }
+    await slice();
   }
   return runs;
 }

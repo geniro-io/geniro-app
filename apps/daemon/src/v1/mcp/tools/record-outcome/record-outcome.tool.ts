@@ -79,9 +79,7 @@ export class RecordOutcomeTool extends BaseMcpTool {
       answer,
       rowOriginOf(context),
     );
-    return marked.status === 'refused'
-      ? this.invalidArgs(marked.reason)
-      : this.answerTo(marked, answerMarkResultText(answer, marked));
+    return this.answerTo(marked, answerMarkResultText(answer, marked));
   }
 
   private async record(

@@ -146,7 +146,7 @@ export class CommandCenterController {
     @Param('runId') runId: string,
     @Body() dto: DismissThreadDoneDto,
   ): Promise<SettingsNotices> {
-    return this.notices.dismissDone(runId, dto.seq ?? null);
+    return this.notices.dismissDone(runId, dto.seq ?? null, dto.finishKey);
   }
 
   /** The approved starts Electron main's drain starts. */

@@ -10,6 +10,7 @@ import type {
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
@@ -37,17 +38,27 @@ import { TeamVersionsService } from './team-versions.service';
 export class TeamHistoryService {
   constructor(
     private readonly em: EntityManager,
-    private readonly versions: TeamVersionsService,
-    private readonly activityDao: UsageActivityDao,
-    private readonly usageDao: UsageEventDao,
-    private readonly recommendations: TeamRecommendationDao,
-    private readonly changeLog: TeamChangeLogService,
-    private readonly runDao: RunDao,
+    private versions: TeamVersionsService,
+    private activityDao: UsageActivityDao,
+    private usageDao: UsageEventDao,
+    private recommendations: TeamRecommendationDao,
+    private changeLog: TeamChangeLogService,
+    private runDao: RunDao,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly stats: TeamStatsService,
-    private readonly projectRoots: ProjectRootsService,
-    private readonly projects: ProjectDao,
-  ) {}
+    private stats: TeamStatsService,
+    private projectRoots: ProjectRootsService,
+    private projects: ProjectDao,
+  ) {
+    this.versions = budgetedReads(versions);
+    this.activityDao = budgetedReads(activityDao);
+    this.usageDao = budgetedReads(usageDao);
+    this.recommendations = budgetedReads(recommendations);
+    this.changeLog = budgetedReads(changeLog);
+    this.runDao = budgetedReads(runDao);
+    this.stats = budgetedReads(stats);
+    this.projectRoots = budgetedReads(projectRoots);
+    this.projects = budgetedReads(projects);
+  }
 
   /** Each recorded version's number, and the library's version now. */
   async versionIndex(slug: string): Promise<TeamVersionIndex> {

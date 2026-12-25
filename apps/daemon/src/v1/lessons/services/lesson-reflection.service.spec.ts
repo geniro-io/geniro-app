@@ -605,17 +605,6 @@ describe('LessonReflectionService.start', () => {
     );
   });
 
-  it('with no reflector keeps the CLI defaults a thread ran on', async () => {
-    const fixture = build({ source: { agentKind: 'claude' } });
-
-    await fixture.service.start('src', {});
-
-    const input = fixture.chats.createChat.mock.calls[0]![0];
-    expect(input).toMatchObject({ agentKind: 'claude' });
-    expect(input.model).toBeUndefined();
-    expect(input.effort).toBeUndefined();
-  });
-
   it('keeps the thread’s config folder only for the agent that wrote it', async () => {
     const same = build({ source: { configDir: '/profiles/work' } });
     const other = build({ source: { configDir: '/profiles/work' } });

@@ -4,26 +4,17 @@ paths:
   - "scripts/**"
   - "apps/ui/electron-builder.yml"
 ---
-
 # Packaging config
 
-A script that branches on an env signal (an env var, a file's presence) must set every config value that decision controls; never pin any of them statically in the tool's own config file, where a pinned value silently overrides the branch.
+## One branch owns every value an env signal controls
 
-- Set all coupled values from one branch (one ternary), so the invalid combination cannot be expressed.
-- When reviewing such a branch, grep the tool's config for pinned values it is meant to control.
-- Live case: `scripts/build-mac.mjs` branches on `GENIRO_SIGN_IDENTITY`, injecting `-c.mac.identity=<identity>` + `-c.forceCodeSigning=true`, or `-c.mac.identity=-` when unset. So `apps/ui/electron-builder.yml` must never pin `identity` or `forceCodeSigning`; a new value that varies with signing belongs in the script's branch. Values that do not vary with it (`notarize: false`, no `publish` block) stay in the yml.
+- A script that branches on an env signal sets every config value that decision controls, from one branch; never pin one of them in the tool's own config file, where it silently overrides the branch.
+- `scripts/build-mac.mjs` branches on `GENIRO_SIGN_IDENTITY`, so `apps/ui/electron-builder.yml` never pins `identity` or `forceCodeSigning`. Values that do not vary with signing (`notarize: false`, no `publish` block) stay in the yml.
 
-## macOS packaging
+## macOS packaging (`pnpm --filter @geniro/ui build:mac`)
 
-**macOS packaging**: `pnpm --filter @geniro/ui build:mac` runs `scripts/build-mac.mjs`.
-
-- Each half (shell app, and the daemon under `Resources/daemon`) is staged with `pnpm --filter <pkg> --config.inject-workspace-packages=true deploy --prod <dir>`.
-- Never pass `--legacy` to that deploy. It re-resolves ranges against the registry, so the build ships dependency versions nothing tested.
-- Output (DMG and zip) lands in `release/dist/`. `productName` is `Geniro`.
-- Signing: `GENIRO_SIGN_IDENTITY` names the self-signed certificate from `scripts/make-signing-identity.mjs`. Without it the build is ad hoc and says so.
-  - The branch is described at the top of this rule: the identity plus `forceCodeSigning` plus a read-back of the bundle's requirement.
-  - Releases are not notarized, so the Homebrew cask and the install script strip quarantine.
-- Privacy grants are tied to the designated requirement. An ad-hoc build re-asks every grant.
-  - A grant recorded under an ad-hoc build is dead even though it shows as on. Diagnose with `/usr/bin/log stream --level debug --process tccd` (the absolute path, because `log` is a zsh builtin).
-  - The fix is on the machine: `tccutil reset <Service> io.geniro.desktop`, then relaunch.
-- A TCC-denied folder passes `stat`/`access` and fails only on open. `resolveValidDirectory` opens the folder and refuses with `FOLDER_NOT_READABLE`. The folder purpose strings are in `electron-builder.yml` `extendInfo`.
+- Each half (shell app, daemon under `Resources/daemon`) is staged with `pnpm deploy --prod` and `inject-workspace-packages`. Never pass `--legacy`: it re-resolves ranges against the registry, so the build ships versions nothing tested.
+- `GENIRO_SIGN_IDENTITY` names the self-signed certificate from `scripts/make-signing-identity.mjs`. Without it the build is ad hoc and says so. The script reads the bundle's requirement back.
+- Privacy grants are tied to the designated requirement. An ad-hoc build looks like a new app to macOS and loses every grant, so the release workflow fails rather than ship one. A grant recorded under an ad-hoc build is dead even though it shows as on; the fix is on the machine: `tccutil reset <Service> io.geniro.desktop`, then relaunch (diagnose with `/usr/bin/log stream --level debug --process tccd`).
+- Releases are not notarized, so the Homebrew cask and the install script strip quarantine.
+- A TCC-denied folder passes `stat` and `access` and fails only on open: `resolveValidDirectory` opens it and refuses `FOLDER_NOT_READABLE`. The purpose strings are in `electron-builder.yml` `extendInfo`.

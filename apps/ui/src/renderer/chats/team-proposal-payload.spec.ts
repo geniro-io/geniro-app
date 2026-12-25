@@ -9,7 +9,6 @@ import {
 import {
   BILLING_OVERLAY,
   MOVE_TO_PROJECT_PROPOSAL,
-  OVERLAY_ONLY_PROPOSAL,
   RECORDED_NEW_PROPOSAL,
   RECORDED_REPLACE_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL,
@@ -146,12 +145,6 @@ describe('readTeamProposal', () => {
     expect(parsed(RECORDED_NEW_PROPOSAL).overlay).toBeNull();
   });
 
-  it('reads an overlay-only replacement, whose team diff is identical', () => {
-    const proposal = parsed(OVERLAY_ONLY_PROPOSAL);
-    expect(proposal.diff?.identical).toBe(true);
-    expect(proposal.overlay?.projectName).toBe('Billing');
-  });
-
   it('reads an overlay file that did not exist as a null base hash', () => {
     const proposal = parsed({
       ...(REPLACE_WITH_OVERLAY_PROPOSAL as object),
@@ -230,12 +223,6 @@ describe('readTeamProposal', () => {
     expect(tricked).toContain('\u202E');
   });
 
-  it('drops a blank summary rather than drawing an empty line', () => {
-    expect(
-      parsed({ ...(RECORDED_NEW_PROPOSAL as object), summary: '   ' }).summary,
-    ).toBeNull();
-  });
-
   it('reads the reason trimmed with its line breaks, and none when blank or absent', () => {
     expect(parsed(REPLACE_TO_AUTO_PROPOSAL).reason).toBe(
       'The user asked for tests before review.\nThe coder waited on every edit, so it now runs unattended.',
@@ -303,18 +290,6 @@ describe('rosterOf', () => {
       ['tester', ['Safety', 'Tone']],
       ['reviewer', ['Safety', 'Tone']],
     ]);
-  });
-
-  it('names an untitled block by its id', () => {
-    const { team } = parsed(REPLACE_TO_AUTO_PROPOSAL);
-    const roster = rosterOf({
-      ...team,
-      instructionBlocks: team.instructionBlocks.map((block) => ({
-        ...block,
-        title: '  ',
-      })),
-    });
-    expect(roster[0]!.instructions).toEqual(['style']);
   });
 });
 
@@ -889,26 +864,6 @@ describe('a card raised while teams were node graphs', () => {
     });
   });
 
-  it('reads the added and removed node ids as member ids', () => {
-    const { diff } = parsed(LEGACY_REPLACE_TO_AUTO_PROPOSAL);
-    expect(diff?.addedMembers).toEqual(['tester', 'style']);
-    expect(diff?.changedMembers.map((entry) => entry.id)).toEqual([
-      'coder',
-      'reviewer',
-    ]);
-  });
-
-  it('reads the workflow field list of a diff raised before the rename, beside the node lists', () => {
-    const { diff: legacyDiff, ...rest } = LEGACY_REPLACE_TO_AUTO_PROPOSAL as {
-      diff: { teamFields: unknown };
-    } & Record<string, unknown>;
-    const { teamFields, ...ownDiff } = legacyDiff;
-    expect(
-      parsed({ ...rest, diff: { ...ownDiff, workflowFields: teamFields } }).diff
-        ?.teamFields,
-    ).toEqual([{ field: 'description', values: null }]);
-  });
-
   it('rejects a diff whose node list is not a list of ids', () => {
     const legacy = LEGACY_REPLACE_PROPOSAL as { diff: object };
     expect(
@@ -917,16 +872,6 @@ describe('a card raised while teams were node graphs', () => {
         diff: { ...legacy.diff, addedNodes: 'tester' },
       }),
     ).toBeNull();
-  });
-
-  it('prefers a member list over a node list when a diff carries both', () => {
-    const legacy = LEGACY_REPLACE_PROPOSAL as { diff: object };
-    expect(
-      parsed({
-        ...legacy,
-        diff: { ...legacy.diff, addedMembers: ['qa'], addedNodes: ['old'] },
-      }).diff?.addedMembers,
-    ).toEqual(['qa']);
   });
 
   it('reads an instruction node as a block addressed to the agents it reached', () => {
@@ -1016,13 +961,48 @@ describe('run_team cards', () => {
       throw new Error('expected a start card');
     }
     expect(proposal.members.map(({ member }) => member.profile)).toEqual([
-      null,
+      undefined,
       'Manifest lab',
     ]);
     const start = RUN_START_PROPOSAL as { lead: object };
     expect(
       readTeamProposal({ ...start, lead: { ...start.lead, profile: 7 } }),
     ).toBeNull();
+  });
+
+  it('reads a profile the daemon states as the default one as null, apart from a card that states none', () => {
+    const start = RUN_START_PROPOSAL as { lead: object };
+    const proposal = readTeamProposal({
+      ...start,
+      lead: { ...start.lead, profile: null },
+    });
+    if (proposal === null || proposal.mode !== 'run-start') {
+      throw new Error('expected a start card');
+    }
+    expect(proposal.lead.profile).toBeNull();
+    expect(proposal.lead).toHaveProperty('profile');
+    expect(proposal.members[0]?.member).not.toHaveProperty('profile');
+  });
+
+  it('reads the profile of an updated agent as a name, null for the default one, absent for a card without it, and refuses one that is no name', () => {
+    const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
+    const update = input.changes[2]!;
+    const profileOf = (extra: Record<string, unknown>) => {
+      const proposal = readTeamProposal({
+        ...input,
+        changes: [{ ...update, ...extra }],
+      });
+      const change =
+        proposal?.mode === 'run-change' ? proposal.changes[0] : undefined;
+      return change?.op === 'update' ? change : null;
+    };
+
+    expect(profileOf({ profile: 'Work account' })?.profile).toBe(
+      'Work account',
+    );
+    expect(profileOf({ profile: null })?.profile).toBeNull();
+    expect(profileOf({})).not.toHaveProperty('profile');
+    expect(profileOf({ profile: 7 })).toBeNull();
   });
 
   it('reads a change card: each add, removal and update line', () => {

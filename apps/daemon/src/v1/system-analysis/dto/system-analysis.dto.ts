@@ -4,8 +4,8 @@ import {
   StartSystemAnalysisSchema,
   SystemAnalysisListQuerySchema,
   SystemAnalysisListSchema,
+  SystemAnalysisScopeAnswerSchema,
   SystemAnalysisScopeQuerySchema,
-  SystemAnalysisScopeSchema,
   SystemApplyResultSchema,
   SystemApplySchema,
 } from '../system-analysis.types';
@@ -13,8 +13,8 @@ import {
 export class SystemAnalysisScopeQueryDto extends createZodDto(
   SystemAnalysisScopeQuerySchema,
 ) {}
-export class SystemAnalysisScopeDto extends createZodDto(
-  SystemAnalysisScopeSchema,
+export class SystemAnalysisScopeAnswerDto extends createZodDto(
+  SystemAnalysisScopeAnswerSchema,
 ) {}
 export class StartSystemAnalysisDto extends createZodDto(
   StartSystemAnalysisSchema,

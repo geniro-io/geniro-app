@@ -13,7 +13,11 @@ import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.r
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
-import { McpServerFileSchema } from '../mcp-registry.types';
+import {
+  MCP_SERVER_NAME_MAX,
+  MCP_SERVER_NAME_RE,
+  McpServerFileSchema,
+} from '../mcp-registry.types';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpDiscoveryService } from './mcp-discovery.service';
@@ -838,6 +842,47 @@ describe('McpDiscoveryService', () => {
     });
   });
 
+  it.each([
+    'smithery-ai-server-sequential-thinking',
+    'github.com/modelcontextprotocol/servers/tree/main/src/time',
+  ])(
+    'gives every clash of a name as long as a registry name may be a free one: %s',
+    async (name) => {
+      const defines = (arg: string): AgentAdapter =>
+        fakeAdapter(() =>
+          answer([
+            source(
+              'user',
+              null,
+              name,
+              { command: 'npx', args: ['-y', arg] },
+              '/home/config.json',
+            ),
+          ]),
+        );
+      const discovery = new McpDiscoveryService(
+        fakeRegistry({
+          claude: defines('one'),
+          'cursor-agent': defines('two'),
+          codex: defines('three'),
+        }),
+        fakeProjects([]),
+        new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+        fakeSettings([]),
+      );
+
+      const names = (await discovery.list([])).servers.map(
+        (server) => server.name,
+      );
+
+      expect(new Set(names).size).toBe(3);
+      for (const given of names) {
+        expect(given).toMatch(MCP_SERVER_NAME_RE);
+        expect(given.length).toBeLessThanOrEqual(MCP_SERVER_NAME_MAX);
+      }
+    },
+  );
+
   it('keeps the name of a definition the registry already holds, as in Geniro', async () => {
     const claude = fakeAdapter(() =>
       answer([
@@ -885,7 +930,7 @@ describe('McpDiscoveryService', () => {
       ]),
     );
     const grok = fakeAdapter(() =>
-      answer([], "Geniro does not read grok's MCP configuration"),
+      answer([], "Geniro does not read Grok's MCP configuration"),
     );
     const cursor = fakeAdapter(() => Promise.reject(new Error('boom')));
     const store = new McpServerStoreService({
@@ -906,7 +951,7 @@ describe('McpDiscoveryService', () => {
         {
           cli: 'grok',
           file: null,
-          reason: "Geniro does not read grok's MCP configuration",
+          reason: "Geniro does not read Grok's MCP configuration",
         },
         expect.objectContaining({
           cli: 'cursor-agent',

@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
+import { dialogCardOf, useFocusBack } from '../components/ui/return-focus';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { markHiddenChars } from './hidden-char-marks';
+import { useReviewEntries } from './review-memory';
 import type { ReviewComment } from './use-review-comments';
 
 export function reviewLineLabel(
@@ -48,19 +50,65 @@ export function reviewFieldKeys(
   };
 }
 
-/** The field a comment is written in, in the diff under its lines: Cmd/Ctrl+Enter adds it, Esc closes it. */
+/**
+ * The field a comment is written in, in the diff under its lines: Cmd/Ctrl+Enter
+ * adds it, Esc closes it. Under a `draftKey` the words stay until they are added
+ * or Cancel is pressed.
+ */
 export function ReviewCommentEditor({
   heading,
+  outdatedQuote,
   initial = '',
+  draftKey,
+  autoFocus = true,
   onSubmit,
   onCancel,
+  returnFocus,
 }: {
   heading: string;
+  /** What the field was opened on, when the diff no longer says where that is. */
+  outdatedQuote?: string;
   initial?: string;
+  draftKey?: string;
+  autoFocus?: boolean;
   onSubmit: (body: string) => Promise<void>;
   onCancel: () => void;
+  /** Where the keyboard goes once the field closes; the dialog's card when nothing is there. */
+  returnFocus?: () => HTMLElement | null | undefined;
 }): React.JSX.Element {
-  const body = useOwnLiveValue(initial);
+  const texts = useReviewEntries('texts');
+  const stoodIn = useRef<Element | null>(null);
+  const closing = useFocusBack(
+    true,
+    () => returnFocus?.() ?? dialogCardOf(stoodIn.current),
+  );
+  const close = (): void => {
+    closing();
+    onCancel();
+  };
+  const [kept] = useState(() =>
+    draftKey === undefined ? null : texts.read(draftKey),
+  );
+  const body = useOwnLiveValue(kept ?? initial);
+  const drop = (): void => {
+    if (draftKey !== undefined) {
+      texts.write(draftKey, null);
+    }
+  };
+  useEffect(
+    () =>
+      draftKey === undefined
+        ? undefined
+        : body.subscribe(() => {
+            const value = body.get();
+            texts.write(
+              draftKey,
+              value === initial || value.trim() === '' ? null : value,
+            );
+          }),
+    // `texts` is made anew each render and writes the same thread.
+    [body, draftKey, initial],
+  );
   const bodyEmpty = useLiveValueFact(body, (value) => value.trim() === '');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -73,7 +121,8 @@ export function ReviewCommentEditor({
     setFailed(null);
     try {
       await onSubmit(text);
-      onCancel();
+      drop();
+      close();
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err));
     } finally {
@@ -82,30 +131,49 @@ export function ReviewCommentEditor({
   };
   return (
     <div
+      ref={(node) => {
+        stoodIn.current = node?.closest('[role="dialog"]') ?? stoodIn.current;
+      }}
       data-slot="review-comment-editor"
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 font-sans"
-      onKeyDown={reviewFieldKeys(() => void submit(), onCancel)}>
-      <p className="text-xs text-muted-foreground">{heading}</p>
+      onKeyDown={reviewFieldKeys(
+        () => void submit(),
+        busy ? () => undefined : close,
+      )}>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <span>{heading}</span>
+        {outdatedQuote === undefined ? null : <Tag>Outdated</Tag>}
+      </div>
+      {outdatedQuote ? <ReviewQuote quote={outdatedQuote} /> : null}
       <LiveExpandableTextarea
         ariaLabel="Review comment"
         title={heading}
         text={body}
         rows={3}
-        autoFocus
+        autoFocus={autoFocus}
         expandable={false}
         placeholder="Leave a comment for the agent"
       />
       {failed === null ? null : (
         <p className="text-xs text-destructive">{failed}</p>
       )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+      <div data-keyboard-actions="" className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            drop();
+            close();
+          }}>
           Cancel
         </Button>
         <Button
           type="button"
           size="sm"
-          disabled={busy || bodyEmpty}
+          busy={busy}
+          disabled={!busy && bodyEmpty}
           onClick={() => void submit()}>
           Add to review
         </Button>
@@ -123,17 +191,30 @@ const AGENT_BADGE: Record<NonNullable<ReviewComment['agentStatus']>, string> = {
 export function ReviewCommentThread({
   comment,
   outdated,
+  outsideDiff = false,
   onEdit,
   onDelete,
   onStatus,
 }: {
   comment: ReviewComment;
   outdated: boolean;
+  /** Its lines are in no hunk, so nothing beside it says which they are. */
+  outsideDiff?: boolean;
   onEdit: (body: string) => Promise<void>;
   onDelete: () => Promise<void>;
   onStatus: (status: 'resolved' | 'sent') => Promise<void>;
 }): React.JSX.Element {
-  const [editing, setEditing] = useState(false);
+  const editingEntries = useReviewEntries('editing');
+  const [editing, setEditingState] = useState(
+    () =>
+      comment.status === 'draft' && editingEntries.read(comment.id) === true,
+  );
+  const [pressed, setPressed] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const setEditing = (next: boolean): void => {
+    setEditingState(next);
+    editingEntries.write(comment.id, next ? true : null);
+  };
   const [unfolded, setUnfolded] = useState(false);
   const resolved = comment.status === 'resolved';
   if (resolved && !unfolded) {
@@ -164,8 +245,11 @@ export function ReviewCommentThread({
           comment.endLine,
         )}
         initial={comment.body}
+        draftKey={`edit:${comment.id}`}
+        autoFocus={pressed}
         onSubmit={onEdit}
         onCancel={() => setEditing(false)}
+        returnFocus={() => editRef.current}
       />
     );
   }
@@ -182,7 +266,11 @@ export function ReviewCommentThread({
         <span className="tabular-nums text-foreground">#{comment.number}</span>
         <span>You</span>
         <Tag>{draft ? 'Draft' : resolved ? 'Resolved' : 'Sent'}</Tag>
-        {outdated ? <Tag>Outdated</Tag> : null}
+        {outdated ? (
+          <Tag>Outdated</Tag>
+        ) : outsideDiff ? (
+          <Tag>Outside the diff</Tag>
+        ) : null}
         {comment.agentStatus === null ? null : (
           <Tag
             className={cn(
@@ -191,13 +279,13 @@ export function ReviewCommentThread({
             {AGENT_BADGE[comment.agentStatus]}
           </Tag>
         )}
-        {outdated || comment.side === 'file' ? (
+        {outdated || outsideDiff || comment.side === 'file' ? (
           <span>
             {reviewLineLabel(comment.side, comment.startLine, comment.endLine)}
           </span>
         ) : null}
       </div>
-      {outdated && comment.quote !== '' ? (
+      {(outdated || outsideDiff) && comment.quote !== '' ? (
         <ReviewQuote quote={comment.quote} />
       ) : null}
       <p className="break-words whitespace-pre-wrap text-foreground">
@@ -214,10 +302,14 @@ export function ReviewCommentThread({
       <div className="flex flex-wrap justify-end gap-1">
         {draft ? (
           <Button
+            ref={editRef}
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setEditing(true)}>
+            onClick={() => {
+              setPressed(true);
+              setEditing(true);
+            }}>
             Edit
           </Button>
         ) : null}

@@ -1,9 +1,11 @@
+import { text } from 'node:stream/consumers';
+
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { NotFoundException } from '@packages/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgentKind } from '../../runs/runs.types';
-import type { ChatTotalsWire, ItemWire } from '../chat.types';
+import type { ChatExportWire, ChatTotalsWire, ItemWire } from '../chat.types';
 import {
   CHAT_EXPORT_FORMAT_VERSION,
   ChatExportWireSchema,
@@ -80,9 +82,12 @@ function build(
     teamId?: string | null;
     lanes?: unknown[];
     usageRows?: unknown[];
+    pages?: ItemWire[][];
   } = {},
 ) {
-  const getHistory = vi.fn().mockResolvedValue(ITEMS);
+  const historyPages = vi.fn(async function* () {
+    yield* opts.pages ?? [ITEMS];
+  });
   const fold = vi.fn().mockResolvedValue({ lanes: opts.lanes ?? [] });
   const service = new ChatExportService(
     { fork: () => ({}) } as unknown as EntityManager,
@@ -150,7 +155,7 @@ function build(
           ],
         ),
     } as unknown as NodeStateDao,
-    { getHistory } as unknown as ChatService,
+    { historyPages } as unknown as ChatService,
     {
       readTotals: () => Promise.resolve(TOTALS),
     } as unknown as ChatMetricsService,
@@ -162,14 +167,20 @@ function build(
       rowsOf: () => Promise.resolve(opts.usageRows ?? []),
     } as unknown as RunKindRowsCache,
   );
-  return { service, getHistory, fold };
+  return { service, historyPages, fold };
+}
+
+async function exported(service: ChatExportService): Promise<ChatExportWire> {
+  return JSON.parse(
+    await text(await service.export('run-1')),
+  ) as ChatExportWire;
 }
 
 describe('ChatExportService', () => {
   it('exports a document the wire schema accepts, with the whole transcript', async () => {
     const { service } = build();
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     // The SCHEMA is the assertion, not a hand-listed field set: it is what the
     // route serializes through, so a shape this parses is a shape the daemon
@@ -179,6 +190,26 @@ describe('ChatExportService', () => {
     expect(doc.items).toHaveLength(3);
     expect(doc.totals).toEqual(TOTALS);
     expect(doc.nodes[0]?.agentSessionId).toBe('sess-1');
+  });
+
+  it('joins the transcript of any number of pages into one list, an empty page among them', async () => {
+    const [first, ...rest] = ITEMS;
+
+    const paged = build({ pages: [[], [first!], [], rest] });
+    const empty = build({ pages: [] });
+
+    expect((await exported(paged.service)).items).toEqual(ITEMS);
+    expect((await exported(empty.service)).items).toEqual([]);
+  });
+
+  it('breaks the answer off when a page cannot be read, rather than ending a shorter document', async () => {
+    const { service, historyPages } = build();
+    historyPages.mockImplementation(async function* () {
+      yield ITEMS;
+      throw new Error('disk I/O error');
+    });
+
+    await expect(exported(service)).rejects.toThrow('disk I/O error');
   });
 
   it("serves each member's worked time as the nodes route does: CLI time plus failed turns, less card time, plus the wall clock", async () => {
@@ -201,25 +232,25 @@ describe('ChatExportService', () => {
       wallByNode: new Map([['builder', 60_000]]),
     });
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     expect(doc.nodes[0]?.workedMs).toBe(4_860_000);
   });
 
   it('asks for the transcript UNWINDOWED', async () => {
-    const { service, getHistory } = build();
+    const { service, historyPages } = build();
 
-    await service.export('run-1');
+    await exported(service);
 
     // The page-size argument being absent is the whole guarantee: passing one
     // would export the window a screen holds and say nothing about the rest.
-    expect(getHistory).toHaveBeenCalledWith('run-1');
+    expect(historyPages).toHaveBeenCalledWith('run-1');
   });
 
   it('keeps a tool call and its result verbatim, payloads structured', async () => {
     const { service } = build();
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     const call = doc.items.find((item) => item.kind === 'tool_call');
     const result = doc.items.find((item) => item.kind === 'tool_result');
@@ -238,7 +269,7 @@ describe('ChatExportService', () => {
   it('carries the run fields the chat wire has never exposed', async () => {
     const { service } = build();
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     // The four `RunWireSchema` withholds — what the turns actually ran under.
     expect(doc.run.customInstructions).toBe('always answer in Russian');
@@ -264,7 +295,7 @@ describe('ChatExportService', () => {
   it('reports an unreadable stored reading as absent rather than failing', async () => {
     const { service } = build({ lastMetricsReading: 'not json{' });
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     // The defensive branch, entered: a column that cannot be parsed must cost
     // the user that one field, never the export of the conversation around it.
@@ -302,7 +333,7 @@ describe('ChatExportService', () => {
       ],
     });
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     expect(doc.nodes[0]).toMatchObject({
       turns: 3,
@@ -329,7 +360,7 @@ describe('ChatExportService', () => {
       ],
     });
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     expect(doc.nodes[0]).toMatchObject({
       turns: 0,
@@ -361,7 +392,7 @@ describe('ChatExportService', () => {
       ],
     });
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     expect(doc.calls).toHaveLength(1);
     expect(doc.calls[0]).toMatchObject({ callId: 'call-3', turns: 2 });
@@ -372,7 +403,7 @@ describe('ChatExportService', () => {
   it('reads no waterfall and carries no calls for a 1:1 chat', async () => {
     const { service, fold } = build();
 
-    const doc = await service.export('run-1');
+    const doc = await exported(service);
 
     expect(fold).not.toHaveBeenCalled();
     expect(doc.calls).toEqual([]);

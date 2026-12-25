@@ -42,7 +42,8 @@ export const READING_ANCHOR_SETTLE_MS = 600;
 export const READING_ANCHOR_MAX_MS = 5_000;
 
 /** Rows that are chrome around the transcript rather than a place to read. */
-const NOT_A_ROW = '[data-slot="older-messages"], [data-slot="thread-loading"]';
+const NOT_A_ROW =
+  '[data-slot="older-messages"], [data-slot="thread-loading"], [data-slot="new-messages-divider"], [data-slot="new-messages-space"], [data-slot="new-messages-flat"]';
 const KEY_ATTRIBUTE = 'data-jump-key';
 const JUMP_ANCHOR = `[${KEY_ATTRIBUTE}]`;
 
@@ -167,6 +168,57 @@ function anchorOn(
   hold.anchor = row;
   hold.key = row?.getAttribute(KEY_ATTRIBUTE) ?? null;
   hold.last = row === null ? 0 : contentOffset(scroller, row);
+}
+
+/** The row the reader is looking at, and where it stands in the view. */
+export interface ReadingPlace {
+  element: HTMLElement;
+  key: string | null;
+  top: number;
+}
+
+/** Where `row` stands in the scroller's view — what a clamp of `scrollTop` moves with the content. */
+function viewTop(scroller: HTMLElement, row: HTMLElement): number {
+  return (
+    (row.getBoundingClientRect().top - scroller.getBoundingClientRect().top) /
+    cssZoomOf(scroller)
+  );
+}
+
+export function readReadingPlace(scroller: HTMLElement): ReadingPlace | null {
+  const anchor = pickAnchor(scroller);
+  return anchor === null
+    ? null
+    : {
+        element: anchor,
+        key: anchor.getAttribute(KEY_ATTRIBUTE),
+        top: viewTop(scroller, anchor),
+      };
+}
+
+/**
+ * Moves `scrollTop` by what the layout moved the place's row by in the view,
+ * so the text under the reader stays where it was. A reader at the bottom whose
+ * content shrank above them was already held by the browser's own clamp of
+ * `scrollTop` and is moved by nothing. False when the row is gone.
+ */
+export function restoreReadingPlace(
+  scroller: HTMLElement,
+  place: ReadingPlace,
+): boolean {
+  const anchor = place.element.isConnected
+    ? place.element
+    : place.key === null
+      ? null
+      : anchorByKey(scroller, place.key);
+  if (anchor === null) {
+    return false;
+  }
+  const shift = viewTop(scroller, anchor) - place.top;
+  if (shift !== 0) {
+    scroller.scrollTop += shift;
+  }
+  return true;
 }
 
 /**

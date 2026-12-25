@@ -8,6 +8,7 @@ import {
   isMcpNotesRow,
   isWarningNotice,
   noticeCaption,
+  readLateResultWake,
   readMcpNotes,
 } from './system-payload';
 import { readThreadMessageRow } from './thread-message-payload';
@@ -27,6 +28,7 @@ type McpNotesOf = ReturnType<typeof readMcpNotes>;
  */
 export type SystemRowView =
   | { readonly kind: 'empty' }
+  | { readonly kind: 'late-result'; readonly tools: readonly string[] }
   | { readonly kind: 'settings-notice'; readonly row: SettingsNoticeOf }
   | {
       readonly kind: 'mcp-notes';
@@ -44,13 +46,18 @@ export type SystemRowView =
   | { readonly kind: 'cli-note'; readonly message: string }
   | { readonly kind: 'info-note'; readonly message: string }
   | {
+      readonly kind: 'system-line';
+      readonly caption: string;
+      readonly message: string;
+    }
+  | {
       readonly kind: 'warning';
       readonly message: string;
       readonly caption: string;
     }
   | { readonly kind: 'failure'; readonly message: string };
 
-/** A system row that draws as a plain note: prose a CLI or the daemon wrote, never a card. */
+/** A system row that draws as a plain note or a divider: a line a CLI or the daemon wrote, never a card. */
 export function isPlainNoteRow(item: {
   readonly kind: string;
   readonly payload: unknown;
@@ -59,13 +66,22 @@ export function isPlainNoteRow(item: {
     return false;
   }
   const { kind } = readSystemRowView(item.payload);
-  return kind === 'cli-note' || kind === 'info-note';
+  return (
+    kind === 'cli-note' ||
+    kind === 'info-note' ||
+    kind === 'system-line' ||
+    kind === 'late-result'
+  );
 }
 
 export function readSystemRowView(payload: unknown): SystemRowView {
   const message = payloadString(payload, 'message');
   if (message === null) {
     return { kind: 'empty' };
+  }
+  const lateResult = readLateResultWake(payload);
+  if (lateResult !== null) {
+    return { kind: 'late-result', tools: lateResult.tools };
   }
   const settingsNotice = readSettingsNoticeRow(payload);
   if (settingsNotice !== null) {
@@ -94,7 +110,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
     return { kind: 'cli-note', message };
   }
   if (isInfoNotice(payload)) {
-    return { kind: 'info-note', message };
+    const caption = noticeCaption(payload);
+    return caption === null
+      ? { kind: 'info-note', message }
+      : { kind: 'system-line', caption, message };
   }
   if (isWarningNotice(payload)) {
     return {

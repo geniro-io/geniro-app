@@ -1,5 +1,11 @@
-import { MessageSquarePlus } from 'lucide-react';
 import {
+  ChevronsDown,
+  ChevronsUp,
+  MessageSquarePlus,
+  Plus,
+} from 'lucide-react';
+import {
+  type CSSProperties,
   Fragment,
   type ReactNode,
   useEffect,
@@ -10,11 +16,10 @@ import {
 
 import {
   FILE_LINES_MAX,
-  type FileLines,
   type GitChange,
   type GitChangeStatus,
-  type ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { hashText } from '../../shared/hash-text';
 import { CopyButton } from '../components/copy-button';
 import { DiffFigures } from '../components/diff-figures';
 import { Button } from '../components/ui/button';
@@ -24,21 +29,30 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { cn } from '../components/ui/utils';
 import { DIFF_ROW_LIMIT } from './diff-view';
+import { foldOnPress } from './fold-press';
 import { markHiddenChars } from './hidden-char-marks';
 import {
   ReviewCommentEditor,
   ReviewCommentThread,
   reviewLineLabel,
 } from './review-comment-thread';
+import { countComments, ReviewCommentsMark } from './review-comments-mark';
 import {
   anchorComment,
   type DiffHunk,
   type DiffRow,
+  draftStartIn,
   pairedWordSpans,
   parseFileDiff,
-  quoteMatches,
   type WordSpan,
 } from './review-diff-model';
+import { type ReviewTarget, useReviewEntries } from './review-memory';
+import {
+  type ReadFileLines,
+  type Standing,
+  standingInDiff,
+  standingOnDisk,
+} from './review-outdated';
 import type {
   ReviewComment,
   ReviewCommentInput,
@@ -60,7 +74,61 @@ export const STATUS_META: Record<
 const EXPAND_STEP = 20;
 
 const ROW_GRID =
-  'grid grid-cols-[3.25rem_3.25rem_1.25rem_minmax(0,1fr)] items-start font-mono text-xs leading-5';
+  'grid grid-cols-(--review-gutter) items-stretch font-mono text-xs leading-5';
+
+const NUMBER_CELL =
+  'px-[8px] text-right whitespace-nowrap text-muted-foreground tabular-nums select-none';
+
+const GUTTER_TINT: Record<DiffRow['kind'], string> = {
+  context: 'bg-muted/40',
+  added: 'bg-success/20',
+  removed: 'bg-destructive/20',
+  note: 'bg-muted/40',
+};
+
+const BAND_ROW =
+  'grid grid-cols-(--review-gutter) items-stretch bg-info/10 font-mono text-xs leading-5 text-muted-foreground';
+
+const BAND_GUTTER =
+  'col-span-(--review-numbers) flex items-center justify-center bg-info/20';
+
+const BAND_BUTTON =
+  'flex size-[20px] cursor-pointer items-center justify-center rounded-md text-[12px] text-info focus-outline is-hover:bg-info/20';
+
+/** The number columns a file's rows need, each as wide as its longest number, and where the code starts: an added file has no old side, a deleted one no new side. */
+export function gutterOf(
+  hunks: readonly DiffHunk[],
+  rows: readonly { oldLine: number | null; newLine: number | null }[],
+): { old: boolean; new: boolean; style: CSSProperties } {
+  const hasOld =
+    hunks.some((hunk) => hunk.oldLines > 0) ||
+    rows.some((row) => row.oldLine !== null);
+  const hasNew =
+    hunks.some((hunk) => hunk.newLines > 0) ||
+    rows.some((row) => row.newLine !== null);
+  const highest = Math.max(
+    0,
+    ...hunks.map((hunk) =>
+      Math.max(hunk.oldStart + hunk.oldLines, hunk.newStart + hunk.newLines),
+    ),
+    ...rows.map((row) => Math.max(row.oldLine ?? 0, row.newLine ?? 0)),
+  );
+  const number = `calc(${Math.max(2, String(highest).length)}ch + 16px)`;
+  const numbers = [hasOld, hasNew].filter(Boolean).length;
+  return {
+    old: hasOld,
+    new: hasNew,
+    style: {
+      '--review-gutter': [
+        ...Array.from({ length: numbers }, () => number),
+        '1.25rem',
+        'minmax(0,1fr)',
+      ].join(' '),
+      '--review-code-column': numbers + 2,
+      '--review-numbers': Math.max(1, numbers),
+    } as CSSProperties,
+  };
+}
 
 const ROW_TINT: Record<DiffRow['kind'], string> = {
   context: '',
@@ -78,9 +146,6 @@ const SIGN: Record<DiffRow['kind'], string> = {
 
 type Side = 'new' | 'old';
 
-type Target =
-  { kind: 'file' } | { kind: 'lines'; side: Side; start: number; end: number };
-
 interface PlacedRow {
   key: string;
   kind: DiffRow['kind'];
@@ -92,6 +157,24 @@ interface PlacedRow {
 function lineKey(side: Side, line: number): string {
   return `${side}:${line}`;
 }
+
+type FileCommentInput = Omit<
+  ReviewCommentInput,
+  'folder' | 'path' | 'pullRequest'
+>;
+
+const NO_TARGETS: readonly ReviewTarget[] = [];
+
+type LinesTarget = Extract<ReviewTarget, { kind: 'lines' }>;
+
+function draftKeyOf(fileKey: string, target: ReviewTarget): string {
+  return target.kind === 'file'
+    ? `${fileKey}\0file`
+    : `${fileKey}\0${target.side}:${target.start}-${target.end}\0${target.quote}`;
+}
+
+/** How many lines each side of a pick are remembered to find it again. */
+const NEIGHBOUR_LINES = 3;
 
 function withMarks(
   text: string,
@@ -163,11 +246,13 @@ function newEnd(hunk: DiffHunk): number {
 export function ReviewFileCard({
   folder,
   place,
+  pullRequest = null,
   change,
   comments,
   review,
   readFileLines,
   host = null,
+  commentable = true,
   open,
   onToggleOpen,
   viewed,
@@ -177,11 +262,15 @@ export function ReviewFileCard({
   folder: string;
   /** The worktree's name, for a file outside the thread's own folder. */
   place: string | null;
+  /** The key of the pull request the file is shown under, which its comments keep. */
+  pullRequest?: string | null;
   change: GitChange;
   comments: readonly ReviewComment[];
   review: ReviewController;
-  readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
+  readFileLines?: ReadFileLines;
   host?: 'GitHub' | 'GitLab' | null;
+  /** False where comments cannot be written, as in an archived thread. */
+  commentable?: boolean;
   open: boolean;
   onToggleOpen: (open: boolean) => void;
   viewed: boolean;
@@ -189,15 +278,59 @@ export function ReviewFileCard({
   onViewedChange: (viewed: boolean) => void;
 }): React.JSX.Element {
   const meta = STATUS_META[change.status];
-  const [target, setTarget] = useState<Target | null>(null);
+  const targetEntries = useReviewEntries('targets');
+  const texts = useReviewEntries('texts');
+  const fileKey = [
+    folder,
+    change.path,
+    ...(pullRequest ? [pullRequest] : []),
+  ].join('\0');
+  const [restored] = useState(() => [targetEntries.read(fileKey) ?? []].flat());
+  const [targets, setTargetsState] =
+    useState<readonly ReviewTarget[]>(restored);
+  const heldTargets = useRef<readonly ReviewTarget[]>(restored);
+  const setTargets = (
+    change: (was: readonly ReviewTarget[]) => readonly ReviewTarget[],
+  ): void => {
+    const next = change(heldTargets.current);
+    heldTargets.current = next;
+    setTargetsState(next);
+    targetEntries.write(fileKey, next.length === 0 ? null : [...next]);
+  };
+  // A field with words in it stays open beside the one just picked.
+  const openTarget = (target: ReviewTarget): void => {
+    const key = draftKeyOf(fileKey, target);
+    setTargets((was) => [
+      ...was.filter((one) => {
+        const own = draftKeyOf(fileKey, one);
+        return own !== key && texts.read(own) !== null;
+      }),
+      target,
+    ]);
+  };
+  const widenTarget = (from: LinesTarget, to: LinesTarget): void => {
+    const old = draftKeyOf(fileKey, from);
+    const key = draftKeyOf(fileKey, to);
+    if (old === key) {
+      return;
+    }
+    const words = [texts.read(key), texts.read(old)].filter(
+      (text) => text !== null,
+    );
+    texts.write(old, null);
+    texts.write(key, words.length === 0 ? null : words.join('\n\n'));
+    setTargets((was) => [
+      ...was.filter((one) => one !== from && draftKeyOf(fileKey, one) !== key),
+      to,
+    ]);
+  };
+  const closeTarget = (target: ReviewTarget): void =>
+    setTargets((was) => was.filter((one) => one !== target));
   const [anchor, setAnchor] = useState<{ side: Side; line: number } | null>(
     null,
   );
-  const openCount = comments.filter(
-    (comment) => comment.status !== 'resolved',
-  ).length;
-  const add = async (input: Omit<ReviewCommentInput, 'folder' | 'path'>) => {
-    await review.add({ folder, path: change.path, ...input });
+  const add = async (input: FileCommentInput) => {
+    await review.add({ folder, path: change.path, pullRequest, ...input });
   };
 
   return (
@@ -205,7 +338,13 @@ export function ReviewFileCard({
       data-slot="review-file-card"
       data-path={change.path}
       className="rounded-lg border border-border bg-card">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-lg border-b border-border bg-card px-3 py-2">
+      <header
+        data-slot="review-file-heading"
+        onClick={foldOnPress(() => onToggleOpen(!open))}
+        className={cn(
+          'relative z-10 flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
+          open && 'rounded-b-none border-b border-border',
+        )}>
         <button
           type="button"
           aria-expanded={open}
@@ -228,37 +367,35 @@ export function ReviewFileCard({
         <CopyButton text={change.path} label="Copy path" />
         <span className={cn('text-xs', meta.className)}>{meta.label}</span>
         <DiffFigures added={change.added} removed={change.removed} />
-        {openCount > 0 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {openCount} {openCount === 1 ? 'comment' : 'comments'}
-          </span>
-        ) : null}
+        <ReviewCommentsMark counts={countComments(comments)} size="header" />
         {changedSinceViewed ? (
           <span className="text-xs text-warning">
             Changed since you viewed it
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          {host !== null ? null : (
+          {commentable ? (
             <Button
               type="button"
               variant="ghost"
               size="icon"
               className="text-muted-foreground"
+              data-file-comment=""
               aria-label={`Comment on ${change.path}`}
               title="Comment on the whole file"
               onClick={() => {
                 onToggleOpen(true);
-                setTarget({ kind: 'file' });
+                openTarget({ kind: 'file' });
               }}>
               <MessageSquarePlus className="size-4" aria-hidden />
             </Button>
-          )}
+          ) : null}
           <Checkbox
             checked={viewed}
             onCheckedChange={onViewedChange}
             label="Viewed"
             aria-label={`Viewed ${change.path}`}
+            compact
           />
         </span>
       </header>
@@ -270,8 +407,15 @@ export function ReviewFileCard({
           review={review}
           readFileLines={readFileLines}
           host={host}
-          target={target}
-          setTarget={setTarget}
+          commentable={commentable}
+          fileKey={fileKey}
+          targets={commentable ? targets : NO_TARGETS}
+          autoFocusOn={(target) =>
+            target === targets.at(-1) && !restored.includes(target)
+          }
+          openTarget={openTarget}
+          widenTarget={widenTarget}
+          closeTarget={closeTarget}
           anchor={anchor}
           setAnchor={setAnchor}
           add={add}
@@ -288,8 +432,13 @@ function FileBody({
   review,
   readFileLines,
   host,
-  target,
-  setTarget,
+  commentable,
+  fileKey,
+  targets,
+  autoFocusOn,
+  openTarget,
+  widenTarget,
+  closeTarget,
   anchor,
   setAnchor,
   add,
@@ -298,13 +447,18 @@ function FileBody({
   change: GitChange;
   comments: readonly ReviewComment[];
   review: ReviewController;
-  readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
+  readFileLines?: ReadFileLines;
   host: 'GitHub' | 'GitLab' | null;
-  target: Target | null;
-  setTarget: (target: Target | null) => void;
+  commentable: boolean;
+  fileKey: string;
+  targets: readonly ReviewTarget[];
+  autoFocusOn: (target: ReviewTarget) => boolean;
+  openTarget: (target: ReviewTarget) => void;
+  widenTarget: (from: LinesTarget, to: LinesTarget) => void;
+  closeTarget: (target: ReviewTarget) => void;
   anchor: { side: Side; line: number } | null;
   setAnchor: (anchor: { side: Side; line: number } | null) => void;
-  add: (input: Omit<ReviewCommentInput, 'folder' | 'path'>) => Promise<void>;
+  add: (input: FileCommentInput) => Promise<void>;
 }): React.JSX.Element {
   const parsed = useMemo(() => parseFileDiff(change.diff), [change.diff]);
   const language = languageForPath(change.path);
@@ -320,46 +474,42 @@ function FileBody({
   const [extra, setExtra] = useState<ReadonlyMap<number, string>>(new Map());
   const [total, setTotal] = useState<number | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
-  const [onDisk, setOnDisk] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [onDisk, setOnDisk] = useState<ReadonlyMap<string, Standing>>(
+    new Map(),
+  );
   const asked = useRef(new Set<string>());
+  const rootRef = useRef<HTMLDivElement>(null);
   const unanchored = useMemo(
     () =>
       comments.filter(
-        (comment) =>
-          comment.side === 'new' &&
-          comment.startLine !== null &&
-          anchorComment(comment, parsed.hunks).kind === 'outdated',
+        (comment) => standingInDiff(comment, change, parsed) === 'unchecked',
       ),
-    [comments, parsed],
+    [comments, change, parsed],
   );
+  const diffHash = useMemo(() => hashText(change.diff ?? ''), [change.diff]);
+  const latestDiff = useRef(diffHash);
+  useEffect(() => {
+    latestDiff.current = diffHash;
+  }, [diffHash]);
   useEffect(() => {
     if (readFileLines === undefined) {
       return;
     }
     for (const comment of unanchored) {
-      const key = `${comment.id}:${comment.quote}`;
-      if (asked.current.has(key) || comment.startLine === null) {
+      const key = `${comment.id}:${comment.quote}:${diffHash}`;
+      if (asked.current.has(key)) {
         continue;
       }
       asked.current.add(key);
-      const from = comment.startLine;
-      const to = Math.min(comment.endLine ?? from, from + FILE_LINES_MAX - 1);
-      void readFileLines({
-        dir: folder,
-        path: change.path,
-        at: 'worktree',
-        from,
-        to,
-      })
-        .then((read) => {
-          const same =
-            read.unavailableReason === null &&
-            quoteMatches(read.lines, comment.quote);
-          setOnDisk((current) => new Map(current).set(comment.id, same));
-        })
-        .catch(() => undefined);
+      void standingOnDisk(comment, folder, change.path, readFileLines).then(
+        (standing) => {
+          if (latestDiff.current === diffHash) {
+            setOnDisk((current) => new Map(current).set(comment.id, standing));
+          }
+        },
+      );
     }
-  }, [unanchored, readFileLines, folder, change.path]);
+  }, [unanchored, readFileLines, folder, change.path, diffHash]);
   const expandable =
     readFileLines !== undefined &&
     parsed.hunks.length > 0 &&
@@ -394,6 +544,70 @@ function FileBody({
       .catch(() => undefined);
   }, [expandable, lastLine, readFileLines, folder, change.path, change.diff]);
 
+  const gapAbove = (hunkIndex: number): number => {
+    const previous = parsed.hunks[hunkIndex - 1];
+    const floor = previous === undefined ? 0 : newEnd(previous);
+    return parsed.hunks[hunkIndex]!.newStart - 1 - floor;
+  };
+  // Kept by the hunk's old line, which an edit elsewhere in the file does not move.
+  const aboveOf = (hunkIndex: number): number =>
+    Math.min(
+      revealedAbove.get(parsed.hunks[hunkIndex]!.oldStart) ?? 0,
+      gapAbove(hunkIndex),
+    );
+
+  const readFor = useRef(diffHash);
+  useEffect(() => {
+    if (readFor.current === diffHash) {
+      return;
+    }
+    readFor.current = diffHash;
+    if (extra.size === 0 || readFileLines === undefined) {
+      return;
+    }
+    const ranges = parsed.hunks.map((hunk, index) => ({
+      from: hunk.newStart - aboveOf(index),
+      to: hunk.newStart - 1,
+    }));
+    if (lastLine !== null) {
+      ranges.push({ from: lastLine + 1, to: lastLine + revealedBelow });
+    }
+    const parts = ranges.flatMap(({ from, to }) => {
+      const cut: { from: number; to: number }[] = [];
+      for (let at = from; at <= to; at += FILE_LINES_MAX) {
+        cut.push({ from: at, to: Math.min(to, at + FILE_LINES_MAX - 1) });
+      }
+      return cut;
+    });
+    void Promise.all(
+      parts.map(async ({ from, to }) => {
+        const read = await readFileLines({
+          dir: folder,
+          path: change.path,
+          at: 'worktree',
+          from,
+          to,
+        });
+        if (read.unavailableReason !== null) {
+          throw new Error(read.unavailableReason);
+        }
+        return read.lines.map((line, index) => [from + index, line] as const);
+      }),
+    )
+      .then((read) => {
+        if (latestDiff.current === diffHash) {
+          setExtra(new Map(read.flat()));
+        }
+      })
+      .catch(() => {
+        if (latestDiff.current === diffHash) {
+          setExtra(new Map());
+          setRevealedAbove(new Map());
+          setRevealedBelow(0);
+        }
+      });
+  });
+
   const reveal = async (
     from: number,
     to: number,
@@ -409,6 +623,9 @@ function FileBody({
       from,
       to,
     });
+    if (latestDiff.current !== diffHash) {
+      return;
+    }
     if (read.unavailableReason !== null) {
       setReadError(read.unavailableReason);
       return;
@@ -457,19 +674,28 @@ function FileBody({
     return lines.join('\n');
   };
 
-  const pick = (side: Side, line: number, extend: boolean): void => {
-    if (extend && anchor !== null && anchor.side === side) {
-      setTarget({
-        kind: 'lines',
-        side,
-        start: Math.min(anchor.line, line),
-        end: Math.max(anchor.line, line),
-      });
-      return;
+  const neighboursOf = (side: Side, from: number, step: 1 | -1): string[] => {
+    const found: string[] = [];
+    for (let line = from; found.length < NEIGHBOUR_LINES; line += step) {
+      const text = lineText[side].get(line);
+      if (text === undefined) {
+        break;
+      }
+      found.push(text);
     }
-    setAnchor({ side, line });
-    setTarget({ kind: 'lines', side, start: line, end: line });
+    return found;
   };
+
+  const lines = (side: Side, start: number, end: number): LinesTarget => ({
+    kind: 'lines',
+    side,
+    start,
+    end,
+    quote: quoteOf(side, start, end),
+    above: neighboursOf(side, start - 1, -1),
+    below: neighboursOf(side, end + 1, 1),
+    diff: diffHash,
+  });
 
   const rows: { hunkIndex: number; band: boolean; row: PlacedRow }[] = [];
   let budget = showAll ? Number.POSITIVE_INFINITY : DIFF_ROW_LIMIT;
@@ -486,7 +712,7 @@ function FileBody({
         code: null,
       },
     });
-    const above = revealedAbove.get(hunkIndex) ?? 0;
+    const above = aboveOf(hunkIndex);
     const offset = hunk.oldStart - hunk.newStart;
     for (let line = hunk.newStart - above; line < hunk.newStart; line += 1) {
       const text = extra.get(line);
@@ -583,17 +809,33 @@ function FileBody({
     string,
     { comment: ReviewComment; outdated: boolean }[]
   >();
-  const loose: { comment: ReviewComment; outdated: boolean }[] = [];
-  for (const comment of comments) {
+  const loose: {
+    comment: ReviewComment;
+    outdated: boolean;
+    outsideDiff: boolean;
+  }[] = [];
+  const standingOf = (comment: ReviewComment): Standing => {
+    const inDiff = standingInDiff(comment, change, parsed);
+    return inDiff === 'unchecked'
+      ? (onDisk.get(comment.id) ?? 'unchecked')
+      : inDiff;
+  };
+  const standsAt = (
+    comment: ReviewComment,
+  ): { side: Side; end: number } | null => {
     const where = anchorComment(comment, anchorHunks);
-    const key =
-      where.kind === 'line'
-        ? lineKey(where.side, where.endLine)
-        : where.kind === 'outdated' &&
-            onDisk.get(comment.id) === true &&
-            comment.startLine !== null
-          ? lineKey('new', comment.endLine ?? comment.startLine)
-          : null;
+    if (where.kind === 'line') {
+      return { side: where.side, end: where.endLine };
+    }
+    return where.kind === 'outdated' &&
+      standingOf(comment) === 'stands' &&
+      comment.startLine !== null
+      ? { side: 'new', end: comment.endLine ?? comment.startLine }
+      : null;
+  };
+  for (const comment of comments) {
+    const at = standsAt(comment);
+    const key = at === null ? null : lineKey(at.side, at.end);
     if (key !== null && shown.has(key)) {
       placed.set(key, [
         ...(placed.get(key) ?? []),
@@ -603,84 +845,166 @@ function FileBody({
     }
     loose.push({
       comment,
-      outdated: where.kind === 'outdated' && onDisk.get(comment.id) !== true,
+      outdated: at === null && standingOf(comment) === 'outdated',
+      outsideDiff: anchorComment(comment, parsed.hunks).kind === 'outdated',
     });
   }
+
+  // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
+  const placeOfDraft = (
+    draft: LinesTarget,
+  ): { side: Side; start: number; end: number } | null => {
+    const start =
+      draft.diff === diffHash
+        ? draft.start
+        : draftStartIn(draft, anchorHunks, lineText[draft.side]);
+    return start === null
+      ? null
+      : { side: draft.side, start, end: start + draft.end - draft.start };
+  };
+  const drafts = targets.flatMap((target) =>
+    target.kind === 'lines' ? [{ target, at: placeOfDraft(target) }] : [],
+  );
+  const wholeFile = targets.find((target) => target.kind === 'file');
+
+  const pick = (side: Side, line: number, extend: boolean): void => {
+    if (extend && anchor !== null && anchor.side === side) {
+      const wider = lines(
+        side,
+        Math.min(anchor.line, line),
+        Math.max(anchor.line, line),
+      );
+      const picked = drafts.at(-1);
+      if (picked === undefined) {
+        openTarget(wider);
+      } else {
+        widenTarget(picked.target, wider);
+      }
+      return;
+    }
+    setAnchor({ side, line });
+    // The field already open on this line keeps what was typed in it.
+    const already = drafts.find(
+      ({ at }) => at?.side === side && at.start === line && at.end === line,
+    );
+    openTarget(already?.target ?? lines(side, line, line));
+  };
 
   const thread = ({
     comment,
     outdated,
+    outsideDiff = false,
   }: {
     comment: ReviewComment;
     outdated: boolean;
+    outsideDiff?: boolean;
   }) => (
     <ReviewCommentThread
       key={comment.id}
       comment={comment}
       outdated={outdated}
+      outsideDiff={outsideDiff}
       onEdit={(body) => review.edit(comment.id, body)}
       onDelete={() => review.remove(comment.id)}
       onStatus={(status) => review.setStatus(comment.id, status)}
     />
   );
 
-  const editorFor = (side: Side, line: number): ReactNode => {
-    if (
-      target?.kind !== 'lines' ||
-      target.side !== side ||
-      target.end !== line
-    ) {
-      return null;
-    }
-    const { start, end } = target;
+  const lineEditor = ({
+    target,
+    at: standing,
+  }: (typeof drafts)[number]): ReactNode => {
+    const { side, quote } = target;
+    const at = standing ?? target;
     return (
       <ReviewCommentEditor
-        key={`editor:${side}:${start}:${end}`}
-        heading={reviewLineLabel(side, start, end)}
+        key={`editor:${side}:${target.start}:${target.end}:${target.diff}`}
+        heading={reviewLineLabel(side, at.start, at.end)}
+        outdatedQuote={standing === null ? quote : undefined}
+        draftKey={draftKeyOf(fileKey, target)}
+        autoFocus={autoFocusOn(target)}
         onSubmit={(body) =>
-          add({
-            side,
-            startLine: start,
-            endLine: end,
-            quote: quoteOf(side, start, end),
-            body,
-          })
+          add({ side, startLine: at.start, endLine: at.end, quote, body })
         }
         onCancel={() => {
-          setTarget(null);
-          setAnchor(null);
+          closeTarget(target);
+          if (target === drafts.at(-1)?.target) {
+            setAnchor(null);
+          }
         }}
+        returnFocus={() =>
+          rootRef.current?.querySelector<HTMLElement>(
+            `[data-line-button="${lineKey(side, at.end)}"]`,
+          )
+        }
       />
+    );
+  };
+
+  const editorsFor = (side: Side, line: number): ReactNode[] =>
+    drafts
+      .filter(({ at }) => at?.side === side && at.end === line)
+      .map(lineEditor);
+  // Its line may not be drawn now: the diff moved, or it was one shown with "more lines".
+  const orphans = drafts.filter(
+    ({ at }) => at === null || !shown.has(lineKey(at.side, at.end)),
+  );
+
+  const [touched, setTouched] = useState<string | null>(null);
+
+  const addButton = (row: PlacedRow, shown: boolean): ReactNode => {
+    const side: Side | null =
+      row.kind === 'removed'
+        ? 'old'
+        : row.kind !== 'note' && row.newLine !== null
+          ? 'new'
+          : null;
+    const line = side === 'old' ? row.oldLine : row.newLine;
+    if (!commentable || side === null || line === null) {
+      return null;
+    }
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        data-slot="review-line-add"
+        aria-label={`Add a comment on ${side} line ${line}`}
+        title="Add a comment — Shift-click another line to cover a range"
+        className={cn(
+          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          shown && 'opacity-100',
+        )}
+        onClick={(event) => pick(side, line, event.shiftKey)}>
+        <Plus className="size-[14px]" aria-hidden />
+      </button>
     );
   };
 
   const numberCell = (
     side: Side,
     line: number | null,
-    commentable: boolean,
+    allowed: boolean,
+    kind: DiffRow['kind'],
   ): ReactNode => {
     if (line === null) {
-      return <span />;
+      return <span className={GUTTER_TINT[kind]} />;
     }
-    if (!commentable || host !== null) {
-      return (
-        <span className="pr-2 text-right text-muted-foreground select-none">
-          {line}
-        </span>
-      );
+    if (!allowed || !commentable) {
+      return <span className={cn(NUMBER_CELL, GUTTER_TINT[kind])}>{line}</span>;
     }
-    const picked =
-      target?.kind === 'lines' &&
-      target.side === side &&
-      line >= target.start &&
-      line <= target.end;
+    const picked = drafts.some(
+      ({ at }) => at?.side === side && line >= at.start && line <= at.end,
+    );
     return (
       <button
         type="button"
+        data-line-button={lineKey(side, line)}
         aria-label={`Comment on ${side} line ${line}`}
         title="Comment on this line — Shift-click another to cover a range"
         className={cn(
-          'cursor-pointer pr-2 text-right text-muted-foreground select-none hover:text-primary focus-visible:text-primary focus-visible:outline-none',
+          NUMBER_CELL,
+          GUTTER_TINT[kind],
+          'flex cursor-pointer items-start justify-end text-[length:inherit] leading-[inherit] font-normal focus-outline-inset hover:text-primary focus-visible:text-primary',
           picked && 'bg-primary/15 text-primary',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -694,10 +1018,8 @@ function FileBody({
     if (!expandable) {
       return null;
     }
-    const previous = parsed.hunks[hunkIndex - 1];
-    const floor = previous === undefined ? 0 : newEnd(previous);
-    const above = revealedAbove.get(hunkIndex) ?? 0;
-    const remaining = hunk.newStart - 1 - floor - above;
+    const above = aboveOf(hunkIndex);
+    const remaining = gapAbove(hunkIndex) - above;
     if (remaining <= 0) {
       return null;
     }
@@ -706,15 +1028,17 @@ function FileBody({
     return (
       <button
         type="button"
-        className="cursor-pointer rounded px-1.5 font-mono text-xs text-primary hover:bg-primary/10"
+        aria-label={`Show ${count} more lines above`}
+        title={`Show ${count} more lines above`}
+        className={BAND_BUTTON}
         onClick={() =>
           void reveal(to - count + 1, to, (got) =>
             setRevealedAbove((current) =>
-              new Map(current).set(hunkIndex, above + got),
+              new Map(current).set(hunk.oldStart, above + got),
             ),
           )
         }>
-        {`Show ${count} more lines above`}
+        <ChevronsUp className="size-[14px]" aria-hidden />
       </button>
     );
   };
@@ -729,30 +1053,39 @@ function FileBody({
     }
     const count = Math.min(EXPAND_STEP, total - from + 1);
     return (
-      <div className="border-t border-border px-3 py-1">
-        <button
-          type="button"
-          className="cursor-pointer rounded px-1.5 font-mono text-xs text-primary hover:bg-primary/10"
-          onClick={() =>
-            void reveal(from, from + count - 1, (got) => {
-              setRevealedBelow((current) => current + got);
-              if (got < count) {
-                setTotal(from + got - 1);
-              }
-            })
-          }>
-          {`Show ${count} more lines below`}
-        </button>
+      <div data-slot="review-diff-band" className={BAND_ROW}>
+        <span className={cn(BAND_GUTTER, 'py-[2px]')}>
+          <button
+            type="button"
+            aria-label={`Show ${count} more lines below`}
+            title={`Show ${count} more lines below`}
+            className={BAND_BUTTON}
+            onClick={() =>
+              void reveal(from, from + count - 1, (got) => {
+                setRevealedBelow((current) => current + got);
+                if (got < count) {
+                  setTotal(from + got - 1);
+                }
+              })
+            }>
+            <ChevronsDown className="size-[14px]" aria-hidden />
+          </button>
+        </span>
+        <span className="col-span-2 border-l border-border" />
       </div>
     );
   };
 
+  const gutter = gutterOf(
+    parsed.hunks,
+    rows.filter((entry) => !entry.band).map((entry) => entry.row),
+  );
   const fileComments = loose.filter((entry) => entry.comment.side === 'file');
   const otherLoose = loose.filter((entry) => entry.comment.side !== 'file');
   const message = bodyMessage(change, parsed, host);
 
   return (
-    <div data-slot="review-diff" className="flex flex-col">
+    <div ref={rootRef} data-slot="review-diff" className="flex flex-col">
       {parsed.notes.length > 0 ? (
         <ul className="m-0 list-none border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
           {parsed.notes.map((note) => (
@@ -762,11 +1095,15 @@ function FileBody({
       ) : null}
       {fileComments.length > 0 ||
       otherLoose.length > 0 ||
-      target?.kind === 'file' ? (
+      orphans.length > 0 ||
+      wholeFile !== undefined ? (
         <div className="flex flex-col gap-2 border-b border-border p-3">
           {[...fileComments, ...otherLoose].map(thread)}
-          {target?.kind === 'file' ? (
+          {orphans.map(lineEditor)}
+          {wholeFile !== undefined ? (
             <ReviewCommentEditor
+              draftKey={draftKeyOf(fileKey, wholeFile)}
+              autoFocus={autoFocusOn(wholeFile)}
               heading="Whole file"
               onSubmit={(body) =>
                 add({
@@ -777,7 +1114,12 @@ function FileBody({
                   body,
                 })
               }
-              onCancel={() => setTarget(null)}
+              onCancel={() => closeTarget(wholeFile)}
+              returnFocus={() =>
+                rootRef.current
+                  ?.closest('[data-slot="review-file-card"]')
+                  ?.querySelector<HTMLElement>('[data-file-comment]')
+              }
             />
           ) : null}
         </div>
@@ -786,19 +1128,25 @@ function FileBody({
         <p className="px-3 py-3 text-sm text-muted-foreground">{message}</p>
       )}
       {parsed.hunks.length > 0 ? (
-        <div data-slot="review-diff-rows" className="min-w-0">
+        <div
+          data-slot="review-diff-rows"
+          className="min-w-0"
+          style={gutter.style}>
           {rows.map(({ hunkIndex, band, row }) => {
             if (band) {
               const hunk = parsed.hunks[hunkIndex]!;
               return (
                 <div
                   key={row.key}
-                  className="flex flex-wrap items-center gap-x-3 border-y border-border/60 bg-muted/50 px-3 py-0.5 font-mono text-xs text-muted-foreground">
-                  <span className="min-w-0 break-words">
+                  data-slot="review-diff-band"
+                  className={BAND_ROW}>
+                  <span className={cn(BAND_GUTTER, 'py-[2px]')}>
+                    {bandButton(hunkIndex)}
+                  </span>
+                  <span className="col-span-2 min-w-0 border-l border-border px-[8px] py-[2px] break-words">
                     {`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`}{' '}
                     {hunk.context.trim()}
                   </span>
-                  {bandButton(hunkIndex)}
                 </div>
               );
             }
@@ -807,41 +1155,76 @@ function FileBody({
             if (row.newLine !== null && newSide) {
               after.push(
                 ...(placed.get(lineKey('new', row.newLine)) ?? []).map(thread),
-                editorFor('new', row.newLine),
+                ...editorsFor('new', row.newLine),
               );
             }
             if (row.kind === 'removed' && row.oldLine !== null) {
               after.push(
                 ...(placed.get(lineKey('old', row.oldLine)) ?? []).map(thread),
-                editorFor('old', row.oldLine),
+                ...editorsFor('old', row.oldLine),
               );
             }
             const extras = after.filter((node) => node !== null);
             return (
               <Fragment key={row.key}>
-                <div className={cn(ROW_GRID, ROW_TINT[row.kind])}>
-                  {numberCell('old', row.oldLine, row.kind === 'removed')}
-                  {numberCell('new', row.newLine, newSide)}
+                <div
+                  data-review-line={
+                    newSide && row.newLine !== null
+                      ? lineKey('new', row.newLine)
+                      : row.kind === 'removed' && row.oldLine !== null
+                        ? lineKey('old', row.oldLine)
+                        : undefined
+                  }
+                  className={cn(
+                    ROW_GRID,
+                    ROW_TINT[row.kind],
+                    'group/line relative',
+                  )}
+                  onPointerDown={(event) => {
+                    if (event.pointerType === 'touch') {
+                      setTouched(row.key);
+                    }
+                  }}>
+                  {gutter.old
+                    ? numberCell(
+                        'old',
+                        row.oldLine,
+                        row.kind === 'removed',
+                        row.kind,
+                      )
+                    : null}
+                  {gutter.new
+                    ? numberCell('new', row.newLine, newSide, row.kind)
+                    : null}
                   <span
+                    data-slot="review-line-sign"
                     className={cn(
-                      'select-none',
+                      'relative border-l border-border text-center select-none',
                       row.kind === 'added' && 'text-success',
                       row.kind === 'removed' && 'text-destructive',
                     )}>
                     {SIGN[row.kind]}
+                    {addButton(row, touched === row.key)}
                   </span>
-                  <span className="min-w-0 pr-4 break-words whitespace-pre-wrap">
+                  <span
+                    data-slot="review-line-code"
+                    className="min-w-0 pr-4 break-words whitespace-pre-wrap">
                     {row.code}
                   </span>
                 </div>
                 {extras.length > 0 ? (
-                  <div className="flex min-w-0 flex-col gap-2 border-y border-border/60 bg-background px-3 py-2 sm:pl-[7.75rem]">
-                    {extras}
+                  <div
+                    data-slot="review-line-extras"
+                    className="grid grid-cols-(--review-gutter) border-y border-border/60 bg-background font-mono text-xs">
+                    <div className="col-span-full flex min-w-0 flex-col gap-2 px-3 py-2 font-sans text-base sm:col-start-(--review-code-column) sm:pl-0">
+                      {extras}
+                    </div>
                   </div>
                 ) : null}
               </Fragment>
             );
           })}
+          {belowButton()}
         </div>
       ) : null}
       {hidden > 0 ? (
@@ -855,7 +1238,6 @@ function FileBody({
           </Button>
         </div>
       ) : null}
-      {belowButton()}
       {readError === null ? null : (
         <p className="px-3 py-2 text-xs text-destructive">{readError}</p>
       )}

@@ -189,7 +189,7 @@ export function PluginsSettings({
       <SettingsGroup
         title="Plugins"
         count={plugins === null ? null : plugins.length}
-        hint="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it, here or in that chat’s Plugins block, and only in the folders you pick.">
+        help="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it, here or in that chat’s Plugins block, and only in the folders you pick.">
         <DataState
           what="plugins"
           data={plugins}
@@ -518,7 +518,8 @@ function FoldersDialog({
   return (
     <Dialog
       open
-      onClose={saving ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={saving}
       title={`Folders for ${plugin.name ?? plugin.slug}`}>
       <div className="flex flex-col gap-4">
         {folders.length === 0 ? (
@@ -574,8 +575,8 @@ function FoldersDialog({
             onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" disabled={saving} onClick={save}>
-            {saving ? 'Saving…' : 'Save'}
+          <Button type="button" busy={saving} onClick={save}>
+            Save
           </Button>
         </div>
       </div>

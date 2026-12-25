@@ -15,6 +15,7 @@ import {
   callEventKey,
   type PairedCallAnswer,
 } from './call-answers';
+import { callErrorOf } from './call-error';
 import { drawnMonitorEntries, type MonitorNotice } from './monitor-payload';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
@@ -95,13 +96,21 @@ function eventKindOf(event: AgentCallEvent): MemberEventKind {
 }
 
 function eventOutcomeOf(event: AgentCallEvent): EventOutcome | null {
-  if (event.kind !== 'no-answer') {
-    return null;
+  if (event.kind === 'no-answer') {
+    return {
+      text: noAnswerWords(event.noAnswer ?? 'stopped'),
+      tone: 'destructive',
+    };
   }
-  return {
-    text: noAnswerWords(event.noAnswer ?? 'stopped'),
-    tone: 'destructive',
-  };
+  if (
+    event.kind === 'finished' &&
+    (event.status === 'failed' || event.status === 'cancelled') &&
+    event.error !== null
+  ) {
+    const why = callErrorOf(event.error);
+    return { text: why.text, tone: 'destructive', detail: why.detail };
+  }
+  return null;
 }
 
 function tailOf(event: AgentCallEvent, agent: string | null): string | null {

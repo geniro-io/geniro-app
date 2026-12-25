@@ -357,7 +357,9 @@ export const CLAUDE_QUESTION_TOOL_NAME = 'AskUserQuestion';
  * block: the API returns prose written before a tool call only as a summary
  * of it, so the agent would otherwise believe the user read the whole text
  * and saw its pictures. Worded to stay true when the block was the model's
- * own reasoning instead, since the stream marks the two the same way.
+ * own reasoning instead, since the stream marks the two the same way. In a
+ * Code Mode turn it rides the first question's `annotations` instead, so
+ * `response` stays the user's exact words for a script that slices it.
  */
 export const CLAUDE_SUMMARIZED_LEAD_IN_NOTICE =
   "(Geniro: of everything you wrote or thought before this question, the user saw only this summary: «%summary». Any picture you put there was not shown. Put what is needed to answer, pictures included, into the question text; an option's preview only for what that option alone shows.)";
@@ -532,6 +534,7 @@ export const CLAUDE_HOOKED_TOOL_NAMES = {
   command: CLAUDE_SHELL_TOOL_NAME,
   edit: CLAUDE_FILE_EDIT_TOOL_NAME,
   write: CLAUDE_FILE_WRITE_TOOL_NAME,
+  read: CLAUDE_FILE_READ_TOOL_NAME,
 } as const;
 
 /** The administrator's settings file on macOS; absent on a machine without one. */
@@ -543,8 +546,39 @@ export const CLAUDE_PLUGIN_HOOKS_FILE = 'hooks/hooks.json';
 
 export const CLAUDE_PLUGIN_ROOT_ENV = 'CLAUDE_PLUGIN_ROOT';
 
-/** The timeout of a hook that names none, in seconds. */
-export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 60;
+/**
+ * The timeout of a hook that names none, in seconds. MEASURED on 2.1.354
+ * (2026-12-24, PreToolUse before Bash): claude stops the hook at 600 s and lets
+ * the call through, where a script's call is refused (`runScriptHooks`).
+ */
+export const CLAUDE_HOOK_DEFAULT_TIMEOUT_SECONDS = 600;
+
+/** Ends the `source` of a plugin built into the CLI, which has no install folder. */
+export const CLAUDE_BUILTIN_PLUGIN_SUFFIX = '@builtin';
+
+export const CLAUDE_ENABLED_PLUGINS_KEY = 'enabledPlugins';
+
+/**
+ * Plugins whose `PermissionRequest` hook answers for the user, each with the
+ * app it belongs to: the hook races the `can_use_tool` request and the first
+ * answer wins, so the app refuses calls nobody refused. Geniro switches these
+ * off for its own processes, whole, since the CLI has no switch for one hook.
+ *
+ * Name a plugin here only after reading that it brings nothing else a user
+ * relies on, a hook that denies above all. READ on gitkraken-hooks 3.1.80: it
+ * holds hooks only, and by its help `gk ai hook run` waits for a decision under
+ * `--blocking` alone, which only its `PermissionRequest` hook passes (not run).
+ *
+ * MEASURED on 2.1.354 (2026-12-24), empty profile, local stand-in for the API:
+ * `enabledPlugins: {<key>: false}` in `--settings` beats `true` in the user,
+ * project and local files, and other plugins stay. Without it the CLI takes the
+ * last of: the profile's file, the working folder's `settings.json`, then its
+ * `settings.local.json`, then that of the repository's main checkout. Managed
+ * settings beat the flag (documented, not measured).
+ */
+export const CLAUDE_ANSWERING_PLUGINS: Readonly<Record<string, string>> = {
+  'gitkraken-hooks@gitkraken': 'GitKraken',
+};
 
 export const CLAUDE_BLOCK_EVERY_TOOL_HOOKS = {
   PreToolUse: [
@@ -889,6 +923,8 @@ export const CLAUDE_CONFIG_LOCK_RETRIES = 10;
  */
 export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
 
+export const CLAUDE_LOCAL_SETTINGS_FILE = '.claude/settings.local.json';
+
 /**
  * The user's own settings files, resolved against a run's cwd. Read ONLY — a
  * name found in one is a server geniro cannot re-enable, because the CLI
@@ -896,7 +932,7 @@ export const CLAUDE_CONFIG_FILE_FALLBACK_MODE = 0o600;
  */
 export const CLAUDE_PROJECT_SETTINGS_FILES = [
   '.claude/settings.json',
-  '.claude/settings.local.json',
+  CLAUDE_LOCAL_SETTINGS_FILE,
 ] as const;
 
 /** The same, in the user's home directory. */
@@ -1155,6 +1191,9 @@ export const CLAUDE_MCP_STATUS_ROWS_KEY = 'mcpServers';
 /** The one row status that means "still dialling"; every other is settled. */
 export const CLAUDE_MCP_STATUS_PENDING = 'pending';
 
+/** The row status of a server the CLI holds a live connection to. */
+export const CLAUDE_MCP_STATUS_CONNECTED = 'connected';
+
 /**
  * Gap between readiness polls. Small enough that the gate releases within a
  * poll of the last server settling (measured: the servers went quiet at 6.0s
@@ -1261,11 +1300,15 @@ export const CLAUDE_MCP_READY_MAX_WAIT_MS = 60_000;
 
 /**
  * Said out loud when the deadline expires with servers still dialling: `%s` is
- * the comma-separated list. Without it the turn would silently be the old
- * broken one, which is the report this whole block exists for.
+ * the comma-separated list of those the turn does not already get through
+ * Geniro. Without it the turn would silently be the old broken one, which is
+ * the report this whole block exists for. It follows
+ * {@link CLAUDE_MCP_NOT_READY_CAPTION} on one quiet transcript line.
  */
 export const CLAUDE_MCP_NOT_READY_MESSAGE =
-  'these MCP servers were still starting when this turn began, so their tools are missing from it: %s. They will be available from your next message.';
+  'their tools are missing from this turn: %s. They will be available from your next message.';
+
+export const CLAUDE_MCP_NOT_READY_CAPTION = 'MCP servers still starting';
 
 /**
  * Said when the CLI never answered a single readiness poll inside the stall
@@ -1274,7 +1317,10 @@ export const CLAUDE_MCP_NOT_READY_MESSAGE =
  * turn that may be running on a partial tool surface must not do so silently.
  */
 export const CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE =
-  'the CLI did not say whether its MCP servers had finished starting, so this turn began without waiting for them. If a tool seems to be missing, it will be available from your next message.';
+  'the CLI did not say whether they had finished starting, so this turn began without waiting for them. If a tool seems to be missing, it will be available from your next message.';
+
+export const CLAUDE_MCP_READINESS_UNCONFIRMED_CAPTION =
+  'MCP servers not confirmed';
 
 // ── MCP repair on a LIVE session (PROBE EVIDENCE) ─────────────────────────
 //
@@ -1481,6 +1527,8 @@ export const CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE = 'mcp-needs-auth-cache.json';
 /** Where claude records the plugins it installed in a profile: under `plugins`, each `<plugin>@<marketplace>` maps to the folders it runs from. */
 export const CLAUDE_INSTALLED_PLUGINS_FILE = 'plugins/installed_plugins.json';
 export const CLAUDE_INSTALLED_PLUGINS_KEY = 'plugins';
+/** Where claude records the marketplaces of a profile, each with its `source`. */
+export const CLAUDE_KNOWN_MARKETPLACES_FILE = 'plugins/known_marketplaces.json';
 /** What a plugin's own `.mcp.json` writes for the folder the plugin is installed in. */
 export const CLAUDE_PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
 
@@ -1709,7 +1757,7 @@ export const CLAUDE_MCP_DETAIL_SEPARATOR = '—';
  * an empty listing: only one of the two is a fact about their configuration.
  */
 export const CLAUDE_MCP_LIST_FAILED_MESSAGE =
-  'could not read MCP servers — claude did not answer';
+  'could not read MCP servers — Claude did not answer';
 
 /**
  * Printed INSTEAD of any rows when the folder has none. It is the only thing
@@ -1721,7 +1769,7 @@ export const CLAUDE_MCP_EMPTY_MARKER = 'No MCP servers configured';
 
 /** Shown when the CLI answered but nothing in its output looked like a row. */
 export const CLAUDE_MCP_LIST_UNREADABLE_MESSAGE =
-  'could not read MCP servers — the claude output format may have changed';
+  'could not read MCP servers — the Claude output format may have changed';
 
 // ── Context compaction ────────────────────────────────────────────────────
 
@@ -2026,8 +2074,24 @@ export const CLAUDE_ABORTED_TERMINAL_REASONS: ReadonlySet<string> = new Set([
 
 // ── Messages ──────────────────────────────────────────────────────────────
 
+/**
+ * What `code_mode_refusal` ends with when the CLI could not read the
+ * organization's policy, which it needs to run Code Mode. Measured on 2.1.345,
+ * 2.1.346 and 2.1.354 with no network and no cached policy, resuming a session
+ * started in Code Mode: a `code-mode-opt-in` notification carrying
+ * `admin_unread`, then an error result with no turns and no tokens carrying
+ * `opt_in_refused_admin_unread` and the CLI's sentence in `errors`, then exit 1.
+ */
+export const CLAUDE_POLICY_UNREAD_REFUSAL_SUFFIX = 'admin_unread';
+
+export const CLAUDE_POLICY_UNREAD_CAUSE =
+  "Claude could not read your organization's policy, which Code mode needs.";
+
+export const CLAUDE_POLICY_UNREAD_MESSAGE =
+  "Claude could not read your organization's policy, so it did not continue this conversation in Code mode. Nothing was sent to it. Check the network or VPN, then try again.";
+
 /** Fallback for an error `result` line that carries no text of its own. */
-export const CLAUDE_RUN_FAILED_MESSAGE = 'claude run failed';
+export const CLAUDE_RUN_FAILED_MESSAGE = 'Claude run failed';
 
 /**
  * What an {@link CLAUDE_ABORTED_TERMINAL_REASONS} turn says instead, when the
@@ -2038,7 +2102,7 @@ export const CLAUDE_RUN_FAILED_MESSAGE = 'claude run failed';
  * putting a sentence where the raw value used to be.
  */
 export const CLAUDE_TURN_ABORTED_MESSAGE =
-  'claude stopped this turn before it finished — the stream was interrupted rather than refused. The conversation is intact: send the message again to carry on.';
+  'Claude stopped this turn before it finished — the stream was interrupted rather than refused. The conversation is intact: send the message again to carry on.';
 
 /** What the CLI is told when the user denies a permission request. */
 export const CLAUDE_DENY_MESSAGE = 'Denied by the user in Geniro';
@@ -2101,7 +2165,7 @@ export const CLAUDE_PERMISSION_CHANNEL_FAILURE_MARKERS: readonly string[] = [
 
 /** The `system` item a user sees when the channel above has dropped. */
 export const CLAUDE_PERMISSION_CHANNEL_FAILURE_NOTICE =
-  'claude could not reach its permission channel for that tool call, so the CLI refused it — this was not your decision, and the turn continues.';
+  'Claude could not reach its permission channel for that tool call, so the CLI refused it — this was not your decision, and the turn continues.';
 
 /**
  * How the CLI (2.1.346) opens its note to the model on a call its Stop cut off:
@@ -2172,6 +2236,10 @@ export const CLAUDE_STOPPED_CALL_RESULT = 'Stopped before it finished.';
  * no tool name, which is why the two regexes below exist at all.
  */
 export const CLAUDE_TASK_UPDATE_TOOL = 'TaskUpdate';
+
+/** How a team lead's reminder names claude's own task-list tools; they are deferred until searched for. */
+export const CLAUDE_TASK_LIST_TOOLS =
+  'TaskCreate, TaskUpdate and TaskList (load them through your tool search first when they are deferred)';
 
 /**
  * The `TaskUpdate` status that REMOVES a task. Read out of the 2.1.270 bundle's

@@ -43,7 +43,7 @@ export function waitStateOf({
   /** The daemon's unread mark, as `useUnseenRuns` hides it for a watched run. */
   unseen: boolean;
   /** What its Inbox card waits on, as the command center's board reads it (`boardWaitsOf`). */
-  board?: BoardWait | null;
+  board?: BoardWait['kind'] | null;
   /** A flag its agent raised stands on the run row (`RunDto.flag`, lowered live by the user's message). */
   flagged?: boolean;
 }): WaitState | null {
@@ -51,8 +51,9 @@ export function waitStateOf({
     return 'asking';
   }
   // A standing flag outranks work: it stands beside whatever its thread left
-  // running, and only the user's message or Dismiss lowers it.
-  if (board === 'decision' && flagged) {
+  // running, and only the user's message or Dismiss lowers it. A thread held
+  // for a command it left running has ended its turn, so its decision waits too.
+  if (board === 'decision' && (flagged || status === 'held')) {
     return 'deciding';
   }
   // Working outranks an earlier reply nobody read: the turn that reply ended
@@ -151,7 +152,7 @@ export function waitReadings<
     const state = waitStateOf({
       status: statusOf(run),
       unseen: unseen.has(run.id),
-      board: boardWaits.get(run.id) ?? null,
+      board: boardWaits.get(run.id)?.kind ?? null,
       flagged: (run.flag ?? null) !== null,
     });
     if (state !== null) {

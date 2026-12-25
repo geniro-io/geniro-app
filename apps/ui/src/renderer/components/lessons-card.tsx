@@ -21,24 +21,39 @@ import { ClampedText } from './clamped-text';
 import { ErrorBanner } from './error-banner';
 import { LiveExpandableTextarea } from './expandable-textarea';
 import { LiveInput } from './live-text-fields';
-import { useLiveValueFact, useOwnLiveValue } from './live-value';
+import {
+  type LiveValue,
+  useLiveValueFact,
+  useOwnLiveValue,
+} from './live-value';
+import { MEMORY_TITLE_MAX_CHARS, MemoryTitleCount } from './memory-form';
+import { shownMemoryTitle, titleCharCount } from './memory-row-text';
 import { Disclosure } from './recommendations-figures';
 import { SplitButton } from './split-button';
 import { TranscriptCard, TranscriptCardBody } from './transcript-card';
 import { Button } from './ui/button';
 import { Menu, type MenuGroup, type MenuItem } from './ui/menu';
 import { MenuAnchorContext } from './ui/menu-anchor';
-import {
-  NearDuplicateError,
-  similarEntriesMessage,
-  vouchedAfterRefusal,
-} from './use-memory-editor';
+import { cn } from './ui/utils';
+import { useVouch } from './use-vouch';
 
 export type { LessonInstructionsRoom, LessonPlaces };
+
+/** On a phone wrapped rows stand 12px apart, so each button's 40px press box ends where the next row's begins. */
+const PRESSES_CLASS = 'flex flex-wrap gap-1 max-sm:gap-y-[12px]';
 
 export type LessonScope = LessonMemoryTarget['scope'];
 export type LessonDedupVerdict = LessonDedup['verdict'];
 export type LessonMoveUpPlace = 'memory_index';
+
+/**
+ * Where the entry a refining or broken-again lesson names is filed against the
+ * scope the lesson aims at, as the daemon says: `same` offers Update rule and
+ * Move up, `other` only Save. Until it answers a card is `checking` and offers
+ * neither, and when it cannot be asked it is `unknown`: Save is always valid,
+ * an Update that would be refused is not.
+ */
+export type LessonEntryScope = 'same' | 'other' | 'checking' | 'unknown';
 
 /** One proposed lesson as the card draws it. */
 export interface LessonView {
@@ -142,6 +157,11 @@ export interface LessonsCardProps {
    * already in the memory index; a lesson it does not name reads `moveUpOf`.
    */
   moveUps?: Readonly<Record<string, LessonMoveUpPlace | null>> | null;
+  /**
+   * Whether the entry each lesson names is filed in the scope it aims at,
+   * which only the daemon can tell; a lesson this does not name reads `same`.
+   */
+  entryScopes?: Readonly<Record<string, LessonEntryScope>> | null;
   onSave?: (proposalId: string, request: LessonSaveRequest) => Promise<void>;
   onReject?: (proposalId: string, reason: string | null) => Promise<void>;
   onUpdateRule?: (proposalId: string, edit: LessonRuleEdit) => Promise<void>;
@@ -172,8 +192,6 @@ const EVERY_PLACE: LessonPlaces = {
   projectId: null,
   members: [],
 };
-
-const TITLE_MAX_CHARS = 120;
 
 /** A compact row's title keeps at least this much width; narrower, the actions wrap under it. */
 const LESSON_TITLE_CLASS =
@@ -498,6 +516,14 @@ function pickerGroups(choices: readonly TargetChoice[]): MenuGroup[] {
  * index, the least-reaching step; the project's instructions stay a target in
  * the menu. Twin of the daemon's `moveUpOf`.
  */
+export function namesMemoryEntry(lesson: LessonView): boolean {
+  return (
+    lesson.dedup.verdict !== 'new' &&
+    lesson.dedup.handle !== null &&
+    lesson.target.kind === 'memory'
+  );
+}
+
 export function moveUpOf(lesson: LessonView): LessonMoveUpPlace | null {
   if (
     lesson.dedup.verdict !== 'broken_again' ||
@@ -509,17 +535,23 @@ export function moveUpOf(lesson: LessonView): LessonMoveUpPlace | null {
   return 'memory_index';
 }
 
-function dedupLabel(dedup: LessonView['dedup']): string {
-  switch (dedup.verdict) {
-    case 'new':
-      return 'New';
-    case 'refines':
-      return dedup.handle === null ? 'Refines' : `Refines ${dedup.handle}`;
-    case 'broken_again':
-      return dedup.handle === null
-        ? 'Broken again'
-        : `Broken again ${dedup.handle}`;
-  }
+function dedupLabel(
+  dedup: LessonView['dedup'],
+  entryOtherScope: boolean,
+): string {
+  const label = ((): string => {
+    switch (dedup.verdict) {
+      case 'new':
+        return 'New';
+      case 'refines':
+        return dedup.handle === null ? 'Refines' : `Refines ${dedup.handle}`;
+      case 'broken_again':
+        return dedup.handle === null
+          ? 'Broken again'
+          : `Broken again ${dedup.handle}`;
+    }
+  })();
+  return entryOtherScope ? `${label} (another scope)` : label;
 }
 
 function footerText(view: LessonsReflectionView, look: LessonsLook): string {
@@ -569,38 +601,6 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/**
- * The handles a row's near-duplicate refusals named, vouched past on its next
- * press until the row's text or target changes.
- */
-function useVouch(setError: (error: string | null) => void): {
-  body: LessonVouch;
-  drop: () => void;
-  settled: () => void;
-  refused: (err: unknown, action: string) => void;
-} {
-  const [vouched, setVouched] = useState<string[]>([]);
-  return {
-    body: vouched.length > 0 ? { notDuplicateOf: vouched } : {},
-    drop: () => {
-      if (vouched.length > 0) {
-        setVouched([]);
-        setError(null);
-      }
-    },
-    settled: () => setVouched([]),
-    refused: (err, action) => {
-      if (err instanceof NearDuplicateError) {
-        setVouched(vouchedAfterRefusal(vouched, err.handles));
-        setError(similarEntriesMessage(err.handles, action));
-      } else {
-        setVouched([]);
-        setError(messageOf(err));
-      }
-    },
-  };
-}
-
 export function LessonsCard({
   look,
   lessons,
@@ -610,6 +610,7 @@ export function LessonsCard({
   places = EVERY_PLACE,
   readDocuments = null,
   moveUps = null,
+  entryScopes = null,
   onSave,
   onReject,
   onUpdateRule,
@@ -680,6 +681,7 @@ export function LessonsCard({
                 ? (moveUps[lesson.id] ?? null)
                 : moveUpOf(lesson)
             }
+            entryScope={entryScopes?.[lesson.id] ?? 'same'}
             readDocuments={readDocuments}
             onSave={onSave}
             onReject={onReject}
@@ -749,7 +751,9 @@ function DroppedGroup({
             const reason = outcomes[lesson.id]?.reason ?? null;
             return (
               <li key={lesson.id} className="flex flex-col gap-0.5 text-xs">
-                <span className="text-muted-foreground">{lesson.title}</span>
+                <span className="text-muted-foreground">
+                  {shownMemoryTitle(lesson.title)}
+                </span>
                 {reason === null ? null : (
                   <span className="text-muted-foreground">{reason}</span>
                 )}
@@ -759,6 +763,38 @@ function DroppedGroup({
         </ul>
       </Disclosure>
     </div>
+  );
+}
+
+const titleFits = (title: string): boolean =>
+  titleCharCount(title) <= MEMORY_TITLE_MAX_CHARS;
+
+/** A lesson's title editor, its count shown once the title is past the limit. */
+function LessonTitleInput({
+  text,
+  disabled,
+  onChange,
+}: {
+  text: LiveValue<string>;
+  disabled: boolean;
+  onChange: () => void;
+}): React.JSX.Element {
+  const fits = useLiveValueFact(text, titleFits);
+  return (
+    <>
+      <LiveInput
+        aria-label="Lesson title"
+        aria-invalid={!fits}
+        text={text}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      {fits ? null : (
+        <p className="m-0 text-xs text-muted-foreground">
+          <MemoryTitleCount text={text} />. Shorten the title to save.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -798,10 +834,11 @@ export function DecidedRow({
   const [error, setError] = useState<string | null>(null);
   const vouch = useVouch(setError);
   const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
+  const titleWithin = useLiveValueFact(titleText, titleFits);
   const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
 
   const busy = request !== null;
-  const draftValid = titleFilled && ruleFilled;
+  const draftValid = titleFilled && titleWithin && ruleFilled;
   const ownEntry =
     outcome.target.kind === 'memory' &&
     outcome.memoryHandle !== lesson.dedup.handle;
@@ -866,7 +903,7 @@ export function DecidedRow({
     outcome.status !== 'pending' &&
     outcome.status !== 'checking';
   const statusText = decidedStatusText(outcome, edited, places, lesson);
-  const undoDisabled = busy || onUndo === undefined;
+  const undoHeld = request !== 'undo' && (busy || onUndo === undefined);
 
   const decisionButtons =
     outcome.status === 'saved' && canUndo ? (
@@ -881,9 +918,10 @@ export function DecidedRow({
                 ? 'Take the note back out of the memory index.'
                 : 'Put back the note’s text from before this lesson.'
           }
-          disabled={undoDisabled}
+          busy={request === 'undo'}
+          disabled={undoHeld}
           onClick={undo}>
-          {request === 'undo' ? 'Undoing…' : 'Undo'}
+          Undo
         </Button>
         {ownEntry ? (
           <Button
@@ -902,16 +940,18 @@ export function DecidedRow({
           size="sm"
           variant="ghost"
           title="Forget the memory entry this lesson made."
-          disabled={undoDisabled}
+          busy={request === 'undo'}
+          disabled={undoHeld}
           onClick={undo}>
-          {request === 'undo' ? 'Undoing…' : 'Undo'}
+          Undo
         </Button>
         <Button
           size="sm"
           title="Approve it, so agents can find this entry."
-          disabled={busy || onApprove === undefined}
+          busy={request === 'approve'}
+          disabled={(busy && request !== 'approve') || onApprove === undefined}
           onClick={approve}>
-          {request === 'approve' ? 'Approving…' : 'Approve'}
+          Approve
         </Button>
       </div>
     ) : null;
@@ -983,10 +1023,8 @@ export function DecidedRow({
       )}
       {editing ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <LiveInput
-            aria-label="Lesson title"
+          <LessonTitleInput
             text={titleText}
-            maxLength={TITLE_MAX_CHARS}
             disabled={busy}
             onChange={() => vouch.drop()}
           />
@@ -1006,13 +1044,13 @@ export function DecidedRow({
               ? 'm-0 text-sm font-medium text-muted-foreground'
               : 'm-0 text-sm font-medium'
           }>
-          {outcome.title}
+          {shownMemoryTitle(outcome.title)}
         </p>
       )}
       {detailed && !editing ? (
         <>
           {(outcome.rule ?? lesson.rule).trim() ===
-          outcome.title.trim() ? null : (
+          shownMemoryTitle(outcome.title).trim() ? null : (
             <p
               className={
                 muted
@@ -1032,9 +1070,14 @@ export function DecidedRow({
             <Button
               size="sm"
               title="Save the edited title and rule."
-              disabled={busy || !draftValid || onEdit === undefined}
+              busy={request === 'edit'}
+              disabled={
+                (busy && request !== 'edit') ||
+                !draftValid ||
+                onEdit === undefined
+              }
               onClick={save}>
-              {request === 'edit' ? 'Saving…' : 'Save'}
+              Save
             </Button>
             <Button
               size="sm"
@@ -1244,6 +1287,29 @@ function actionGroups(
   ];
 }
 
+/**
+ * A label that keeps the room of the one it may turn into, so a button whose
+ * action is still being checked does not change size when the answer comes.
+ */
+function ReservedLabel({
+  label,
+  reserve,
+}: {
+  label: string;
+  reserve: string | null;
+}): React.JSX.Element {
+  if (reserve === null) {
+    return <>{label}</>;
+  }
+  return (
+    <span
+      data-reserve={reserve}
+      className="inline-flex flex-col items-center whitespace-nowrap after:invisible after:block after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]">
+      {label}
+    </span>
+  );
+}
+
 function MetaDot(): React.JSX.Element {
   return <span aria-hidden="true">·</span>;
 }
@@ -1259,7 +1325,8 @@ function MetaDot(): React.JSX.Element {
 export function LessonRow({
   lesson,
   places,
-  moveUp,
+  moveUp: offeredMoveUp,
+  entryScope = 'same',
   readDocuments = null,
   source = null,
   onSave,
@@ -1274,6 +1341,8 @@ export function LessonRow({
   lesson: LessonView;
   places: LessonPlaces;
   moveUp: LessonMoveUpPlace | null;
+  /** Where the entry the lesson names is filed; only `same` offers Update rule and Move up, and `checking` holds the primary action. */
+  entryScope?: LessonEntryScope;
   /** How the project's instructions would stand with this lesson's line, where the daemon measured it. */
   instructionsRoom?: LessonInstructionsRoom | null;
   readDocuments?: LessonDocumentsReader | null;
@@ -1289,15 +1358,23 @@ export function LessonRow({
 }): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const namesEntry = namesMemoryEntry(lesson);
+  const entryKnown = !namesEntry || entryScope === 'same';
+  const checking = namesEntry && entryScope === 'checking';
+  const moveUp = entryKnown ? offeredMoveUp : null;
   const refines =
-    lesson.dedup.verdict === 'refines' && lesson.target.kind === 'memory';
-  const [choice, setChoice] = useState(() =>
-    refines
+    lesson.dedup.verdict === 'refines' &&
+    lesson.target.kind === 'memory' &&
+    entryKnown;
+  const offered = `${refines ? 'update' : ''}|${moveUp ?? ''}`;
+  const [picked, setPicked] = useState<string | null>(null);
+  const choice =
+    picked ??
+    (refines
       ? UPDATE_CHOICE
       : moveUp !== null
         ? MOVE_UP_CHOICE
-        : targetKey(lesson.target),
-  );
+        : targetKey(lesson.target));
   const [documents, setDocuments] = useState<
     readonly LessonKnowledgeDocument[] | null
   >(null);
@@ -1310,9 +1387,17 @@ export function LessonRow({
   const [request, setRequest] = useState<
     'save' | 'update' | 'moveUp' | 'reject' | null
   >(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    message: string;
+    offered: string;
+  } | null>(null);
+  const error =
+    failure !== null && failure.offered === offered ? failure.message : null;
+  const setError = (message: string | null): void =>
+    setFailure(message === null ? null : { message, offered });
   const vouch = useVouch(setError);
   const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
+  const titleWithin = useLiveValueFact(titleText, titleFits);
   const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
 
   const choices = choicesFor(lesson, places, documents, instructionsRoom);
@@ -1329,7 +1414,8 @@ export function LessonRow({
         ? 'moveUp'
         : 'save';
   const destination =
-    choice === MOVE_UP_CHOICE && moveUp === null
+    (choice === MOVE_UP_CHOICE && moveUp === null) ||
+    (choice === UPDATE_CHOICE && updateLabel === null)
       ? targetKey(lesson.target)
       : choice;
   const selected = usable.find((option) => option.key === destination);
@@ -1346,7 +1432,10 @@ export function LessonRow({
       : null);
   const busy = request !== null;
   const rejectDisabled = onReject === undefined || busy;
-  const draftValid = titleFilled && ruleFilled;
+  const rejectHeld = request !== 'reject' && (onReject === undefined || busy);
+  const draftValid = titleFilled && titleWithin && ruleFilled;
+  /** No action that writes the edited text may send it. */
+  const draftBlocked = editing && !draftValid;
   const draftEdits = (): { title?: string; rule?: string } =>
     editing
       ? { title: titleText.get().trim(), rule: ruleText.get().trim() }
@@ -1448,21 +1537,26 @@ export function LessonRow({
       : action === 'moveUp'
         ? MOVE_UP_LABEL
         : `Save to ${selected?.label ?? targetWords(lesson.target, places)}`;
-  const primaryLabel =
-    request === action
-      ? { update: 'Updating…', moveUp: 'Moving…', save: 'Saving…' }[action]
-      : outcomeLabel;
+  const candidateLabel = !namesEntry
+    ? null
+    : lesson.dedup.verdict === 'refines'
+      ? `Update ${lesson.dedup.handle}`
+      : MOVE_UP_LABEL;
+  const targetLine =
+    action === 'save' ? selected?.label : targetWords(lesson.target, places);
   const primaryHandler =
     action === 'update'
       ? onUpdateRule
       : action === 'moveUp'
         ? onMoveUp
         : onSave;
+  const primaryBusy = request === action || checking;
   const primaryDisabled =
-    busy ||
-    primaryHandler === undefined ||
-    (action === 'save' && selected === undefined) ||
-    (editing && !draftValid);
+    !primaryBusy &&
+    (busy ||
+      primaryHandler === undefined ||
+      (action === 'save' && selected === undefined) ||
+      draftBlocked);
   const menuDisabled =
     busy || (onSave === undefined && !refines && moveUp === null);
 
@@ -1485,17 +1579,20 @@ export function LessonRow({
         groups={actionGroups(choices, updateLabel, moveUp)}
         value={menuValue}
         menuLabel="Choose where it goes"
+        busy={primaryBusy}
         disabled={primaryDisabled}
         menuDisabled={menuDisabled}
         onClick={runPrimary}
         onSelect={(next) => {
           vouch.drop();
-          setChoice(next);
+          setPicked(next);
+          setError(null);
         }}
         onMenuOpen={loadDocuments}>
-        {compact && action === 'save' && request === null
-          ? 'Save'
-          : primaryLabel}
+        <ReservedLabel
+          label={compact && action === 'save' ? 'Save' : outcomeLabel}
+          reserve={candidateLabel}
+        />
       </SplitButton>
     </MenuAnchorContext.Provider>
   );
@@ -1517,11 +1614,11 @@ export function LessonRow({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || draftBlocked}
               title="The lesson stays waiting here until you save or reject it."
               onClick={() => {
                 vouch.drop();
-                setChoice(wayOut.key);
+                setPicked(wayOut.key);
                 perform('save', wayOut);
               }}>
               {`Save to ${wayOut.label} instead`}
@@ -1539,7 +1636,7 @@ export function LessonRow({
         label: `Save to ${option.label}`,
         subLabel: option.subLabel,
         action: true,
-        disabled: onSave === undefined,
+        disabled: onSave === undefined || draftBlocked,
       }));
     const items: MenuItem[] = [
       ...(action !== 'update' && updateLabel !== null
@@ -1548,7 +1645,7 @@ export function LessonRow({
               value: UPDATE_CHOICE,
               label: updateLabel,
               action: true,
-              disabled: onUpdateRule === undefined,
+              disabled: onUpdateRule === undefined || draftBlocked,
             },
           ]
         : []),
@@ -1588,10 +1685,8 @@ export function LessonRow({
           <div className="min-w-0 flex-1">
             {editing ? (
               <div className="flex min-w-0 flex-col gap-2">
-                <LiveInput
-                  aria-label="Lesson title"
+                <LessonTitleInput
                   text={titleText}
-                  maxLength={TITLE_MAX_CHARS}
                   disabled={busy}
                   onChange={() => vouch.drop()}
                 />
@@ -1619,16 +1714,13 @@ export function LessonRow({
                 type="button"
                 size="sm"
                 variant="outline"
+                busy={primaryBusy}
                 disabled={primaryDisabled}
                 title={outcomeLabel}
                 aria-label={outcomeLabel}
                 className="-my-1 shrink-0 rounded-control px-2.5 text-xs"
                 onClick={runPrimary}>
-                {request === action
-                  ? primaryLabel
-                  : { save: 'Save', update: 'Update', moveUp: 'Move up' }[
-                      action
-                    ]}
+                {{ save: 'Save', update: 'Update', moveUp: 'Move up' }[action]}
               </Button>
               <Button
                 type="button"
@@ -1701,7 +1793,7 @@ export function LessonRow({
           {lesson.dedup.verdict === 'new' ? null : (
             <>
               <MetaDot />
-              <span>{dedupLabel(lesson.dedup)}</span>
+              <span>{dedupLabel(lesson.dedup, entryScope === 'other')}</span>
             </>
           )}
           <MetaDot />
@@ -1723,9 +1815,10 @@ export function LessonRow({
                 size="sm"
                 variant="outline"
                 title="Throw this lesson away; nothing is saved."
-                disabled={rejectDisabled}
+                busy={request === 'reject'}
+                disabled={rejectHeld}
                 onClick={reject}>
-                {request === 'reject' ? 'Rejecting…' : 'Reject'}
+                Reject
               </Button>
               <Button
                 size="sm"
@@ -1738,8 +1831,12 @@ export function LessonRow({
           </div>
         ) : editing ? (
           <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" disabled={primaryDisabled} onClick={runPrimary}>
-              {primaryLabel}
+            <Button
+              size="sm"
+              busy={primaryBusy}
+              disabled={primaryDisabled}
+              onClick={runPrimary}>
+              {outcomeLabel}
             </Button>
             <Button
               size="sm"
@@ -1771,7 +1868,17 @@ export function LessonRow({
           <p className={LESSON_TITLE_CLASS}>{lesson.title}</p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {primary}
-            {action === 'moveUp' ? null : (
+            {action === 'moveUp' ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-hidden="true"
+                tabIndex={-1}
+                disabled
+                className="invisible">
+                Edit
+              </Button>
+            ) : (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1793,8 +1900,8 @@ export function LessonRow({
         </div>
         <LessonWhy lesson={lesson} onShowInThread={onShowInThread} />
         {placement}
-        {action === 'save' && selected && (
-          <p className="m-0 text-xs text-muted-foreground">{selected.label}</p>
+        {targetLine !== undefined && (
+          <p className="m-0 text-xs text-muted-foreground">{targetLine}</p>
         )}
         {errorPart}
       </div>
@@ -1815,16 +1922,14 @@ export function LessonRow({
         {lesson.dedup.verdict === 'new' ? null : (
           <>
             <MetaDot />
-            <span>{dedupLabel(lesson.dedup)}</span>
+            <span>{dedupLabel(lesson.dedup, entryScope === 'other')}</span>
           </>
         )}
       </div>
       {editing ? (
         <div className="flex min-w-0 flex-col gap-2">
-          <LiveInput
-            aria-label="Lesson title"
+          <LessonTitleInput
             text={titleText}
-            maxLength={TITLE_MAX_CHARS}
             disabled={busy}
             onChange={() => vouch.drop()}
           />
@@ -1839,8 +1944,11 @@ export function LessonRow({
         </div>
       ) : (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="m-0 text-sm font-medium break-words">{lesson.title}</p>
-          {lesson.rule.trim() === lesson.title.trim() ? null : (
+          <p className="m-0 text-sm font-medium break-words">
+            {shownMemoryTitle(lesson.title)}
+          </p>
+          {lesson.rule.trim() ===
+          shownMemoryTitle(lesson.title).trim() ? null : (
             <p className="m-0 text-sm break-words">{lesson.rule}</p>
           )}
         </div>
@@ -1856,14 +1964,15 @@ export function LessonRow({
             maxLength={REJECT_REASON_MAX_CHARS}
             disabled={rejectDisabled}
           />
-          <div className="flex flex-wrap items-center gap-1">
+          <div className={cn('items-center', PRESSES_CLASS)}>
             <Button
               size="sm"
               variant="outline"
               title="Throw this lesson away; nothing is saved."
-              disabled={rejectDisabled}
+              busy={request === 'reject'}
+              disabled={rejectHeld}
               onClick={reject}>
-              {request === 'reject' ? 'Rejecting…' : 'Reject'}
+              Reject
             </Button>
             <Button
               size="sm"
@@ -1875,7 +1984,7 @@ export function LessonRow({
           </div>
         </div>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div className={cn('min-w-0 items-center', PRESSES_CLASS)}>
           {primary}
           {editing ? (
             <Button

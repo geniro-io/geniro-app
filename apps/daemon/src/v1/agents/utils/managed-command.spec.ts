@@ -124,13 +124,12 @@ describe('runManagedCommand', () => {
       ...node('setInterval(() => {}, 1000);', new ProcessRegistry()),
       signal: controller.signal,
     });
-    const started = Date.now();
     setTimeout(() => controller.abort(), 200);
 
     const result = await run;
+    // The deadline would end this command too, and would say so.
     expect(result.timedOut).toBe(false);
     expect(result.code).toBeNull();
-    expect(Date.now() - started).toBeLessThan(5_000);
   });
 
   it('never starts a command whose signal already aborted', async () => {
@@ -149,32 +148,28 @@ describe('runManagedCommand', () => {
   });
 
   it('settles on the exit and ends what the command left running in its group', async () => {
-    const started = Date.now();
-
     const result = await runManagedCommand({
       label: 'test:held-pipes',
       command: '/bin/sh',
-      args: ['-c', 'sleep 30 & echo $!'],
+      args: ['-c', 'sleep 600 & echo $!'],
       timeoutMs: 60_000,
       processes: new ProcessRegistry(),
       endGroupOnExit: true,
     });
 
     expect(result.code).toBe(0);
-    expect(Date.now() - started).toBeLessThan(5_000);
+    // A run that waited for the pipes to close would reach the deadline first.
+    expect(result.timedOut).toBe(false);
     const pid = Number(result.stdout.trim());
     await expect
-      .poll(
-        () => {
-          try {
-            process.kill(pid, 0);
-            return 'alive';
-          } catch {
-            return 'gone';
-          }
-        },
-        { timeout: 8_000 },
-      )
+      .poll(() => {
+        try {
+          process.kill(pid, 0);
+          return 'alive';
+        } catch {
+          return 'gone';
+        }
+      })
       .toBe('gone');
   });
 
@@ -250,17 +245,14 @@ describe('runManagedCommand', () => {
 
     const pid = Number(result.stdout.trim());
     await expect
-      .poll(
-        () => {
-          try {
-            process.kill(pid, 0);
-            return 'alive';
-          } catch {
-            return 'gone';
-          }
-        },
-        { timeout: 8_000 },
-      )
+      .poll(() => {
+        try {
+          process.kill(pid, 0);
+          return 'alive';
+        } catch {
+          return 'gone';
+        }
+      })
       .toBe('gone');
   });
 });

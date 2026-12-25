@@ -55,9 +55,10 @@ describe('config profiles — typing redraws the name, not the list', () => {
     act(() => {
       root!.render(
         <ConfigProfileList
+          installed
           agent="claude"
           profiles={[PROFILE]}
-          onChange={(next) => changes.push(next)}
+          onChange={(_id, edit) => changes.push(edit([PROFILE]))}
           onPickDirectory={async () => null}
         />,
       );

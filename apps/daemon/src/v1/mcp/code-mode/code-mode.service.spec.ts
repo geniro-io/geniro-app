@@ -6,15 +6,19 @@ import {
   CodeModeBroker,
   type CodeModeSink,
 } from '../../agents/services/code-mode.broker';
+import type { FlagBroker } from '../../agents/services/flag.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import { ScriptWaits } from '../../agents/services/script-waits.registry';
+import { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
   McpCallContext,
   McpListContext,
   McpToolResult,
 } from '../mcp.types';
-import type { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
+import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
+import { AskUserQuestionTool } from '../tools/ask-user-question/ask-user-question.tool';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
 import {
   NAMES_EVERY_PATH,
@@ -53,18 +57,25 @@ class FakeTool extends BaseMcpTool {
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
 
-function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
+function setup(
+  sinkOverrides: Partial<CodeModeSink> = {},
+  scriptWaits?: ScriptWaits,
+  toolFailures = {
+    threw: () => {},
+    answered: () => {},
+  } as unknown as ToolFailureFlagsService,
+): {
   service: CodeModeService;
   approvals: ApprovalRegistry;
   rows: { kind: ItemKind; payload: Record<string, unknown> }[];
   delivered: string[];
-  notices: string[];
+  tools: string[];
 } {
   const sinks = new CodeModeBroker();
   const approvals = new ApprovalRegistry();
   const rows: { kind: ItemKind; payload: Record<string, unknown> }[] = [];
   const delivered: string[] = [];
-  const notices: string[] = [];
+  const tools: string[] = [];
   sinks.register(RUN, MEMBER, {
     toolCallDeadlineMs: () => null,
     toolOutputLimitChars: () => 100_000,
@@ -75,12 +86,16 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
     },
     announceAwaiting: () => {},
     openExecuteCall: () => 'tu-exec',
-    deliverLater: (_caller, text, notice) => {
+    deliverLater: (_caller, text, tool) => {
       delivered.push(text);
-      notices.push(notice);
+      tools.push(tool);
       return Promise.resolve();
     },
+    lateResultJoinsTurn: () => false,
+    betweenTurns: () => false,
+    turnOf: () => null,
     folder: () => null,
+    scratchpad: () => null,
     policy: () => ({
       mode: 'ask',
       readOnly: false,
@@ -93,18 +108,17 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
     sandbox,
     sinks,
     approvals,
-    {
-      threw: () => {},
-      answered: () => {},
-    } as unknown as ToolFailureFlagsService,
+    toolFailures,
     { publishUsageSignal: () => {} } as unknown as AgentEventBus,
     NAMES_EVERY_PATH,
     new FilesCapability(new GeniroToolsModeService(), new ProcessRegistry()),
     noMcpServers(),
     new ShellCapability(new GeniroToolsModeService(), new ProcessRegistry()),
     new ProcessRegistry(),
+    undefined,
+    scriptWaits,
   );
-  return { service, approvals, rows, delivered, notices };
+  return { service, approvals, rows, delivered, tools };
 }
 
 function context(): McpCallContext {
@@ -151,7 +165,7 @@ describe('CodeModeService', () => {
   });
 
   it('hands back at the next call once the hand-back time passed while the script computed', async () => {
-    const { service, delivered, notices } = setup({
+    const { service, delivered, tools } = setup({
       toolCallDeadlineMs: () => 500,
     });
     const chart = new FakeTool('show_chart', ok('drawn'));
@@ -168,9 +182,47 @@ describe('CodeModeService', () => {
     await expect.poll(() => delivered).toHaveLength(1);
     expect(delivered[0]).toContain('geniro.show_chart');
     expect(delivered[0]).toContain('drawn');
-    expect(notices).toEqual([
-      'geniro.show_chart finished after the script stopped waiting — its result (1 KB) went to the agent.',
-    ]);
+    expect(tools).toEqual(['show_chart']);
+  });
+
+  it('holds the thread waiting on a handed-back call until its result has gone to the agent', async () => {
+    const announced: (readonly string[] | undefined)[] = [];
+    const waits = new ScriptWaits({
+      publishRunStatus: (event: { scriptWaits?: string[] }) => {
+        announced.push(event.scriptWaits);
+      },
+    } as unknown as AgentEventBus);
+    let finish: (result: McpToolResult) => void = () => undefined;
+    const { service, delivered } = setup(
+      {
+        toolCallDeadlineMs: () => 500,
+        deliverLater: (_caller, text) => {
+          delivered.push(text);
+          expect(waits.toolsOf(RUN)).toEqual(['read_analyzed_thread']);
+          return Promise.resolve();
+        },
+      },
+      waits,
+    );
+    const read = new FakeTool(
+      'read_analyzed_thread',
+      () =>
+        new Promise<McpToolResult>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const waiting = await service.execute(
+      'await geniro.read_analyzed_thread({}); return "late";',
+      context(),
+      [read],
+    );
+
+    expect(answerOf(waiting)).toMatchObject({ error: { kind: 'waiting' } });
+    expect(waits.toolsOf(RUN)).toEqual(['read_analyzed_thread']);
+    finish({ content: [{ type: 'text', text: 'runs' }], isError: false });
+    await expect.poll(() => waits.toolsOf(RUN)).toEqual([]);
+    expect(delivered).toHaveLength(1);
+    expect(announced).toEqual([['read_analyzed_thread'], []]);
   });
 
   it('does not tell the agent a handed-back call’s result again once its answer reaches the agent as a message of its own', async () => {
@@ -207,10 +259,41 @@ describe('CodeModeService', () => {
     expect(delivered[0]).toContain('geniro.show_chart');
   });
 
+  it('tells the agent nothing of a handed-back call the user’s Stop ended', async () => {
+    const waits = new ScriptWaits({
+      publishRunStatus: () => {},
+    } as unknown as AgentEventBus);
+    const { service, delivered } = setup(
+      { toolCallDeadlineMs: () => 500 },
+      waits,
+    );
+    let answer: (result: McpToolResult) => void = () => undefined;
+    const wait = new FakeTool(
+      'browser_wait_for',
+      () =>
+        new Promise<McpToolResult>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await service.execute(
+      'const end = Date.now() + 700; while (Date.now() < end) {} await geniro.browser_wait_for({}); return "late";',
+      context(),
+      [wait],
+    );
+    answer({
+      content: [{ type: 'text', text: 'The user stopped the turn.' }],
+      isError: true,
+      endedByStop: true,
+    });
+
+    await expect.poll(() => waits.toolsOf(RUN)).toEqual([]);
+    expect(delivered).toEqual([]);
+  });
+
   it('keeps the logs it returns within the output limit', async () => {
     const { service } = setup({ toolOutputLimitChars: () => 1_000 });
     const result = await service.execute(
-      "for (let i = 0; i < 500; i++) console.log('x'.repeat(100)); return 1;",
+      "for (let i = 0; i < 500; i++) console.log(i + 'x'.repeat(100)); return 1;",
       context(),
       [new FakeTool('noop', ok('{}'))],
     );
@@ -237,5 +320,100 @@ describe('CodeModeService', () => {
     expect(
       rows.find((row) => row.kind === 'tool_result')?.payload,
     ).toMatchObject({ isError: true });
+  });
+});
+
+describe('CodeModeService — the answered question asked again by a script', () => {
+  const QUESTION = JSON.stringify({
+    questions: [
+      { question: 'Apply the change?', options: [{ label: 'Apply' }] },
+    ],
+  });
+
+  function asking() {
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register(RUN, MEMBER, (question) => {
+      asked.push(question);
+      return Promise.resolve({ status: 'answered', answer: 'Apply' });
+    });
+    return { tools: [new AskUserQuestionTool(questions)], asked };
+  }
+
+  it('gives a loop, or a second action, no fresh yes for the very same words', async () => {
+    const { service } = setup();
+    const { tools, asked } = asking();
+
+    const result = await service.execute(
+      `const applied = [];
+      for (const target of ['A', 'B', 'C']) {
+        try {
+          const reply = await geniro.ask_user_question(${QUESTION});
+          if (String(reply.answer ?? reply).includes('Apply')) applied.push(target);
+        } catch (error) {
+          applied.push('refused ' + target);
+        }
+      }
+      return applied;`,
+      context(),
+      tools,
+    );
+
+    expect(answerOf(result).result).toEqual(['A', 'refused B', 'refused C']);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('raises no flag however often a script repeats, and names no repeat as a call to fix', async () => {
+    const raised: unknown[] = [];
+    const flags = new ToolFailureFlagsService({
+      raiseAutomatic: async (_runId: string, input: unknown) => {
+        raised.push(input);
+        return 'F-000001';
+      },
+    } as unknown as FlagBroker);
+    const { service } = setup({}, undefined, flags);
+    const { tools } = asking();
+    await service.execute(
+      `await geniro.ask_user_question(${QUESTION});`,
+      context(),
+      tools,
+    );
+
+    for (let pass = 0; pass < 4; pass += 1) {
+      const again = await service.execute(
+        `return await geniro.ask_user_question(${QUESTION});`,
+        context(),
+        tools,
+      );
+      expect(answerOf(again)).not.toHaveProperty('started');
+    }
+
+    expect(raised).toEqual([]);
+  });
+
+  it('fails a script that lost its answer with the history of it, never a value', async () => {
+    const { service } = setup();
+    const { tools, asked } = asking();
+    await service.execute(
+      `await geniro.ask_user_question(${QUESTION});`,
+      context(),
+      tools,
+    );
+
+    const again = await service.execute(
+      `return await geniro.ask_user_question(${QUESTION});`,
+      context(),
+      tools,
+    );
+
+    expect(again.isError).toBe(true);
+    expect(answerOf(again)).not.toHaveProperty('result');
+    expect(answerOf(again)).toMatchObject({
+      error: {
+        kind: 'tool',
+        message: expect.stringMatching(/^ALREADY_ANSWERED:[\s\S]*«Apply»/),
+      },
+    });
+    expect(asked).toHaveLength(1);
   });
 });

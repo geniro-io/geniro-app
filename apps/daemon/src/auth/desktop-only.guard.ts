@@ -10,9 +10,10 @@ import { cameViaRemote } from './remote-marker';
 
 /**
  * Refuses a request the LAN gateway proxied from a paired device — for routes
- * that act with the Mac user's own logins (an upload through their CLI, a
- * Keychain write), which a phone on the same network must not be able to
- * trigger. Applied per controller, on top of the global launch-token guard.
+ * that act with the Mac user's own logins or settings (a CLI's sign-in, the
+ * settings Electron main pushes), which a phone on the same network must not be
+ * able to trigger. Applied per controller or per route, on top of the global
+ * launch-token guard.
  */
 @Injectable()
 export class DesktopOnlyGuard implements CanActivate {

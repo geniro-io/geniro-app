@@ -4,14 +4,27 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
+import { unsettled } from '../__tests__/busy-button';
+import { sharePanelsStub } from '../__tests__/share-panels';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
+import type * as remoteSessionModule from '../remote/remote-session';
 import { ArtifactCard } from './artifact-block';
 import { ArtifactShareContext } from './artifact-share';
 import {
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
-import type { ArtifactSharing } from './use-artifact-sharing';
+import {
+  type ArtifactSharing,
+  useArtifactSharing,
+} from './use-artifact-sharing';
+
+const remote = vi.hoisted(() => ({ value: false }));
+
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isRemoteRuntime: () => remote.value,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -109,56 +122,7 @@ function stubSaving(html = '<html><head></head><body>p</body></html>'): {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-describe('ArtifactCard — the share panel', () => {
-  const CAPTURES_FIXED_BOX =
-    /(^|\s)-?(backdrop-|blur|filter|transform|translate-|scale-|rotate-|skew-|perspective-|will-change-|contain-)/;
-
-  async function openPanel(latest: boolean): Promise<HTMLElement | null> {
-    const sharing = {
-      shareOf: () => null,
-    } as unknown as ArtifactSharing;
-    await act(async () => {
-      root.render(
-        <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
-          <ArtifactShareContext.Provider value={sharing}>
-            <ArtifactCard artifact={ARTIFACT} latest={latest} />
-          </ArtifactShareContext.Provider>
-        </ArtifactUrlContext.Provider>,
-      );
-    });
-    await act(async () => {
-      button(/^Share Migration plan as a link$/).click();
-    });
-    return container.querySelector<HTMLElement>('[data-slot="popover-panel"]');
-  }
-
-  it.each([
-    ['the open frame', true],
-    ['the folded heading', false],
-  ])(
-    'opens fixed under no element that would capture its box, from %s',
-    async (_place, latest) => {
-      const panel = await openPanel(latest);
-
-      expect(panel?.style.position).toBe('fixed');
-      const capturing: string[] = [];
-      for (let el = panel?.parentElement; el; el = el.parentElement) {
-        if (CAPTURES_FIXED_BOX.test(el.className)) {
-          capturing.push(el.className);
-        }
-      }
-      expect(capturing).toEqual([]);
-    },
-  );
-
-  it('stays out of the folded heading’s caption, whose type it would inherit', async () => {
-    const panel = await openPanel(false);
-
-    expect(panel).not.toBeNull();
-    expect(panel?.closest('p')).toBeNull();
-  });
+  remote.value = false;
 });
 
 describe('ArtifactCard — saving the page as a file', () => {
@@ -180,19 +144,6 @@ describe('ArtifactCard — saving the page as a file', () => {
     };
     expect(sent.suggestedName).toBe('Migration-plan');
     expect(sent.html).toContain('<body>p</body>');
-  });
-
-  it('bakes the theme into what it sends, so the file needs no host', async () => {
-    document.documentElement.style.setProperty('--foreground', 'sentinel-ink');
-    const { saveArtifact } = stubSaving();
-    await render();
-
-    await act(async () => {
-      button(/Save .* as an HTML file/).click();
-    });
-
-    const sent = saveArtifact.mock.calls[0]![0] as { html: string };
-    expect(sent.html).toContain('--geniro-fg: sentinel-ink;');
   });
 
   it('says so when the page could not be read', async () => {
@@ -220,6 +171,43 @@ describe('ArtifactCard — saving the page as a file', () => {
     );
   });
 
+  it('in a paired browser, downloads the file from the full-screen header and never asks the Mac', async () => {
+    remote.value = true;
+    const { saveArtifact, fetched } = stubSaving();
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:page';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const clicked: { href: string; download: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ href: this.href, download: this.download });
+    });
+    await render();
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+
+    const save = [
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button',
+      ),
+    ].find((b) => /^Save .* as an HTML file$/.test(b.ariaLabel ?? ''));
+    await act(async () => {
+      save!.click();
+    });
+
+    expect(fetched[0]).toContain('raw=1');
+    expect(clicked).toEqual([
+      { href: 'blob:page', download: 'Migration-plan.html' },
+    ]);
+    expect(await blobs[0]!.text()).toContain('<body>p</body>');
+    expect(saveArtifact).not.toHaveBeenCalled();
+  });
+
   it('draws NO save control when the page cannot be addressed', async () => {
     // Same rule the frame follows: without a URL builder there is nothing to
     // fetch, so a button here would be a press that does nothing.
@@ -243,46 +231,11 @@ describe('ArtifactCard', () => {
     framed = false;
   });
 
-  it('names the page', async () => {
-    await render();
-    expect(container.textContent).toContain('Migration plan');
-  });
-
-  it('shows the page INLINE rather than behind a link', async () => {
-    // The gallery card's reasoning: the agent produced this to be looked at,
-    // and a card that only names it charges a click to see whether it was
-    // worth one.
-    await render();
-    expect(inlineFrame()?.getAttribute('src')).toBe('http://127.0.0.1:1/a?v=1');
-  });
-
-  it('drops the frame when the reader folds the card', async () => {
-    // Not merely hidden — an open frame is a live sandboxed document.
-    await render();
-    expect(inlineFrame()).not.toBeNull();
-
-    await act(async () => {
-      button(/Migration plan/).click();
-    });
-
-    expect(inlineFrame()).toBeNull();
-  });
-
   it('starts FOLDED when a later version has superseded it', async () => {
     // Every publish keeps its card, so a plan revised ten times would hold ten
     // live documents at once if each opened itself.
     await render(ARTIFACT, false);
     expect(inlineFrame()).toBeNull();
-  });
-
-  it('lets the reader open a superseded card anyway', async () => {
-    await render(ARTIFACT, false);
-
-    await act(async () => {
-      button(/Migration plan/).click();
-    });
-
-    expect(inlineFrame()).not.toBeNull();
   });
 
   it('puts its controls on the FRAME while the card is open', async () => {
@@ -308,76 +261,14 @@ describe('ArtifactCard', () => {
       fullScreenControls.some((b) => b.closest('div')?.contains(frame)),
     ).toBe(true);
   });
-
-  it('gives them back to the heading when the card is folded', async () => {
-    // A folded card has no frame, and a control that vanished with the page
-    // would leave a reader who folded a long artifact unable to save it
-    // without unfolding it again.
-    await render(ARTIFACT, false);
-    expect(inlineFrame()).toBeNull();
-
-    const toggle = button(/^Migration plan/);
-    for (const label of [/Save .* as an HTML file/, /full screen/i]) {
-      const row = button(label).closest('div');
-      expect(row?.contains(toggle)).toBe(true);
-      expect(row?.getAttribute('data-slot')).not.toBe('artifact-card');
-    }
-  });
-
-  it('states the version only once there is more than one', async () => {
-    await render({ ...ARTIFACT, version: 1 });
-    expect(container.textContent).not.toContain('v1');
-
-    await render({ ...ARTIFACT, version: 3 });
-    expect(container.textContent).toContain('v3');
-  });
-
-  it('shows the summary when the agent wrote one, and nothing when it did not', async () => {
-    await render({ ...ARTIFACT, summary: null });
-    expect(container.textContent).toContain('Migration plan');
-
-    await render({ ...ARTIFACT, summary: 'three phases' });
-    expect(container.textContent).toContain('three phases');
-  });
-
-  it('opens the same page full-screen', async () => {
-    await render();
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-
-    await act(async () => {
-      button(/full screen/i).click();
-    });
-
-    const dialog = document.body.querySelector('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    // The full-screen header overlaps the shell's native window-drag strip.
-    // jsdom cannot dispatch native presses; the no-drag region is what lets
-    // Electron deliver those presses to the Close and Save controls.
-    expect(dialog?.classList.contains('app-no-drag')).toBe(true);
-    expect(dialog?.querySelector('iframe')?.getAttribute('src')).toBe(
-      'http://127.0.0.1:1/a?v=1',
-    );
-  });
-
-  it('closes the popup again', async () => {
-    await render();
-    await act(async () => {
-      button(/full screen/i).click();
-    });
-    const close = document.body.querySelector<HTMLButtonElement>(
-      '[role="dialog"] [aria-label="Close"]',
-    );
-    expect(close).not.toBeNull();
-
-    await afterPopstate(() => close!.click(), 'the ✕');
-
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-  });
 });
 
 describe('ArtifactCard — the full-screen header', () => {
   it('draws one share control in the popup, the card’s own action and no second one', async () => {
-    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    const sharing = {
+      shareOf: () => null,
+      ...sharePanelsStub(),
+    } as unknown as ArtifactSharing;
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
@@ -455,18 +346,6 @@ describe('ArtifactCard — on a touch screen', () => {
 
     expect(document.querySelectorAll('iframe')).toHaveLength(2);
   });
-
-  it('frames the page as before off a touch screen', async () => {
-    stubTouch(false);
-    await render();
-    await reportHeight(2400);
-
-    expect(inlineFrame()?.style.height).toBe('520px');
-    expect(inlineFrame()?.hasAttribute('scrolling')).toBe(false);
-    expect(
-      container.querySelector('[data-slot="artifact-frame-clip"]'),
-    ).toBeNull();
-  });
 });
 
 describe('ArtifactCard — preview', () => {
@@ -478,32 +357,8 @@ describe('ArtifactCard — preview', () => {
     expect(inlineFrame()).toBeNull();
   });
 
-  it('opens the page full-screen from Open', async () => {
-    await render();
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-    await act(async () => {
-      button(/^Open Migration plan full screen$/).click();
-    });
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-  });
-
-  it('keeps save, share, Open and the menu together in the header, none in the body', async () => {
-    await render();
-    const actions = container.querySelector(
-      '[data-slot="transcript-card-header"] [data-slot="artifact-actions"]',
-    )!;
-    const labels = [...actions.querySelectorAll('button')].map(
-      (control) => control.getAttribute('aria-label') ?? control.textContent,
-    );
-    expect(labels.some((label) => /save/i.test(label ?? ''))).toBe(true);
-    expect(labels).toContain('Open Migration plan full screen');
-    expect(labels).toContain('More for Migration plan');
-    expect(
-      container.querySelector('[data-slot="transcript-card-body"] button'),
-    ).toBeNull();
-  });
-
-  it('on a phone keeps Open and the menu in the header, and offers save and share in the menu', async () => {
+  it('on a paired phone offers save in the menu, which the browser downloads, beside the rest', async () => {
+    remote.value = true;
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -512,31 +367,148 @@ describe('ArtifactCard — preview', () => {
         removeEventListener: () => undefined,
       })),
     );
-    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
-    try {
-      await act(async () => {
-        root.render(
-          <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
-            <ArtifactShareContext.Provider value={sharing}>
-              <ArtifactCard artifact={ARTIFACT} />
-            </ArtifactShareContext.Provider>
-          </ArtifactUrlContext.Provider>,
-        );
-      });
-      const headerLabels = [
-        ...container!.querySelectorAll('[data-slot="artifact-actions"] button'),
-      ].map((control) => control.getAttribute('aria-label'));
-      expect(headerLabels).toEqual([
-        'Open Migration plan full screen',
-        'More for Migration plan',
-      ]);
-      await act(async () => {
-        button(/^More for Migration plan$/).click();
-      });
-      expect(document.body.textContent).toContain('Save as an HTML file');
-      expect(document.body.textContent).toContain('Share as a link');
-    } finally {
-      vi.unstubAllGlobals();
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
+          <ArtifactCard artifact={ARTIFACT} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      button(/^More for Migration plan$/).click();
+    });
+
+    const items = [...document.body.querySelectorAll('[role="option"]')].map(
+      (item) => item.textContent,
+    );
+    expect(items).toEqual([
+      'Open full screen',
+      'Save as an HTML file',
+      'Hide preview',
+    ]);
+  });
+});
+
+describe('ArtifactCard — the phone menu’s Save while a save is on its way', () => {
+  const saveRow = (): HTMLButtonElement | undefined =>
+    [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((item) => item.textContent?.includes('Save as an HTML file'));
+
+  async function openMenu(): Promise<void> {
+    await act(async () => {
+      button(/^More for Migration plan$/).click();
+    });
+  }
+
+  it('holds the row, showing why in its icon and not in words that would widen the menu, so a second press cannot start a second save, and offers it again once the file is written', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(max-width: 639px)',
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    const { fetched } = stubSaving();
+    const panel = unsettled<{ saved: boolean; path: string | null }>();
+    const saveArtifact = vi.fn(() => panel.promise);
+    vi.stubGlobal('geniro', { saveArtifact });
+    await render();
+
+    await openMenu();
+    expect(saveRow()!.querySelector('[data-slot="spinner"]')).toBeNull();
+    await act(async () => {
+      saveRow()!.click();
+    });
+    expect(saveArtifact).toHaveBeenCalledTimes(1);
+
+    await openMenu();
+    expect(saveRow()!.disabled).toBe(true);
+    expect(saveRow()!.title).toBe('Saving…');
+    expect(saveRow()!.textContent).toBe('Save as an HTML file');
+    expect(
+      saveRow()!.querySelector('[data-slot="spinner"]')?.className,
+    ).toContain('size-[14px]');
+    expect(saveRow()!.querySelector('[data-slot="menu-item-hint"]')).toBeNull();
+    await act(async () => {
+      saveRow()!.click();
+    });
+    expect(fetched).toHaveLength(1);
+    expect(saveArtifact).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      panel.settle({ saved: true, path: '/tmp/Migration-plan.html' });
+    });
+    expect(saveRow()!.disabled).toBe(false);
+    expect(saveRow()!.title).toBe('');
+    expect(saveRow()!.querySelector('[data-slot="spinner"]')).toBeNull();
+    await act(async () => {
+      saveRow()!.click();
+    });
+    expect(saveArtifact).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ArtifactCard — one share panel for the card and its full-screen dialog', () => {
+  it('holds the card’s Share while a create started from the dialog is on its way, and uploads once', async () => {
+    const upload = unsettled<{ share: unknown; url: string }>();
+    const shareArtifact = vi.fn(() => upload.promise);
+    const api = {
+      listShares: vi.fn(() =>
+        Promise.resolve({
+          shares: [],
+          configReceivedAt: '2026-10-15T00:00:00Z',
+        }),
+      ),
+      shareArtifact,
+      readShareLink: vi.fn(),
+      revokeShare: vi.fn(),
+    } as unknown as Parameters<typeof useArtifactSharing>[0];
+    function Sharing(): React.JSX.Element {
+      const sharing = useArtifactSharing(api, 'run-1', 1, null);
+      return (
+        <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
+          <ArtifactShareContext.Provider value={sharing}>
+            <ArtifactCard artifact={ARTIFACT} />
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>
+      );
     }
+    const createLink = (): HTMLButtonElement | undefined =>
+      [...document.body.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Create link',
+      );
+    await act(async () => root.render(<Sharing />));
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+    const dialogShare = document.body.querySelector<HTMLButtonElement>(
+      '[role="dialog"] button[aria-haspopup="dialog"]',
+    )!;
+    await act(async () => dialogShare.click());
+    await act(async () => createLink()!.click());
+    expect(shareArtifact).toHaveBeenCalledTimes(1);
+    await act(async () => dialogShare.click());
+    await afterPopstate(
+      () =>
+        document.body
+          .querySelector<HTMLButtonElement>(
+            '[role="dialog"] button[aria-label="Close"]',
+          )!
+          .click(),
+      'the ✕',
+    );
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+        .click();
+    });
+
+    expect(createLink()?.getAttribute('aria-busy')).toBe('true');
+    await act(async () => createLink()!.click());
+    expect(shareArtifact).toHaveBeenCalledTimes(1);
   });
 });

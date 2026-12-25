@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import {
+  MONITOR_CONVERSATION_MAX,
   MONITOR_RUN_MAX,
   type MonitorBatch,
   type MonitorEnd,
@@ -62,8 +63,40 @@ function wakesOnUserStop(monitor: RunningMonitor): boolean {
 }
 
 /**
+ * Why one more monitor is refused, or null. `own` are the caller's monitors it
+ * may still stop; one being stopped holds a slot of the thread until it exits,
+ * not one of its conversation.
+ */
+function limitReached(
+  running: readonly RunningMonitor[],
+  caller: string,
+  own: readonly RunningMonitor[],
+): string | null {
+  const conversationFull = own.length >= MONITOR_CONVERSATION_MAX;
+  if (!conversationFull && running.length < MONITOR_RUN_MAX) {
+    return null;
+  }
+  const others = running.filter(
+    (monitor) => monitor.owner.caller !== caller,
+  ).length;
+  const yours =
+    own.length === 0
+      ? 'none of them is yours to stop, so wait for one to end'
+      : `you can stop, with stop_monitor: ${own
+          .map(({ id, description }) => `${id} (${description})`)
+          .join(', ')}`;
+  const elsewhere =
+    others === 0
+      ? ''
+      : `. ${others} ${conversationFull ? 'more ' : ''}${others === 1 ? 'belongs' : 'belong'} to other conversations`;
+  return conversationFull
+    ? `this conversation already runs ${MONITOR_CONVERSATION_MAX} monitors, the most one may — ${yours}${elsewhere}`
+    : `this thread already runs ${MONITOR_RUN_MAX} monitors, the most it may — ${yours}${elsewhere}`;
+}
+
+/**
  * The monitors every run has running — the `monitor` tool's commands, owned by
- * the daemon rather than found by process attribution (a tagged `/bin/sh`
+ * the daemon rather than found by process attribution (a tagged system shell
  * root is invisible to `ps -E` on macOS, and the packaged daemon's own
  * runtime is fenced as a system executable).
  *
@@ -124,11 +157,13 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
         reason: `monitor ${same.id} (${same.description}) already runs this exact command and wakes you with its output — stop it with stop_monitor first if you mean to start it over`,
       };
     }
-    if (monitors.size >= MONITOR_RUN_MAX) {
-      return {
-        status: 'refused',
-        reason: `this thread already runs ${MONITOR_RUN_MAX} monitors, the most it may — stop one with stop_monitor first`,
-      };
+    const full = limitReached(
+      [...monitors.values()],
+      request.owner.caller,
+      alsoRunning,
+    );
+    if (full !== null) {
+      return { status: 'refused', reason: full };
     }
     const count = (this.counters.get(runId) ?? 0) + 1;
     this.counters.set(runId, count);

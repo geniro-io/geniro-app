@@ -1,9 +1,13 @@
 import { HOST_MEMORY_SAVE_TOOL } from '../../../agents/chat.types';
-import type { McpToolResult, MemoryCallScope } from '../../mcp.types';
+import type {
+  McpToolIndexHint,
+  McpToolResult,
+  MemoryCallScope,
+} from '../../mcp.types';
 import { memoryFence, MemoryMcpTool } from '../memory-mcp-tool';
 import { memorySaveInstructions } from './memory-save.instructions';
 import { memorySaveResultText, readMemorySaveArgs } from './memory-save.reader';
-import { memorySaveSchema } from './memory-save.schema';
+import { memorySaveIndexHint, memorySaveSchema } from './memory-save.schema';
 
 /** `memory_save` — create or update a shared memory entry. */
 export class MemorySaveTool extends MemoryMcpTool {
@@ -15,6 +19,10 @@ export class MemorySaveTool extends MemoryMcpTool {
 
   protected inputSchema(): Record<string, unknown> {
     return memorySaveSchema();
+  }
+
+  protected catalogHint(): McpToolIndexHint {
+    return memorySaveIndexHint();
   }
 
   protected async answer(

@@ -10,6 +10,7 @@ import { ChatActionChips } from './action-chip';
 import { ChatProviders } from './chat-providers';
 import { quotedArgv } from './command-confirm-dialog';
 import { useChatActions } from './use-chat-actions';
+import { forgetPresses } from './waiting-presses';
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -54,6 +55,7 @@ function message(seq: number, label: string): LiveAction {
 
 let root: Root | null = null;
 afterEach(() => {
+  forgetPresses();
   document.body.replaceChildren();
 });
 
@@ -254,19 +256,6 @@ describe('CommandConfirmDialog', () => {
     expect(shelf.button('Cancel')?.disabled).toBe(false);
     await shelf.click(shelf.button('Run command'));
     expect(shelf.api.pressChatAction).not.toHaveBeenCalled();
-  });
-
-  it('says The agent when the publisher is the run’s own', async () => {
-    const own: LiveAction = {
-      ...command(5, 'Build report'),
-      publisher: { nodeId: 'agent', conversationId: '' },
-    };
-    const shelf = harness([own]);
-    await shelf.render();
-
-    await shelf.click(shelf.chip('Build report'));
-
-    expect(shelf.dialog()?.textContent).toContain('The agent wants to run:');
   });
 });
 

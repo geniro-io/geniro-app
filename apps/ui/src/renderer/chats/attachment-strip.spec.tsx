@@ -67,22 +67,22 @@ describe('the images staged on the composer', () => {
     ).toBe('data:image/png;base64,one.png');
   });
 
-  it('still removes on the ✕, which now sits over a pressable image', () => {
-    // The ✕ is absolutely positioned over the thumbnail, which is now a button
-    // of its own. The two must stay SIBLINGS: nested, the ✕ would sit inside
-    // the opener and every attempt to take an image back would open it
-    // full-screen instead — and a nested button is invalid markup besides.
+  it('shows its ✕ without a hover on a phone and any touch screen, with a finger-sized press', () => {
     const onRemove = render();
+    const remove = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Remove one.png"]',
+    )!;
 
-    act(() => {
-      container
-        .querySelector<HTMLElement>('[aria-label="Remove one.png"]')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    expect(remove.className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'max-sm:opacity-100',
+        'pointer-coarse:opacity-100',
+        'pointer-coarse:after:size-touch',
+      ]),
+    );
+    expect(remove.closest('.overflow-hidden')).toBeNull();
 
+    act(() => remove.click());
     expect(onRemove).toHaveBeenCalledWith('k-one.png');
-    expect(
-      document.body.querySelector('[data-slot="image-viewer-image"]'),
-    ).toBeNull();
   });
 });

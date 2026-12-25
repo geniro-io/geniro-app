@@ -9,9 +9,10 @@ const meta: Meta<typeof KnowledgeDocHead> = {
   args: {
     document: aKnowledgeDocument(),
     place: { key: 'global', label: 'Global', kind: 'global' },
-    placeName: 'Global',
+    nameOf: () => 'Global',
     canExport: true,
     phone: false,
+    versions: 7,
     waitingKind: null,
     listToggle: null,
     onBack: () => {},
@@ -19,8 +20,9 @@ const meta: Meta<typeof KnowledgeDocHead> = {
     onRestore: () => {},
     onExport: () => {},
     onArchive: () => {},
-    onIndexed: () => {},
-    onDelete: async () => {},
+    onCopyReference: () => {},
+    onArchiveInstead: async () => null,
+    onDelete: async () => null,
   },
 };
 
@@ -40,6 +42,11 @@ export const WithListToggle: Story = {
 export const Phone: Story = {
   args: { phone: true },
   decorators: [(story) => <div className="w-[390px]">{story()}</div>],
+};
+
+export const PhoneChangeWaiting: Story = {
+  ...Phone,
+  args: { phone: true, waitingKind: 'change' },
 };
 
 export const Editing: Story = {
@@ -71,6 +78,49 @@ export const ChangedElsewhere: Story = {
       placeName="Global"
       phone={false}
       stale
+      busy={false}
+      formId="f"
+      isNew={false}
+      handle="release-checklist"
+      listToggle={null}
+      onCancel={() => {}}
+      onReload={() => {}}
+    />
+  ),
+};
+
+export const PhoneChangedElsewhere: Story = {
+  render: () => (
+    <div className="w-[360px]">
+      <KnowledgeEditHead
+        title="Release checklist"
+        place={undefined}
+        placeKey="global"
+        placeName="Global"
+        phone
+        stale
+        busy={false}
+        formId="f"
+        isNew={false}
+        handle="release-checklist"
+        listToggle={null}
+        onCancel={() => {}}
+        onReload={() => {}}
+      />
+    </div>
+  ),
+};
+
+export const DeletedElsewhere: Story = {
+  render: () => (
+    <KnowledgeEditHead
+      title="Release checklist"
+      place={undefined}
+      placeKey="global"
+      placeName="Global"
+      phone={false}
+      stale={false}
+      gone
       busy={false}
       formId="f"
       isNew={false}

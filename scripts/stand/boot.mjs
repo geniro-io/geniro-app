@@ -1,21 +1,38 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
 import {
+  accessSync,
   closeSync,
+  constants,
   existsSync,
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { betterSqliteUnderElectron } from '../check-native.mjs';
 
 import {
+  LAUNCHES_ROOT,
+  LAUNCH_PROOF_PROBE,
+  checkAppProof,
+  fileHolderPids,
+  launchLeftovers,
+  newLaunchId,
+  readOwner,
+  updateLaunchRecord,
+  writeLaunchRecord,
+} from './launch.mjs';
+
+import {
   LIVE_SCENARIO,
   STAND_BACKGROUND_SUBAGENT_PROMPT,
+  STAND_AGENTS_OFF_DIR,
   STAND_RENDERER_SETTLE,
   STAND_SUBAGENTS_PROMPT,
   STAND_TERMINALS_PROMPT,
@@ -24,6 +41,7 @@ import {
   SUBAGENTS_SCENARIO,
   TEAM_SCENARIO,
   TERMINALS_SCENARIO,
+  assertWorkingAgentRunnable,
   buildKillList,
   callerProcesses,
   cdpSession,
@@ -41,37 +59,62 @@ import {
   parseViteUrl,
   pause,
   pickSlot,
+  linkStandLogins,
+  prepareStandHome,
   readAllStandStates,
+  readProfileSettings,
   readProcessTable,
   readStandState,
+  rememberLoginProfile,
+  removeStandLogins,
   resolveWorktree,
   scrubbedEnv,
   signalList,
   slotPorts,
   splitSeedList,
-  standSettings,
   standStatePath,
   standUiEnv,
   withStandMode,
+  writeStandProfileSettings,
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [options]
   --slot k          port slot 0-9 (default: the lowest free one)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, relay-thread, crowded-threads, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, relay-thread, unsent-answers, crowded-threads, pool-big-figures, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
                     (working-threads starts two live threads on the agent's light model once the stand is up;
                     working-terminals starts one thread of the command-center stub claude with three background commands;
                     working-subagents starts two threads of that stub that play sub-agents;
                     working-team starts a team run of that stub whose builder and reviewer work until release)
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)
-  --no-build        skip building the daemon
+  --no-build        skip the build: the daemon, and the app with --built
   --no-stand-mode   run the seed and the daemon without GENIRO_STAND, as on a real profile: every boot stamps
                     the unstamped runs it finds as its own, runs continue after a restart, the autopilot and
                     schedules run; the profile must still be a scratch one under ${STANDS_ROOT}, never a real
                     user's profile
-  --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken`;
+  --real-agents     leave the agent CLIs real. By default the profile's cliPaths pins claude, cursor-agent,
+                    codex and grok that a seed has not stubbed to a stub in <profile>/${STAND_AGENTS_OFF_DIR}/
+                    that answers --version and fails every turn with a message, so nothing pressed on the
+                    stand (a message, Move stage, Run now) starts a real agent on your account; this flag
+                    spends it, and working-threads needs it unless a seed stubs that agent. Every stand runs
+                    under its own HOME (<profile>/home) with claude's account connectors off, so its agents
+                    and Settings → MCP servers show only the MCP servers of that folder; this flag links the
+                    Mac's Keychain folder and codex auth.json into it, just before the app starts, so the real
+                    CLIs stay signed in. A CLI writes through those links into the real stores, as it would under
+                    your own home (a refreshed token has to land there); the agents still run as you, so this
+                    hides config, it is no sandbox. The links go when the boot fails and when stop.mjs runs
+  --built           run the built app (electron-vite preview of apps/ui/out, built first, with the daemon,
+                    unless --no-build)
+                    instead of the vite dev server: the paired phone client loads only from a built app
+  --app <Geniro.app>  run this packaged app bundle (built with build:mac, never one under /Applications) on the
+                    stand's profile; a packaged app ignores headless, so its window shows
+  --remote-access   turn the LAN gateway on in the profile, for phone.mjs (needs --built or --app)
+  --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken
+Prints one JSON line with a launchId: give it to cdp.mjs, phone.mjs and stop.mjs. Its record, under
+${LAUNCHES_ROOT}, holds the pid, start time and browser id of the process on the CDP port; a failed boot
+records its id as failed.`;
 
 const tail = (path, lines = 25) => {
   try {
@@ -80,6 +123,8 @@ const tail = (path, lines = 25) => {
     return '';
   }
 };
+
+const interrupted = new AbortController();
 
 function fail(message, details = {}) {
   const error = new Error(message);
@@ -132,7 +177,7 @@ function checkInstall(worktree) {
   return { electronVite, electron };
 }
 
-function prepareProfile(worktree, slot, values) {
+export function prepareProfile(worktree, slot, values) {
   const profile = values.profile
     ? resolve(values.profile)
     : defaultProfile(worktree, slot);
@@ -155,23 +200,19 @@ function prepareProfile(worktree, slot, values) {
     rmSync(profile, { recursive: true, force: true });
   }
   mkdirSync(profile, { recursive: true });
-  const settingsPath = join(profile, 'settings.json');
-  let settings = {};
-  try {
-    settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
-  } catch {
-    settings = {};
-  }
-  writeFileSync(
-    settingsPath,
-    `${JSON.stringify(standSettings(settings), null, 2)}\n`,
+  writeStandProfileSettings(
+    profile,
+    values['real-agents'],
+    values['remote-access'],
   );
+  prepareStandHome(profile);
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;
 }
 
 async function waitFor(label, deadline, probe, parentPid, log) {
   while (Date.now() < deadline) {
+    interrupted.signal.throwIfAborted();
     const value = await probe();
     if (value) {
       return value;
@@ -187,6 +228,45 @@ async function waitFor(label, deadline, probe, parentPid, log) {
     await pause(1000);
   }
   fail(`timed out waiting for ${label}`, { log, logTail: tail(log) });
+}
+
+/** The command that runs the app in each mode, and the folder it runs in (stop.mjs finds a stand by it). */
+export function appCommand(mode, { worktree, electronVite, app, cdpPort }) {
+  const debug = `--remote-debugging-port=${cdpPort}`;
+  if (mode === 'app') {
+    return {
+      command: join(app, 'Contents', 'MacOS', 'Geniro'),
+      args: [debug],
+      cwd: worktree,
+    };
+  }
+  return {
+    command: process.execPath,
+    args:
+      mode === 'built'
+        ? [electronVite, 'preview', '--skipBuild', '--', debug]
+        : [electronVite, 'dev', '--', debug],
+    cwd: join(worktree, 'apps', 'ui'),
+  };
+}
+
+/** The packaged bundle `--app` names, refused when it is an installed one or holds no Geniro binary. */
+export function resolveAppBundle(path) {
+  const bundle = resolve(path);
+  if (!bundle.endsWith('.app')) {
+    fail(`--app must name an app bundle (…/Geniro.app), got ${bundle}`);
+  }
+  if (/^\/(System\/)?Applications\//.test(bundle)) {
+    fail(
+      `refusing ${bundle}: an installed app is the user's own; build one with build:mac and pass release/dist/…/Geniro.app`,
+    );
+  }
+  try {
+    accessSync(join(bundle, 'Contents', 'MacOS', 'Geniro'), constants.X_OK);
+  } catch {
+    fail(`${bundle} holds no Contents/MacOS/Geniro to run`);
+  }
+  return bundle;
 }
 
 async function rendererEval(cdpPort, expression) {
@@ -320,14 +400,7 @@ async function startWorkingThreads(
  */
 function assertStubClaude(profile, scenario) {
   const stub = join(profile, 'stand-cli', 'claude');
-  let cliPath = null;
-  try {
-    cliPath =
-      JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8')).cliPaths
-        ?.claude ?? null;
-  } catch {
-    cliPath = null;
-  }
+  const cliPath = readProfileSettings(profile).cliPaths?.claude ?? null;
   if (cliPath !== stub || !existsSync(stub)) {
     fail(
       `${scenario} needs the command-center seed's stub claude: add command-center to --seed`,
@@ -546,21 +619,53 @@ async function startTeamThread(daemonUrl, token, profile, deadline, parentPid, l
   return { runId: run.id, stopFile: join(dir, 'release') };
 }
 
+const LEFTOVER_SWEEP_MS = 20_000;
+const LEFTOVER_QUIET_ROUNDS = 5;
+
 /**
- * Stops what this boot spawned: the parent's tree, plus slot listeners left
- * orphaned when the parent died first (the slot was free before the spawn).
+ * Stops what this boot spawned: the parent's tree, then, round after round,
+ * whatever of this launch still runs (`launchLeftovers`): a daemon the app
+ * started while it was being stopped outlives it, so one pass is not enough.
+ * Done once nothing is found for a few seconds in a row.
  */
-async function stopWhatWeStarted(parentPid, ports) {
-  const table = readProcessTable();
-  const orphans = [ports.daemon, ports.cdp]
-    .flatMap((port) => listenerPids(port))
-    .filter((pid) => table.get(pid)?.ppid === 1);
-  const { kill } = buildKillList(table, [parentPid, ...orphans], {
-    uid: process.getuid(),
-    keep: callerProcesses(table, process.pid),
-    trustRoots: true,
-  });
-  await signalList(kill);
+export async function stopWhatWeStarted({
+  parent,
+  ports,
+  bundle,
+  profile,
+  worktree,
+  since,
+}) {
+  const deadline = Date.now() + LEFTOVER_SWEEP_MS;
+  let quiet = 0;
+  while (Date.now() < deadline && quiet < LEFTOVER_QUIET_ROUNDS) {
+    const table = readProcessTable();
+    // Node has not reaped a child with neither set, so its pid is still ours.
+    const running = parent.exitCode === null && parent.signalCode === null;
+    const roots = launchLeftovers({
+      table,
+      parentPid: running ? parent.pid : undefined,
+      listeners: [ports.daemon, ports.cdp].flatMap((port) =>
+        listenerPids(port),
+      ),
+      holders: fileHolderPids(join(profile, 'geniro.db')),
+      since,
+      marks: [worktree, bundle].filter(Boolean).map((path) => `${path}/`),
+    });
+    const { kill } = buildKillList(table, roots, {
+      uid: process.getuid(),
+      keep: callerProcesses(table, process.pid),
+      trustRoots: true,
+      bundle,
+    });
+    if (kill.length === 0) {
+      quiet += 1;
+      await pause(1000);
+      continue;
+    }
+    quiet = 0;
+    await signalList(kill);
+  }
 }
 
 async function main() {
@@ -576,6 +681,16 @@ async function main() {
 
   if (values.profile && isRealProfile(values.profile)) {
     fail(`refusing ${resolve(values.profile)}: that is a real Geniro profile`);
+  }
+  if (values.built && values.app) {
+    fail('--built and --app are two ways to run the app: pick one');
+  }
+  const mode = values.app ? 'app' : values.built ? 'built' : 'dev';
+  const bundle = values.app ? resolveAppBundle(values.app) : undefined;
+  if (values['remote-access'] && mode === 'dev') {
+    fail(
+      "--remote-access needs --built or --app: a dev stand's gateway answers the phone page 403",
+    );
   }
 
   const previous = readStandState(worktree);
@@ -619,14 +734,23 @@ async function main() {
         'run',
         'build',
         '--filter=@geniro/daemon',
+        ...(mode === 'built' ? ['--filter=@geniro/ui'] : []),
         '--output-logs=errors-only',
       ],
       {
         cwd: worktree,
         env,
         log: join(profile, 'build.log'),
-        what: 'the daemon build',
+        what: mode === 'built' ? 'the daemon and app build' : 'the daemon build',
       },
+    );
+  }
+  if (
+    mode === 'built' &&
+    !existsSync(join(worktree, 'apps', 'ui', 'out', 'main', 'index.js'))
+  ) {
+    fail(
+      'apps/ui/out/main/index.js is missing: run pnpm build in the worktree, or drop --no-build',
     );
   }
   if (!existsSync(join(worktree, 'apps', 'daemon', 'dist', 'main.js'))) {
@@ -651,25 +775,61 @@ async function main() {
       what: 'the seed',
     });
   }
+  if (seed.live) {
+    assertWorkingAgentRunnable(profile, values['working-agent']);
+  }
 
-  const out = openSync(log, 'a');
-  const child = spawn(
-    process.execPath,
-    [electronVite, 'dev', '--', `--remote-debugging-port=${ports.cdp}`],
-    {
-      cwd: join(worktree, 'apps', 'ui'),
+  const launchId = newLaunchId('stand');
+  const createdAt = new Date().toISOString();
+  const launchRecord = writeLaunchRecord({
+    launchId,
+    kind: 'stand',
+    status: 'starting',
+    mode,
+    worktree,
+    profile,
+    slot,
+    app: bundle ?? null,
+    ports: { daemon: ports.daemon, cdp: ports.cdp },
+    createdAt,
+  });
+  // The app is detached, so a signal to this script alone would leave it holding the slot's ports.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () =>
+      interrupted.abort(new Error(`interrupted by ${signal}`)),
+    );
+  }
+  if (values['real-agents']) {
+    rememberLoginProfile(worktree, profile);
+    linkStandLogins(profile);
+  }
+  let child;
+  try {
+    const out = openSync(log, 'a');
+    const run = appCommand(mode, {
+      worktree,
+      electronVite,
+      app: bundle,
+      cdpPort: ports.cdp,
+    });
+    child = spawn(run.command, run.args, {
+      cwd: run.cwd,
       env: standUiEnv(env, {
         profile,
         daemonPort: ports.daemon,
         headless: !values.headed,
         standMode,
+        launchId,
       }),
       detached: true,
       stdio: ['ignore', out, out],
-    },
-  );
-  child.unref();
-  closeSync(out);
+    });
+    child.unref();
+    closeSync(out);
+  } catch (error) {
+    removeStandLogins(profile);
+    throw markFailed(launchId, error);
+  }
   const parentPid = child.pid;
 
   try {
@@ -697,16 +857,19 @@ async function main() {
       parentPid,
       log,
     );
-    const viteUrl = await waitFor(
-      'the vite URL',
-      deadline,
-      async () => {
-        const url = parseViteUrl(readFileSync(log, 'utf8'));
-        return url && (await fetchOk(url)) ? url : null;
-      },
-      parentPid,
-      log,
-    );
+    const viteUrl =
+      mode !== 'dev'
+        ? null
+        : await waitFor(
+            'the vite URL',
+            deadline,
+            async () => {
+              const url = parseViteUrl(readFileSync(log, 'utf8'));
+              return url && (await fetchOk(url)) ? url : null;
+            },
+            parentPid,
+            log,
+          );
     const electronPid = await waitFor(
       'the CDP port',
       deadline,
@@ -730,6 +893,35 @@ async function main() {
       parentPid,
       log,
     );
+    await waitFor(
+      `the app to name launch ${launchId}`,
+      deadline,
+      async () => {
+        const proof = await rendererEval(ports.cdp, LAUNCH_PROOF_PROBE);
+        if (!proof) {
+          return null;
+        }
+        const problem = checkAppProof(
+          { launchId, ports: { cdp: ports.cdp } },
+          proof,
+        );
+        if (problem) {
+          fail(problem, { log });
+        }
+        return true;
+      },
+      parentPid,
+      log,
+    );
+    const owner = await readOwner(ports.cdp);
+    if (!owner || owner.pid !== electronPid || !owner.browserId) {
+      fail(
+        `CDP port ${ports.cdp} changed hands while the stand started (now ${owner ? `pid ${owner.pid}` : 'nothing'}, the app's was ${electronPid})`,
+      );
+    }
+    const startedTable = readProcessTable();
+    const parentStarted = startedTable.get(parentPid)?.started ?? null;
+    const daemonStarted = startedTable.get(daemon.pid)?.started ?? null;
 
     const workingThreads = seed.live
       ? await startWorkingThreads(
@@ -774,16 +966,26 @@ async function main() {
       : null;
 
     const stand = {
+      launchId,
+      launchRecord,
+      mode,
+      app: bundle ?? null,
       slot,
       worktree,
       profile,
-      standMode,
+      standMode: standMode && mode !== 'app',
+      realAgents: values['real-agents'],
       log,
-      pids: { parent: parentPid, electron: electronPid, daemon: daemon.pid },
+      pids: {
+        parent: parentPid,
+        parentStarted,
+        electron: electronPid,
+        daemon: daemon.pid,
+      },
       ports: {
         daemon: ports.daemon,
         cdp: ports.cdp,
-        vite: Number(new URL(viteUrl).port),
+        vite: viteUrl ? Number(new URL(viteUrl).port) : null,
       },
       urls: {
         vite: viteUrl,
@@ -797,8 +999,17 @@ async function main() {
       terminalsThread,
       subagentsThreads,
       teamThread,
+      drive: `node scripts/stand/cdp.mjs ${launchId}`,
       startedAt: new Date().toISOString(),
     };
+    interrupted.signal.throwIfAborted();
+    updateLaunchRecord(launchId, {
+      status: 'up',
+      owner,
+      parent: { pid: parentPid, started: parentStarted },
+      daemon: { pid: daemon.pid, started: daemonStarted },
+      upAt: stand.startedAt,
+    });
     mkdirSync(STANDS_ROOT, { recursive: true });
     writeFileSync(
       standStatePath(worktree),
@@ -806,18 +1017,46 @@ async function main() {
     );
     console.log(JSON.stringify(stand));
   } catch (error) {
-    await stopWhatWeStarted(parentPid, ports);
-    throw error;
+    try {
+      await stopWhatWeStarted({
+        parent: child,
+        ports,
+        bundle,
+        profile,
+        worktree,
+        since: createdAt,
+      });
+    } finally {
+      removeStandLogins(profile);
+    }
+    throw markFailed(launchId, error);
   }
 }
 
-main().catch((error) => {
-  console.log(
-    JSON.stringify({
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-      ...(error?.details ?? {}),
-    }),
-  );
-  process.exitCode = 1;
-});
+function markFailed(launchId, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  updateLaunchRecord(launchId, {
+    status: 'failed',
+    error: message,
+    failedAt: new Date().toISOString(),
+  });
+  const failure = error instanceof Error ? error : new Error(message);
+  failure.details = { launchId, ...(failure.details ?? {}) };
+  return failure;
+}
+
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main().catch((error) => {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error?.details ?? {}),
+      }),
+    );
+    process.exitCode = 1;
+  });
+}

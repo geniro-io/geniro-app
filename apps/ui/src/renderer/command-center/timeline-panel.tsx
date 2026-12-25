@@ -30,7 +30,6 @@ import {
 import { groupTimelineDays } from '../components/timeline-days';
 import { TimelineEventRow } from '../components/timeline-event-row';
 import { Button } from '../components/ui/button';
-import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 
@@ -99,7 +98,8 @@ function sentenceOf(event: TimelineEvent): Sentence {
 
 export interface TimelinePanelProps {
   events: readonly TimelineEvent[];
-  loading: boolean;
+  /** Older events are on their way; Load older holds its press until they land. */
+  loadingOlder: boolean;
   /** The newest page answered once; before it the panel names what loads, or the failure with Retry. */
   answered: boolean;
   error: string | null;
@@ -283,7 +283,7 @@ function TimelineRow({
 
 export function TimelinePanel({
   events,
-  loading,
+  loadingOlder,
   answered,
   error,
   hasMore,
@@ -353,9 +353,8 @@ export function TimelinePanel({
               variant="ghost"
               size="sm"
               data-slot="timeline-load-older"
-              disabled={loading}
+              busy={loadingOlder}
               onClick={onLoadOlder}>
-              {loading ? <Spinner /> : null}
               Load older
             </Button>
           </div>

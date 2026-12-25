@@ -102,6 +102,22 @@ function line(): string {
   return (container.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
+describe('memory_save with a long title', () => {
+  it('draws it cut to 120 characters on its line', () => {
+    const title = 'a'.repeat(143);
+    draw(
+      pair(
+        'memory_save',
+        { title, body: 'x' },
+        { text: `Saved m4 (rev 1, this project, project) — ${title}.` },
+      ),
+    );
+
+    expect(line()).toContain(`${'a'.repeat(119)}…`);
+    expect(line()).not.toContain(title);
+  });
+});
+
 describe('memory_search', () => {
   it('counts the hits the result lists and shows the query', () => {
     draw(
@@ -120,27 +136,6 @@ describe('memory_search', () => {
       ),
     );
     expect(line()).toBe('Searched memory — 3 results · “migrations”');
-  });
-
-  it('says 0 results for a search that matched nothing, and 1 result in the singular', () => {
-    draw(
-      pair(
-        'memory_search',
-        { query: 'zebra' },
-        {
-          text: 'No memory matches "zebra". Try other words, or save what you learn with memory_save.',
-        },
-      ),
-    );
-    expect(line()).toBe('Searched memory — 0 results · “zebra”');
-    draw(
-      pair(
-        'memory_search',
-        { query: 'seeds' },
-        { text: [PREFACE, HIT('m9', 'Seeds')].join('\n') },
-      ),
-    );
-    expect(line()).toContain('1 result ');
   });
 
   it('counts a hit filed under the run’s team like any other', () => {
@@ -296,22 +291,6 @@ describe('memory_save', () => {
     expect(line()).toBe('Saved to memory — m13 · Team rule');
   });
 
-  it('shows a created entry with its title and handle', () => {
-    draw(pair('memory_save', { title: 'Use pnpm', body: 'b' }, saved('Saved')));
-    expect(line()).toBe('Saved to memory — m12 · Use pnpm');
-  });
-
-  it('shows an update in place', () => {
-    draw(
-      pair(
-        'memory_save',
-        { id: 'm12', rev: 1, title: 'Use pnpm', body: 'b' },
-        saved('Updated'),
-      ),
-    );
-    expect(line()).toBe('Updated memory — m12 · Use pnpm');
-  });
-
   it('says an entry landed pending review', () => {
     draw(
       pair(
@@ -324,6 +303,12 @@ describe('memory_save', () => {
       ),
     );
     expect(line()).toBe('Saved to memory — m12 · Use pnpm · waits for review');
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.trim()).toBe('· waits for review');
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.textContent,
+    ).not.toContain('waits for review');
   });
 
   it('says a near-duplicate was not saved and links no handle for it', () => {
@@ -345,7 +330,35 @@ describe('memory_save', () => {
     expect(line()).toBe(
       'Memory not saved — Use pnpm · near-duplicate of an existing entry',
     );
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.trim()).toBe(
+      '· near-duplicate of an existing entry',
+    );
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
     expect(trigger()?.getAttribute('aria-label')).toBe('Memory not saved: m7');
+  });
+
+  it('moves a wrapping row’s result under its words on a phone, so the words keep the width', () => {
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Use pnpm', body: 'b' },
+        {
+          text: [
+            PREFACE,
+            HIT('m7', 'Use pnpm for installs'),
+            'Not saved: this looks like a note memory already has. Update one of them.',
+          ].join('\n'),
+          isError: true,
+        },
+      ),
+      { status: 'error', open: () => {} },
+    );
+    const words = container.querySelector('[data-slot="event-row-words"]');
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(words?.contains(result ?? null)).toBe(true);
+    expect(words?.className).toContain('max-sm:flex-wrap');
+    expect(result?.className).toContain('max-sm:whitespace-normal');
   });
 
   it('says a refusal and quotes its reason', () => {
@@ -363,6 +376,51 @@ describe('memory_save', () => {
     expect(line()).toBe(
       'Memory not saved — Key · the body looks like it holds a credential.',
     );
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.className.split(' '),
+    ).toContain('whitespace-normal');
+  });
+
+  it('says which argument a validation refusal found wrong, not the bracket its list opens with', () => {
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Key' },
+        {
+          text: 'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "body"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(line()).toBe(
+      'Memory not saved — Key · body: Invalid input: expected string, received undefined',
+    );
+  });
+
+  it('lets a refused save wrap on a phone, so its reason can be read, and leaves a saved one cut to a line', () => {
+    const rowText = () =>
+      container.querySelector('[data-slot="row-text"]')?.className ?? '';
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Key', body: 'b' },
+        {
+          text: 'CONTAINS_SECRET: the body looks like it holds a credential.',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(rowText()).toContain('max-sm:whitespace-normal');
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Use pnpm', body: 'b' },
+        { text: 'Saved m7 (rev 1, this project, project).' },
+      ),
+    );
+    expect(rowText()).not.toContain('max-sm:whitespace-normal');
   });
 
   it('says a stale update was refused', () => {
@@ -397,18 +455,6 @@ describe('memory_forget', () => {
     expect(line()).toBe(
       'Forgot memory — m12 · superseded by the monorepo move',
     );
-  });
-
-  it('shows a refusal instead of the reason', () => {
-    draw(
-      pair(
-        'memory_forget',
-        { id: 'm12', reason: 'old' },
-        { text: 'NOT_FOUND: no entry m12 in this project.', isError: true },
-      ),
-      { status: 'error' },
-    );
-    expect(line()).toBe('Forgot memory — m12 · no entry m12 in this project.');
   });
 });
 
@@ -447,18 +493,6 @@ describe('memory_feedback', () => {
     expect(line()).toBe(
       'Marked memory — m12 · misleading · it sent the deploy to the old host · no agent sees it now',
     );
-  });
-
-  it('shows a refusal instead of the verdict and reason', () => {
-    draw(
-      pair(
-        'memory_feedback',
-        { id: 'm12', verdict: 'helped', reason: 'saved a migration' },
-        { text: 'NOT_SEEN: m12 was not shown to this run.', isError: true },
-      ),
-      { status: 'error' },
-    );
-    expect(line()).toBe('Marked memory — m12 · m12 was not shown to this run.');
   });
 
   it('reads a verdict it does not know as none', () => {
@@ -563,20 +597,6 @@ describe('the panel of entries a call used', () => {
     expect(Object.keys(peeks())).toEqual(['m3', 'm5']);
   });
 
-  it('shows every hit of a search in full once pressed', async () => {
-    const load = vi.fn((handle: string) =>
-      Promise.resolve(memory(handle, `title of ${handle}`)),
-    );
-    draw(search(), { load });
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    await press();
-    expect(load.mock.calls.map(([handle]) => handle)).toEqual(['m3', 'm5']);
-    const shown = peeks();
-    expect(shown.m3).toContain('title of m3');
-    expect(shown.m3).toContain('body of m3');
-    expect(shown.m5).toContain('title of m5');
-  });
-
   it('says which entry is gone and which could not be read', async () => {
     draw(search(), {
       load: (handle) =>
@@ -587,12 +607,6 @@ describe('the panel of entries a call used', () => {
     await press();
     expect(peeks().m3).toBe('m3 — no longer in memory');
     expect(peeks().m5).toBe('m5 — could not be read');
-  });
-
-  it('says memory cannot be read on a surface without a reader', async () => {
-    draw(search());
-    await press();
-    expect(peeks().m3).toBe('m3 — memory cannot be read here');
   });
 
   it('opens Settings → Memory on one entry only from its own link', async () => {

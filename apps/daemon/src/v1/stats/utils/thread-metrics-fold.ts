@@ -34,6 +34,11 @@ export function foldThreadMetrics(
     input.runs.filter((run) => run.metrics === true).map((run) => run.runId),
   );
   const measuredRuns = measured.size;
+  const measuredWithGoals = new Set(
+    input.goals
+      .map((goal) => goal.runId)
+      .filter((runId) => measured.has(runId)),
+  ).size;
   const goals = input.goals.filter((goal) => runIds.has(goal.runId));
 
   const goalsByRun = new Map<string, GoalLedgerRow[]>();
@@ -84,13 +89,9 @@ export function foldThreadMetrics(
       dropped: goals.length - counted.length,
       open: goals.filter((goal) => goal.status === 'open').length,
       achievedShare: counted.length === 0 ? null : achieved / counted.length,
-      runsWithGoals: goalsByRun.size,
+      runsWithGoals: measuredWithGoals,
       measuredRuns,
-      coverage:
-        measuredRuns === 0
-          ? null
-          : [...goalsByRun.keys()].filter((runId) => measured.has(runId))
-              .length / measuredRuns,
+      coverage: measuredRuns === 0 ? null : measuredWithGoals / measuredRuns,
     },
     outcomes,
     ...toolFigures(input.toolCalls.filter((row) => runIds.has(row.runId))),

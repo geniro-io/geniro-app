@@ -214,7 +214,7 @@ export function seedCursorProfile(seed: CursorProfileSeed): string {
     // its user no card at all, so it fails instead.
     removeCursorProfile(dir);
     throw new Error(
-      'cursor: could not write the turn profile that makes the agent ask before running tools',
+      'Cursor: could not write the turn profile that makes the agent ask before running tools',
     );
   }
   if (seed.sessionStoreDir !== undefined) {

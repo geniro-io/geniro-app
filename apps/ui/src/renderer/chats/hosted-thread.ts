@@ -6,6 +6,7 @@ import type { ThreadIdentity } from '../components/thread-head';
 import type { PullRequestGroup } from './composer-shelf';
 import type { MonitorGroup } from './monitor-list';
 import type { ManagerNotices } from './use-manager-notices';
+import type { WaitingItemsStore } from './waiting-items-context';
 import type { WorkingThread } from './working-threads-card';
 
 /**
@@ -20,6 +21,14 @@ export interface ShelfRoster {
   /** Read the threads' monitors again, as the Monitors chip opens. */
   refreshMonitors: () => void;
   pullRequests: readonly PullRequestGroup[];
+  /** Read the threads' pull requests again unless read lately, as the Pull requests chip opens. */
+  refreshPullRequests: () => void;
+}
+
+/** One message of a thread: where a jump lands. */
+export interface ThreadMessage {
+  runId: string;
+  seq: number;
 }
 
 /**
@@ -62,9 +71,16 @@ export interface HostedThread {
   hideRunSettings?: boolean;
   /**
    * Which stored queue is this surface's, stable across closing and reopening
-   * it, so a message queued before it closed goes out once it is back.
+   * it. A queue of a surface without {@link queueRunId} goes out only once
+   * the surface is back.
    */
   queueScope: string;
+  /**
+   * The thread this surface writes to, when what it queued must go out though
+   * the surface is closed: the chat screen takes the queue over and gives it
+   * back on return.
+   */
+  queueRunId?: string;
   /** The surface's own controls, drawn at the end of the thread's header. */
   headerActions?: (controls: { discard: (() => void) | null }) => ReactNode;
   /** What an empty conversation says it is for. */
@@ -86,8 +102,13 @@ export interface HostedThread {
   threadReports?: ReadonlyMap<string, string>;
   /** The conversation is the command center's manager, whose transcript draws review-item cards. */
   commandCenterManager?: boolean;
+  /** A message to bring on show once the conversation is drawn; told back through `onMessageTaken`. */
+  showMessage?: ThreadMessage | null;
+  onMessageTaken?: () => void;
   /** Open Settings → Memory → Clean up on its Conflicts tab, for the manager's conflicts card. */
   onOpenMemoryConflicts?: () => void;
   /** The manager chat's notices and Done dismissals, read by the command center — see `useManagerNotices`. */
   managerNotices?: ManagerNotices;
+  /** What waits on the user's review, read by the command center — see `useWaitingItems`. */
+  waitingItems?: WaitingItemsStore | null;
 }

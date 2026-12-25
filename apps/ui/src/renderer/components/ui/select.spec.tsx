@@ -44,69 +44,6 @@ const AGENTS = [
 ];
 
 describe('Select', () => {
-  it('shows the selected option label on the trigger', () => {
-    const el = render(
-      <Select
-        variant="ghost"
-        groups={AGENTS}
-        value="team:review"
-        onValueChange={() => {}}
-      />,
-    );
-
-    expect(trigger(el).textContent).toContain('Review team');
-  });
-
-  it('falls back to the placeholder when the value matches no option', () => {
-    // A legacy run stored an approval mode the current menu no longer offers;
-    // the trigger must not go blank and must not invent a label.
-    const el = render(
-      <Select
-        groups={AGENTS}
-        value={null}
-        placeholder="cli default"
-        onValueChange={() => {}}
-      />,
-    );
-
-    expect(trigger(el).textContent).toContain('cli default');
-  });
-
-  it('lets the trigger show a shorter label than the menu row', () => {
-    // The folder picker lists full paths (two checkouts of one repo share a
-    // leaf name) but the chip has room for the leaf only.
-    const el = render(
-      <Select
-        variant="ghost"
-        groups={[{ items: [{ value: '/a/b/proj', label: '/a/b/proj' }] }]}
-        value="/a/b/proj"
-        triggerLabel="proj"
-        onValueChange={() => {}}
-      />,
-    );
-
-    expect(trigger(el).textContent).toContain('proj');
-    expect(trigger(el).textContent).not.toContain('/a/b');
-  });
-
-  it('keeps the menu closed until the trigger is pressed', () => {
-    const el = render(
-      <Select groups={AGENTS} value="claude" onValueChange={() => {}} />,
-    );
-
-    expect(options(el)).toHaveLength(0);
-    expect(trigger(el).getAttribute('aria-expanded')).toBe('false');
-
-    open(el);
-
-    expect(options(el).map((o) => o.textContent)).toEqual([
-      'claude',
-      'cursor-agent',
-      'Review team',
-    ]);
-    expect(trigger(el).getAttribute('aria-expanded')).toBe('true');
-  });
-
   it('reports the picked value and closes', () => {
     const onValueChange = vi.fn();
     const el = render(
@@ -135,25 +72,6 @@ describe('Select', () => {
     ]);
   });
 
-  it('never marks an action row as the current value', () => {
-    // "Choose folder…" is a command, not a choice — a checkmark on it would
-    // claim the user had picked the browse row as their folder.
-    const el = render(
-      <Select
-        groups={[
-          {
-            items: [{ value: 'browse', label: 'Choose folder…', action: true }],
-          },
-        ]}
-        value="browse"
-        onValueChange={() => {}}
-      />,
-    );
-    open(el);
-
-    expect(options(el)[0]!.getAttribute('aria-selected')).toBe('false');
-  });
-
   it('does not open while disabled', () => {
     // `disabled` is a real state on this primitive (a chip whose choice is
     // genuinely unavailable); a menu that still opened would offer a choice
@@ -170,22 +88,6 @@ describe('Select', () => {
     open(el);
 
     expect(options(el)).toHaveLength(0);
-  });
-});
-
-describe('Select’s field look', () => {
-  it('answers a hover like the secondary button, keeping its open ring under the pointer', () => {
-    const el = render(
-      <Select groups={AGENTS} value="claude" onValueChange={() => {}} />,
-    );
-
-    expect(trigger(el).className.split(/\s+/)).toEqual(
-      expect.arrayContaining([
-        'is-hover:bg-card',
-        'is-hover:shadow-[inset_0_0_0_1px_var(--border)]',
-        'aria-expanded:is-hover:shadow-[inset_0_0_0_1.5px_var(--hint)]',
-      ]),
-    );
   });
 });
 

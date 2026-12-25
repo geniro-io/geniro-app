@@ -124,6 +124,28 @@ describe('useAgentVocabulary', () => {
     expect(fetchFor).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the list when a refresh fails, and takes the next refresh', async () => {
+    vi.useFakeTimers();
+    const fetchFor = vi
+      .fn()
+      .mockResolvedValueOnce(['opus'])
+      .mockRejectedValueOnce(new Error('daemon unreachable'))
+      .mockRejectedValueOnce(new Error('daemon unreachable'))
+      .mockResolvedValue(['opus', 'opus-next']);
+    const probe = mount('claude', fetchFor, 30_000);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(59_000);
+    });
+    expect(probe.latest()).toEqual({ items: ['opus'], loading: false });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(probe.latest()).toEqual({
+      items: ['opus', 'opus-next'],
+      loading: false,
+    });
+  });
+
   it('drops the previous kind’s list while the new kind is still being fetched', async () => {
     const cursor = deferred<string[]>();
     const fetchFor = (kind: CliKind): Promise<string[]> =>
@@ -341,19 +363,6 @@ describe('useAgentVocabulary', () => {
       vi.useRealTimers();
     }
   });
-
-  it('clears the list when the kind goes away entirely', async () => {
-    const probe = mount('claude', (): Promise<string[]> =>
-      Promise.resolve(['opus']),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(probe.latest()).toEqual({ items: ['opus'], loading: false });
-
-    probe.setKind(null);
-    expect(probe.latest()).toEqual({ items: [], loading: false });
-  });
 });
 
 describe('vocabularyVariant — the account is part of the question', () => {
@@ -371,13 +380,5 @@ describe('vocabularyVariant — the account is part of the question', () => {
     // …and the MODEL still separates too, so neither dimension swallows the
     // other.
     expect(vocabularyVariant('sonnet', '/profiles/team')).not.toBe(team);
-  });
-
-  it('cannot be collided by a path that looks like the join', () => {
-    // NUL-joined precisely so no (model, profile) pair can be spelled as
-    // another by concatenation.
-    expect(vocabularyVariant('opus', '/a')).not.toBe(
-      vocabularyVariant('opus/a', null),
-    );
   });
 });

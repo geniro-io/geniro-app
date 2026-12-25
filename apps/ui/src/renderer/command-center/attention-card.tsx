@@ -20,7 +20,7 @@ function RequestBody({
   onAnswer,
 }: {
   request: OpenRequest;
-  kind: 'question' | 'approval';
+  kind: 'question' | 'approval' | 'unsent';
   onAnswer: AnswerRequest;
 }): React.JSX.Element {
   const known = useThreadIdentity(request.runId);
@@ -75,7 +75,7 @@ function ReviewBody({
 /**
  * One gallery card: a question or approval answered the way its thread
  * answers it, under the Inbox's status line; a finished, needs-decision or
- * failed thread as the Inbox's own thread card; a review item with its
+ * failed thread, or one whose Reply did not go out, as the Inbox's own thread card; a review item with its
  * Settings row; a Settings notice.
  */
 export function AttentionCardBody({
@@ -91,6 +91,7 @@ export function AttentionCardBody({
   switch (card.kind) {
     case 'question':
     case 'approval':
+    case 'unsent':
       return (
         <RequestBody
           request={card.request}
@@ -101,10 +102,11 @@ export function AttentionCardBody({
     case 'decision':
     case 'finished':
     case 'failed':
+    case 'unsent-reply':
       return (
         <InboxThreadCard
           cardKey={card.key}
-          kind={card.kind}
+          kind={card.kind === 'unsent-reply' ? 'unsent' : card.kind}
           card={card.card}
           onRetry={onRetry}
         />

@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
+import {
   MILESTONE_TEXT_MAX_CHARS,
   type MilestoneInput,
   MilestoneKindSchema,
@@ -9,6 +13,8 @@ import {
 import type { HostSinkUnavailable } from '../../../agents/services/host-sink.broker';
 import { hasHiddenText } from '../../../agents/utils/hidden-text';
 import { readToolArgs } from '../tool-args';
+
+export const MILESTONE_SYNONYMS: ArgSynonyms = { title: 'text' };
 
 const MilestoneArgsSchema = z
   .object({
@@ -29,7 +35,10 @@ const MilestoneArgsSchema = z
 export function readMilestone(
   args: Record<string, unknown>,
 ): MilestoneInput | { error: string } {
-  const read = readToolArgs(MilestoneArgsSchema, args);
+  const renamed = applyArgSynonyms(args, MILESTONE_SYNONYMS);
+  const read = renamed.ok
+    ? readToolArgs(MilestoneArgsSchema, renamed.args)
+    : renamed;
   if (!read.ok) {
     return { error: read.error };
   }

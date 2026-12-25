@@ -21,19 +21,21 @@ export function HeldRunsDialog({
   answering,
   error,
   onAnswer,
+  onDismiss,
 }: {
   open: boolean;
   runs: readonly HeldRun[];
   answering: boolean;
   error: string | null;
   onAnswer: (continueRunIds: string[], declineRunIds: string[]) => void;
+  onDismiss: () => void;
 }): React.JSX.Element | null {
   const continueAllRef = React.useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       open={open}
-      onClose={() => undefined}
-      dismissible={false}
+      onClose={onDismiss}
+      dismissible={!answering}
       initialFocus={continueAllRef}
       title={titleFor(runs)}>
       <HeldRunsChoice
@@ -61,6 +63,17 @@ function HeldRunsChoice({
   onAnswer: (continueRunIds: string[], declineRunIds: string[]) => void;
 }): React.JSX.Element {
   const [choosing, setChoosing] = React.useState(false);
+  const [pressed, setPressed] = React.useState<
+    'all' | 'selected' | 'none' | null
+  >(null);
+  const answer = (
+    which: 'all' | 'selected' | 'none',
+    continueRunIds: string[],
+    declineRunIds: string[],
+  ): void => {
+    setPressed(which);
+    onAnswer(continueRunIds, declineRunIds);
+  };
   const leftChoosing = React.useRef(false);
   React.useEffect(() => {
     if (!choosing && leftChoosing.current) {
@@ -123,13 +136,19 @@ function HeldRunsChoice({
           <>
             <Button
               variant="outline"
+              className="max-sm:h-touch"
               disabled={answering}
               onClick={() => setChoosing(false)}>
               Back
             </Button>
             <Button
-              disabled={answering || continueIds.length === 0}
-              onClick={() => onAnswer(continueIds, declineIds)}>
+              className="max-sm:h-touch"
+              busy={answering && pressed === 'selected'}
+              disabled={
+                (answering && pressed !== 'selected') ||
+                continueIds.length === 0
+              }
+              onClick={() => answer('selected', continueIds, declineIds)}>
               Continue selected ({continueIds.length})
             </Button>
           </>
@@ -137,20 +156,25 @@ function HeldRunsChoice({
           <>
             <Button
               variant="outline"
-              disabled={answering}
-              onClick={() => onAnswer([], allIds)}>
+              className="max-sm:h-touch"
+              busy={answering && pressed === 'none'}
+              disabled={answering && pressed !== 'none'}
+              onClick={() => answer('none', [], allIds)}>
               Don't continue
             </Button>
             <Button
               variant="outline"
+              className="max-sm:h-touch"
               disabled={answering}
               onClick={() => setChoosing(true)}>
               Choose…
             </Button>
             <Button
               ref={continueAllRef}
-              disabled={answering}
-              onClick={() => onAnswer(allIds, [])}>
+              className="max-sm:h-touch"
+              busy={answering && pressed === 'all'}
+              disabled={answering && pressed !== 'all'}
+              onClick={() => answer('all', allIds, [])}>
               Continue all
             </Button>
           </>

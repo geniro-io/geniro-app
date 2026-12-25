@@ -1,5 +1,3 @@
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -21,7 +19,7 @@ import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
-import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { eventLoopSlicer, yieldToEventLoop } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
 import { readNodeSessions } from '../utils/node-sessions';
 import { effectiveAccountDir } from '../utils/plan-limits-ledger';
@@ -328,7 +326,13 @@ export class PolledSpendService implements OnModuleInit {
     }
     try {
       const states = await this.nodeStates.listByRun(runId, this.em.fork());
-      if (states.some((state) => this.pollsSpend(state.agentKind))) {
+      if (
+        states.some(
+          (state) =>
+            this.pollsSpend(state.agentKind) ||
+            (state.polledSpend ?? null) !== null,
+        )
+      ) {
         return true;
       }
       // A pooled member is stamped with pool member 1 while one of its other ones
@@ -747,21 +751,20 @@ export class PolledSpendService implements OnModuleInit {
       rows.map((row) => row.id),
       em,
     );
+    const slice = eventLoopSlicer();
     for (const row of rows) {
-      await yieldToEventLoop();
+      await slice();
       const byNode = new Map<string, NodeTarget>();
       const runProfiles = profiles.get(row.id) ?? NO_PROFILES;
       for (const state of await this.nodeStates.listByRun(row.id, em)) {
-        // A team's member on another CLI holds a session id from THAT CLI's
-        // store, which this account has never heard of — never offer it. A
-        // pooled member is this CLI's when any of its pool members is.
-        if (
-          row.agentKind !== kind &&
-          state.agentKind !== kind &&
-          !(runProfiles.pools.get(state.memberId) ?? []).some(
+        // A pooled member is this CLI's when any of its pool members is.
+        const runsOnIt =
+          row.agentKind === kind ||
+          state.agentKind === kind ||
+          (runProfiles.pools.get(state.memberId) ?? []).some(
             (profile) => profile?.agentKind === kind,
-          )
-        ) {
+          );
+        if (!runsOnIt && (state.polledSpend ?? null) === null) {
           continue;
         }
         const target: NodeTarget = {
@@ -772,6 +775,12 @@ export class PolledSpendService implements OnModuleInit {
           accounts: this.accountsOf(kind, row, state, runProfiles),
         };
         targets.set(`${row.id}\u0000${state.memberId}`, target);
+        // A member on another CLI holds session ids from THAT CLI's store,
+        // which this account has never heard of — never offered. One that moved
+        // off this CLI still answers for the conversations its ledger holds.
+        if (!runsOnIt) {
+          continue;
+        }
         byNode.set(state.memberId, target);
         // EVERY conversation the member held, not only the one it would resume:
         // each call to a member is a conversation of its own and a compaction

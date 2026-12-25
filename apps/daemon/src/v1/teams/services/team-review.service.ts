@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
 import type { ReviewSendWire } from '../../agents/chat.types';
-import { ReviewCommentsService } from '../../agents/services/review-comments.service';
+import {
+  ReviewCommentsService,
+  type ReviewSendInput,
+} from '../../agents/services/review-comments.service';
 import { TeamExecutorService } from './team-executor.service';
 
 /**
@@ -17,10 +20,7 @@ export class TeamReviewService {
     private readonly executor: TeamExecutorService,
   ) {}
 
-  send(
-    runId: string,
-    input: { clientMessageId: string; note: string | null },
-  ): Promise<ReviewSendWire> {
+  send(runId: string, input: ReviewSendInput): Promise<ReviewSendWire> {
     return this.reviews.send(runId, input, (message) =>
       this.executor.sendMessage(
         runId,

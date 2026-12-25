@@ -1,5 +1,9 @@
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { recordSentStatements } from '../../../db/__tests__/sent-statements';
+import { tempDir } from '../../agents/__tests__/temp-dir';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -82,8 +86,8 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
   let counterDao: UsageCounterDao;
   let registry: UsageRegistryService;
 
-  beforeEach(async () => {
-    db = await systemAnalysisDb();
+  async function open(dbName?: string): Promise<void> {
+    db = await systemAnalysisDb(dbName);
     const em = db.em.fork();
     counterDao = new UsageCounterDao(db.em);
     registry = new UsageRegistryService(counterDao);
@@ -117,7 +121,9 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       ),
       new ScriptTurnsService(db.em, new MetricLedgerDao(em)),
     );
-  });
+  }
+
+  beforeEach(() => open());
 
   it('freezes aggregate instruction health even for an empty period', async () => {
     const { digest } = await digests.build(PERIOD, USER_THREADS);
@@ -360,6 +366,79 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     ]);
   });
 
+  it('counts a refusal inside a script once as an incident from the rows the ledger and the transcript hold, and keeps the script’s own error apart', async () => {
+    const refusal = 'a pointer needs `subject`: what it is about';
+    const resultRow = (id: string, result: string, extra: object = {}) =>
+      JSON.stringify({ id, result, isError: true, ...extra });
+    const executeAnswer = (kind: string, message: string) =>
+      JSON.stringify({ logs: [], calls: 1, error: { kind, message } });
+    await db.seedRun('c0cdd2ef', { updatedAt: AT });
+    await db.seedItem('c0cdd2ef', 9537, AT, {
+      kind: 'tool_result',
+      role: 'tool',
+      payload: resultRow('toolu_a#1', refusal, { parentCallId: 'toolu_a' }),
+    });
+    await db.seedItem('c0cdd2ef', 9538, AT, {
+      kind: 'tool_result',
+      role: 'tool',
+      payload: resultRow('toolu_a', executeAnswer('tool', refusal)),
+    });
+    await db.seedToolCall('c0cdd2ef', AT, 'pointer', 'geniro', 9537);
+    await db.seedToolCall('c0cdd2ef', AT, 'execute', 'geniro', 9538);
+    await db.seedRun('6e0eaeae', { updatedAt: AT });
+    await db.seedItem('6e0eaeae', 1685, AT, {
+      kind: 'tool_result',
+      role: 'tool',
+      payload: resultRow(
+        'toolu_b',
+        executeAnswer('calls', 'the script made more than 200 calls'),
+      ),
+    });
+    await db.seedToolCall('6e0eaeae', AT, 'execute', 'geniro', 1685);
+
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
+
+    expect(digest.totals.failedToolCalls).toBe(3);
+    expect(digest.geniroIncidents).toEqual({
+      rawFailedCalls: 3,
+      incidents: 2,
+      groups: 2,
+      rows: [
+        {
+          rootTool: 'pointer',
+          errorCode: null,
+          signature: 'a pointer needs <q>: what it is about',
+          incidents: 1,
+          calls: 2,
+          threads: 1,
+          readable: true,
+          example: { runId: 'c0cdd2ef', seq: 9537 },
+          wrapperSeq: 9538,
+          error: refusal,
+        },
+        {
+          rootTool: 'execute',
+          errorCode: 'calls',
+          signature: 'the script made more than # calls',
+          incidents: 1,
+          calls: 1,
+          threads: 1,
+          readable: true,
+          example: { runId: '6e0eaeae', seq: 1685 },
+          wrapperSeq: null,
+          error: 'the script made more than 200 calls',
+        },
+      ],
+    });
+    expect(
+      digest.geniroToolErrors?.map((error) => [error.tool, error.count]),
+    ).toEqual([
+      ['execute', 1],
+      ['execute', 1],
+      ['pointer', 1],
+    ]);
+  });
+
   it("pins geniro's own threads beside the 30 user threads, though every user thread has more failed calls than the cap", async () => {
     const rows: object[] = [];
     for (let index = 0; index <= USER_THREADS; index++) {
@@ -464,20 +543,108 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     });
   });
 
-  it('yields the event loop while it reads the transcripts of several candidates', async () => {
-    for (const runId of ['r1', 'r2', 'r3']) {
-      await db.seedRun(runId, { updatedAt: AT });
-      await db.seedItem(runId, 0, AT);
-      await db.seedFlag(runId, 'work', AT);
+  it('counts push-back and declined approvals without reading a tool row or an agent message', async () => {
+    await db.seedRun('busy', { updatedAt: AT });
+    await db.seedFlag('busy', 'work', AT);
+    const rows: Partial<Item>[] = [
+      { kind: 'turn_complete', role: null, payload: '{}' },
+      {
+        kind: 'tool_call',
+        payload: JSON.stringify({ id: 't1', name: 'Bash' }),
+      },
+      {
+        kind: 'tool_result',
+        role: null,
+        payload: JSON.stringify({ id: 't1', isError: true, result: 'boom' }),
+      },
+      { role: 'assistant', payload: JSON.stringify({ text: 'Done.' }) },
+      { role: 'user', payload: JSON.stringify({ text: 'no, that is wrong' }) },
+      {
+        kind: 'approval_verdict',
+        role: null,
+        payload: JSON.stringify({ allow: false }),
+      },
+    ];
+    for (const [seq, extra] of rows.entries()) {
+      await db.seedItem('busy', seq, AT, extra);
     }
-    let turnTaken = false;
-    setImmediate(() => {
-      turnTaken = true;
-    });
+    const { sent, stop } = await recordSentStatements(db.orm);
 
     const { digest } = await digests.build(PERIOD, USER_THREADS);
+    stop();
 
-    expect(digest.threads).toHaveLength(3);
-    expect(turnTaken).toBe(true);
+    expect(
+      digest.threads.find((thread) => thread.runId === 'busy')?.signals,
+    ).toMatchObject({ corrections: 1, refusedApprovals: 1 });
+    const itemReads = sent.filter((statement) =>
+      /from [`"]items[`"]/.test(statement.sql),
+    );
+    expect(itemReads.length).toBeGreaterThan(0);
+    expect(
+      itemReads.filter((statement) =>
+        statement.params.some(
+          (param) => param === 'tool_call' || param === 'tool_result',
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      itemReads.filter(
+        (statement) =>
+          statement.params.includes('message') &&
+          !statement.params.includes('user'),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a period's threads without one transcript statement on the daemon's own connection", async () => {
+    await db.close();
+    await open(join(tempDir('system-digest-'), 'geniro.db'));
+    for (const runId of ['r1', 'r2', 'r3']) {
+      await db.seedRun(runId, { updatedAt: AT });
+      const rows: Partial<Item>[] = [
+        { kind: 'turn_complete', role: null, payload: '{}' },
+        {
+          role: 'user',
+          payload: JSON.stringify({ text: 'no, that is wrong' }),
+        },
+        {
+          kind: 'approval_verdict',
+          role: null,
+          payload: JSON.stringify({ allow: false }),
+        },
+        {
+          kind: 'tool_result',
+          role: null,
+          payload: JSON.stringify({ id: 't1', isError: true, result: runId }),
+        },
+      ];
+      for (const [seq, extra] of rows.entries()) {
+        await db.seedItem(runId, seq, AT, extra);
+      }
+      await db.seedToolCall(runId, AT, 'call_agent', 'geniro', 3);
+    }
+    const { sent, stop } = await recordSentStatements(db.orm);
+
+    const gathered = await digests.gather(PERIOD);
+    stop();
+
+    expect(
+      gathered.candidates.map(({ runId, corrections, refusedApprovals }) => ({
+        runId,
+        corrections,
+        refusedApprovals,
+      })),
+    ).toEqual(
+      ['r1', 'r2', 'r3'].map((runId) => ({
+        runId,
+        corrections: 1,
+        refusedApprovals: 1,
+      })),
+    );
+    expect(
+      gathered.candidates.map(({ failedTools }) => failedTools[0]?.error),
+    ).toEqual(['r1', 'r2', 'r3']);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.filter(({ sql }) => /[`"]items[`"]/.test(sql))).toEqual([]);
   });
 });

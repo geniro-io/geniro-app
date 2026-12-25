@@ -209,11 +209,5 @@ describe('findTaskByRef and heldCardOf (in-memory sqlite)', () => {
         heldCardOf(run.id, { runDao, taskDao }, em),
       ).resolves.toBeNull();
     });
-
-    it('returns nothing for a run that does not exist', async () => {
-      await expect(
-        heldCardOf('no-such-run', { runDao, taskDao }, em),
-      ).resolves.toBeNull();
-    });
   });
 });

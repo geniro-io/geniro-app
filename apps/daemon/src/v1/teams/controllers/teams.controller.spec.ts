@@ -2,12 +2,52 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { type ExecutionContext } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  REMOTE_VIA_HEADER,
+  REMOTE_VIA_VALUE,
+} from '../../../auth/remote-marker';
 import type { RunDao } from '../../agents/dao/run.dao';
 import { AvatarStoreService } from '../services/avatar-store.service';
 import { MAX_AVATAR_BYTES } from '../teams.types';
 import { TeamsController } from './teams.controller';
+
+describe('who may name a file of the Mac for a team', () => {
+  function passes(
+    route: 'import' | 'export' | 'create',
+    headers: Record<string, string>,
+  ): boolean {
+    const guards = (Reflect.getMetadata(
+      GUARDS_METADATA,
+      TeamsController.prototype[route],
+    ) ?? []) as (new () => {
+      canActivate: (context: ExecutionContext) => boolean;
+    })[];
+    const context = {
+      switchToHttp: () => ({ getRequest: () => ({ headers }) }),
+    } as unknown as ExecutionContext;
+    return guards.every((guard) => new guard().canActivate(context));
+  }
+
+  const PAIRED = { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };
+
+  it.each(['import', 'export'] as const)(
+    'refuses %s from a paired device and lets the Mac through',
+    (route) => {
+      expect(() => passes(route, PAIRED)).toThrow(
+        expect.objectContaining({ statusCode: 403, errorCode: 'DESKTOP_ONLY' }),
+      );
+      expect(passes(route, {})).toBe(true);
+    },
+  );
+
+  it('still lets a paired device create a team, which names no file', () => {
+    expect(passes('create', PAIRED)).toBe(true);
+  });
+});
 
 describe('POST /v1/teams/runs/:runId/actions/:seq/press|dismiss', () => {
   function actionController() {
@@ -194,25 +234,6 @@ describe('team avatar routes', () => {
   });
 });
 
-describe('GET /v1/teams/project-cli-profiles/:projectId', () => {
-  it('hands the project to the overlay service and answers what it computed', async () => {
-    const profiles = {
-      folder: '/work/app',
-      profiles: [{ agentKind: 'claude' as const, dir: null }],
-    };
-    const overlays = { cliProfilesForProject: vi.fn(async () => profiles) };
-    const controller = Object.create(
-      TeamsController.prototype,
-    ) as TeamsController;
-    Object.assign(controller, { overlays });
-
-    await expect(controller.listProjectCliProfiles('p1')).resolves.toEqual(
-      profiles,
-    );
-    expect(overlays.cliProfilesForProject).toHaveBeenCalledWith('p1');
-  });
-});
-
 describe('POST /v1/teams/runs/:runId/messages', () => {
   it('hands the press trace and the queue’s wait for a sign-in to the executor, behind no stored text or review', async () => {
     const executor = { sendMessage: vi.fn(async () => ({ id: 'item-1' })) };
@@ -232,6 +253,7 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       clientMessageId: 'cm-1',
       pressTrace,
       waitForAnswer: true,
+      resends: ['d-1'],
     });
 
     expect(executor.sendMessage).toHaveBeenCalledWith(
@@ -244,6 +266,32 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       undefined,
       pressTrace,
       true,
+      ['d-1'],
+    );
+  });
+
+  it('hands a message to a call the "not sent" message it sends again, behind no stored text', async () => {
+    const executor = { sendCallMessage: vi.fn(async () => ({ id: 'item-1' })) };
+    const controller = Object.create(
+      TeamsController.prototype,
+    ) as TeamsController;
+    Object.assign(controller, { executor });
+
+    await controller.sendCallMessage('run-w', 'poet', 'call-1', {
+      text: 'hello',
+      clientMessageId: 'cm-1',
+      resends: ['d-1'],
+    });
+
+    expect(executor.sendCallMessage).toHaveBeenCalledWith(
+      'run-w',
+      'poet',
+      'call-1',
+      'hello',
+      undefined,
+      'cm-1',
+      undefined,
+      ['d-1'],
     );
   });
 });

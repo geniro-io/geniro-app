@@ -13,7 +13,9 @@ import { app } from 'electron';
 import {
   applySettingsDeepPatch,
   type CodeModeBridgesSettings,
+  type CommitAttributionSettings,
   DEFAULT_CODE_MODE_BRIDGES,
+  DEFAULT_COMMIT_ATTRIBUTION,
   DEFAULT_KNOWLEDGE,
   DEFAULT_LESSONS,
   DEFAULT_MEMORY,
@@ -21,6 +23,7 @@ import {
   DEFAULT_SEMANTIC_SEARCH,
   DEFAULT_SETTINGS,
   DEFAULT_SHARING,
+  DEFAULT_VOICE_INPUT,
   type KnowledgeSettings,
   type LessonsSettings,
   MAX_CONFIG_PROFILES,
@@ -35,15 +38,18 @@ import {
   type SettingsDeepPatch,
   type ShareDestination,
   type SharingSettings,
+  type VoiceInputSettings,
 } from '../shared/contracts';
+import { DICTATION_WORDS_MAX } from '../shared/dictation';
+import { MAX_SHARE_DESTINATIONS } from '../shared/share-destination';
 import {
   autoRevokeAfterDaysSchema,
   cliKindSchema,
   codeModeBridgesSchema,
+  commitAttributionSchema,
   knowledgeSchema,
   lessonChoiceSchema,
   lessonsSchema,
-  MAX_SHARE_DESTINATIONS,
   memorySchema,
   resourceAlertsSchema,
   semanticSearchSchema,
@@ -51,6 +57,7 @@ import {
   settingsPatchSchema,
   shareDestinationSchema,
   shareSignInSchema,
+  voiceInputSchema,
 } from './ipc-schemas';
 import {
   SETTINGS_VERSION,
@@ -151,12 +158,20 @@ export function readSettings(): Settings {
         salvaged[key] = salvageMemory(record[key]);
         continue;
       }
+      if (key === 'commitAttribution') {
+        salvaged[key] = salvageCommitAttribution(record[key]);
+        continue;
+      }
       if (key === 'codeModeBridges') {
         salvaged[key] = salvageCodeModeBridges(record[key]);
         continue;
       }
       if (key === 'semanticSearch') {
         salvaged[key] = salvageSemanticSearch(record[key]);
+        continue;
+      }
+      if (key === 'voiceInput') {
+        salvaged[key] = salvageVoiceInput(record[key]);
         continue;
       }
       if (key === 'lessons') {
@@ -328,6 +343,27 @@ function salvageCodeModeBridges(value: unknown): CodeModeBridgesSettings {
   };
 }
 
+/** Commit marking field by field: one bad value keeps the others. */
+function salvageCommitAttribution(value: unknown): CommitAttributionSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_COMMIT_ATTRIBUTION;
+  }
+  const record = value as Record<string, unknown>;
+  const { shape } = commitAttributionSchema;
+  return {
+    mode: shape.mode.catch(DEFAULT_COMMIT_ATTRIBUTION.mode).parse(record.mode),
+    nameTemplate: shape.nameTemplate
+      .catch(DEFAULT_COMMIT_ATTRIBUTION.nameTemplate)
+      .parse(record.nameTemplate),
+    addressTemplate: shape.addressTemplate
+      .catch(DEFAULT_COMMIT_ATTRIBUTION.addressTemplate)
+      .parse(record.addressTemplate),
+    agentTrailer: shape.agentTrailer
+      .catch(DEFAULT_COMMIT_ATTRIBUTION.agentTrailer)
+      .parse(record.agentTrailer),
+  };
+}
+
 /** The memory settings field by field: one bad value keeps the other. */
 function salvageMemory(value: unknown): MemorySettings {
   if (typeof value !== 'object' || value === null) {
@@ -361,6 +397,32 @@ function salvageSemanticSearch(value: unknown): SemanticSearchSettings {
     chatWindowDays: semanticSearchSchema.shape.chatWindowDays
       .catch(DEFAULT_SEMANTIC_SEARCH.chatWindowDays)
       .parse(record.chatWindowDays),
+  };
+}
+
+/** The voice input settings field by field, the words one by one: one bad value keeps the others. */
+function salvageVoiceInput(value: unknown): VoiceInputSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_VOICE_INPUT;
+  }
+  const record = value as Record<string, unknown>;
+  const { shape } = voiceInputSchema;
+  const words = Array.isArray(record.words) ? (record.words as unknown[]) : [];
+  return {
+    mode: shape.mode.catch(DEFAULT_VOICE_INPUT.mode).parse(record.mode),
+    language: shape.language
+      .catch(DEFAULT_VOICE_INPUT.language)
+      .parse(record.language),
+    microphoneId: shape.microphoneId.catch(null).parse(record.microphoneId),
+    microphoneName: shape.microphoneName
+      .catch(null)
+      .parse(record.microphoneName),
+    words: words
+      .flatMap((word) => {
+        const parsed = shape.words.element.safeParse(word);
+        return parsed.success ? [parsed.data] : [];
+      })
+      .slice(0, DICTATION_WORDS_MAX),
   };
 }
 

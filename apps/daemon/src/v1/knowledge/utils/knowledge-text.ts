@@ -25,6 +25,20 @@ export function placeKeyOf(place: RunPlace): string {
     : `${TEAM_PREFIX}${place.teamSlug}`;
 }
 
+/** A place as a result names it: "team `dev`", "project `p1`", "Global". */
+export function knowledgePlaceWords(placeKey: string): string {
+  const place = placeOfKey(placeKey);
+  if (place?.projectId) {
+    return `project \`${place.projectId}\``;
+  }
+  return place?.teamSlug ? `team \`${place.teamSlug}\`` : 'Global';
+}
+
+/** The places whose readers all see a document filed under `key`: itself, and Global. */
+export function readersPlaceKeysOf(key: string): string[] {
+  return key === GLOBAL_PLACE_KEY ? [key] : [key, GLOBAL_PLACE_KEY];
+}
+
 /** The place a key names, or null for anything else. */
 export function placeOfKey(key: string): RunPlace | null {
   if (key === GLOBAL_PLACE_KEY) {
@@ -166,16 +180,24 @@ function moreLine(count: number): string {
   return `(+${count} more — ${HOST_KNOWLEDGE_SEARCH_TOOL})`;
 }
 
+/** Whether new chats list a document: text the user took as theirs, and never took off the list. */
+export function listedInNewChats(
+  approvedAt: Date | number | null,
+  searchOnly: boolean,
+): boolean {
+  return approvedAt !== null && !searchOnly;
+}
+
 /**
  * A run's knowledge index, cut on whole lines at `KNOWLEDGE_INDEX_MAX_BYTES`
  * with a footer counting what was left out. Only what the user wrote or
- * approved: an agent's unreviewed document never speaks in a run's
- * instructions. Null when there is nothing to list.
+ * approved and keeps listed: an agent's unreviewed document never speaks in a
+ * run's instructions. Null when there is nothing to list.
  */
 export function knowledgeIndexText(
   heads: readonly KnowledgeHead[],
 ): string | null {
-  const listed = heads.filter((head) => head.approvedAt !== null);
+  const listed = heads.filter((head) => head.listed);
   if (listed.length === 0) {
     return null;
   }

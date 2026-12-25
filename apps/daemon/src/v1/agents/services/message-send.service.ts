@@ -3,7 +3,9 @@ import { ConflictException } from '@packages/common';
 
 import type { ItemWire, PressTrace, RunWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
+import { literalAnswer, type SentWords } from '../utils/literal-answer';
 
 /** The shared replay boundary for chat, team and call-message sends. */
 @Injectable()
@@ -19,10 +21,13 @@ export class MessageSendService {
     clientMessageId: string | undefined,
     deliver: () => Promise<ItemWire>,
     pressTrace?: PressTrace,
+    /** {@link SendExtras.resends}: a message already sent again is answered with that row. */
+    resends: readonly string[] = [],
   ): Promise<ItemWire> {
-    if (clientMessageId === undefined) {
+    if (clientMessageId === undefined && resends.length === 0) {
       return deliver();
     }
+    await this.assertResendable(runId, text, resends);
     // Reserve synchronously: concurrent retries must not both see no row and
     // deliver before either one's message has been committed.
     const previous = this.pending.get(runId) ?? Promise.resolve();
@@ -33,19 +38,30 @@ export class MessageSendService {
     this.pending.set(runId, current);
     await previous;
     try {
+      const resent =
+        resends.length === 0
+          ? null
+          : await this.items.userMessageResending(runId, resends);
+      if (resent !== null) {
+        const wire = itemToWire(resent);
+        if (textOf(wire) !== text) {
+          throw new ConflictException(
+            'ALREADY_RESENT',
+            'this message was already sent again, so it is not sent a second time',
+          );
+        }
+        return wire;
+      }
+      if (clientMessageId === undefined) {
+        return await deliver();
+      }
       const item = await this.items.userMessageByClientId(
         runId,
         clientMessageId,
       );
       if (item !== null) {
         const wire = itemToWire(item);
-        const payload = wire.payload;
-        if (
-          typeof payload !== 'object' ||
-          payload === null ||
-          !('text' in payload) ||
-          payload.text !== text
-        ) {
+        if (textOf(wire) !== text) {
           throw new ConflictException(
             'CLIENT_MESSAGE_ID_CONFLICT',
             'this message id was already used for different text',
@@ -71,6 +87,34 @@ export class MessageSendService {
     }
   }
 
+  private async assertResendable(
+    runId: string,
+    text: string,
+    resends: readonly string[],
+  ): Promise<void> {
+    if (resends.length === 0) {
+      return;
+    }
+    const asked = await this.items.userMessagesDelivered(runId, resends);
+    assertNothingWithheld(
+      asked.length > 0 ? asked : [{ payload: JSON.stringify({ text }) }],
+    );
+  }
+
+  /** The words a message goes out with: a card's answer sent again is still no command. */
+  async wordsOf(
+    runId: string,
+    words: SentWords,
+    resends: readonly string[],
+  ): Promise<SentWords> {
+    const literal = literalAnswer(words.text);
+    return words.storedText === undefined &&
+      literal.storedText !== undefined &&
+      (await this.items.isLiteralAnswer(runId, resends, words.text))
+      ? literal
+      : words;
+  }
+
   /**
    * Start the run a client named once: a repeat of the same press, its first
    * answer lost, is answered with the run that press started.
@@ -93,4 +137,10 @@ export class MessageSendService {
     this.starting.set(runId, starting);
     return starting;
   }
+}
+
+function textOf({ payload }: ItemWire): unknown {
+  return typeof payload === 'object' && payload !== null && 'text' in payload
+    ? payload.text
+    : undefined;
 }

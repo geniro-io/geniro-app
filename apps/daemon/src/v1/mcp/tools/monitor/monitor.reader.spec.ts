@@ -122,12 +122,6 @@ describe('readMonitor', () => {
 });
 
 describe('monitorResultText', () => {
-  it('names the id and tells the agent to end its turn', () => {
-    expect(
-      monitorResultText({ status: 'started', id: 'm3', alsoRunning: [] }),
-    ).toMatch(/^Started monitor m3\. .*end this turn rather than wait\.$/);
-  });
-
   it('names the monitors also running, so a replaced one gets stopped', () => {
     const text = monitorResultText({
       status: 'started',
@@ -187,5 +181,25 @@ describe('followsPastItsReader', () => {
         description: 'x',
       }),
     ).toEqual({ error: expect.stringContaining('until grep -q DONE') });
+  });
+});
+
+describe('readMonitor, another name for the timeout', () => {
+  const call = { command: 'true', description: 'x' };
+
+  it('reads timeoutMs as timeout_ms', () => {
+    expect(readMonitor({ ...call, timeoutMs: 5000 })).toMatchObject({
+      timeoutMs: 5000,
+    });
+  });
+
+  it('refuses two timeouts that disagree', () => {
+    expect(readMonitor({ ...call, timeout_ms: 1000, timeoutMs: 5000 })).toEqual(
+      {
+        error: expect.stringContaining(
+          'send timeout_ms once — timeout_ms and timeoutMs name the same argument and disagree (1000 and 5000)',
+        ),
+      },
+    );
   });
 });

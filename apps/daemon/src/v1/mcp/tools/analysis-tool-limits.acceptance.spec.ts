@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { HISTORY_RESULT_PREFACE } from '../../agents/chat.types';
+import {
+  HISTORY_RESULT_PREFACE,
+  RecommendationsReportSchema,
+} from '../../agents/chat.types';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -102,7 +105,22 @@ describe('a schema limit is shown before a call is sent', () => {
     const described = describedAs(report);
 
     expect(docOf(described, 'confidence')).toContain('integer, 1–5');
+    expect(docOf(described, 'confidence')).toContain(
+      '1 (a guess) to 5 (certain)',
+    );
     expect(docOf(described, 'hotspots')).toContain('at most 6 items');
+  });
+
+  it('answers a fractional confidence with the scale it takes', () => {
+    const parsed = RecommendationsReportSchema.safeParse({
+      items: [{ impact: { confidence: 0.8 } }],
+    });
+    const problem = parsed.error?.issues.find(
+      (issue) => issue.path.join('.') === 'items.0.impact.confidence',
+    );
+
+    expect(problem?.message).toContain('integer 1..5, not a percentage');
+    expect(problem?.message).toContain('1 (a guess) to 5 (certain)');
   });
 
   it('spells out the signal kinds a lesson accepts', () => {
@@ -121,7 +139,7 @@ describe('propose_lessons answers every fixable field at once', () => {
     const result = await lessonsTool(file).call(
       'propose_lessons',
       {
-        lessons: [{ ...LESSON, signalKind: 'bogus', title: 'a'.repeat(134) }],
+        lessons: [{ ...LESSON, signalKind: 'bogus', title: 'a'.repeat(174) }],
       },
       CONTEXT,
     );
@@ -130,7 +148,7 @@ describe('propose_lessons answers every fixable field at once', () => {
     expect(result.isError).toBe(true);
     expect(text).toContain('signalKind');
     expect(text).toContain(
-      'lessons[0]: title is 134 characters, 14 over the 120 limit',
+      'lessons[0]: title is 174 characters, 14 over the 160 limit',
     );
     expect(file).not.toHaveBeenCalled();
   });
@@ -218,7 +236,7 @@ describe('read_analyzed_thread', () => {
       new RunDao(em),
       new ItemDao(em),
       {} as never,
-      {} as never,
+      { shortestToolCallDeadlineMs: () => 60_000 } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -323,7 +341,7 @@ describe('read_analyzed_thread', () => {
         automatic: false,
       }),
     );
-    const digest = foldSystemDigest({
+    const digest = await foldSystemDigest({
       period: {
         from: '2026-11-01T00:00:00.000Z',
         to: '2026-11-08T00:00:00.000Z',

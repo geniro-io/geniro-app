@@ -1,6 +1,8 @@
+import { MCP_GATEWAY_SERVER_PREFIX } from '../../../utils/mcp-gateway';
 import {
   CLAUDE_HOOK_RESPONSE_SUBTYPE,
   CLAUDE_HOOK_STARTED_SUBTYPE,
+  CLAUDE_MCP_STATUS_CONNECTED,
   CLAUDE_MCP_STATUS_PENDING,
   CLAUDE_MCP_STATUS_ROWS_KEY,
   CLAUDE_MCP_STATUS_SUBTYPE,
@@ -97,6 +99,37 @@ export function pendingMcpServers(
   return rows
     .filter((row) => row.status === CLAUDE_MCP_STATUS_PENDING)
     .map((row) => row.name);
+}
+
+/** A CLI copy the registry confirms is the same server as a `geniro_<name>` one of the turn. */
+export interface ClaudeServedCopy {
+  copy: string;
+  serverName: string;
+}
+
+/**
+ * The pending servers the turn does not already get through Geniro: those that
+ * are not a confirmed copy of a gateway server whose row in `reading` is
+ * connected. Names are compared as they are, never by slug, and a pending
+ * `geniro_<name>` is always kept: it is the gateway's own copy that is missing.
+ */
+export function withoutServedCopies(
+  pending: readonly string[],
+  served: readonly ClaudeServedCopy[],
+  reading: readonly ClaudeMcpStatusRow[],
+): string[] {
+  const connected = new Set(
+    reading
+      .filter((row) => row.status === CLAUDE_MCP_STATUS_CONNECTED)
+      .map((row) => row.name),
+  );
+  return pending.filter(
+    (name) =>
+      name.startsWith(MCP_GATEWAY_SERVER_PREFIX) ||
+      !served.some(
+        (entry) => entry.copy === name && connected.has(entry.serverName),
+      ),
+  );
 }
 
 /**

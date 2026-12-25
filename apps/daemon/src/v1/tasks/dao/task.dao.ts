@@ -1,10 +1,18 @@
-import { EntityManager, type QueryOrderMap } from '@mikro-orm/sqlite';
+import {
+  EntityManager,
+  type FilterQuery,
+  type QueryOrderMap,
+} from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import type { InterruptCause } from '../../../utils/stop-cause';
 import { Task } from '../entity/task.entity';
-import type { TaskStartRequestKind, TaskStatus } from '../tasks.types';
+import type {
+  TaskPrepareCause,
+  TaskStartRequestKind,
+  TaskStatus,
+} from '../tasks.types';
 
 /** The order a board's columns render in: by status, then position within one. */
 const BOARD_ORDER: QueryOrderMap<Task> = {
@@ -79,6 +87,33 @@ export class TaskDao extends BaseDao<Task> {
     const affected = await this.getRepo(txEm).nativeUpdate(
       { id: taskId, status, deletedAt: null },
       { position, updatedAt: at },
+    );
+    return affected === 1;
+  }
+
+  /**
+   * Write a card's description, but only while it still is `expected` — or
+   * already is `description`, which a request sent again finds. An empty text
+   * and none count as the same.
+   */
+  async compareAndSetDescription(
+    taskId: string,
+    expected: string | null,
+    description: string | null,
+    at: Date,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const same = (text: string | null): FilterQuery<Task>[] =>
+      text === null || text === ''
+        ? [{ description: null }, { description: '' }]
+        : [{ description: text }];
+    const affected = await this.getRepo(txEm).nativeUpdate(
+      {
+        id: taskId,
+        deletedAt: null,
+        $or: [...same(expected), ...same(description)],
+      },
+      { description, updatedAt: at },
     );
     return affected === 1;
   }
@@ -321,7 +356,7 @@ export class TaskDao extends BaseDao<Task> {
    */
   async setPrepareFailure(
     taskId: string,
-    failure: { at: Date; reason: string } | null,
+    failure: { at: Date; reason: string; cause: TaskPrepareCause } | null,
     txEm?: EntityManager,
   ): Promise<void> {
     await this.getRepo(txEm).nativeUpdate(
@@ -329,6 +364,7 @@ export class TaskDao extends BaseDao<Task> {
       {
         prepareFailedAt: failure?.at ?? null,
         prepareFailedReason: failure?.reason ?? null,
+        prepareFailedCause: failure?.cause ?? null,
       },
     );
   }

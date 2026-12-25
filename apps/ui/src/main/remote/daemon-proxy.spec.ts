@@ -6,8 +6,17 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import {
+  PLUGIN_PRESS_TIMEOUT_MS,
+  PLUGIN_RUN_TIMEOUT_MS,
+} from '../../renderer/daemon-api';
 import type { DaemonHandle } from '../../shared/contracts';
-import { proxyHttp, proxyUpgrade } from './daemon-proxy';
+import {
+  DAEMON_RESPONSE_TIMEOUTS,
+  proxyHttp,
+  proxyUpgrade,
+  responseTimeoutFor,
+} from './daemon-proxy';
 
 function makeHandle(port: number, token: string): DaemonHandle {
   return {
@@ -347,6 +356,60 @@ describe('proxyHttp', () => {
 
     expect(await read('gzip')).toBe('cut');
     expect(await read()).toBe('cut');
+  });
+});
+
+describe('responseTimeoutFor', () => {
+  const MCP_CHECK = '/v1/mcp-registry/servers/global/linear/check';
+
+  it('waits for a plugin’s command and its button past the longest time their file may allow, and answers before the renderer gives up', () => {
+    const run = responseTimeoutFor('POST', '/v1/plugins/deploys/run');
+    expect(run).toBeGreaterThan(120_000);
+    expect(run).toBeLessThan(PLUGIN_RUN_TIMEOUT_MS);
+    const press = responseTimeoutFor(
+      'POST',
+      '/v1/plugins/deploys/buttons/deploy/press',
+    );
+    expect(press).toBeGreaterThan(60 * 60_000);
+    expect(press).toBeLessThan(PLUGIN_PRESS_TIMEOUT_MS);
+  });
+
+  it('gives the MCP Check more room than the ordinary window, and no other route', () => {
+    expect(responseTimeoutFor('POST', MCP_CHECK)).toBe(
+      DAEMON_RESPONSE_TIMEOUTS.mcpCheckMs,
+    );
+    expect(
+      responseTimeoutFor(
+        'POST',
+        '/v1/mcp-registry/servers/0d9f2c1e-7b1a-4c53-9a3e-2f6a1b8c4d5e/linear/check',
+      ),
+    ).toBe(DAEMON_RESPONSE_TIMEOUTS.mcpCheckMs);
+
+    for (const [method, path] of [
+      ['GET', MCP_CHECK],
+      ['PUT', MCP_CHECK],
+      ['POST', '/v1/mcp-registry/servers/global/linear/sign-in'],
+      ['POST', '/v1/mcp-registry/servers/global/linear/move'],
+      ['PUT', '/v1/mcp-registry/servers/global/linear/secrets'],
+      ['GET', '/v1/mcp-registry/servers'],
+      ['POST', '/v1/mcp-registry/servers/global/linear/check/extra'],
+      ['POST', '/v1/mcp-registry/servers/global/check'],
+      ['GET', '/v1/plugins/deploys/run'],
+      ['POST', '/v1/plugins/deploys/approve'],
+      ['POST', '/v1/plugins/deploys/buttons/press'],
+      ['POST', '/v1/chats'],
+    ] as const) {
+      expect(responseTimeoutFor(method, path), `${method} ${path}`).toBe(
+        DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
+      );
+    }
+  });
+
+  it('keeps the Check’s window over the ordinary one and under the renderer’s MCP budget', () => {
+    expect(DAEMON_RESPONSE_TIMEOUTS.mcpCheckMs).toBeGreaterThan(
+      DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
+    );
+    expect(DAEMON_RESPONSE_TIMEOUTS.mcpCheckMs).toBeLessThan(60_000);
   });
 });
 

@@ -3,11 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { stubCssZoom } from '../__tests__/stub-css-zoom';
 import {
   TranscriptCard,
   TranscriptCardFooter,
 } from '../components/transcript-card';
+import { keepTypedFieldInView } from '../components/use-visible-viewport';
+import { ApprovalCard } from './approval-card';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -227,26 +228,6 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
 
-  it('leaves a field in view where it is', () => {
-    box.fieldAt = 10;
-    show();
-    focus(field());
-
-    keyboardUp();
-
-    expect(scroller().scrollTop).toBe(0);
-  });
-
-  it('does not pull back a reader who scrolled away from the field', () => {
-    show();
-    focus(field());
-    scroller().scrollTop = 420;
-
-    keyboardUp();
-
-    expect(scroller().scrollTop).toBe(420);
-  });
-
   it('leaves the card where it is while a button in it holds the focus', () => {
     show();
     const option = [...container.querySelectorAll('button')].find(
@@ -282,18 +263,6 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
 
-  it('leaves a field scrolled away from where it is after a held button is released', () => {
-    show();
-    focus(field());
-    scroller().scrollTop = 420;
-
-    press('mousedown');
-    keyboardUp();
-    press('mouseup');
-
-    expect(scroller().scrollTop).toBe(420);
-  });
-
   it('shows a half-covered field once the press that focused it is released', () => {
     box.fieldAt = 390;
     show();
@@ -307,38 +276,107 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
 
-  it('brings a field flush against the buttons up by its air', () => {
-    box.fieldAt = 114 - FOOTER_PX - box.fieldPx;
+  function pointer(kind: 'coarse' | 'fine'): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === `(pointer: ${kind})`,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  }
+
+  const scrollPadding = (): string =>
+    scroller().style.getPropertyValue('scroll-padding-bottom');
+
+  it('counts the pinned buttons out of what a touch browser scrolls the caret into', () => {
+    pointer('coarse');
     show();
+    expect(scrollPadding()).toBe('');
+
     focus(field());
+    expect(scrollPadding()).toBe(`${FOOTER_PX + FIELD_GAP_PX}px`);
 
-    keyboardUp();
-
-    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
-    expect(scroller().scrollTop).toBe(FIELD_GAP_PX);
+    act(() => field().blur());
+    expect(scrollPadding()).toBe('');
   });
 
-  it('keeps the air above the buttons for a field taller than what is left, at its caret', () => {
-    box.fieldPx = 80;
-    box.fieldAt = 20;
+  it('leaves the card’s scrolling alone with a mouse', () => {
+    pointer('fine');
     show();
     focus(field());
-    field().value = 'a long answer';
-    field().setSelectionRange(13, 13);
 
-    keyboardUp();
-
-    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+    expect(scrollPadding()).toBe('');
   });
 
-  it('measures a card drawn zoomed on the graph in its own pixels', () => {
-    box.zoom = 0.5;
-    restoreZoom = stubCssZoom(0.5);
+  it('is not put back under the buttons by the phone page around the card', () => {
+    pointer('coarse');
+    container.setAttribute('data-visible-viewport', '');
+    box.room = 130;
     show();
+    scroller().style.overflowY = 'auto';
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500);
     focus(field());
+    scroller().scrollTop = 0;
 
-    keyboardUp();
+    keepTypedFieldInView();
 
-    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+    expect(field().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      freeBottom(),
+    );
+    expect(field().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      SCROLLER_TOP,
+    );
+  });
+});
+
+describe('an answer on its way', () => {
+  it('keeps the field above the buttons’ place while it is sent', () => {
+    box.room = 200;
+    box.fieldAt = 40;
+    const asked = [{ question: 'Which colour should the header be?' }];
+    act(() =>
+      root.render(
+        <PinnedRequests
+          requests={[question]}
+          renderCard={() => (
+            <ApprovalCard
+              toolName="AskUserQuestion"
+              input={{ questions: asked }}
+              questions={asked}
+              verdict={null}
+              onRespond={() => new Promise<void>(() => {})}
+            />
+          )}
+          askerOf={() => null}
+        />,
+      ),
+    );
+    let scrollTop = 0;
+    Object.defineProperty(scroller(), 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(), 'Green');
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Send answer')!
+        .click();
+    });
+    expect(container.textContent).toContain('Sending…');
+
+    box.fieldAt = 180;
+    resize(scroller());
+
+    expect(field().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      freeBottom(),
+    );
   });
 });

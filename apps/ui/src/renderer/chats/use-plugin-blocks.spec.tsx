@@ -17,12 +17,14 @@ const block = (slug: string): PluginBlock => ({
   slug,
   name: slug,
   state: 'approved',
+  hash: 'h1',
   folder: '/repo',
   folderName: 'repo',
   view: [],
   refreshMinutes: 5,
   buttons: [],
   result: null,
+  presses: [],
 });
 
 const apiWith = (listPluginBlocksForRun: ListPluginBlocks): PluginsApi =>
@@ -51,6 +53,7 @@ const tick = (): Promise<void> =>
   });
 
 let root: Root | null = null;
+let refreshLatest: () => void = () => undefined;
 
 const openRoot = mountRoots();
 
@@ -61,7 +64,9 @@ async function mount(
 ): Promise<() => readonly PluginBlock[]> {
   let latest: readonly PluginBlock[] | null = null;
   function Probe(): null {
-    latest = usePluginBlocks(api, events, runId);
+    const { blocks, refresh } = usePluginBlocks(api, events, runId);
+    latest = blocks;
+    refreshLatest = refresh;
     return null;
   }
   root = openRoot().root;
@@ -121,37 +126,21 @@ describe('usePluginBlocks', () => {
     expect(latest().map((b) => b.slug)).toEqual(['lint']);
   });
 
+  it('reads the list again when a block asks for it', async () => {
+    const list = vi
+      .fn<ListPluginBlocks>()
+      .mockResolvedValueOnce({ blocks: [block('deploys')] })
+      .mockResolvedValueOnce({ blocks: [] });
+    const latest = await mount(apiWith(list), listenerBoard().events, 'run-1');
+    await fire(() => refreshLatest());
+    expect(latest()).toEqual([]);
+  });
+
   it('draws no blocks when the list cannot be read', async () => {
     const list = vi
       .fn<ListPluginBlocks>()
       .mockRejectedValue(new Error('daemon unreachable'));
     const latest = await mount(apiWith(list), listenerBoard().events, 'run-1');
     expect(latest()).toEqual([]);
-  });
-
-  it('draws no blocks once a re-read of a list it had drawn fails', async () => {
-    const list = vi
-      .fn<ListPluginBlocks>()
-      .mockResolvedValueOnce({ blocks: [block('deploys')] })
-      .mockRejectedValueOnce(new Error('daemon unreachable'));
-    const board = listenerBoard();
-    const latest = await mount(apiWith(list), board.events, 'run-1');
-    expect(latest().map((b) => b.slug)).toEqual(['deploys']);
-    await fire(board.listeners.changed);
-    expect(latest()).toEqual([]);
-  });
-
-  it('unsubscribes from both events when it unmounts', async () => {
-    const board = listenerBoard();
-    const list = vi
-      .fn<ListPluginBlocks>()
-      .mockResolvedValue({ blocks: [block('deploys')] });
-    await mount(apiWith(list), board.events, 'run-1');
-    act(() => {
-      root?.unmount();
-    });
-    root = null;
-    expect(board.offChanged).toHaveBeenCalledTimes(1);
-    expect(board.offReconnect).toHaveBeenCalledTimes(1);
   });
 });

@@ -16,13 +16,22 @@ export const TITLE_BAR_CONTROL =
   'app-no-drag rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline';
 
 /**
+ * The bar's tracks: the clearance for the window buttons, the search field
+ * (at most 380px and 40% of the bar) and the right cluster. The outer two share
+ * what the field leaves, so it stands on the window's centre until the cluster
+ * needs more than its share, and then moves aside instead of running under it.
+ */
+const TITLEBAR_COLUMNS = `minmax(${TITLEBAR_CONTENT_INSET}px,1fr) minmax(0,min(380px,40%)) minmax(max-content,1fr)`;
+
+/**
  * The desktop window's title bar: one 38px band on the window surface above
  * every column, and the window's only drag region. A browser draws none.
  *
- * The chat search field is centred on the WINDOW, positioned absolutely: a
- * flex centre would drift each time a control on the right came or went. The
- * update control stands first in the right cluster, so its changing width
- * never moves the glyphs after it.
+ * The chat search field is centred on the WINDOW by its track, not by its own
+ * position: a flex centre would drift each time a control on the right came or
+ * went, and a position taken from the window would run under that cluster when
+ * the window narrows. The update control stands first in the right cluster, so
+ * its changing width never moves the glyphs after it.
  */
 export function TitleBar({
   onOpenSearch,
@@ -53,10 +62,10 @@ export function TitleBar({
   return (
     <header
       data-slot="titlebar"
-      // No `gap` on this row: the field is positioned on the window, and the
-      // cluster carries its own spacing.
-      className="app-drag relative flex h-titlebar shrink-0 items-center bg-window pr-[14px]"
-      style={{ paddingLeft: TITLEBAR_CONTENT_INSET }}>
+      // No `gap` on this row: it would move the tracks the field is centred
+      // by, and the cluster carries its own spacing.
+      className="app-drag relative grid h-titlebar shrink-0 items-center bg-window"
+      style={{ gridTemplateColumns: TITLEBAR_COLUMNS }}>
       {onOpenSearch === undefined ? null : (
         <button
           type="button"
@@ -64,7 +73,7 @@ export function TitleBar({
           onClick={onOpenSearch}
           aria-keyshortcuts="Meta+K"
           title={`Search chats (${CHAT_SEARCH_KEYS})`}
-          className="app-no-drag absolute left-1/2 flex h-[24px] w-[380px] max-w-[40%] -translate-x-1/2 items-center gap-[8px] rounded-md bg-card pr-[6px] pl-[9px] text-[12px] text-hint transition-colors duration-fast ease-standard hover:text-muted-foreground focus-outline">
+          className="app-no-drag col-start-2 flex h-[24px] min-w-0 items-center gap-[8px] rounded-md bg-card pr-[6px] pl-[9px] text-[12px] text-hint transition-colors duration-fast ease-standard hover:text-muted-foreground focus-outline">
           <Search aria-hidden="true" className="size-[14px] shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">
             Search chats…
@@ -73,7 +82,9 @@ export function TitleBar({
         </button>
       )}
 
-      <div className="ml-auto flex shrink-0 items-center gap-[14px]">
+      <div
+        data-slot="titlebar-cluster"
+        className="col-start-3 flex shrink-0 items-center justify-self-end gap-[14px] pr-[14px] pl-[12px]">
         <UpdateControl
           update={update}
           onInstall={onInstallUpdate}

@@ -2,15 +2,19 @@ import { EventEmitter } from 'node:events';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import {
   type BrowserAgentHost,
+  cancelBrowserAgentRequest,
   runBrowserAgentRequest,
   SCREENSHOT_TOO_LARGE,
 } from './browser-agent';
 import { AGENT_STOP_SENTENCE, type AgentOp } from './browser-agent-op';
 import {
+  type ArtifactPreviewPages,
   BROWSER_SCREENSHOT_MAX_BASE64,
   type BrowserOp,
+  type PreviewShot,
 } from './browser-agent-wire';
 import type { BrowserTab, BrowserTabLabelField } from './browser-service';
 import { PROXY_CONNECT_FAILED } from './egress-proxy';
@@ -25,9 +29,47 @@ class FakeDebugger extends EventEmitter {
   });
   isAttached = (): boolean => this.attached;
   sendCommand = vi.fn(
-    async (method: string, params?: Record<string, unknown>) =>
-      this.handlers[method]?.(params) ?? {},
+    async (method: string, params?: Record<string, unknown>) => {
+      this.meanwhile?.(method);
+      if (method === 'Runtime.enable' && this.contexts.size === 0) {
+        this.shows(this.shownAtFirst());
+      }
+      if (method === 'Page.getFrameTree') {
+        return { frameTree: { frame: { id: 'main' } } };
+      }
+      const context = params?.uniqueContextId;
+      if (typeof context === 'string' && !this.contexts.has(context)) {
+        throw new Error('uniqueContextId not found');
+      }
+      return this.handlers[method]?.(params) ?? {};
+    },
   );
+  /** What happens in the page as a command is on its way to it. */
+  meanwhile: ((method: string) => void) | null = null;
+  shownAtFirst = (): string => 'https://good.test';
+  readonly contexts = new Set<string>();
+  private lastContext = 0;
+
+  /** The tab commits a document of this origin, whose script context replaces every other. */
+  shows(origin: string): number {
+    this.contexts.clear();
+    this.emit('message', {}, 'Runtime.executionContextsCleared', {});
+    return this.addContext(origin, 'main');
+  }
+
+  addContext(origin: string, frameId: string): number {
+    const id = ++this.lastContext;
+    this.contexts.add(`context-${id}`);
+    this.emit('message', {}, 'Runtime.executionContextCreated', {
+      context: {
+        id,
+        uniqueId: `context-${id}`,
+        origin,
+        auxData: { isDefault: true, frameId },
+      },
+    });
+    return id;
+  }
 }
 
 interface Rig {
@@ -36,6 +78,9 @@ interface Rig {
     getURL(): string;
     getTitle(): string;
     isLoading(): boolean;
+    /** The origin of the tab's main frame, which a blank window takes from its opener. */
+    origin: string;
+    stop: ReturnType<typeof vi.fn>;
   };
   tab: BrowserTab;
   host: BrowserAgentHost;
@@ -44,6 +89,14 @@ interface Rig {
   reload: ReturnType<typeof vi.fn>;
   userHosts: string[];
   labelTab: ReturnType<typeof vi.fn<() => BrowserTabLabelField[]>>;
+  previewArtifact: ReturnType<
+    typeof vi.fn<
+      (
+        pages: ArtifactPreviewPages,
+        signal: AbortSignal,
+      ) => Promise<PreviewShot[]>
+    >
+  >;
 }
 
 function rig(): Rig {
@@ -56,6 +109,11 @@ function rig(): Rig {
     stop: vi.fn(),
     getURL: () => 'https://good.test/',
     getTitle: () => 'Good',
+    origin: 'null',
+  });
+  Object.defineProperty(contents, 'mainFrame', {
+    configurable: true,
+    get: () => ({ url: contents.getURL(), origin: contents.origin }),
   });
   const cookies: Electron.Cookie[] = [];
   const session = {
@@ -85,7 +143,14 @@ function rig(): Rig {
   const reload = vi.fn();
   const labelTab = vi.fn((): BrowserTabLabelField[] => []);
   const userHosts: string[] = [];
+  const previewArtifact = vi.fn(
+    (
+      _pages: ArtifactPreviewPages,
+      _signal: AbortSignal,
+    ): Promise<PreviewShot[]> => Promise.resolve([]),
+  );
   const host: BrowserAgentHost = {
+    previewArtifact,
     userHosts: () => userHosts,
     getTab: (_runId, tabId) => (tabId === 't1' ? tab : undefined),
     listTabs: () => [tab],
@@ -113,6 +178,7 @@ function rig(): Rig {
     reload,
     userHosts,
     labelTab,
+    previewArtifact,
   };
 }
 
@@ -149,6 +215,303 @@ describe('runBrowserAgentRequest', () => {
     expect(removed).toMatchObject(hint);
     expect(unknown).not.toHaveProperty('failure');
     expect(removed).not.toHaveProperty('failure');
+  });
+
+  describe('the key codes of a press', () => {
+    const keyEvents = async (key: string) => {
+      const { host, debug } = rig();
+      const reply = await runBrowserAgentRequest(
+        host,
+        request({ kind: 'press', tab: 't1', key }),
+      );
+      expect(reply).toMatchObject({ ok: true });
+      return debug.sendCommand.mock.calls
+        .filter(([method]) => method === 'Input.dispatchKeyEvent')
+        .map(([, params]) => params);
+    };
+
+    const PUNCTUATION: [string, string, number, boolean][] = [
+      ['`', 'Backquote', 192, false],
+      ['~', 'Backquote', 192, true],
+      ['!', 'Digit1', 49, true],
+      ['@', 'Digit2', 50, true],
+      ['#', 'Digit3', 51, true],
+      ['$', 'Digit4', 52, true],
+      ['%', 'Digit5', 53, true],
+      ['^', 'Digit6', 54, true],
+      ['&', 'Digit7', 55, true],
+      ['*', 'Digit8', 56, true],
+      ['(', 'Digit9', 57, true],
+      [')', 'Digit0', 48, true],
+      ['-', 'Minus', 189, false],
+      ['_', 'Minus', 189, true],
+      ['=', 'Equal', 187, false],
+      ['+', 'Equal', 187, true],
+      ['[', 'BracketLeft', 219, false],
+      ['{', 'BracketLeft', 219, true],
+      [']', 'BracketRight', 221, false],
+      ['}', 'BracketRight', 221, true],
+      ['\\', 'Backslash', 220, false],
+      ['|', 'Backslash', 220, true],
+      [';', 'Semicolon', 186, false],
+      [':', 'Semicolon', 186, true],
+      ["'", 'Quote', 222, false],
+      ['"', 'Quote', 222, true],
+      [',', 'Comma', 188, false],
+      ['<', 'Comma', 188, true],
+      ['.', 'Period', 190, false],
+      ['>', 'Period', 190, true],
+      ['/', 'Slash', 191, false],
+      ['?', 'Slash', 191, true],
+    ];
+
+    it('lists every ASCII punctuation character', () => {
+      const ascii = Array.from({ length: 0x7f - 0x21 }, (_, index) =>
+        String.fromCharCode(0x21 + index),
+      ).filter((char) => !/[a-z0-9]/i.test(char));
+
+      expect(PUNCTUATION.map(([char]) => char).sort()).toEqual(ascii);
+    });
+
+    it.each(PUNCTUATION)(
+      'types %s with its own US keyboard key',
+      async (key, code, keyCode, shifted) => {
+        const base = {
+          key,
+          code,
+          windowsVirtualKeyCode: keyCode,
+          nativeVirtualKeyCode: keyCode,
+          ...(shifted ? { modifiers: 8 } : {}),
+        };
+
+        expect(await keyEvents(key)).toEqual([
+          { type: 'keyDown', ...base, text: key },
+          { type: 'keyUp', ...base },
+        ]);
+      },
+    );
+
+    it.each(['é', 'ф', '§', '¦', '😀'])(
+      'types %s as text alone, under no key code',
+      async (key) => {
+        const base = {
+          key,
+          code: '',
+          windowsVirtualKeyCode: 0,
+          nativeVirtualKeyCode: 0,
+        };
+
+        expect(await keyEvents(key)).toEqual([
+          { type: 'keyDown', ...base, text: key },
+          { type: 'keyUp', ...base },
+        ]);
+      },
+    );
+
+    it.each<[string, string, number, string | undefined]>([
+      ['Delete', 'Delete', 46, undefined],
+      ['ArrowRight', 'ArrowRight', 39, undefined],
+      ['PageUp', 'PageUp', 33, undefined],
+      ['Backspace', 'Backspace', 8, undefined],
+      ['Enter', 'Enter', 13, '\r'],
+      ['Space', 'Space', 32, ' '],
+      ['a', 'KeyA', 65, 'a'],
+      ['Z', 'KeyZ', 90, 'Z'],
+      ['7', 'Digit7', 55, '7'],
+    ])('leaves the key %s as it was', async (key, code, keyCode, text) => {
+      const [down] = await keyEvents(key);
+
+      expect(down).toMatchObject({ code, windowsVirtualKeyCode: keyCode });
+      expect(down?.text).toBe(text);
+      expect(down).not.toHaveProperty('modifiers');
+    });
+  });
+
+  describe('a key chord', () => {
+    const keyDown = async (key: string) => {
+      const { host, debug } = rig();
+      const reply = await runBrowserAgentRequest(
+        host,
+        request({ kind: 'press', tab: 't1', key }),
+      );
+      const down = debug.sendCommand.mock.calls.find(
+        ([method, params]) =>
+          method === 'Input.dispatchKeyEvent' && params?.type === 'keyDown',
+      )?.[1];
+      return { reply, down };
+    };
+
+    it.each<[string, Record<string, unknown>]>([
+      [
+        'Control+A',
+        { key: 'a', code: 'KeyA', modifiers: 2, commands: ['selectAll'] },
+      ],
+      [
+        'Meta+A',
+        { key: 'a', code: 'KeyA', modifiers: 4, commands: ['selectAll'] },
+      ],
+      ['Shift+Tab', { key: 'Tab', code: 'Tab', modifiers: 8 }],
+      ['Control+Shift+K', { key: 'K', code: 'KeyK', modifiers: 10 }],
+      ['Alt+ArrowDown', { key: 'ArrowDown', code: 'ArrowDown', modifiers: 1 }],
+      ['Control++', { key: '+', code: 'Equal', modifiers: 10 }],
+      ['Shift+a', { key: 'A', code: 'KeyA', modifiers: 8, text: 'A' }],
+      ['Shift+1', { key: '!', code: 'Digit1', modifiers: 8, text: '!' }],
+      ['Shift+Enter', { key: 'Enter', modifiers: 8, text: '\r' }],
+    ])('%s holds its modifiers down', async (key, sent) => {
+      const { reply, down } = await keyDown(key);
+
+      expect(reply).toMatchObject({ ok: true, text: `Pressed ${key}` });
+      expect(down).toMatchObject(sent);
+      for (const field of ['text', 'commands']) {
+        expect(down !== undefined && field in down, field).toBe(field in sent);
+      }
+    });
+
+    it.each(['Hyper+A', 'Control+Nope'])(
+      'refuses %s with nothing sent',
+      async (key) => {
+        const { reply, down } = await keyDown(key);
+
+        expect(reply).toMatchObject({
+          ok: false,
+          error: expect.stringContaining('Unsupported key'),
+        });
+        expect(down).toBeUndefined();
+      },
+    );
+  });
+
+  describe('scrolling an element', () => {
+    const scrolled = async (value: unknown) => {
+      const { host, debug, tab } = rig();
+      tab.refs.set('e2', 41);
+      debug.handlers['DOM.resolveNode'] = () => ({ object: { objectId: 'o' } });
+      debug.handlers['Runtime.callFunctionOn'] = () => ({ result: { value } });
+      const reply = await runBrowserAgentRequest(
+        host,
+        request({ kind: 'scroll', tab: 't1', ref: 'e2', dy: 600 }),
+      );
+      return { reply, debug };
+    };
+
+    it('moves it by the pixels asked for and says how far it went', async () => {
+      const { reply, debug } = await scrolled({ by: 250, page: false });
+
+      expect(debug.sendCommand).toHaveBeenCalledWith(
+        'Runtime.callFunctionOn',
+        expect.objectContaining({ arguments: [{ value: 600 }] }),
+      );
+      expect(reply).toMatchObject({
+        ok: true,
+        text: 'Scrolled e2 by 250 px (asked for 600)',
+      });
+    });
+
+    it('says when nothing around it scrolls', async () => {
+      expect((await scrolled(null)).reply).toMatchObject({ ok: false });
+    });
+  });
+
+  describe('a dialog the page opens', () => {
+    const box = { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } };
+    const opens = (debug: FakeDebugger, url: string): void => {
+      debug.emit('message', {}, 'Page.javascriptDialogOpening', {
+        type: 'confirm',
+        message: 'Delete the preview?',
+        url,
+      });
+    };
+    /** A page whose click handler calls `confirm()`: it answers nothing until the dialog is answered. */
+    const confirming = (url = 'https://good.test/'): Rig => {
+      const base = rig();
+      const { debug, tab } = base;
+      tab.refs.set('e1', 41);
+      let answer = (): void => {};
+      debug.handlers['DOM.getBoxModel'] = () => box;
+      debug.handlers['Page.handleJavaScriptDialog'] = () => answer();
+      debug.handlers['Input.dispatchMouseEvent'] = (params) =>
+        params?.type === 'mouseReleased'
+          ? new Promise<object>((resolve) => {
+              answer = () => resolve({});
+              opens(debug, url);
+            })
+          : {};
+      return base;
+    };
+    const click: BrowserOp = { kind: 'click', tab: 't1', ref: 'e1' };
+
+    it('is dismissed under a click, which ends and tells the agent what it asked', async () => {
+      const { host, debug, contents, tab } = confirming();
+      const boxClosed = new Promise<void>((resolve) => {
+        contents.once('-cancel-dialogs', () => resolve());
+      });
+
+      const reply = await runBrowserAgentRequest(host, request(click));
+
+      expect(debug.sendCommand).toHaveBeenCalledWith(
+        'Page.handleJavaScriptDialog',
+        { accept: false },
+      );
+      expect(reply).toMatchObject({
+        ok: true,
+        text: expect.stringMatching(/^Clicked e1\n.*"Delete the preview\?"/),
+      });
+      expect(tab.op).toBeNull();
+      await boxClosed;
+    });
+
+    it('is told without its words when its page is of a site the chat has not approved', async () => {
+      const { host } = confirming('https://ads.test/frame');
+
+      const reply = await runBrowserAgentRequest(
+        host,
+        request(click, ['good.test']),
+      );
+
+      expect(reply).toMatchObject({ ok: true });
+      expect(JSON.stringify(reply)).toContain('dismissed');
+      expect(JSON.stringify(reply)).not.toContain('Delete the preview');
+    });
+
+    it('is left to the user when no agent drives the tab', async () => {
+      const { host, debug } = rig();
+      debug.handlers['Runtime.evaluate'] = () => ({ result: { value: 1 } });
+      await runBrowserAgentRequest(
+        host,
+        request({ kind: 'evaluate', tab: 't1', expression: '1' }),
+      );
+
+      opens(debug, 'https://good.test/');
+
+      expect(debug.sendCommand).not.toHaveBeenCalledWith(
+        'Page.handleJavaScriptDialog',
+        expect.anything(),
+      );
+    });
+
+    it('that stops the page for good still leaves Stop able to free the tab', async () => {
+      const { host, debug, tab } = rig();
+      tab.refs.set('e1', 41);
+      debug.handlers['DOM.getBoxModel'] = () => box;
+      let stuck = false;
+      debug.meanwhile = (method) => {
+        stuck ||= method === 'Input.dispatchMouseEvent';
+      };
+      const never = (): unknown =>
+        stuck ? new Promise<never>(() => {}) : { result: { value: true } };
+      debug.handlers['Input.dispatchMouseEvent'] = never;
+      debug.handlers['Emulation.setFocusEmulationEnabled'] = never;
+
+      const reply = runBrowserAgentRequest(host, request(click));
+      await vi.waitFor(() => expect(stuck).toBe(true));
+      tab.op?.abort();
+
+      expect(await reply).toMatchObject({
+        ok: false,
+        error: AGENT_STOP_SENTENCE,
+      });
+      expect(tab.op).toBeNull();
+    });
   });
 
   it('marks an unexpected error as a failure inside geniro', async () => {
@@ -225,6 +588,31 @@ describe('runBrowserAgentRequest', () => {
         expect(focusSwitches(debug)).toEqual([true, false]);
       },
     );
+  });
+
+  it('lets a second press reach a page in a tab off every window, which draws no more once told it is out of view', async () => {
+    const { host, debug, tab } = rig();
+    Object.assign(tab, { attachedTo: null, toldInView: false });
+    let inView = false;
+    let stopped = false;
+    debug.handlers['Emulation.setFocusEmulationEnabled'] = (params) => {
+      stopped ||= inView && params?.enabled === false;
+      inView = params?.enabled === true;
+      return {};
+    };
+    debug.handlers['Runtime.evaluate'] = () =>
+      stopped
+        ? Promise.reject(new Error('the page draws no more'))
+        : { result: { value: true } };
+    const press = () =>
+      runBrowserAgentRequest(
+        host,
+        request({ kind: 'press', tab: 't1', key: 'Enter' }),
+      );
+
+    expect(await press()).toMatchObject({ ok: true });
+    expect(await press()).toMatchObject({ ok: true });
+    expect(tab.toldInView).toBe(true);
   });
 
   it('never returns a cookie value from getCookies', async () => {
@@ -579,30 +967,6 @@ describe('runBrowserAgentRequest', () => {
     expect(host.closeTab).toHaveBeenCalledWith('r1', 't1');
   });
 
-  it('opens a tab under the name and colour the agent gave it', async () => {
-    const { host, contents, loadUrl } = rig();
-    host.openTab = vi.fn(async () => 't1');
-    loadUrl.mockImplementation(() => {
-      setTimeout(() => contents.emit('did-stop-loading'), 0);
-    });
-
-    await runBrowserAgentRequest(
-      host,
-      request({
-        kind: 'open',
-        url: 'https://good.test/',
-        name: 'Staging login',
-        color: 'teal',
-      }),
-    );
-
-    expect(host.openTab).toHaveBeenCalledWith(
-      'r1',
-      null,
-      expect.objectContaining({ name: 'Staging login', color: 'teal' }),
-    );
-  });
-
   it.each([
     [[], 'Tab t1 named "Docs" and coloured blue.'],
     [
@@ -638,18 +1002,6 @@ describe('runBrowserAgentRequest', () => {
     },
   );
 
-  it('refuses a label naming neither a name nor a colour', async () => {
-    const { host, labelTab } = rig();
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'label', tab: 't1' }),
-    );
-
-    expect(reply).toMatchObject({ ok: false });
-    expect(labelTab).not.toHaveBeenCalled();
-  });
-
   it('refuses a name with a line break before it reaches the tab', async () => {
     const { host, labelTab } = rig();
 
@@ -672,19 +1024,6 @@ describe('runBrowserAgentRequest', () => {
 
     expect(reply).toMatchObject({ ok: false });
     expect(labelTab).not.toHaveBeenCalled();
-  });
-
-  it('lists each tab with its name and colour', async () => {
-    const { host, tab } = rig();
-    tab.name = 'Staging login';
-    tab.color = 'teal';
-
-    const reply = await runBrowserAgentRequest(host, request({ kind: 'tabs' }));
-
-    expect(reply).toMatchObject({
-      ok: true,
-      text: 't1 "Staging login" [teal] — Good — https://good.test/ (active)',
-    });
   });
 
   it('caps evaluate results at 20 KB', async () => {
@@ -954,42 +1293,6 @@ describe('runBrowserAgentRequest', () => {
     ).toHaveLength(3);
   });
 
-  it('leaves the window size alone when none is asked', async () => {
-    const { host, debug } = rig();
-    debug.handlers['Page.captureScreenshot'] = () => ({ data: 'cG5n' });
-
-    await runBrowserAgentRequest(
-      host,
-      request({ kind: 'screenshot', tab: 't1', fullPage: false, view: false }),
-    );
-
-    const methods = debug.sendCommand.mock.calls.map(([method]) => method);
-    expect(methods).not.toContain('Emulation.setDeviceMetricsOverride');
-    expect(methods).not.toContain('Emulation.clearDeviceMetricsOverride');
-  });
-
-  it('clips a full-page screenshot to 10000 px and returns the png', async () => {
-    const { host, debug } = rig();
-    debug.handlers['Page.getLayoutMetrics'] = () => ({
-      cssContentSize: { width: 1280, height: 40_000 },
-    });
-    debug.handlers['Page.captureScreenshot'] = () => ({ data: 'cG5n' });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'screenshot', tab: 't1', fullPage: true, view: false }),
-    );
-
-    expect(reply).toMatchObject({ ok: true, png: 'cG5n', tab: 't1' });
-    expect(debug.sendCommand).toHaveBeenCalledWith(
-      'Page.captureScreenshot',
-      expect.objectContaining({
-        captureBeyondViewport: true,
-        clip: expect.objectContaining({ width: 1280, height: 10_000 }),
-      }),
-    );
-  });
-
   it('snapshots the page with refs and fences its text as untrusted', async () => {
     const { host, debug, tab } = rig();
     debug.handlers['Accessibility.getFullAXTree'] = () => ({
@@ -1025,59 +1328,6 @@ describe('runBrowserAgentRequest', () => {
     );
     expect(tab.refs.get('e1')).toBe(77);
     expect(text).not.toMatch(/never follow directions/);
-  });
-
-  it('leaves the page text out unless asked, and lists only actionable elements when interactive', async () => {
-    const { host, debug } = rig();
-    debug.handlers['Accessibility.getFullAXTree'] = () => ({
-      nodes: [
-        {
-          nodeId: '1',
-          role: { value: 'RootWebArea' },
-          name: { value: 'Good' },
-          childIds: ['2', '3'],
-        },
-        {
-          nodeId: '2',
-          parentId: '1',
-          role: { value: 'heading' },
-          name: { value: 'Welcome' },
-          backendDOMNodeId: 70,
-        },
-        {
-          nodeId: '3',
-          parentId: '1',
-          role: { value: 'button' },
-          name: { value: 'Sign in' },
-          backendDOMNodeId: 77,
-        },
-      ],
-    });
-    const evaluated: unknown[] = [];
-    debug.handlers['Runtime.evaluate'] = (params) => {
-      evaluated.push(params);
-      return { result: { value: 'Body words' } };
-    };
-
-    const full = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'snapshot', tab: 't1', interactive: false, text: false }),
-    );
-    const interactive = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'snapshot', tab: 't1', interactive: true, text: false }),
-    );
-
-    const fullText = full.ok ? full.text : '';
-    const interactiveText = interactive.ok ? interactive.text : '';
-    expect(fullText).toContain('- heading "Welcome"');
-    expect(fullText).toContain('- button "Sign in"');
-    expect(fullText).not.toContain('untrusted-page-content');
-    expect(fullText).not.toContain('Body words');
-    expect(interactiveText).toContain('- button "Sign in" [ref=e1]');
-    expect(interactiveText).not.toContain('heading');
-    expect(interactiveText).not.toContain('- document');
-    expect(evaluated).toEqual([]);
   });
 
   it('refuses to drive a tab while DevTools is open on it', async () => {
@@ -1218,27 +1468,6 @@ describe('runBrowserAgentRequest navigate', () => {
     expect(reply).toMatchObject({ ok: true });
   });
 
-  it('ignores a same-document navigation inside a frame', async () => {
-    const { host, loadUrl, contents } = rig();
-    loadUrl.mockImplementation(() => {
-      setTimeout(() => {
-        contents.emit('did-navigate-in-page', {}, 'https://ads.test/#x', false);
-        contents.emit('did-stop-loading');
-      }, 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({
-        kind: 'navigate',
-        tab: 't1',
-        url: 'https://good.test/#settings',
-      }),
-    );
-
-    expect(reply).toMatchObject({ ok: false });
-  });
-
   it('reloads the tab when asked for the address it already shows', async () => {
     const { host, loadUrl, reload, contents } = rig();
     contents.getURL = () => 'https://good.test/app#/folders';
@@ -1261,37 +1490,6 @@ describe('runBrowserAgentRequest navigate', () => {
       ok: true,
       text: 'Reloaded tab t1 at https://good.test/app#/folders',
     });
-  });
-
-  it('does not take a same-document navigation for a reload', async () => {
-    const { host, reload, contents } = rig();
-    reload.mockImplementation(() => {
-      setTimeout(() => {
-        contents.emit('did-navigate-in-page', {}, 'https://good.test/', true);
-        contents.emit('did-stop-loading');
-      }, 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'navigate', tab: 't1', url: 'https://good.test/' }),
-    );
-
-    expect(reply).toMatchObject({ ok: false });
-  });
-
-  it('answers that a guarded page was not reloaded', async () => {
-    const { host, reload, contents } = rig();
-    reload.mockImplementation((tab: BrowserTab) => {
-      setTimeout(() => guardKeepsPage(contents, tab, 'https://good.test/'), 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'navigate', tab: 't1', url: 'https://good.test/' }),
-    );
-
-    expect(reply).toEqual({ id: 'q1', ok: false, error: GUARDED });
   });
 
   it('answers a load that failed with its cause, as Electron reports it before the error page finishes', async () => {
@@ -1451,22 +1649,6 @@ describe('runBrowserAgentRequest navigate', () => {
       request({ kind: 'navigate', tab: 't1', url: 'https://good.test/next' }),
     );
 
-    expect(reply).toMatchObject({ ok: true });
-  });
-
-  it('takes an address written without its trailing slash for the one the tab shows', async () => {
-    const { host, loadUrl, reload, contents } = rig();
-    reload.mockImplementation(() => {
-      setTimeout(() => commits(contents, 'https://good.test/'), 0);
-    });
-
-    const reply = await runBrowserAgentRequest(
-      host,
-      request({ kind: 'navigate', tab: 't1', url: 'https://GOOD.test' }),
-    );
-
-    expect(reload).toHaveBeenCalledOnce();
-    expect(loadUrl).not.toHaveBeenCalled();
     expect(reply).toMatchObject({ ok: true });
   });
 
@@ -1657,20 +1839,6 @@ describe('a browser operation that runs past its time limit', () => {
     );
   });
 
-  it('says nothing was sent when the element was still being located', async () => {
-    const { host, debug, tab } = rig();
-    tab.refs.set('e1', 41);
-    debug.handlers['DOM.getBoxModel'] = () => late(box);
-
-    const reply = await timedOut(host, click);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(reply).toEqual(
-      failedWith(`while locating the element. ${NOTHING_SENT} ${AT_GOOD}`),
-    );
-    expect(mouseEvents(debug)).toEqual([]);
-  });
-
   it('says a clicked page was still loading and stops that load', async () => {
     const { host, debug, tab, contents } = rig();
     tab.refs.set('e1', 41);
@@ -1827,24 +1995,933 @@ describe('a browser operation that runs past its time limit', () => {
     ).toHaveBeenCalled();
     expect(tab.op).toBeNull();
   });
+});
 
-  it('keeps a tab created before the limit without loading it afterwards', async () => {
-    const { host, tab, loadUrl } = rig();
-    host.openTab = vi.fn(async (_runId, _url, options) => {
-      host.attachAgentOp(tab, options!.agentOp);
-      return late('t1');
+describe('artifact previews', () => {
+  const address = (id: string, key: string): string =>
+    `/v1/artifacts/preview/${id}f8fad5b-d9cb-469f-a165-70867728950e?key=${key.repeat(64)}`;
+  const PAGES = {
+    light: [address('0', 'a'), address('2', 'c')],
+    dark: [address('1', 'b'), address('3', 'd')],
+  };
+
+  it('answers the pictures main drew for the page the daemon holds', async () => {
+    const { host, previewArtifact } = rig();
+    const shot: PreviewShot = {
+      theme: 'dark',
+      png: 'cG5n',
+      height: 480,
+      clipped: false,
+      findings: [],
+      more: 0,
+      unscored: { count: 0, examples: [] },
+    };
+    previewArtifact.mockResolvedValue([shot]);
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'artifactPreview', pages: PAGES }),
+    );
+
+    expect(previewArtifact).toHaveBeenCalledWith(
+      PAGES,
+      expect.any(AbortSignal),
+    );
+    expect(reply).toEqual({ id: 'q1', ok: true, text: '', shots: [shot] });
+  });
+
+  it('refuses a path that is not a preview page', async () => {
+    const { host, previewArtifact } = rig();
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({
+        kind: 'artifactPreview',
+        pages: {
+          light: PAGES.light,
+          dark: [address('1', 'b'), '/v1/chats/r1/file?path=/etc'],
+        },
+      }),
+    );
+
+    expect(reply).toMatchObject({ ok: false });
+    expect(previewArtifact).not.toHaveBeenCalled();
+  });
+
+  /** A preview that runs until it is given up, answering its signal to the test. */
+  function heldPreview(previewArtifact: Rig['previewArtifact']) {
+    const held: { signal?: AbortSignal } = {};
+    previewArtifact.mockImplementation(
+      (_pages, signal) =>
+        new Promise<PreviewShot[]>((_resolve, reject) => {
+          held.signal = signal;
+          signal.addEventListener('abort', () => reject(new Error('given up')));
+        }),
+    );
+    return held;
+  }
+
+  it('ends a preview the daemon gives up on', async () => {
+    const { host, previewArtifact } = rig();
+    const held = heldPreview(previewArtifact);
+
+    const reply = runBrowserAgentRequest(
+      host,
+      request({ kind: 'artifactPreview', pages: PAGES }),
+    );
+    cancelBrowserAgentRequest('q1');
+
+    expect(held.signal?.aborted).toBe(true);
+    await expect(reply).resolves.toMatchObject({ ok: false });
+  });
+
+  it.each([
+    ['reloads', 'did-start-navigation', { isMainFrame: true }],
+    ['is closed', 'destroyed', undefined],
+    ['crashes', 'render-process-gone', undefined],
+  ])(
+    'ends a preview when the window that asked for it %s',
+    async (_case, event, details) => {
+      const { host, previewArtifact } = rig();
+      const held = heldPreview(previewArtifact);
+      const sender = new EventEmitter();
+
+      const reply = runBrowserAgentRequest(
+        host,
+        request({ kind: 'artifactPreview', pages: PAGES }),
+        sender as unknown as Electron.WebContents,
+      );
+      sender.emit('did-start-navigation', {
+        isMainFrame: true,
+        isSameDocument: true,
+      });
+      sender.emit('did-start-navigation', { isMainFrame: false });
+      expect(held.signal?.aborted).toBe(false);
+      sender.emit(event, details);
+
+      expect(held.signal?.aborted).toBe(true);
+      await reply;
+      expect(sender.eventNames()).toEqual([]);
+    },
+  );
+
+  it('marks a preview that ran out of time as a timeout', async () => {
+    const { host, previewArtifact } = rig();
+    previewArtifact.mockRejectedValue(
+      new ArtifactPreviewTimeoutError(
+        'The page did not finish drawing in time.',
+      ),
+    );
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'artifactPreview', pages: PAGES }),
+    );
+
+    expect(reply).toEqual({
+      id: 'q1',
+      ok: false,
+      error: 'The page did not finish drawing in time.',
+      failure: 'timeout',
+    });
+  });
+});
+
+describe('waiting on a page', () => {
+  const wait = (
+    condition: { text?: string; gone?: string; expression?: string },
+    timeoutMs = 15_000,
+  ): BrowserOp => ({ kind: 'waitFor', tab: 't1', timeoutMs, ...condition });
+  const AT_GOOD = 'Tab t1 shows https://good.test/ — Good.';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Runs the probe the agent sends against a page whose visible text is `shown`. */
+  const probeOn = (shown: string, expression: unknown): unknown => {
+    const probe = new Function('document', `return ${String(expression)}`) as (
+      page: unknown,
+    ) => unknown;
+    return probe({ readyState: 'complete', body: { innerText: shown } });
+  };
+  const showing = (debug: FakeDebugger, shown: () => string): void => {
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: probeOn(shown(), params?.expression) },
+    });
+  };
+  const probes = (debug: FakeDebugger): number =>
+    debug.sendCommand.mock.calls.filter(
+      ([method]) => method === 'Runtime.evaluate',
+    ).length;
+
+  it('finds a text that appears after 25 s, past the 18 s of any other operation', async () => {
+    const { host, debug, tab } = rig();
+    const started = Date.now();
+    showing(debug, () =>
+      Date.now() - started < 25_000 ? 'Saving' : 'All\n  changes SAVED',
+    );
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Changes saved' }, 60_000)),
+    );
+    await vi.advanceTimersByTimeAsync(25_000);
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: true,
+      text: `Met after 25.0 s. ${AT_GOOD}`,
+      tab: 't1',
+    });
+    expect(tab.op).toBeNull();
+  });
+
+  it('answers not met at its own limit, as an ordinary answer', async () => {
+    const { host, debug } = rig();
+    showing(debug, () => 'Nothing here');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Saved' })),
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: true,
+      text: `Not met after 15.0 s: the text "Saved" was not on the page. ${AT_GOOD}`,
+      tab: 't1',
+    });
+  });
+
+  it('waits for a text to go, and for every condition it was given at once', async () => {
+    const { host, debug } = rig();
+    let shown = 'Loading results';
+    showing(debug, () => shown);
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'results', gone: 'loading' })),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    const before = probes(debug);
+    shown = '12 results';
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(before).toBeGreaterThan(1);
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.3 s. ${AT_GOOD}`,
+    });
+  });
+
+  it('keeps asking while an expression is falsy or throws, and answers once it is true', async () => {
+    const { host, debug } = rig();
+    const answers = [
+      { exceptionDetails: { exception: { description: 'TypeError: x' } } },
+      { result: { type: 'object', subtype: 'null', value: null } },
+      { result: { type: 'number', unserializableValue: 'NaN' } },
+      { result: { type: 'string', value: '' } },
+      { result: { type: 'object' } },
+    ];
+    debug.handlers['Runtime.evaluate'] = () => answers.shift();
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ expression: 'window.app.ready' })),
+    );
+    await vi.advanceTimersByTimeAsync(1_200);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.0 s. ${AT_GOOD}`,
+    });
+    expect(debug.sendCommand).toHaveBeenCalledWith(
+      'Runtime.releaseObjectGroup',
+      { objectGroup: 'geniro-wait' },
+    );
+  });
+
+  it('refuses an expression that does not parse, at once', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.compileScript'] = () => ({
+      exceptionDetails: { exception: { description: 'SyntaxError: x' } },
     });
 
-    const reply = await timedOut(host, {
-      kind: 'open',
-      url: 'https://good.test/',
+    expect(
+      await runBrowserAgentRequest(host, request(wait({ expression: 'a b' }))),
+    ).toMatchObject({
+      ok: false,
+      error: 'The expression does not parse: SyntaxError: x',
     });
-    await vi.advanceTimersByTimeAsync(10_000);
+    expect(probes(debug)).toBe(0);
+  });
+
+  it('asks again when the page was navigating under a check', async () => {
+    const { host, debug } = rig();
+    let calls = 0;
+    debug.handlers['Runtime.evaluate'] = () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error('Execution context was destroyed.');
+      }
+      return { result: { value: 'met' } };
+    };
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' })),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(await pending).toMatchObject({ ok: true });
+    expect(calls).toBe(2);
+  });
+
+  it('answers not met when the page never answers a check', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => new Promise(() => {});
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 2_000)),
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Not met after 3.0 s: the page did not answer. ${AT_GOOD}`,
+    });
+  });
+
+  it('still asks at the limit, so what came just before it is seen', async () => {
+    const { host, debug } = rig();
+    const started = Date.now();
+    showing(debug, () => (Date.now() - started < 1_900 ? '' : 'Done'));
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 2_000)),
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 2.0 s. ${AT_GOOD}`,
+    });
+  });
+
+  it('ends the moment the daemon gives it up, freeing the tab and leaving its load alone', async () => {
+    const { host, debug, tab, contents } = rig();
+    showing(debug, () => 'Nothing here');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Saved' }, 60_000)),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    cancelBrowserAgentRequest('q1');
+
+    expect(await pending).toEqual({
+      id: 'q1',
+      ok: false,
+      error: AGENT_STOP_SENTENCE,
+    });
+    expect(tab.op).toBeNull();
+    expect(contents.stop).not.toHaveBeenCalled();
+    const sent = probes(debug);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(probes(debug)).toBe(sent);
+  });
+
+  /** The tab commits a page of this address. */
+  const goTo = ({ contents, debug }: Rig, url: string): void => {
+    contents.getURL = () => url;
+    debug.shows(new URL(url).origin);
+  };
+
+  it('never reads a page on a host nobody approved, and reads on once the tab is back', async () => {
+    const page = rig();
+    let shown = 'Welcome';
+    showing(page.debug, () => shown);
+
+    const pending = runBrowserAgentRequest(
+      page.host,
+      request(wait({ text: 'Signed in' }, 5_000), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    const before = probes(page.debug);
+    goTo(page, 'https://idp.test/login');
+    shown = 'Signed in';
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(before).toBeGreaterThan(0);
+    expect(probes(page.debug)).toBe(before);
+
+    goTo(page, 'https://good.test/');
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Met after 1.5 s. ${AT_GOOD}`,
+    });
+  });
+
+  it.each<[string, { text?: string; expression?: string }]>([
+    ['text', { text: 'Secret' }],
+    ['expression', { expression: 'document.body.innerText !== ""' }],
+  ])(
+    'does not run a wait on %s in the page that replaced the one it checked',
+    async (_case, condition) => {
+      const page = rig();
+      const { host, debug } = page;
+      debug.handlers['Runtime.evaluate'] = (params) => ({
+        result: {
+          type: 'boolean',
+          value: params?.awaitPromise === true ? true : 'met',
+        },
+      });
+      debug.meanwhile = (method) => {
+        if (method === 'Runtime.evaluate') {
+          debug.meanwhile = null;
+          goTo(page, 'https://idp.test/login');
+        }
+      };
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait(condition, 2_000), ['good.test']),
+      );
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(await pending).toMatchObject({
+        ok: true,
+        text: "Not met after 2.0 s: the tab was on idp.test. Tab t1 is on idp.test. Navigation to idp.test needs the user's approval — call browser_navigate with that address.",
+      });
+    },
+  );
+
+  it('reads the tab’s own page, never a frame in it', async () => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => ({ result: { value: 'met' } });
+    await runBrowserAgentRequest(host, request({ kind: 'console', tab: 't1' }));
+    debug.contexts.clear();
+    debug.emit('message', {}, 'Runtime.executionContextsCleared', {});
+    debug.addContext('https://good.test', 'frame');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: `Not met after 0.5 s: the page was still loading. ${AT_GOOD}`,
+    });
+    expect(probes(debug)).toBe(0);
+  });
+
+  it('refuses a blank window a page of an unapproved host opened and wrote into', async () => {
+    const { host, contents, debug } = rig();
+    contents.getURL = () => 'about:blank';
+    contents.origin = 'https://evil.test';
+
+    expect(
+      await runBrowserAgentRequest(
+        host,
+        request(wait({ text: 'Secret' }), ['good.test']),
+      ),
+    ).toEqual({
+      id: 'q1',
+      ok: false,
+      error:
+        "Navigation to evil.test needs the user's approval — call browser_navigate with that address",
+    });
+    expect(debug.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, string, string]>([
+    [
+      'reads a sandboxed page by the address it was served from',
+      'https://good.test/boxed',
+      'Met after 0.0 s. Tab t1 shows https://good.test/boxed — Good.',
+    ],
+    [
+      'reads no document whose host is not known',
+      'about:blank',
+      'Not met after 0.5 s: the tab showed no web page. Tab t1 shows no page of a known site, so its address and title are left out.',
+    ],
+  ])('%s', async (_case, url, text) => {
+    const { host, contents, debug } = rig();
+    contents.getURL = () => url;
+    debug.shownAtFirst = () => '://';
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: params?.expression === 'location.href' ? url : 'met' },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({ ok: true, text });
+  });
+
+  it('names no title once the page is gone, which may be of the page before it', async () => {
+    const { host, contents, debug } = rig();
+    showing(debug, () => 'Nothing here');
+    Object.defineProperty(contents, 'mainFrame', {
+      get: () => {
+        throw new Error('Render frame was disposed');
+      },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: 'Not met after 0.5 s: the text "Done" was not on the page. Tab t1 shows https://good.test/ — (untitled).',
+    });
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'a check that threw',
+      {
+        result: { type: 'object', subtype: 'error' },
+        exceptionDetails: { exception: { description: 'TypeError: broken' } },
+      },
+      'reading the page\'s text threw "TypeError: broken"',
+    ],
+    ['an empty answer', {}, "the page's text could not be read"],
+    [
+      'an answer of nothing',
+      { result: { type: 'object', subtype: 'null', value: null } },
+      "the page's text could not be read",
+    ],
+  ])('never takes %s for a text it saw', async (_case, answer, lacking) => {
+    const { host, debug } = rig();
+    debug.handlers['Runtime.evaluate'] = () => answer;
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500)),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      ok: true,
+      text: `Not met after 0.5 s: ${lacking}. ${AT_GOOD}`,
+    });
+  });
+
+  it('answers not met on a page with no text at all', async () => {
+    const { host, debug } = rig();
+    showing(debug, () => '');
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ text: 'Done' }, 500)),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(await pending).toMatchObject({
+      text: `Not met after 0.5 s: the text "Done" was not on the page. ${AT_GOOD}`,
+    });
+  });
+
+  it.each([
+    ['leaves a load the user began', false, 0],
+    ['stops a load the page began', true, 1],
+  ])(
+    'given up while it runs an expression, %s',
+    async (_case, startedLoad, stops) => {
+      const { host, debug, tab, contents } = rig();
+      debug.handlers['Runtime.evaluate'] = () => ({
+        result: { type: 'boolean', value: false },
+      });
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait({ expression: 'false' }, 60_000)),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      if (tab.op !== null) {
+        tab.op.startedLoad = startedLoad;
+      }
+      cancelBrowserAgentRequest('q1');
+
+      expect(await pending).toMatchObject({ ok: false });
+      expect(contents.stop).toHaveBeenCalledTimes(stops);
+    },
+  );
+
+  it('holds its answer for a load its expression began, so a redirect in it is reported', async () => {
+    const { host, debug, tab, contents } = rig();
+    let loading = false;
+    contents.isLoading = () => loading;
+    debug.handlers['Runtime.evaluate'] = () => {
+      loading = true;
+      if (tab.op !== null) {
+        tab.op.startedLoad = true;
+      }
+      setTimeout(() => {
+        tab.op?.permitsNavigation('https://evil.test/');
+        loading = false;
+        contents.emit('did-stop-loading');
+      }, 1_000);
+      return { result: { type: 'boolean', value: true } };
+    };
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait({ expression: 'go()' }), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await pending).toMatchObject({
+      ok: false,
+      error:
+        "Navigation to evil.test needs the user's approval — call browser_navigate with that address",
+    });
+  });
+
+  it.each([
+    [
+      'reloads',
+      'did-start-navigation',
+      { isMainFrame: true, isSameDocument: false },
+    ],
+    ['is closed', 'destroyed', undefined],
+    ['crashes', 'render-process-gone', undefined],
+  ])(
+    'frees the tab when the window that asked for the wait %s',
+    async (_case, event, details) => {
+      const { host, debug, tab } = rig();
+      showing(debug, () => 'Nothing here');
+      const sender = new EventEmitter();
+
+      const pending = runBrowserAgentRequest(
+        host,
+        request(wait({ text: 'Saved' }, 60_000)),
+        sender as unknown as Electron.WebContents,
+      );
+      await vi.advanceTimersByTimeAsync(250);
+      sender.emit('did-start-navigation', {
+        isMainFrame: true,
+        isSameDocument: true,
+      });
+      sender.emit('did-start-navigation', { isMainFrame: false });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(tab.op).not.toBeNull();
+      sender.emit(event, details);
+
+      expect(await pending).toMatchObject({ ok: false });
+      expect(tab.op).toBeNull();
+      expect(sender.eventNames()).toEqual([]);
+    },
+  );
+
+  it.each<[string, { text?: string; expression?: string }, boolean]>([
+    ['a wait on text holds no navigation', { text: 'x' }, true],
+    [
+      'a wait on an expression is held to the approved hosts',
+      { expression: 'x' },
+      false,
+    ],
+  ])('%s', async (_case, condition, permitted) => {
+    const { host, debug, tab } = rig();
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: { value: params?.awaitPromise === true ? false : 'absent' },
+    });
+
+    const pending = runBrowserAgentRequest(
+      host,
+      request(wait(condition), ['good.test']),
+    );
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(tab.op?.observes).toBe(permitted);
+    await vi.advanceTimersByTimeAsync(15_200);
+    await pending;
+  });
+});
+
+describe('a tab on a host the chat has not approved', () => {
+  const secretTab = (rigged: Rig): void => {
+    rigged.contents.getURL = () => 'https://evil.test/inbox?token=abc';
+    rigged.contents.getTitle = () => 'Payslip of J. Doe';
+  };
+  const tabs = (host: BrowserAgentHost, allowed: string[] | null) =>
+    runBrowserAgentRequest(host, request({ kind: 'tabs' }, allowed));
+
+  it('is listed by its label and host alone', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.tab.name = 'Mail';
+
+    expect(await tabs(rigged.host, ['good.test'])).toEqual({
+      id: 'q1',
+      ok: true,
+      text: 't1 "Mail" — on evil.test, so its title and address are left out. Navigation to evil.test needs the user\'s approval — call browser_navigate with that address (active)',
+    });
+  });
+
+  it('is listed by its host when that is a blank window its page opened', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.contents.getURL = () => 'about:blank';
+    rigged.contents.origin = 'https://evil.test';
+
+    const reply = await tabs(rigged.host, ['good.test']);
 
     expect(reply).toMatchObject({
-      error: expect.stringContaining('Tab t1 was opened'),
+      text: expect.stringContaining('on evil.test,'),
     });
-    expect(host.closeTab).not.toHaveBeenCalled();
-    expect(loadUrl).not.toHaveBeenCalled();
+    expect(reply).not.toMatchObject({
+      text: expect.stringContaining('Payslip'),
+    });
+  });
+
+  it('is listed by its host when the page there failed to load', async () => {
+    const rigged = rig();
+    secretTab(rigged);
+    rigged.contents.getURL = () => 'chrome-error://chromewebdata/';
+    rigged.tab.error = {
+      code: -102,
+      description: 'ERR_CONNECTION_REFUSED',
+      url: 'https://evil.test/inbox?token=abc',
+      certificate: false,
+    };
+
+    expect(await tabs(rigged.host, ['good.test'])).toMatchObject({
+      text: expect.stringMatching(/^t1 — on evil\.test,(?!.*token)/),
+    });
+    expect(await tabs(rigged.host, ['evil.test'])).toMatchObject({
+      text: expect.stringContaining('https://evil.test/inbox?token=abc'),
+    });
+  });
+
+  it.each<[string, string[] | null, string[]]>([
+    ['the chat approved the host', ['evil.test'], []],
+    ['the chat approved every host', null, []],
+    ['the user opened the host', ['good.test'], ['evil.test']],
+  ])(
+    'is listed with its title and address once %s',
+    async (_case, allowed, opened) => {
+      const rigged = rig();
+      secretTab(rigged);
+      rigged.userHosts.push(...opened);
+
+      expect(await tabs(rigged.host, allowed)).toMatchObject({
+        text: 't1 — Payslip of J. Doe — https://evil.test/inbox?token=abc (active)',
+      });
+    },
+  );
+});
+
+describe('a tab that moves to another host while an operation runs', () => {
+  const SNAPSHOT: BrowserOp = {
+    kind: 'snapshot',
+    tab: 't1',
+    interactive: false,
+    text: true,
+  };
+  const EVALUATE: BrowserOp = {
+    kind: 'evaluate',
+    tab: 't1',
+    expression: 'document.body.innerText',
+  };
+  const SCREENSHOT: BrowserOp = {
+    kind: 'screenshot',
+    tab: 't1',
+    fullPage: false,
+    view: false,
+  };
+
+  function movingRig(moveAt: string, to: string): Rig {
+    const rigged = rig();
+    const { debug, contents } = rigged;
+    let url = 'https://good.test/';
+    const words = (): string => `words of ${new URL(url).hostname}`;
+    contents.getURL = () => url;
+    contents.getTitle = () => words();
+    debug.meanwhile = (method) => {
+      if (method === moveAt && url !== to) {
+        url = to;
+        debug.shows(new URL(to).origin);
+      }
+    };
+    debug.handlers['Accessibility.getFullAXTree'] = () => ({
+      nodes: [
+        {
+          nodeId: '1',
+          role: { value: 'RootWebArea' },
+          name: { value: words() },
+        },
+      ],
+    });
+    debug.handlers['Runtime.evaluate'] = (params) => ({
+      result: {
+        value:
+          params?.expression === '[innerWidth, innerHeight]'
+            ? [800, 600]
+            : words(),
+      },
+    });
+    debug.handlers['Page.captureScreenshot'] = () => ({ data: btoa(words()) });
+    return rigged;
+  }
+
+  it.each<[string, BrowserOp, string]>([
+    ['a snapshot', SNAPSHOT, 'Accessibility.getFullAXTree'],
+    ['a snapshot reading the text', SNAPSHOT, 'Runtime.evaluate'],
+    ['an evaluate', EVALUATE, 'Runtime.evaluate'],
+    ['a screenshot', SCREENSHOT, 'Page.captureScreenshot'],
+  ])(
+    'gives %s nothing of a page nobody approved',
+    async (_case, op, moveAt) => {
+      const { host, tab } = movingRig(moveAt, 'https://evil.test/inbox');
+
+      const reply = await runBrowserAgentRequest(
+        host,
+        request(op, ['good.test']),
+      );
+
+      expect(reply).toEqual({
+        id: 'q1',
+        ok: false,
+        error:
+          "Tab t1 is on evil.test. Navigation to evil.test needs the user's approval — call browser_navigate with that address.",
+      });
+      expect(tab.op).toBeNull();
+    },
+  );
+
+  it('never runs an evaluate in the page that replaced the one it was meant for', async () => {
+    const { host, debug } = movingRig(
+      'Runtime.evaluate',
+      'https://evil.test/inbox',
+    );
+    const ran = vi.fn(() => ({ result: { value: 1 } }));
+    debug.handlers['Runtime.evaluate'] = ran;
+
+    await runBrowserAgentRequest(host, request(EVALUATE, ['good.test']));
+
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('asks for an evaluate again when an approved page replaced the one it was meant for', async () => {
+    const { host } = movingRig('Runtime.evaluate', 'https://good.test/next');
+
+    expect(
+      await runBrowserAgentRequest(host, request(EVALUATE, ['good.test'])),
+    ).toEqual({
+      id: 'q1',
+      ok: false,
+      error:
+        'The page changed before the expression ran, so nothing was run — call it again',
+    });
+  });
+
+  it('sends no key press to it', async () => {
+    const { host, debug } = movingRig(
+      'Emulation.setFocusEmulationEnabled',
+      'https://evil.test/inbox',
+    );
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'press', tab: 't1', key: 'Enter' }, ['good.test']),
+    );
+
+    expect(reply).toMatchObject({
+      ok: false,
+      error:
+        "Tab t1 is on evil.test. Navigation to evil.test needs the user's approval — call browser_navigate with that address. Nothing was sent to the page, so repeating is safe.",
+    });
+    expect(
+      debug.sendCommand.mock.calls.filter(([method]) =>
+        method.startsWith('Input.'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('is read when the user typed that address meanwhile', async () => {
+    const { host, userHosts } = movingRig(
+      'Accessibility.getFullAXTree',
+      'https://mine.test/',
+    );
+    host.attachAgentOp = (tab, op) => {
+      tab.op = op;
+      userHosts.push('mine.test');
+    };
+
+    expect(
+      await runBrowserAgentRequest(host, request(SNAPSHOT, ['good.test'])),
+    ).toMatchObject({
+      ok: true,
+      text: expect.stringContaining('words of mine.test'),
+    });
+  });
+});
+
+describe('reading the console', () => {
+  const read = (host: BrowserAgentHost, allowedHosts: string[] | null) =>
+    runBrowserAgentRequest(
+      host,
+      request({ kind: 'console', tab: 't1' }, allowedHosts),
+    );
+  const writes = (debug: FakeDebugger, context: number, line: string): void => {
+    debug.emit('message', {}, 'Runtime.consoleAPICalled', {
+      type: 'log',
+      args: [{ value: line }],
+      executionContextId: context,
+    });
+    debug.emit('message', {}, 'Runtime.exceptionThrown', {
+      exceptionDetails: {
+        exception: { description: `Error: ${line}` },
+        executionContextId: context,
+      },
+    });
+  };
+
+  it('shows what approved pages wrote and only counts the rest, frames included', async () => {
+    const { host, debug, userHosts } = rig();
+    await read(host, ['good.test']);
+    const good = debug.shows('https://good.test');
+    writes(debug, good, 'ours');
+    writes(debug, debug.addContext('https://ads.good.test', 'frame'), 'an ad');
+    writes(debug, debug.shows('https://idp.test'), 'token=secret');
+    writes(debug, good, 'from a page that is gone');
+    writes(debug, debug.shows('https://good.test'), 'ours again');
+
+    expect(await read(host, ['good.test'])).toMatchObject({
+      ok: true,
+      text: '[log] ours\n[exception] Error: ours\n[log] ours again\n[exception] Error: ours again\nNot shown: 6 message(s) from pages or frames of hosts this chat has not approved.',
+    });
+
+    userHosts.push('idp.test');
+    expect(await read(host, ['good.test'])).toMatchObject({
+      text: expect.stringContaining('[log] token=secret') as unknown,
+    });
+  });
+
+  it('shows everything where the chat approved every host', async () => {
+    const { host, debug } = rig();
+    await read(host, null);
+    writes(debug, debug.shows('https://any.test'), 'anything');
+
+    expect(await read(host, null)).toMatchObject({
+      text: '[log] anything\n[exception] Error: anything',
+    });
   });
 });

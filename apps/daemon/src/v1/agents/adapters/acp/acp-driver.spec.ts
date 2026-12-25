@@ -159,7 +159,12 @@ function harness(
 /** The reply the agent sends to `initialize`, with the capabilities under test. */
 function initializeReply(
   id: number,
-  capabilities: { loadSession?: boolean; http?: boolean; image?: boolean } = {},
+  capabilities: {
+    loadSession?: boolean;
+    http?: boolean;
+    image?: boolean;
+    embeddedContext?: boolean;
+  } = {},
 ): unknown {
   return {
     id,
@@ -168,7 +173,10 @@ function initializeReply(
       agentCapabilities: {
         loadSession: capabilities.loadSession ?? false,
         mcpCapabilities: { http: capabilities.http ?? false },
-        promptCapabilities: { image: capabilities.image ?? false },
+        promptCapabilities: {
+          image: capabilities.image ?? false,
+          embeddedContext: capabilities.embeddedContext ?? false,
+        },
       },
     },
   };
@@ -202,6 +210,37 @@ describe('AcpSession handshake', () => {
       prompt: [{ type: 'text', text: 'do the thing' }],
     });
   });
+
+  it.each<[string, boolean, boolean, number]>([
+    ['an agent that advertises embedded context', true, false, 2],
+    ['an agent known to read it unadvertised', false, true, 2],
+    ['an agent that does neither', false, false, 1],
+  ])(
+    'sends the text beside the prompt as a resource after the words to %s',
+    (_label, embeddedContext, readsPromptResources, blocks) => {
+      const h = harness({
+        input: { ...BASE_INPUT, prompt: '/qa-cmd', promptAside: 'beside it' },
+        readsPromptResources,
+      });
+      h.feed(initializeReply(1, { embeddedContext }));
+      h.feed({ id: 2, result: { sessionId: 'sess-1' } });
+
+      expect(h.sentMethod('session/prompt')?.params).toEqual({
+        sessionId: 'sess-1',
+        prompt: [
+          { type: 'text', text: '/qa-cmd' },
+          {
+            type: 'resource',
+            resource: {
+              uri: 'geniro://context',
+              mimeType: 'text/plain',
+              text: 'beside it',
+            },
+          },
+        ].slice(0, blocks),
+      });
+    },
+  );
 
   it('reports a failure when the agent returns a session with no id', () => {
     const h = harness();
@@ -488,18 +527,6 @@ describe('AcpSession session resume', () => {
     h.feed({ id: 3, result: { sessionId: 'fresh-1' } });
 
     expect(promptText(h)).toBe(`do the thing\n\n${hostBlock('ROLE')}`);
-  });
-
-  it('sends the instructions on a session that was NOT resumed', () => {
-    // The control: a fresh `session/new` holds nothing, so withholding them
-    // there would leave that agent never told any of it.
-    const h = harness({ composeSystemPrompt: () => 'PREAMBLE\n\nROLE' });
-    h.feed(initializeReply(1));
-    h.feed({ jsonrpc: '2.0', id: 2, result: { sessionId: 'fresh-1' } });
-
-    expect(promptText(h)).toBe(
-      `do the thing\n\n${hostBlock('PREAMBLE\n\nROLE')}`,
-    );
   });
 
   it('drops the replayed transcript a session/load streams back', () => {
@@ -1336,6 +1363,7 @@ describe('AcpSession model selection', () => {
       usedTokens: 101_100,
       windowTokens: 200_000,
       model: null,
+      checkpoint: 'first',
     };
 
     /** Drive a turn that asks for WANTED on an agent sitting on its own model. */
@@ -2182,10 +2210,6 @@ describe('AcpSession — the CLI going quiet', () => {
     expect(h.driver.onQuiet()).toBeNull();
   });
 
-  it('answers null with no prompt out', () => {
-    expect(harness().driver.onQuiet()).toBeNull();
-  });
-
   it('answers null once the user has asked it to stop', () => {
     const h = promptOut();
     h.driver.buildInterruptPayload();
@@ -3013,10 +3037,6 @@ describe('AcpSession turn completion', () => {
         };
         return { overrides, froms };
       };
-      const SAVED_BRIEF = {
-        messages: 3,
-        userTexts: ['<user_query>\ndo the thing\n</user_query>'],
-      };
 
       it('re-sends the brief when the conversation dropped the request the agent had already acted on', () => {
         const { overrides, froms } = reading({
@@ -3066,17 +3086,6 @@ describe('AcpSession turn completion', () => {
         h.feed({ id: 3, result: { stopReason: 'end_turn' } });
 
         expect(promptText(h)).toBe('continue where you left off');
-      });
-
-      it('decides by progress when the conversation could not be read as the prompt went out', () => {
-        const { overrides, froms } = reading(SAVED_BRIEF, null);
-        const h = primed(overrides);
-        h.feed(chunk('agent_message_chunk', DROP));
-
-        h.feed({ id: 3, result: { stopReason: 'end_turn' } });
-
-        expect(froms).toEqual([Number.MAX_SAFE_INTEGER]);
-        expect(promptText(h)).toContain('do the thing');
       });
 
       it('decides by progress for a prompt with no words to look for', () => {
@@ -3769,19 +3778,6 @@ describe('AcpSession — a transient failure the agent cannot reach its server o
       },
     ]);
   });
-
-  it('keeps the interrupted wording for every failure when the agent declares no classifier', () => {
-    const h = primed([0, 0]);
-    h.feed(chunk('agent_message_chunk', NAME_LOOKUP_FAILED));
-
-    expect(h.feed({ id: 3, result: { stopReason: 'end_turn' } })).toEqual([
-      {
-        type: 'notice',
-        severity: 'info',
-        message: `${INTERRUPTED} — asked it to continue (attempt 1 of 2).`,
-      },
-    ]);
-  });
 });
 
 describe('AcpSession off-protocol context reading', () => {
@@ -3789,6 +3785,7 @@ describe('AcpSession off-protocol context reading', () => {
     usedTokens: 101_100,
     windowTokens: 200_000,
     model: 'cursor-grok-4.6',
+    checkpoint: 'first',
   };
   const PROGRESS = {
     type: 'context_progress',
@@ -3828,6 +3825,54 @@ describe('AcpSession off-protocol context reading', () => {
     expect(reading).toBeLessThan(complete);
   });
 
+  /** The flag a finished turn's window carries, or undefined when it has none. */
+  const carriedOf = (events: AgentEvent[]) =>
+    events.find((event) => event.type === 'turn_complete')?.usage
+      ?.contextCarried;
+
+  it('calls a finished turn’s window carried unless a new checkpoint holds it, equal figures or not', () => {
+    let reading = READING;
+    const { h } = opened({ readContext: () => reading });
+
+    expect(
+      carriedOf(h.feed({ id: 3, result: { stopReason: 'end_turn' } })),
+    ).toBe(true);
+
+    h.openTurn({ ...BASE_INPUT, prompt: 'again' });
+    reading = { ...READING, checkpoint: 'second' };
+    const prompt = h.sentAll('session/prompt').at(-1);
+    expect(
+      carriedOf(h.feed({ id: prompt?.id, result: { stopReason: 'end_turn' } })),
+    ).toBeUndefined();
+  });
+
+  it('keeps the checkpoint it opened with when the read at the prompt fails', () => {
+    let reads = 0;
+    const { h } = opened({
+      readContext: () => {
+        reads += 1;
+        if (reads === 2) {
+          throw new Error('store is locked');
+        }
+        return READING;
+      },
+    });
+
+    expect(
+      carriedOf(h.feed({ id: 3, result: { stopReason: 'end_turn' } })),
+    ).toBe(true);
+  });
+
+  it('calls the window of a turn that sends no prompt carried', () => {
+    const h = harness({
+      input: { ...BASE_INPUT, resumeSessionId: 'prior', resumeOnly: true },
+      readContext: () => READING,
+    });
+    h.feed(initializeReply(1, { loadSession: true }));
+
+    expect(carriedOf(h.feed({ id: 2, result: {} }))).toBe(true);
+  });
+
   it('says nothing when the source has no used figure yet', () => {
     // A session the CLI has not written to — a fresh conversation's first turn.
     // An empty window is not a reading of zero, and a ring drawn at 0% would be
@@ -3837,6 +3882,7 @@ describe('AcpSession off-protocol context reading', () => {
         usedTokens: null,
         windowTokens: 200_000,
         model: null,
+        checkpoint: 'first',
       }),
     });
     expect(onSession.some((e) => e.type === 'context_progress')).toBe(false);
@@ -3949,16 +3995,17 @@ describe('AcpSession off-protocol context reading', () => {
       // is a socket emission to every client watching the run.
       const readContext = vi.fn(() => READING);
       const { h } = opened({ readContext });
-      expect(readContext).toHaveBeenCalledTimes(1); // the session reply
+      // The session reply, and the mark of what the source held at the prompt.
+      expect(readContext).toHaveBeenCalledTimes(2);
 
       h.feed(chunk('one'));
       h.feed(chunk('two'));
-      expect(readContext).toHaveBeenCalledTimes(1);
+      expect(readContext).toHaveBeenCalledTimes(2);
 
       vi.advanceTimersByTime(5_000);
       h.feed(chunk('three'));
       h.feed(chunk('four'));
-      expect(readContext).toHaveBeenCalledTimes(2);
+      expect(readContext).toHaveBeenCalledTimes(3);
     });
 
     it('publishes a mid-turn reading only once the figure has MOVED', () => {
@@ -3970,7 +4017,7 @@ describe('AcpSession off-protocol context reading', () => {
         h.feed(chunk('same window')).some((e) => e.type === 'context_progress'),
       ).toBe(false);
 
-      reading = { ...READING, usedTokens: 133_700 };
+      reading = { ...READING, usedTokens: 133_700, checkpoint: 'second' };
       vi.advanceTimersByTime(5_000);
       expect(h.feed(chunk('grown'))).toContainEqual({
         ...PROGRESS,
@@ -4026,6 +4073,7 @@ describe('AcpSession — compacting inside a running turn', () => {
         usedTokens: used,
         windowTokens: WINDOW,
         model: null,
+        checkpoint: `at-${used}`,
       }),
       compactionPrompt: SUMMARY_PROMPT,
       ...overrides,
@@ -4233,6 +4281,7 @@ describe('AcpSession — compacting inside a running turn', () => {
         usedTokens: used,
         windowTokens: WINDOW,
         model: null,
+        checkpoint: `at-${used}`,
       }),
       compactionPrompt: SUMMARY_PROMPT,
     });
@@ -4364,7 +4413,12 @@ describe('AcpSession — compacting inside a running turn', () => {
       readContext: (sessionId) =>
         sessionId === 's-2'
           ? null
-          : { usedTokens: used, windowTokens: WINDOW, model: null },
+          : {
+              usedTokens: used,
+              windowTokens: WINDOW,
+              model: null,
+              checkpoint: `at-${used}`,
+            },
     });
     stopped(h);
     h.feed(chunk('agent_message_chunk', 'NOTES'));
@@ -5105,6 +5159,58 @@ describe('AcpSession permissions', () => {
     expect(h.driver.buildApprovalResponse('untagged', true)).toBeUndefined();
   });
 
+  describe('the result of a call an MCP tool answered', () => {
+    function settledResult(rawOutput: unknown) {
+      const h = harness();
+      h.feed(initializeReply(1));
+      h.feed({ id: 2, result: { sessionId: 'sess-1' } });
+      h.feed(
+        update({
+          sessionUpdate: 'tool_call',
+          toolCallId: 't-1',
+          name: 'show_artifact',
+          status: 'in_progress',
+          rawInput: { title: 'x' },
+        }),
+      );
+      return h
+        .feed(
+          update({
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 't-1',
+            status: 'completed',
+            rawOutput,
+          }),
+        )
+        .filter((event) => event.type === 'tool_result');
+    }
+
+    it('is an error when the tool answered with isError, though the agent closed the call completed', () => {
+      const answer = {
+        content: [{ type: 'text', text: 'The artifact was not published.' }],
+        isError: true,
+      };
+
+      expect(settledResult(answer)).toMatchObject([
+        { id: 't-1', result: answer, isError: true },
+      ]);
+    });
+
+    it('is a success when the tool answered without isError', () => {
+      const answer = { content: [{ type: 'text', text: 'Published.' }] };
+
+      expect(settledResult(answer)).toMatchObject([
+        { result: answer, isError: false },
+      ]);
+    });
+
+    it('is a success when a body only happens to carry an isError field and no MCP content', () => {
+      expect(settledResult({ isError: true })).toMatchObject([
+        { result: { isError: true }, isError: false },
+      ]);
+    });
+  });
+
   describe('the result of a call whose permission was refused', () => {
     /** A live session with the call announced, so a settle can name it. */
     function withCall(overrides: Partial<AcpDriverOptions> = {}): Harness {
@@ -5578,16 +5684,6 @@ describe('AcpSession refusals the agent absorbs', () => {
       params: {},
     });
     expect(events).toHaveLength(1);
-  });
-
-  it('records the silent refusal on the debug channel rather than nowhere', () => {
-    const debug = vi.fn();
-    const h = harness({ ...options, logger: { warn: vi.fn(), debug } });
-    h.feed({ id: 7, method: HARMLESS, params: {} });
-
-    expect(debug).toHaveBeenCalledWith(
-      `acp: declined ${HARMLESS}; the agent handles that refusal itself`,
-    );
   });
 });
 

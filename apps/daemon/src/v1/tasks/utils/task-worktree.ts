@@ -26,17 +26,7 @@ export function scheduleFireFolder(
   return join(worktreesRoot, `sched-${fireId}`);
 }
 
-/**
- * Where a card's run works: its worktree when the start names the branch main
- * checked out there, else the folder itself, which is in no git repository.
- */
-export function taskRunFolder(
-  task: { id: string; folder: string | null },
-  projectFolder: string,
-  branch: string | undefined,
-  worktreesRoot: string,
-): string {
-  return branch === undefined
-    ? (task.folder ?? projectFolder)
-    : join(worktreesRoot, task.id);
+/** The worktree main cut for a card's run. */
+export function taskRunFolder(taskId: string, worktreesRoot: string): string {
+  return join(worktreesRoot, taskId);
 }

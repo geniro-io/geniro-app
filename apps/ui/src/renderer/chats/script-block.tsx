@@ -21,6 +21,7 @@ import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { plural } from '../plural';
 import {
   BlockShell,
   SectionLabel,
@@ -54,19 +55,19 @@ import {
 } from './script-payload';
 import { TaskOpenContext, ThreadOpenContext } from './thread-title';
 import { ToolBodyView } from './tool-body-view';
-import { toolPairStatus } from './tool-group';
 import {
   type ToolPairElement,
   toolPairElementOf,
   ToolPairElementView,
 } from './tool-pair-element';
 import { type ToolBody, toolInputBody } from './tool-render';
-import { plural } from './tool-row-parts';
+import { failureLine } from './tool-result-text';
 import {
   type CardEntry,
   isCardEntry,
   type ScriptCallLink,
   type ToolPair,
+  toolPairStatus,
   type TranscriptEntry,
 } from './transcript-groups';
 import { TranscriptItem } from './transcript-item';
@@ -273,12 +274,13 @@ type ScriptRow =
 /**
  * Each call drawn as it would be outside a script: what Geniro drew for it,
  * else a line to the card it left in the flow, else the element its own pair
- * draws, else the plain call row. A call the user denied keeps its plain row.
+ * draws, else the plain call row. A call the user denied, or one that never went
+ * out, keeps its plain row.
  */
 function scriptRowsOf(view: ScriptView): ScriptRow[] {
   return view.calls.map((call): ScriptRow => {
     const inner = call.pair;
-    if (call.state === 'denied') {
+    if (call.state === 'denied' || call.state === 'notSent') {
       return { kind: 'plain', call };
     }
     if (inner.scriptElements !== undefined && inner.scriptElements.length > 0) {
@@ -526,6 +528,7 @@ const CALL_STATE_WORD: Record<ScriptCallState, string> = {
   failed: 'failed',
   denied: 'denied',
   unknown: 'unknown',
+  notSent: 'not sent',
 };
 
 const CALL_STATE_TONE: Record<ScriptCallState, string> = {
@@ -534,6 +537,7 @@ const CALL_STATE_TONE: Record<ScriptCallState, string> = {
   failed: 'text-destructive',
   denied: 'text-warning',
   unknown: 'text-warning',
+  notSent: 'text-muted-foreground',
 };
 
 function ScriptCallRow({
@@ -554,7 +558,7 @@ function ScriptCallRow({
     call.state === 'failed' ||
     call.state === 'denied' ||
     call.state === 'unknown'
-      ? (told?.note ?? firstLine(call.text))
+      ? (told?.note ?? failureLine(call.text))
       : null;
   const response = responsePreview(call.text);
   const changeBody = editBodyOf(call);
@@ -694,7 +698,13 @@ function ScriptOutput({ view }: { view: ScriptView }): React.JSX.Element {
 /** What the header counts: the Geniro calls it made, else the descriptions it read, else nothing while it runs. */
 function countOf(view: ScriptView): string | null {
   if (view.calls.length > 0) {
-    return plural(view.calls.length, 'call');
+    const unsent = view.calls.filter(({ state }) => state === 'notSent').length;
+    const sent = view.calls.length - unsent;
+    return unsent === 0
+      ? plural(sent, 'call')
+      : sent === 0
+        ? `${plural(unsent, 'call')} not sent`
+        : `${plural(sent, 'call')} · ${unsent} not sent`;
   }
   if (view.status === 'running') {
     return null;
@@ -719,7 +729,7 @@ function issueOf(view: ScriptView): PlainError | null {
     }
     return answer.error === null ? null : errorIssueOf(answer.error);
   }
-  return view.status === 'error' ? plainIssue(firstLine(view.text)) : null;
+  return view.status === 'error' ? plainIssue(failureLine(view.text)) : null;
 }
 
 function plainIssue(text: string | null): PlainError | null {
@@ -745,9 +755,4 @@ function errorLineOf(error: ScriptFailure): string {
     error.message.includes(` — line ${error.line}: `)
     ? head
     : `${head} (line ${error.line})`;
-}
-
-function firstLine(text: string | null): string | null {
-  const line = (text ?? '').split('\n')[0]?.trim() ?? '';
-  return line === '' ? null : line;
 }

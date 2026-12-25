@@ -1,17 +1,23 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind, PracticeStepId } from '../shared/contracts';
-import type { DaemonHandle, DaemonMigration } from '../shared/contracts';
+import type {
+  DaemonHandle,
+  DaemonMigration,
+  DaemonStartPhase,
+} from '../shared/contracts';
 import { matchesShortcut, type MenuCommand } from '../shared/shortcuts';
 import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
 import { WhatsNewDialog } from './changelog/whats-new-dialog';
+import { AgentsApiContext } from './chats/agents-api-context';
 import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
+import type { ThreadMessage } from './chats/hosted-thread';
 import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
@@ -24,15 +30,21 @@ import {
 } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
-import { AlertStrip } from './components/alert-strip';
+import {
+  AlertStrip,
+  type AlertStripConnection,
+  connectFailureReason,
+  type CoveredStrip,
+  shareCoveredStrip,
+  socketFailureReason,
+} from './components/alert-strip';
 import { AppUsageButton } from './components/app-usage-button';
 import { AvatarPicturesProvider } from './components/avatar-images';
 import { BackgroundJobsButton } from './components/background-jobs-button';
 import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
-import {
-  BottomTabBar,
-  useBottomTabBarShown,
-} from './components/bottom-tab-bar';
+import { BottomTabBar, useHeldTabBar } from './components/bottom-tab-bar';
+import { useReportOverlayOpen } from './components/browser-occlusion';
+import { watchHardwareKeyboard } from './components/hardware-keyboard';
 import { LoadingState } from './components/load-state';
 import {
   countServersToMove,
@@ -43,20 +55,27 @@ import { type AppView, NavRail } from './components/nav-rail';
 import { ShortcutsDialog } from './components/shortcuts-dialog';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
+import { DialogTakesBackContext } from './components/ui/dialog';
 import { cn } from './components/ui/utils';
 import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
-import { usePhoneBackEntry } from './components/use-phone-back-entry';
+import {
+  keepsHeldAddress,
+  usePhoneBackEntry,
+} from './components/use-phone-back-entry';
+import { ReconnectContext } from './components/use-retried-read';
+import { useVisibleViewport } from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
-import { DaemonClient } from './daemon-client';
+import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
 import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
 import { recordUiFreezes } from './debug/ui-freeze-recorder';
+import { DictationHost } from './dictation/dictation-host';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
-import type { KnowledgeRequest } from './knowledge/Knowledge';
+import type { KnowledgeDraft, KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
 import { useScheduleNotifications } from './notifications/use-schedule-notifications';
@@ -64,7 +83,8 @@ import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
 import type { ProjectsRequest } from './projects/Projects';
-import { isRemoteRuntime } from './remote/remote-session';
+import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';
+import { isRemoteRuntime, macAnswers } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
 import { formatRoute, parseRoute, type Route } from './routing';
 import { attentionCount } from './scheduled/schedule-model';
@@ -79,6 +99,7 @@ import {
   newTerminalFolder,
   useTerminalTabs,
 } from './terminal/use-terminal-tabs';
+import { answerSaveEdits } from './unsaved-edits';
 import { footerUpdate } from './updates/update-status';
 import { useUpdateState } from './updates/use-update-state';
 import { useAgentSlots } from './use-agent-slots';
@@ -113,11 +134,14 @@ import { PracticeColumn, PracticeTitleChip } from './practice/practice-panel';
 import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
 import {
+  hasSampleItems,
+  needsSampleProject,
   practiceActive,
   practicePanelShown,
   practiceStepView,
   projectTeamOf,
 } from './practice/practice-steps';
+import { useSampleRemoval } from './practice/removal-dialog';
 import { usePractice } from './practice/use-practice';
 import { addInitialOf, type McpAddInitial } from './settings/mcp-server-draft';
 import { useSearchModelFailureNotice } from './settings/search';
@@ -207,6 +231,16 @@ function currentRoute(
   }
 }
 
+// A socket failure this soon after a Retry brought the daemon back is the socket catching up.
+const RETRY_SETTLE_MS = 6_000;
+
+// Main's autopilot holds no socket until it finds a project armed, so a switch just turned on is told to it here.
+function nudgeAutopilotOn(event: ProjectsChangedEvent): void {
+  if (!event.textsOnly) {
+    void window.geniro.nudgeAutopilot().catch(() => undefined);
+  }
+}
+
 export function App(): React.JSX.Element {
   // Read once, before the first render decides anything: a pasted link must
   // land on its own view/thread from the FIRST paint, which only a lazy
@@ -214,6 +248,9 @@ export function App(): React.JSX.Element {
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [phase, setPhase] = useState<Phase>('loading');
   const [onboardingRerun, setOnboardingRerun] = useState(false);
+  useReportOverlayOpen(onboardingRerun);
+  /** Why the page's first question to main went unanswered; null once it is. */
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [chatLaunch, setChatLaunch] = useState<CliKind | null>(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
@@ -254,6 +291,10 @@ export function App(): React.JSX.Element {
   );
   /** What `threadRequest`'s thread opens with in its composer, when it has nothing there. */
   const [threadDraft, setThreadDraft] = useState<string | null>(null);
+  /** Inbound and one-shot, like `threadRequest`: show this message of the command center's manager chat. */
+  const [managerMessage, setManagerMessage] = useState<ThreadMessage | null>(
+    null,
+  );
   const [beforeSendGuards] = useState(createBeforeSendGuards);
   /** Inbound and one-shot, like `threadRequest`: open this thread's processes. */
   const [processesRequest, setProcessesRequest] = useState<string | null>(null);
@@ -261,7 +302,7 @@ export function App(): React.JSX.Element {
   const [projectRequest, setProjectRequest] = useState<ProjectsRequest | null>(
     () =>
       initialRoute?.view === 'projects' && initialRoute.projectId !== null
-        ? { projectId: initialRoute.projectId, tab: initialRoute.tab }
+        ? { projectId: initialRoute.projectId, section: initialRoute.section }
         : null,
   );
   const [shownProjectId, setShownProjectId] = useState<string | null>(() =>
@@ -294,6 +335,7 @@ export function App(): React.JSX.Element {
     initialRoute?.view === 'knowledge' ? initialRoute.documentId : null,
   );
   const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
+  const knowledgeDraft = useRef<KnowledgeDraft | null>(null);
   /** Every thread's wait, ranked, as `Chats` reports it. */
   const [waiting, setWaiting] = useState<readonly WaitReading[]>([]);
   // Teams mounts lazily on first visit, then stays mounted (hidden) like
@@ -360,7 +402,8 @@ export function App(): React.JSX.Element {
    */
   const [updateEngaged, setUpdateEngaged] = useState(false);
   const narrowViewport = useNarrowViewport();
-  const tabBarShown = useBottomTabBarShown();
+  const heldTabBar = useHeldTabBar();
+  useVisibleViewport();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
@@ -409,7 +452,11 @@ export function App(): React.JSX.Element {
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
-  const heldRuns = useHeldRuns(apis, clientRef.current);
+  const heldRuns = useHeldRuns(
+    apis,
+    clientRef.current,
+    handle?.startedAt ?? null,
+  );
   // The board and the manager's notices are read once, for every screen, by
   // CommandCenterReader into this store: the command center draws them from
   // it, and Chats counts what its Inbox waits on (`boardWaits`), which alone
@@ -419,6 +466,9 @@ export function App(): React.JSX.Element {
     string,
     BoardWait
   > | null>(null);
+  const [awaitingReply, setAwaitingReply] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   // The app's ONE capabilities read, provided around every view — the whole
   // answer, and the agent identities out of it — so no screen reads it again.
   const capabilities = useCapabilities(apis?.capabilities ?? null);
@@ -461,10 +511,15 @@ export function App(): React.JSX.Element {
   const [coachStep, setCoachStep] = useState<PracticeStepId | null>(null);
   const [chatListRefresh, setChatListRefresh] = useState(0);
   const practiceShown = practicePanelShown(practice.practice, remote);
+  /** A step of the sample project is shown on the way to making one while there is none. */
+  const coachedId = (step: PracticeStepId): PracticeStepId =>
+    practice.sampleProjectMissing && needsSampleProject(step)
+      ? 'project'
+      : step;
   const coachedStep =
     coachStep === null
       ? undefined
-      : PRACTICE_STEPS.find((step) => step.id === coachStep);
+      : PRACTICE_STEPS.find((step) => step.id === coachedId(coachStep));
   const coachedRunId =
     coachedStep === undefined || coachedStep.sampleTitle === null
       ? null
@@ -482,12 +537,16 @@ export function App(): React.JSX.Element {
     }
   }, [coachStep, practice.practice]);
 
+  const managerMessageTaken = useLatestCallback(
+    (): void => setManagerMessage(null),
+    [],
+  );
   const showPracticeStep = useLatestCallback((step: PracticeStepId): void => {
-    setView(practiceStepView(step));
+    setView(practiceStepView(coachedId(step)));
     setCoachStep(step);
   }, []);
 
-  const startPractice = useLatestCallback(
+  const beginPractice = useLatestCallback(
     async (answeringOffer = false): Promise<boolean> => {
       if (!(await practice.start({ answeringOffer }))) {
         return false;
@@ -497,6 +556,22 @@ export function App(): React.JSX.Element {
       return true;
     },
     [practice],
+  );
+  const practiceRestart = useSampleRemoval(
+    practice,
+    () => void beginPractice(),
+  );
+
+  /** Starts the practice, first offering to remove what an earlier one left. */
+  const startPractice = useLatestCallback(
+    async (answeringOffer = false): Promise<boolean> => {
+      if (hasSampleItems(practice.practice)) {
+        practiceRestart.ask();
+        return true;
+      }
+      return beginPractice(answeringOffer);
+    },
+    [practice, practiceRestart, beginPractice],
   );
 
   const continuePractice = useLatestCallback((): void => {
@@ -729,95 +804,196 @@ export function App(): React.JSX.Element {
   // (`main/line-measurement-flush.ts`). Answered here, in the always-mounted shell, so a window with
   // nothing to post answers at once rather than waiting out main's bound.
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
+  useEffect(() => window.geniro.onSaveEdits(answerSaveEdits), []);
 
-  const attachDaemon = useLatestCallback((daemonHandle: DaemonHandle): void => {
-    // The launch's start answers twice — the `onDaemonRestarted` push and the
-    // mount's own `ensureDaemon`, which joins that same start — and a second
-    // attach of one handle would only drop a socket that is already opening.
-    // A closed or daemon-ended client is replaced even for the same handle.
-    const held = handleRef.current;
-    if (
-      held !== null &&
-      clientRef.current?.isActive() === true &&
-      held.host === daemonHandle.host &&
-      held.port === daemonHandle.port &&
-      held.token === daemonHandle.token
-    ) {
-      return;
-    }
-    handleRef.current = daemonHandle;
-    setStartError(null);
-    setMigrating(null);
-    // Published for the DevTools extension's Geniro panel, which runs in an
-    // extension origin with no preload and no module graph of ours — its only
-    // channel to this page is `inspectedWindow.eval`, so the host, port and
-    // per-launch token have to be reachable from a plain global. Re-published
-    // on every attach because a daemon restart rotates the token, and a panel
-    // holding the old one would be silently unauthorised.
-    //
-    // Not a leak: this is a loopback session token the renderer already holds
-    // and sends on every request, in a window only this app loads.
-    (window as unknown as { __geniroDaemon: DaemonHandle }).__geniroDaemon =
-      daemonHandle;
-    clientRef.current?.close();
-    setConnected(false);
-    const client = new DaemonClient(daemonHandle, {
-      onOpen: () => {
-        setConnected(true);
-        // Cleared only on a connection that actually OPENED — the one event
-        // that proves the previous reason no longer holds.
-        setConnectionError(null);
-      },
-      onClose: (reason) => {
-        setConnected(false);
-        setConnectionError(`The connection dropped (${reason}).`);
-      },
-      onError: (message) => {
-        setConnected(false);
-        setConnectionError(message);
-      },
-    });
-    client.onTeamsChanged(announceTeamsChanged);
-    client.onReconnect(announceTeamsChanged);
-    clientRef.current = client;
-    client.connect();
-    setHandle(daemonHandle);
+  const [startingAfterRetry, setStartingAfterRetry] = useState(false);
+  const [startingElsewhere, setStartingElsewhere] = useState(false);
+  const startingSinceRef = useRef<number | null>(null);
+  const lossProbeRef = useRef(0);
+  const holdStarting = useLatestCallback((since: number | null): void => {
+    startingSinceRef.current = since;
+    setStartingAfterRetry(since !== null);
   }, []);
-
-  const connectDaemon = useLatestCallback(async (): Promise<void> => {
-    setReconnecting(true);
-    try {
-      // Always ENSURES, on mount as on a Retry. On mount the launch's own start
-      // is usually still in flight, and `ensureDaemon` joins it rather than
-      // starting a second — so its answer is the one signal for both endings:
-      // the handle once the daemon listens, or the supervisor's reason when it
-      // gave up. Reading the handle instead answered "none" mid-boot, which
-      // the window used to show as a red "not connected" on every launch.
-      attachDaemon(await window.geniro.ensureDaemon());
-    } catch (err) {
-      setConnected(false);
-      const reason =
-        err instanceof Error
-          ? err.message
-          : 'Could not reach the local engine.';
-      if (handleRef.current === null) {
-        setStartError(reason);
-      } else {
-        setConnectionError(reason);
-      }
-    } finally {
-      setReconnecting(false);
-    }
-  }, [attachDaemon]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const unsubscribeRestart = window.geniro.onDaemonRestarted(attachDaemon);
-    const unsubscribeMigrating = window.geniro.onDaemonMigrating(setMigrating);
-    void window.geniro.getStatus().then((status) => {
-      if (cancelled) {
+  const followStart = useLatestCallback(
+    (phase: DaemonStartPhase): void => {
+      if (connected) {
+        setStartingElsewhere(false);
         return;
       }
+      setStartingElsewhere(phase === 'starting');
+      if (phase !== 'starting') {
+        holdStarting(phase === 'started' ? Date.now() : null);
+      }
+      if (phase === 'started' && isRemoteRuntime()) {
+        clientRef.current?.reconnectNow();
+      }
+    },
+    [holdStarting],
+  );
+  const reportSocketLoss = useLatestCallback((): void => {
+    const since = startingSinceRef.current;
+    if (since !== null && Date.now() - since < RETRY_SETTLE_MS) {
+      return;
+    }
+    holdStarting(null);
+    if (!isRemoteRuntime()) {
+      setConnectionError(socketFailureReason(null));
+      return;
+    }
+    setConnectionError((held) => held ?? socketFailureReason(true));
+    lossProbeRef.current += 1;
+    const asked = lossProbeRef.current;
+    void macAnswers().then((answers) => {
+      if (asked === lossProbeRef.current) {
+        setConnectionError(socketFailureReason(answers));
+      }
+    });
+  }, [holdStarting]);
+
+  const attachDaemon = useLatestCallback(
+    (daemonHandle: DaemonHandle): boolean => {
+      // The launch's start answers twice — the `onDaemonRestarted` push and the
+      // mount's own `ensureDaemon`, which joins that same start — and a second
+      // attach of one handle would only drop a socket that is already opening.
+      // A closed or daemon-ended client is replaced even for the same handle.
+      const held = handleRef.current;
+      if (
+        held !== null &&
+        clientRef.current?.isActive() === true &&
+        held.host === daemonHandle.host &&
+        held.port === daemonHandle.port &&
+        held.token === daemonHandle.token
+      ) {
+        return true;
+      }
+      handleRef.current = daemonHandle;
+      setStartError(null);
+      setMigrating(null);
+      // Published for the DevTools extension's Geniro panel, which runs in an
+      // extension origin with no preload and no module graph of ours — its only
+      // channel to this page is `inspectedWindow.eval`, so the host, port and
+      // per-launch token have to be reachable from a plain global. Re-published
+      // on every attach because a daemon restart rotates the token, and a panel
+      // holding the old one would be silently unauthorised.
+      //
+      // Not a leak: this is a loopback session token the renderer already holds
+      // and sends on every request, in a window only this app loads.
+      (window as unknown as { __geniroDaemon: DaemonHandle }).__geniroDaemon =
+        daemonHandle;
+      clientRef.current?.close();
+      setConnected(false);
+      const client = new DaemonClient(daemonHandle, {
+        onOpen: () => {
+          setConnected(true);
+          // Cleared only on a connection that actually OPENED — the one event
+          // that proves the previous reason no longer holds.
+          setConnectionError(null);
+          holdStarting(null);
+          lossProbeRef.current += 1;
+        },
+        onClose: () => {
+          setConnected(false);
+          reportSocketLoss();
+        },
+        onError: () => {
+          setConnected(false);
+          reportSocketLoss();
+        },
+      });
+      client.onTeamsChanged(announceTeamsChanged);
+      client.onReconnect(announceTeamsChanged);
+      if (!isRemoteRuntime()) {
+        client.onProjectsChanged(nudgeAutopilotOn);
+      }
+      if (isRemoteRuntime()) {
+        client.onAppSettingsChanged(announceRemoteSettingsChanged);
+        client.onReconnect(announceRemoteSettingsChanged);
+      }
+      clientRef.current = client;
+      client.connect();
+      setHandle(daemonHandle);
+      return false;
+    },
+    [],
+  );
+
+  const connectDaemon = useLatestCallback(
+    async ({ retry }: { retry: boolean } = { retry: false }): Promise<void> => {
+      setReconnecting(true);
+      try {
+        // Always ENSURES, on mount as on a Retry. On mount the launch's own start
+        // is usually still in flight, and `ensureDaemon` joins it rather than
+        // starting a second — so its answer is the one signal for both endings:
+        // the handle once the daemon listens, or the supervisor's reason when it
+        // gave up. Reading the handle instead answered "none" mid-boot, which
+        // the window used to show as a red "not connected" on every launch.
+        const kept = attachDaemon(await window.geniro.ensureDaemon());
+        if (retry) {
+          holdStarting(Date.now());
+          if (kept) {
+            clientRef.current?.reconnectNow();
+          }
+        }
+      } catch (err) {
+        setConnected(false);
+        holdStarting(null);
+        if (handleRef.current === null) {
+          setStartError(
+            err instanceof Error
+              ? err.message
+              : 'Could not reach the local engine.',
+          );
+        } else {
+          setConnectionError(connectFailureReason(err, isRemoteRuntime()));
+        }
+      } finally {
+        setReconnecting(false);
+      }
+    },
+    [attachDaemon],
+  );
+
+  const daemonConnection = useMemo((): AlertStripConnection | null => {
+    const reason = connectionError ?? startError;
+    if (
+      (handle === null && view !== 'settings') ||
+      connected ||
+      reason === null
+    ) {
+      return null;
+    }
+    return {
+      reason,
+      retrying: reconnecting || startingElsewhere || startingAfterRetry,
+      onRetry: () => void connectDaemon({ retry: true }),
+    };
+  }, [
+    handle,
+    view,
+    connected,
+    startError,
+    connectionError,
+    reconnecting,
+    startingElsewhere,
+    startingAfterRetry,
+    connectDaemon,
+  ]);
+
+  const readStatus = useLatestCallback(
+    async (isCancelled: () => boolean = () => false): Promise<void> => {
+      let status: Awaited<ReturnType<typeof window.geniro.getStatus>>;
+      try {
+        status = await window.geniro.getStatus();
+      } catch (err) {
+        if (!isCancelled()) {
+          setStatusError(connectFailureReason(err, isRemoteRuntime()));
+        }
+        return;
+      }
+      if (isCancelled() || phaseRef.current !== 'loading') {
+        return;
+      }
+      setStatusError(null);
       setMigrating(status.daemon.migrating);
       if (status.onboardingComplete) {
         setPhase('ready');
@@ -826,14 +1002,43 @@ export function App(): React.JSX.Element {
         setPhase('onboarding');
       }
       void connectDaemon();
-    });
+    },
+    [connectDaemon],
+  );
+
+  useEffect(() => {
+    if (statusError === null) {
+      return;
+    }
+    const again = (): void => {
+      if (document.visibilityState === 'visible') {
+        void readStatus();
+      }
+    };
+    window.addEventListener('online', again);
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('online', again);
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [statusError, readStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const unsubscribeRestart = window.geniro.onDaemonRestarted(attachDaemon);
+    const unsubscribeMigrating = window.geniro.onDaemonMigrating(setMigrating);
+    const unsubscribeStarting = window.geniro.onDaemonStarting(followStart);
+    void readStatus(() => cancelled);
     return () => {
       cancelled = true;
       unsubscribeRestart();
       unsubscribeMigrating();
+      unsubscribeStarting();
       clientRef.current?.close();
     };
-  }, [attachDaemon, connectDaemon]);
+  }, [attachDaemon, readStatus, followStart]);
 
   const handleOnboardingDone = useLatestCallback(
     (destination?: FirstLaunch): void => {
@@ -880,6 +1085,8 @@ export function App(): React.JSX.Element {
   // The times this window stopped answering go to the Mac's own freeze log,
   // the phone's included, with no switch to turn on.
   useEffect(() => (apis ? recordUiFreezes(apis) : undefined), [apis]);
+
+  useEffect(() => watchHardwareKeyboard(), []);
 
   // A run's banner brings the chat view with it — main has already raised the
   // window. Which thread it opens is `Chats`' own listener on the same channel;
@@ -930,8 +1137,8 @@ export function App(): React.JSX.Element {
     (cwd: string | null) => terminals.toggle(cwd),
     [],
   );
-  const openTerminal = useLatestCallback(
-    (cwd: string | null) => terminals.openTab(cwd),
+  const toggleFolderTerminal = useLatestCallback(
+    (cwd: string) => terminals.toggleFolder(cwd),
     [],
   );
   useTerminalShortcut(
@@ -939,6 +1146,7 @@ export function App(): React.JSX.Element {
       () => toggleTerminal(view === 'chats' ? chatFolder : null),
       [toggleTerminal, chatFolder, view],
     ),
+    !remote,
   );
 
   /** The reading the last jump went to — where the cycle continues from. */
@@ -1097,6 +1305,40 @@ export function App(): React.JSX.Element {
     client: clientRef.current,
     agentName,
   });
+  const {
+    alerts: shownAlerts,
+    stoppingId: stoppingAlertId,
+    error: alertError,
+    stop: stopAlertCommand,
+    dismiss: dismissAlert,
+    dismissError: dismissAlertError,
+  } = resourceAlerts;
+  const strip = useMemo(
+    (): CoveredStrip => ({
+      connection: daemonConnection,
+      alerts: shownAlerts,
+      agentName,
+      stoppingId: stoppingAlertId,
+      error: alertError,
+      onStop: (alertId) => void stopAlertCommand(alertId),
+      onDismiss: dismissAlert,
+      onDismissError: dismissAlertError,
+      wrap: remote,
+    }),
+    [
+      daemonConnection,
+      shownAlerts,
+      agentName,
+      stoppingAlertId,
+      alertError,
+      stopAlertCommand,
+      dismissAlert,
+      dismissAlertError,
+      remote,
+    ],
+  );
+  useEffect(() => shareCoveredStrip(strip), [strip]);
+  useEffect(() => () => shareCoveredStrip(null), []);
   const settingsWaitingInput = {
     cliUpdatesAvailable: cliAttention.updatesAvailable,
     cliSignInsNeeded: cliAttention.signInsNeeded,
@@ -1181,7 +1423,8 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onHashChange = (): void => {
       const hash = window.location.hash;
-      if (hash === lastWrittenHashRef.current) {
+      const written = lastWrittenHashRef.current;
+      if (hash === written || keepsHeldAddress(written)) {
         return;
       }
       const route = parseRoute(hash);
@@ -1195,7 +1438,10 @@ export function App(): React.JSX.Element {
         setThreadRequest(route.runId);
       }
       if (route.view === 'projects') {
-        setProjectRequest({ projectId: route.projectId, tab: route.tab });
+        setProjectRequest({
+          projectId: route.projectId,
+          section: route.section,
+        });
       }
       if (route.view === 'scheduled') {
         setScheduleRequest({ scheduleId: route.scheduleId });
@@ -1209,9 +1455,14 @@ export function App(): React.JSX.Element {
       if (route.view === 'tasks' && route.projectId !== null) {
         setBoardProjectRequest({ projectId: route.projectId });
       }
-      if (route.view === 'settings' && route.section !== null) {
-        setSettingsSection(route.section);
-        setSettingsSectionOpen(true);
+      if (route.view === 'settings') {
+        if (route.section !== null) {
+          setSettingsSection(route.section);
+          setSettingsSectionOpen(true);
+        } else if (!history.state) {
+          // A followed link makes an entry with no state; a Back lands on one the phone's pages marked.
+          setSettingsSectionOpen(false);
+        }
       }
       setLinkArrivals((count) => count + 1);
     };
@@ -1227,7 +1478,17 @@ export function App(): React.JSX.Element {
     return (
       <>
         <WindowDragStrip />
-        <StartupScreen since={waitingSince} migrating={migrating} />
+        <StartupScreen
+          since={waitingSince}
+          reason={statusError}
+          unreachable={remote}
+          migrating={migrating}
+          onRetry={() => {
+            setStatusError(null);
+            setWaitingSince(Date.now());
+            void readStatus();
+          }}
+        />
       </>
     );
   }
@@ -1237,8 +1498,8 @@ export function App(): React.JSX.Element {
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
 
-  if (phase === 'onboarding') {
-    return (
+  const onboarding =
+    phase === 'onboarding' ? (
       <>
         <WindowDragStrip />
         <CapabilitiesContext.Provider value={capabilities}>
@@ -1251,10 +1512,12 @@ export function App(): React.JSX.Element {
           />
         </CapabilitiesContext.Provider>
       </>
-    );
+    ) : null;
+  if (onboarding !== null && !onboardingRerun) {
+    return onboarding;
   }
 
-  return (
+  const shell = (
     <CapabilitiesContext.Provider value={capabilities}>
       <PracticeSampleContext.Provider value={practice.sampleItems}>
         <PracticeProjectPresetContext.Provider value={practice.projectPreset}>
@@ -1264,7 +1527,9 @@ export function App(): React.JSX.Element {
               uploadCrop={uploadAvatarCrop}>
               <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
                 <NoticeHostProvider>
-                  <div className="flex h-full flex-col bg-window">
+                  <div
+                    className="flex h-full flex-col bg-window"
+                    inert={onboarding !== null}>
                     {remote ? null : (
                       <TitleBar
                         onOpenSearch={showStartup ? undefined : openChatSearch}
@@ -1338,6 +1603,7 @@ export function App(): React.JSX.Element {
                               data={appProcesses.data}
                               loading={appProcesses.loading}
                               error={appProcesses.error}
+                              receivedAt={appProcesses.receivedAt}
                               slots={agentSlots}
                               onOpenThread={openThreadFromTitleBar}
                             />
@@ -1347,26 +1613,12 @@ export function App(): React.JSX.Element {
                     )}
                     {showStartup ? null : (
                       <AlertStrip
-                        connection={
-                          connected || (handle === null && startError === null)
-                            ? null
-                            : {
-                                reason: connectionError ?? startError,
-                                retrying: reconnecting,
-                                onRetry: () => void connectDaemon(),
-                              }
-                        }
-                        alerts={resourceAlerts.alerts}
-                        agentName={agentName}
-                        stoppingId={resourceAlerts.stoppingId}
-                        error={resourceAlerts.error}
+                        {...strip}
                         onOpenProcesses={(runId) => {
                           setThreadRequest(runId);
                           setProcessesRequest(runId);
                           setView('chats');
                         }}
-                        onStop={(alertId) => void resourceAlerts.stop(alertId)}
-                        onDismiss={resourceAlerts.dismiss}
                         onOpenStorage={
                           remote
                             ? undefined
@@ -1376,7 +1628,6 @@ export function App(): React.JSX.Element {
                                 setView('settings');
                               }
                         }
-                        wrap={remote}
                       />
                     )}
                     {offerOpen &&
@@ -1406,7 +1657,9 @@ export function App(): React.JSX.Element {
           content, so one long unbreakable string (a cwd path) would otherwise
           push the whole layout wider than the window and the transcript
           auto-scroll would then drag the document sideways, clipping the rail. */}
-                      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background sm:rounded-tl-card">
+                      <main
+                        data-focus-home=""
+                        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background outline-none sm:rounded-tl-card">
                         <TaskOpenContext.Provider value={openTaskFromTitleBar}>
                           {/* Above every view, because every view is made of daemon calls: a
             failure here explains an empty chat list, a Send that does nothing
@@ -1459,319 +1712,342 @@ export function App(): React.JSX.Element {
             connection banner above is NOT the same case and keeps its strip: a
             daemon that is not answering breaks the view under it, while an
             update is an offer with no deadline. */}
-                          {/* Chats stays mounted (hidden) across nav switches so its live WS room
+                          {/* A phone's Back closes a dialog of any screen before it leaves the
+                              screen. Only the screens: what the shell opens by itself has no
+                              press behind it, and a browser's Back skips an entry pushed so. */}
+                          <DialogTakesBackContext.Provider
+                            value={narrowViewport}>
+                            {/* Chats stays mounted (hidden) across nav switches so its live WS room
             and active-run selection survive a trip to Settings/Teams. */}
-                          <div
-                            className={cn(
-                              'min-h-0 flex-1',
-                              (view !== 'chats' || showStartup) && 'hidden',
-                            )}>
-                            {handle && clientRef.current ? (
-                              <Chats
-                                client={clientRef.current}
-                                handle={handle}
-                                active={view === 'chats'}
-                                transcriptPageCap={
-                                  isRemoteRuntime()
-                                    ? REMOTE_HISTORY_PAGE
-                                    : undefined
-                                }
-                                firstLaunchAgent={chatLaunch}
-                                onFirstLaunchHandled={() => setChatLaunch(null)}
-                                onActiveRunChange={setOpenRunId}
-                                heldRunIds={heldRuns.runIds}
-                                boardWaits={boardWaits}
-                                onDismissDecision={(runId) =>
-                                  dismissBoardFinish(commandCenterStore, runId)
-                                }
-                                onOpenTerminal={openTerminal}
-                                onOpenAgentTerminal={(agent) =>
-                                  terminals.openAgentTab(agent)
-                                }
-                                terminalOpen={terminals.open}
-                                onFolderChange={setChatFolder}
-                                // Chats has no route of its own to Settings — the nav rail is
-                                // this component's. Handing it one callback is what lets the
-                                // composer's "Manage fast actions" land ON the editor rather
-                                // than on General with a hunt for it.
-                                onOpenSettings={(section) => {
-                                  setSettingsSection(section);
-                                  setSettingsSectionOpen(true);
-                                  setView('settings');
-                                }}
-                                onOpenKnowledge={openKnowledge}
-                                onOpenMemory={openMemory}
-                                onOpenTeam={(slug) => {
-                                  setTeamRequest(slug);
-                                  setView('teams');
-                                }}
-                                onOpenProject={(projectId) => {
-                                  setProjectRequest({ projectId });
-                                  setView('projects');
-                                }}
-                                onWaitingChange={setWaiting}
-                                onJumpToWaiting={jumpToNextWaiting}
-                                phoneHomeSignal={homeSignals.chats ?? 0}
-                                listRefreshSignal={chatListRefresh}
-                                chatSearchSignal={chatSearchSignal}
-                                command={chatCommand}
-                                openRunId={threadRequest}
-                                openRunDraft={threadDraft}
-                                onRunOpened={() => {
-                                  setThreadRequest(null);
-                                  setThreadDraft(null);
-                                }}
-                                processesRequest={processesRequest}
-                                onProcessesOpened={() => {
-                                  setProcessesRequest(null);
-                                }}
-                              />
-                            ) : null}
-                          </div>
-                          <Suspense
-                            fallback={<LoadingState>Loading…</LoadingState>}>
-                            {/* `min-h-0 flex-1`, not `h-full`: `main` is now a flex COLUMN whose
-              first child can be the connection strip, so a child claiming the
-              full height would push the views past the bottom of the window
-              by exactly the strip's height. */}
                             <div
                               className={cn(
                                 'min-h-0 flex-1',
-                                (view !== 'teams' || showStartup) && 'hidden',
+                                (view !== 'chats' || showStartup) && 'hidden',
                               )}>
-                              {teamsMounted ? (
-                                <Teams
-                                  phoneHomeSignal={homeSignals.teams ?? 0}
-                                  handle={handle}
+                              {handle && clientRef.current ? (
+                                <Chats
                                   client={clientRef.current}
-                                  active={view === 'teams'}
-                                  firstLaunch={teamLaunch}
+                                  handle={handle}
+                                  active={view === 'chats'}
+                                  transcriptPageCap={
+                                    isRemoteRuntime()
+                                      ? REMOTE_HISTORY_PAGE
+                                      : undefined
+                                  }
+                                  firstLaunchAgent={chatLaunch}
                                   onFirstLaunchHandled={() =>
-                                    setTeamLaunch(null)
+                                    setChatLaunch(null)
                                   }
-                                  openRequest={teamRequest}
-                                  onOpenRequestHandled={() =>
-                                    setTeamRequest(null)
+                                  onActiveRunChange={setOpenRunId}
+                                  heldRunIds={heldRuns.runIds}
+                                  boardWaits={boardWaits}
+                                  awaitingReplyRunIds={awaitingReply}
+                                  onDismissDecision={(runId, finishKey) =>
+                                    dismissBoardFinish(
+                                      commandCenterStore,
+                                      runId,
+                                      finishKey,
+                                    )
                                   }
+                                  onToggleTerminal={
+                                    remote ? undefined : toggleFolderTerminal
+                                  }
+                                  onOpenAgentTerminal={
+                                    remote
+                                      ? undefined
+                                      : (agent) => terminals.openAgentTab(agent)
+                                  }
+                                  terminalOpen={terminals.open}
+                                  onFolderChange={setChatFolder}
+                                  // Chats has no route of its own to Settings — the nav rail is
+                                  // this component's. Handing it one callback is what lets the
+                                  // composer's "Manage fast actions" land ON the editor rather
+                                  // than on General with a hunt for it.
                                   onOpenSettings={(section) => {
                                     setSettingsSection(section);
                                     setSettingsSectionOpen(true);
                                     setView('settings');
                                   }}
-                                  onOpenProject={(projectId, tab) => {
-                                    setProjectRequest({ projectId, tab });
-                                    setView('projects');
+                                  onOpenManagerMessage={(message) => {
+                                    setManagerMessage(message);
+                                    setView('command-center');
                                   }}
-                                  onOpenThread={openThreadFromPage}
-                                />
-                              ) : null}
-                            </div>
-                            <div
-                              data-slot="tasks-view"
-                              className={cn(
-                                'min-h-0 flex-1',
-                                view !== 'tasks' || showStartup
-                                  ? 'hidden'
-                                  : 'max-sm:flex max-sm:flex-col',
-                              )}>
-                              <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
-                                {tasksMounted ? (
-                                  <Tasks
-                                    handle={handle}
-                                    client={clientRef.current}
-                                    active={view === 'tasks'}
-                                    waitingByRun={waitingByRun}
-                                    projectQueues={
-                                      narrowViewport
-                                        ? undefined
-                                        : agentSlots.queues
-                                    }
-                                    // Both writes, in this order: the request is what `Chats`
-                                    // acts on, and switching first would show the previous
-                                    // thread for a frame.
-                                    onOpenThread={(runId) => {
-                                      setThreadRequest(runId);
-                                      setView('chats');
-                                    }}
-                                    projectRequest={boardProjectRequest}
-                                    onProjectRequestHandled={() =>
-                                      setBoardProjectRequest(null)
-                                    }
-                                    onOpenProjectPage={(projectId, tab) => {
-                                      setProjectRequest(
-                                        tab === undefined
-                                          ? { projectId }
-                                          : { projectId, tab },
-                                      );
-                                      setView('projects');
-                                    }}
-                                  />
-                                ) : null}
-                              </div>
-                            </div>
-                            {view === 'scheduled' && !showStartup ? (
-                              <div className="min-h-0 flex-1">
-                                <Scheduled
-                                  apis={apis}
-                                  client={clientRef.current}
-                                  list={schedules}
-                                  request={scheduleRequest}
-                                  onRequestHandled={() =>
-                                    setScheduleRequest(null)
-                                  }
-                                  onScheduleShown={setShownScheduleId}
-                                  onOpenThread={openThreadFromPage}
-                                  onBackToMore={() => setView('more')}
-                                />
-                              </div>
-                            ) : null}
-                            {view === 'projects' && !showStartup ? (
-                              <div className="min-h-0 flex-1">
-                                <Projects
-                                  handle={handle}
-                                  client={clientRef.current}
-                                  request={projectRequest}
-                                  onRequestHandled={() =>
-                                    setProjectRequest(null)
-                                  }
-                                  onProjectShown={setShownProjectId}
-                                  onBackToMore={() => setView('more')}
-                                  onOpenBoard={(projectId) => {
-                                    setBoardProjectRequest({ projectId });
-                                    setView('tasks');
-                                  }}
+                                  onOpenKnowledge={openKnowledge}
+                                  onOpenMemory={openMemory}
                                   onOpenTeam={(slug) => {
                                     setTeamRequest(slug);
                                     setView('teams');
                                   }}
-                                  onOpenTeams={() => setView('teams')}
-                                  onOpenKnowledge={(projectId) => {
-                                    setKnowledgeRequest({
-                                      place: projectPlace(projectId),
-                                    });
-                                    setView('knowledge');
+                                  onOpenProject={(projectId) => {
+                                    setProjectRequest({ projectId });
+                                    setView('projects');
                                   }}
-                                  onOpenThread={openThreadFromPage}
+                                  onWaitingChange={setWaiting}
+                                  onJumpToWaiting={jumpToNextWaiting}
+                                  phoneHomeSignal={homeSignals.chats ?? 0}
+                                  listRefreshSignal={chatListRefresh}
+                                  chatSearchSignal={chatSearchSignal}
+                                  command={chatCommand}
+                                  openRunId={threadRequest}
+                                  openRunDraft={threadDraft}
+                                  onRunOpened={() => {
+                                    setThreadRequest(null);
+                                    setThreadDraft(null);
+                                  }}
+                                  processesRequest={processesRequest}
+                                  onProcessesOpened={() => {
+                                    setProcessesRequest(null);
+                                  }}
                                 />
-                              </div>
-                            ) : null}
-                            {apis === null ? null : (
-                              <CommandCenterReader
-                                apis={apis}
-                                client={clientRef.current}
-                                store={commandCenterStore}
-                                onBoardWaits={setBoardWaits}
-                              />
-                            )}
-                            {commandCenterMounted && handle !== null ? (
+                              ) : null}
+                            </div>
+                            <Suspense
+                              fallback={<LoadingState>Loading…</LoadingState>}>
+                              {/* `min-h-0 flex-1`, not `h-full`: `main` is now a flex COLUMN whose
+              first child can be the connection strip, so a child claiming the
+              full height would push the views past the bottom of the window
+              by exactly the strip's height. */}
                               <div
                                 className={cn(
                                   'min-h-0 flex-1',
-                                  (view !== 'command-center' || showStartup) &&
-                                    'hidden',
+                                  (view !== 'teams' || showStartup) && 'hidden',
                                 )}>
-                                <CommandCenter
-                                  phoneHomeSignal={
-                                    homeSignals['command-center'] ?? 0
-                                  }
-                                  handle={handle}
-                                  client={clientRef.current}
-                                  active={
-                                    view === 'command-center' && !showStartup
-                                  }
-                                  onOpenThread={(runId) => {
-                                    setThreadRequest(runId);
-                                    setView('chats');
-                                  }}
-                                  onOpenMemoryConflicts={openMemoryConflicts}
-                                  onOpenMemory={openMemory}
-                                  onOpenKnowledge={openKnowledge}
-                                  shared={commandCenterStore}
-                                />
+                                {teamsMounted ? (
+                                  <Teams
+                                    phoneHomeSignal={homeSignals.teams ?? 0}
+                                    handle={handle}
+                                    client={clientRef.current}
+                                    active={view === 'teams'}
+                                    firstLaunch={teamLaunch}
+                                    onFirstLaunchHandled={() =>
+                                      setTeamLaunch(null)
+                                    }
+                                    openRequest={teamRequest}
+                                    onOpenRequestHandled={() =>
+                                      setTeamRequest(null)
+                                    }
+                                    onOpenSettings={(section) => {
+                                      setSettingsSection(section);
+                                      setSettingsSectionOpen(true);
+                                      setView('settings');
+                                    }}
+                                    onOpenProject={(projectId) => {
+                                      setProjectRequest({ projectId });
+                                      setView('projects');
+                                    }}
+                                    onOpenThread={openThreadFromPage}
+                                  />
+                                ) : null}
                               </div>
-                            ) : null}
-                            {view === 'knowledge' && !showStartup ? (
-                              <div className="min-h-0 flex-1">
-                                <Knowledge
-                                  handle={handle}
-                                  client={clientRef.current}
-                                  place={knowledgePlace}
-                                  onPlaceChange={setKnowledgePlace}
-                                  request={knowledgeRequest}
-                                  onRequestHandled={() =>
-                                    setKnowledgeRequest(null)
-                                  }
-                                  onDocumentShown={setShownDocumentId}
-                                  onBack={() => setView('more')}
-                                />
+                              <div
+                                data-slot="tasks-view"
+                                className={cn(
+                                  'min-h-0 flex-1',
+                                  view !== 'tasks' || showStartup
+                                    ? 'hidden'
+                                    : 'max-sm:flex max-sm:flex-col',
+                                )}>
+                                <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
+                                  {tasksMounted ? (
+                                    <Tasks
+                                      handle={handle}
+                                      client={clientRef.current}
+                                      active={view === 'tasks'}
+                                      waitingByRun={waitingByRun}
+                                      projectQueues={
+                                        narrowViewport
+                                          ? undefined
+                                          : agentSlots.queues
+                                      }
+                                      // Both writes, in this order: the request is what `Chats`
+                                      // acts on, and switching first would show the previous
+                                      // thread for a frame.
+                                      onOpenThread={(runId) => {
+                                        setThreadRequest(runId);
+                                        setView('chats');
+                                      }}
+                                      projectRequest={boardProjectRequest}
+                                      onProjectRequestHandled={() =>
+                                        setBoardProjectRequest(null)
+                                      }
+                                      onOpenProjectPage={(projectId) => {
+                                        setProjectRequest({ projectId });
+                                        setView('projects');
+                                      }}
+                                    />
+                                  ) : null}
+                                </div>
                               </div>
-                            ) : null}
-                            {/* Unmounted when hidden, like Settings and unlike Chats/Teams:
+                              {view === 'scheduled' && !showStartup ? (
+                                <div className="min-h-0 flex-1">
+                                  <Scheduled
+                                    apis={apis}
+                                    client={clientRef.current}
+                                    list={schedules}
+                                    request={scheduleRequest}
+                                    onRequestHandled={() =>
+                                      setScheduleRequest(null)
+                                    }
+                                    onScheduleShown={setShownScheduleId}
+                                    onOpenThread={openThreadFromPage}
+                                    onBackToMore={() => setView('more')}
+                                  />
+                                </div>
+                              ) : null}
+                              {view === 'projects' && !showStartup ? (
+                                <div className="min-h-0 flex-1">
+                                  <Projects
+                                    handle={handle}
+                                    client={clientRef.current}
+                                    request={projectRequest}
+                                    onRequestHandled={() =>
+                                      setProjectRequest(null)
+                                    }
+                                    onProjectShown={setShownProjectId}
+                                    onBackToMore={() => setView('more')}
+                                    onOpenBoard={(projectId) => {
+                                      setBoardProjectRequest({ projectId });
+                                      setView('tasks');
+                                    }}
+                                    onOpenTeam={(slug) => {
+                                      setTeamRequest(slug);
+                                      setView('teams');
+                                    }}
+                                    onOpenKnowledge={(projectId) => {
+                                      setKnowledgeRequest({
+                                        place: projectPlace(projectId),
+                                      });
+                                      setView('knowledge');
+                                    }}
+                                    onOpenThread={openThreadFromPage}
+                                  />
+                                </div>
+                              ) : null}
+                              {apis === null ? null : (
+                                <CommandCenterReader
+                                  apis={apis}
+                                  client={clientRef.current}
+                                  store={commandCenterStore}
+                                  onBoardWaits={setBoardWaits}
+                                  onAwaitingReply={setAwaitingReply}
+                                />
+                              )}
+                              {commandCenterMounted && handle !== null ? (
+                                <div
+                                  className={cn(
+                                    'min-h-0 flex-1',
+                                    (view !== 'command-center' ||
+                                      showStartup) &&
+                                      'hidden',
+                                  )}>
+                                  <CommandCenter
+                                    phoneHomeSignal={
+                                      homeSignals['command-center'] ?? 0
+                                    }
+                                    handle={handle}
+                                    client={clientRef.current}
+                                    active={
+                                      view === 'command-center' && !showStartup
+                                    }
+                                    onOpenThread={(runId) => {
+                                      setThreadRequest(runId);
+                                      setView('chats');
+                                    }}
+                                    onOpenMemoryConflicts={openMemoryConflicts}
+                                    onOpenMemory={openMemory}
+                                    onOpenKnowledge={openKnowledge}
+                                    managerMessage={managerMessage}
+                                    onManagerMessageTaken={managerMessageTaken}
+                                    shared={commandCenterStore}
+                                  />
+                                </div>
+                              ) : null}
+                              {view === 'knowledge' && !showStartup ? (
+                                <div className="min-h-0 flex-1">
+                                  <Knowledge
+                                    handle={handle}
+                                    client={clientRef.current}
+                                    place={knowledgePlace}
+                                    onPlaceChange={setKnowledgePlace}
+                                    request={knowledgeRequest}
+                                    onRequestHandled={() =>
+                                      setKnowledgeRequest(null)
+                                    }
+                                    onDocumentShown={setShownDocumentId}
+                                    draft={knowledgeDraft}
+                                    onBack={() => setView('more')}
+                                  />
+                                </div>
+                              ) : null}
+                              {/* Unmounted when hidden, like Settings and unlike Chats/Teams:
               the page holds no unsaved edit and no live subscription, and a
               fresh mount is how a revisit gets figures that are current
               rather than however stale the last visit left them. */}
-                            {view === 'stats' && !showStartup ? (
-                              <div className="min-h-0 flex-1">
-                                <Stats
-                                  handle={handle}
-                                  client={clientRef.current}
-                                  onBack={() => setView('more')}
-                                />
-                              </div>
-                            ) : null}
-                            {view === 'more' ? (
-                              <div className="min-h-0 flex-1">
-                                <MorePage
-                                  counts={navCounts}
-                                  details={navDetails}
-                                  onNavigate={setView}
-                                />
-                              </div>
-                            ) : null}
-                            {view === 'settings' ? (
-                              <div className="min-h-0 flex-1">
-                                <Settings
-                                  handle={handle}
-                                  client={clientRef.current}
-                                  memoryFocus={
-                                    settingsSection === 'memory'
-                                      ? memoryFocus
-                                      : null
-                                  }
-                                  onMemoryFocusDone={() => setMemoryFocus(null)}
-                                  memoryConflicts={
-                                    settingsSection === 'memory' &&
-                                    memoryConflictsRequest
-                                  }
-                                  onMemoryConflictsOpened={() =>
-                                    setMemoryConflictsRequest(false)
-                                  }
-                                  memoryWaiting={memoryWaiting}
-                                  onOpenThread={openThreadFromPage}
-                                  section={settingsSection}
-                                  onSectionChange={setSettingsSection}
-                                  mcpAddRequest={mcpAddRequest}
-                                  onMcpAddRequestDone={() =>
-                                    setMcpAddRequest(null)
-                                  }
-                                  onLeave={() => setView('more')}
-                                  onOpenKnowledge={() => openKnowledge({})}
-                                  onRunOnboarding={runOnboardingAgain}
-                                  practice={practice}
-                                  onStartPractice={() => void startPractice()}
-                                  onContinuePractice={continuePractice}
-                                  sectionOpen={settingsSectionOpen}
-                                  onSectionOpenChange={(open) => {
-                                    if (open) {
-                                      setSettingsSectionOpen(true);
-                                    } else {
-                                      settingsBack();
+                              {view === 'stats' && !showStartup ? (
+                                <div className="min-h-0 flex-1">
+                                  <Stats
+                                    handle={handle}
+                                    client={clientRef.current}
+                                    onBack={() => setView('more')}
+                                  />
+                                </div>
+                              ) : null}
+                              {view === 'more' ? (
+                                <div className="min-h-0 flex-1">
+                                  <MorePage
+                                    counts={navCounts}
+                                    details={navDetails}
+                                    onNavigate={setView}
+                                  />
+                                </div>
+                              ) : null}
+                              {view === 'settings' && onboarding === null ? (
+                                <div className="min-h-0 flex-1">
+                                  <Settings
+                                    handle={handle}
+                                    client={clientRef.current}
+                                    memoryFocus={
+                                      settingsSection === 'memory'
+                                        ? memoryFocus
+                                        : null
                                     }
-                                  }}
-                                />
-                              </div>
-                            ) : null}
-                          </Suspense>
+                                    onMemoryFocusDone={() =>
+                                      setMemoryFocus(null)
+                                    }
+                                    memoryConflicts={
+                                      settingsSection === 'memory' &&
+                                      memoryConflictsRequest
+                                    }
+                                    onMemoryConflictsOpened={() =>
+                                      setMemoryConflictsRequest(false)
+                                    }
+                                    memoryWaiting={memoryWaiting}
+                                    onOpenThread={openThreadFromPage}
+                                    section={settingsSection}
+                                    onSectionChange={setSettingsSection}
+                                    mcpAddRequest={mcpAddRequest}
+                                    onMcpAddRequestDone={() =>
+                                      setMcpAddRequest(null)
+                                    }
+                                    onLeave={() => setView('more')}
+                                    onOpenKnowledge={() => openKnowledge({})}
+                                    onRunOnboarding={runOnboardingAgain}
+                                    practice={practice}
+                                    onStartPractice={() => void startPractice()}
+                                    onContinuePractice={continuePractice}
+                                    sectionOpen={settingsSectionOpen}
+                                    onSectionOpenChange={(open) => {
+                                      if (open) {
+                                        setSettingsSectionOpen(true);
+                                      } else {
+                                        settingsBack();
+                                      }
+                                    }}
+                                  />
+                                </div>
+                              ) : null}
+                            </Suspense>
+                          </DialogTakesBackContext.Provider>
                           {/* Above the debug drawer and, like it, below every view. */}
                           <TerminalPanel
                             terminals={terminals}
@@ -1810,30 +2086,29 @@ export function App(): React.JSX.Element {
                     {/* The phone's navigation on every page, a chat page included;
               it steps aside while the on-screen keyboard is up, so the
               composer sits on the keyboard. */}
-                    {tabBarShown ? (
-                      <BottomTabBar
-                        view={view}
-                        counts={navCounts}
-                        details={navDetails}
-                        onNavigate={(next) => {
-                          // Pressing the tab already on show goes back to its first
-                          // page, the way a phone's tab bar does.
-                          // More is the first page of the views it lists; leaving a
-                          // Settings section this way does not pop its entry (see
-                          // `usePhoneBackEntry`).
-                          if (next === 'more' && view === 'settings') {
-                            setSettingsSectionOpen(false);
-                          }
-                          if (next === view) {
-                            setHomeSignals((signals) => ({
-                              ...signals,
-                              [next]: (signals[next] ?? 0) + 1,
-                            }));
-                          }
-                          setView(next);
-                        }}
-                      />
-                    ) : null}
+                    <BottomTabBar
+                      held={heldTabBar}
+                      view={view}
+                      counts={navCounts}
+                      details={navDetails}
+                      onNavigate={(next) => {
+                        // Pressing the tab already on show goes back to its first
+                        // page, the way a phone's tab bar does.
+                        // More is the first page of the views it lists; leaving a
+                        // Settings section this way does not pop its entry (see
+                        // `usePhoneBackEntry`).
+                        if (next === 'more' && view === 'settings') {
+                          setSettingsSectionOpen(false);
+                        }
+                        if (next === view) {
+                          setHomeSignals((signals) => ({
+                            ...signals,
+                            [next]: (signals[next] ?? 0) + 1,
+                          }));
+                        }
+                        setView(next);
+                      }}
+                    />
                   </div>
                   <WhatsNewDialog
                     open={whatsNew.releases.length > 0}
@@ -1849,6 +2124,7 @@ export function App(): React.JSX.Element {
                     }}
                   />
                   <GuideDialog open={guideOpen} onClose={closeGuide} />
+                  {practiceRestart.dialog}
                   {coachedStep !== undefined &&
                   (coachedStep.sampleTitle === null ||
                     coachedRunId !== null) ? (
@@ -1866,6 +2142,15 @@ export function App(): React.JSX.Element {
                       onStop={() => setCoachStep(null)}
                     />
                   ) : null}
+                  {remote ? null : (
+                    <DictationHost
+                      onOpenVoiceSettings={() => {
+                        setSettingsSection('voice');
+                        setSettingsSectionOpen(true);
+                        setView('settings');
+                      }}
+                    />
+                  )}
                   <ShortcutsDialog
                     open={shortcutsOpen}
                     onClose={() => setShortcutsOpen(false)}
@@ -1876,6 +2161,7 @@ export function App(): React.JSX.Element {
                     answering={heldRuns.answering}
                     error={heldRuns.error}
                     onAnswer={heldRuns.answer}
+                    onDismiss={heldRuns.dismiss}
                   />
                 </NoticeHostProvider>
               </BeforeSendGuardsContext.Provider>
@@ -1884,5 +2170,22 @@ export function App(): React.JSX.Element {
         </PracticeProjectPresetContext.Provider>
       </PracticeSampleContext.Provider>
     </CapabilitiesContext.Provider>
+  );
+  return (
+    <ReconnectContext.Provider value={clientRef.current}>
+      <AgentsApiContext.Provider value={apis?.agents ?? null}>
+        {shell}
+        {onboarding === null ? null : (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Set up Geniro"
+            tabIndex={-1}
+            className="fixed inset-0 z-40 bg-background outline-none">
+            {onboarding}
+          </div>
+        )}
+      </AgentsApiContext.Provider>
+    </ReconnectContext.Provider>
   );
 }

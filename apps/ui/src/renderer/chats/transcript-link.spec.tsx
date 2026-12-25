@@ -27,6 +27,14 @@ function linkOf(node: React.ReactNode): HTMLAnchorElement {
 }
 
 describe('TranscriptLink', () => {
+  it('breaks a long label between words and a spaceless token anywhere, never mid-word first', () => {
+    const link = linkOf(
+      <TranscriptLink href={URL_TEXT}>test run log</TranscriptLink>,
+    );
+    expect(link.className).toContain('wrap-anywhere');
+    expect(link.className).not.toContain('break-all');
+  });
+
   it('shows the whole address in the manager chat', () => {
     const link = linkOf(
       <TranscriptLink href={URL_TEXT}>{URL_TEXT}</TranscriptLink>,

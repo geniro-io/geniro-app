@@ -608,12 +608,14 @@ function pluginBlock(
     slug,
     name,
     state: 'approved',
+    hash: slug,
     folder: '/Users/me/checkout',
     folderName: 'checkout',
     view: PLUGIN_VIEW,
     refreshMinutes: 5,
     buttons: [],
     result: null,
+    presses: [],
     ...over,
   };
 }
@@ -643,15 +645,8 @@ const pluginResult = (slug: string): PluginRunResult =>
 
 const PLUGIN_API = {
   runPlugin: async ({ slug }: { slug: string }) => pluginResult(slug),
-  pressPluginButton: async () => ({ exitCode: 0, outputTail: '', error: null }),
-  readPlugin: async () => {
-    throw new Error('Not read in the catalog');
-  },
-  approvePlugin: async () => {
-    throw new Error('Not approved in the catalog');
-  },
-  savePluginFile: async () => {
-    throw new Error('Not saved in the catalog');
+  pressPluginButton: async () => {
+    throw new Error('Not run in the catalog');
   },
 } as unknown as PluginBlocksApi;
 
@@ -693,7 +688,7 @@ function DeskInspector({
           threadNotes: {
             runId: 'run-notes',
             value: '',
-            onSave: async () => {},
+            onSave: async (text) => ({ saved: true, notes: text }),
           },
           teamNotes: TEAM_NOTES,
           agentName: (memberId) => NAMES[memberId] ?? memberId,
@@ -702,6 +697,8 @@ function DeskInspector({
           blocks: withPlugins ? PLUGIN_BLOCKS : [],
           api: PLUGIN_API,
           runId: 'run-plugins',
+          onOpenFile: () => {},
+          onStale: () => {},
           onOpenSettings: () => {},
         }}
       />
@@ -759,7 +756,7 @@ export const NotesDark: Story = {
           runId: 'run-notes',
           value:
             'Ask Mira to split the migration into its own pull request.\nCheck staging before the release train on Thursday.',
-          onSave: async () => {},
+          onSave: async (text) => ({ saved: true, notes: text }),
         }}
         teamNotes={TEAM_NOTES}
         agentName={(memberId) => NAMES[memberId] ?? memberId}

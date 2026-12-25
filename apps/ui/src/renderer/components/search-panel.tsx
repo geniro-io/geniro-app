@@ -11,6 +11,7 @@ import {
 } from './live-value';
 import { NoteBox } from './note-box';
 import { Spinner } from './ui/spinner';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
@@ -90,7 +91,7 @@ export function SearchField({
         aria-label={label}
         className={cn(
           'bg-card pl-[32px] shadow-none',
-          clearable && 'pr-[30px]',
+          clearable && 'pr-[30px] max-sm:pr-[36px]',
           inputClassName,
         )}
         placeholder={placeholder}
@@ -103,7 +104,10 @@ export function SearchField({
           title="Clear the search"
           aria-label="Clear the search"
           onClick={() => query.set('')}
-          className="absolute right-[6px] flex size-[20px] items-center justify-center rounded-md text-hint transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline">
+          className={cn(
+            PHONE_TOUCH_REACH_CLASS,
+            'absolute right-[6px] flex size-[20px] items-center justify-center rounded-md text-hint transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline',
+          )}>
           <X aria-hidden="true" className="size-[13px]" />
         </button>
       ) : null}
@@ -112,7 +116,7 @@ export function SearchField({
 }
 
 /**
- * The bordered box the hits scroll in, and the four things it can be showing.
+ * The bordered box the hits scroll in, and the five things it can be showing.
  *
  * `unavailableReason` REPLACES the list — nothing could be searched, so there is
  * no list to qualify — while `partialReason` sits UNDER it, because it is true
@@ -126,6 +130,7 @@ export function SearchResultList({
   loadingLabel,
   unavailableReason,
   partialReason,
+  failed = null,
   isEmpty,
   empty,
   children,
@@ -137,6 +142,8 @@ export function SearchResultList({
   unavailableReason?: string | null;
   /** The rows are real but not all of them — sits under the rows. */
   partialReason?: string | null;
+  /** The search did not answer: what went wrong and a way to ask again, in place of the empty state. */
+  failed?: React.ReactNode;
   isEmpty: boolean;
   /** What to show when the search ran and matched nothing. */
   empty: React.ReactNode;
@@ -158,7 +165,7 @@ export function SearchResultList({
         ) : unavailableReason ? (
           <EmptyState>{unavailableReason}</EmptyState>
         ) : isEmpty ? (
-          empty
+          (failed ?? empty)
         ) : (
           children
         )}

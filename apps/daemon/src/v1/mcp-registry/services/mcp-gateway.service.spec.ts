@@ -1,9 +1,12 @@
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { frozenClock, releasedBy } from '../../../__tests__/frozen-clock';
 import type { RuntimeInfo } from '../../../auth/runtime';
 import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
@@ -27,10 +30,14 @@ import {
 } from '../__tests__/mcp-registry-fixtures';
 import {
   STDIO_SERVER_ENV,
+  writeCountedListServerScript,
   writeCwdToolServerScript,
   writeStdioServerScript,
 } from '../__tests__/stdio-mcp-server';
-import { RequestRefusedError } from '../utils/connection-problem';
+import {
+  RateLimitedError,
+  RequestRefusedError,
+} from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import { callRegistryTool } from '../utils/mcp-task-call';
 import { McpClientPool } from './mcp-client-pool.service';
@@ -60,6 +67,8 @@ const NOTION = {
 
 const servers: LoopbackMcpServer[] = [];
 const pools: McpClientPool[] = [];
+/** What a server that must never answer waits for. */
+const NEVER = new Promise<void>(() => {});
 
 afterEach(async () => {
   for (const pool of pools.splice(0)) {
@@ -866,6 +875,10 @@ describe('McpGatewayService.forTurn', () => {
 });
 
 describe('McpGatewayService.forTurn — the first turn after the app starts again', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   async function relaunched() {
     const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 0 };
     const live = await serve(offers);
@@ -901,15 +914,18 @@ describe('McpGatewayService.forTurn — the first turn after the app starts agai
 
   it('keeps the CLI copy on for a server that does not answer within the wait, and does not hold the turn for it', async () => {
     const { offers, after } = await relaunched();
-    offers.delayMs = 3_000;
-    after.gateway.cliOffWaitMs = 200;
-    const started = Date.now();
+    offers.hold = NEVER;
+    after.pool.connectTimeoutMs = 600_000;
+    after.gateway.cliOffWaitMs = 1_234;
+    after.gateway.firstContactWaitMs = 4_321;
+    const clock = frozenClock([1_234, 4_321]);
 
-    expect(await after.gateway.forTurn(turnOf())).toMatchObject({
+    expect(
+      await releasedBy(clock, after.gateway.forTurn(turnOf()), 1, 1_234),
+    ).toMatchObject({
       servers: ['linear'],
       cliOff: [],
     });
-    expect(Date.now() - started).toBeLessThan(1_500);
   });
 
   it('keeps the CLI copy on for a server that cannot be reached', async () => {
@@ -953,6 +969,10 @@ describe('McpGatewayService.forTurn — right after a Move', () => {
 });
 
 describe('McpGatewayService.forTurn — a server whose last connection failed', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const COPY = {
     cli: 'claude',
     profile: null,
@@ -1073,15 +1093,23 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
         movedFrom: [COPY],
       });
       await h.runtime.check(null, 'linear');
-      h.pool.connectTimeoutMs = 10_000;
+      h.pool.connectTimeoutMs = 600_000;
+      h.gateway.cliOffWaitMs = 1_234;
+      h.gateway.firstContactWaitMs = 4_321;
+      const tries = vi.spyOn(
+        h.runtime as unknown as { runCheck: () => Promise<void> },
+        'runCheck',
+      );
+      // Nothing moves this clock, so a turn that waited would never answer.
+      const clock = frozenClock([1_234, 4_321]);
 
       for (const runId of ['run-1', 'run-2', 'run-1']) {
-        const started = Date.now();
         await h.gateway.forTurn(turnOf({ runId }));
-        expect(Date.now() - started).toBeLessThan(1_000);
       }
+      expect(clock.armed).toEqual([]);
       // One try is out at a time, so the three turns share it.
-      expect(silent.requests()).toHaveLength(2);
+      expect(tries).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(silent.requests()).toHaveLength(2));
     } finally {
       await silent.close();
     }
@@ -1099,13 +1127,18 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
     });
     await h.runtime.check(null, 'linear');
     h.pool.connectTimeoutMs = 10_000;
-    offers.delayMs = 500;
+    offers.delayMs = 0;
+    let answer: () => void = () => undefined;
+    offers.hold = new Promise((resolve) => {
+      answer = resolve;
+    });
 
     expect(await h.gateway.forTurn(turnOf())).toMatchObject({
       cliOff: [],
       notes: [expect.objectContaining({ server: 'linear' })],
     });
 
+    answer();
     await h.runtime.checkEnded(mcpServerId(null, 'linear'));
     expect(await h.gateway.forTurn(turnOf())).toMatchObject({
       cliOff: ['linear'],
@@ -1130,12 +1163,16 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
       await before.runtime.check(null, 'linear');
       await before.lists.flushed();
       const after = harness({}, launch);
+      after.pool.connectTimeoutMs = 600_000;
+      after.gateway.cliOffWaitMs = 1_234;
+      after.gateway.firstContactWaitMs = 4_321;
+      // Nothing moves this clock, so a turn that waited would never answer.
+      const clock = frozenClock([1_234, 4_321]);
 
-      const started = Date.now();
       expect((await after.gateway.forTurn(turnOf())).notes).toEqual([
         expect.objectContaining({ server: 'linear', copy: 'linear' }),
       ]);
-      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(clock.armed).toEqual([]);
     } finally {
       await silent.close();
     }
@@ -1150,22 +1187,26 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
       const silent = await startSilentServer();
       try {
         const h = harness();
+        h.pool.connectTimeoutMs = 600_000;
+        h.gateway.firstContactWaitMs = 1_234;
+        h.gateway.cliOffWaitMs = 4_321;
         await putServer(h.store, null, 'linear', {
           ...LINEAR,
           url: silent.url,
           movedFrom: [COPY],
         });
+        const clock = frozenClock([1_234, 4_321]);
         if (moveChecks) {
           void h.runtime.check(null, 'linear');
         }
 
-        const started = Date.now();
-        expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+        expect(
+          await releasedBy(clock, h.gateway.forTurn(turnOf()), 1, 1_234),
+        ).toMatchObject({
           servers: ['linear'],
           cliOff: [],
           notes: [],
         });
-        expect(Date.now() - started).toBeLessThan(1_000);
       } finally {
         await silent.close();
       }
@@ -1174,6 +1215,9 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
 });
 
 describe('McpGatewayService.tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('keeps the tools a server listed last once it stops answering, and a call to it says why', async () => {
     const port = await freePort();
     const live = await serve({ tools: ['echo', 'add'], port });
@@ -1249,6 +1293,42 @@ describe('McpGatewayService.tools', () => {
       await expect(call).rejects.toThrow(reason);
     },
   );
+
+  it('keeps a server that answered 429 ready and its connection, and lists what it gave last', async () => {
+    const offers: LoopbackMcpOffers = { tools: ['echo'] };
+    const live = await serve(offers);
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.gateway.forTurn(turnOf());
+    const names = async () =>
+      (
+        await h.gateway.tools(
+          'run-1',
+          'member-1',
+          'linear',
+          async (client) => (await client.listTools()).tools,
+        )
+      )?.value.map((tool) => tool.name);
+    expect(await names()).toEqual(['echo']);
+    const connects = live.connects();
+
+    offers.refusesCalls = { status: 429, method: 'tools/list' };
+    expect(await names()).toEqual(['echo']);
+    offers.refusesCalls = { status: 429 };
+    const call = h.gateway.use('run-1', 'member-1', 'linear', (client) =>
+      callRegistryTool(client, { name: 'echo', arguments: {} }),
+    );
+
+    await expect(call).rejects.toBeInstanceOf(RateLimitedError);
+    await expect(call).rejects.toThrow('Too many requests (HTTP 429)');
+    offers.refusesCalls = undefined;
+    expect(await names()).toEqual(['echo']);
+    expect(live.connects()).toBe(connects);
+  });
 
   it('keeps a server that refused one tool with a 403 ready, with its connection and the calls under way on it', async () => {
     const live = await serve({
@@ -1345,7 +1425,7 @@ describe('McpGatewayService.tools', () => {
   });
 
   it('answers a slow server with the list it gave last within the wait, and keeps listing behind the answer', async () => {
-    const offers = { tools: ['echo', 'add'], delayMs: 0 };
+    const offers: LoopbackMcpOffers = { tools: ['echo', 'add'], delayMs: 0 };
     const live = await serve(offers);
     const h = harness();
     await putServer(h.store, null, 'linear', {
@@ -1365,24 +1445,43 @@ describe('McpGatewayService.tools', () => {
         )
       )?.value.map((tool) => tool.name);
     expect(await names()).toEqual(['echo', 'add']);
+    const launch = await h.runtime.launch(null, 'linear', turnOf().cwd);
+    const saved = () =>
+      (h.runtime.knownList(launch, 'tools') as { name: string }[]).map(
+        (tool) => tool.name,
+      );
 
-    offers.delayMs = 3_000;
-    const started = Date.now();
-    expect(await names(200)).toEqual(['echo', 'add']);
-    expect(Date.now() - started).toBeLessThan(1_000);
+    let answerNow = (): void => {};
+    offers.hold = new Promise<void>((resolve) => {
+      answerNow = resolve;
+    });
+    offers.tools = ['echo', 'add', 'sum'];
+    const taken = live.toolLists();
+    const clock = frozenClock([1_234]);
+    expect(await releasedBy(clock, names(1_234), 1, 1_234)).toEqual([
+      'echo',
+      'add',
+    ]);
+
+    await vi.waitFor(() => expect(live.toolLists()).toBe(taken + 1));
+    expect(saved()).toEqual(['echo', 'add']);
+    answerNow();
+    await vi.waitFor(() => expect(saved()).toEqual(['echo', 'add', 'sum']));
   });
 
   it('answers a hidden list at once, without waiting on a server that never answers, and still tries to reach it', async () => {
     const silent = await startSilentServer();
     const h = harness();
-    h.pool.connectTimeoutMs = 2_000;
+    h.pool.connectTimeoutMs = 600_000;
+    h.gateway.firstListWaitMs = 4_321;
     await putServer(h.store, null, 'linear', {
       kind: 'remote',
       url: silent.url,
       transport: 'streamable-http',
     });
     await h.gateway.forTurn(turnOf());
-    const started = Date.now();
+    // Nothing moves this clock, so a list that waited would never answer.
+    const clock = frozenClock([4_321]);
 
     const listed = await h.gateway.tools(
       'run-1',
@@ -1393,7 +1492,7 @@ describe('McpGatewayService.tools', () => {
     );
 
     expect(listed).toEqual({ value: [] });
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(clock.armed).toEqual([]);
     await vi.waitFor(() => expect(silent.requests()).toContain('POST'));
     await silent.close();
   });
@@ -1420,17 +1519,18 @@ describe('McpGatewayService.tools', () => {
     await vi.waitFor(() =>
       expect(h.pool.lastOutcome('global/linear')?.ok).toBe(false),
     );
-    const started = Date.now();
+    h.pool.connectTimeoutMs = 600_000;
+    // Nothing moves this clock, so a list that waited would never answer.
+    frozenClock([]);
 
     expect(await list(5_000)).toEqual({ value: [] });
-    expect(Date.now() - started).toBeLessThan(150);
     await silent.close();
   });
 
   it('answers a start-up list other than tools with its empty value when the server stays silent past the wait', async () => {
     const silent = await startSilentServer();
     const h = harness();
-    h.pool.connectTimeoutMs = 5_000;
+    h.pool.connectTimeoutMs = 600_000;
     await putServer(h.store, null, 'linear', {
       kind: 'remote',
       url: silent.url,
@@ -1438,20 +1538,24 @@ describe('McpGatewayService.tools', () => {
     });
     await h.gateway.forTurn(turnOf());
     h.gateway.firstListWaitMs = 0;
-    const started = Date.now();
+    const clock = frozenClock([1_234]);
 
-    const listed = await h.gateway.list(
-      'run-1',
-      'member-1',
-      'linear',
-      'prompts',
-      (client) => client.listPrompts(),
-      { prompts: [] },
-      200,
+    const listed = await releasedBy(
+      clock,
+      h.gateway.list(
+        'run-1',
+        'member-1',
+        'linear',
+        'prompts',
+        (client) => client.listPrompts(),
+        { prompts: [] },
+        1_234,
+      ),
+      1,
+      1_234,
     );
 
     expect(listed).toEqual({ value: { prompts: [] } });
-    expect(Date.now() - started).toBeLessThan(1_000);
     await silent.close();
   });
 
@@ -1478,7 +1582,11 @@ describe('McpGatewayService.tools', () => {
   });
 
   it('answers a slow server with the lists it gave before the daemon started again', async () => {
-    const offers = { tools: ['echo', 'add'], prompts: ['brief'], delayMs: 0 };
+    const offers: LoopbackMcpOffers = {
+      tools: ['echo', 'add'],
+      prompts: ['brief'],
+      delayMs: 0,
+    };
     const live = await serve(offers);
     const launch = {
       root: tempDir('mcp-gateway-root-'),
@@ -1497,7 +1605,7 @@ describe('McpGatewayService.tools', () => {
         'member-1',
         'linear',
         async (client) => (await client.listTools()).tools,
-        200,
+        1_234,
       );
     const promptsOf = (h: Harness) =>
       h.gateway.list(
@@ -1507,25 +1615,24 @@ describe('McpGatewayService.tools', () => {
         'prompts',
         (client) => client.listPrompts(),
         { prompts: [] },
-        200,
+        1_234,
       );
     await toolsOf(before);
     await promptsOf(before);
     await before.lists.flushed();
 
-    offers.delayMs = 3_000;
+    offers.hold = NEVER;
     const after = harness({}, launch);
+    after.pool.connectTimeoutMs = 600_000;
     await after.gateway.forTurn(turnOf());
-    const started = Date.now();
+    const clock = frozenClock([1_234]);
 
-    expect((await toolsOf(after))?.value.map((tool) => tool.name)).toEqual([
-      'echo',
-      'add',
+    const tools = await releasedBy(clock, toolsOf(after), 1, 1_234);
+    expect(tools?.value.map((tool) => tool.name)).toEqual(['echo', 'add']);
+    const prompts = await releasedBy(clock, promptsOf(after), 2, 1_234);
+    expect(prompts?.value.prompts.map((prompt) => prompt.name)).toEqual([
+      'brief',
     ]);
-    expect(
-      (await promptsOf(after))?.value.prompts.map((prompt) => prompt.name),
-    ).toEqual(['brief']);
-    expect(Date.now() - started).toBeLessThan(1_000);
   });
 
   it('waits past the usual wait for a server it knows no list of, so its first list is not empty', async () => {
@@ -1551,30 +1658,29 @@ describe('McpGatewayService.tools', () => {
   });
 
   it('gives a server it knows no list of its long wait only once', async () => {
-    const live = await serve({ tools: ['echo'], delayMs: 3_000 });
+    const live = await serve({ tools: ['echo'], delayMs: 60_000 });
     const h = harness();
-    h.gateway.firstListWaitMs = 300;
+    h.gateway.firstListWaitMs = 4_321;
     await putServer(h.store, null, 'linear', {
       kind: 'remote',
       url: live.url,
       transport: 'streamable-http',
     });
     await h.gateway.forTurn(turnOf());
+    const clock = frozenClock([4_321, 1_234]);
     const list = () =>
       h.gateway.tools(
         'run-1',
         'member-1',
         'linear',
         async (client) => (await client.listTools()).tools,
-        100,
+        1_234,
       );
-    const first = Date.now();
-    expect(await list()).toEqual({ value: [] });
-    expect(Date.now() - first).toBeGreaterThanOrEqual(250);
 
-    const second = Date.now();
-    expect(await list()).toEqual({ value: [] });
-    expect(Date.now() - second).toBeLessThan(250);
+    expect(await releasedBy(clock, list(), 1, 4_321)).toEqual({ value: [] });
+    expect(await releasedBy(clock, list(), 2, 1_234)).toEqual({ value: [] });
+
+    expect(clock.armed).toEqual([4_321, 1_234]);
   });
 
   it('serves no list a server gave under a file that has changed since', async () => {
@@ -1735,9 +1841,9 @@ describe('McpGatewayService.tools — a command server in several folders', () =
     const { h, start, stop } = await withStdioServer();
     const folder = tempDir('mcp-gateway-folder-a-');
     await turnIn(h, 'run-a', folder);
-    const now = Date.now.bind(Date);
+    const frozen = Date.now();
     let skewMs = 0;
-    vi.spyOn(Date, 'now').mockImplementation(() => now() + skewMs);
+    vi.spyOn(Date, 'now').mockImplementation(() => frozen + skewMs);
 
     await listIn(h, 'run-a');
     await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
@@ -1752,16 +1858,15 @@ describe('McpGatewayService.tools — a command server in several folders', () =
   });
 
   it('lists again through a client already open in the folder', async () => {
-    const { h, start } = await withStdioServer();
+    const { h, start } = await withStdioServer(writeCountedListServerScript);
+    h.pool.listLingerMs = h.pool.idleWindowMs;
     const folder = tempDir('mcp-gateway-folder-a-');
     await turnIn(h, 'run-a', folder);
-    await listIn(h, 'run-a');
-    await h.gateway.use('run-a', 'member-1', 'stdio', (client) =>
-      client.callTool({ name: 'ping', arguments: {} }),
-    );
+    expect((await listIn(h, 'run-a'))?.value).toEqual(['list_1']);
+    await h.gateway.use('run-a', 'member-1', 'stdio', async () => undefined);
     const uses = vi.spyOn(McpClientPool.prototype, 'use');
 
-    await listIn(h, 'run-a');
+    expect((await listIn(h, 'run-a'))?.value).toEqual(['list_2']);
 
     await vi.waitFor(() => expect(uses).toHaveBeenCalledTimes(1));
     expect(start).toHaveBeenCalledTimes(1);
@@ -1784,6 +1889,34 @@ describe('McpGatewayService.tools — a command server in several folders', () =
     expect((await listIn(after, 'run-b'))?.value).toEqual(NAMES);
 
     await vi.waitFor(() => expect(first.start).toHaveBeenCalledTimes(1));
+  });
+
+  it('names the connection each call was served by, and marks only the first call of each agent after the process was started again', async () => {
+    const { h, start } = await withStdioServer();
+    const folder = tempDir('mcp-gateway-folder-a-');
+    await turnIn(h, 'run-a', folder);
+    await h.gateway.forTurn(
+      turnOf({ runId: 'run-a', memberId: 'member-2', cwd: folder }),
+    );
+    const ping = (memberId = 'member-1') =>
+      h.gateway.use('run-a', memberId, 'stdio', (client) =>
+        client.callTool({ name: 'ping', arguments: {} }),
+      );
+
+    expect((await ping())?.session).toEqual({ generation: 1, changed: false });
+    expect((await ping())?.session).toEqual({ generation: 1, changed: false });
+    const child = start.mock.results.at(-1)?.value as ChildProcess;
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+    await expect(ping()).rejects.toThrow();
+
+    expect((await ping())?.session).toEqual({ generation: 2, changed: true });
+    expect((await ping())?.session).toEqual({ generation: 2, changed: false });
+    expect((await ping('member-2'))?.session).toEqual({
+      generation: 2,
+      changed: false,
+    });
   });
 
   it('reads the list again when the last connection to the server failed', async () => {

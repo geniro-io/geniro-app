@@ -4,6 +4,7 @@ import type { SessionLogger } from '../../utils/spawn-cli';
 import type {
   AgentEvent,
   AgentTurnInput,
+  AgentUsage,
   ApprovalOption,
   BackgroundUnitOutcome,
   DelegateFigures,
@@ -269,7 +270,7 @@ export class CodexSession implements TurnDriver {
     } catch (err) {
       events.push({
         type: 'error',
-        message: `codex: could not open this turn: ${
+        message: `Codex: could not open this turn: ${
           err instanceof Error ? err.message : String(err)
         }`,
       });
@@ -361,6 +362,10 @@ export class CodexSession implements TurnDriver {
 
   closeGraceMs(): number {
     return this.turn.closeGraceMs();
+  }
+
+  takeUnrecordedUsage(): AgentUsage | null {
+    return this.turn.takeUnrecordedUsage();
   }
 
   /** Whether `turn` is the one this session is serving now. */
@@ -584,7 +589,7 @@ export class CodexSession implements TurnDriver {
     if (id === null) {
       events.push({
         type: 'error',
-        message: `codex: failed to send ${method}${this.writeFailure()}`,
+        message: `Codex: failed to send ${method}${this.writeFailure()}`,
       });
       return false;
     }

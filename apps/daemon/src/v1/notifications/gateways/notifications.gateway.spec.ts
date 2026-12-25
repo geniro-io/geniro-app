@@ -13,6 +13,7 @@ import {
 } from '../../agents/chat.types';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from '../../agents/services/__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -24,6 +25,7 @@ import {
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import type { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { DebugLogService } from '../../diagnostics/services/debug-log.service';
@@ -88,6 +90,7 @@ function partials(
     new FakeContextWindowStore().asStore(),
     new FakeUnrecordedSpendStore().asStore(),
     new FakeDelegateSpendStore().asStore(),
+    new FakeUnmeasuredContextStore().asStore(),
   );
 }
 
@@ -147,6 +150,52 @@ function trackedCard(approvals: ApprovalRegistry, requestId: string): void {
 }
 
 describe('NotificationsGateway', () => {
+  it('broadcasts a move of the settings copy to every client, bare, and stops on destroy', () => {
+    const snapshots = new AppSettingsSnapshotService();
+    const gw = new NotificationsGateway(
+      runtime,
+      new AgentEventBus(),
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      snapshots,
+    );
+    const emit = vi.fn();
+    const to = vi.fn();
+    gw.afterInit({ emit, to } as unknown as Server);
+
+    snapshots.announce();
+    expect(emit).toHaveBeenCalledWith('app_settings_changed', {});
+    expect(to).not.toHaveBeenCalled();
+
+    gw.onModuleDestroy();
+    emit.mockClear();
+    snapshots.announce();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('broadcasts a resource alert change to every client, bare', () => {
     const resourceAlerts = new ResourceAlertEventBus();
     const gw = new NotificationsGateway(

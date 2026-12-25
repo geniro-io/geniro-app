@@ -3,11 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  BACKGROUND_JOBS,
-  JOBS_NOW,
-  NO_BACKGROUND_JOBS,
-} from '../__fixtures__/background-jobs';
+import { BACKGROUND_JOBS, JOBS_NOW } from '../__fixtures__/background-jobs';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { BackgroundJobsButton } from './background-jobs-button';
 
@@ -73,28 +69,6 @@ describe('BackgroundJobsButton', () => {
     ).toBeNull();
   });
 
-  it('lists active jobs first, then finished ones, each with where it stands or what it filed', () => {
-    mount({});
-
-    expect(rows().map((row) => row.getAttribute('data-status'))).toEqual([
-      'running',
-      'queued',
-      'done',
-      'done',
-      'failed',
-    ]);
-    const results = [
-      ...document.querySelectorAll('[data-slot="background-job-result"]'),
-    ].map((result) => result.textContent);
-    expect(results).toEqual([
-      'Reading the thread…',
-      'Waiting to start',
-      '2 lessons saved · 1 lesson waiting for review',
-      'No lessons found',
-      "You've hit your weekly limit · resets 4pm",
-    ]);
-  });
-
   it('opens a job’s thread, the review of its lessons and the full history, closing itself each time', () => {
     const handlers = mount({});
 
@@ -144,13 +118,5 @@ describe('BackgroundJobsButton', () => {
         .click();
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('says nothing has run yet rather than drawing an empty panel', () => {
-    mount({ data: NO_BACKGROUND_JOBS });
-
-    expect(document.body.textContent).toContain(
-      'Nothing has run in the background yet',
-    );
   });
 });

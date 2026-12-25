@@ -20,6 +20,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -28,6 +29,7 @@ import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import { TasksService } from '../../tasks/services/tasks.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
 import { isUnattendedApproval } from '../../teams/utils/unattended';
@@ -103,6 +105,7 @@ export class CommandCenterStartsService
     private readonly events: CommandCenterEventBus,
     private readonly board: CommandCenterService,
     private readonly notices: RunNoticeWriter,
+    private readonly workplaces: TaskWorkplaceService,
   ) {}
 
   private deletions: Subscription | null = null;
@@ -254,25 +257,29 @@ export class CommandCenterStartsService
             },
           ];
     });
-    return tasks
-      .flatMap((task): CommandCenterStart[] => {
-        const project = projects.get(task.projectId);
-        return project === undefined
-          ? []
-          : [
-              {
-                kind: 'card',
-                taskId: task.id,
-                projectId: task.projectId,
-                title: task.title,
-                status: task.status,
-                folder: task.folder ?? project.folder,
-                startedBy:
-                  task.startRequestKind === 'analysis' ? 'user' : 'manager',
-              },
-            ];
-      })
-      .concat(cardless);
+    const cards: CommandCenterStart[] = [];
+    for (const task of tasks) {
+      const project = projects.get(task.projectId);
+      if (project === undefined) {
+        continue;
+      }
+      const folder = task.folder ?? project.folder;
+      cards.push({
+        kind: 'card',
+        taskId: task.id,
+        projectId: task.projectId,
+        title: task.title,
+        status: task.status,
+        folder,
+        checkout: this.workplaces.usesCheckout(
+          task,
+          project,
+          await checkoutStateOf(folder),
+        ),
+        startedBy: task.startRequestKind === 'analysis' ? 'user' : 'manager',
+      });
+    }
+    return cards.concat(cardless);
   }
 
   /** The requests a manager chat of this profile made; one copied from another profile is never started here. */

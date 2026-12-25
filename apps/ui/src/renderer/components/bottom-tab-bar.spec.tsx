@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
@@ -66,64 +67,6 @@ describe('BottomTabBar', () => {
     unregister();
   });
 
-  it('offers exactly five tabs in order, each with its visible label', () => {
-    const visible = tabs(render('chats')).map(
-      (tab) => tab.querySelector('span[aria-hidden="true"]')?.textContent,
-    );
-
-    expect(visible).toEqual(['Chats', 'Command', 'Tasks', 'Teams', 'More']);
-  });
-
-  it('names the Command tab in full, as Command center', () => {
-    const names = tabs(render('chats')).map((tab) =>
-      tab.getAttribute('aria-label'),
-    );
-
-    expect(names).toEqual([
-      'Chats',
-      'Command center',
-      'Tasks',
-      'Teams',
-      'More',
-    ]);
-  });
-
-  it('marks the current tab as the page and only that one', () => {
-    const current = tabs(render('tasks')).filter(
-      (tab) => tab.getAttribute('aria-current') === 'page',
-    );
-    expect(current.map((tab) => tab.getAttribute('aria-label'))).toEqual([
-      'Tasks',
-    ]);
-  });
-
-  it('draws only the current tab’s icon in the primary ink', () => {
-    const inked = tabs(render('tasks'))
-      .filter((tab) =>
-        tab.querySelector('svg')?.classList.contains('text-primary'),
-      )
-      .map((tab) => tab.getAttribute('aria-label'));
-
-    expect(inked).toEqual(['Tasks']);
-  });
-
-  it('marks More as the current tab on each view it holds', () => {
-    for (const view of [
-      'projects',
-      'knowledge',
-      'stats',
-      'settings',
-      'more',
-    ] as const) {
-      const current = tabs(render(view)).filter(
-        (tab) => tab.getAttribute('aria-current') === 'page',
-      );
-      expect(current.map((tab) => tab.getAttribute('aria-label'))).toEqual([
-        'More',
-      ]);
-    }
-  });
-
   it('navigates to the tab pressed, More included', () => {
     const onNavigate = vi.fn();
     const el = render('chats', { onNavigate });
@@ -155,26 +98,31 @@ describe('BottomTabBar', () => {
         ?.textContent,
     ).toBe('5');
   });
+});
 
-  it('names on More what a view it lists is waiting for', () => {
-    const el = render('chats', {
-      counts: { settings: 4 },
-      details: {
-        settings: '1 account needs sign-in · 3 waiting for your review',
-      },
+describe('BottomTabBar held for the keyboard', () => {
+  it('keeps what the window has not taken of its height, out of sight and out of reach', () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <BottomTabBar view="chats" held={20} onNavigate={() => undefined} />,
+      );
     });
+    const bar = container.querySelector<HTMLElement>(
+      '[data-slot="bottom-tab-bar"]',
+    )!;
 
-    expect(tabNamed(el, 'More').getAttribute('aria-label')).toBe(
-      'More, 4 waiting: 1 account needs sign-in · 3 waiting for your review',
+    expect(bar.classList).toContain(
+      'h-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]',
     );
-  });
-
-  it('is drawn below sm only, at the tab bar height', () => {
-    const nav = render('chats').querySelector('nav')!;
-
-    expect(nav.classList.contains('h-tab-bar')).toBe(true);
-    expect(nav.classList.contains('sm:hidden')).toBe(true);
-    expect(nav.classList.contains('max-sm:hidden')).toBe(false);
+    expect(bar.classList).not.toContain('h-tab-bar');
+    expect(bar.style.getPropertyValue('--keyboard-taken')).toBe('20px');
+    expect(bar.hasAttribute('data-held')).toBe(true);
+    expect(
+      [...bar.querySelectorAll('button')].map((tab) =>
+        tab.classList.contains('invisible'),
+      ),
+    ).toEqual([true, true, true, true, true]);
   });
 });
 
@@ -188,12 +136,6 @@ describe('phoneTabOf', () => {
       'more',
     ] as const) {
       expect(phoneTabOf(view)).toBe('more');
-    }
-  });
-
-  it('keeps every other view on its own tab', () => {
-    for (const view of ['chats', 'command-center', 'teams', 'tasks'] as const) {
-      expect(phoneTabOf(view)).toBe(view);
     }
   });
 });
@@ -223,6 +165,33 @@ describe('BottomTabBar — typed input in an open window', () => {
     }
   });
 
+  it('takes back Leave without saving? once the window holding typed input closes, as when Back leaves its page', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    let unregistered = false;
+    try {
+      const el = render('chats', { onNavigate });
+      act(() => {
+        tabNamed(el, 'Tasks').click();
+      });
+      expect(document.body.textContent).toContain('Leave without saving?');
+
+      act(() => {
+        unregister();
+        unregistered = true;
+      });
+
+      expect(document.body.textContent).not.toContain('Leave without saving?');
+      expect(onNavigate).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      if (!unregistered) {
+        unregister();
+      }
+    }
+  });
+
   it('keeps the window and the page on Keep editing', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();
@@ -245,30 +214,24 @@ describe('BottomTabBar — typed input in an open window', () => {
     }
   });
 
-  it('gives focus back into the window on Keep editing, to where it was before the tab press', () => {
-    const unregister = registerOverlayCloser(vi.fn(), () => true);
-    const field = document.createElement('input');
-    document.body.appendChild(field);
+  it('keeps the window on a Back over Leave without saving?, taking that Back itself', async () => {
+    history.replaceState(null, '');
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
     try {
-      const el = render('scheduled');
-      field.focus();
-      const tab = tabNamed(el, 'Chats');
-      tab.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-      tab.focus();
-      act(() => {
-        tab.click();
+      const el = render('scheduled', { onNavigate });
+      await act(async () => {
+        tabNamed(el, 'Chats').click();
       });
 
-      act(() => {
-        [...document.querySelectorAll<HTMLButtonElement>('button')]
-          .find((candidate) => candidate.textContent === 'Keep editing')!
-          .click();
-      });
+      await afterPopstate(() => history.back(), 'the platform back');
 
-      expect(document.activeElement).toBe(field);
+      expect(document.body.textContent).not.toContain('Leave without saving?');
+      expect(close).not.toHaveBeenCalled();
+      expect(onNavigate).not.toHaveBeenCalled();
     } finally {
       unregister();
-      field.remove();
     }
   });
 

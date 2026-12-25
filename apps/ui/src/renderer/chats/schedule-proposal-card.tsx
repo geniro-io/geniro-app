@@ -88,7 +88,7 @@ export function ScheduleProposalCard({
   expired: boolean;
   foldKey?: string;
   fold?: CardFold;
-  onRespond: (allow: boolean, answer?: string) => void;
+  onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
   onEdit?: (scheduleId: string | null) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);

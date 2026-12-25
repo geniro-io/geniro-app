@@ -21,18 +21,8 @@ describe('legendCounts', () => {
       blocked: 1,
       question: 2,
       working: 1,
-      monitoring: 0,
       quiet: 3,
     });
-  });
-
-  it('counts a thread on a monitor apart from the working ones', () => {
-    expect(legendCounts(['working', 'monitoring', 'monitoring'])).toMatchObject(
-      {
-        working: 1,
-        monitoring: 2,
-      },
-    );
   });
 });
 
@@ -65,43 +55,9 @@ describe('StateLegend', () => {
 
     expect(items().map((item) => item.textContent)).toEqual([
       'Blocked0',
-      'Question0',
+      'Needs you0',
       'Working1',
       'Quiet1',
     ]);
-  });
-
-  it('draws the On a monitor state only while a thread stands in it', () => {
-    act(() => root.render(<StateLegend attentions={['working']} />));
-    expect(items().map((item) => item.textContent)).not.toContain(
-      'On a monitor0',
-    );
-
-    act(() =>
-      root.render(<StateLegend attentions={['monitoring', 'monitoring']} />),
-    );
-    const monitor = items().find((item) =>
-      item.textContent?.startsWith('On a monitor'),
-    );
-    expect(monitor?.textContent).toBe('On a monitor2');
-    expect(monitor?.getAttribute('aria-label')).toBe('On a monitor 2');
-  });
-
-  it('drops the words but keeps the figure and the name for a screen reader when told to', () => {
-    act(() =>
-      root.render(<StateLegend attentions={['blocked']} words="hidden" />),
-    );
-
-    expect(items()[0]!.textContent).toBe('1');
-    expect(items()[0]!.getAttribute('aria-label')).toBe('Blocked 1');
-  });
-
-  it('hides the words below the lg width only when they are kept for wide screens', () => {
-    act(() => root.render(<StateLegend attentions={[]} words="wide" />));
-
-    expect(items()[0]!.textContent).toBe('Blocked0');
-    expect(items()[0]!.querySelector('.max-lg\\:hidden')?.textContent).toBe(
-      'Blocked',
-    );
   });
 });

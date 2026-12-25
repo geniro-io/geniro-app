@@ -10,6 +10,7 @@ import {
   IPC,
   type NotificationActivation,
   type SearchModelState,
+  type SpeechModelState,
 } from '../shared/contracts';
 
 /**
@@ -35,6 +36,13 @@ const api: GeniroApi = {
     };
     ipcRenderer.on(IPC.onDaemonRestarted, handler);
     return () => ipcRenderer.removeListener(IPC.onDaemonRestarted, handler);
+  },
+  onDaemonStarting: (listener) => {
+    const handler = (_event: IpcRendererEvent, phase: unknown): void => {
+      listener(phase as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IPC.onDaemonStarting, handler);
+    return () => ipcRenderer.removeListener(IPC.onDaemonStarting, handler);
   },
   onDaemonMigrating: (listener) => {
     const handler = (_event: IpcRendererEvent, migration: unknown): void => {
@@ -76,6 +84,12 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onFlushLineMeasurements, handler);
     return () =>
       ipcRenderer.removeListener(IPC.onFlushLineMeasurements, handler);
+  },
+  onSaveEdits: (listener) => {
+    const handler = (_event: IpcRendererEvent, requestId: string): void =>
+      listener(requestId);
+    ipcRenderer.on(IPC.onSaveEdits, handler);
+    return () => ipcRenderer.removeListener(IPC.onSaveEdits, handler);
   },
   pickProjectFolder: (defaultPath?: string) =>
     ipcRenderer.invoke(IPC.pickProjectFolder, defaultPath) as ReturnType<
@@ -223,6 +237,45 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.notifySearchModelFailed, reason) as ReturnType<
       GeniroApi['notifySearchModelFailed']
     >,
+  getSpeechModelState: () =>
+    ipcRenderer.invoke(IPC.getSpeechModelState) as ReturnType<
+      GeniroApi['getSpeechModelState']
+    >,
+  onSpeechModelState: (listener) => {
+    const handler = (_event: IpcRendererEvent, state: unknown): void => {
+      listener(state as SpeechModelState);
+    };
+    ipcRenderer.on(IPC.onSpeechModelState, handler);
+    return () => ipcRenderer.removeListener(IPC.onSpeechModelState, handler);
+  },
+  setVoiceInputEnabled: (enabled) =>
+    ipcRenderer.invoke(IPC.setVoiceInputEnabled, enabled) as ReturnType<
+      GeniroApi['setVoiceInputEnabled']
+    >,
+  downloadSpeechModel: () =>
+    ipcRenderer.invoke(IPC.downloadSpeechModel) as ReturnType<
+      GeniroApi['downloadSpeechModel']
+    >,
+  updateSpeechModel: () =>
+    ipcRenderer.invoke(IPC.updateSpeechModel) as ReturnType<
+      GeniroApi['updateSpeechModel']
+    >,
+  cancelSpeechModelDownload: () =>
+    ipcRenderer.invoke(IPC.cancelSpeechModelDownload) as ReturnType<
+      GeniroApi['cancelSpeechModelDownload']
+    >,
+  deleteSpeechModel: () =>
+    ipcRenderer.invoke(IPC.deleteSpeechModel) as ReturnType<
+      GeniroApi['deleteSpeechModel']
+    >,
+  askMicrophoneAccess: () =>
+    ipcRenderer.invoke(IPC.askMicrophoneAccess) as ReturnType<
+      GeniroApi['askMicrophoneAccess']
+    >,
+  openMicrophoneSettings: () =>
+    ipcRenderer.invoke(IPC.openMicrophoneSettings) as ReturnType<
+      GeniroApi['openMicrophoneSettings']
+    >,
   getGitInfo: (dir) =>
     ipcRenderer.invoke(IPC.getGitInfo, dir) as ReturnType<
       GeniroApi['getGitInfo']
@@ -259,6 +312,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.lineMeasurementsFlushed, requestId) as ReturnType<
       GeniroApi['lineMeasurementsFlushed']
     >,
+  editsSaved: (requestId, unsaved) =>
+    ipcRenderer.invoke(IPC.editsSaved, requestId, unsaved) as ReturnType<
+      GeniroApi['editsSaved']
+    >,
   getPullRequestsByRef: (refs) =>
     ipcRenderer.invoke(IPC.getPullRequestsByRef, refs) as ReturnType<
       GeniroApi['getPullRequestsByRef']
@@ -266,6 +323,14 @@ const api: GeniroApi = {
   getPullRequestChanges: (refs) =>
     ipcRenderer.invoke(IPC.getPullRequestChanges, refs) as ReturnType<
       GeniroApi['getPullRequestChanges']
+    >,
+  listCommits: (dir, baseSha) =>
+    ipcRenderer.invoke(IPC.listCommits, dir, baseSha) as ReturnType<
+      GeniroApi['listCommits']
+    >,
+  getPullRequestCommits: (refs) =>
+    ipcRenderer.invoke(IPC.getPullRequestCommits, refs) as ReturnType<
+      GeniroApi['getPullRequestCommits']
     >,
   openInTerminal: (input) =>
     ipcRenderer.invoke(IPC.openInTerminal, input) as ReturnType<
@@ -325,6 +390,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.startTaskRun, press) as ReturnType<
       GeniroApi['startTaskRun']
     >,
+  getTaskStartPlace: (taskId) =>
+    ipcRenderer.invoke(IPC.getTaskStartPlace, taskId) as ReturnType<
+      GeniroApi['getTaskStartPlace']
+    >,
   pruneTaskWorktree: (taskId) =>
     ipcRenderer.invoke(IPC.pruneTaskWorktree, taskId) as ReturnType<
       GeniroApi['pruneTaskWorktree']
@@ -336,6 +405,10 @@ const api: GeniroApi = {
   nudgeSchedules: () =>
     ipcRenderer.invoke(IPC.nudgeSchedules) as ReturnType<
       GeniroApi['nudgeSchedules']
+    >,
+  nudgeAutopilot: () =>
+    ipcRenderer.invoke(IPC.nudgeAutopilot) as ReturnType<
+      GeniroApi['nudgeAutopilot']
     >,
   switchBranch: (dir, branch) =>
     ipcRenderer.invoke(IPC.switchBranch, dir, branch) as ReturnType<
@@ -356,6 +429,10 @@ const api: GeniroApi = {
   showInFinder: (path) =>
     ipcRenderer.invoke(IPC.showInFinder, path) as ReturnType<
       GeniroApi['showInFinder']
+    >,
+  openInTextEditor: (path) =>
+    ipcRenderer.invoke(IPC.openInTextEditor, path) as ReturnType<
+      GeniroApi['openInTextEditor']
     >,
   getAppStorage: (unclaimed) =>
     ipcRenderer.invoke(IPC.getAppStorage, unclaimed) as ReturnType<
@@ -485,6 +562,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.browserFocus, runId) as ReturnType<
       GeniroApi['browserFocus']
     >,
+  browserPaneInUse: (runId) =>
+    ipcRenderer.invoke(IPC.browserPaneInUse, runId) as ReturnType<
+      GeniroApi['browserPaneInUse']
+    >,
   browserForgetRun: (runId) =>
     ipcRenderer.invoke(IPC.browserForgetRun, runId) as ReturnType<
       GeniroApi['browserForgetRun']
@@ -500,6 +581,10 @@ const api: GeniroApi = {
   browserAgentRequest: (request) =>
     ipcRenderer.invoke(IPC.browserAgentRequest, request) as ReturnType<
       GeniroApi['browserAgentRequest']
+    >,
+  browserAgentCancel: (id) =>
+    ipcRenderer.invoke(IPC.browserAgentCancel, id) as ReturnType<
+      GeniroApi['browserAgentCancel']
     >,
   onBrowserState: (listener) => {
     const handler = (_event: IpcRendererEvent, event: unknown): void => {

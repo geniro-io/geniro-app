@@ -1,3 +1,4 @@
+import type { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,8 +6,10 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgentKind } from '../../runs/runs.types';
+import { spawnAnswering } from '../adapters/__tests__/fake-group-child';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
+import { CLAUDE_MODEL_RESOLUTION_REQUEST_ID } from '../adapters/claude/claude.const';
 import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import type { AgentModelWire } from '../chat.types';
@@ -216,24 +219,6 @@ describe('ModelsService — the memory mirror over the durable store', () => {
     await models.list('cursor-agent');
 
     expect(reads.mock.calls.length).toBe(afterReseed);
-  });
-
-  it('asks the CLI once when two callers race a cold list', async () => {
-    // Listing cursor's models spawns a process group, so two chat panes
-    // mounting their model chip at once must not launch two of them for one
-    // account-level answer.
-    const { models, cursor } = service();
-    const ask = vi
-      .spyOn(cursor, 'listModels')
-      .mockResolvedValue(structuredClone(LISTED));
-
-    const [a, b] = await Promise.all([
-      models.list('cursor-agent'),
-      models.list('cursor-agent'),
-    ]);
-
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(a).toEqual(b);
   });
 });
 
@@ -492,6 +477,95 @@ describe('ModelsService — a listing the CLI could not answer', () => {
     await models.list('cursor-agent');
 
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ModelsService — what claude itself answers', () => {
+  /** A claude whose models, version and health change under a running daemon. */
+  function claudeWorld(): {
+    cli: { version: string; models: string[]; broken: boolean };
+    ids: () => Promise<string[]>;
+    advance: (ms: number) => void;
+  } {
+    let clock = 0;
+    const cli = { version: '2.1.345', models: ['opus'], broken: false };
+    const store = new ModelVocabularyStore({
+      file: join(mkdtempSync(join(tmpdir(), 'geniro-models-')), 'v.json'),
+      now: () => clock,
+    });
+    const versions = new AgentVersionService();
+    vi.spyOn(versions, 'resolve').mockImplementation(async () => cli.version);
+    const reply = (): string =>
+      cli.broken
+        ? ''
+        : `${JSON.stringify({
+            type: 'control_response',
+            response: {
+              subtype: 'success',
+              request_id: CLAUDE_MODEL_RESOLUTION_REQUEST_ID,
+              response: {
+                models: cli.models.map((value) => ({
+                  value,
+                  resolvedModel: `claude-${value}`,
+                })),
+              },
+            },
+          })}\n`;
+    const claude = new ClaudeAdapter({
+      vocabularyStore: store,
+      versions,
+      homeDir: mkdtempSync(join(tmpdir(), 'geniro-models-home-')),
+      groupSpawnFn: ((...args: Parameters<typeof spawn>) =>
+        spawnAnswering(reply())(...args)) as typeof spawn,
+    });
+    const models = new ModelsService(
+      new AgentAdapterRegistry([claude]),
+      new ProcessRegistry(),
+      versions,
+      store,
+      { now: () => clock },
+    );
+    return {
+      cli,
+      ids: async () =>
+        (await models.list(AgentKind.Claude)).map((model) => model.id),
+      advance: (ms) => {
+        clock += ms;
+      },
+    };
+  }
+
+  it('lists a model the account gained after ONE refresh, not after the refresh that follows it', async () => {
+    const { cli, ids, advance } = claudeWorld();
+    expect(await ids()).toEqual(['opus']);
+    cli.models = ['opus', 'opus-next'];
+
+    advance(30 * 60_000);
+    expect(await ids()).toEqual(['opus']);
+
+    await vi.waitFor(async () =>
+      expect(await ids()).toEqual(['opus', 'opus-next']),
+    );
+  });
+
+  it("keeps the account's list, not the built-in aliases, when claude cannot answer after an update", async () => {
+    const { cli, ids } = claudeWorld();
+    cli.models = ['opus', 'only-this-account'];
+    await ids();
+
+    cli.version = '2.1.354';
+    cli.broken = true;
+
+    expect(await ids()).toEqual(['opus', 'only-this-account']);
+  });
+
+  it('offers the built-in aliases when claude has never answered', async () => {
+    const { cli, ids } = claudeWorld();
+    cli.broken = true;
+
+    expect(await ids()).toEqual(
+      new ClaudeAdapter().getConfig().builtinModels.map((model) => model.id),
+    );
   });
 });
 

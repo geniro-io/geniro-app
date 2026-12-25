@@ -1,5 +1,6 @@
 import { awakeTimeout, type AwakeTimer } from '../../../../utils/sleep-watch';
 import { autoCompactDue } from '../../utils/auto-compact';
+import { formatPause } from '../../utils/format-pause';
 import { readHostContext, wrapHostContext } from '../../utils/host-context';
 import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
 import { mcpToolName } from '../../utils/mcp-tool-name';
@@ -573,6 +574,8 @@ export interface AcpContextReading {
   windowTokens: number | null;
   /** Which model that window belongs to, when the source named one. */
   model: string | null;
+  /** The source's own id for the version these figures were read from. */
+  checkpoint: string;
 }
 
 /**
@@ -773,6 +776,11 @@ export interface AcpTurnOptions {
   /** Session mode to request after the session exists, when the agent offers it. */
   preferredModeId?: string | null;
   /**
+   * The agent reads a `resource` prompt block although its `initialize` does
+   * not advertise `embeddedContext`.
+   */
+  readsPromptResources?: boolean;
+  /**
    * The turn's instruction text, given whether the call tools were registered.
    * Supplied by the adapter so the include-the-callee-block rule stays owned by
    * `AgentAdapter.composeSystemPrompt` rather than re-derived per protocol.
@@ -830,6 +838,18 @@ export interface AcpModelParameter {
    * hold more than one axis.
    */
   category?: string;
+}
+
+/**
+ * An MCP tool's own answer saying it failed. ACP closes such a call
+ * `completed` whatever the tool answered, so the answer's own flag is the only
+ * evidence; a body without the MCP result's `content` list is never read as one.
+ */
+function isMcpErrorResult(body: unknown): boolean {
+  const record = asRecord(body);
+  return (
+    record !== null && record.isError === true && Array.isArray(record.content)
+  );
 }
 
 function textOf(content: unknown): string | null {
@@ -1144,7 +1164,7 @@ export const SUBAGENT_ENDED_TOOL_RESULT =
  * AcpTurnDriver.sendFollowUp}.
  */
 export const QUEUED_FOR_SUBAGENTS_NOTICE =
-  'Your message waits until the background sub-agents finish — sending it now would cancel them. It goes out as soon as this turn ends.';
+  'Your message was held back: the agent’s background sub-agents were still running, and sending it would have cancelled them.';
 
 /**
  * How long a turn HELD for its background delegates waits with nothing moving
@@ -1206,16 +1226,6 @@ function collapseWhitespace(text: string): string {
 function promptProbe(prompt: string): string | null {
   const probe = collapseWhitespace(prompt).slice(0, PROMPT_PROBE_CHARS);
   return probe.length > 0 ? probe : null;
-}
-
-/** A resume pause as the transcript says it: `15s`, `1 min`, `3 min`. */
-export function formatPause(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) {
-    return `${seconds}s`;
-  }
-  const minutes = Math.round(seconds / 60);
-  return `${minutes} min`;
 }
 
 /**
@@ -1426,6 +1436,8 @@ export class AcpTurnDriver {
    * is drawn from between turns.
    */
   private contextReading: AcpContextReading | null = null;
+  /** The source's checkpoint when this turn's prompt went out; undefined until it has. */
+  private checkpointAtPrompt: string | null | undefined;
   /**
    * When the last reading was taken, so the mid-turn re-read is bounded by the
    * clock rather than by how chatty the agent happens to be.
@@ -1924,6 +1936,7 @@ export class AcpTurnDriver {
       loadSession: agentCapabilities?.loadSession === true,
       mcpHttp: mcpCapabilities?.http === true,
       promptImage: promptCapabilities?.image === true,
+      promptEmbeddedContext: promptCapabilities?.embeddedContext === true,
       // The RFD's own marker is an empty object; `true` is accepted the way
       // the client side accepts it, since both mean "supported".
       subagentSessions:
@@ -2135,6 +2148,7 @@ export class AcpTurnDriver {
     // already holds for the whole of this turn instead of only once the turn
     // ends. A fresh session has written nothing yet and reads as no figure,
     // which is the honest answer for a window that holds nothing.
+    this.checkpointAtPrompt = undefined;
     this.emitContextReading(events);
 
     const modeId = this.pickMode(root);
@@ -2235,6 +2249,13 @@ export class AcpTurnDriver {
     }
     this.conversationAtPrompt =
       this.readSavedConversation(Number.MAX_SAFE_INTEGER)?.messages ?? null;
+    if (this.checkpointAtPrompt === undefined) {
+      // A read that fails here falls back to the one this turn opened with.
+      this.checkpointAtPrompt =
+        this.readContextSource()?.checkpoint ??
+        this.contextReading?.checkpoint ??
+        null;
+    }
     const waiting = this.compaction === null ? [] : this.takeCarriedPrompt();
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
@@ -2754,7 +2775,10 @@ export class AcpTurnDriver {
     if (this.session.refusedToolCalls.delete(call.toolCallId)) {
       return { result: body ?? REFUSED_TOOL_RESULT, isError: true };
     }
-    return { result: body, isError: call.status === 'failed' };
+    return {
+      result: body,
+      isError: call.status === 'failed' || isMcpErrorResult(body),
+    };
   }
 
   /** A parent request stopping is not a report about its delegate's outcome. */
@@ -3463,8 +3487,10 @@ export class AcpTurnDriver {
    */
   private composePromptBlocks(events: AgentEvent[]): AcpContentBlock[] {
     const text: AcpContentBlock = { type: 'text', text: this.composePrompt() };
+    // After the text: a CLI reading a slash command from the first block keeps it.
+    const words = [text, ...this.asideBlocks()];
     if (this.imageBlocks.length === 0) {
-      return [text];
+      return words;
     }
     if (!this.session.capabilities.promptImage) {
       const count = this.imageBlocks.length;
@@ -3472,9 +3498,28 @@ export class AcpTurnDriver {
         type: 'notice',
         message: `agent does not accept image prompts — ${count} attached image${count === 1 ? ' was' : 's were'} not sent with this turn`,
       });
-      return [text];
+      return words;
     }
-    return [...this.imageBlocks, text];
+    return [...this.imageBlocks, ...words];
+  }
+
+  private asideBlocks(): AcpContentBlock[] {
+    const aside = this.options.input.promptAside;
+    const read =
+      this.session.capabilities.promptEmbeddedContext ||
+      this.options.readsPromptResources === true;
+    return aside && read
+      ? [
+          {
+            type: 'resource',
+            resource: {
+              uri: 'geniro://context',
+              mimeType: 'text/plain',
+              text: aside,
+            },
+          },
+        ]
+      : [];
   }
 
   /**
@@ -4309,8 +4354,10 @@ export class AcpTurnDriver {
    * an unmoved figure is not re-published. See {@link CONTEXT_REREAD_MS}.
    */
   private emitContextReading(events: AgentEvent[], everyMs = 0): void {
-    const read = this.session.options.readContext;
-    if (read === undefined || this.session.sessionId === null) {
+    if (
+      this.session.options.readContext === undefined ||
+      this.session.sessionId === null
+    ) {
       return;
     }
     const now = Date.now();
@@ -4318,17 +4365,7 @@ export class AcpTurnDriver {
       return;
     }
     this.lastContextReadAt = now;
-    let reading: AcpContextReading | null;
-    try {
-      reading = read(this.session.sessionId);
-    } catch (err) {
-      this.session.options.logger?.warn(
-        `acp context reading failed (the turn is unaffected): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-      return;
-    }
+    const reading = this.readContextSource();
     if (reading === null || reading.usedTokens === null) {
       return;
     }
@@ -4355,6 +4392,31 @@ export class AcpTurnDriver {
       contextWindowTokens: reading.windowTokens,
       contextModel: reading.model,
     });
+  }
+
+  private readContextSource(): AcpContextReading | null {
+    const read = this.session.options.readContext;
+    if (read === undefined || this.session.sessionId === null) {
+      return null;
+    }
+    try {
+      return read(this.session.sessionId);
+    } catch (err) {
+      this.session.options.logger?.warn(
+        `acp context reading failed (the turn is unaffected): ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return null;
+    }
+  }
+
+  /** Whether `reading` comes from no checkpoint this turn's request wrote. */
+  private isCarried(reading: AcpContextReading): boolean {
+    return (
+      this.checkpointAtPrompt === undefined ||
+      reading.checkpoint === this.checkpointAtPrompt
+    );
   }
 
   /**
@@ -4542,6 +4604,9 @@ export class AcpTurnDriver {
       // reading, the consumer shows the count with no denominator rather than
       // this client claiming a window no agent stated.
       contextWindowTokens: this.contextReading?.windowTokens ?? null,
+      ...(this.contextReading !== null && this.isCarried(this.contextReading)
+        ? { contextCarried: true }
+        : {}),
       // From the same reading as the window and never on its own: a model id
       // here is a label ON that denominator, so one without the other names
       // something no figure is being measured against.

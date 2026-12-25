@@ -73,7 +73,7 @@ function readOutcome(entry: unknown): PullRequestOutcome | null {
   if (
     !Number.isInteger(row.seq) ||
     typeof row.draft !== 'boolean' ||
-    !Number.isInteger(row.reviewRounds) ||
+    !(row.reviewRounds === null || Number.isInteger(row.reviewRounds)) ||
     !Number.isInteger(row.questionsAsked) ||
     !acceptance.success
   ) {
@@ -82,7 +82,7 @@ function readOutcome(entry: unknown): PullRequestOutcome | null {
   return {
     seq: row.seq as number,
     draft: row.draft,
-    reviewRounds: row.reviewRounds as number,
+    reviewRounds: row.reviewRounds as number | null,
     acceptance: acceptance.data,
     questionsAsked: row.questionsAsked as number,
   };

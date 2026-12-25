@@ -176,11 +176,8 @@ export function ChangeChatDialog({
   return (
     <Dialog
       open={open}
-      onClose={() => {
-        if (!starting) {
-          onClose();
-        }
-      }}
+      onClose={onClose}
+      closeHeld={starting}
       initialFocus={cancelRef}
       title={open ? `New chat about ${subjectName}` : 'New chat'}
       className="max-w-[480px]">
@@ -215,9 +212,10 @@ export function ChangeChatDialog({
           </Button>
           <Button
             data-slot="change-chat-start"
-            disabled={!open || starting || config === null}
+            busy={starting}
+            disabled={!open || config === null}
             onClick={() => void begin()}>
-            {starting ? 'Starting…' : 'Start chat'}
+            Start chat
           </Button>
         </div>
       </div>

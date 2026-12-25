@@ -53,7 +53,6 @@ import {
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
   type CardCopyOutcome,
-  TASK_AGENT_OWN_STATUSES,
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
   TASK_REPORT_MAX,
@@ -63,7 +62,12 @@ import {
   TaskStatusSchema,
   type TaskWire,
 } from '../tasks.types';
-import { landsInArmedIntake, quietColumn } from '../utils/armed-intake';
+import {
+  landsInArmedIntake,
+  quietColumn,
+  restartsFinishedCard,
+  takesCardsFrom,
+} from '../utils/armed-intake';
 import {
   BOARD_TOOL_CALLS,
   BOARD_TOOL_SYNONYMS,
@@ -83,6 +87,7 @@ import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
+import { TaskRunsService } from './task-runs.service';
 import { TasksService } from './tasks.service';
 
 /**
@@ -102,6 +107,7 @@ const READ_ONLY_FIELDS = [
   'runId',
   'branch',
   'worktreePath',
+  'workplace',
   'reportedAt',
   'number',
   'key',
@@ -147,8 +153,9 @@ const invalidCall = (reason: string): BoardAnswer =>
  * validated, compare-and-set and announced on `task_changed` exactly like one
  * the user drags. A run that WORKS a card (`Run.taskId`) keeps the defaults it
  * always had: `get_task` / `update_task` target that card when no `task` is
- * named, it may only move it to {@link TASK_AGENT_OWN_STATUSES}, and its report's
- * screenshots are copied onto the card.
+ * named, it may not move it where an armed autopilot would start it again
+ * ({@link restartsFinishedCard}), and its report's screenshots are copied onto
+ * the card.
  *
  * Installed into {@link TaskBoardBroker} at boot, since the MCP host that
  * serves the tools lives in `TeamsModule`, which this module imports and which
@@ -166,6 +173,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly taskDao: TaskDao,
     private readonly projectDao: ProjectDao,
     private readonly tasks: TasksService,
+    private readonly taskRuns: TaskRunsService,
     private readonly files: TaskFilesService,
     private readonly teams: TeamStoreService,
     private readonly vocabulary: TaskBoardVocabularyService,
@@ -277,7 +285,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         : `Autopilot ARMED on: ${armed
             .map(
               (project) =>
-                `${projectLabel(project)} (starts an agent on cards in \`${project.autopilotIntakeStatus}\`${
+                `${projectLabel(project)} (${takesCardsFrom(project.autopilotIntakeStatus) ? 'starts an agent on cards in' : 'starts nothing until a person picks an intake column other than'} \`${project.autopilotIntakeStatus}\`${
                   isBreakerOpen(project)
                     ? ' — currently paused by its failure breaker'
                     : limitHoldUntil(project) !== null
@@ -411,6 +419,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       'Labels already on the board (a label with `instructionsFor` hands those instructions to every agent run on a card ' +
         'carrying it), saved teams, the CLI agents (a null `version` means that CLI did not answer — it is probably ' +
         'not installed), config directories already in use, and the CLI profiles `run_team` and `propose_team` take as `configDir`.' +
+        (args.project === undefined || args.project === null
+          ? ''
+          : ' `project` does not narrow this answer: these values belong to this machine, and each label names the projects whose cards carry it.') +
         (agentKind === null
           ? ' Pass `agentKind` to list that CLI’s model ids and effort levels, per profile.'
           : ''),
@@ -607,14 +618,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (fromStatus !== null && status === null) {
       throw invalid("'fromStatus' only means something together with 'status'");
     }
-    if (
-      own &&
-      status !== null &&
-      !(TASK_AGENT_OWN_STATUSES as readonly string[]).includes(status)
-    ) {
-      throw invalid(
-        `the card this conversation is working may only move to ${TASK_AGENT_OWN_STATUSES.join(', ')} — ` +
-          `\`${status}\` is the intake, and the autopilot would hand it straight back out`,
+    if (own && status !== null && restartsFinishedCard(project, status)) {
+      throw new BoardAnswer(
+        `Refused: ${label} is the card this conversation is working, and project ${projectLabel(project)}'s ` +
+          `autopilot is ARMED on \`${status}\` — it would start this card again by itself. Nothing was changed. ` +
+          `Move it to \`${quietColumn(project)}\` instead: nothing starts a card there.`,
+        true,
       );
     }
     const report = readReport(args.report);
@@ -774,12 +783,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (own) {
       throw new BoardAnswer(
         `Refused: ${key ?? `card ${task.id}`} is the card this conversation is working — deleting it would remove ` +
-          'the worktree this run works in. Nothing was deleted. Finish it with update_task, and tell the user to ' +
+          'the card, and its worktree when it has one, from under this run. Nothing was deleted. Finish it with update_task, and tell the user to ' +
           'delete it in the app if it should go.',
         true,
       );
     }
-    await this.tasks.remove(task.id);
+    await this.taskRuns.removeCard(task.id);
     return withJson(
       `Deleted ${key ?? `card ${task.id}`} "${task.title}" from \`${task.status}\` on project ${projectLabel(project)}. ` +
         'The chats that worked it and its branch are kept.',
@@ -835,6 +844,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const armed =
       write.project.autopilotEnabled &&
+      takesCardsFrom(write.project.autopilotIntakeStatus) &&
       (write.changesCard ||
         (write.landing !== null &&
           landsInArmedIntake(write.project, write.landing)));
@@ -912,6 +922,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       runId: wire.runId,
       branch: wire.branch,
       worktreePath: wire.worktreePath,
+      workplace: wire.workplace,
       attachments: wire.attachments.map(({ name, path, bytes }) => ({
         name,
         path,

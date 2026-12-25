@@ -1,9 +1,8 @@
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-
 import {
   EntityManager,
   type FilterQuery,
   type FindOptions,
+  raw,
 } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
@@ -14,6 +13,7 @@ import type {
   SqlBool,
 } from 'kysely';
 
+import { readAllOffThread, readOffThread } from '../../../db/off-thread-read';
 import { Item } from '../../runs/entity/item.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
@@ -30,9 +30,13 @@ import type {
   ToolCallTime,
   WireRow,
 } from '../chat.types';
-import { eventLoopSlicer } from '../utils/event-loop-slices';
+import {
+  eventLoopSlicer,
+  mapInSlices,
+  yieldToEventLoop,
+} from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
-import { parseJsonColumn, payloadString } from '../utils/json-util';
+import { asArray, parseJsonColumn, payloadString } from '../utils/json-util';
 import { messagePreview, messageText } from '../utils/message-preview';
 import {
   PAYLOAD_REF_KEYS,
@@ -56,6 +60,12 @@ import {
 } from '../utils/wall-worked';
 
 type SaidField = 'name' | 'text';
+
+type PushBackRow = Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>;
+
+/** A row {@link ItemDao.pushBackRowsOf} reads; a turn's end comes without its payload. */
+type StoredPushBack = Pick<ChatTextDatabase['items'], 'run_id' | 'seq'> &
+  Partial<Pick<ChatTextDatabase['items'], 'payload'>>;
 
 /**
  * The SIDEBAR PREVIEW's one exclusion: a message a DELEGATE wrote.
@@ -116,6 +126,30 @@ const PAYLOAD_ID_BATCH = 1000;
  */
 const ARMS_PER_READ = 400;
 
+/**
+ * How many windows one {@link ItemDao.ownFlowRows} statement reads: each opens
+ * the payloads of its rows, so far fewer than {@link ARMS_PER_READ} hold the
+ * event loop as long.
+ */
+const OWN_FLOW_WINDOWS_PER_READ = 50;
+
+/**
+ * How many workers share a first read whose rows lie scattered over the file:
+ * each waits on the disk far more than it computes, so several at once answer
+ * sooner. Once read the rows are in the file cache, where more workers only
+ * cost CPU ({@link ItemDao.firstReadsAmong}).
+ */
+const COLD_READERS = 8;
+
+/** The same for {@link ItemDao.ownFlowRows}, whose many payloads cost CPU to hand back. */
+const COLD_OWN_FLOW_READERS = 4;
+
+/** How many windows not read before are worth a worker. */
+const COLD_WINDOWS_WORTH_A_WORKER = 8;
+
+/** How many runs one {@link ItemDao.newestBumpAtPerRun} statement reads, few enough that the workers get even shares. */
+const BUMP_RUNS_PER_READ = 16;
+
 /** The filter for rows on the asked side of a page. */
 function seqFilter(range: SeqRange | undefined): {
   $or?: FilterQuery<Item>[];
@@ -141,16 +175,26 @@ function seqFilter(range: SeqRange | undefined): {
 function seqRangeOf(
   eb: ExpressionBuilder<ChatTextDatabase, 'items'>,
   range: SeqRange,
+  seq: Expression<number> = eb.ref('seq'),
 ): Expression<SqlBool> {
   if ('outside' in range) {
     return eb.or([
-      eb('seq', '<', range.outside.firstSeq),
-      eb('seq', '>', range.outside.lastSeq),
+      eb(seq, '<', range.outside.firstSeq),
+      eb(seq, '>', range.outside.lastSeq),
     ]);
   }
   return 'before' in range
-    ? eb('seq', '<', range.before)
-    : eb('seq', '>', range.after);
+    ? eb(seq, '<', range.before)
+    : eb(seq, '>', range.after);
+}
+
+/**
+ * `seq` as an expression no index serves, for a lookup by a promoted column.
+ * Given the bare column to filter or order by, SQLite (with no `ANALYZE`
+ * statistics) walks `(runId, kind, seq)` and opens every row of the kind.
+ */
+function unindexedSeq(eb: ExpressionBuilder<ChatTextDatabase, 'items'>) {
+  return eb('seq', '+', 0);
 }
 
 /**
@@ -301,6 +345,9 @@ function inSeqOrder<T extends Pick<Item, 'runId' | 'seq'>>(rows: T[]): T[] {
 /** Spine rows read per statement; the event loop turns between windows. */
 const SPINE_WINDOW_ROWS = 5_000;
 
+/** How many seqs of a run one statement of a whole-run read covers. */
+const SEQS_PER_READ = 2_000;
+
 /** Segment-end seeks per stretch before the event loop is given a turn. */
 const SPINE_SEEKS_PER_TURN = 200;
 
@@ -366,6 +413,8 @@ type InCallIndexRow = Pick<
 
 @Injectable()
 export class ItemDao extends BaseDao<Item> {
+  private readonly readBefore = new Set<string>();
+
   /** Runs seen stamped under the current rule — a stamp never reverts within a build. */
   private readonly stampedRuns = new Set<string>();
 
@@ -432,6 +481,57 @@ export class ItemDao extends BaseDao<Item> {
       : this.getRepo(em).findOne({ id: row.id, runId });
   }
 
+  /** The user message that sent one of these "not sent" messages again (`SendExtras.resends`). */
+  async userMessageResending(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Item | null> {
+    const em = this.em.fork();
+    const rows = await em
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select(['id', (eb) => payloadField(eb, '$.resends').as('resends')])
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField(eb, '$.resends'), 'is not', null)
+      .orderBy('seq', 'asc')
+      .execute();
+    const row = rows.find(({ resends }) =>
+      asArray(parseJsonColumn(resends)).some(
+        (id) => typeof id === 'string' && deliveryIds.includes(id),
+      ),
+    );
+    return row === undefined
+      ? null
+      : this.getRepo(em).findOne({ id: row.id, runId });
+  }
+
+  /** Whether one of these "not sent" messages is a card's answer of these very words (`literalMark`). */
+  async isLiteralAnswer(
+    runId: string,
+    deliveryIds: readonly string[],
+    text: string,
+  ): Promise<boolean> {
+    const row = await this.em
+      .fork()
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('id')
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField(eb, '$.literal'), 'is not', null)
+      .where((eb) => payloadField<string>(eb, '$.deliveryId'), 'in', [
+        ...deliveryIds,
+      ])
+      .where((eb) => payloadField<string>(eb, '$.text'), '=', text)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
   /**
    * Ordered transcript for a run. `afterSeq` is the replay cursor: pass the
    * highest seq the client has already rendered to fetch only newer items
@@ -486,12 +586,56 @@ export class ItemDao extends BaseDao<Item> {
       );
       return oldestFirst ? rows : rows.reverse();
     }
-    return this.getRepo(txEm).find(
-      { runId, ...conversation, seq: { $gt: afterSeq } },
+    const rows: Item[] = [];
+    for await (const page of this.pagesByRun(
+      runId,
+      afterSeq,
+      txEm,
+      conversation,
+    )) {
+      rows.push(...page);
+    }
+    return rows;
+  }
+
+  /** The run's rows after `afterSeq` in seq order, a page at a time. */
+  async *pagesByRun(
+    runId: string,
+    afterSeq = -1,
+    txEm?: EntityManager,
+    conversation: FilterQuery<Item> = {},
+  ): AsyncGenerator<Item[]> {
+    for await (const seqs of this.seqWindows(runId, afterSeq, txEm)) {
       // Read-only replay path: skip identity-map tracking so a long transcript
       // doesn't accumulate managed entities in the forked EM.
-      { orderBy: { seq: 'asc' }, disableIdentityMap: true },
-    );
+      yield await this.getRepo(txEm).find(
+        {
+          runId,
+          ...(conversation as object),
+          seq: { $gt: seqs.after, $lte: seqs.through },
+        },
+        { orderBy: { seq: 'asc' }, disableIdentityMap: true },
+      );
+    }
+  }
+
+  /**
+   * The seqs a run holds after `afterSeq` as this starts, in windows of
+   * {@link SEQS_PER_READ}, giving the event loop a turn between slices: what a
+   * read of a whole run goes through.
+   */
+  async *seqWindows(
+    runId: string,
+    afterSeq: number,
+    txEm?: EntityManager,
+    maxSeq?: number,
+  ): AsyncGenerator<{ after: number; through: number }> {
+    const last = maxSeq ?? (await this.maxSeq(runId, txEm));
+    const slice = eventLoopSlicer();
+    for (let after = afterSeq; after < last; after += SEQS_PER_READ) {
+      yield { after, through: Math.min(after + SEQS_PER_READ, last) };
+      await slice();
+    }
   }
 
   /**
@@ -804,11 +948,13 @@ export class ItemDao extends BaseDao<Item> {
    * two seqs where they are given, in seq order. A tool call comes by its name
    * alone, without its payload.
    *
-   * One statement per {@link ARMS_PER_READ} windows. Each window is its own arm:
+   * One statement per {@link OWN_FLOW_WINDOWS_PER_READ} windows. Each window is its own arm:
    * a `LIMIT` walk of its `(run_id, kind, seq)` index, and the payloads are
    * read by id in the same statement. The arms are not one `OR` over the run
    * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
    * `kind` index, and that shape took 7 s on a cold cache of a 5.9 GB profile.
+   * Windows not read since the start go off the event loop: their rows lie
+   * scattered over the file, so that read waits on the disk.
    * The exclusions are text matches, so each arm opens the payloads of its
    * window's rows only, where a window over every listed run's rows would open
    * the payload of EVERY one of them.
@@ -817,9 +963,8 @@ export class ItemDao extends BaseDao<Item> {
     windows: readonly OwnFlowWindow[],
     txEm?: EntityManager,
   ): Promise<OwnFlowRow[]> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
     const armOf = (window: OwnFlowWindow) => {
       let rows = db
         .selectFrom('items')
@@ -850,14 +995,10 @@ export class ItemDao extends BaseDao<Item> {
         )
         .select('arm.id');
     };
-    const found: OwnFlowRow[] = [];
-    for (let at = 0; at < windows.length; at += ARMS_PER_READ) {
-      if (at > 0) {
-        await yieldToEventLoop();
-      }
-      const [first, ...rest] = windows.slice(at, at + ARMS_PER_READ).map(armOf);
+    const readOf = (batch: readonly OwnFlowWindow[]) => {
+      const [first, ...rest] = batch.map(armOf);
       const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
-      const rows = await db
+      return db
         .selectFrom('items')
         .select((eb) => [
           'run_id',
@@ -874,8 +1015,12 @@ export class ItemDao extends BaseDao<Item> {
             .end()
             .as('payload'),
         ])
-        .where('id', 'in', ids)
-        .execute();
+        .where('id', 'in', ids);
+    };
+    const found: OwnFlowRow[] = [];
+    const keep = (
+      rows: Awaited<ReturnType<ReturnType<typeof readOf>['execute']>>,
+    ) => {
       for (const row of rows) {
         found.push({
           runId: row.run_id,
@@ -887,6 +1032,25 @@ export class ItemDao extends BaseDao<Item> {
           createdAt: Number(row.created_at),
         });
       }
+    };
+    const cold = this.firstReadsAmong(
+      windows.map(({ runId, kind, role }) => `${runId} ${kind} ${role ?? ''}`),
+    );
+    if (cold < COLD_WINDOWS_WORTH_A_WORKER) {
+      const slice = eventLoopSlicer();
+      for (const batch of idBatches(windows, OWN_FLOW_WINDOWS_PER_READ)) {
+        await slice();
+        keep(await readOf(batch).execute());
+      }
+    } else {
+      const reads = await mapInSlices(
+        idBatches(windows, OWN_FLOW_WINDOWS_PER_READ),
+        (batch) => {
+          const query = readOf(batch).compile();
+          return { compile: () => query };
+        },
+      );
+      (await readAllOffThread(em, reads, COLD_OWN_FLOW_READERS)).forEach(keep);
     }
     return found.sort((a, b) => a.seq - b.seq);
   }
@@ -994,17 +1158,33 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * How many of these reads this daemon makes for the first time, and notes
+   * them made. It only ever decides how a read is run, never what it answers.
+   */
+  private firstReadsAmong(reads: readonly string[]): number {
+    const before = this.readBefore.size;
+    for (const read of reads) {
+      this.readBefore.add(read);
+    }
+    return this.readBefore.size - before;
+  }
+
+  /**
    * When each run's thread was last moved up its list (`bumpsThread`): one
    * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
-   * {@link newestMessagePerRun} reads. A run nothing bumped is absent.
+   * {@link newestMessagePerRun} reads. A run nothing bumped is absent. A list's
+   * is read off the event loop: an arm walks back through payloads to the user's
+   * last message, seconds of disk over a long list. One run's is not worth a worker.
+   *
+   * The walk cannot stop at the newest turn end: a clock moves back and a row
+   * can be back-dated, so an earlier message may carry the later time.
    */
   private async newestBumpAtPerRun(
     runIds: readonly string[],
     txEm?: EntityManager,
   ): Promise<Map<string, Date>> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
     const rowsOf = (runId: string, kind: ItemKind) =>
       db
         .selectFrom('items')
@@ -1040,28 +1220,36 @@ export class ItemDao extends BaseDao<Item> {
       ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
     ];
     const runs = [...new Set(runIds)];
-    const perRead = Math.floor(
-      ARMS_PER_READ /
-        (1 + BUMP_TURN_END_KINDS.length + BUMP_QUESTION_KINDS.length),
-    );
-    const bumps = new Map<string, number>();
-    for (let at = 0; at < runs.length; at += perRead) {
-      if (at > 0) {
-        await yieldToEventLoop();
-      }
-      const [first, ...rest] = runs.slice(at, at + perRead).flatMap(armsOf);
-      const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
-      const rows = await db
+    const cold = this.firstReadsAmong(runs.map((runId) => `${runId} bump`));
+    const readOf = (batch: readonly string[]) => {
+      const [first, ...rest] = batch.flatMap(armsOf);
+      return db
         .selectFrom('items')
         .select(['run_id', 'created_at'])
-        .where('id', 'in', ids)
-        .execute();
-      for (const row of rows) {
-        bumps.set(
-          row.run_id,
-          Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),
+        .where(
+          'id',
+          'in',
+          rest.reduce((union, arm) => union.unionAll(arm), first!),
         );
-      }
+    };
+    // Compiled in slices: a long list's statements take longer to write than a slice.
+    const answers =
+      runs.length === 1
+        ? [await readOf(runs).execute()]
+        : await readAllOffThread(
+            em,
+            await mapInSlices(idBatches(runs, BUMP_RUNS_PER_READ), (batch) => {
+              const compiled = readOf(batch).compile();
+              return { compile: () => compiled };
+            }),
+            Math.min(COLD_READERS, Math.ceil(cold / BUMP_RUNS_PER_READ)),
+          );
+    const bumps = new Map<string, number>();
+    for (const row of answers.flat()) {
+      bumps.set(
+        row.run_id,
+        Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),
+      );
     }
     return new Map(
       [...bumps].map(([runId, at]) => [runId, new Date(at)] as const),
@@ -1078,11 +1266,12 @@ export class ItemDao extends BaseDao<Item> {
     runIds: string[],
     txEm?: EntityManager,
   ): Promise<Map<string, RunPreview>> {
-    const [texts, times, bumps] = [
-      await this.latestMessageTextPerRun(runIds, txEm),
-      await this.latestItemAtPerRun(runIds, txEm),
-      await this.newestBumpAtPerRun(runIds, txEm),
-    ];
+    const slice = eventLoopSlicer();
+    const texts = await this.latestMessageTextPerRun(runIds, txEm);
+    await slice();
+    const times = await this.latestItemAtPerRun(runIds, txEm);
+    await slice();
+    const bumps = await this.newestBumpAtPerRun(runIds, txEm);
     return new Map(
       runIds.map((runId) => [
         runId,
@@ -1205,8 +1394,15 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     memberId: string,
     txEm?: EntityManager,
+    window?: { after: number; through: number },
   ): Promise<WallClockRow[]> {
-    return this.wallClockRows(runId, memberId, WALL_CLOCK_ROW_KINDS, txEm);
+    return this.wallClockRows(
+      runId,
+      memberId,
+      WALL_CLOCK_ROW_KINDS,
+      txEm,
+      window,
+    );
   }
 
   /**
@@ -1218,8 +1414,15 @@ export class ItemDao extends BaseDao<Item> {
   async chatWallClockRows(
     runId: string,
     txEm?: EntityManager,
+    window?: { after: number; through: number },
   ): Promise<WallClockRow[]> {
-    return this.wallClockRows(runId, null, CHAT_WALL_CLOCK_ROW_KINDS, txEm);
+    return this.wallClockRows(
+      runId,
+      null,
+      CHAT_WALL_CLOCK_ROW_KINDS,
+      txEm,
+      window,
+    );
   }
 
   /**
@@ -1233,13 +1436,17 @@ export class ItemDao extends BaseDao<Item> {
     memberId: string | null,
     kinds: readonly ItemKind[],
     txEm?: EntityManager,
+    window?: { after: number; through: number },
   ): Promise<WallClockRow[]> {
     const plainKinds = kinds.filter(
       (kind) => kind !== 'message' && !WALL_CLOCK_CARD_KINDS.has(kind),
     );
+    const bounds = window
+      ? { seq: { $gt: window.after, $lte: window.through } }
+      : {};
     const [rows, messages, cards] = await Promise.all([
       this.getRepo(txEm).find(
-        { runId, memberId, kind: { $in: plainKinds } },
+        { runId, memberId, kind: { $in: plainKinds }, ...bounds },
         {
           orderBy: { seq: 'asc' },
           fields: ['seq', 'kind', 'memberId', 'role', 'createdAt', 'payload'],
@@ -1248,7 +1455,7 @@ export class ItemDao extends BaseDao<Item> {
       ),
       kinds.includes('message')
         ? this.getRepo(txEm).find(
-            { runId, memberId, kind: 'message', role: 'user' },
+            { runId, memberId, kind: 'message', role: 'user', ...bounds },
             {
               orderBy: { seq: 'asc' },
               fields: ['seq', 'kind', 'memberId', 'role', 'createdAt'],
@@ -1276,6 +1483,11 @@ export class ItemDao extends BaseDao<Item> {
           'kind',
           'in',
           kinds.filter((kind) => WALL_CLOCK_CARD_KINDS.has(kind)),
+        )
+        .$if(window !== undefined, (query) =>
+          query
+            .where('seq', '>', window?.after ?? -1)
+            .where('seq', '<=', window?.through ?? -1),
         )
         .orderBy('seq', 'asc')
         .execute(),
@@ -1352,6 +1564,11 @@ export class ItemDao extends BaseDao<Item> {
    * conversation's text through memory to read a handful of integers. The kind
    * filter rides `Item`'s own `kind` index — added FOR this query, since every
    * other read here is scoped by `runId` and rides the composite index instead.
+   *
+   * That index holds no time, so a read bounded by `since` still opens every
+   * turn end of the history: a few workers share it, each a range of rowids.
+   * Nothing about a run or its other rows may narrow it: a row's own time is
+   * the only thing that says when a turn was paid.
    */
   async allUsageRows(
     since?: Date,
@@ -1362,19 +1579,51 @@ export class ItemDao extends BaseDao<Item> {
       'runId' | 'memberId' | 'seq' | 'kind' | 'payload' | 'createdAt'
     >[]
   > {
+    if (since !== undefined) {
+      return this.usageRowsSince(since, txEm);
+    }
     return this.getRepo(txEm).find(
-      {
-        kind: { $in: [...USAGE_ITEM_KINDS] },
-        // `since` bounds the sweep to turns the ledger cannot already hold.
-        // Without it every launch read the user's whole history to learn it had
-        // nothing to do, so start-up cost grew forever.
-        ...(since === undefined ? {} : { createdAt: { $gte: since } }),
-      },
+      { kind: { $in: [...USAGE_ITEM_KINDS] } },
       {
         fields: ['runId', 'memberId', 'seq', 'kind', 'payload', 'createdAt'],
         disableIdentityMap: true,
       },
     );
+  }
+
+  private async usageRowsSince(
+    since: Date,
+    txEm?: EntityManager,
+  ): ReturnType<ItemDao['allUsageRows']> {
+    const em = txEm ?? this.em.fork();
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
+    const last = await db
+      .selectFrom('items')
+      .select((eb) => eb.fn.max('rowid').as('rowid'))
+      .executeTakeFirst();
+    const width = Math.ceil(Number(last?.rowid ?? 0) / COLD_READERS);
+    const shares = Array.from({ length: COLD_READERS }, (_, share) => {
+      const rows = db
+        .selectFrom('items')
+        .select(['run_id', 'member_id', 'seq', 'kind', 'payload', 'created_at'])
+        .where('kind', 'in', [...USAGE_ITEM_KINDS])
+        .where('created_at', '>=', since.getTime())
+        .where('deleted_at', 'is', null)
+        .where('rowid', '>', share * width);
+      return share === COLD_READERS - 1
+        ? rows
+        : rows.where('rowid', '<=', (share + 1) * width);
+    });
+    return (await readAllOffThread(em, shares, COLD_READERS))
+      .flat()
+      .map((row) => ({
+        runId: row.run_id,
+        memberId: row.member_id,
+        seq: row.seq,
+        kind: row.kind,
+        payload: row.payload,
+        createdAt: new Date(row.created_at),
+      }));
   }
 
   /**
@@ -1512,16 +1761,13 @@ export class ItemDao extends BaseDao<Item> {
    * that widened with each extra word would be the opposite of what typing more
    * is for.
    *
-   * The `$like` cannot use an index (its leading wildcard defeats any B-tree),
+   * The `LIKE` cannot use an index (its leading wildcard defeats any B-tree),
    * so what carries the cost is the `runId` equality on the leading column of
    * the `(run_id, seq)` index: the scan is one conversation's rows, ordered,
    * with the match as a residual filter — the same bargain
    * {@link pullRequestCandidates} makes.
    *
-   * `%` and `_` inside a term stay live wildcards. That over-matches (a search
-   * for `100%` also finds `100` followed by anything) and never under-matches,
-   * which is the safe direction for a search box; the query is parameterized,
-   * so nothing here is an injection surface.
+   * `%`, `_` and `\` in a term are read as typed, never as wildcards.
    */
   async searchByText(
     runId: string,
@@ -1533,7 +1779,10 @@ export class ItemDao extends BaseDao<Item> {
       {
         runId,
         $and: terms.map((term) => ({
-          searchText: { $like: `%${term}%` },
+          [raw(
+            (alias) => `${alias}.search_text like ? escape '\\'`,
+            [`%${term.replace(/[\\%_]/g, '\\$&')}%`],
+          )]: [],
         })),
       },
       {
@@ -1769,7 +2018,7 @@ export class ItemDao extends BaseDao<Item> {
       .where('kind', '=', 'tool_call')
       .where('deleted_at', 'is', null)
       .where((eb) => payloadRef(eb, 'payload_id', stamped), 'in', [...ids])
-      .orderBy('seq', 'asc')
+      .orderBy(unindexedSeq, 'asc')
       .execute();
     return rows.map((row) => ({
       payload: row.payload,
@@ -1867,7 +2116,7 @@ export class ItemDao extends BaseDao<Item> {
    * install's busiest run, 14,884 rows and 9.2MB of payload — so folding the
    * histogram here in JS would undo the whole reason the waterfall's payload read
    * leaves tool rows out. `json_extract` does it inside the engine and about
-   * twenty rows come back: 237ms on that same run.
+   * twenty rows come back: 237ms on that same run, so it runs off the event loop.
    *
    * A row whose payload names no tool is dropped by the `not null` — a call
    * geniro could not read is not a tool anybody can be told about.
@@ -1887,7 +2136,8 @@ export class ItemDao extends BaseDao<Item> {
     limit: number,
     txEm?: EntityManager,
   ): Promise<ToolUsageGroup[]> {
-    const rows = await (txEm ?? this.em.fork())
+    const em = txEm ?? this.em.fork();
+    const query = em
       .getKysely<ChatTextDatabase>({ convertValues: false })
       .selectFrom((db) =>
         db
@@ -1917,9 +2167,8 @@ export class ItemDao extends BaseDao<Item> {
       .where('tool_name', 'is not', null)
       .groupBy(['member_id', 'tool_name', 'tool_kind', 'delegate'])
       .orderBy('calls', 'desc')
-      .limit(limit)
-      .execute();
-    return rows.map((row) => ({
+      .limit(limit);
+    return (await readOffThread(em, query)).map((row) => ({
       memberId: row.member_id,
       name: String(row.tool_name),
       toolKind: row.tool_kind === null ? null : String(row.tool_kind),
@@ -2082,7 +2331,7 @@ export class ItemDao extends BaseDao<Item> {
         null,
       );
     if (maxSeq !== undefined) {
-      query = query.where('seq', '<=', maxSeq);
+      query = query.where(unindexedSeq, '<=', maxSeq);
     }
     const rows = await query.execute();
     return rows.map((row) => row.seq);
@@ -2096,7 +2345,8 @@ export class ItemDao extends BaseDao<Item> {
    * leaves the engine: `json_extract` reads the id (and a call's name) in
    * SQLite and only those strings come back. Pairing a call to its result by id
    * is what gives a tool call its duration; `createdAt` is the daemon's persist
-   * time for each row, so the figure is the daemon's view of the call.
+   * time for each row, so the figure is the daemon's view of the call. Read off
+   * the event loop: a long thread's tool payloads take the disk seconds.
    */
   async toolCallTimes(
     runId: string,
@@ -2104,7 +2354,7 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<ToolCallTime[]> {
     const em = txEm ?? this.em.fork();
-    const rows = await em
+    const query = em
       .getKysely<ChatTextDatabase>({ convertValues: false })
       .selectFrom('items')
       .select((eb) => [
@@ -2124,9 +2374,8 @@ export class ItemDao extends BaseDao<Item> {
       .where('kind', 'in', ['tool_call', 'tool_result'])
       .where('seq', '<=', maxSeq)
       .where('deleted_at', 'is', null)
-      .orderBy('seq', 'asc')
-      .execute();
-    return rows.map((row) => ({
+      .orderBy('seq', 'asc');
+    return (await readOffThread(em, query)).map((row) => ({
       seq: Number(row.seq),
       kind: row.kind === 'tool_call' ? 'tool_call' : 'tool_result',
       memberId: row.member_id,
@@ -2188,6 +2437,58 @@ export class ItemDao extends BaseDao<Item> {
       },
       { orderBy: { seq: 'asc' }, limit: page.limit, disableIdentityMap: true },
     );
+  }
+
+  /**
+   * What a user's push-back and a declined approval are read from, per run in
+   * seq order: the run's user messages and approval verdicts, and every
+   * finished turn without its payload. No tool row or agent text leaves the
+   * database. Read off the event loop, since a run's messages lie scattered over
+   * the whole file; the caller bounds how many runs one call reads.
+   */
+  async pushBackRowsOf(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, PushBackRow[]>> {
+    const em = txEm ?? this.em.fork();
+    const ofKind = (kind: ItemKind) =>
+      em
+        .getKysely<ChatTextDatabase>({ convertValues: false })
+        .selectFrom('items')
+        .where('run_id', 'in', [...runIds])
+        .where('kind', '=', kind)
+        .where('deleted_at', 'is', null);
+    const [said = [], verdicts = [], turns = []] =
+      await readAllOffThread<StoredPushBack>(em, [
+        ofKind('message')
+          .where('role', '=', 'user')
+          .select(['run_id', 'seq', 'payload']),
+        ofKind('approval_verdict').select(['run_id', 'seq', 'payload']),
+        ofKind('turn_complete').select(['run_id', 'seq']),
+      ]);
+    const byRun = new Map<string, PushBackRow[]>();
+    const add = (
+      rows: readonly StoredPushBack[],
+      kind: ItemKind,
+      role: Item['role'],
+    ): void => {
+      for (const { run_id: runId, seq, payload = '{}' } of rows) {
+        const row = { seq, kind, role, payload };
+        const held = byRun.get(runId);
+        if (held === undefined) {
+          byRun.set(runId, [row]);
+        } else {
+          held.push(row);
+        }
+      }
+    };
+    add(said, 'message', 'user');
+    add(verdicts, 'approval_verdict', null);
+    add(turns, 'turn_complete', null);
+    for (const rows of byRun.values()) {
+      rows.sort((a, b) => a.seq - b.seq);
+    }
+    return byRun;
   }
 
   /** A run's live user messages as (seq, time, payload), oldest first. */
@@ -2258,6 +2559,29 @@ export class ItemDao extends BaseDao<Item> {
     return this.getRepo(txEm).find(
       { runId, seq: { $in: [...seqs], $lte: maxSeq } },
       { fields: ['seq', 'payload'], disableIdentityMap: true },
+    );
+  }
+
+  /** The rows at these seqs of several runs, off the event loop; the caller bounds how many one call reads. */
+  async rowsAtSeqsOfRuns(
+    wanted: readonly { runId: string; seqs: readonly number[] }[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, Pick<Item, 'seq' | 'payload'>[]>> {
+    const em = txEm ?? this.em.fork();
+    const answers = await readAllOffThread(
+      em,
+      wanted.map(({ runId, seqs }) =>
+        em
+          .getKysely<ChatTextDatabase>({ convertValues: false })
+          .selectFrom('items')
+          .select(['seq', 'payload'])
+          .where('run_id', '=', runId)
+          .where('seq', 'in', [...seqs])
+          .where('deleted_at', 'is', null),
+      ),
+    );
+    return new Map(
+      wanted.map(({ runId }, index) => [runId, answers[index] ?? []]),
     );
   }
 
@@ -2367,7 +2691,17 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
-    const [row] = await this.getRepo(txEm).find(
+    const [row] = await this.newestUserMessages(runId, 1, txEm);
+    return row ?? null;
+  }
+
+  /** The newest `limit` things the user said in this run, newest first. */
+  async newestUserMessages(
+    runId: string,
+    limit: number,
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'id' | 'seq' | 'payload'>[]> {
+    return this.getRepo(txEm).find(
       {
         runId,
         kind: 'message',
@@ -2377,12 +2711,50 @@ export class ItemDao extends BaseDao<Item> {
       },
       {
         orderBy: { seq: 'desc' },
-        limit: 1,
-        fields: ['seq', 'payload'],
+        limit,
+        fields: ['id', 'seq', 'payload'],
         disableIdentityMap: true,
       },
     );
-    return row ?? null;
+  }
+
+  /** The user messages these `deliveryId`s were given to, oldest first. */
+  async userMessagesDelivered(
+    runId: string,
+    deliveryIds: readonly string[],
+  ): Promise<Pick<Item, 'seq' | 'payload'>[]> {
+    return this.em
+      .fork()
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select(['seq', 'payload'])
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField(eb, '$.deliveryId'), 'in', [...deliveryIds])
+      .orderBy('seq', 'asc')
+      .execute();
+  }
+
+  /** Whether a later row says it ran the failed row at `seq` again. */
+  async hasRetryOf(
+    runId: string,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('seq')
+      .where('run_id', '=', runId)
+      .where('seq', '>', seq)
+      .where('kind', 'in', ['message', 'system'])
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField<number | null>(eb, '$.retryOf'), '=', seq)
+      .limit(1)
+      .executeTakeFirst();
+    return row !== undefined;
   }
 
   /**
@@ -2403,6 +2775,30 @@ export class ItemDao extends BaseDao<Item> {
         kind: { $in: [...kinds] },
         seq: { $gt: seq },
         inCall: '',
+      },
+      { limit: 1, fields: ['seq'], disableIdentityMap: true },
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Whether the agent of a member's own conversation, or the chat's (null),
+   * said or did anything after `seq`, or ended a turn there.
+   */
+  async agentWorkedAfter(
+    runId: string,
+    memberId: string | null,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        memberId,
+        inCall: '',
+        kind: { $in: ['message', 'reasoning', 'tool_call', 'turn_complete'] },
+        seq: { $gt: seq },
+        $or: [{ kind: { $ne: 'message' } }, { role: 'assistant' }],
       },
       { limit: 1, fields: ['seq'], disableIdentityMap: true },
     );
@@ -2670,7 +3066,8 @@ export class ItemDao extends BaseDao<Item> {
           payloadRef(eb, 'payload_id', stamped).as('reply_to'),
         ])
         .where('run_id', '=', runId)
-        .where('in_call', 'in', calls)
+        // Not the bare column, whose index holds every row of the call.
+        .where((eb) => eb('in_call', '||', ''), 'in', calls)
         .where('kind', 'in', [...kinds])
         .where('deleted_at', 'is', null)
         .where(
@@ -3215,10 +3612,12 @@ export class ItemDao extends BaseDao<Item> {
         payloadField(eb, '$.sessionId').as('session_id'),
       ])
       .where('run_id', '=', runId)
-      .where('kind', '=', 'call_result')
+      .where('kind', 'in', kindList(['call_result']))
       .where('deleted_at', 'is', null)
       .where('seq', '>', afterSeq)
       .where('seq', '<=', throughSeq)
+      .orderBy('run_id', 'asc')
+      .orderBy('kind', 'asc')
       .orderBy('seq', 'asc')
       .execute();
     return rows.map((row) => ({
@@ -3278,7 +3677,7 @@ export class ItemDao extends BaseDao<Item> {
           ids.slice(at, at + PAYLOAD_ID_BATCH),
         );
       if (range !== undefined) {
-        heads = heads.where((eb) => seqRangeOf(eb, range));
+        heads = heads.where((eb) => seqRangeOf(eb, range, unindexedSeq(eb)));
       }
       rows.push(
         ...(await this.rowsWithIds(
@@ -3421,11 +3820,11 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     afterSeq: number,
     txEm?: EntityManager,
-  ): Promise<Pick<Item, 'seq' | 'memberId' | 'kind' | 'payload'>[]> {
+  ): Promise<Pick<Item, 'seq' | 'memberId' | 'inCall' | 'kind' | 'payload'>[]> {
     const rows = await (txEm ?? this.em.fork())
       .getKysely<ChatTextDatabase>({ convertValues: false })
       .selectFrom('items')
-      .select(['seq', 'member_id', 'kind', 'payload'])
+      .select(['seq', 'member_id', 'in_call', 'kind', 'payload'])
       .where('run_id', '=', runId)
       .where('kind', 'in', ['turn_complete', 'turn_cancelled', 'error'])
       .where('seq', '>', afterSeq)
@@ -3436,6 +3835,7 @@ export class ItemDao extends BaseDao<Item> {
     return rows.map((row) => ({
       seq: row.seq,
       memberId: row.member_id,
+      inCall: row.in_call,
       kind: row.kind,
       payload: row.payload,
     }));
@@ -3970,18 +4370,27 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<number> {
     const em = txEm ?? this.em.fork();
-    const row = await em
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select((eb) =>
-        eb.fn.sum<number | null>(eb.fn('length', ['payload'])).as('chars'),
-      )
-      .where('run_id', '=', runId)
-      .where('seq', '>', afterSeq)
-      .where('seq', '<=', maxSeq)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-    return Number(row?.chars ?? 0);
+    let chars = 0;
+    for await (const { after, through } of this.seqWindows(
+      runId,
+      afterSeq,
+      em,
+      maxSeq,
+    )) {
+      const row = await em
+        .getKysely<ChatTextDatabase>({ convertValues: false })
+        .selectFrom('items')
+        .select((eb) =>
+          eb.fn.sum<number | null>(eb.fn('length', ['payload'])).as('chars'),
+        )
+        .where('run_id', '=', runId)
+        .where('seq', '>', after)
+        .where('seq', '<=', through)
+        .where('deleted_at', 'is', null)
+        .executeTakeFirst();
+      chars += Number(row?.chars ?? 0);
+    }
+    return chars;
   }
 
   /**

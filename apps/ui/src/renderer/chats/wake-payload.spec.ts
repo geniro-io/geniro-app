@@ -19,6 +19,43 @@ describe('readWakeNotice', () => {
     ]);
   });
 
+  it('carries why a call did not complete, when the entry says it as text', () => {
+    expect(
+      readWakeNotice({
+        wake: [
+          {
+            callId: 'call-3',
+            callee: 'Ada',
+            reason: 'finished',
+            status: 'failed',
+            error: 'CALLEE_FAILED[crashed]: it broke',
+          },
+          {
+            callId: 'call-4',
+            callee: 'Peter',
+            reason: 'finished',
+            status: 'failed',
+            error: 7,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        callId: 'call-3',
+        callee: 'Ada',
+        reason: 'finished',
+        status: 'failed',
+        error: 'CALLEE_FAILED[crashed]: it broke',
+      },
+      {
+        callId: 'call-4',
+        callee: 'Peter',
+        reason: 'finished',
+        status: 'failed',
+      },
+    ]);
+  });
+
   it('carries the optional fields a wake entry holds when they are valid', () => {
     expect(
       readWakeNotice({

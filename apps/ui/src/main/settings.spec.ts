@@ -235,6 +235,31 @@ describe('readSettings', () => {
     expect(readSettings().lastChangeChatApproval).toBe('ask');
   });
 
+  it('commit marking defaults to the co-author mode and keeps every good field when one is broken', () => {
+    expect(readSettings().commitAttribution).toEqual({
+      mode: 'coauthor',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      agentTrailer: false,
+    });
+
+    writeRaw({
+      commitAttribution: {
+        mode: 'author',
+        nameTemplate: 'bad\u0007name',
+        addressTemplate: '{member}@example.org',
+        agentTrailer: 'yes',
+      },
+    });
+
+    expect(readSettings().commitAttribution).toEqual({
+      mode: 'author',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}@example.org',
+      agentTrailer: false,
+    });
+  });
+
   it('a memory sort’s choice survives a read, and a malformed one costs only that key', () => {
     const choice = {
       agent: 'codex',
@@ -1128,6 +1153,35 @@ describe('semantic search settings', () => {
       expect(settings.semanticSearch.chatWindowDays).toBeNull();
       expect(settings.semanticSearch.enabled).toBe(true);
     }
+  });
+});
+
+describe('voice input settings', () => {
+  it('a broken field falls back alone, and unusable words are left out', () => {
+    writeRaw({
+      voiceInput: {
+        mode: 'on',
+        language: 'klingon',
+        microphoneId: 'mic-1',
+        microphoneName: 7,
+        words: ['Geniro', 3, 'x'.repeat(51), 'pnpm'],
+      },
+      onboardingComplete: true,
+    });
+
+    expect(readSettings().voiceInput).toEqual({
+      mode: 'on',
+      language: 'auto',
+      microphoneId: 'mic-1',
+      microphoneName: null,
+      words: ['Geniro', 'pnpm'],
+    });
+  });
+
+  it('a file written before voice input reads as the offer', () => {
+    writeRaw({ onboardingComplete: true });
+
+    expect(readSettings().voiceInput.mode).toBe('offer');
   });
 });
 

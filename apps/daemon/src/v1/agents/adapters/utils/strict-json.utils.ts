@@ -30,7 +30,7 @@ export async function readConfigForRewrite(file: string): Promise<ConfigRead> {
     }
     return {
       ok: false,
-      reason: `${file} could not be read (${code ?? 'unknown error'}), so geniro will not rewrite it`,
+      reason: `${file} could not be read (${code ?? 'unknown error'}), so Geniro will not rewrite it`,
     };
   }
   let parsed: unknown;
@@ -39,14 +39,14 @@ export async function readConfigForRewrite(file: string): Promise<ConfigRead> {
   } catch {
     return {
       ok: false,
-      reason: `${file} is not valid JSON, so geniro will not rewrite it`,
+      reason: `${file} is not valid JSON, so Geniro will not rewrite it`,
     };
   }
   const config = asRecord(parsed);
   return config === null
     ? {
         ok: false,
-        reason: `${file} is not a JSON object, so geniro will not rewrite it`,
+        reason: `${file} is not a JSON object, so Geniro will not rewrite it`,
       }
     : { ok: true, config };
 }

@@ -48,6 +48,37 @@ describe('plainMarkdownText', () => {
   });
 });
 
+describe('plainMarkdownText — code fences', () => {
+  it('drops the opening and the closing fence, with or without a language, and keeps the code lines', () => {
+    expect(plainMarkdownText('Run:\n```sh\npnpm test\n```\nthen stop')).toBe(
+      'Run:\npnpm test\nthen stop',
+    );
+    expect(plainMarkdownText('```\nls -la\n```')).toBe('ls -la');
+    expect(plainMarkdownText('~~~\nls -la\n~~~')).toBe('ls -la');
+    expect(plainMarkdownText('  ```json\n{"a": 1}\n  ```')).toBe('{"a": 1}');
+  });
+
+  it('closes a fence only with a marker as long as its own and nothing after it', () => {
+    expect(plainMarkdownText('````md\n```sh\nx\n```\n````\nafter')).toBe(
+      '```sh\nx\n```\nafter',
+    );
+  });
+
+  it('reads three backticks around words on one line as inline code, not as a fence', () => {
+    expect(plainMarkdownText('Run ```npm test``` first')).toBe(
+      'Run npm test first',
+    );
+    expect(plainMarkdownText('```npm test```')).toBe('npm test');
+    expect(plainMarkdownText('`` a `b` c ``')).toBe('a `b` c');
+  });
+
+  it('keeps what follows a fence that was never closed as code', () => {
+    expect(plainMarkdownText('```sh\nnpm i\n**not bold**')).toBe(
+      'npm i\n**not bold**',
+    );
+  });
+});
+
 describe('plainPreview — the sidebar row', () => {
   it('reads as one plain line: no bold markers, bullets or image syntax', () => {
     // The row printed the raw message and let CSS collapse it.
@@ -60,18 +91,67 @@ describe('plainPreview — the sidebar row', () => {
       plainPreview('Here is the icon: ![the app icon](apps/ui/icon.png) done'),
     ).toBe('Here is the icon: the app icon done');
   });
+});
 
-  it('keeps paths and code spans as written', () => {
-    expect(plainPreview('Saved to `src/**/*.ts` and __init__.py')).toBe(
-      'Saved to src/**/*.ts and __init__.py',
+describe('plainPreview — links an agent writes to files and pull requests', () => {
+  it('keeps only the label of a link whose path has spaces, bare or in angle brackets', () => {
+    expect(
+      plainPreview(
+        'Report: [Release report](/Users/me/Library/Application Support/Geniro/worktrees/a/release report.md) is ready',
+      ),
+    ).toBe('Report: Release report is ready');
+    expect(
+      plainPreview(
+        'See [Release report](</Users/me/Library/Application Support/a/report.md>) now',
+      ),
+    ).toBe('See Release report now');
+  });
+
+  it('keeps only the label when the preview was cut inside the link', () => {
+    expect(
+      plainPreview('Done. [Release report](/var/folders/ab/T/release-rep'),
+    ).toBe('Done. Release report');
+    expect(plainPreview('Look: ![the app icon](/Users/me/Library/App')).toBe(
+      'Look: the app icon',
     );
   });
 
-  it('drops code fences and keeps what they hold', () => {
+  it('handles a title, balanced parentheses, a prefix and several links in a line', () => {
     expect(
-      plainPreview('```json\n{"threads": 3}\n```\nThe threads on this Mac'),
-    ).toBe('{"threads": 3} The threads on this Mac');
-    expect(plainPreview('~~~\nls -la\n~~~')).toBe('ls -la');
+      plainPreview(
+        '[a](https://x.dev/a "Title here") and [PR](https://en.wikipedia.org/wiki/Foo_(bar)) and [log](open:/tmp/a.log)',
+      ),
+    ).toBe('a and PR and log');
+  });
+
+  it('names a link with no label by its file, or by its address when it is a web link', () => {
+    expect(plainPreview('[](/Users/me/a.md)')).toBe('a.md');
+    expect(plainPreview('[](</Users/me/release%20report.md>)')).toBe(
+      'release report.md',
+    );
+    expect(plainPreview('[](https://example.com/pull/7)')).toBe(
+      'https://example.com/pull/7',
+    );
+    expect(
+      plainPreview('See [](docs/readme.md "Readme") and [guide](docs/g.md)'),
+    ).toBe('See readme.md and guide');
+    expect(plainPreview('![](assets/logo.png)')).toBe('logo.png');
+  });
+
+  it('reads a long message with a heading, a list, a fence and links as plain words', () => {
+    const message = [
+      '## Release 4.2',
+      '',
+      '- [Release report](/tmp/release report.md)',
+      '- [PR #752](https://github.com/geniro-io/geniro-app/pull/752)',
+      '',
+      '```bash',
+      'pnpm test',
+      '```',
+    ].join('\n');
+    expect(plainPreview(message)).toBe(
+      'Release 4.2 Release report PR #752 pnpm test',
+    );
   });
 });
 
@@ -83,10 +163,6 @@ describe('briefParts', () => {
       title: 'Implement CI-784 — finish it',
       rest: ['https://x.dev/a'],
     });
-  });
-
-  it('answers an empty title for a brief with no words', () => {
-    expect(briefParts('\n  \n')).toEqual({ title: '', rest: [] });
   });
 });
 

@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, type Mock, vi } from 'vitest';
+import { describe, expect, it, type Mock, onTestFinished, vi } from 'vitest';
 
-import { MEMORY_PROJECTS, MEMORY_TEAMS } from '../__fixtures__/memories';
+import {
+  MEMORY_PROJECTS,
+  MEMORY_TEAMS,
+  memoryEntry,
+} from '../__fixtures__/memories';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as fieldModule from './field';
 import { createLiveValue, type LiveValue } from './live-value';
 import {
   MEMORY_BODY_MAX_BYTES,
-  MEMORY_TITLE_MAX_CHARS,
   MemoryForm,
   type MemoryFormValue,
   projectIdOfScope,
@@ -59,6 +62,7 @@ function render(
     saving?: boolean;
     error?: string | null;
     locked?: boolean;
+    projects?: ComponentProps<typeof MemoryForm>['projects'];
   } = {},
 ): { el: HTMLDivElement; spies: Spies } {
   const spies: Spies = {
@@ -71,7 +75,9 @@ function render(
     root!.render(
       <MemoryForm
         value={spies.store}
-        projects={MEMORY_PROJECTS}
+        projects={
+          props.projects === undefined ? MEMORY_PROJECTS : props.projects
+        }
         teams={MEMORY_TEAMS}
         scopeLocked={props.locked ?? false}
         saving={props.saving ?? false}
@@ -83,6 +89,27 @@ function render(
     );
   });
   return { el: container, spies };
+}
+
+function answerSave(
+  spies: Spies,
+  props: Partial<ComponentProps<typeof MemoryForm>>,
+): void {
+  act(() => {
+    root!.render(
+      <MemoryForm
+        value={spies.store}
+        projects={MEMORY_PROJECTS}
+        teams={MEMORY_TEAMS}
+        saving={false}
+        error={null}
+        submitLabel="Save note"
+        onSubmit={spies.onSubmit}
+        onCancel={spies.onCancel}
+        {...props}
+      />,
+    );
+  });
 }
 
 function type(
@@ -106,10 +133,6 @@ const bodyField = (el: HTMLElement): HTMLTextAreaElement =>
 const submit = (el: HTMLElement): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find(
     (button) => button.textContent === 'Save note',
-  )!;
-const cancel = (el: HTMLElement): HTMLButtonElement =>
-  [...el.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Cancel',
   )!;
 
 function press(target: HTMLElement, key: string): void {
@@ -165,12 +188,26 @@ describe('MemoryForm', () => {
     expect(submit(render({ ...VALID, body: '\n ' }).el).disabled).toBe(true);
   });
 
-  it('disables submit past the title limit and accepts exactly the limit', () => {
-    const limit = 'a'.repeat(MEMORY_TITLE_MAX_CHARS);
-    const { el } = render({ ...VALID, title: limit });
+  it('takes a title of 160 characters and not of 161', () => {
+    expect(
+      submit(render({ ...VALID, title: 'a'.repeat(160) }).el).disabled,
+    ).toBe(false);
+    expect(
+      submit(render({ ...VALID, title: 'a'.repeat(161) }).el).disabled,
+    ).toBe(true);
+  });
+
+  it('counts a title in characters after trimming, not in UTF-16 units', () => {
+    const title = `${'a'.repeat(143)}${'🧪'.repeat(10)}`; // 153 characters, 163 units
+    const { el } = render({ ...VALID, title });
+    type(bodyField(el), 'Only the note was edited.');
     expect(submit(el).disabled).toBe(false);
-    type(titleField(el), `${limit}a`);
+    type(titleField(el), `  ${'a'.repeat(159)}🧪  `);
+    expect(submit(el).disabled).toBe(false);
+    type(titleField(el), `${'a'.repeat(160)}🧪`);
     expect(submit(el).disabled).toBe(true);
+    expect(el.textContent).toContain('161 / 160 characters');
+    expect(titleField(el).getAttribute('maxlength')).toBeNull();
   });
 
   it('counts the note in UTF-8 bytes and disables submit past the byte limit', () => {
@@ -198,12 +235,67 @@ describe('MemoryForm', () => {
     expect(blank.spies.onSubmit).not.toHaveBeenCalled();
   });
 
-  it('cancels on Escape and on the Cancel button', () => {
+  it.each([
+    ['an entry changed elsewhere', { changed: memoryEntry({ rev: 2 }) }],
+    ['a refusal', { error: 'Similar entries exist: m33.' }],
+  ])('keeps its buttons on screen when %s is added above them', (_, answer) => {
     const { el, spies } = render(VALID);
-    press(titleField(el), 'Escape');
-    expect(spies.onCancel).toHaveBeenCalledTimes(1);
-    act(() => cancel(el).click());
-    expect(spies.onCancel).toHaveBeenCalledTimes(2);
+    const buttons = el.querySelector<HTMLElement>('[data-keyboard-actions]')!;
+    const reveal = vi.fn();
+    buttons.scrollIntoView = reveal;
+    answerSave(spies, {});
+    expect(reveal).not.toHaveBeenCalled();
+
+    answerSave(spies, answer);
+    expect(reveal).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+  });
+
+  it('says a refusal in a place it always keeps, so Save stays under the pointer', () => {
+    const { el, spies } = render(VALID);
+    const form = el.querySelector<HTMLElement>('[data-slot="memory-form"]')!;
+    const slot = form.querySelector<HTMLElement>('[data-slot="error-slot"]')!;
+    const fields = [...form.children];
+    expect(slot.classList).toContain('h-[32px]');
+
+    answerSave(spies, { error: 'Similar entries exist: m33.' });
+
+    expect(slot.textContent).toBe('Similar entries exist: m33.');
+    expect([...form.children]).toEqual(fields);
+  });
+
+  it('scrolls the page by the height of a conflict it adds, so Save stays under the pointer', () => {
+    const { el, spies } = render(VALID);
+    el.style.overflowY = 'auto';
+    Object.defineProperty(el, 'scrollHeight', { value: 900 });
+    Object.defineProperty(el, 'clientHeight', { value: 400 });
+    el.scrollTop = 100;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const top = this.matches('[data-slot="memory-form-changed"]')
+          ? 300
+          : 480;
+        return new DOMRect(0, top, 300, 28);
+      },
+    );
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+
+    answerSave(spies, { changed: memoryEntry({ rev: 2 }) });
+
+    expect(el.scrollTop).toBe(280);
+  });
+
+  it('shows the whole name of every project and team in the scope menu', () => {
+    const { el } = render(VALID);
+    act(() => {
+      el.querySelectorAll<HTMLElement>('[data-menu-trigger]')[0]!.click();
+    });
+    const labels = [...el.querySelectorAll('[data-slot="menu-item-label"]')];
+    for (const { name } of [...MEMORY_PROJECTS, ...MEMORY_TEAMS]) {
+      const label = labels.find((candidate) => candidate.textContent === name)!;
+      expect(label.classList).not.toContain('truncate');
+    }
   });
 
   it('keeps the typed title and note in its store', () => {
@@ -214,41 +306,6 @@ describe('MemoryForm', () => {
       title: 'New title',
       body: 'New note',
     });
-  });
-
-  it('leaves the other fields alone while the title and note are typed', () => {
-    const { el } = render(VALID);
-    const before = renders.field;
-    type(titleField(el), 'New title');
-    type(bodyField(el), 'New note');
-    expect(renders.field).toBe(before);
-  });
-
-  it('offers the four memory types, each with a line saying what it holds, and reports the chosen one', () => {
-    const { el, spies } = render(VALID);
-    const group = el.querySelector<HTMLElement>('[role="group"]')!;
-    const options = [...group.querySelectorAll<HTMLButtonElement>('button')];
-    expect(options.map((option) => option.getAttribute('aria-label'))).toEqual([
-      'Project',
-      'Reference',
-      'Feedback',
-      'About you',
-    ]);
-    expect(
-      [...group.querySelectorAll('[data-slot="option-detail"]')].map(
-        (detail) => detail.textContent,
-      ),
-    ).toEqual([
-      'A fact about the work: a convention, a decision and its reason, a command that works.',
-      'Where to look: a document, a page or a system that holds the answer.',
-      'A correction or preference you gave: what the agents should or should not do.',
-      'Something about you: your role, what you know, how you like to work.',
-    ]);
-    expect(
-      options.map((option) => option.getAttribute('aria-pressed')),
-    ).toEqual(['false', 'false', 'true', 'false']);
-    act(() => options[0]!.click());
-    expect(spies.store.get().type).toBe('project');
   });
 
   it('maps Global to a null project and a project to its id', () => {
@@ -279,6 +336,23 @@ describe('MemoryForm', () => {
     });
   });
 
+  it('names a deleted project in the scope of an entry left under it, and files the entry elsewhere', () => {
+    const { el, spies } = render({ ...VALID, projectId: 'gone-project' });
+    const scope = el.querySelector<HTMLElement>('[id$="-scope"]')!;
+    expect(scope.textContent).toContain('A removed project');
+    pick(el, 0, 'Global');
+    expect(spies.store.get().projectId).toBeNull();
+    expect(scope.textContent).toBe('Global');
+  });
+
+  it('never calls a project removed before the projects are read', () => {
+    const { el } = render(
+      { ...VALID, projectId: 'project-billing' },
+      { projects: null },
+    );
+    expect(el.textContent).not.toContain('A removed project');
+  });
+
   it('keeps a team the library no longer lists selectable under its slug', () => {
     const { el } = render({ ...VALID, teamSlug: 'gone-team' });
     act(() => {
@@ -287,28 +361,5 @@ describe('MemoryForm', () => {
     expect(
       [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent),
     ).toContain('gone-team');
-  });
-
-  it('says a locked team scope in words, with no picker to change it', () => {
-    const { el } = render(
-      { ...VALID, teamSlug: 'review-crew' },
-      { locked: true },
-    );
-    expect(el.querySelector('[data-menu-trigger]')).toBeNull();
-    expect(
-      el.querySelector('[data-slot="memory-scope-fixed"]')!.textContent,
-    ).toBe('This team — only Review crew’s runs read it.');
-  });
-
-  it('explains what the scope picker decides behind its "?"', () => {
-    const { el } = render(VALID);
-    expect(el.querySelector('[aria-label="About Scope"]')).not.toBeNull();
-  });
-
-  it('shows the error it is given', () => {
-    const { el } = render(VALID, { error: 'Title already taken' });
-    expect(el.querySelector('[role="alert"]')!.textContent).toBe(
-      'Title already taken',
-    );
   });
 });

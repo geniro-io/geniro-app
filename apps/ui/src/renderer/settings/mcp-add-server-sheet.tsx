@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   McpDiscoveredSource,
   McpRegistryApi,
@@ -100,7 +101,7 @@ function draftOfBody(
       value: value.value ?? '',
       secret: value.secret,
       secretTouched: true,
-      stored: value.secret && stored.env.includes(name),
+      ...(value.secret && stored.env.includes(name) ? { storedAs: name } : {}),
     })),
   };
 }
@@ -197,6 +198,7 @@ export function McpAddServerSheet({
     [kind, url, command, args],
   );
   const matchKey = match === null ? '' : JSON.stringify(match);
+  const identities = useContext(AgentIdentityContext);
   const shownCopies =
     found !== null && found.key === matchKey ? found.copies : NO_COPIES;
   const searching =
@@ -420,7 +422,9 @@ export function McpAddServerSheet({
         : `Only ${project.name}’s chats and cards get it`;
   const guardedClose = busy ? () => undefined : onClose;
   const actions = (
-    <div className="flex justify-end gap-2">
+    <div
+      data-keyboard-actions={editing === null ? '' : undefined}
+      className="flex justify-end gap-2">
       <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
         Cancel
       </Button>
@@ -590,7 +594,7 @@ export function McpAddServerSheet({
                   <EnvRow
                     key={row.id}
                     row={row}
-                    missing={missing.has(row.name.trim())}
+                    missing={missing.has(row.storedAs ?? row.name.trim())}
                     onChange={(patch) => editEnv(row.id, patch)}
                     onRemove={() => removeEnv(row.id)}
                   />
@@ -618,7 +622,7 @@ export function McpAddServerSheet({
               key={copy.id}
               checked={ticked.has(copy.id)}
               onCheckedChange={(on) => toggleCopy(copy.id, on)}
-              label={`Switch off ${copy.cli} · ${profileLabelOf(copy)}${
+              label={`Switch off ${agentShortName(identities, copy.cli)} · ${profileLabelOf(copy)}${
                 copy.scope === 'user'
                   ? ''
                   : ` · ${copy.scope}${
@@ -640,7 +644,8 @@ export function McpAddServerSheet({
     return (
       <Dialog
         open
-        onClose={guardedClose}
+        onClose={onClose}
+        closeHeld={busy}
         title={heading}
         initialFocus={nameRef}
         className="max-w-[560px]">
@@ -751,7 +756,7 @@ function EnvRow({
       {row.secret ? (
         <SecretField
           aria-label="Secret value"
-          {...keyHint(row.stored === true, missing, undefined)}
+          {...keyHint(row.storedAs !== undefined, missing, undefined)}
           value={row.value}
           onChange={(event) => onChange({ value: event.target.value })}
         />

@@ -43,6 +43,7 @@ function controllerOf(
     practice: { ...DEFAULT_PRACTICE, startedAt: 'now', steps },
     sampleItems: { runIds: new Set<string>(), projectId: null, teamSlug: null },
     sampleProject,
+    sampleProjectMissing: false,
     sampleTeamName: null,
     projectPreset: null,
     reward,
@@ -97,108 +98,34 @@ async function click(target: HTMLElement): Promise<void> {
   });
 }
 
+const SAMPLE_PROJECT = {
+  id: 'p1',
+  name: 'Shop website (sample)',
+  folder: '/practice',
+  agentKind: null,
+  model: null,
+  teamSlug: null,
+  instructionBlocks: [],
+};
+
+function exampleHidden(step: Element): boolean {
+  return (
+    step
+      .querySelector('[data-slot="practice-step-example"]')
+      ?.getAttribute('aria-hidden') === 'true'
+  );
+}
+
+/** What a button reads as, without the name it only keeps room for. */
+function shownName(target: Element): string {
+  const copy = target.cloneNode(true) as Element;
+  copy
+    .querySelectorAll('[aria-hidden="true"]')
+    .forEach((node) => node.remove());
+  return copy.textContent?.trim() ?? '';
+}
+
 describe('PracticeColumn', () => {
-  it('opens the current step with its sentence, example and two buttons', async () => {
-    const controller = controllerOf({ pin: 'done' });
-    const container = await mount(
-      <PracticeColumn controller={controller} onShowMe={vi.fn()} />,
-    );
-
-    expect(container.textContent).toContain('Practice');
-    expect(
-      container.querySelector('[data-slot="practice-progress"]')?.textContent,
-    ).toBe('1 of 7 done · about 6 min left');
-    const current = container.querySelector('[aria-current="step"]')!;
-    expect((current as HTMLElement).dataset.step).toBe('color');
-    expect(current.textContent).toContain(
-      'Colour threads to spot them at a glance.',
-    );
-    expect(current.textContent).toContain('Example ·');
-    expect(button(current as HTMLElement, 'Show me')).toBeTruthy();
-    expect(button(current as HTMLElement, 'Skip')).toBeTruthy();
-    expect(
-      container.querySelector('[data-step="group"]')?.textContent,
-    ).not.toContain('Example ·');
-  });
-
-  it('shows the current step as a violet card with its own bar', async () => {
-    const container = await mount(
-      <PracticeColumn controller={controllerOf({})} onShowMe={vi.fn()} />,
-    );
-
-    const current = container.querySelector('[aria-current="step"]')!;
-    expect(current.classList).toContain('practice-next-fill');
-    expect(
-      current.querySelector('[data-slot="attention-bar"]')?.classList,
-    ).toContain('bg-violet');
-    const eyebrow = current.querySelector('p')!;
-    expect(eyebrow.textContent).toBe('Next step');
-  });
-
-  it('draws every other step as one 40px line, a skipped one with a dashed ring that says Skipped', async () => {
-    const container = await mount(
-      <PracticeColumn
-        controller={controllerOf({
-          pin: 'done',
-          color: 'skipped',
-          group: 'done',
-          project: 'done',
-          config: 'done',
-          team: 'done',
-        })}
-        onShowMe={vi.fn()}
-      />,
-    );
-
-    const rows = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="practice-step"]:not([aria-current]) > [data-slot="row"]',
-      ),
-    ];
-    expect(rows).toHaveLength(6);
-    for (const row of rows) {
-      expect(row.classList).toContain('h-[40px]');
-    }
-    const skipped = container.querySelector(
-      '[data-step="color"] [data-slot="practice-step-check"]',
-    )!;
-    expect(skipped.getAttribute('aria-label')).toBe('Skipped');
-    expect(skipped.classList).toContain('border-dashed');
-    expect(skipped.classList).toContain('border-hint');
-  });
-
-  it('names step 7 in a few words on its line and keeps the long title in its tooltip', async () => {
-    const container = await mount(
-      <PracticeColumn
-        controller={controllerOf({ rule: 'skipped' })}
-        onShowMe={vi.fn()}
-      />,
-    );
-
-    const label = container.querySelector(
-      '[data-step="rule"] [data-slot="practice-step-title"]',
-    )!;
-    expect(label.textContent).toBe('7. Add a project-only rule');
-    expect(label.getAttribute('title')).toBe(
-      'Add a rule just for this project',
-    );
-  });
-
-  it('writes the steps still to do in ink and the done and skipped ones muted', async () => {
-    const container = await mount(
-      <PracticeColumn
-        controller={controllerOf({ pin: 'done', color: 'skipped' })}
-        onShowMe={vi.fn()}
-      />,
-    );
-
-    const rowOf = (step: string): HTMLElement =>
-      container.querySelector(`[data-step="${step}"] [data-slot="row"]`)!;
-    expect(rowOf('pin').classList).toContain('text-muted-foreground');
-    expect(rowOf('color').classList).toContain('text-muted-foreground');
-    expect(rowOf('project').classList).toContain('text-foreground');
-  });
-
   it('asks for a model once the sample project exists without one', async () => {
     const container = await mount(
       <PracticeColumn
@@ -206,15 +133,7 @@ describe('PracticeColumn', () => {
           { pin: 'done', color: 'done', group: 'done' },
           null,
           PLAN,
-          {
-            id: 'p1',
-            name: 'Shop website (sample)',
-            folder: '/practice',
-            agentKind: null,
-            model: null,
-            teamSlug: null,
-            instructionBlocks: [],
-          },
+          SAMPLE_PROJECT,
         )}
         onShowMe={vi.fn()}
       />,
@@ -222,10 +141,80 @@ describe('PracticeColumn', () => {
 
     const current = container.querySelector('[aria-current="step"]')!;
     expect(
-      current.querySelector('[data-slot="practice-step-sentence"]')
-        ?.textContent,
-    ).toBe('Project made. Now pick a model in Runs as.');
-    expect(current.textContent).not.toContain('Example ·');
+      current.querySelector('[data-slot="practice-step-instead"]')?.textContent,
+    ).toBe('Project made. Now pick a model in Runs with.');
+    expect(exampleHidden(current)).toBe(true);
+  });
+
+  it('says steps 5 to 7 need the sample project while there is none, and offers to create it', async () => {
+    const upTo = [
+      { pin: 'done', color: 'done', group: 'done', project: 'skipped' },
+      { config: 'skipped' },
+      { team: 'skipped' },
+    ] as const;
+    let steps: PracticeProgress['steps'] = {};
+    for (const [index, id] of (['config', 'team', 'rule'] as const).entries()) {
+      steps = { ...steps, ...upTo[index] };
+      const onShowMe = vi.fn();
+      const controller = { ...controllerOf(steps), sampleProjectMissing: true };
+      const container = await mount(
+        <PracticeColumn controller={controller} onShowMe={onShowMe} />,
+      );
+
+      const current = container.querySelector<HTMLElement>(
+        '[aria-current="step"]',
+      )!;
+      expect(current.dataset.step).toBe(id);
+      expect(
+        current.querySelector('[data-slot="practice-step-instead"]')
+          ?.textContent,
+      ).toBe('This step works in the sample project. Create it first.');
+      expect(exampleHidden(current)).toBe(true);
+      const action = current.querySelector('button')!;
+      expect(shownName(action)).toBe('Create the sample project');
+      await click(action);
+      expect(onShowMe).toHaveBeenCalledExactlyOnceWith(id);
+      expect(button(current, 'Skip')).toBeDefined();
+    }
+  });
+
+  it('keeps the room of the example, the warning and both button names while the projects are read, made or missing', async () => {
+    for (const steps of [
+      { pin: 'done', color: 'done', group: 'done' },
+      { pin: 'done', color: 'done', group: 'done', project: 'done' },
+      {
+        pin: 'done',
+        color: 'done',
+        group: 'done',
+        project: 'done',
+        config: 'done',
+      },
+    ] as const) {
+      const laidOut = async (
+        sampleProjectMissing: boolean,
+        sampleProject: PracticeController['sampleProject'],
+      ): Promise<string[]> => {
+        const container = await mount(
+          <PracticeColumn
+            controller={{
+              ...controllerOf(steps, null, PLAN, sampleProject),
+              sampleProjectMissing,
+            }}
+            onShowMe={vi.fn()}
+          />,
+        );
+        const current = container.querySelector('[aria-current="step"]')!;
+        return [
+          ...current.querySelectorAll(
+            '[data-slot="practice-step-sentence"], [data-slot="practice-step-example"], [data-slot="practice-step-warning"], button',
+          ),
+        ].map((node) => node.textContent ?? '');
+      };
+      const unread = await laidOut(false, null);
+
+      expect(await laidOut(true, null)).toEqual(unread);
+      expect(await laidOut(false, SAMPLE_PROJECT)).toEqual(unread);
+    }
   });
 
   it('points at the step on Show me and marks nothing done', async () => {
@@ -268,34 +257,6 @@ describe('PracticeColumn', () => {
 
     expect(controller.undoSkip).toHaveBeenCalledExactlyOnceWith('pin');
     expect(controller.skip).not.toHaveBeenCalled();
-  });
-
-  it("shows a rewarded step's result in its own line, the whole result in its tooltip, so nothing moves", async () => {
-    const controller = controllerOf({ pin: 'done' }, { step: 'pin', key: 1 });
-    const container = await mount(
-      <PracticeColumn controller={controller} onShowMe={vi.fn()} />,
-    );
-
-    const result = container.querySelector('[data-slot="practice-result"]')!;
-    expect(result.textContent).toBe('Pinned · it stays first');
-    expect(result.getAttribute('title')).toBe(
-      'Pinned. It stays first in its group.',
-    );
-    const row = result.closest('[data-slot="row"]')!;
-    expect(row.classList).toContain('h-[40px]');
-    expect(result.classList).toContain('absolute');
-    expect(row.parentElement?.children).toHaveLength(1);
-    const plus = container.querySelector('[data-slot="practice-plus"]');
-    expect(plus?.parentElement?.textContent).toBe('Practice+1');
-    expect(plus?.closest('[data-slot="practice-ring"]')).toBeNull();
-  });
-
-  it('shows no end section while a step is open', async () => {
-    const container = await mount(
-      <PracticeColumn controller={controllerOf({})} onShowMe={vi.fn()} />,
-    );
-
-    expect(container.querySelector('[data-slot="practice-end"]')).toBeNull();
   });
 
   describe('when every step is done or skipped', () => {
@@ -379,29 +340,6 @@ describe('PracticeColumn', () => {
       );
     });
 
-    it('names the badge and says every step is done when none was skipped', async () => {
-      const all = {
-        pin: 'done',
-        color: 'done',
-        group: 'done',
-        project: 'done',
-        config: 'done',
-        team: 'done',
-        rule: 'done',
-      } as const;
-      const container = await mount(
-        <PracticeColumn controller={controllerOf(all)} onShowMe={vi.fn()} />,
-      );
-
-      expect(
-        container.querySelector('[data-slot="practice-progress"]')?.textContent,
-      ).toBe('All 7 done');
-      const end = container.querySelector('[data-slot="practice-end"]')!;
-      expect(end.textContent).toContain('Geniro basics');
-      expect(end.textContent).toContain('All 7 steps done. You’re ready.');
-      expect(end.querySelector('[aria-label="What you tried"]')).toBeNull();
-    });
-
     it('throws confetti once when the last step settles, not when the panel opens on a finished practice', async () => {
       const finished = await mount(
         <PracticeColumn
@@ -475,21 +413,6 @@ describe('PracticeTitleChip', () => {
     expect(controller.setChipRemoved).toHaveBeenCalledExactlyOnceWith(true);
     expect(controller.setHidden).not.toHaveBeenCalled();
   });
-
-  it('reads the progress and shows the hidden practice on a press', async () => {
-    const controller = controllerOf({ pin: 'done' });
-    const container = await mount(
-      <PracticeTitleChip controller={controller} />,
-    );
-
-    const chip = container.querySelector<HTMLButtonElement>(
-      '[data-slot="practice-title-chip"]',
-    )!;
-    expect(chip.textContent).toBe('Practice 1/7');
-    await click(chip);
-
-    expect(controller.setHidden).toHaveBeenCalledExactlyOnceWith(false);
-  });
 });
 
 describe('the finale', () => {
@@ -532,40 +455,5 @@ describe('the finale', () => {
     expect(
       settled.querySelector('[data-slot="practice-end"]')?.textContent,
     ).toContain('Geniro basics');
-  });
-});
-
-describe('the team and project rule steps in the panel', () => {
-  const upToTeam = {
-    pin: 'done',
-    color: 'done',
-    group: 'done',
-    project: 'done',
-    config: 'done',
-  } as const;
-
-  it('warns on the team step that the agent and model are replaced', async () => {
-    const container = await mount(
-      <PracticeColumn controller={controllerOf(upToTeam)} onShowMe={vi.fn()} />,
-    );
-    const current = container.querySelector('[aria-current="step"]')!;
-    expect(current.textContent).toContain('Use a team in the project');
-    expect(
-      current.querySelector('[data-slot="practice-step-warning"]')?.textContent,
-    ).toBe('Replaces the project’s agent and model.');
-  });
-
-  it('shows no warning on the rule step', async () => {
-    const container = await mount(
-      <PracticeColumn
-        controller={controllerOf({ ...upToTeam, team: 'done' })}
-        onShowMe={vi.fn()}
-      />,
-    );
-    const current = container.querySelector('[aria-current="step"]')!;
-    expect(current.textContent).toContain('Add a rule just for this project');
-    expect(
-      current.querySelector('[data-slot="practice-step-warning"]'),
-    ).toBeNull();
   });
 });

@@ -11,9 +11,19 @@ import type { ProjectsChangedEvent } from '../projects.types';
 @Injectable()
 export class ProjectEventBus {
   private readonly changes = new Subject<ProjectsChangedEvent>();
+  private readonly switches = new Subject<string>();
 
   publish(event: ProjectsChangedEvent): void {
     this.changes.next(event);
+  }
+
+  /** A project's autopilot was switched on or off; told inside the daemon only. */
+  publishAutopilotSwitch(projectId: string): void {
+    this.switches.next(projectId);
+  }
+
+  autopilotSwitches(): Observable<string> {
+    return this.switches.asObservable();
   }
 
   allChanges(): Observable<ProjectsChangedEvent> {

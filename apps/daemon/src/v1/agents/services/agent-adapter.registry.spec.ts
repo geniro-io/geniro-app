@@ -23,8 +23,19 @@ describe('AgentAdapterRegistry', () => {
     );
   });
 
-  it('lists every adapter it was given, keyed by the kind each declares', () => {
-    expect([...registry().all().keys()]).toEqual(['claude', 'cursor-agent']);
+  it('names the shortest tool-call window of any adapter it holds, whichever kind holds it', () => {
+    const claudeMs = new ClaudeAdapter().getConfig().mcp.toolCallDeadlineMs;
+    const cursorMs = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+    }).getConfig().mcp.toolCallDeadlineMs;
+
+    expect(cursorMs).toBeLessThan(claudeMs);
+    expect(registry().shortestToolCallDeadlineMs()).toBe(cursorMs);
+    expect(
+      new AgentAdapterRegistry([
+        new ClaudeAdapter(),
+      ]).shortestToolCallDeadlineMs(),
+    ).toBe(claudeMs);
   });
 
   it('THROWS on an unregistered kind instead of falling back to one', () => {

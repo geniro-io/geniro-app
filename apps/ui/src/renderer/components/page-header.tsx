@@ -3,6 +3,10 @@ import * as React from 'react';
 
 import { Button } from './ui/button';
 import { TitleLine } from './ui/title-line';
+import {
+  PHONE_TOUCH_BAR_CLASS,
+  PHONE_TOUCH_SUBLINE_CLASS,
+} from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
@@ -18,18 +22,29 @@ export const PAGE_BODY_SCROLL =
 export const WIDE_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
+/** The Teams and Projects pages' column: 1024px of content between its side paddings. */
+export const PEOPLE_PAGE_COLUMN =
+  'mx-auto w-full max-w-[1072px] px-[24px] max-sm:px-[16px]';
+
+/** A breadcrumb parent: its name, or its name with the press that goes there. */
+export type PageHeaderParent = string | { label: string; onPress: () => void };
+
+const labelOfParent = (parent: PageHeaderParent): string =>
+  typeof parent === 'string' ? parent : parent.label;
+
 /**
  * The sheet's page header: a 46px band with a hairline under it. The title is
  * the page's one heading; breadcrumb parents, a count and a save state sit
- * beside it, and the actions sit at the right. The band spans the page; its
+ * beside it, and the actions sit at the right. When the row is short the names
+ * give way first, then the save state's words; its button and the actions never. The band spans the page; its
  * row takes `column`, the page's own content column (width and side padding),
  * so the title starts where the page's content does. On a phone the band is
  * the page's 52px title row: a 22px title and no hairline. Given `onBack`,
  * the first parent is a press back to it, and a phone draws a ‹ before the
  * title instead of the parents. Given `phoneSub` as well, a phone draws a
- * detail page's bar: 54px with its hairline, a 15px title over a 12px line
+ * detail page's bar: 60px with its hairline, a 17px title over a 13px line
  * that starts under the title's text. The ‹ and the actions centre on the
- * title's line. The band is the `page-header` container, so actions can fold
+ * title's line; on a phone each action is a 40px tile or 40px tall. The band is the `page-header` container, so actions can fold
  * their labels by the band's own width when a side panel narrows the page.
  */
 export function PageHeader({
@@ -50,7 +65,7 @@ export function PageHeader({
   /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
   titleTail?: React.ReactNode;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
-  parents?: readonly string[];
+  parents?: readonly PageHeaderParent[];
   /** Null or absent draws nothing; a library's count is null until its first read lands. */
   count?: number | null;
   /** A status beside the title, such as a `SaveState`. */
@@ -58,7 +73,7 @@ export function PageHeader({
   actions?: React.ReactNode;
   /** The classes of the page's content column, shared with the column under the header. */
   column: string;
-  /** Back to the first parent: its crumb is a press, and a phone draws a ‹. */
+  /** Back to the nearest parent, which a phone draws as a ‹; a lone or first parent given by name alone is this press too. */
   onBack?: () => void;
   /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
@@ -70,9 +85,9 @@ export function PageHeader({
   const heading = (
     <h2
       className={cn(
-        'min-w-0 truncate text-foreground',
+        'min-w-[24px] shrink-[9999] truncate text-foreground',
         stacked
-          ? 'text-[15px] leading-[22px] font-semibold'
+          ? 'text-[17px] leading-[22px] font-semibold'
           : 'type-page-header max-sm:type-phone-title',
       )}>
       {title}
@@ -85,7 +100,7 @@ export function PageHeader({
       <div
         data-slot="page-header-title-line"
         className={cn(
-          'flex min-w-0 flex-wrap content-start items-center gap-x-[10px] overflow-hidden',
+          'flex min-w-0 shrink-[9999] flex-wrap content-start items-center gap-x-[10px] overflow-hidden',
           lineHeight,
         )}>
         <span className={cn('flex min-w-0 items-center', lineHeight)}>
@@ -108,8 +123,11 @@ export function PageHeader({
         type="button"
         variant="ghost"
         size="icon"
-        aria-label={`Back to ${parents[0] ?? 'the list'}`}
-        className="-ml-[8px] hidden size-touch max-sm:inline-flex"
+        aria-label={`Back to ${parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!)}`}
+        className={cn(
+          'hidden size-touch max-sm:inline-flex',
+          stacked ? '-ml-[12px]' : '-ml-[8px]',
+        )}
         onClick={onBack}>
         <ChevronLeft className="size-[20px]" />
       </Button>
@@ -122,16 +140,22 @@ export function PageHeader({
     );
   const actionsSlot =
     actions === undefined ? null : stacked ? (
-      <TitleLine className="ml-auto gap-[8px]">{actions}</TitleLine>
+      <TitleLine className={cn('ml-auto gap-[8px]', PHONE_TOUCH_BAR_CLASS)}>
+        {actions}
+      </TitleLine>
     ) : (
-      <div className="ml-auto flex shrink-0 items-center gap-[8px]">
+      <div
+        className={cn(
+          'ml-auto flex shrink-0 items-center gap-[8px] max-sm:gap-[4px]',
+          PHONE_TOUCH_BAR_CLASS,
+        )}>
         {actions}
       </div>
     );
   const titleBlock = stacked ? (
     <div
       className={cn(
-        'grid min-w-0 flex-1 gap-x-[10px]',
+        'grid min-w-0 flex-1 gap-x-[8px]',
         hasLead
           ? 'grid-cols-[auto_minmax(0,1fr)]'
           : 'grid-cols-[minmax(0,1fr)]',
@@ -151,7 +175,8 @@ export function PageHeader({
       </div>
       <span
         className={cn(
-          'row-start-2 flex min-w-0 items-center gap-[4px] truncate text-[12px] text-muted-foreground',
+          'row-start-2 -mt-px flex min-w-0 items-center gap-[4px] overflow-x-clip text-ellipsis whitespace-nowrap text-[13px] leading-[19px] text-muted-foreground',
+          PHONE_TOUCH_SUBLINE_CLASS,
           hasLead && 'col-start-2',
         )}>
         {phoneSub}
@@ -173,47 +198,61 @@ export function PageHeader({
       className={cn(
         '@container/page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]',
         stacked
-          ? 'h-[54px]'
+          ? 'h-[60px]'
           : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
       )}>
       <div
         className={cn(
           'flex h-full',
           stacked
-            ? 'items-start gap-[6px] pt-[10px]'
+            ? 'items-start gap-[8px] pt-[13px]'
             : 'items-center gap-[10px]',
           column,
         )}>
         {backSlot}
-        {parents.map((parent, index) => (
-          <React.Fragment key={parent}>
-            {index === 0 && onBack !== undefined ? (
-              <button
-                type="button"
-                data-slot="page-header-parent"
-                onClick={onBack}
-                className="shrink-0 cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden">
-                {parent}
-              </button>
-            ) : (
+        {parents.map((parent, index) => {
+          const label = labelOfParent(parent);
+          const press =
+            typeof parent !== 'string'
+              ? parent.onPress
+              : index === 0
+                ? onBack
+                : undefined;
+          return (
+            <React.Fragment key={label}>
+              {press !== undefined ? (
+                <button
+                  type="button"
+                  data-slot="page-header-parent"
+                  onClick={press}
+                  className={cn(
+                    'cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden',
+                    index === 0
+                      ? 'shrink-0'
+                      : 'min-w-[48px] shrink-[9999] truncate',
+                  )}>
+                  {label}
+                </button>
+              ) : (
+                <span
+                  className={cn(
+                    'shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground',
+                    onBack !== undefined && 'max-sm:hidden',
+                  )}>
+                  {label}
+                </span>
+              )}
               <span
+                aria-hidden="true"
                 className={cn(
-                  'shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground',
+                  'shrink-0 text-hint',
                   onBack !== undefined && 'max-sm:hidden',
                 )}>
-                {parent}
+                ›
               </span>
-            )}
-            <span
-              aria-hidden="true"
-              className={cn(
-                'shrink-0 text-hint',
-                onBack !== undefined && 'max-sm:hidden',
-              )}>
-              ›
-            </span>
-          </React.Fragment>
-        ))}
+            </React.Fragment>
+          );
+        })}
         {titleBlock}
         {actionsSlot}
       </div>

@@ -3,7 +3,9 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type { McpSource, McpSourceDocument } from './new-config-profile';
 import {
   NewConfigProfileDialog,
@@ -28,14 +30,16 @@ async function render(
   root = openRoot().root;
   await act(async () => {
     root.render(
-      <NewConfigProfileDialog
-        agent="claude"
-        open
-        sources={SOURCES}
-        readSource={read}
-        onCreate={onCreate}
-        onClose={() => undefined}
-      />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <NewConfigProfileDialog
+          agent="claude"
+          open
+          sources={SOURCES}
+          readSource={read}
+          onCreate={onCreate}
+          onClose={() => undefined}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
 }
@@ -139,6 +143,29 @@ describe('NewConfigProfileDialog', () => {
         b.textContent?.includes('notion'),
       ),
     ).toBe(false);
+  });
+
+  it('holds its close while the configuration is being created', async () => {
+    await render(
+      async () => ({
+        path: '/home/.claude.json',
+        servers: {},
+        unavailableReason: null,
+      }),
+      () => new Promise<void>(() => {}),
+    );
+    type(
+      document.querySelector<HTMLInputElement>('#new-config-profile-name')!,
+      'Client',
+    );
+
+    await click(button('Create and sign in'));
+
+    expect(
+      document
+        .querySelector('[role="dialog"] button[aria-label="Close"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('true');
   });
 
   it('keeps the dialog open with the reason when creating fails', async () => {

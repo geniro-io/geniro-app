@@ -1,5 +1,5 @@
-import { Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import { LiveInput } from '../components/live-text-fields';
 import {
@@ -9,7 +9,7 @@ import {
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { TaskLabel } from './task-chip';
+import { TaskLabel, TaskLabelRemove } from './task-chip';
 import { labelDotClass } from './task-labels';
 
 /**
@@ -35,6 +35,7 @@ export function LabelEditor({
   labels,
   suggestions = [],
   onChange,
+  alwaysAdding = false,
 }: {
   labels: string[];
   /**
@@ -47,9 +48,14 @@ export function LabelEditor({
    */
   suggestions?: readonly string[];
   onChange: (next: string[]) => void;
+  /** A menu that is opened to pick: the field and the existing labels are there at once, not behind "+ Label". */
+  alwaysAdding?: boolean;
 }): React.JSX.Element {
-  const [adding, setAdding] = useState(false);
+  const [pressed, setAdding] = useState(false);
+  const typing = (alwaysAdding || pressed) && labels.length < LABELS_MAX;
   const draft = useOwnLiveValue('');
+  const root = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
 
   const add = (value: string): void => {
     // Silently ignoring a duplicate rather than refusing it: the label is
@@ -68,7 +74,31 @@ export function LabelEditor({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div
+      ref={root}
+      className="flex flex-wrap items-center gap-1.5 max-sm:gap-y-[20px]"
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          !typing ||
+          (alwaysAdding && draft.get() === '')
+        ) {
+          return;
+        }
+        // Escape ABANDONS rather than commits — the blur that follows would
+        // otherwise add the very label the user just backed out of.
+        //
+        // And it is CONSUMED, as `menu.tsx`'s `consume()` does: this editor
+        // sits inside the New task dialog and the task popup, both of which
+        // close on Escape, so unconsumed, backing out of one label would close
+        // the whole form around it — draft and all.
+        event.preventDefault();
+        event.stopPropagation();
+        // A focused suggestion can leave the row once the filter is cleared.
+        field.current?.focus();
+        draft.set('');
+        setAdding(false);
+      }}>
       {labels.map((label) => (
         // The SAME pill the card draws (`task-label.tsx`), plus the one thing
         // an editor adds. Two renderings of one label is how the panel came to
@@ -83,43 +113,34 @@ export function LabelEditor({
           key={label}
           label={label}
           className="pr-0.5 [&_button]:text-[11px]">
-          <button
-            type="button"
-            aria-label={`Remove label ${label}`}
-            className="rounded-full p-0.5 opacity-70 hover:bg-accent hover:opacity-100"
-            onClick={() => {
+          <TaskLabelRemove
+            label={label}
+            onRemove={() => {
               onChange(labels.filter((row) => row !== label));
-            }}>
-            <X className="size-3" aria-hidden />
-          </button>
+            }}
+          />
         </TaskLabel>
       ))}
 
-      {labels.length >= LABELS_MAX ? null : adding ? (
+      {labels.length >= LABELS_MAX ? null : typing ? (
         <LiveInput
+          ref={field}
           text={draft}
-          autoFocus
+          autoFocus={!alwaysAdding}
           maxLength={LABEL_MAX}
           aria-label="New label"
+          placeholder="Add a label"
           className="w-32 text-xs"
-          onBlur={commit}
+          onBlur={(event) => {
+            // Tab onto a suggestion or a chip's × is not leaving the editor.
+            if (!root.current?.contains(event.relatedTarget)) {
+              commit();
+            }
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
               commit();
-            }
-            if (event.key === 'Escape') {
-              // Escape ABANDONS rather than commits — the blur that follows
-              // would otherwise add the very label the user just backed out of.
-              //
-              // And it is CONSUMED, as `menu.tsx`'s `consume()` does: this
-              // field sits inside the New task dialog and the task popup, both
-              // of which close on Escape, so unconsumed, backing out of one
-              // label would close the whole form around it — draft and all.
-              event.preventDefault();
-              event.stopPropagation();
-              draft.set('');
-              setAdding(false);
             }
           }}
         />
@@ -142,14 +163,18 @@ export function LabelEditor({
           `w-full` puts them on their own line: the parent wraps, so without it
           they trail the input and the group reads as more of the card's own
           labels rather than as a set to choose from. */}
-      {adding ? (
+      {typing ? (
         <LabelSuggestions
           labels={labels}
           suggestions={suggestions}
           draft={draft}
-          onPick={(label) => {
+          onPick={(label, hadFocus) => {
             add(label);
             draft.set('');
+            // The pressed suggestion leaves the row and would take focus along.
+            if (hadFocus) {
+              field.current?.focus();
+            }
           }}
         />
       ) : null}
@@ -166,7 +191,7 @@ function LabelSuggestions({
   labels: readonly string[];
   suggestions: readonly string[];
   draft: LiveValue<string>;
-  onPick: (label: string) => void;
+  onPick: (label: string, hadFocus: boolean) => void;
 }): React.JSX.Element | null {
   const needle = useLiveValueFact(draft, (text) => text.trim().toLowerCase());
   const offered = suggestions.filter(
@@ -189,15 +214,14 @@ function LabelSuggestions({
           type="button"
           aria-label={`Add label ${label}`}
           className="flex items-center gap-1.5 rounded-full border border-dashed border-border py-0.5 pr-2 pl-2 text-xs text-muted-foreground hover:border-solid hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-          // The press must not blur the input first: `onBlur` commits and
-          // closes the editor, which unmounts this button before its click
-          // ever lands — so the chip would do nothing at all. Holding focus
-          // also lets several be pressed in a row.
+          // A press keeps focus where it was, so several can be picked in a row
+          // and a tap raises no keyboard. WebKit focuses no button on a press,
+          // so the field's blur would commit and unmount this before its click.
           onMouseDown={(event) => {
             event.preventDefault();
           }}
-          onClick={() => {
-            onPick(label);
+          onClick={(event) => {
+            onPick(label, document.activeElement === event.currentTarget);
           }}>
           <span
             className={cn('size-2 shrink-0 rounded-full', labelDotClass(label))}

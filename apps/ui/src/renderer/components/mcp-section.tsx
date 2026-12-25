@@ -35,7 +35,6 @@ import { type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
 import { Menu } from './ui/menu';
-import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
 import { cn } from './ui/utils';
 import type { McpSignInClient } from './use-mcp-sign-in';
@@ -438,14 +437,10 @@ function RowAction({
         size="sm"
         className="shrink-0 gap-[4px] px-[6px] text-[11px]"
         title={'Sign in to ' + server.name}
-        disabled={signingIn}
+        busy={signingIn}
         onClick={() => onSignIn(server.name)}>
-        {signingIn ? (
-          <Spinner className="size-[12px] text-current" />
-        ) : (
-          <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
-        )}
-        {signingIn ? 'Signing in…' : 'Sign in'}
+        <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
+        Sign in
       </Button>
     );
   }
@@ -667,7 +662,9 @@ function RowGroup({
         {title}
         <span className="tabular-nums text-hint">{count}</span>
         {help === undefined ? null : (
-          <HelpHint subject={title}>{help}</HelpHint>
+          <HelpHint subject={title} reach="words">
+            {help}
+          </HelpHint>
         )}
       </span>
       <ul className="m-0 flex list-none flex-col p-0">{children}</ul>
@@ -771,7 +768,7 @@ function geniroSignInAction(
       size="sm"
       className="shrink-0 gap-[4px] px-[6px] text-[11px]"
       title={'Sign in to ' + server.name}
-      disabled={signingIn}
+      busy={signingIn}
       onClick={onPress}>
       <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
       {signInPress(server)}
@@ -1032,7 +1029,7 @@ function ListingFootnote({
       data-slot="mcp-context-weight"
       className="m-0 flex items-center gap-[4px] px-[6px] pt-[6px] text-[11.5px] text-hint">
       {tools === null ? 'About this list' : toolsWord(tools) + ' in context'}
-      <HelpHint subject="this list">
+      <HelpHint subject="this list" reach="words">
         {tools === null ? null : (
           <HelpHintPart title="Tools in context">
             Every tool of a server that is on goes into each turn and takes up
@@ -1107,11 +1104,9 @@ export function McpListingActions({
           className="shrink-0 text-muted-foreground"
           aria-label="Refresh MCP servers"
           title="Reconnect — re-dial each server and re-check its health"
-          disabled={loading}
+          busy={loading}
           onClick={onRefresh}>
-          <RefreshCw
-            className={cn('size-[14px] shrink-0', loading && 'animate-spin')}
-          />
+          <RefreshCw className="size-[14px] shrink-0" />
         </Button>
       ) : null}
     </span>
@@ -1310,7 +1305,7 @@ export function McpSection({
         className,
       )}>
       {searchable ? (
-        <span className="flex flex-col gap-[6px] px-[6px] pt-[2px]">
+        <span className="flex flex-col gap-[6px] px-[6px] pt-[2px] max-sm:gap-[8px]">
           <SearchField
             query={search}
             label="Search MCP servers"

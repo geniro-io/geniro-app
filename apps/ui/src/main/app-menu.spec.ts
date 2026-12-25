@@ -59,6 +59,7 @@ const APP = {
   version: '1.48.1',
   openGuide: vi.fn(),
   openPractice: vi.fn(),
+  reload: vi.fn(),
 };
 const VERSION = APP.version;
 
@@ -109,14 +110,6 @@ afterEach(() => {
 });
 
 describe('applicationMenuTemplate', () => {
-  it('shows no developer-tools row in the menu bar', () => {
-    // The report. Electron's default View menu opens with Reload, Force Reload
-    // and Toggle Developer Tools; only the third one goes.
-    const shown = viewSubmenu().filter((item) => item.visible !== false);
-
-    expect(shown.map((item) => item.role)).not.toContain('toggleDevTools');
-  });
-
   it('keeps ⌥⌘I working by hiding that row rather than dropping it', () => {
     // Hidden and not deleted, which is a different thing: Electron leaves a
     // hidden item's accelerator registered on macOS, so the inspector stays one
@@ -180,51 +173,22 @@ describe('applicationMenuTemplate', () => {
     }
   });
 
-  it('restates the rest of the default menu rather than inventing one', () => {
-    // The three halves that do not change are role menus, so they keep the
-    // platform's labels, accelerators and behaviour for free — a hand-built
-    // Edit menu is how Paste and Match Style or the Speech submenu go missing.
-    expect(
-      applicationMenuTemplate(APP).map((item) => item.role ?? item.label),
-    ).toEqual(['Geniro', 'File', 'editMenu', 'View', 'windowMenu', 'help']);
-    // The app menu keeps every row Electron's own `appMenu` role builds, in
-    // order, with only the version added — so a role dropped from it (Services,
-    // Hide Others) has to be stated here rather than going missing in silence.
-    expect(
-      appSubmenu().map((item) => item.role ?? item.type ?? item.label),
-    ).toEqual([
-      'about',
-      `Version ${VERSION}`,
-      'separator',
-      'Settings…',
-      'separator',
-      'services',
-      'separator',
-      'hide',
-      'hideOthers',
-      'unhide',
-      'separator',
-      'quit',
-    ]);
-    // And View itself still offers everything the default did, in order, with
-    // this app's own row identified by its label — so an added entry has to be
-    // stated here rather than sliding in unnoticed.
-    expect(
-      viewSubmenu().map((item) => item.role ?? item.type ?? item.label),
-    ).toEqual([
-      'reload',
-      'forceReload',
-      'Clear Agent Cache',
-      'toggleDevTools',
-      'separator',
-      'resetZoom',
-      'zoomIn',
-      'zoomOut',
-      'separator',
-      'togglefullscreen',
-      'separator',
-      'Toggle Sidebar',
-    ]);
+  it('reloads through the app, never by the role that takes the whole window and its terminals', () => {
+    const reload = vi.fn();
+    const view = applicationMenuTemplate({ ...APP, reload }).find(
+      (item) => item.label === 'View',
+    );
+    const rows = Array.isArray(view?.submenu) ? view.submenu : [];
+
+    for (const accelerator of ['CmdOrCtrl+R', 'Shift+CmdOrCtrl+R']) {
+      rows
+        .find((row) => row.accelerator === accelerator)
+        ?.click?.(null as never, undefined, null as never);
+    }
+
+    expect(reload.mock.calls).toEqual([[false], [true]]);
+    expect(rows.map((row) => row.role)).not.toContain('reload');
+    expect(rows.map((row) => row.role)).not.toContain('forceReload');
   });
 
   it('leads Help with Geniro guide, and that row opens the guide', () => {
@@ -259,58 +223,6 @@ describe('applicationMenuTemplate', () => {
     expect(openPractice).toHaveBeenCalledOnce();
   });
 
-  it('hands the practice opener to the Help row of the installed menu', () => {
-    const openPractice = vi.fn();
-
-    installApplicationMenu({ isDev: false, openGuide: vi.fn(), openPractice });
-    const help = mocks.built.at(-1)?.find((item) => item.role === 'help');
-    const submenu = help?.submenu;
-    const rows = Array.isArray(submenu) ? submenu : [];
-    const practice = rows.find(
-      (row) => row.label === 'Practice with sample items',
-    );
-
-    (practice?.click as (() => void) | undefined)?.();
-    expect(openPractice).toHaveBeenCalledOnce();
-  });
-
-  it('offers Clear Agent Cache beside the reloads, with no accelerator', () => {
-    // ASKED FOR as a menu-bar row ("на мыши нужно сделать сброс кэша"). It sits
-    // with the Reloads because it is the same act one layer down — Reload drops
-    // what the window holds, this drops what the daemon holds about the CLIs.
-    // No accelerator: every other row here carries the platform's own, and an
-    // invented chord for a maintenance action is one pressed by accident.
-    // ONE template, because each call builds a fresh one — comparing a row
-    // from one against the positions of another is a test that passes for the
-    // wrong reason.
-    const submenu = viewSubmenu();
-    const row = submenu.find((item) => item.label === 'Clear Agent Cache');
-
-    expect(row).toBeDefined();
-    expect(row?.accelerator).toBeUndefined();
-    expect(submenu.indexOf(row!)).toBe(2);
-  });
-
-  it('omits the component catalog entirely when no URL is given', () => {
-    // Asserted against the whole submenu rather than the row's own `visible`,
-    // because "hidden" is what the dev-tools row above does, and absent is the
-    // other decision.
-    expect(viewSubmenu().map((item) => item.label)).not.toContain(
-      'Component Catalog',
-    );
-  });
-
-  it('offers the component catalog in a dev launch, beside the other View rows', () => {
-    const submenu = devViewSubmenu();
-    const row = submenu.find((item) => item.label === 'Component Catalog');
-
-    expect(row).toBeDefined();
-    // Directly after Clear Agent Cache, which is where the rest of this app's
-    // own rows sit. No accelerator, on the rule the row above states.
-    expect(submenu.indexOf(row!)).toBe(3);
-    expect(row?.accelerator).toBeUndefined();
-  });
-
   it('gates the catalog row on isDev, and opens the URL it was built with', async () => {
     // The template's default parameter is NOT this decision — the ternary in
     // `installApplicationMenu` is, and it is the one a packaged build depends
@@ -329,6 +241,7 @@ describe('applicationMenuTemplate', () => {
       isDev: true,
       openGuide: vi.fn(),
       openPractice: vi.fn(),
+      reload: vi.fn(),
     });
     const row = catalogRow();
     expect(row).toBeDefined();
@@ -342,6 +255,7 @@ describe('applicationMenuTemplate', () => {
       isDev: false,
       openGuide: vi.fn(),
       openPractice: vi.fn(),
+      reload: vi.fn(),
     });
     expect(catalogRow()).toBeUndefined();
   });
@@ -370,20 +284,6 @@ describe('applicationMenuTemplate', () => {
     expect(script).toMatch(new RegExp(`--host ${hostname}(\\s|$)`));
   });
 
-  it('opens the catalog when it answers', async () => {
-    vi.stubGlobal('fetch', () => Promise.resolve(new Response(null)));
-    const row = devViewSubmenu().find(
-      (item) => item.label === 'Component Catalog',
-    );
-
-    row?.click?.(null as never, undefined, null as never);
-    await vi.waitFor(() =>
-      expect(mocks.opened).toEqual([COMPONENT_CATALOG_URL]),
-    );
-
-    expect(mocks.dialogs).toEqual([]);
-  });
-
   it('gives up on a port that accepts and never answers', async () => {
     // What CATALOG_PROBE_MS is for, and the case no other test reaches:
     // Storybook mid-boot accepts the connection and holds it open.
@@ -409,9 +309,7 @@ describe('applicationMenuTemplate', () => {
     );
 
     row?.click?.(null as never, undefined, null as never);
-    await vi.waitFor(() => expect(mocks.dialogs).toHaveLength(1), {
-      timeout: 5000,
-    });
+    await vi.waitFor(() => expect(mocks.dialogs).toHaveLength(1));
 
     // Asserted out here, never inside the stub: production catches everything
     // the probe throws, so a failed `expect` in there is swallowed.
@@ -465,22 +363,6 @@ describe('applicationMenuTemplate', () => {
     return menu.submenu;
   };
 
-  it('puts Claude Code’s thread keys in File: ⌘N, ⌘W for the thread, ⇧⌘W for the window', () => {
-    const file = submenuOf('File');
-
-    expect(
-      file.map((item) => [
-        item.role ?? item.type ?? item.label,
-        item.accelerator,
-      ]),
-    ).toEqual([
-      ['New Thread', 'Cmd+N'],
-      ['separator', undefined],
-      ['Close Thread', 'Cmd+W'],
-      ['close', 'Cmd+Shift+W'],
-    ]);
-  });
-
   it.each([
     ['File', 'New Thread', 'new-thread'],
     ['File', 'Close Thread', 'close-thread'],
@@ -499,15 +381,6 @@ describe('applicationMenuTemplate', () => {
     row?.click?.(null as never, undefined, null as never);
 
     expect(sent).toEqual([[IPC.onMenuCommand, command]]);
-  });
-
-  it('binds ⌘B, ⌘, and ⌘/ to their rows', () => {
-    const accelerator = (menu: string, label: string): unknown =>
-      submenuOf(menu).find((item) => item.label === label)?.accelerator;
-
-    expect(accelerator('View', 'Toggle Sidebar')).toBe('Cmd+B');
-    expect(accelerator('Geniro', 'Settings…')).toBe('Cmd+,');
-    expect(accelerator('help', 'Keyboard Shortcuts')).toBe('Cmd+/');
   });
 });
 

@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import {
+  applyArgSynonyms,
+  type ArgSynonyms,
+} from '../../../../utils/tool-arg-synonyms';
+import {
   MONITOR_COMMAND_MAX,
   MONITOR_DESCRIPTION_MAX,
   MONITOR_TIMEOUT_DEFAULT_MS,
@@ -11,6 +15,8 @@ import {
 } from '../../../agents/chat.types';
 import type { HostSinkUnavailable } from '../../../agents/services/host-sink.broker';
 import { readToolArgs } from '../tool-args';
+
+export const MONITOR_SYNONYMS: ArgSynonyms = { timeoutMs: 'timeout_ms' };
 
 // A C0 control character (NUL included, which makes `spawn` throw) has no place
 // in a command line or a label.
@@ -132,7 +138,12 @@ const MonitorArgsSchema = z
 export function readMonitor(
   args: Record<string, unknown>,
 ): MonitorStartInput | { error: string } {
-  const read = readToolArgs(MonitorArgsSchema, args);
+  const renamed = applyArgSynonyms(args, MONITOR_SYNONYMS, {
+    showValues: true,
+  });
+  const read = renamed.ok
+    ? readToolArgs(MonitorArgsSchema, renamed.args)
+    : renamed;
   if (!read.ok) {
     return { error: read.error };
   }

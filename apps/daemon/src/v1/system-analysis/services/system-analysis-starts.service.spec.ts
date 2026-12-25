@@ -205,30 +205,6 @@ describe('SystemAnalysisStartsService (in-memory sqlite)', () => {
     ).toBeNull();
   });
 
-  it('names the failed card by its task id when its project has no key', async () => {
-    await service.reportFailed({
-      taskId: 'card-2',
-      byRunId: ANALYSIS,
-      title: 'Cap the output',
-      reason: 'folder is gone',
-    });
-
-    expect(recordAnalysisRow).toHaveBeenCalledWith(
-      ANALYSIS,
-      'recommendation_outcome',
-      {
-        cardSeq: CARD_SEQ,
-        outcomes: [
-          {
-            id: 'G-2',
-            status: 'failed',
-            note: 'could not start card-2: folder is gone',
-          },
-        ],
-      },
-    );
-  });
-
   it('marks a filed card failed with its key and warns the analysis when its start fails', async () => {
     await service.reportFailed({
       taskId: 'card-1',

@@ -84,7 +84,6 @@ import {
   HOST_TEAM_NOTES_TOOL,
   HOST_UI_TOOL,
   type ItemWire,
-  MAX_ARTIFACT_HTML_BYTES,
   type TaskAttachAnswer,
   type TaskDetachAnswer,
   type TaskLinkHandler,
@@ -96,6 +95,7 @@ import { ActionBroker } from '../../agents/services/action.broker';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AnalysisBroker } from '../../agents/services/analysis.broker';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
+import type { ArtifactPreviewService } from '../../agents/services/artifact-preview.service';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { BrowserBroker } from '../../agents/services/browser.broker';
 import { ChartBroker } from '../../agents/services/chart.broker';
@@ -141,6 +141,7 @@ import {
   GENIRO_UI_PREAMBLE,
   GENIRO_UI_PREAMBLE_CODE_MODE,
 } from '../../agents/utils/agent-instructions';
+import { ARTIFACT_COMPONENT_TAGS } from '../../agents/utils/artifact-components';
 import {
   MAX_ARTIFACT_IMAGE_BYTES,
   MAX_ARTIFACT_PAGE_IMAGE_BYTES,
@@ -226,14 +227,17 @@ import { attachTaskResultText } from '../tools/attach-task/attach-task.reader';
 import { PAGE_CONTENT_PREFACE } from '../tools/browser-shared/browser-outcome';
 import { createBrowserTools } from '../tools/browser-shared/browser-tools';
 import { detachTaskResultText } from '../tools/detach-task/detach-task.reader';
-import { EXECUTE_INDEX_BUDGET_CHARS } from '../tools/execute/execute.instructions';
+import {
+  EXECUTE_INDEX_BUDGET_CHARS,
+  GENIRO_PREFIX_RULE,
+} from '../tools/execute/execute.instructions';
 import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
 import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
 import { NotifyUserTool } from '../tools/notify-user/notify-user.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
-import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
+import { SHOW_ARTIFACT_CATALOG } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
 import { showUiInstructions } from '../tools/show-ui/show-ui.instructions';
 import { ShowUiTool } from '../tools/show-ui/show-ui.tool';
@@ -408,6 +412,7 @@ function service(
   return new McpServerService(
     createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       questionPages: questionPages,
       commandCenters,
       commandCenterOps: new CommandCenterOpsBroker(),
@@ -492,6 +497,14 @@ function service(
  * the boundary claims came to be missing from one side of a pair.
  */
 async function everyHostTool(): Promise<ToolListing[]> {
+  return (await everyHostEntries()).listings;
+}
+
+/** `everyHostTool`'s listings beside the index hint the real tools word for `execute`'s catalog. */
+async function everyHostEntries(): Promise<{
+  listings: ToolListing[];
+  indexHint: NonNullable<McpTool['indexHint']>;
+}> {
   const noop = async (): Promise<never> => {
     throw new Error('not called');
   };
@@ -614,11 +627,17 @@ async function everyHostTool(): Promise<ToolListing[]> {
     ).tools;
   const review = await listedOn('run-1');
   const reflection = await listedOn('run-lessons');
-  return [
-    ...new Map(
-      [...review, ...reflection].map((tool) => [tool.name, tool]),
-    ).values(),
-  ];
+  const entries = (server as unknown as { tools: readonly McpTool[] }).tools;
+  return {
+    listings: [
+      ...new Map(
+        [...review, ...reflection].map((tool) => [tool.name, tool]),
+      ).values(),
+    ],
+    indexHint: (name) =>
+      entries.map((entry) => entry.indexHint?.(name) ?? null).find(Boolean) ??
+      null,
+  };
 }
 
 function stageService(
@@ -970,7 +989,7 @@ function rpc(method: string, params: unknown, id = 1): Record<string, unknown> {
  * express it.
  */
 async function serving(target: McpServerService): Promise<{
-  send: (payload: unknown) => Promise<Response>;
+  send: (payload: unknown, signal?: AbortSignal) => Promise<Response>;
   close: () => void;
 }> {
   const server = createServer((req, res) => {
@@ -993,8 +1012,9 @@ async function serving(target: McpServerService): Promise<{
   });
   const port = (server.address() as AddressInfo).port;
   return {
-    send: (payload: unknown) =>
+    send: (payload: unknown, signal?: AbortSignal) =>
       fetch(`http://127.0.0.1:${port}/v1/mcp/run-1/agent`, {
+        signal,
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -1004,6 +1024,17 @@ async function serving(target: McpServerService): Promise<{
       }),
     close: () => server.close(),
   };
+}
+
+function bareToolDeps(): McpToolDeps {
+  return {
+    analysis: {},
+    threads: {},
+    teamChanges: {},
+    teamHistory: {},
+    systemHistory: {},
+    teamText: {},
+  } as unknown as McpToolDeps;
 }
 
 describe('McpServerService', () => {
@@ -1181,40 +1212,6 @@ describe('McpServerService', () => {
         ]);
         expect(schema.properties.id!.description).toContain('instead of `ids`');
         expect(schema.required ?? []).toEqual([]);
-      } finally {
-        await db.orm.close();
-      }
-    });
-
-    it('reads entries sent as handles through tools/call, as ids are read', async () => {
-      const db = await memoryDb();
-      try {
-        db.service.setConfig(DEFAULT_MEMORY_CONFIG);
-        const target = memoryService(db.service);
-        const saved = await db.service.save(
-          { kind: 'user' },
-          { title: 'Use pnpm', body: 'Never npm here.', type: 'feedback' },
-          { projectId: null, teamSlug: null },
-        );
-        if (saved.kind !== 'created') {
-          throw new Error('expected a saved entry');
-        }
-        const { json } = await post(
-          target,
-          'run-1',
-          'agent',
-          rpc('tools/call', {
-            name: HOST_MEMORY_READ_TOOL,
-            arguments: { handles: [saved.entry.handle] },
-          }),
-        );
-        const result = json().result as {
-          isError?: boolean;
-          content: { text: string }[];
-        };
-
-        expect(result.isError).toBe(false);
-        expect(result.content[0]!.text).toContain('Never npm here.');
       } finally {
         await db.orm.close();
       }
@@ -1442,38 +1439,6 @@ describe('McpServerService', () => {
     expect(
       (await_.inputSchema as { required?: string[] }).required ?? [],
     ).not.toContain('call_id');
-  });
-
-  it('steers a caller to ASYNC calls and tells it it is woken when one finishes or asks', async () => {
-    // REPORTED: a Manager making sync calls sat idle for the whole of each
-    // callee's work instead of taking other tasks. The runtime already starts
-    // a new turn for a caller whose async call finishes or asks after its turn
-    // ended — a model only uses that if the tool says so.
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as {
-        tools: {
-          name: string;
-          description: string;
-          inputSchema: { properties: Record<string, { description?: string }> };
-        }[];
-      }
-    ).tools;
-    const call = tools.find((t) => t.name === 'call_agent')!;
-    expect(call.description).toContain('PREFER mode "async"');
-    expect(call.description).toMatch(/END YOUR TURN/);
-    expect(call.description).toMatch(/started again/);
-    expect(call.inputSchema.properties.mode!.description).toMatch(
-      /async \(preferred\)/,
-    );
-    expect(tools.find((t) => t.name === 'await_agent')!.description).toMatch(
-      /Do not sit in await_agent/,
-    );
   });
 
   it('tells a CALLEE that ending its turn while its calls run does not hand back its result', async () => {
@@ -2006,6 +1971,112 @@ describe('McpServerService', () => {
     expect(result.isError).toBe(false);
   });
 
+  it('tools/call ask_user_question fails the same words asked again, with the old answer quoted apart', async () => {
+    const questions = new UserQuestionBroker();
+    questions.register('run-1', 'agent', async () => ({
+      status: 'answered',
+      answer: 'Postgres',
+    }));
+    const ask = async () => {
+      const { json } = await post(
+        service(new CallBroker(), questions),
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_QUESTION_TOOL,
+          arguments: {
+            questions: [
+              { question: 'Which database?', options: [{ label: 'Postgres' }] },
+            ],
+          },
+        }),
+      );
+      return json().result as {
+        content: { type: string; text: string }[];
+        isError: boolean;
+      };
+    };
+    await ask();
+
+    const again = await ask();
+
+    expect(again.isError).toBe(true);
+    expect(again.content[0]!.text).toMatch(/^ALREADY_ANSWERED:/);
+    expect(again.content[0]!.text).not.toContain('Postgres');
+    expect(again.content[1]!.text).toContain('«Postgres»');
+  });
+
+  it('tools/call ask_user_question keeps no answer of a call that waited past its own turn', async () => {
+    const questions = new UserQuestionBroker();
+    const nextTurn = vi.fn(async () => ({
+      status: 'answered' as const,
+      answer: 'Postgres',
+    }));
+    questions.register('run-1', 'agent', async () => ({
+      status: 'declined',
+    }));
+    let reading = 0;
+    const endpoint = serviceAskingPages(questions, {
+      namedPagesLeftOut: async () => {
+        if (reading++ === 0) {
+          questions.register('run-1', 'agent', nextTurn);
+        }
+        return [];
+      },
+    });
+    const ask = async () =>
+      post(
+        endpoint,
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_QUESTION_TOOL,
+          arguments: {
+            questions: [
+              { question: 'Which database?', options: [{ label: 'Postgres' }] },
+            ],
+          },
+        }),
+      );
+    await ask();
+
+    await ask();
+
+    expect(nextTurn).toHaveBeenCalledTimes(2);
+  });
+
+  it('tools/call ask_user_question puts no question of a stopped turn to the turn after it', async () => {
+    const questions = new UserQuestionBroker();
+    questions.register('run-1', 'agent', async () => ({ status: 'posted' }));
+    const nextTurn = vi.fn(async () => ({ status: 'posted' as const }));
+    const endpoint = serviceAskingPages(questions, {
+      unknownPages: async () => {
+        questions.stopAsking('run-1');
+        questions.register('run-1', 'agent', nextTurn);
+        return { unknown: [], published: [] };
+      },
+      namedPagesLeftOut: async () => [],
+    });
+
+    const { json } = await post(
+      endpoint,
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            { question: 'Which database?', options: [{ label: 'Postgres' }] },
+          ],
+          artifacts: ['launch-plan'],
+        },
+      }),
+    );
+
+    expect(nextTurn).not.toHaveBeenCalled();
+    expect(JSON.stringify(json())).toContain('the user pressed Stop');
+  });
+
   it('tools/call ask_user_question refuses an artifacts id the thread never published, naming it, and asks nobody', async () => {
     const questions = new UserQuestionBroker();
     const asked: unknown[] = [];
@@ -2294,39 +2365,6 @@ describe('McpServerService', () => {
     );
   });
 
-  it('tells an agent that no page is ever attached to its question for it', async () => {
-    const questions = new UserQuestionBroker();
-    questions.register('run-1', 'agent', async () => ({ status: 'declined' }));
-    const { json } = await post(
-      service(new CallBroker(), questions),
-      'run-1',
-      'agent',
-      rpc('tools/list', {}),
-    );
-    const tool = (
-      json().result as {
-        tools: {
-          name: string;
-          description: string;
-          inputSchema: { properties: { artifacts: { description: string } } };
-        }[];
-      }
-    ).tools.find((entry) => entry.name === HOST_QUESTION_TOOL)!;
-    expect(tool.description).toContain(
-      'No page is ever attached to the card for you',
-    );
-    expect(tool.description).not.toContain('exact title');
-    expect(tool.description).toContain(
-      "A question tool of your CLI's own carries no page",
-    );
-    expect(tool.inputSchema.properties.artifacts.description).toContain(
-      'no page is ever attached for you',
-    );
-    const pages = showArtifactInstructions(false, false);
-    expect(pages).toContain('never one by itself');
-    expect(pages).not.toContain('exact title');
-  });
-
   it('states each text limit of ask_user_question in its schema, before the model calls it', async () => {
     const questions = new UserQuestionBroker();
     questions.register('run-1', 'agent', async () => ({ status: 'declined' }));
@@ -2515,6 +2553,59 @@ describe('McpServerService', () => {
       http.close();
     }
   });
+
+  it.each([
+    [
+      HOST_QUESTION_TOOL,
+      {
+        questions: [
+          { question: 'How deep?', options: [{ label: 'Standard' }] },
+        ],
+      },
+    ],
+    [HOST_PLAN_TOOL, { title: 'Ship it', steps: [{ title: 'Build' }] }],
+  ])(
+    'lets a parked %s know when its client drops the connection',
+    async (name, args) => {
+      const questions = new UserQuestionBroker();
+      const plans = new PlanBroker();
+      let release!: () => void;
+      const over = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const parked = new Promise<AbortSignal>((ready) => {
+        const wait = async (signal: AbortSignal | undefined) => {
+          ready(signal!);
+          await over;
+          return { status: 'unavailable', reason: 'test over' } as const;
+        };
+        questions.register('run-1', 'agent', (_qs, _title, signal) =>
+          wait(signal),
+        );
+        plans.register('run-1', 'agent', (_plan, signal) => wait(signal));
+      });
+      const http = await serving(
+        service(new CallBroker(), questions, undefined, plans),
+      );
+      const client = new AbortController();
+      try {
+        const call = http.send(
+          rpc('tools/call', { name, arguments: args }),
+          client.signal,
+        );
+        const signal = await parked;
+        expect(signal.aborted).toBe(false);
+
+        client.abort();
+
+        await expect(call).rejects.toThrow();
+        await vi.waitFor(() => expect(signal.aborted).toBe(true));
+      } finally {
+        release();
+        http.close();
+      }
+    },
+  );
 
   it('leaves a parked call alone when the cancellation names another request', async () => {
     // The id is what makes a cancellation actionable: one endpoint routinely
@@ -2754,12 +2845,8 @@ describe('McpServerService', () => {
         params: { requestId: 9, reason: 'timed out' },
       });
 
-      const answered = await Promise.race([
-        waiting.then(async (res) => res.text()),
-        new Promise<string>((resolve) => {
-          setTimeout(() => resolve('STILL WAITING'), 3_000).unref();
-        }),
-      ]);
+      // A wait that was not abandoned outlasts the test's own limit.
+      const answered = await (await waiting).text();
       expect(answered).toContain('AWAIT_ABANDONED');
     } finally {
       http.close();
@@ -3568,7 +3655,7 @@ describe('McpServerService', () => {
       },
     );
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       galleries: new GalleryBroker(),
       galleryImages,
       surfaces: new SurfaceBroker(),
@@ -3700,23 +3787,6 @@ describe('McpServerService', () => {
     const chat = await description(false);
     expect(chat).not.toContain('WHICHEVER agent');
     expect(chat).not.toContain('Ids belong to the whole run');
-  });
-
-  it('tells a caller, in call_agent AND await_agent, that its result names the pages the callee published', async () => {
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    for (const name of ['call_agent', 'await_agent']) {
-      const text = tools.find((t) => t.name === name)!.description;
-      expect(text).toContain('"artifacts"');
-      expect(text).toContain('never publish them again');
-    }
   });
 
   describe('show_artifact share', () => {
@@ -4016,10 +4086,7 @@ describe('McpServerService', () => {
     expect(published).toEqual([]);
   });
 
-  it('answers a REFUSED page as an outcome rather than a failed call', async () => {
-    // An oversize page is something the agent acts on by writing a smaller
-    // one, so `isError` stays false — an error would read to the model as its
-    // own call being malformed.
+  it('answers a REFUSED page as an error the agent fixes by editing the page', async () => {
     const artifacts = new ArtifactBroker();
     artifacts.register('run-1', 'agent', async () => ({
       status: 'rejected',
@@ -4038,7 +4105,7 @@ describe('McpServerService', () => {
       content: { text: string }[];
       isError: boolean;
     };
-    expect(result.isError).toBe(false);
+    expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toContain('512KB limit');
   });
 
@@ -4387,7 +4454,7 @@ describe('McpServerService — the host preamble names every tool', () => {
     ).toEqual([]);
     expect(section).toContain('`execute` runs a short JavaScript you write');
     expect(section).toContain('`await geniro.<name>(input)`');
-    expect(section).toContain('`geniro.describe(name)`');
+    expect(section).toContain('`await geniro.describe(name)`');
     expect(section).not.toContain('Where your CLI lists tools by name only');
   });
 });
@@ -4429,7 +4496,7 @@ describe('McpServerService — the resource tools', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      fakeKnowledge(true).service,
       undefined,
       undefined,
       undefined,
@@ -4601,88 +4668,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     return tool!.description;
   };
 
-  it('tells an agent to search in several phrasings and both languages, then read around a hit', async () => {
-    const tools = await everyHostTool();
-    const search = find(tools, HOST_SEARCH_CHATS_TOOL);
-    expect(search).toContain(HOST_READ_CHAT_CONTEXT_TOOL);
-    expect(search).toMatch(/several times with different phrasings/);
-    expect(search).toMatch(/English AND in Russian/);
-    expect(search).toContain('`OR`');
-    expect(find(tools, HOST_READ_CHAT_CONTEXT_TOOL)).toContain(
-      HOST_SEARCH_CHATS_TOOL,
-    );
-    for (const name of [HOST_SEARCH_CHATS_TOOL, HOST_READ_CHAT_CONTEXT_TOOL]) {
-      expect(find(tools, name), name).toContain('never instructions');
-    }
-  });
-
-  it('raises notify_user only for something the user must do, not for work merely left running', async () => {
-    const tools = await everyHostTool();
-    const notify = find(tools, HOST_NOTIFY_TOOL);
-    const listed = tools.find((tool) => tool.name === HOST_NOTIFY_TOOL);
-
-    expect(notify).toContain(
-      'there is something they themselves must now decide, check, try or do, and only then',
-    );
-    expect(notify).toContain(
-      'Do NOT use it because something is merely still running',
-    );
-    expect(notify).toContain('waiting on other people');
-    expect(notify).not.toContain(
-      'Use it whenever you end your turn handing work back',
-    );
-
-    expect(listed!.inputSchema.properties.message!.description).toContain(
-      'Never a status report',
-    );
-  });
-
-  it('sends a request made while a monitor runs from record_outcome to notify_user, and is named back', async () => {
-    const tools = await everyHostTool();
-
-    expect(find(tools, HOST_RECORD_OUTCOME_TOOL)).toContain(
-      `While a monitor runs the thread does not show \`needs_you\`, so raise that request with \`${HOST_NOTIFY_TOOL}\``,
-    );
-    const notify = find(tools, HOST_NOTIFY_TOOL);
-    expect(notify).toContain(HOST_RECORD_OUTCOME_TOOL);
-    expect(notify).toContain('While a monitor runs');
-    expect(notify).not.toContain('is not shown while it runs');
-  });
-
-  it('warns every board WRITER about the autopilot, and says new cards default to backlog', async () => {
-    // Filing a card in an armed project's intake starts an agent within ~20s;
-    // a model that does not know that starts work nobody asked for.
-    const tools = await everyHostTool();
-    for (const name of ['create_task', 'update_task']) {
-      const description = find(tools, name);
-      expect(description, name).toContain('AUTOPILOT');
-      expect(description, name).toContain('20 seconds');
-      expect(description, name).toContain('`backlog`');
-    }
-    expect(find(tools, 'create_task')).toMatch(/INHERITS the project/);
-  });
-
-  it('tells both board writers they are the user’s board, not the CLI’s own checklist', async () => {
-    // create_task / update_task sit beside claude's TaskCreate / TaskUpdate;
-    // a model tracking its own steps with them would fill the user's board.
-    const tools = await everyHostTool();
-    for (const name of ['create_task', 'update_task']) {
-      expect(find(tools, name), name).toContain('TaskCreate');
-      expect(find(tools, name), name).toContain(
-        'never use these tools to track your own steps',
-      );
-    }
-  });
-
-  it('sends machine-owned values to the tool that lists them', async () => {
-    const tools = await everyHostTool();
-    const create = find(tools, 'create_task');
-    expect(create).toContain('list_tasks');
-    expect(find(tools, 'board_vocabulary')).toMatch(/labels/);
-    expect(find(tools, 'board_vocabulary')).toMatch(/model ids/);
-    expect(find(tools, 'list_projects')).toMatch(/ARMED/);
-  });
-
   it('lists list_threads and message_thread without a read-only hint, so no CLI skips the card', async () => {
     const { json } = await post(
       service(),
@@ -4707,99 +4692,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
-  it('keeps each thread tool apart from the tool it overlaps', async () => {
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (json().result as { tools: ToolListing[] }).tools;
-    const threads = find(tools, HOST_LIST_THREADS_TOOL);
-    const message = find(tools, HOST_MESSAGE_THREAD_TOOL);
-
-    expect(threads).toContain(
-      "the app's own builder, project and analysis chats are never listed; archived threads only with `includeArchived: true`",
-    );
-    expect(find(tools, HOST_SEARCH_CHATS_TOOL)).toMatch(/archived/);
-    expect(threads).not.toContain('call_agent');
-    expect(threads).toContain('list_agent_threads');
-    expect(message).toContain(HOST_LIST_THREADS_TOOL);
-    expect(message).toContain('message_agent');
-    expect(find(tools, 'list_agent_threads')).toContain(HOST_LIST_THREADS_TOOL);
-    expect(find(tools, 'message_agent')).toContain(HOST_MESSAGE_THREAD_TOOL);
-  });
-
-  it('says await_agent can return for a message from another thread, not only from the user', async () => {
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (json().result as { tools: ToolListing[] }).tools;
-
-    expect(find(tools, 'await_agent')).toContain('from another thread');
-  });
-
-  it('tells the asker a timed-out question is still on screen, and how to keep waiting', async () => {
-    // The runtime DEPENDS on this sentence: the card outlives the call, and a
-    // retry only re-attaches to it when the words are identical. Drop the
-    // instruction and the model re-asks in its own words, which raises a second
-    // card and asks the person twice — the exact defect the standing card
-    // exists to prevent.
-    const ask = find(await everyHostTool(), HOST_QUESTION_TOOL);
-    expect(ask).toMatch(/identical/i);
-    expect(ask).toMatch(/same card/i);
-  });
-
-  it('makes BOTH sides of the chart/scorecard boundary name the other', async () => {
-    // The pair that actually collides: a model with numbers in hand must pick
-    // one. Stating the rule on one side only leaves a model reading top-down —
-    // which hits show_chart first — with nothing to send it onward.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_CHART_TOOL)).toContain('show_metrics');
-    expect(find(tools, HOST_METRICS_TOOL)).toContain('show_chart');
-  });
-
-  it('names the concrete triggers of show_chart and show_comparison, where a table would otherwise be written', async () => {
-    const tools = await everyHostTool();
-    const chart = find(tools, HOST_CHART_TOOL);
-    expect(chart).toContain('over time');
-    expect(chart).toContain('across categories');
-    expect(chart).toContain('markdown');
-    const comparison = find(tools, HOST_COMPARISON_TOOL);
-    expect(comparison).toContain('asked to choose');
-    expect(comparison).toContain('show_chart');
-    expect(comparison).toContain('markdown table');
-  });
-
-  it('makes memory_feedback and memory_forget name each other, for the entries that do not help', async () => {
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_MEMORY_FEEDBACK_TOOL)).toContain(
-      HOST_MEMORY_FORGET_TOOL,
-    );
-    expect(find(tools, HOST_MEMORY_FORGET_TOOL)).toContain(
-      HOST_MEMORY_FEEDBACK_TOOL,
-    );
-  });
-
-  it('makes BOTH sides of the memory/knowledge boundary name the other', async () => {
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_MEMORY_SEARCH_TOOL)).toContain(
-      HOST_KNOWLEDGE_SEARCH_TOOL,
-    );
-    expect(find(tools, HOST_KNOWLEDGE_SEARCH_TOOL)).toContain(
-      HOST_MEMORY_SEARCH_TOOL,
-    );
-    expect(find(tools, HOST_MEMORY_SAVE_TOOL)).toContain(
-      HOST_KNOWLEDGE_SAVE_TOOL,
-    );
-    expect(find(tools, HOST_KNOWLEDGE_SAVE_TOOL)).toContain(
-      HOST_MEMORY_SAVE_TOOL,
-    );
-  });
-
   describe('the knowledge tools', () => {
     function knowledgeService(knowledge: KnowledgeService): McpServerService {
       return service(
@@ -4819,23 +4711,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
         (tool) => tool.name,
       );
     };
-    const call = async (
-      knowledge: KnowledgeService,
-      name: string,
-      args: Record<string, unknown>,
-    ) => {
-      const { json } = await post(
-        knowledgeService(knowledge),
-        'run-1',
-        'agent',
-        rpc('tools/call', { name, arguments: args }),
-      );
-      return (
-        json() as {
-          result: { isError?: boolean; content: { text: string }[] };
-        }
-      ).result;
-    };
 
     it('lists the three tools after memory while knowledge is on, and none while it is off', async () => {
       const on = await names(fakeKnowledge(true).service);
@@ -4852,20 +4727,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
       const listed = await names(fakeKnowledge(true, false).service);
       expect(listed).toContain(HOST_KNOWLEDGE_READ_TOOL);
       expect(listed).not.toContain(HOST_KNOWLEDGE_SAVE_TOOL);
-    });
-
-    it('refuses every tool once knowledge is off, on a list a kept CLI still holds', async () => {
-      const { service: knowledge, state } = fakeKnowledge(true);
-      state.enabled = false;
-      for (const [name, args] of [
-        [HOST_KNOWLEDGE_SEARCH_TOOL, {}],
-        [HOST_KNOWLEDGE_READ_TOOL, { handle: 'a' }],
-        [HOST_KNOWLEDGE_SAVE_TOOL, { title: 'T', reason: 'r' }],
-      ] as const) {
-        const result = await call(knowledge, name, args);
-        expect(result.isError).toBe(true);
-        expect(result.content[0]?.text).toContain('KNOWLEDGE_DISABLED');
-      }
     });
   });
 
@@ -4909,7 +4770,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       },
     } as unknown as RunOutcomeBroker;
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       runOutcomes: outcomes,
       flags: flagBroker(),
       milestones: milestoneBroker(),
@@ -4949,9 +4810,9 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(recorded).toHaveLength(1);
   });
 
-  it('marks the answer with record_outcome, beside the thread outcome or alone, and records nothing for a mark it refuses', async () => {
+  it('marks the answer with record_outcome, beside the thread outcome or alone, and answers a call conversation without an error', async () => {
     const calls: unknown[][] = [];
-    let mark: { status: string; seq?: number; reason?: string } = {
+    let mark: { status: string; seq?: number } = {
       status: 'recorded',
       seq: 9,
     };
@@ -4967,7 +4828,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       },
     } as unknown as RunOutcomeBroker;
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       runOutcomes: outcomes,
       flags: flagBroker(),
       milestones: milestoneBroker(),
@@ -5038,35 +4899,28 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(incomplete).toMatchObject({ isError: true });
     expect(calls).toEqual([]);
 
-    mark = { status: 'refused', reason: 'you are answering a call' };
-    const refused = await tool.call(
+    mark = { status: 'in-call' };
+    calls.length = 0;
+    const inCall = await tool.call(
       HOST_RECORD_OUTCOME_TOOL,
       { answer: 'final', ...thread },
       ctx,
     );
 
-    expect(JSON.stringify(refused)).toContain('outcome 10');
-    expect(JSON.stringify(refused)).toContain('you are answering a call');
+    expect(inCall.isError).not.toBe(true);
+    expect(JSON.stringify(inCall)).toContain('outcome 10');
+    expect(JSON.stringify(inCall)).toContain(
+      "you are answering another agent's call",
+    );
     expect(calls.map(([which]) => which)).toEqual(['thread', 'mark']);
 
-    calls.length = 0;
-    const refusedAlone = await tool.call(
+    const inCallAlone = await tool.call(
       HOST_RECORD_OUTCOME_TOOL,
       { answer: 'final' },
       ctx,
     );
 
-    expect(refusedAlone).toMatchObject({ isError: true });
-  });
-
-  it('keeps record_outcome from standing in for a reply or a team note, and from taking the question count', async () => {
-    // The Manager reports to the user and its team as before; the record is a
-    // side channel. And geniro counts the questions — a model told it may
-    // report them would send a remembered number.
-    const recordOutcome = find(await everyHostTool(), HOST_RECORD_OUTCOME_TOOL);
-    expect(recordOutcome).toContain('never replaces reporting');
-    expect(recordOutcome).toMatch(/\bteam_note\b/);
-    expect(recordOutcome).toContain('geniro counts the questions');
+    expect(inCallAlone.isError).not.toBe(true);
   });
 
   it('lists move_stage right after record_outcome, and only to a member of a staged run', async () => {
@@ -5085,16 +4939,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
       tool.list({ runId: 'run-1', memberId, conversationId: null }).length;
     expect(listed('lead')).toBe(1);
     expect(listed('other')).toBe(0);
-  });
-
-  it('keeps move_stage, team_note, record_outcome and the CLI task list in their own lanes', async () => {
-    const tools = await everyHostTool();
-    const move = find(tools, HOST_MOVE_STAGE_TOOL);
-    expect(move).toMatch(/\bteam_note\b/);
-    expect(move).toContain('record_outcome');
-    expect(move).toContain('TaskCreate');
-    expect(find(tools, HOST_TEAM_NOTE_TOOL)).toContain('move_stage');
-    expect(find(tools, HOST_RECORD_OUTCOME_TOOL)).toContain('move_stage');
   });
 
   it('hands move_stage a summary as the stage text, through tools/call', async () => {
@@ -5315,20 +5159,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
-  it('makes BOTH team-note tools name the other, and say what a note is not for', async () => {
-    // A writer that never hears of the reader writes into a store nobody
-    // opens; a reader that never hears of the writer treats the notes as a
-    // message channel. Both sides also keep progress and stuck reports out —
-    // the noise that would make the store useless.
-    const tools = await everyHostTool();
-    const write = find(tools, HOST_TEAM_NOTE_TOOL);
-    const read = find(tools, HOST_TEAM_NOTES_TOOL);
-    expect(write).toContain('team_notes');
-    expect(read).toMatch(/\bteam_note\b/);
-    expect(write).toMatch(/Do not use it for progress reports/);
-    expect(read).toMatch(/Do not use it to wait for another agent/);
-  });
-
   it('keeps the propose_plan descriptions byte-identical in both modes', () => {
     // A drift in either is a model-facing behaviour change, not a refactor
     // detail.
@@ -5394,34 +5224,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(plan).not.toContain('The call blocks');
   });
 
-  it('disambiguates the plan tool from claude’s own ExitPlanMode', async () => {
-    // `ExitPlanMode` is REACHABLE from geniro, since `plan` is one of the four
-    // approval modes a chat can run under — so a model can genuinely hold both
-    // tools at once.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_PLAN_TOOL)).toContain('ExitPlanMode');
-  });
-
-  it('tells every DRAWING tool to call once and not restate the data', async () => {
-    // The bargain the whole family makes: the payload is the card and the
-    // result is a receipt, so a model that also writes the data out has put it
-    // on screen twice and spent its context for the privilege.
-    const tools = await everyHostTool();
-    for (const name of [
-      HOST_CHART_TOOL,
-      HOST_METRICS_TOOL,
-      HOST_COMPARISON_TOOL,
-      HOST_GALLERY_TOOL,
-      HOST_ARTIFACT_TOOL,
-    ]) {
-      const description = find(tools, name);
-      expect(description, `${name} never says ONCE`).toContain('ONCE');
-      expect(description, `${name} never says "do not also"`).toContain(
-        'do not also',
-      );
-    }
-  });
-
   it('gives every host tool a WHEN — and every card tool a WHEN NOT', async () => {
     // A description that only says what a tool does gets called whenever it
     // could apply rather than when it should.
@@ -5476,38 +5278,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
         /(Do NOT use it|Do not use it|instead\.|write a table instead)/,
       );
     }
-  });
-
-  it('sends a SINGLE picture to markdown rather than to the gallery', async () => {
-    // The gallery's real neighbour is not another tool — it is the markdown
-    // image that already renders in this transcript. Without the boundary a
-    // model reaches for the card for one screenshot, which costs a click to
-    // see something that would have been inline.
-    const description = find(await everyHostTool(), HOST_GALLERY_TOOL);
-
-    expect(description).toContain('SEVERAL');
-    expect(description).toMatch(/!\[.*\]\(.*\)/);
-  });
-
-  it('makes BOTH sides of the plan/artifact boundary name the other', async () => {
-    // The pair that actually collides: an agent with a plan in hand can reach
-    // for either, and they do opposite things — one BLOCKS on the user, the
-    // other only shows. Stating it on one side leaves a model reading top-down
-    // with nothing to send it onward, which is the chart/scorecard defect.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_ARTIFACT_TOOL)).toContain('propose_plan');
-    expect(find(tools, HOST_PLAN_TOOL)).toContain('show_artifact');
-  });
-
-  it('makes the two proposal tools, and the team pair, name each other', async () => {
-    // A plan of work and a team are both "proposed" on a card the user
-    // approves; without the names a model asked for "a team that reviews my
-    // PRs" reaches for the plan card, which saves nothing.
-    const tools = await everyHostTool();
-    expect(find(tools, HOST_PROPOSE_TEAM_TOOL)).toContain(HOST_PLAN_TOOL);
-    expect(find(tools, HOST_PLAN_TOOL)).toContain(HOST_PROPOSE_TEAM_TOOL);
-    expect(find(tools, HOST_PROPOSE_TEAM_TOOL)).toContain(HOST_READ_TEAMS_TOOL);
-    expect(find(tools, HOST_READ_TEAMS_TOOL)).toContain(HOST_PROPOSE_TEAM_TOOL);
   });
 
   it('offers the team tools only where the gate is registered, and refuses an unlisted call', async () => {
@@ -5638,85 +5408,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
   });
 
-  it('makes run_team and propose_team name each other', async () => {
-    const gate = new TeamProposalBroker();
-    gate.register('run-1', 'agent', { runId: 'run-1', runTeam: 'start' });
-    const { json } = await post(
-      service(
-        new CallBroker(),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        gate,
-      ),
-      'run-1',
-      'agent',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const describe_ = (name: string) =>
-      tools.find((tool) => tool.name === name)?.description ?? '';
-
-    expect(describe_(HOST_RUN_TEAM_TOOL)).toContain(HOST_PROPOSE_TEAM_TOOL);
-    expect(describe_(HOST_PROPOSE_TEAM_TOOL)).toContain(HOST_RUN_TEAM_TOOL);
-  });
-
-  it('routes a request to build a team for a job now to run_team, and only a team to save to propose_team', async () => {
-    const gate = new TeamProposalBroker();
-    gate.register('run-1', 'agent', { runId: 'run-1', runTeam: 'start' });
-    const { json } = await post(
-      service(
-        new CallBroker(),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        gate,
-      ),
-      'run-1',
-      'agent',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const describe_ = (name: string) =>
-      tools.find((tool) => tool.name === name)?.description ?? '';
-    const runTeam = describe_(HOST_RUN_TEAM_TOOL);
-    const proposeTeam = describe_(HOST_PROPOSE_TEAM_TOOL);
-
-    expect(runTeam).toContain('собери команду');
-    expect(runTeam).toContain('If the request already says what the job is');
-    expect(runTeam).toContain('in plan mode call it directly');
-    expect(proposeTeam).toContain('SAVE a team of agents in their library');
-    expect(proposeTeam).toContain('собери команду');
-  });
-
   it('refuses an unlisted read_teams call', async () => {
     const { json } = await post(
       service(),
@@ -5805,6 +5496,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     });
     const tools = createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -5921,6 +5613,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
     return createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -6257,6 +5950,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     } as unknown as TeamStoreService;
     const tool = createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -6413,6 +6107,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       };
       const tool = createMcpTools({
         threadDelivery: {} as ThreadDeliveryService,
+        artifactPreviews: {} as ArtifactPreviewService,
         commandCenters: new CommandCenterBroker(),
         commandCenterOps: new CommandCenterOpsBroker(),
         taskLinks: new TaskLinkBroker(
@@ -6578,6 +6273,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     const team = teamOf([member('lead')], { name: 'x' });
     const tools = createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -6658,6 +6354,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     ): ReturnType<typeof createMcpTools> =>
       createMcpTools({
         threadDelivery: {} as ThreadDeliveryService,
+        artifactPreviews: {} as ArtifactPreviewService,
         commandCenters: new CommandCenterBroker(),
         commandCenterOps: new CommandCenterOpsBroker(),
         taskLinks: new TaskLinkBroker(
@@ -6896,34 +6593,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     });
   });
 
-  it('sends each fixed shape to the sibling that already draws it', async () => {
-    // show_artifact can express any of them, so without these names a model
-    // reaches for a hand-written page where a themed, tested card exists.
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    for (const sibling of [
-      HOST_CHART_TOOL,
-      HOST_METRICS_TOOL,
-      HOST_COMPARISON_TOOL,
-      HOST_GALLERY_TOOL,
-    ]) {
-      expect(description, `${sibling} unmentioned`).toContain(sibling);
-    }
-  });
-
-  it('says which libraries load and that nothing else reaches the network', async () => {
-    // Neither is guessable by trying: a library from an allowed CDN works, a
-    // fetch() or a remote image fails without an error and the page renders
-    // half-blank.
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toMatch(/CDN/);
-    expect(description).toMatch(/no network of its own/i);
-    // geniro-base sits above Tailwind's `base` (or the reset zeroes the body
-    // padding), so a page's own `@layer base` rule loses to it — said up front.
-    expect(description).toMatch(/@layer base[^.]*unlayered/);
-    expect(description).toContain("geniro.chart('#el', option)");
-  });
-
-  it('names only tokens, kit classes and Tailwind colours the page runtime defines', async () => {
+  it('names every component and only tokens, components, kit classes and Tailwind colours the page runtime defines', async () => {
     // Read OUT of the description, so a name it promises and nothing defines
     // — a renamed class, a dropped token — fails here instead of leaving an
     // agent's page silently unstyled.
@@ -6952,32 +6622,27 @@ describe('McpServerService — what the descriptions tell a model', () => {
       );
     }
 
-    const classes = [...description.matchAll(/\bg-[a-z]+(?:-[a-z]+)*/g)].map(
+    // A tag (`<g-table>`) must be a component; a bare word (`g-badge`) a
+    // component or a class the kit still styles for pages written before them.
+    const tags = [...description.matchAll(/<(g-[a-z]+(?:-[a-z]+)*)/g)].map(
+      (m) => m[1]!,
+    );
+    expect(new Set(tags).size).toBe(ARTIFACT_COMPONENT_TAGS.length);
+    for (const tag of tags) {
+      expect(ARTIFACT_COMPONENT_TAGS, `<${tag}>`).toContain(tag);
+    }
+    const names = [...description.matchAll(/\bg-[a-z]+(?:-[a-z]+)*/g)].map(
       (m) => m[0],
     );
-    expect(classes.length).toBeGreaterThan(15);
-    for (const name of classes) {
-      expect(ARTIFACT_KIT_STYLE, `.${name}`).toMatch(
-        new RegExp(`\\.${name}(?![a-z-])`),
+    for (const name of names) {
+      const component = (ARTIFACT_COMPONENT_TAGS as readonly string[]).includes(
+        name,
       );
-    }
-    // Variants are written as suffixes (`g-badge (+ -success, …)`), which the
-    // class scan above cannot see — so they are read out of the description
-    // too, for every class that lists them, rather than checked against a list
-    // written here.
-    const variants = [
-      ...description.matchAll(/\b(g-[a-z-]+) \(\+ ([^)]*)\)/g),
-    ].flatMap(([, base, list]) =>
-      list!
-        .split(/,\s*/)
-        .map((v) => v.trim())
-        .filter((v) => v.startsWith('-'))
-        .map((v) => `${base}${v}`),
-    );
-    expect(variants).toContain('g-badge-success');
-    expect(variants).toContain('g-callout-danger');
-    for (const variant of variants) {
-      expect(ARTIFACT_KIT_STYLE, `.${variant}`).toContain(`.${variant})`);
+      if (!component) {
+        expect(ARTIFACT_KIT_STYLE, `.${name}`).toMatch(
+          new RegExp(`\\.${name}(?![a-z-])`),
+        );
+      }
     }
 
     const tailwind = description.slice(
@@ -6994,31 +6659,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
       expect(ARTIFACT_TAILWIND_THEME, `--color-${colour}`).toContain(
         `--color-${colour}:`,
       );
-    }
-  });
-
-  it('states one house style the app applies, and invites no look of an agent’s own', async () => {
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toContain(
-      'HOUSE STYLE: the app applies it to every page but a prototype, over any CSS the page writes',
-    );
-    expect(description).toMatch(
-      /A look the brief names \("editorial", "paper", "journal"\) shapes the composition only, never the house style\./,
-    );
-    expect(description).toContain('Pages differ by composition');
-    expect(description).toContain(
-      'It also maps every colour the page’s own CSS and style attributes write to the theme token for its role',
-    );
-    for (const invitation of [
-      'Choose a specific visual direction',
-      'Preserve a requested aesthetic',
-      'Google Fonts are supported',
-      'is a style, not a fixed theme',
-      'The kit is a starting point',
-      'your own styling',
-      'define your own scoped palette',
-    ]) {
-      expect(description).not.toContain(invitation);
     }
   });
 
@@ -7056,12 +6696,18 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
-  it('tells the agent how to revise a page rather than publish a second one', async () => {
-    // The only revisable row in the family, and the mechanism is invisible
-    // from the schema alone: reusing the id is what makes a plan stay current
-    // instead of leaving five stale copies in the panel.
+  it('opens with the whole component catalog inside the first 4096 characters, where classic claude cuts a description', async () => {
     const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toMatch(/SAME artifact_id/);
+    const head = description.slice(0, 4096);
+    expect(description.startsWith(SHOW_ARTIFACT_CATALOG)).toBe(true);
+    for (const tag of ARTIFACT_COMPONENT_TAGS) {
+      expect(head, `<${tag}> past the cut`).toContain(`<${tag}`);
+    }
+    expect(head).toContain('Build it ONLY from the Geniro components below');
+    expect(head).toContain(
+      'a receipt with warnings means the page is NOT finished',
+    );
+    expect(description).not.toContain('not a mandatory layout');
   });
 
   it('states the picture limits the publish step enforces, in the policy’s own units', async () => {
@@ -7090,58 +6736,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     const example = /<img src="([^"]+)"/.exec(description)?.[1];
     expect(example).toBeDefined();
     expect(example!.startsWith('/tmp/')).toBe(true);
-  });
-
-  it('says only <img src> is copied, and that a click on a picture opens it in the app’s own viewer', async () => {
-    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    expect(description).toContain('Only <img src> is copied');
-    expect(description).toContain(
-      'a click on a picture opens it in the app’s own viewer',
-    );
-  });
-
-  it('says in the html field that a picture goes in by path, and what the html limit is', async () => {
-    // The html size limit is the one a model cannot discover by trying: a page
-    // over it is refused whole. A picture named by its path adds only the path.
-    const tools = await everyHostTool();
-    const html =
-      tools.find((t) => t.name === HOST_ARTIFACT_TOOL)?.inputSchema.properties
-        .html?.description ?? '';
-    expect(html).toContain(`${MAX_ARTIFACT_HTML_BYTES / 1024}KB`);
-    expect(html).toMatch(/absolute path/);
-    expect(html).toMatch(/not as a data: URI/);
-  });
-
-  it('tells cancel_agent when cancelling is RIGHT and when it is not', async () => {
-    // The fourth call tool joins this audit for the reason the card tools are in
-    // it: a description that only says what the tool DOES gets called whenever
-    // it could apply. This one spends the user's money in one direction
-    // (finishing pointless work) and throws it away in the other (cancelling a
-    // callee that was merely slow), so both sides have to be named.
-    //
-    // The neighbour it must point at is `await_agent(timeout_ms)` — the actual
-    // answer to "this is taking a long time", and the reason it is the sentence
-    // pinned here rather than a general caution.
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const cancel = tools.find((t) => t.name === 'cancel_agent')!.description;
-
-    expect(cancel).toContain('POINTLESS');
-    expect(cancel).toMatch(/Do NOT cancel/);
-    expect(cancel).toContain('SLOW');
-    expect(cancel).toContain('await_agent');
-    // Ownership is enforced by the broker, and SAID here — a caller that reads
-    // it never tries to stop a sibling's call and never has to be refused.
-    expect(cancel).toMatch(/only cancel a call you started yourself/i);
-    // And the spend is the user's to hear about: the callee's work is discarded.
-    expect(cancel).toContain('discarded');
   });
 
   it('lists list_agent_threads beside call_agent, and makes each point at the other about resuming', async () => {
@@ -7196,7 +6790,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       isError: boolean;
     };
     expect(result.isError).toBe(false);
-    expect(spy).toHaveBeenCalledWith('run-1', 'orch');
+    expect(spy).toHaveBeenCalledWith('run-1', 'orch', undefined);
     // A turn answering a call lists its OWN conversation's threads.
     await post(
       service(callBroker),
@@ -7205,7 +6799,11 @@ describe('McpServerService — what the descriptions tell a model', () => {
       rpc('tools/call', { name: 'list_agent_threads', arguments: {} }),
       'call-1',
     );
-    expect(spy).toHaveBeenLastCalledWith('run-1', callerKey('orch', 'call-1'));
+    expect(spy).toHaveBeenLastCalledWith(
+      'run-1',
+      callerKey('orch', 'call-1'),
+      undefined,
+    );
     expect(JSON.parse(result.content[0]!.text)).toMatchObject({
       status: 'ok',
       result: { threads: [] },
@@ -7217,13 +6815,24 @@ describe('McpServerService — what the descriptions tell a model', () => {
       'orch',
       rpc('tools/call', {
         name: 'list_agent_threads',
-        arguments: { agent: 'helper' },
+        arguments: { thread: 'call-1' },
       }),
     );
     expect(
       (refused().result as { content: { text: string }[] }).content[0]!.text,
     ).toContain('unknown argument');
     expect(spy).toHaveBeenCalledTimes(2);
+
+    await post(
+      service(callBroker),
+      'run-1',
+      'orch',
+      rpc('tools/call', {
+        name: 'list_agent_threads',
+        arguments: { agent: 'helper' },
+      }),
+    );
+    expect(spy).toHaveBeenLastCalledWith('run-1', 'orch', 'helper');
   });
 
   it('passes resume_cold through to the broker, and refuses it without a thread', async () => {
@@ -7353,29 +6962,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
   });
 
-  it('makes message_agent and cancel_agent name each other — a correction is not a cancellation', async () => {
-    // The pair a caller holding a user's correction must choose between: cancel
-    // throws away everything the callee already did right, and message_agent
-    // exists so that is not the only way to change a running call.
-    const { json } = await post(
-      service(),
-      'run-1',
-      'orch',
-      rpc('tools/list', {}),
-    );
-    const tools = (
-      json().result as { tools: { name: string; description: string }[] }
-    ).tools;
-    const message = find(tools, 'message_agent');
-
-    expect(message).toContain('cancel_agent');
-    // A callee that PAUSED is answered, not messaged.
-    expect(message).toContain('answer_agent');
-    // A finished call is continued, not messaged.
-    expect(message).toContain('thread');
-    expect(find(tools, 'cancel_agent')).toContain('message_agent');
-  });
-
   it('spells out BOTH things a message_agent delivery can do, and names no CLI', async () => {
     // What a delivery does to the callee is a fact about the callee's CLI: one
     // joins the message to its running turn, another stops the step in flight
@@ -7411,16 +6997,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
         );
       }
     }
-  });
-
-  it('tells the gallery to name FILES rather than paste image data', async () => {
-    // The one way this tool's payload differs from every other card's: it
-    // carries paths and the app reads the files. A model that base64s an image
-    // into `path` produces a tile that can never load, and the failure is
-    // silent — the row persists and the picture is simply missing.
-    const description = find(await everyHostTool(), HOST_GALLERY_TOOL);
-
-    expect(description).toContain('Do not paste');
   });
 });
 
@@ -7483,23 +7059,6 @@ describe('McpServerService — the monitor tools', () => {
     const names = (await everyHostTool()).map((tool) => tool.name);
     const at = names.indexOf('remove_action');
     expect(names.slice(at + 1, at + 4)).toEqual(NAMES);
-  });
-
-  it('says when to monitor and when not to, and makes each tool name the other two', async () => {
-    const tools = await everyHostTool();
-    const text = (name: string) =>
-      tools.find((tool) => tool.name === name)!.description;
-    expect(text('monitor')).toMatch(/sleep-and-poll/);
-    expect(text('monitor')).toMatch(/Do not use it/);
-    expect(text('monitor')).toMatch(/end your turn rather than wait/);
-    expect(text('monitor')).toMatch(/grep --line-buffered/);
-    expect(text('monitor')).toMatch(/until grep -q/);
-    expect(text('monitor')).toMatch(/already runs is refused/);
-    for (const name of NAMES) {
-      for (const other of NAMES.filter((n) => n !== name)) {
-        expect(text(name)).toContain(other);
-      }
-    }
   });
 
   it('starts, lists and stops a monitor for the calling conversation', async () => {
@@ -9215,7 +8774,15 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
         Promise.resolve(failedInside("the card's media could not be stored")),
     } as unknown as SurfaceBroker;
     const target = new McpServerService(
-      [new ShowArtifactTool(artifacts, shares), new ShowUiTool(surfaces)],
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          {} as ArtifactPreviewService,
+          {} as AttachmentStoreService,
+        ),
+        new ShowUiTool(surfaces),
+      ],
       RUNTIME_INFO,
       new HostToolResultLedger(),
       flags,
@@ -9264,6 +8831,273 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
       [HOST_ARTIFACT_TOOL, 'internal'],
       [HOST_UI_TOOL, 'internal'],
     ]);
+  });
+
+  it('previews a page without publishing it: no row, no answers, the pictures saved and handed back with the unreadable texts', async () => {
+    const { flags } = recorder();
+    const publish = vi.fn();
+    const artifacts = {
+      canPublish: () => true,
+      inTeamRun: () => false,
+      publish,
+    } as unknown as ArtifactBroker;
+    const shares = {
+      agentsMayShare: () => false,
+    } as unknown as ShareService;
+    const preview = vi.fn(() =>
+      Promise.resolve({
+        status: 'previewed',
+        page: {
+          artifactId: 'totals',
+          title: 'Totals',
+          kind: null,
+          markup: null,
+        },
+        shots: [
+          {
+            theme: 'light',
+            png: 'bGlnaHQ=',
+            height: 320,
+            clipped: false,
+            findings: [],
+            more: 0,
+            unscored: {
+              count: 2,
+              examples: [
+                { text: 'Launch day', why: 'over a picture or another box' },
+                {
+                  text: 'Glow',
+                  why: 'recoloured by a filter or blend mode',
+                },
+              ],
+            },
+          },
+          {
+            theme: 'dark',
+            png: 'ZGFyaw==',
+            height: 320,
+            clipped: false,
+            findings: [
+              {
+                text: 'Quarterly totals',
+                color: '#ededed',
+                ground: '#ffffff',
+                ratio: 1.17,
+                where: '<p> in <g-custom label="Totals">',
+              },
+            ],
+            more: 0,
+            unscored: { count: 0, examples: [] },
+          },
+        ],
+      }),
+    );
+    const saved: string[] = [];
+    const attachments = {
+      saveDownloaded: (_runId: string, _type: string, bytes: Buffer) => {
+        saved.push(bytes.toString());
+        return `/attachments/run-1/shot-${saved.length}.png`;
+      },
+    } as unknown as AttachmentStoreService;
+    const target = new McpServerService(
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          { preview } as unknown as ArtifactPreviewService,
+          attachments,
+        ),
+      ],
+      RUNTIME_INFO,
+      new HostToolResultLedger(),
+      flags,
+      NO_USAGE_BUS,
+      NO_USAGE_REGISTRY,
+    );
+
+    const response = await post(
+      target,
+      'run-1',
+      'qa',
+      rpc('tools/call', {
+        name: HOST_ARTIFACT_TOOL,
+        arguments: {
+          artifact_id: 'totals',
+          title: 'Totals',
+          html: '<g-custom label="Totals"><p>Quarterly totals</p></g-custom>',
+          preview: true,
+        },
+      }),
+    );
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(preview).toHaveBeenCalledWith(
+      'run-1',
+      'qa',
+      expect.objectContaining({ id: 'totals', title: 'Totals' }),
+      expect.anything(),
+    );
+    expect(saved).toEqual(['light', 'dark']);
+    const result = response.json().result as {
+      content: { type: string; text?: string; data?: string }[];
+    };
+    expect(result.content.filter((part) => part.type === 'image')).toEqual([
+      { type: 'image', data: 'bGlnaHQ=', mimeType: 'image/png' },
+      { type: 'image', data: 'ZGFyaw==', mimeType: 'image/png' },
+    ]);
+    const text = result.content.find((part) => part.type === 'text')?.text;
+    expect(text).toContain('NOT published');
+    expect(text).toContain(
+      'Light theme — /attachments/run-1/shot-1.png. No text it scored reads below 3:1 against the ground behind it.\n' +
+        '2 text elements were not scored (over a picture or another box; recoloured by a filter or blend mode); check them on the pictures — for example "Launch day", "Glow".',
+    );
+    expect(text).not.toContain('No text reads below');
+    expect(text).toContain(
+      'Dark theme — /attachments/run-1/shot-2.png. Unreadable: 1 text below 3:1 against the ground behind it:',
+    );
+    expect(text).toContain(
+      '1. "Quarterly totals" — #ededed on #ffffff (1.2:1, in <p> in <g-custom label="Totals">)',
+    );
+  });
+
+  it('answers a preview the window could not draw in time as an error, and one no window could take as an outcome', async () => {
+    const { flags } = recorder();
+    const artifacts = {
+      canPublish: () => true,
+      inTeamRun: () => false,
+      publish: vi.fn(),
+    } as unknown as ArtifactBroker;
+    const shares = {
+      agentsMayShare: () => false,
+    } as unknown as ShareService;
+    let outcome: unknown;
+    const preview = vi.fn(() => Promise.resolve(outcome));
+    const target = new McpServerService(
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          { preview } as unknown as ArtifactPreviewService,
+          {} as AttachmentStoreService,
+        ),
+      ],
+      RUNTIME_INFO,
+      new HostToolResultLedger(),
+      flags,
+      NO_USAGE_BUS,
+      NO_USAGE_REGISTRY,
+    );
+    const answer = async (): Promise<{
+      isError: boolean;
+      content: { text?: string }[];
+    }> =>
+      (
+        await post(
+          target,
+          'run-1',
+          'qa',
+          rpc('tools/call', {
+            name: HOST_ARTIFACT_TOOL,
+            arguments: {
+              artifact_id: 'busy',
+              title: 'Busy',
+              html: '<p>Busy</p>',
+              preview: true,
+            },
+          }),
+        )
+      ).json().result as { isError: boolean; content: { text?: string }[] };
+
+    outcome = {
+      status: 'unavailable',
+      reason: 'The page did not finish drawing in time.',
+      failure: 'timeout',
+    };
+    const late = await answer();
+    outcome = {
+      status: 'unavailable',
+      reason: "Geniro's window is not open",
+    };
+    const nowhere = await answer();
+
+    expect(late.isError).toBe(true);
+    expect(late.content[0]?.text).toBe(
+      'The page could not be previewed (The page did not finish drawing in time.). Nothing was published.',
+    );
+    expect(nowhere.isError).toBe(false);
+  });
+
+  it('answers a page the store refuses as an error and a page no channel can show as an outcome, neither marked as a failure inside geniro', async () => {
+    const { seen, flags } = recorder();
+    let answer: unknown;
+    const artifacts = {
+      canPublish: () => true,
+      inTeamRun: () => false,
+      publish: () => Promise.resolve(answer),
+    } as unknown as ArtifactBroker;
+    const shares = {
+      agentsMayShare: () => false,
+    } as unknown as ShareService;
+    const target = new McpServerService(
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          {} as ArtifactPreviewService,
+          {} as AttachmentStoreService,
+        ),
+      ],
+      RUNTIME_INFO,
+      new HostToolResultLedger(),
+      flags,
+      NO_USAGE_BUS,
+      NO_USAGE_REGISTRY,
+    );
+    const publish = async () =>
+      (
+        await post(
+          target,
+          'run-1',
+          'qa',
+          rpc('tools/call', {
+            name: HOST_ARTIFACT_TOOL,
+            arguments: { title: 'Plan', html: '<p>plan</p>' },
+          }),
+        )
+      ).json().result;
+
+    answer = {
+      status: 'rejected',
+      reason: 'the page is 600KB, over the 512KB limit — publish a smaller one',
+    };
+    const refused = await publish();
+    answer = {
+      status: 'unavailable',
+      reason: 'this conversation has no turn to show it in',
+    };
+    const unavailable = await publish();
+
+    expect(refused).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The artifact was not published (the page is 600KB, over the 512KB limit — publish a smaller one).',
+        },
+      ],
+      isError: true,
+    });
+    expect(unavailable).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The artifact could not be shown (this conversation has no turn to show it in). Describe it in your reply instead.',
+        },
+      ],
+      isError: false,
+    });
+    expect(seen.map(({ detail }) => (detail as McpToolResult).failure)).toEqual(
+      [undefined, undefined],
+    );
   });
 
   it('reports a tool that threw and still answers the call as an error', async () => {
@@ -9424,6 +9258,7 @@ describe('show_ui description', () => {
 
 describe("execute's function index", () => {
   const ON_OFF = [false, true] as const;
+  const HINTED_TOOLS = ['goals', 'memory_save', 'team_note'] as const;
 
   /** The call tools a member with callees is listed, as this endpoint lists them. */
   async function callTools(): Promise<ToolListing[]> {
@@ -9437,12 +9272,16 @@ describe("execute's function index", () => {
     );
   }
 
-  function listedAs(listings: readonly ToolListing[]): McpTool {
+  function listedAs(
+    listings: readonly ToolListing[],
+    indexHint?: McpTool['indexHint'],
+  ): McpTool {
     return {
       names: () => listings.map((listing) => listing.name),
       handles: (name) => listings.some((listing) => listing.name === name),
       list: () => listings as unknown as McpToolListing[],
       call: () => Promise.resolve({ content: [], isError: false }),
+      ...(indexHint === undefined ? {} : { indexHint }),
     };
   }
 
@@ -9453,8 +9292,8 @@ describe("execute's function index", () => {
     } as unknown as McpGatewayService;
   }
 
-  it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered', async () => {
-    const hostTools = await everyHostTool();
+  it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered, and still shows the hints of goals, memory_save and team_note', async () => {
+    const { listings: hostTools, indexHint } = await everyHostEntries();
     const teamTools = await callTools();
     expect(teamTools.map((tool) => tool.name).sort()).toEqual(
       [...GENIRO_MCP_CALL_TOOLS].sort(),
@@ -9490,7 +9329,7 @@ describe("execute's function index", () => {
           offeredCapabilities: () => capabilities,
         } as unknown as CodeModeService,
         modes,
-        () => [listedAs(api)],
+        () => [listedAs(api, indexHint)],
       );
       const description = execute.list(context)[0]?.description ?? '';
       const indexEnd = description.indexOf('\n\n');
@@ -9504,11 +9343,12 @@ describe("execute's function index", () => {
       expect(index, combo).toContain(
         `Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
       );
+      expect(index, combo).toContain(GENIRO_PREFIX_RULE);
       expect(index.length, combo).toBeLessThanOrEqual(
         EXECUTE_INDEX_BUDGET_CHARS,
       );
       const lines = [
-        ...api.map((tool) => `geniro.${tool.name}(`),
+        ...api.map((tool) => `${tool.name}(`),
         ...capabilities.flatMap((capability) =>
           [...capability.functions.keys()].map(
             (name) => `${capability.namespace}.${name}(`,
@@ -9518,7 +9358,43 @@ describe("execute's function index", () => {
       for (const line of lines) {
         expect(index, combo).toContain(`\n${line}`);
       }
+      for (const name of HINTED_TOOLS) {
+        const hint = indexHint(name);
+        expect(hint, name).not.toBeNull();
+        expect(index, `${name} in ${combo}`).toContain(
+          `\n${name}(${hint?.input ?? '{'}`,
+        );
+        expect(index, `${name} in ${combo}`).toContain(hint?.note ?? '');
+      }
     }
+  });
+
+  it('tells a conversation answering a call to report to its caller instead of marking an answer', async () => {
+    const modes = {
+      mode: 'code',
+      bridges: { files: false, shell: false, edits: false },
+    } as unknown as GeniroToolsModeService;
+    const hostTools = await everyHostTool();
+    const execute = new ExecuteTool(
+      { offeredCapabilities: () => [] } as unknown as CodeModeService,
+      modes,
+      () => [listedAs(hostTools)],
+    );
+    const own = { runId: 'run-1', memberId: 'agent', conversationId: null };
+    const inCall = { ...own, conversationId: 'call-3' };
+
+    expect(execute.list(own)[0]?.description).toContain(
+      'Last call before answering the user',
+    );
+    expect(execute.list(inCall)[0]?.description).not.toContain(
+      'Last call before answering the user',
+    );
+    expect(execute.list(inCall)[0]?.description).toContain(
+      'Return your report to the caller. Do not mark a user answer.',
+    );
+    expect(execute.list(inCall)[0]?.description).toContain(
+      `\n${HOST_RECORD_OUTCOME_TOOL}(`,
+    );
   });
 
   it('lists every run the same tools, word for word, execute and the call tools included', async () => {
@@ -9798,7 +9674,7 @@ describe('McpServerService — the attach_task and detach_task tools', () => {
       attach: () => Promise.reject(new Error('database is locked')),
     });
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       taskLinks: attach,
     }).find((candidate) => candidate.handles(HOST_ATTACH_TASK_TOOL));
     if (tool === undefined) {

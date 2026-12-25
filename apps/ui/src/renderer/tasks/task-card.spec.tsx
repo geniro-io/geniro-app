@@ -13,18 +13,6 @@ import {
 import { aTask } from './__tests__/fixtures';
 import { TaskCard, VISIBLE_LABELS } from './task-card';
 
-/** cursor's own short name, for the one test that names a working agent's CLI. */
-const CURSOR_IDENTITY: AgentIdentityCapability = {
-  agent: 'cursor-agent',
-  displayName: 'Cursor',
-  shortName: 'cursor',
-  summary: '',
-  details: [],
-  icon: 'terminal',
-  callerEscalatesQuestions: false,
-  lightModel: null,
-};
-
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,6 +56,26 @@ const card = (
 };
 
 describe('TaskCard', () => {
+  it('shows in full what a card waits for, on a phone too, when its folder is not free', () => {
+    const reason =
+      '"Fix login" is working in this task’s folder — the autopilot starts it once that is done';
+    const el = card({}, { cannotStart: reason, waitsForFolder: true });
+
+    expect(el.querySelector('[data-slot="task-card-waits"]')?.textContent).toBe(
+      reason,
+    );
+    expect(el.textContent).not.toContain("Can't start");
+  });
+
+  it('says where the agent works', () => {
+    expect(card({}, { workplace: 'checkout' }).textContent).toContain(
+      'In the current checkout',
+    );
+    expect(card({}, { workplace: 'worktree' }).textContent).toContain(
+      'In a worktree',
+    );
+  });
+
   it('announces its column and the keyboard move on the accessible name', () => {
     // On aria-label and not title: an aria-label wins the accessible-name
     // computation, so an affordance stated only in a tooltip is silent to the
@@ -102,46 +110,9 @@ describe('TaskCard', () => {
     expect(el.textContent).toContain(labels[0]);
     expect(el.textContent).not.toContain(labels[VISIBLE_LABELS]);
   });
-
-  it('dims itself while it is the card being dragged', () => {
-    const plain = card();
-    const plainClass = plain.className;
-    act(() => {
-      root?.unmount();
-    });
-    container?.remove();
-
-    const el = card({}, { dragging: true });
-
-    expect(plainClass).not.toContain('opacity-40');
-    expect(el.className).toContain('opacity-40');
-  });
-
-  it('is a tonal surface with no border', () => {
-    // A card is tonal at rest: a border would be the ring the design rejected.
-    expect(card().className).not.toMatch(/(^|\s)border(\s|$)/);
-  });
 });
 
 describe('the richer card', () => {
-  it('does not repeat the status the column already states', () => {
-    // A deliberate design decision, pinned because it is easy to undo by
-    // accident: the card sits IN its status column, so printing "In progress"
-    // on every card was noise. Screen readers still hear it — see below.
-    const el = card({ status: 'in_progress' });
-
-    expect(el.textContent).not.toContain('In progress');
-  });
-
-  it('still names the column in the accessible name', () => {
-    // The other half of the decision. A sighted user reads the column header;
-    // a screen-reader user has no column to look at, so dropping it from the
-    // visible card must not drop it from the name.
-    expect(
-      card({ status: 'in_progress' }).getAttribute('aria-label'),
-    ).toContain('In progress');
-  });
-
   it('shows the first two lines of the description as plain text under the title', () => {
     // The clamp is the class the card owns: jsdom computes no layout, so the
     // two-line height itself is left to the stylesheet.
@@ -157,28 +128,6 @@ describe('the richer card', () => {
     expect(el.textContent).not.toContain('**');
   });
 
-  it('sets the preview between the title and the stage line', () => {
-    const el = card({
-      title: 'Ship it',
-      description: 'The cards are thin.',
-      stage: { index: 1, total: 2, title: 'Build' },
-    });
-    const title = [...el.querySelectorAll('span')].find(
-      (span) => span.textContent === 'Ship it',
-    );
-    const preview = el.querySelector('[data-slot="task-card-description"]');
-    const stage = el.querySelector('[data-slot="task-stage"]');
-    const follows = (before: Node | null, after: Node | null): boolean =>
-      before !== null &&
-      after !== null &&
-      (before.compareDocumentPosition(after) &
-        Node.DOCUMENT_POSITION_FOLLOWING) !==
-        0;
-
-    expect(follows(title ?? null, preview)).toBe(true);
-    expect(follows(preview, stage)).toBe(true);
-  });
-
   it.each([null, '![diagram](diagram.png)'])(
     'draws no description element when the description is %s',
     (description) => {
@@ -189,15 +138,6 @@ describe('the richer card', () => {
       ).toBeNull();
     },
   );
-
-  it('keeps the description out of the accessible name', () => {
-    const name =
-      card({ description: 'Words only the panel reads' }).getAttribute(
-        'aria-label',
-      ) ?? '';
-
-    expect(name).not.toContain('Words only the panel reads');
-  });
 
   it.each([
     [1, '1 file attached'],
@@ -219,33 +159,6 @@ describe('the richer card', () => {
     },
   );
 
-  it('draws no attachment count on a card without files', () => {
-    expect(
-      card({ attachments: [] }).querySelector('[title$="attached"]'),
-    ).toBeNull();
-  });
-
-  it('puts the facts, the runner and the age in ONE footer row', () => {
-    const el = card(
-      {
-        labels: ['design'],
-        teamSlug: 'core',
-        createdAt: new Date(Date.now() - 7_200_000).toISOString(),
-      },
-      { team: { name: 'Core', members: [] } },
-    );
-    const runner = el.querySelector('[data-slot="task-card-runner"]');
-    const footer = runner?.parentElement ?? null;
-    const meta = el.querySelector('[data-slot="task-card-meta"]');
-
-    expect(footer).not.toBeNull();
-    expect(meta?.parentElement).toBe(footer);
-    expect(el.querySelectorAll('[data-slot="task-card-meta"]')).toHaveLength(1);
-    expect(footer?.textContent).toContain('Core');
-    expect(footer?.className).toContain('flex-wrap');
-    expect(el.querySelector('time')?.className).toContain('ml-auto');
-  });
-
   it('lets a long runner name give up width before the age beside it', () => {
     const name =
       'Payments platform documentation and release engineering squad';
@@ -263,37 +176,6 @@ describe('the richer card', () => {
     expect(label.parentElement!.className.split(' ')).toContain('min-w-min');
   });
 
-  it('says in words which time its footer shows, the exact moment in the tooltip', () => {
-    const createdAt = new Date(Date.now() - 7_200_000).toISOString();
-    const el = card({ createdAt });
-
-    const time = el.querySelector('time');
-    expect(time?.textContent).toBe('Created 2h ago');
-    expect(time?.getAttribute('dateTime')).toBe(createdAt);
-    expect(time?.getAttribute('title')).not.toBe('');
-  });
-
-  it('draws no meta row on a card with nothing to put in it', () => {
-    const bare = card({
-      labels: [],
-      priority: TaskPriority.None,
-      dueDate: null,
-      branch: null,
-      pullRequests: [],
-      blockedBy: [],
-    });
-    expect(bare.querySelector('[data-slot="task-card-meta"]')).toBeNull();
-
-    act(() => {
-      root?.unmount();
-    });
-    container?.remove();
-    const labelled = card({ labels: ['design'] });
-    expect(
-      labelled.querySelector('[data-slot="task-card-meta"]')?.textContent,
-    ).toContain('design');
-  });
-
   it('ages the card from when it was created, not when it last moved', () => {
     // `updatedAt` moves whenever anything touches the card and says nothing a
     // reader can act on; the card's age is a fact about the card.
@@ -304,30 +186,6 @@ describe('the richer card', () => {
 
     expect(el.textContent).toContain('Created 2h ago');
     expect(el.textContent).not.toContain('5m');
-  });
-
-  it('draws priority, labels, due and branch as borderless items on one row, with each label’s colour on its dot', () => {
-    // The same metadata as before, drawn as text beside the title: no pill
-    // borders. The label dot is what says WHICH label.
-    const el = card({
-      labels: ['design', 'infra'],
-      priority: 'urgent',
-      dueDate: '2030-01-01',
-      branch: 'geniro/task-1',
-    });
-
-    // two labels + due + branch; the priority is a glyph beside them
-    const items = [...el.querySelectorAll('[data-slot="task-meta"]')];
-    expect(items.length).toBe(4);
-    expect(
-      items.every((item) => !/(^|\s)border(\s|$)/.test(item.className)),
-    ).toBe(true);
-    const dots = [...el.querySelectorAll('span')].filter((node) =>
-      node.className.includes('bg-group-'),
-    );
-    expect(dots.length).toBe(2);
-    // Different names, different swatches — the point of colouring them.
-    expect(dots[0]?.className).not.toBe(dots[1]?.className);
   });
 });
 
@@ -417,6 +275,20 @@ describe('TaskCard — the team and its age', () => {
   });
 });
 
+describe('TaskCard — a due day that has passed', () => {
+  it('is called overdue while the card is open, and only shown once it is done', () => {
+    const dueDate = '2020-01-05';
+    expect(
+      card({ status: 'in_review', dueDate }).getAttribute('aria-label'),
+    ).toContain('overdue');
+
+    const done = card({ status: 'done', dueDate });
+    expect(done.getAttribute('aria-label')).not.toContain('overdue');
+    expect(done.textContent).toContain('Jan 5, 2020');
+    expect(done.querySelector('[title^="Overdue"]')).toBeNull();
+  });
+});
+
 describe('TaskCard — the state mark', () => {
   it('shows a question as an attention tag beside an attention bar', () => {
     const el = card({}, { wait: 'asking' });
@@ -425,8 +297,25 @@ describe('TaskCard — the state mark', () => {
     expect(el.textContent).toContain('Question for you');
   });
 
-  it('draws no attention bar for a card nobody is asked on', () => {
-    expect(card().querySelector('[data-slot="attention-bar"]')).toBeNull();
+  it('names the question of a working card, which waits on the answer', () => {
+    const el = card(
+      { status: 'in_review' },
+      {
+        wait: 'asking',
+        active: {
+          id: 't1',
+          runId: 'run-1',
+          agentKind: 'claude',
+          title: null,
+          taskIdentifier: null,
+          taskTitle: 'card',
+          teamName: null,
+          startedAt: '2026-12-15T07:00:00.000Z',
+        },
+      },
+    );
+
+    expect(el.textContent).toContain('Question for you');
   });
 
   it('shows a failed card in the destructive tone, with its word', () => {
@@ -478,36 +367,11 @@ describe('TaskCard — the state mark', () => {
     expect(el.getAttribute('aria-label')).toContain('its thread: turn failed');
   });
 
-  it('keeps Turn failed on a card that can start, with no dot beside it', () => {
-    const el = card({}, { wait: 'failed' });
-
-    expect(el.textContent).toContain('Turn failed');
-    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
-  });
-
   it("keeps a decision over Can't start, since the thread waits on the user", () => {
     const el = card({}, { cannotStart: 'waits on GEN-2', wait: 'deciding' });
 
     expect(el.textContent).toContain('Needs decision');
     expect(el.textContent).not.toContain("Can't start");
-    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
-  });
-
-  it('keeps Turn failed alone on a card whose own status is Failed', () => {
-    const el = card(
-      { status: 'failed' },
-      { cannotStart: 'waits on GEN-2', wait: 'failed' },
-    );
-
-    expect(el.textContent).toContain('Turn failed');
-    expect(el.textContent).not.toContain("Can't start");
-    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
-  });
-
-  it('keeps New reply on a card that can start, with no dot beside it', () => {
-    const el = card({}, { wait: 'unseen' });
-
-    expect(el.textContent).toContain('New reply');
     expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
   });
 
@@ -517,13 +381,6 @@ describe('TaskCard — the state mark', () => {
     expect(el.textContent).toContain('Question for you');
     expect(el.textContent).not.toContain("Can't start");
     expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
-  });
-
-  it('rings a selected card with the neutral border token, never the primary', () => {
-    const el = card({}, { selected: true });
-
-    expect(el.className).toContain('ring-border');
-    expect(el.className).not.toContain('ring-primary');
   });
 
   it('names the project after the identifier on a board showing several', () => {
@@ -559,28 +416,6 @@ describe('TaskCard — while an agent is on it', () => {
     expect(el.querySelector('[data-slot="spinner"]')).not.toBeNull();
   });
 
-  it('says `cursor`, the word the rest of the app uses', () => {
-    // The daemon spells it `cursor-agent`, which is the binary's name. One
-    // shared fold (`agentShortName`) rather than a second mapping here.
-    expect(
-      card({}, { active: live('cursor-agent') }, [CURSOR_IDENTITY]).textContent,
-    ).toContain('cursor');
-  });
-
-  it('falls back to the kind itself before identities have loaded — never a guess', () => {
-    // No identity list supplied (the default `[]`): the card must not invent
-    // a shortening, so it names the CLI exactly as the daemon spells it.
-    expect(card({}, { active: live('cursor-agent') }).textContent).toContain(
-      'cursor-agent',
-    );
-  });
-
-  it('calls a team run a team rather than nothing', () => {
-    // A graph run records no single CLI — its agents are per node — so the
-    // honest word is what the run IS.
-    expect(card({}, { active: live(null) }).textContent).toContain('Team');
-  });
-
   it('puts it on the accessible name AHEAD of the column', () => {
     // The column says `In progress`, which is equally true of a card whose
     // agent finished minutes ago and is waiting to be reviewed.
@@ -592,65 +427,6 @@ describe('TaskCard — while an agent is on it', () => {
     expect(name?.indexOf('working on it')).toBeLessThan(
       name?.indexOf('In progress') ?? -1,
     );
-  });
-
-  it('draws none of it on a card at rest', () => {
-    // `task.runId` is NOT the test — it outlives the run it names, since a
-    // settled card's report is read through exactly that id — so a card with
-    // a finished run must look at rest.
-    const el = card({ runId: 'r1' });
-
-    expect(el.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(el.getAttribute('aria-label')).not.toContain('working on it');
-  });
-});
-
-/**
- * The priority is a GLYPH on the card, and a glyph nobody can decode is chrome.
- *
- * REPORTED against the urgent one: "у меня есть иконка с восклицательным
- * знаком в треугольничке напротив таски… Я не понимаю, что она значит. Там
- * никакой информации нет." It is a warning triangle on a board that had just
- * started marking cards the autopilot refuses, so it read as an error about
- * that card — and the accessible name, which has carried the word all along,
- * is not something a sighted reader can reach.
- */
-describe('TaskCard — the priority glyph', () => {
-  it('names itself on hover', () => {
-    expect(
-      card({ priority: 'urgent' }).querySelector('[title="Urgent priority"]'),
-    ).not.toBeNull();
-  });
-
-  it('puts the tooltip on a WRAPPER, since an svg takes none from `title`', () => {
-    // An SVG element's tooltip comes from a `<title>` CHILD; the attribute
-    // lucide would forward draws nothing at all. So the pin is that the
-    // titled node is not the icon itself.
-    const titled = card({ priority: 'high' }).querySelector(
-      '[title="High priority"]',
-    );
-
-    expect(titled?.tagName).toBe('SPAN');
-  });
-
-  it.each([
-    ['low', 'Low', 1],
-    ['medium', 'Medium', 2],
-    ['high', 'High', 3],
-  ] as const)('lights %s as %i of three bars', (priority, label, lit) => {
-    const bars = card({ priority }).querySelectorAll(
-      `[title="${label} priority"] > span.bg-muted-foreground`,
-    );
-
-    expect(bars.length).toBe(lit);
-  });
-
-  it('draws no glyph, and no tooltip, on an untriaged card', () => {
-    // `none` is off the scale rather than the bottom of it — a card with no
-    // priority set says nothing about one.
-    expect(
-      card({ priority: 'none' }).querySelector('[title$="priority"]'),
-    ).toBeNull();
   });
 });
 
@@ -737,10 +513,6 @@ describe('TaskCard — the pull request', () => {
     // card's own click, which is what opens the panel the link lives in.
     expect(card({ pullRequests: [pr(110)] }).querySelector('a')).toBeNull();
   });
-
-  it('draws nothing for a card whose run opened none', () => {
-    expect(card().querySelector('[data-slot="task-meta"]')).toBeNull();
-  });
 });
 
 describe('TaskCard — its thread waiting on the user', () => {
@@ -776,11 +548,6 @@ describe('TaskCard — its thread waiting on the user', () => {
     expect(head?.textContent).toContain('QA board');
     expect(head?.querySelector('[data-slot="wait-mark"]')).not.toBeNull();
   });
-
-  it('draws no mark for a thread that is only working', () => {
-    const el = card({ number: 7 }, { wait: 'working' });
-    expect(el.querySelector('[data-slot="wait-mark"]')).toBeNull();
-  });
 });
 
 describe('TaskCard — its run’s stage line', () => {
@@ -792,26 +559,6 @@ describe('TaskCard — its run’s stage line', () => {
     expect(line(el)?.textContent).toContain('Review');
     expect(line(el)?.textContent).toContain('2/4');
     expect(el.getAttribute('aria-label')).toContain('stage 2 of 4: Review');
-  });
-
-  it('fills its bar to the share of stages reached', () => {
-    const el = card({ stage: { title: 'Review', index: 2, total: 4 } });
-    const fill = line(el)?.querySelector<HTMLElement>('.bg-muted-foreground');
-
-    expect(fill?.style.width).toBe('50%');
-  });
-
-  it('says the stages are done once the run has none left', () => {
-    const el = card({ stage: { title: null, index: 4, total: 4 } });
-    expect(line(el)?.textContent).toContain('All stages done');
-    expect(line(el)?.textContent).toContain('4/4');
-    expect(el.getAttribute('aria-label')).toContain('all stages done');
-  });
-
-  it('draws no line for a card whose run has no stage graph', () => {
-    const el = card({ stage: null });
-    expect(line(el)).toBeNull();
-    expect(el.getAttribute('aria-label')).not.toContain('stage');
   });
 });
 

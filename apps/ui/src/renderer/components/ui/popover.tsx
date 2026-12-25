@@ -1,16 +1,29 @@
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { mediaMatches } from '../use-media-query';
 import { narrowViewportQuery } from '../use-narrow-viewport';
 import { counterZoomStyle } from './css-zoom';
 import { pushEscapeLayer } from './escape-layers';
+import { tabStops } from './focus-trap';
 import { closeOnFrameFocus } from './frame-focus';
+import { swallowHeldKey } from './held-key';
+import { pointerWasLastInput } from './last-input';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
-import { followTrigger, uncappedRect } from './panel-placement';
-import { useReturnFocus } from './return-focus';
-import { showInTopLayer } from './top-layer';
+import {
+  followTrigger,
+  panelFloor,
+  typingWindow,
+  uncappedRect,
+} from './panel-placement';
+import {
+  focusHomeIfLost,
+  focusOnNothing,
+  useReturnFocus,
+} from './return-focus';
+import { showInTopLayer, TOP_LAYER_PANEL } from './top-layer';
 import { cn } from './utils';
 
 /**
@@ -115,6 +128,7 @@ export function Popover({
   label,
   className,
   panelTabIndex,
+  focusInside = false,
   children,
 }: {
   open: boolean;
@@ -152,6 +166,19 @@ export function Popover({
   anchor?: 'ancestor' | 'viewport';
   /** `-1` keeps a panel that scrolls from being a Tab stop of its own; its controls stay reachable. */
   panelTabIndex?: number;
+  /**
+   * Take focus into the panel, onto its first control, when the control that
+   * opened it was focused by the keyboard (it matches `:focus-visible`): a
+   * panel that leaves focus on its trigger makes the keyboard walk the page
+   * behind it to reach what it just opened. A press or a tap leaves focus
+   * where it was. Closing gives focus back to the opener either way. The key
+   * that opened it, still held, does not repeat onto that control — Enter held
+   * on the opener would otherwise press a switch as it arrives.
+   *
+   * Off by default: a panel opened by hover, or by a trigger's own focus
+   * (`HoverPopover`), must not pull focus off that trigger.
+   */
+  focusInside?: boolean;
   /** Accessible name for the panel. */
   label: string;
   className?: string;
@@ -188,10 +215,21 @@ export function Popover({
       const panel = panelEl === null ? null : uncappedRect(panelEl);
       const height = panel?.height ?? 0;
       const width = panel?.width ?? 0;
-      // What each side actually has, once the 6px gap and the edge margin are
-      // taken out of it.
-      const below = window.innerHeight - rect.bottom - GAP_PX - EDGE_MARGIN_PX;
-      const above = rect.top - GAP_PX - EDGE_MARGIN_PX;
+      const phone = mediaMatches(narrowViewportQuery());
+      const typing =
+        phone && panelEl?.contains(document.activeElement) === true
+          ? typingWindow()
+          : null;
+      const triggerTop = rect.top + (typing?.shift ?? 0);
+      const triggerBottom = rect.bottom + (typing?.shift ?? 0);
+      // Where the panel starts on each side: beside the trigger, or at the
+      // window's edge while the trigger is out of the window.
+      const seenTop = typing?.top ?? 0;
+      const seenBottom = typing?.bottom ?? panelFloor();
+      const under = Math.max(triggerBottom + GAP_PX, seenTop + EDGE_MARGIN_PX);
+      const over = Math.min(triggerTop - GAP_PX, seenBottom - EDGE_MARGIN_PX);
+      const below = seenBottom - under - EDGE_MARGIN_PX;
+      const above = over - seenTop - EDGE_MARGIN_PX;
       // FLIP rather than let it run off the edge. REPORTED as "этот поповер
       // иногда заезжает за пределы окна видимого", against a group's options
       // opened on the last row of the sidebar: the panel is `fixed` precisely
@@ -207,16 +245,25 @@ export function Popover({
       const fits = height === 0 || height <= wanted;
       const placed = !fits && other > wanted ? flip(side) : side;
       const room = placed === 'top' ? above : below;
+      // A panel typed in lets go of a trigger the keyboard leaves no room
+      // beside, and takes all of the window still seen.
+      const loose =
+        typing !== null &&
+        (height > Math.max(above, below) ||
+          triggerTop > typing.bottom ||
+          triggerBottom < typing.top);
       // A panel too tall for EITHER side scrolls inside itself rather than
       // overflowing — the last resort, and the reason this is a max rather
       // than a height.
-      const maxHeight = Math.max(MIN_PANEL_PX, room);
+      const maxHeight = loose
+        ? typing.bottom - typing.top - 2 * EDGE_MARGIN_PX
+        : Math.max(MIN_PANEL_PX, room);
       // The same clamp across, and each alignment keeps its OWN edge pinned:
       // swapping `end` to a computed `left` would make the panel paint at the
       // trigger's right edge on the first pass (width is 0 until it mounts)
       // and jump left on the second — the very flicker the hold below exists
       // to prevent.
-      const across = mediaMatches(narrowViewportQuery())
+      const across = phone
         ? PHONE_ACROSS
         : align === 'end'
           ? {
@@ -233,9 +280,14 @@ export function Popover({
             };
       setBox({
         position: 'fixed',
-        ...(placed === 'top'
-          ? { bottom: window.innerHeight - rect.top + GAP_PX }
-          : { top: rect.bottom + GAP_PX }),
+        ...(typing !== null && (loose || placed === 'top')
+          ? {
+              top: loose ? typing.bottom - EDGE_MARGIN_PX : over,
+              translate: '0 -100%',
+            }
+          : placed === 'top'
+            ? { bottom: window.innerHeight - over }
+            : { top: under }),
         ...across,
         maxHeight,
         overflowY: 'auto',
@@ -243,7 +295,22 @@ export function Popover({
       });
     };
     measure();
-    return followTrigger(() => panelRef.current, measure);
+    const stopFollowing = followTrigger(
+      () => panelRef.current,
+      measure,
+      () => triggerRef?.current,
+    );
+    // iOS lays its keyboard over the window, which itself never resizes. Drawn
+    // in the frame the keyboard takes, not in the one after it.
+    const follow = (): void => flushSync(measure);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', follow);
+    viewport?.addEventListener('scroll', follow);
+    return () => {
+      stopFollowing();
+      viewport?.removeEventListener('resize', follow);
+      viewport?.removeEventListener('scroll', follow);
+    };
   }, [open, anchor, side, align, triggerRef, panelEl]);
 
   React.useEffect(() => {
@@ -274,7 +341,67 @@ export function Popover({
   }, [open, onClose, triggerRef]);
 
   useReportOverlayOpen(open);
-  useReturnFocus(open, () => triggerRef?.current);
+  useReturnFocus(
+    open,
+    () => triggerRef?.current,
+    () => panelRef.current,
+  );
+  const keyboardOpener = React.useRef<HTMLElement | null>(null);
+  React.useLayoutEffect(() => {
+    const opener = document.activeElement;
+    keyboardOpener.current =
+      open &&
+      focusInside &&
+      !pointerWasLastInput() &&
+      opener instanceof HTMLElement &&
+      opener.matches(':focus-visible')
+        ? opener
+        : null;
+  }, [open, focusInside]);
+  React.useEffect(() => {
+    const opener = keyboardOpener.current;
+    if (panelEl === null || opener === null) {
+      return;
+    }
+    keyboardOpener.current = null;
+    const first = tabStops(panelEl)[0];
+    if (document.activeElement !== opener || first === undefined) {
+      return;
+    }
+    first.focus({ preventScroll: true });
+    return swallowHeldKey();
+  }, [panelEl]);
+  const heldRef = React.useRef<Element | null>(null);
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const track = (event: FocusEvent): void => {
+      heldRef.current =
+        event.target instanceof Element &&
+        (panelRef.current?.contains(event.target) ?? false)
+          ? event.target
+          : null;
+    };
+    document.addEventListener('focusin', track, true);
+    return () => document.removeEventListener('focusin', track, true);
+  }, [open]);
+  React.useLayoutEffect(() => {
+    const gone = heldRef.current;
+    if (gone === null || gone.isConnected) {
+      return;
+    }
+    heldRef.current = null;
+    if (!focusOnNothing(document.activeElement)) {
+      return;
+    }
+    const trigger = triggerRef?.current;
+    if (trigger?.isConnected) {
+      trigger.focus({ preventScroll: true });
+    } else {
+      focusHomeIfLost();
+    }
+  });
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -330,7 +457,7 @@ export function Popover({
         box === null &&
           (side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'),
         box === null && (align === 'start' ? 'left-0' : 'right-0'),
-        box !== null && 'inset-auto m-0 p-0 text-inherit',
+        box !== null && TOP_LAYER_PANEL,
         className,
       )}>
       {/* A FLOATING panel is a clipping container, so it declares itself one.

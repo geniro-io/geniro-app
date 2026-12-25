@@ -3,6 +3,7 @@ import { BadRequestException } from '@packages/common';
 
 import type { AgentKind } from '../../runs/runs.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
+import { registerForeignBinaryCheck } from '../utils/agent-binary';
 
 /**
  * The DI token for every adapter the daemon drives — ONE list, provided by
@@ -44,6 +45,10 @@ export class AgentAdapterRegistry {
       // Every adapter exists by now and nothing has spawned, so from here on
       // every child's strip holds the union over every CLI.
       adapter.registerEnvIsolation();
+      const { isForeignBinary } = adapter.getConfig();
+      if (isForeignBinary) {
+        registerForeignBinaryCheck(kind, isForeignBinary);
+      }
     }
     this.byKind = byKind;
   }
@@ -58,6 +63,19 @@ export class AgentAdapterRegistry {
    */
   all(): ReadonlyMap<AgentKind, AgentAdapter> {
     return this.byKind;
+  }
+
+  /**
+   * The shortest time any registered CLI holds one geniro tool call open
+   * (`AdapterConfig.mcp.toolCallDeadlineMs`): the window an answer must fit
+   * whichever CLI asks. Infinity with no adapter.
+   */
+  shortestToolCallDeadlineMs(): number {
+    return Math.min(
+      ...[...this.byKind.values()].map(
+        (adapter) => adapter.getConfig().mcp.toolCallDeadlineMs,
+      ),
+    );
   }
 
   /** The adapter driving one agent kind. */

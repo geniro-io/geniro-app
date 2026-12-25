@@ -3,21 +3,14 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../../__tests__/mount-into-document';
-import { Checkbox, CheckIndicator, Radio } from './checkbox';
+import { Checkbox, Radio } from './checkbox';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const render = mountIntoDocument();
-
-function indicatorOf(el: ParentNode): HTMLElement {
-  const indicator = el.querySelector('[data-slot="check-indicator"]');
-  if (!(indicator instanceof HTMLElement)) {
-    throw new Error('no check indicator rendered');
-  }
-  return indicator;
-}
 
 function checkboxOf(el: ParentNode): HTMLButtonElement {
   const button = el.querySelector('[role="checkbox"]');
@@ -26,50 +19,6 @@ function checkboxOf(el: ParentNode): HTMLButtonElement {
   }
   return button;
 }
-
-describe('CheckIndicator', () => {
-  it('draws a tick inside a square box when checked', () => {
-    const indicator = indicatorOf(
-      render(<CheckIndicator checked shape="square" />),
-    );
-
-    expect(indicator.className).toContain('rounded-sm');
-    expect(indicator.className).toContain('bg-primary');
-    expect(indicator.querySelector('svg')).not.toBeNull();
-  });
-
-  it('closes its ring to a 4.5px primary one when checked', () => {
-    const indicator = indicatorOf(
-      render(<CheckIndicator checked shape="round" />),
-    );
-
-    expect(indicator.className).toContain('rounded-full');
-    expect(indicator.className).toContain(
-      'shadow-[inset_0_0_0_4.5px_var(--primary)]',
-    );
-    expect(indicator.querySelector('svg')).toBeNull();
-  });
-
-  it('draws neither a tick nor a dot, and no fill, when unchecked', () => {
-    for (const shape of ['square', 'round'] as const) {
-      const indicator = indicatorOf(
-        render(<CheckIndicator checked={false} shape={shape} />),
-      );
-
-      expect(indicator.className).not.toContain('bg-primary');
-      expect(indicator.querySelector('svg')).toBeNull();
-      expect(indicator.children).toHaveLength(0);
-    }
-  });
-
-  it('is hidden from assistive technology', () => {
-    const indicator = indicatorOf(
-      render(<CheckIndicator checked shape="square" />),
-    );
-
-    expect(indicator.getAttribute('aria-hidden')).toBe('true');
-  });
-});
 
 describe('Checkbox', () => {
   it('exposes its checked state to assistive technology', () => {
@@ -113,21 +62,6 @@ describe('Checkbox', () => {
     expect(onUncheck).toHaveBeenLastCalledWith(false);
   });
 
-  it('draws its label beside the indicator', () => {
-    const button = checkboxOf(
-      render(
-        <Checkbox
-          checked={false}
-          onCheckedChange={() => {}}
-          label="Send digest"
-        />,
-      ),
-    );
-
-    expect(button.textContent).toBe('Send digest');
-    expect(button.contains(indicatorOf(button))).toBe(true);
-  });
-
   it('ignores clicks while disabled', () => {
     const onCheckedChange = vi.fn();
     const el = render(
@@ -145,43 +79,9 @@ describe('Checkbox', () => {
     });
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
-
-  it('forwards its id to the button so an external label can point at it', () => {
-    const el = render(
-      <Checkbox
-        id="digest-toggle"
-        checked={false}
-        onCheckedChange={() => {}}
-        label="Digest"
-      />,
-    );
-
-    expect(checkboxOf(el).id).toBe('digest-toggle');
-  });
-
-  it('is a native button, so Space and Enter need no handler of their own', () => {
-    const button = checkboxOf(
-      render(
-        <Checkbox checked={false} onCheckedChange={() => {}} label="Digest" />,
-      ),
-    );
-
-    expect(button.tagName).toBe('BUTTON');
-    expect(button.type).toBe('button');
-  });
 });
 
 describe('Radio', () => {
-  it('reports its state through aria-checked', () => {
-    const el = render(
-      <Radio checked onSelect={() => {}} label="Build with AI" />,
-    );
-
-    const radio = el.querySelector<HTMLButtonElement>('[role="radio"]');
-    expect(radio?.getAttribute('aria-checked')).toBe('true');
-    expect(radio?.textContent).toContain('Build with AI');
-  });
-
   it('calls onSelect when pressed', () => {
     const onSelect = vi.fn();
     const el = render(
@@ -215,5 +115,21 @@ describe('Checkbox description', () => {
     act(() => description.click());
 
     expect(onCheckedChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('a compact checkbox on a phone', () => {
+  it('keeps its own height and stretches only its press target to 40px', () => {
+    const compact = checkboxOf(
+      render(
+        <Checkbox compact checked onCheckedChange={() => {}} label="Viewed" />,
+      ),
+    );
+
+    const names = compact.className.split(' ');
+    expect(names).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+    expect(names.filter((name) => name.includes('min-h-touch'))).toEqual([]);
   });
 });

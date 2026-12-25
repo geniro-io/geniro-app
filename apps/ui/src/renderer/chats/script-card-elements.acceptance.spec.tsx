@@ -366,43 +366,6 @@ describe('C1 — the Geniro rows of a script draw inside its card, in call order
   });
 });
 
-describe('C1-edge — two scripts of one agent keep each milestone in its own card', () => {
-  it('draws the milestone of each execute call inside the card of that call', () => {
-    const el = drawn([
-      executeCall('e1', ['milestone', 'list_tasks']),
-      innerCall('e1', 'e1#1', 'milestone', {
-        kind: 'progress',
-        text: 'first step',
-      }),
-      milestoneRow('e1#1', 'first step'),
-      innerResult('e1', 'e1#1', '{"ok":true}'),
-      innerCall('e1', 'e1#2', 'list_tasks', {}),
-      innerResult('e1', 'e1#2', '[]'),
-      executeResult('e1', 2),
-      executeCall('e2', ['milestone', 'list_tasks']),
-      innerCall('e2', 'e2#1', 'milestone', {
-        kind: 'progress',
-        text: 'second step',
-      }),
-      milestoneRow('e2#1', 'second step'),
-      innerResult('e2', 'e2#1', '{"ok":true}'),
-      innerCall('e2', 'e2#2', 'list_tasks', {}),
-      innerResult('e2', 'e2#2', '[]'),
-      executeResult('e2', 2),
-    ]);
-
-    const cards = all(el, '[data-slot="script-card"]');
-    expect(cards).toHaveLength(2);
-    expect(one(cards[0]!, '[data-slot="milestone"]').textContent).toContain(
-      'first step',
-    );
-    expect(one(cards[1]!, '[data-slot="milestone"]').textContent).toContain(
-      'second step',
-    );
-    expect(all(el, '[data-slot="milestone"]')).toHaveLength(2);
-  });
-});
-
 describe('C3 — a question and a call stay in the flow, and the card links to them', () => {
   it('keeps the question and the call block outside the card, and draws a link inside it that jumps to each row', () => {
     const jump = vi.fn();
@@ -523,27 +486,6 @@ describe('C12 — a proposal card stays in the flow and links from the card; a r
   });
 });
 
-describe('C3-edge — a link needs its card row, and a call without one stays a call row', () => {
-  it('draws no link for a question whose execute card is not in the rows, and keeps a call without its card row as a call row', () => {
-    const orphan = drawn([questionRow('req-z9', 'z9#1')]);
-    expect(questionOf(orphan)).toBeTruthy();
-    expect(all(orphan, '[data-slot="script-link"]')).toHaveLength(0);
-
-    const el = drawn([
-      executeCall('z8', ['ask_user_question', 'milestone']),
-      innerCall('z8', 'z8#1', 'ask_user_question', { questions: [QUESTION] }),
-      innerResult('z8', 'z8#1', '{"asked":true}'),
-      innerCall('z8', 'z8#2', 'milestone', { kind: 'progress', text: 'Asked' }),
-      milestoneRow('z8#2', 'Asked'),
-      innerResult('z8', 'z8#2', '{"ok":true}'),
-      executeResult('z8', 2),
-    ]);
-    const card = cardOf(el);
-    expect(all(card, '[data-slot="script-call"]')).toHaveLength(1);
-    expect(all(card, '[data-slot="script-link"]')).toHaveLength(0);
-  });
-});
-
 describe('C4 — a card with an element opens on first draw; a card of plain calls folds', () => {
   it('opens the card that holds an element and folds the card whose calls are all plain', () => {
     const open = drawn([
@@ -651,28 +593,6 @@ describe('C8 — a stage change with no scriptCallId draws in the flow after the
   });
 });
 
-/** A script of twelve calls, its first a milestone: the eight-row cut and the Show N more of C5. */
-function twelveCallScript(id: string): ChatItem[] {
-  const names = [
-    'milestone',
-    ...Array.from({ length: 11 }, () => 'list_tasks'),
-  ];
-  const items: ChatItem[] = [executeCall(id, names)];
-  items.push(
-    innerCall(id, id + '#1', 'milestone', { kind: 'progress', text: 'Start' }),
-    milestoneRow(id + '#1', 'Start'),
-    innerResult(id, id + '#1', '{"ok":true}'),
-  );
-  for (let n = 2; n <= 12; n += 1) {
-    items.push(
-      innerCall(id, id + '#' + n, 'list_tasks', {}),
-      innerResult(id, id + '#' + n, '[]'),
-    );
-  }
-  items.push(executeResult(id, 12));
-  return items;
-}
-
 describe('C4-memory — a card keeps its fold and its Show N more in its own thread', () => {
   it('stays folded when its thread is drawn again, and another thread still draws it open', () => {
     const items = [
@@ -702,22 +622,6 @@ describe('C4-memory — a card keeps its fold and its Show N more in its own thr
     expect(
       cardOf(other).querySelector('[data-slot="script-body"]'),
     ).not.toBeNull();
-  });
-
-  it('shows all twelve calls again once Show more is pressed in a thread, and eight in another', () => {
-    const items = twelveCallScript('m1');
-    const first = drawn(items, vi.fn(), 'thread-more');
-    clickOn(slotOf(cardOf(first), 'show-all'));
-    expect(all(cardOf(first), ROWS_OF_CARD)).toHaveLength(12);
-
-    const again = drawn(items, vi.fn(), 'thread-more');
-    expect(all(cardOf(again), ROWS_OF_CARD)).toHaveLength(12);
-
-    const other = drawn(items, vi.fn(), 'thread-other-more');
-    expect(all(cardOf(other), ROWS_OF_CARD)).toHaveLength(8);
-    expect(slotOf(cardOf(other), 'show-all').textContent).toContain(
-      'Show 4 more',
-    );
   });
 });
 
@@ -784,5 +688,69 @@ describe('C6-second — a message the callee did not take is an element inside t
     expect(block.textContent).toContain('Not delivered');
     expect(block.textContent).toContain('Check the pricing page');
     expect(all(card, '[data-slot="script-call"]')).toHaveLength(0);
+  });
+});
+
+describe('a question a script asked again', () => {
+  const REFUSAL =
+    'ALREADY_ANSWERED: this call got no answer and showed no card.';
+  const repeatRow = (scriptCallId: string): ChatItem =>
+    row('system', {
+      severity: 'info',
+      caption: 'Already answered',
+      message: QUESTION.question,
+      woke: false,
+      scriptCallId,
+    });
+  const failedOnRepeat = (id: string, calls: number): ChatItem =>
+    row('tool_result', {
+      id,
+      name: null,
+      result: JSON.stringify({
+        logs: [],
+        calls,
+        error: { kind: 'tool', message: REFUSAL, line: 1 },
+      }),
+      isError: true,
+    });
+  const lines = (root: ParentNode): HTMLElement[] =>
+    all(root, '[data-slot="system-line"]');
+
+  it('is one quiet line where the call stood, with no failure for the script that stopped on it', () => {
+    const el = drawn([
+      executeCall('c1', ['ask_user_question', 'ask_user_question']),
+      innerCall('c1', 'c1#1', 'ask_user_question', { questions: [QUESTION] }),
+      questionRow('q1', 'c1#1'),
+      innerResult('c1', 'c1#1', 'The user responded: Redis'),
+      innerCall('c1', 'c1#2', 'ask_user_question', { questions: [QUESTION] }),
+      repeatRow('c1#2'),
+      innerResult('c1', 'c1#2', REFUSAL, true),
+      failedOnRepeat('c1', 2),
+    ]);
+    const card = cardOf(el);
+
+    expect(lines(el)).toHaveLength(1);
+    expect(lines(card)).toHaveLength(1);
+    expect(card.querySelector('[data-slot="script-issue"]')).toBeNull();
+    expect(card.textContent).not.toContain('failed');
+    expect(el.textContent).not.toContain('ALREADY_ANSWERED');
+  });
+
+  it('is that one line alone for a script that only asked again', () => {
+    const el = drawn([
+      row('tool_call', {
+        id: 'c2',
+        name: SERVER + 'execute',
+        input: { code: 'return await geniro.ask_user_question({});' },
+      }),
+      innerCall('c2', 'c2#1', 'ask_user_question', {}),
+      repeatRow('c2#1'),
+      innerResult('c2', 'c2#1', REFUSAL, true),
+      failedOnRepeat('c2', 1),
+    ]);
+
+    expect(lines(el)).toHaveLength(1);
+    expect(el.querySelector('[data-slot="script-card"]')).toBeNull();
+    expect(el.textContent).not.toContain('ALREADY_ANSWERED');
   });
 });

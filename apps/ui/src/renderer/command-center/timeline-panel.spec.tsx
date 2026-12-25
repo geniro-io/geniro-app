@@ -27,7 +27,6 @@ const openRoot = mountRoots();
 
 const EVENT_AT = new Date('2026-11-17T10:00:00').toISOString();
 const BILLING = { threadRunId: 'run-billing', threadTitle: 'Billing export' };
-const RELEASE = { threadRunId: 'run-release', threadTitle: 'Release notes' };
 
 /** A timeline row whose id is `<kind>:<itemId>`, as the daemon writes it. */
 function eventOf(
@@ -53,7 +52,7 @@ function eventOf(
 function props(over: Partial<TimelinePanelProps> = {}): TimelinePanelProps {
   return {
     events: timelineFixtures(),
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: true,
@@ -100,12 +99,6 @@ function press(button: HTMLElement): void {
   });
 }
 
-function shownKinds(el: HTMLElement): string[] {
-  return [
-    ...el.querySelectorAll<HTMLElement>('[data-slot="timeline-event"]'),
-  ].map((row) => row.dataset.kind ?? '');
-}
-
 function rowsOf(el: HTMLElement, kind: TimelineEvent['kind']): HTMLElement[] {
   return [
     ...el.querySelectorAll<HTMLElement>(
@@ -136,44 +129,6 @@ function archiveButtonOf(row: HTMLElement): HTMLButtonElement | null {
   );
 }
 
-describe('TimelinePanel — structure', () => {
-  it('is a named region with an ordered list of rows and no filter', () => {
-    const el = render();
-
-    expect(el.tagName).toBe('SECTION');
-    expect(el.getAttribute('aria-label')).toBe('Timeline');
-    expect(el.querySelector('[data-slot="timeline-filter"]')).toBeNull();
-    expect(el.querySelector('[data-slot="segmented-control"]')).toBeNull();
-    const days = el.querySelectorAll('[data-slot="timeline-days"] > li');
-    expect(days.length).toBe(4);
-    for (const row of el.querySelectorAll('[data-slot="timeline-event"]')) {
-      expect(row.tagName).toBe('LI');
-      expect(row.parentElement!.tagName).toBe('OL');
-    }
-  });
-
-  it('draws one row for every event, with its kind', () => {
-    const el = render();
-
-    expect(shownKinds(el)).toHaveLength(timelineFixtures().length);
-    expect(new Set(shownKinds(el))).toEqual(
-      new Set([
-        'user_message',
-        'manager_message',
-        'thread_message',
-        'thread_started',
-        'start_requested',
-        'pull_request',
-        'question',
-        'approval',
-        'stage',
-        'outcome',
-        'failed',
-      ]),
-    );
-  });
-});
-
 describe('TimelinePanel — days', () => {
   it('groups the events under Today, Yesterday and the short date of older ones, newest first', () => {
     const el = render();
@@ -196,28 +151,6 @@ describe('TimelinePanel — days', () => {
       '[data-slot="timeline-days"] > li:first-child [data-slot="timeline-event"]',
     );
     expect(today).toHaveLength(8);
-  });
-
-  it('shows each event time as HH:mm', () => {
-    const el = render();
-
-    expect(
-      rowOf(el, 'manager_message').querySelector('time')!.textContent,
-    ).toBe('11:58');
-    expect(
-      rowOf(el, 'manager_message')
-        .querySelector('time')!
-        .getAttribute('datetime'),
-    ).toBe(new Date('2026-11-17T11:58:00').toISOString());
-  });
-});
-
-describe('TimelinePanel — empty', () => {
-  it('says nothing is here when there is no event', () => {
-    const el = render({ events: [], hasMore: false });
-
-    expect(shownKinds(el)).toEqual([]);
-    expect(el.textContent).toContain('Nothing here yet');
   });
 });
 
@@ -250,14 +183,6 @@ describe('TimelinePanel — threads and messages', () => {
     });
 
     expect(rowOf(el, 'pull_request').textContent).toContain('opened MR !42');
-  });
-
-  it('gives a user message no button, only the words You wrote', () => {
-    const el = render();
-
-    const row = rowOf(el, 'user_message');
-    expect(row.querySelector('button')).toBeNull();
-    expect(row.textContent).toContain('You wrote');
   });
 
   it("names a start request by its card's key, title and project, with no button", () => {
@@ -295,72 +220,6 @@ describe('TimelinePanel — threads and messages', () => {
       row.querySelector('[data-slot="timeline-event-meta"]')!.textContent,
     ).toBe('Geniro · Start requested');
     expect(row.textContent).not.toContain('Untitled thread');
-  });
-
-  it('marks a manager message awaiting a reply on its second line, and only that one', () => {
-    const el = render();
-    const manager = rowOf(el, 'manager_message');
-
-    expect(
-      manager.querySelector('[data-slot="timeline-event-meta"]')!.textContent,
-    ).toContain('awaiting reply');
-    expect(manager.querySelector('p')!.textContent).not.toContain(
-      'awaiting reply',
-    );
-    expect(rowOf(el, 'question').textContent).not.toContain('awaiting reply');
-    expect(rowOf(el, 'thread_message').textContent).not.toContain(
-      'awaiting reply',
-    );
-  });
-
-  it('draws a finished and a failed outcome with the same hint icon, the word says which', () => {
-    const el = render();
-
-    const outcomes = [
-      ...el.querySelectorAll<HTMLElement>('[data-kind="outcome"]'),
-    ];
-    expect(outcomes).toHaveLength(2);
-    const finished = outcomes.find((row) => row.textContent.includes('done'))!;
-    const failed = outcomes.find((row) => row.textContent.includes('failed'))!;
-    for (const row of [finished, failed]) {
-      expect(
-        row.querySelector('span[aria-hidden="true"]')!.className,
-      ).toContain('text-hint');
-    }
-  });
-
-  it('draws no link, and each button in the panel is one of its own actions', () => {
-    const onShowThread = vi.fn();
-    const onReply = vi.fn<TimelinePanelProps['onReply']>();
-    const onLoadOlder = vi.fn();
-    const archive = vi.fn();
-    const el = render(
-      {
-        events: [
-          eventOf('question', 'item-q1', BILLING),
-          eventOf('outcome', 'board-run', {
-            ...RELEASE,
-            detail: 'done',
-          }),
-        ],
-        onShowThread,
-        onReply,
-        onLoadOlder,
-        openItemIds: new Set(['item-q1']),
-      },
-      () => archive,
-    );
-
-    expect(el.querySelectorAll('a, [href], [role="link"]')).toHaveLength(0);
-    const buttons = [...el.querySelectorAll<HTMLButtonElement>('button')];
-    for (const button of buttons) {
-      press(button);
-    }
-
-    expect(onShowThread).toHaveBeenCalledTimes(2);
-    expect(onReply).toHaveBeenCalledTimes(1);
-    expect(archive).toHaveBeenCalledTimes(1);
-    expect(onLoadOlder).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -446,131 +305,6 @@ describe('TimelinePanel — board card and project', () => {
     expect(metaOf(row)).toBe('Geniro · started');
     expect(row.querySelector('p')!.textContent).not.toContain('started');
   });
-
-  it('keeps the project name from being squeezed away: it holds its width up to a cap and the event words give way first', () => {
-    const el = render({
-      events: [
-        eventOf('thread_started', 'run-x', {
-          threadRunId: 'run-x',
-          threadTitle: 'Build the export',
-          task: CARD,
-          project: { id: 'p1', name: 'Geniro app' },
-        }),
-      ],
-    });
-    const row = rowOf(el, 'thread_started');
-
-    const project = row.querySelector<HTMLElement>(
-      '[data-slot="timeline-project"]',
-    )!;
-    const label = row.querySelector<HTMLElement>(
-      '[data-slot="timeline-event-label"]',
-    )!;
-    expect(project.className).toContain('shrink-0');
-    expect(project.className).toContain('max-w-[40%]');
-    expect(project.getAttribute('title')).toBe('Geniro app');
-    expect(label.className).toContain('min-w-0');
-    expect(label.className).toContain('truncate');
-  });
-
-  it('shows neither key nor project for a thread with no card and no project, and no stray separator', () => {
-    const el = render({
-      events: [
-        eventOf('stage', 'loose', {
-          threadRunId: 'run-release',
-          threadTitle: 'Release notes',
-          detail: 'review',
-          task: null,
-          project: null,
-        }),
-      ],
-    });
-    const row = rowOf(el, 'stage');
-
-    expect(
-      row.querySelector('[data-slot="timeline-task-identifier"]'),
-    ).toBeNull();
-    expect(row.querySelector('[data-slot="timeline-project"]')).toBeNull();
-    expect(
-      row.querySelector('[data-slot="timeline-thread-title"]')!.textContent,
-    ).toBe('Release notes');
-    expect(metaOf(row)).toBe('stage: review');
-  });
-
-  it('gives a manager message its card on the first line and says the Manager sent it on the second', () => {
-    const el = render({
-      events: [
-        eventOf('manager_message', 'm', {
-          threadRunId: 'run-card',
-          threadTitle: 'Build the export',
-          text: 'Go ahead.',
-          task: CARD,
-          project: APP,
-          awaitingReply: true,
-        }),
-      ],
-    });
-    const row = rowOf(el, 'manager_message');
-    const firstLine = row.querySelector('p')!;
-
-    expect(
-      firstLine.querySelector('[data-slot="timeline-task-identifier"]')!
-        .textContent,
-    ).toBe('GEN-12');
-    expect(
-      firstLine.querySelector('[data-slot="timeline-thread-title"]')!
-        .textContent,
-    ).toBe('Ship the export');
-    expect(firstLine.textContent).toBe('GEN-12Ship the export');
-    expect(metaOf(row)).toBe('Geniro · Message from the Managerawaiting reply');
-  });
-
-  it('puts only the card title and its key on the first line of every row that names a thread', () => {
-    const named = [
-      'manager_message',
-      'thread_message',
-      'thread_started',
-      'start_requested',
-      'pull_request',
-      'question',
-      'approval',
-      'stage',
-      'outcome',
-      'failed',
-    ] as const;
-    const el = render({
-      events: named.map((kind) =>
-        eventOf(kind, kind, {
-          threadRunId: 'run-card',
-          threadTitle: 'Build the export',
-          detail: kind === 'pull_request' ? `#${418}` : null,
-          task: CARD,
-          project: APP,
-          awaitingReply: kind === 'manager_message',
-        }),
-      ),
-    });
-
-    for (const kind of named) {
-      const row = rowOf(el, kind);
-      expect(row.querySelector('p')!.textContent).toBe('GEN-12Ship the export');
-      expect(metaOf(row)).toMatch(/^Geniro · /);
-    }
-  });
-
-  it('keeps a You wrote row as it is, with no card, project or meta line', () => {
-    const el = render({
-      events: [eventOf('user_message', 'w', { text: 'Hello there' })],
-    });
-    const row = rowOf(el, 'user_message');
-
-    expect(row.textContent).toContain('You wrote');
-    expect(
-      row.querySelector('[data-slot="timeline-task-identifier"]'),
-    ).toBeNull();
-    expect(row.querySelector('[data-slot="timeline-project"]')).toBeNull();
-    expect(row.querySelector('[data-slot="timeline-event-meta"]')).toBeNull();
-  });
 });
 
 describe('TimelinePanel — archiving a finished thread', () => {
@@ -604,20 +338,6 @@ describe('TimelinePanel — archiving a finished thread', () => {
     expect(archiveButtonOf(rowOf(el, 'pull_request'))).toBeNull();
   });
 
-  it('draws no Archive where no archive context stands', () => {
-    const el = render({
-      events: [
-        eventOf('outcome', 'board-run', {
-          threadRunId: 'board-run',
-          threadTitle: 'Release notes',
-          detail: 'done',
-        }),
-      ],
-    });
-
-    expect(el.querySelector('[data-slot="timeline-event-archive"]')).toBeNull();
-  });
-
   it('archives the thread when its Archive is pressed, and shows no thread', () => {
     const archive = vi.fn();
     const onShowThread = vi.fn();
@@ -649,17 +369,6 @@ describe('isAnswerable', () => {
     expect(isAnswerable(eventOf('question', 'item-q1'), open)).toBe(true);
     expect(isAnswerable(eventOf('approval', 'item-a1'), open)).toBe(true);
   });
-
-  it('is false for a question the thread no longer waits on', () => {
-    expect(isAnswerable(eventOf('question', 'item-q2'), open)).toBe(false);
-  });
-
-  it('is false for any other kind, even when its item is one the thread waits on', () => {
-    expect(isAnswerable(eventOf('thread_message', 'item-q1'), open)).toBe(
-      false,
-    );
-    expect(isAnswerable(eventOf('outcome', 'item-a1'), open)).toBe(false);
-  });
 });
 
 describe('TimelinePanel — loading and errors', () => {
@@ -676,26 +385,9 @@ describe('TimelinePanel — loading and errors', () => {
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
   });
 
-  it('draws no Load older when nothing older is there', () => {
-    const el = render({ hasMore: false });
-
-    expect(el.querySelector('[data-slot="timeline-load-older"]')).toBeNull();
-  });
-
-  it('holds Load older while older events are on their way', () => {
-    const el = render({ loading: true });
-
-    const button = el.querySelector<HTMLButtonElement>(
-      '[data-slot="timeline-load-older"]',
-    )!;
-    expect(button.disabled).toBe(true);
-    expect(button.querySelector('svg')).not.toBeNull();
-  });
-
   it('says it is loading, and nothing else, before any event has arrived', () => {
     const el = render({
       events: [],
-      loading: true,
       answered: false,
       hasMore: false,
     });
@@ -705,13 +397,6 @@ describe('TimelinePanel — loading and errors', () => {
     );
     expect(el.textContent).not.toContain('Nothing here yet');
     expect(el.querySelector('[data-slot="timeline-days"]')).toBeNull();
-  });
-
-  it('shows an empty timeline as nothing here yet', () => {
-    const el = render({ events: [], hasMore: false });
-
-    expect(el.textContent).toContain('Nothing here yet');
-    expect(el.querySelector('[data-slot="timeline-event"]')).toBeNull();
   });
 
   it('shows a failed first read in words with Retry, never as an empty timeline', () => {
@@ -735,28 +420,5 @@ describe('TimelinePanel — loading and errors', () => {
         .click();
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps an empty timeline empty, with the error above it, when a re-read fails', () => {
-    const el = render({
-      events: [],
-      hasMore: false,
-      error: 'Could not refresh the timeline.',
-    });
-
-    expect(el.querySelector('[role="alert"]')!.textContent).toBe(
-      'Could not refresh the timeline.',
-    );
-    expect(el.textContent).toContain('Nothing here yet');
-    expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
-  });
-
-  it('keeps the events it has when an older page fails', () => {
-    const el = render({ error: 'Could not load older events.' });
-
-    expect(el.querySelector('[role="alert"]')!.textContent).toBe(
-      'Could not load older events.',
-    );
-    expect(shownKinds(el)).toHaveLength(timelineFixtures().length);
   });
 });

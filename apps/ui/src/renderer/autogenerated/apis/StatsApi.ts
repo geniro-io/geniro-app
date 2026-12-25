@@ -19,6 +19,8 @@ import type {
   LineBaselineRequestDto,
   LineSnapshotAckDto,
   LineSnapshotDto,
+  MemberCommitsAckDto,
+  MemberCommitsDto,
   RestoreTeamVersionDto,
   ScriptTurnsDto,
   TeamFiguresDto,
@@ -61,6 +63,10 @@ export interface StatsApiReadUsageStatsRequest {
 
 export interface StatsApiRecordLineSnapshotRequest {
     lineSnapshotDto: LineSnapshotDto;
+}
+
+export interface StatsApiRecordMemberCommitsRequest {
+    memberCommitsDto: MemberCommitsDto;
 }
 
 export interface StatsApiResolveLineBaselineRequest {
@@ -455,6 +461,53 @@ export class StatsApi extends runtime.BaseAPI {
      */
     async recordLineSnapshot(requestParameters: StatsApiRecordLineSnapshotRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LineSnapshotAckDto> {
         const response = await this.recordLineSnapshotRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async recordMemberCommitsRaw(requestParameters: StatsApiRecordMemberCommitsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MemberCommitsAckDto>> {
+        if (requestParameters['memberCommitsDto'] == null) {
+            throw new runtime.RequiredError(
+                'memberCommitsDto',
+                'Required parameter "memberCommitsDto" was null or undefined when calling recordMemberCommits().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/stats/member-commits`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['memberCommitsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async recordMemberCommits(requestParameters: StatsApiRecordMemberCommitsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MemberCommitsAckDto> {
+        const response = await this.recordMemberCommitsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

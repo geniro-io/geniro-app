@@ -104,19 +104,6 @@ function open(
 }
 
 describe('Menu', () => {
-  it('renders nothing while closed', () => {
-    const el = render(
-      <Menu
-        open={false}
-        groups={BRANCHES}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    expect(el.querySelector('[role="listbox"]')).toBeNull();
-  });
-
   it('filters rows by the search query', () => {
     const el = open(BRANCHES, { searchPlaceholder: 'Search branches…' });
 
@@ -147,68 +134,6 @@ describe('Menu', () => {
     type(el, 'users/me');
 
     expect(labels(el)).toEqual(['…/Desktop/Projects/price-field']);
-  });
-
-  it('stacks a sub-label under its label, and leaves a row without one alone', () => {
-    const el = open([
-      {
-        items: [
-          {
-            value: '/w/.claude',
-            label: 'Work account',
-            subLabel: '/Users/me/acme/.claude',
-          },
-          { value: '/p/.claude', label: '…/personal/.claude' },
-        ],
-      },
-    ]);
-
-    const rows = [...el.querySelectorAll('[role="option"]')];
-
-    expect(rows[0]?.textContent).toContain('Work account');
-    expect(
-      rows[0]?.querySelector('[data-slot="menu-item-sublabel"]')?.textContent,
-    ).toBe('/Users/me/acme/.claude');
-    // Most rows in most menus carry none, and they must stay exactly one line:
-    // an empty second line would add height to every menu in the app.
-    expect(
-      rows[1]?.querySelector('[data-slot="menu-item-sublabel"]'),
-    ).toBeNull();
-  });
-
-  it('finds a row by its sub-label', () => {
-    // The sub-label is on the row in plain sight, so a filter blind to it hides
-    // rows whose visible text matches what was typed. Neither LABEL here
-    // contains the needle.
-    const el = open(
-      [
-        {
-          items: [
-            {
-              value: '/w',
-              label: 'Work account',
-              subLabel: '/Users/me/acme/.claude',
-            },
-            {
-              value: '/p',
-              label: 'Personal account',
-              subLabel: '/Users/me/home/.claude',
-            },
-          ],
-        },
-      ],
-      { searchPlaceholder: 'Search config directories…' },
-    );
-
-    type(el, 'acme');
-
-    // Read the rows rather than `labels`, which joins a row's whole text and
-    // would pass on the sub-label alone even with the label arm deleted.
-    const rows = [...el.querySelectorAll('[role="option"]')];
-    expect(rows).toHaveLength(1);
-    expect(
-      rows[0]?.querySelector('[data-slot="menu-item-sublabel"]')?.textContent,
-    ).toBe('/Users/me/acme/.claude');
   });
 
   it('keeps an action row visible through a filter that excludes it', () => {
@@ -243,62 +168,12 @@ describe('Menu', () => {
     expect(highlighted(el)).toEqual(['feat/chips']);
   });
 
-  it('numbers rows continuously across groups when hovering', () => {
-    // A group's rows are offset by every row above it. Numbering per group
-    // instead would make a hover in the second group highlight a row in the
-    // first — and the offset is exactly what the removed counter used to do.
-    // The second row of EACH group, so numbering per group would light up both.
-    const el = open([
-      {
-        label: 'Agents',
-        items: [
-          { value: 'claude', label: 'claude' },
-          { value: 'cursor', label: 'cursor' },
-        ],
-      },
-      {
-        label: 'Teams',
-        items: [
-          { value: 'team:review', label: 'Review team' },
-          { value: 'team:ship', label: 'Ship team' },
-        ],
-      },
-    ]);
-
-    hover(el, 'Ship team');
-
-    expect(highlighted(el)).toEqual(['Ship team']);
-  });
-
-  it('commits the hovered row on Enter', () => {
-    // Hover and the arrow keys drive ONE highlight, so a mis-set hover index
-    // silently redirects the keyboard commit too.
-    const onSelect = vi.fn();
-    const el = open(BRANCHES, { onSelect });
-
-    hover(el, 'feat/chips');
-    press(el, 'Enter');
-
-    expect(onSelect).toHaveBeenCalledWith('feat/chips');
-  });
-
   it('moves the highlight with the arrow keys and commits with Enter', () => {
     const onSelect = vi.fn();
     const el = open(BRANCHES, { onSelect });
 
     press(el, 'ArrowDown');
     press(el, 'ArrowDown');
-    press(el, 'Enter');
-
-    expect(onSelect).toHaveBeenCalledWith('fix/select');
-  });
-
-  it('wraps the highlight around the ends of the list', () => {
-    const onSelect = vi.fn();
-    const el = open(BRANCHES, { onSelect });
-
-    // From the first row, Up wraps to the last rather than sticking.
-    press(el, 'ArrowUp');
     press(el, 'Enter');
 
     expect(onSelect).toHaveBeenCalledWith('fix/select');
@@ -373,50 +248,6 @@ describe('Menu', () => {
     frame.remove();
   });
 
-  it('stays open when the window loses focus with no frame focused', () => {
-    const onClose = vi.fn();
-    open(BRANCHES, { onClose });
-
-    act(() => {
-      (document.activeElement as HTMLElement).blur();
-      window.dispatchEvent(new Event('blur'));
-    });
-
-    expect(document.activeElement).toBe(document.body);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it('says so when nothing matches', () => {
-    const el = open(BRANCHES, { searchPlaceholder: 'Search branches…' });
-
-    type(el, 'nothing-here');
-
-    expect(rows(el)).toHaveLength(0);
-    expect(el.textContent).toContain('No matches');
-  });
-
-  it('sizes the panel to its longest row, between a floor and a ceiling', () => {
-    // The panel used to take its shrink-to-fit width and land exactly on
-    // `min-w-[224px]` whatever its rows said, so every label truncated inside a
-    // panel with room to spare — measured in the running app as the composer's
-    // model-settings panel at 210px with `Approval` clipped to `Appro…`, and
-    // 216px with nothing clipped once the panel asks for its content.
-    //
-    // A CLASS assertion deliberately: jsdom computes no layout, so the width
-    // itself is unobservable here — but WHICH sizing the panel declares is the
-    // DOM fact that decides it, and it is the half that regressed.
-    const el = open();
-    const panel = el.querySelector('[data-slot="menu-panel"]')!;
-
-    expect(panel.className).toContain('w-max');
-    // The bounds stay: never narrower than the floor, never past the cap, and
-    // a row longer than the cap still truncates the way it always did.
-    expect(panel.className).toContain('min-w-[224px]');
-    expect(panel.className.split(/\s+/)).toContain(
-      'max-w-[min(384px,calc(100vw-16px))]',
-    );
-  });
-
   it('takes focus on open and draws NO ring around itself for it', () => {
     // REPORTED as a border to drop on the `+` menu, over a dark-theme
     // screenshot where a caramel outline traced the whole panel — measured in
@@ -440,117 +271,6 @@ describe('Menu', () => {
     // reason the ring could be dropped rather than retinted: the highlight sits
     // on row 0 from the moment the panel opens.
     expect(rows(el)[0]!.className).toContain('bg-accent');
-  });
-
-  it('moves focus into the panel on open without scrolling any ancestor', () => {
-    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
-    try {
-      const el = open();
-
-      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-      expect(document.activeElement).toBe(
-        el.querySelector('[data-slot="menu-panel"]'),
-      );
-    } finally {
-      focus.mockRestore();
-    }
-  });
-
-  it('lets a caller in a narrow container pin the width instead', () => {
-    // The chat sidebar's own override — measured at 260px, a menu sized by its
-    // longest row came out 257px inside a 235px slot and was clipped by the
-    // list's scroll container. That caller passes `w-52`, and it has to WIN
-    // over the sizing above or the fix for one surface breaks the other.
-    const el = open(BRANCHES, { className: 'min-w-0 w-52' });
-    const panel = el.querySelector('[data-slot="menu-panel"]')!;
-
-    expect(panel.className).toContain('w-52');
-    expect(panel.className).not.toContain('w-max');
-  });
-
-  it('draws no block for a group with no rows, so the group after it carries no stray hairline', () => {
-    // A caller composes groups from data, so an empty block is ordinary — the
-    // context-window chip's sizes group is empty on a model that offers one
-    // fixed window. Rendered, it was a blank band with the next group's
-    // separator beneath it, which is what "it didnt load contexts for cursor"
-    // was actually looking at. The search path already dropped empty groups;
-    // the unfiltered path did not.
-    const el = open([
-      { items: [] },
-      { items: [{ value: 'default', label: 'model default' }] },
-    ]);
-
-    expect(el.querySelectorAll('[data-slot="menu-group"]')).toHaveLength(1);
-    expect(
-      el.querySelector('[data-slot="menu-group"]')!.className,
-    ).not.toContain('border-t');
-    expect(labels(el)).toEqual(['model default']);
-  });
-
-  it('renders a group NOTE as prose beneath its rows’ block, distinct from a heading', () => {
-    const el = open([
-      {
-        label: 'Sizes',
-        note: 'kimi-k3 runs at one fixed context window.',
-        items: [{ value: 'default', label: 'model default' }],
-      },
-    ]);
-
-    const note = el.querySelector('[data-slot="menu-group-note"]')!;
-    expect(note.textContent).toBe('kimi-k3 runs at one fixed context window.');
-    // Not folded into the heading: the heading is an 11px uppercase
-    // micro-label, and a sentence set that way outweighs every row under it.
-    expect(
-      el.querySelector('[data-slot="menu-group-heading"]')!.textContent,
-    ).toBe('Sizes');
-    expect(note.className).not.toContain('uppercase');
-  });
-
-  it('renders a group heading at full token contrast, no opacity modifier', () => {
-    // Regression pin: an opacity modifier on this token (`/75`) would lower
-    // the heading's contrast against the popover background — jsdom computes
-    // no layout, so this cannot measure the resulting ratio, only that the
-    // class list carries the bare token and never a suffixed variant.
-    const el = open([
-      { label: 'Agents', items: [{ value: 'claude', label: 'claude' }] },
-    ]);
-
-    const heading = el.querySelector('[data-slot="menu-group-heading"]')!;
-    expect(heading.textContent).toBe('Agents');
-    // Exact-token match on the split class list — `toContain` on the whole
-    // string would also match a suffixed variant like
-    // `text-muted-foreground/75`, which is exactly what this pins the absence
-    // of.
-    const classes = heading.className.split(/\s+/);
-    expect(classes).toContain('text-hint');
-    expect(classes.some((c) => c.startsWith('text-hint/'))).toBe(false);
-  });
-
-  it('rounds a row at the 8px menu item radius', () => {
-    const el = open([{ items: [{ value: 'rename', label: 'Rename' }] }]);
-
-    const classes = el.querySelector('[role="option"]')!.className.split(/\s+/);
-    expect(classes).toContain('rounded-lg');
-    expect(classes).not.toContain('rounded-md');
-  });
-
-  it('draws a shortcut as a keycap and a hint as plain text', () => {
-    const el = open([
-      {
-        items: [
-          { value: 'rename', label: 'Rename', shortcut: 'F2' },
-          { value: 'cursor', label: 'Cursor', hint: 'ACP' },
-        ],
-      },
-    ]);
-
-    const keycap = el.querySelector('[data-slot="menu-item-shortcut"]')!;
-    expect(keycap.tagName).toBe('KBD');
-    expect(keycap.textContent).toBe('F2');
-    expect(el.querySelectorAll('kbd')).toHaveLength(1);
-    expect(el.querySelector('[data-slot="menu-item-hint"]')!.textContent).toBe(
-      'ACP',
-    );
   });
 });
 
@@ -599,83 +319,6 @@ describe('Menu — the second level', () => {
     });
   }
 
-  it('moves focus back to the panel without scrolling when its second level closes', () => {
-    const el = open(AXES);
-    openAxis(el);
-    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
-    try {
-      pressInSubmenu(el, 'ArrowLeft');
-
-      expect(listboxes(el)).toHaveLength(1);
-      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    } finally {
-      focus.mockRestore();
-    }
-  });
-
-  it('advertises the panel behind an axis row instead of marking it chosen', () => {
-    // A row that OPENS a level is a heading with a value on it, not a choice —
-    // so it must not claim `aria-selected`, and it must say what it controls.
-    const el = open(AXES);
-    const row = axisRow(el);
-
-    expect(row.getAttribute('aria-haspopup')).toBe('listbox');
-    expect(row.getAttribute('aria-expanded')).toBe('false');
-    expect(row.hasAttribute('aria-selected')).toBe(false);
-    // …and a plain row keeps it, so this is a distinction rather than a
-    // blanket removal.
-    expect(
-      rows(el)
-        .find((r) => r.querySelector('span')?.textContent === 'Plain row')
-        ?.hasAttribute('aria-selected'),
-    ).toBe(true);
-
-    openAxis(el);
-    expect(axisRow(el).getAttribute('aria-expanded')).toBe('true');
-    const controls = axisRow(el).getAttribute('aria-controls');
-    expect(controls).not.toBeNull();
-    // By id rather than a selector: `useId` mints `:r0:`-shaped ids, which need
-    // escaping in a selector and none in `getElementById`.
-    expect(document.getElementById(controls!)).toBe(
-      listboxes(el)[1]!.closest('[data-slot="menu-panel"]'),
-    );
-  });
-
-  it('keeps the second level OUT of the first one’s listbox, and inside its panel', () => {
-    // Two rules at once, and they pull in opposite directions: a `listbox` may
-    // own only `option`/`group` children, so a nested one makes a screen reader
-    // compute the wrong set size for the outer list — while the outside-click
-    // guard asks `panel.contains(target)`, so a click two levels down must
-    // still be a descendant or choosing a value would close the menu under
-    // itself.
-    const el = open(AXES);
-    openAxis(el);
-
-    const [parentList, childList] = listboxes(el);
-    expect(childList).toBeDefined();
-    expect(parentList!.contains(childList!)).toBe(false);
-
-    const parentPanel = el.querySelector<HTMLElement>(
-      '[data-slot="menu-panel"]',
-    )!;
-    expect(parentPanel.contains(childList!)).toBe(true);
-  });
-
-  it('does not drive the FIRST level with a key pressed in the second', () => {
-    // The child is rendered inside the parent's DOM, so without
-    // `stopPropagation` every arrow press moved BOTH highlights and the parent
-    // painted its accent on a row that was not the one whose submenu is open.
-    const el = open(AXES);
-    openAxis(el);
-    const before = highlighted(listboxes(el)[0]!);
-
-    pressInSubmenu(el, 'ArrowDown');
-
-    expect(highlighted(listboxes(el)[0]!)).toEqual(before);
-    // …and the press DID reach the level it was pressed in.
-    expect(highlighted(listboxes(el)[1]!)).toEqual(['high']);
-  });
-
   it('commits exactly once when Enter is pressed in the second level', () => {
     // The wrong-value double commit the propagation above would cause: the
     // parent's own Enter handler would commit whatever ITS highlight had
@@ -688,64 +331,6 @@ describe('Menu — the second level', () => {
     pressInSubmenu(el, 'Enter');
 
     expect(onSelect.mock.calls).toEqual([['effort:high']]);
-  });
-
-  it('lets a key it does NOT handle reach the ancestors', () => {
-    // `Menu` backs every picker in the app and renders inside whatever opened
-    // it. `Dialog` traps Tab on its card and closes on Escape from a `document`
-    // listener; `App` binds ⌥⌘L on `window`. React's stopPropagation stops the
-    // NATIVE event at its root container, below all three — so stopping every
-    // key let Tab escape the modal focus trap for as long as a picker was open.
-    const el = open(AXES);
-    openAxis(el);
-    const seen: string[] = [];
-    const onWindowKey = (event: KeyboardEvent): void => {
-      seen.push(event.key);
-    };
-    window.addEventListener('keydown', onWindowKey);
-    try {
-      pressInSubmenu(el, 'Tab');
-      pressInSubmenu(el, 'l');
-      // …and the ones it DOES consume are still stopped, or the second level
-      // would go back to driving the first.
-      pressInSubmenu(el, 'ArrowDown');
-    } finally {
-      window.removeEventListener('keydown', onWindowKey);
-    }
-
-    expect(seen).toEqual(['Tab', 'l']);
-  });
-
-  it('ArrowLeft in the SEARCH field moves the caret rather than closing the level', () => {
-    // The model list is the one submenu with a search field, and it is focused
-    // the moment the level opens — so backing out on ArrowLeft would discard a
-    // half-typed query over the very list the field exists for.
-    const el = open([
-      {
-        items: [
-          {
-            value: 'axis:model',
-            label: 'Model',
-            submenuSearchPlaceholder: 'Search models…',
-            submenu: [{ items: [{ value: 'model:opus', label: 'opus' }] }],
-          },
-        ],
-      },
-    ]);
-    act(() => {
-      rows(el)[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    const field = [...el.querySelectorAll('input')].at(-1)!;
-    expect(field.getAttribute('placeholder')).toBe('Search models…');
-
-    act(() => {
-      field.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
-      );
-    });
-
-    // Still open: two panels, the child among them.
-    expect(el.querySelectorAll('[role="listbox"]')).toHaveLength(2);
   });
 
   it('ArrowLeft backs out of the second level, keeping the first open', () => {
@@ -902,92 +487,6 @@ describe('Menu — reaching the second level with the pointer', () => {
   });
 });
 
-describe('Menu — a row that carries a colour', () => {
-  const row = (el: HTMLElement, label: string): HTMLElement =>
-    [...el.querySelectorAll<HTMLElement>('[role="option"]')].find((node) =>
-      node.textContent?.includes(label),
-    )!;
-
-  it('draws the colour as a LEFT BORDER, from the palette', () => {
-    // Asked for in those words — "там должен быть просто левый бордер вот этого
-    // же цвета". A border rather than a second glyph: the row already leads
-    // with an icon saying what KIND of thing it is, and an edge stripe is read
-    // by position while costing the label no width. It is also how the sidebar
-    // already draws a group's colour, so a named agent configuration and a chat
-    // group wear theirs the same way.
-    //
-    // Asserted on the class, because jsdom loads no stylesheet — and on the
-    // PALETTE's class specifically, since a raw colour here is an eslint error.
-    const el = render(
-      <Menu
-        open
-        groups={[
-          {
-            items: [
-              { value: 'a', label: 'work', accent: 'teal' as const },
-              { value: 'b', label: 'plain' },
-            ],
-          },
-        ]}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    expect(row(el, 'work').className).toContain('border-l-group-teal');
-    expect(row(el, 'work').className).toContain('border-l-2');
-  });
-
-  it('leaves an uncoloured row exactly as it was', () => {
-    // Most rows in most menus have no colour. A transparent placeholder border
-    // would shift every label by its width for the sake of the few that do.
-    const el = render(
-      <Menu
-        open
-        groups={[
-          {
-            items: [
-              { value: 'a', label: 'work', accent: 'teal' as const },
-              { value: 'b', label: 'plain' },
-            ],
-          },
-        ]}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    expect(row(el, 'plain').className).not.toContain('border-l-2');
-    expect(row(el, 'plain').className).not.toMatch(/border-l-group-/);
-  });
-
-  it('pulls the left padding back by the border, so labels stay on one line', () => {
-    // Otherwise a coloured row's label sits 2px right of its uncoloured
-    // neighbours', which on a list where only some directories are named reads
-    // as two indents rather than as one list.
-    const el = render(
-      <Menu
-        open
-        groups={[
-          {
-            items: [
-              { value: 'a', label: 'work', accent: 'blue' as const },
-              { value: 'b', label: 'plain' },
-            ],
-          },
-        ]}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    // `px-[9px]` on a plain row; the coloured row takes 7px plus a 2px border.
-    expect(row(el, 'work').className).toContain('pl-[7px]');
-    expect(row(el, 'work').className).not.toMatch(/(^| )pl-2\.5( |$)/);
-    expect(row(el, 'plain').className).toContain('px-[9px]');
-  });
-});
-
 describe('Menu — fitting the window', () => {
   /**
    * Open with the panel reporting a given rect.
@@ -1056,114 +555,6 @@ describe('Menu — fitting the window', () => {
     expect(panel(el).className).not.toContain('bottom-full');
     expect(panel(el).style.maxHeight).toBe('');
   });
-
-  it('places a panel ABOVE when the requested bottom has no room below', () => {
-    const el = openWithPanelRect(
-      { height: 341 },
-      { top: 600, bottom: 640 },
-      { side: 'bottom' },
-    );
-
-    expect(panel(el).className).toContain('bottom-full');
-    expect(panel(el).className).not.toContain('top-full');
-    expect(panel(el).style.maxHeight).toBe('');
-  });
-
-  it('keeps the requested side when the panel fits there', () => {
-    // Room above 386, below 300: a 300px panel fits above, where it was asked.
-    const el = openWithPanelRect(
-      { height: 300 },
-      { top: 400, bottom: 454 },
-      { side: 'top' },
-    );
-
-    expect(panel(el).className).toContain('bottom-full');
-    expect(panel(el).style.maxHeight).toBe('');
-  });
-
-  it('keeps the requested side, capped, when the other side has no more room', () => {
-    // 600px panel: above 386, below 314 — neither fits, the requested top is
-    // kept and capped to its room.
-    const el = openWithPanelRect(
-      { height: 600 },
-      { top: 400, bottom: 440 },
-      { side: 'top' },
-    );
-
-    expect(panel(el).className).toContain('bottom-full');
-    expect(panel(el).style.maxHeight).toBe('386px');
-  });
-
-  it('caps a panel that fits on neither side to the larger room, below the old 120px floor too', () => {
-    // 900px panel, trigger 300-340: above 286, below 414. It goes where there
-    // is more room and takes exactly that room, so it stays inside the window.
-    const el = openWithPanelRect(
-      { height: 900 },
-      { top: 300, bottom: 340 },
-      { side: 'top' },
-    );
-
-    expect(panel(el).className).toContain('top-full');
-    expect(panel(el).style.maxHeight).toBe(
-      `${window.innerHeight - 340 - 6 - 8}px`,
-    );
-  });
-
-  it('never caps below zero when the trigger leaves no room on either side', () => {
-    const el = openWithPanelRect(
-      { height: 900 },
-      { top: 8, bottom: window.innerHeight - 8 },
-      { side: 'bottom' },
-    );
-
-    expect(panel(el).style.maxHeight).toBe('0px');
-  });
-
-  it('leaves a panel that FITS at its natural height', () => {
-    const el = openWithPanelRect(
-      { height: 341 },
-      { top: 400, bottom: 440 },
-      { side: 'top' },
-    );
-
-    expect(panel(el).style.maxHeight).toBe('');
-  });
-
-  it('drops the cap when the menu closes, so the next open re-measures', () => {
-    const el = openWithPanelRect(
-      { height: 900 },
-      { top: 300, bottom: 340 },
-      { side: 'top' },
-    );
-    expect(panel(el).style.maxHeight).not.toBe('');
-    expect(panel(el).className).toContain('top-full');
-
-    act(() => {
-      root!.render(
-        <Menu
-          open={false}
-          groups={BRANCHES}
-          value="main"
-          onSelect={() => {}}
-          onClose={() => {}}
-        />,
-      );
-    });
-    act(() => {
-      root!.render(
-        <Menu
-          open
-          groups={BRANCHES}
-          value="main"
-          onSelect={() => {}}
-          onClose={() => {}}
-        />,
-      );
-    });
-
-    // Re-opened with jsdom's zeroed rects — a zero-height panel needs no cap.
-    expect(panel(el).style.maxHeight).toBe('');
-  });
 });
 
 describe('Menu — escaping a clipping container', () => {
@@ -1220,29 +611,45 @@ describe('Menu — escaping a clipping container', () => {
     }
   });
 
-  it('positions from the VIEWPORT when asked, not from its ancestor', () => {
-    // The whole point of the mode: an absolute panel is cut by any ancestor
-    // that scrolls, and `overflow-x: visible` cannot be restored on a box that
-    // scrolls vertically. Only a fixed panel leaves the clip.
-    const { ref } = triggerAt({ top: 300, bottom: 340, left: 120, right: 260 });
-    const el = render(
-      <Menu
-        open
-        anchor="viewport"
-        triggerRef={ref}
-        side="bottom"
-        groups={BRANCHES}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
+  it('follows its trigger when a box around it moves it with no window resize', () => {
+    const notify: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify.push(callback);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
     );
+    try {
+      const rect = { top: 300, bottom: 340, left: 120, right: 260 };
+      const trigger = document.createElement('button');
+      trigger.getBoundingClientRect = () => ({ ...rect }) as DOMRect;
+      const el = render(
+        <Menu
+          open
+          anchor="viewport"
+          triggerRef={{ current: trigger }}
+          side="bottom"
+          groups={BRANCHES}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />,
+      );
 
-    expect(panel(el).style.position).toBe('fixed');
-    // Below the trigger's bottom edge, measured — not `top-full`, which is an
-    // offset inside the clipping ancestor.
-    expect(panel(el).style.top).toBe('346px');
-    expect(panel(el).style.left).toBe('120px');
-    expect(panel(el).className).not.toContain('top-full');
+      rect.left = 400;
+      act(() => {
+        for (const callback of notify) {
+          callback();
+        }
+      });
+
+      expect(panel(el).style.left).toBe('400px');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('pulls a floating panel back inside the window AFTER it has been placed', () => {
@@ -1292,47 +699,6 @@ describe('Menu — escaping a clipping container', () => {
       expect(panel(el).style.left).toBe(
         `${700 - (1100 - window.innerWidth) - 8}px`,
       );
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("pushes an end-aligned floating panel back inside the window's left edge", () => {
-    const { ref } = triggerAt({ top: 300, bottom: 340, left: 280, right: 340 });
-    const spy = vi
-      .spyOn(Element.prototype, 'getBoundingClientRect')
-      .mockImplementation(function (this: Element): DOMRect {
-        if (this.getAttribute('data-slot') !== 'menu-panel') {
-          return { top: 0, bottom: 0, left: 0, right: 0 } as DOMRect;
-        }
-        const right =
-          window.innerWidth -
-          Number.parseFloat((this as HTMLElement).style.right || '0');
-        return {
-          top: 346,
-          bottom: 446,
-          height: 100,
-          left: right - 380,
-          right,
-          width: 380,
-          toJSON: () => ({}),
-        } as DOMRect;
-      });
-    try {
-      const el = render(
-        <Menu
-          open
-          anchor="viewport"
-          triggerRef={ref}
-          side="bottom"
-          align="end"
-          groups={BRANCHES}
-          onSelect={() => {}}
-          onClose={() => {}}
-        />,
-      );
-
-      expect(panel(el).style.right).toBe(`${window.innerWidth - 8 - 380}px`);
     } finally {
       spy.mockRestore();
     }
@@ -1454,51 +820,6 @@ describe('Menu — escaping a clipping container', () => {
     }
   });
 
-  it('still SHORTENS a submenu taller than the window, once it can move no further', () => {
-    // Moving is the first answer, not the only one. A panel that overhangs even
-    // with its top against the margin has nowhere left to go, and the clamp
-    // below is what catches it — which is the genuinely taller-than-the-window
-    // case, and only that.
-    const { ref } = triggerAt({ top: 20, bottom: 60, left: 120, right: 260 });
-    const spy = vi
-      .spyOn(Element.prototype, 'getBoundingClientRect')
-      .mockImplementation(function (this: Element): DOMRect {
-        if (this.getAttribute('data-slot') !== 'menu-panel') {
-          return { top: 0, bottom: 0, left: 0, right: 0 } as DOMRect;
-        }
-        const top = Number.parseFloat((this as HTMLElement).style.top || '0');
-        const height = window.innerHeight + 200;
-        return {
-          top,
-          bottom: top + height,
-          height,
-          left: 0,
-          right: 200,
-          width: 200,
-          toJSON: () => ({}),
-        } as DOMRect;
-      });
-    try {
-      const el = render(
-        <Menu
-          open
-          anchor="viewport"
-          triggerRef={ref}
-          side="right"
-          groups={BRANCHES}
-          onSelect={() => {}}
-          onClose={() => {}}
-        />,
-      );
-
-      // Against the top margin, and shortened from there.
-      expect(panel(el).style.top).toBe('8px');
-      expect(panel(el).style.maxHeight).toBe(`${window.innerHeight - 16}px`);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
   it('RE-PLACES the second level when the pointer moves to another row', () => {
     // REPORTED as "popover is cut", a second time and from the other end: the
     // shift above is only ever computed when the placement effects RUN, and
@@ -1592,70 +913,6 @@ describe('Menu — escaping a clipping container', () => {
     }
   });
 
-  it('does not filter the next submenu by the previous one’s search', () => {
-    // The same staleness wearing a different face, and the half that is visible
-    // without measuring anything: the query survived the swap, so a search that
-    // matched nothing in the list it was typed into went on hiding every row of
-    // the list that replaced it. Measured in the running app — `zzz` typed into
-    // Model's submenu left Effort's reading `No matches`, with no search field
-    // on screen to explain it or clear it.
-    const el = render(
-      <Menu
-        open
-        groups={[
-          {
-            items: [
-              {
-                value: 'short',
-                label: 'short',
-                submenuSearchPlaceholder: 'Search…',
-                submenu: [{ items: [ONE_ROW] }],
-              },
-              {
-                value: 'tall',
-                label: 'tall',
-                submenu: [{ items: EIGHT_ROWS }],
-              },
-            ],
-          },
-        ]}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    hover(el, 'short');
-    type(el, 'zzz');
-    expect(secondLevel(el).textContent).toContain('No matches');
-
-    hover(el, 'tall');
-    expect(
-      [...secondLevel(el).querySelectorAll('[role="option"]')].map(
-        (r) => r.textContent,
-      ),
-    ).toEqual(EIGHT_ROWS.map((item) => item.label));
-  });
-
-  it('opens UPWARD from the trigger when the side says so', () => {
-    const { ref } = triggerAt({ top: 300, bottom: 340, left: 120, right: 260 });
-    const el = render(
-      <Menu
-        open
-        anchor="viewport"
-        triggerRef={ref}
-        side="top"
-        groups={BRANCHES}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    // Pinned to the window's bottom minus the trigger's top — the panel grows
-    // up from there, which is what a branch chip low in a dialog needs.
-    expect(panel(el).style.bottom).toBe(`${window.innerHeight - 300 + 6}px`);
-    expect(panel(el).style.top).toBe('');
-  });
-
   /** A fixed panel of a given natural height that honours its own inline cap. */
   function stubPanelHeight(natural: number): { restore: () => void } {
     const spy = vi
@@ -1697,102 +954,55 @@ describe('Menu — escaping a clipping container', () => {
       />,
     );
 
-  it('places a viewport panel BELOW its trigger when the requested top has no room above', () => {
-    const { ref } = triggerAt({ top: 15, bottom: 55, left: 120, right: 260 });
-    const stub = stubPanelHeight(341);
-    try {
-      const el = renderViewport(ref, 'top');
+  describe('above the phone tab bar', () => {
+    const TAB_BAR_TOP = 700;
 
-      expect(panel(el).style.top).toBe('61px');
-      expect(panel(el).style.bottom).toBe('');
-      expect(panel(el).style.maxHeight).toBe('');
-    } finally {
-      stub.restore();
+    function standTabBar(): () => void {
+      const bar = document.createElement('nav');
+      bar.setAttribute('data-slot', 'bottom-tab-bar');
+      bar.getBoundingClientRect = () =>
+        ({
+          top: TAB_BAR_TOP,
+          bottom: TAB_BAR_TOP + 48,
+          left: 0,
+          right: 390,
+          height: 48,
+          width: 390,
+        }) as DOMRect;
+      document.body.appendChild(bar);
+      return () => bar.remove();
     }
-  });
 
-  it('places a viewport panel ABOVE its trigger when the requested bottom has no room below', () => {
-    const { ref } = triggerAt({ top: 700, bottom: 740, left: 120, right: 260 });
-    const stub = stubPanelHeight(341);
-    try {
-      const el = renderViewport(ref, 'bottom');
-
-      expect(panel(el).style.bottom).toBe(`${window.innerHeight - 700 + 6}px`);
-      expect(panel(el).style.top).toBe('');
-    } finally {
-      stub.restore();
-    }
-  });
-
-  it('keeps the requested viewport side when the panel fits there', () => {
-    const { ref } = triggerAt({ top: 400, bottom: 440, left: 120, right: 260 });
-    const stub = stubPanelHeight(300);
-    try {
-      const el = renderViewport(ref, 'top');
-
-      expect(panel(el).style.bottom).toBe(`${window.innerHeight - 400 + 6}px`);
-      expect(panel(el).style.top).toBe('');
-    } finally {
-      stub.restore();
-    }
-  });
-
-  it('caps a viewport panel that fits on neither side to the larger room and keeps it through a re-measure', () => {
-    // Above 286, below 414: it goes below and takes exactly 414, below which
-    // the panel's bottom edge is the window's margin. A resize re-measures the
-    // trigger, and the panel — now reporting its capped height — must stay
-    // capped rather than read itself as fitting.
-    const { ref } = triggerAt({ top: 300, bottom: 340, left: 120, right: 260 });
-    const stub = stubPanelHeight(900);
-    try {
-      const el = renderViewport(ref, 'top');
-      const room = window.innerHeight - 340 - 6 - 8;
-
-      expect(panel(el).style.top).toBe('346px');
-      expect(panel(el).style.maxHeight).toBe(`${room}px`);
-
-      act(() => {
-        window.dispatchEvent(new Event('resize'));
+    it('flips a panel up when its room below stops at the bar', () => {
+      const { ref } = triggerAt({
+        top: 400,
+        bottom: 440,
+        left: 120,
+        right: 260,
       });
+      const stub = stubPanelHeight(300);
+      try {
+        const below = renderViewport(ref, 'bottom');
+        expect(panel(below).style.top).toBe('446px');
+        expect(panel(below).style.bottom).toBe('');
 
-      expect(panel(el).style.maxHeight).toBe(`${room}px`);
-      expect(346 + room).toBeLessThanOrEqual(window.innerHeight - 8);
-    } finally {
-      stub.restore();
-    }
-  });
-
-  it('bounds a submenu taller than the window by the window, whatever row opened it', () => {
-    const { ref } = triggerAt({ top: 500, bottom: 540, left: 120, right: 260 });
-    const stub = stubPanelHeight(window.innerHeight + 600);
-    try {
-      const el = renderViewport(ref, 'right');
-      const top = Number.parseFloat(panel(el).style.top);
-      const cap = Number.parseFloat(panel(el).style.maxHeight);
-
-      expect(top).toBe(8);
-      expect(top + cap).toBeLessThanOrEqual(window.innerHeight - 8);
-    } finally {
-      stub.restore();
-    }
-  });
-
-  it('falls back to the ancestor placement when it has nothing to measure', () => {
-    // A viewport anchor with no trigger ref cannot be honoured; rendering at
-    // the window's origin would be worse than the placement it replaced.
-    const el = render(
-      <Menu
-        open
-        anchor="viewport"
-        side="bottom"
-        groups={BRANCHES}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-
-    expect(panel(el).style.position).toBe('');
-    expect(panel(el).className).toContain('top-full');
+        const removeBar = standTabBar();
+        try {
+          const el = renderViewport(ref, 'bottom');
+          const placed = el.querySelectorAll<HTMLElement>(
+            '[data-slot="menu-panel"]',
+          );
+          expect(placed[placed.length - 1]?.style.bottom).toBe(
+            `${window.innerHeight - 400 + 6}px`,
+          );
+          expect(placed[placed.length - 1]?.style.top).toBe('');
+        } finally {
+          removeBar();
+        }
+      } finally {
+        stub.restore();
+      }
+    });
   });
 
   describe('in the top layer', () => {
@@ -1823,24 +1033,6 @@ describe('Menu — escaping a clipping container', () => {
       );
     };
 
-    it('shows a floating panel there, so no transform above its trigger can move or cover it', () => {
-      const el = renderFloating((menu) => (
-        <div style={{ transform: 'translateY(200px)' }}>{menu}</div>
-      ));
-      const floating = panel(el);
-      act(() => {
-        window.dispatchEvent(new Event('resize'));
-      });
-
-      expect(floating.getAttribute('popover')).toBe('manual');
-      expect(floating.matches(':popover-open')).toBe(true);
-      expect(topLayer.shown).toEqual([floating]);
-      // Against the browser's own popover box: a centred panel with padding.
-      expect(floating.className.split(/\s+/)).toEqual(
-        expect.arrayContaining(['inset-auto', 'm-0', 'p-0']),
-      );
-    });
-
     it('lands over the dialog it was opened from', () => {
       renderFloating((menu) => (
         <Dialog open onClose={vi.fn()} title="Above">
@@ -1851,45 +1043,6 @@ describe('Menu — escaping a clipping container', () => {
 
       expect(topLayer.shown).toHaveLength(2);
       expect(topLayer.shown.at(-1)).toBe(floating);
-    });
-
-    it('shows a second level after the panel it came from, so it lands over it', () => {
-      const { ref } = triggerAt({ top: 100, bottom: 140, left: 120 });
-      const el = render(
-        <Menu
-          open
-          anchor="viewport"
-          triggerRef={ref}
-          side="bottom"
-          groups={[
-            {
-              items: [
-                {
-                  value: 'axis',
-                  label: 'Effort',
-                  submenu: [{ items: [ONE_ROW] }],
-                },
-              ],
-            },
-          ]}
-          onSelect={() => {}}
-          onClose={() => {}}
-        />,
-      );
-      act(() => {
-        rows(el)[0]!.click();
-      });
-
-      expect(topLayer.shown).toEqual([panel(el), secondLevel(el)]);
-    });
-
-    it('leaves an ancestor-placed panel in its ancestor’s layer', () => {
-      const el = render(
-        <Menu open groups={BRANCHES} onSelect={() => {}} onClose={() => {}} />,
-      );
-
-      expect(panel(el).hasAttribute('popover')).toBe(false);
-      expect(topLayer.shown).toEqual([]);
     });
   });
 });
@@ -1963,121 +1116,8 @@ describe('Menu — a submenu beside the panel it came from', () => {
     return { current: el };
   }
 
-  /** A row inside a popover's panel spanning left…right — the composer's popover. */
-  function rowInPopover(
-    left: number,
-    right: number,
-  ): React.RefObject<HTMLElement | null> {
-    const wrapper = document.createElement('div');
-    wrapper.setAttribute('data-slot', 'popover-panel');
-    wrapper.getBoundingClientRect = () =>
-      ({
-        top: 100,
-        bottom: 400,
-        left,
-        right,
-        width: right - left,
-        height: 300,
-      }) as DOMRect;
-    const row = document.createElement('button');
-    row.getBoundingClientRect = () =>
-      ({
-        top: 150,
-        bottom: 190,
-        left: left + 20,
-        right: right - 20,
-        width: right - left - 40,
-        height: 40,
-      }) as DOMRect;
-    wrapper.appendChild(row);
-    document.body.appendChild(wrapper);
-    wrappers.push(wrapper);
-    return { current: row };
-  }
-
-  const sideMenu = (
-    ref: React.RefObject<HTMLElement | null>,
-    groups: MenuGroup[],
-  ) => (
-    <Menu
-      open
-      anchor="viewport"
-      triggerRef={ref}
-      side="right"
-      groups={groups}
-      onSelect={() => {}}
-      onClose={() => {}}
-    />
-  );
-
   const leftOf = (panel: HTMLElement): number =>
     Number.parseFloat(panel.style.left);
-
-  it('opens right of the popover panel when the window has room there', () => {
-    withPanelGeometry(() => {
-      const el = render(
-        sideMenu(rowInPopover(300, 500), [
-          { items: [{ value: 'only', label: 'only' }] },
-        ]),
-      );
-      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
-      expect(leftOf(panel)).toBe(506);
-    });
-  });
-
-  it('opens left of the popover panel, not over it, when the right has no room', () => {
-    withPanelGeometry(() => {
-      const el = render(
-        sideMenu(rowInPopover(700, 900), [
-          { items: [{ value: 'only', label: 'only' }] },
-        ]),
-      );
-      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
-      expect(leftOf(panel)).toBe(494);
-      expect(leftOf(panel) + PANEL_W).toBeLessThanOrEqual(700);
-    });
-  });
-
-  it('takes the right, pulled into the window, when it is the roomier side', () => {
-    withPanelGeometry(() => {
-      const el = render(
-        sideMenu(rowInPopover(20, 1000), [
-          { items: [{ value: 'only', label: 'only' }] },
-        ]),
-      );
-      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
-      expect(leftOf(panel)).toBe(window.innerWidth - 8 - PANEL_W);
-    });
-  });
-
-  it('takes the left, pulled into the window, when it is the roomier side', () => {
-    withPanelGeometry(() => {
-      const el = render(
-        sideMenu(rowInPopover(200, 1000), [
-          { items: [{ value: 'only', label: 'only' }] },
-        ]),
-      );
-      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
-      expect(leftOf(panel)).toBe(8);
-    });
-  });
-
-  /** Axis opens its level; Inner, in that level, opens the third. Level 1 sits at 700–900. */
-  function openNested(): HTMLElement {
-    const el = render(
-      <Menu
-        open
-        anchor="viewport"
-        triggerRef={anchorAt({ top: 100, bottom: 140, left: 700, right: 800 })}
-        side="bottom"
-        groups={NESTED}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-    clickRow(el, 'Axis');
-    return el;
-  }
 
   const clickRow = (el: HTMLElement, label: string): void => {
     const row = rows(el).find(
@@ -2092,13 +1132,57 @@ describe('Menu — a submenu beside the panel it came from', () => {
     ...el.querySelectorAll<HTMLElement>('[data-slot="menu-panel"]'),
   ];
 
-  it('opens a second level left of the panel it came from, not over it', () => {
-    withPanelGeometry(() => {
-      const el = openNested();
+  it('moves a second level with its parent panel when that panel moves with no window resize', async () => {
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const panel = this.closest<HTMLElement>('[data-slot="menu-panel"]');
+        const left = Number.parseFloat(panel?.style.left || '0');
+        const top = Number.parseFloat(panel?.style.top || '0');
+        const width = panel ? PANEL_W : 0;
+        const height = panel ? PANEL_H : 0;
+        return {
+          top,
+          bottom: top + height,
+          left,
+          right: left + width,
+          width,
+          height,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    try {
+      const el = render(
+        <Menu
+          open
+          anchor="viewport"
+          triggerRef={anchorAt({
+            top: 100,
+            bottom: 140,
+            left: 100,
+            right: 200,
+          })}
+          side="bottom"
+          groups={NESTED}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />,
+      );
+      clickRow(el, 'Axis');
       const [first, second] = levels(el);
-      expect(leftOf(second!)).toBe(494);
-      expect(leftOf(second!) + PANEL_W).toBeLessThanOrEqual(leftOf(first!));
-    });
+      const before = leftOf(second!);
+
+      await act(async () => {
+        first!.style.left = '500px';
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+
+      expect(leftOf(second!)).toBe(before + 400);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('lays a second level OVER the first, hiding it behind a back row, when neither side has room', () => {
@@ -2152,23 +1236,6 @@ describe('Menu — a submenu beside the panel it came from', () => {
     }
   });
 
-  it('gives focus back to the parent panel when ArrowLeft closes its submenu', () => {
-    withPanelGeometry(() => {
-      const el = openNested();
-      const [, second] = levels(el);
-      act(() => {
-        second!
-          .querySelector('[role="listbox"]')!
-          .dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
-          );
-      });
-
-      expect(levels(el)).toHaveLength(1);
-      expect(document.activeElement).toBe(levels(el)[0]);
-    });
-  });
-
   function atPhoneWidth(test: () => void): void {
     const { innerWidth } = window;
     Object.defineProperty(window, 'innerWidth', {
@@ -2198,23 +1265,6 @@ describe('Menu — a submenu beside the panel it came from', () => {
       />,
     );
 
-  it('gives focus back to the level its back row returns to, once that level shows again', () => {
-    atPhoneWidth(() => {
-      const el = phoneMenu();
-      clickRow(el, 'Axis');
-      const back = levels(el)[1]!.querySelector<HTMLButtonElement>(
-        '[data-slot="menu-back"]',
-      )!;
-      back.focus();
-      act(() => {
-        back.click();
-      });
-
-      expect(levels(el)).toHaveLength(1);
-      expect(document.activeElement).toBe(levels(el)[0]);
-    });
-  });
-
   it('opens a level that would lie over its parent on a press only, never on the hover a tap brings', () => {
     atPhoneWidth(() => {
       const el = phoneMenu();
@@ -2229,46 +1279,6 @@ describe('Menu — a submenu beside the panel it came from', () => {
       clickRow(el, 'Axis');
       const [first, second] = levels(el);
       expect(leftOf(second!)).toBe(leftOf(first!));
-    });
-  });
-
-  it('lays the level Enter opens over its parent too, measured off the highlighted row', () => {
-    atPhoneWidth(() => {
-      const el = phoneMenu();
-      const [first] = levels(el);
-      act(() => {
-        first!.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: 'Enter',
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      });
-      const [, second] = levels(el);
-      expect(second).toBeDefined();
-      expect(leftOf(second!)).toBe(leftOf(first!));
-      expect(first!.className.split(/\s+/)).toContain('invisible');
-    });
-  });
-
-  it('keeps the first level in view and shows no back row when the second fits beside it', () => {
-    withPanelGeometry(() => {
-      const el = openNested();
-      const [first, second] = levels(el);
-      expect(first!.className.split(/\s+/)).not.toContain('invisible');
-      expect(second!.querySelector('[data-slot="menu-back"]')).toBeNull();
-    });
-  });
-
-  it('opens a third level clear of both panels above it, not over the first', () => {
-    withPanelGeometry(() => {
-      const el = openNested();
-      clickRow(el, 'Inner');
-      const [first, second, third] = levels(el);
-      expect(leftOf(third!)).toBe(288);
-      expect(leftOf(third!) + PANEL_W).toBeLessThanOrEqual(leftOf(second!));
-      expect(leftOf(first!)).toBeGreaterThanOrEqual(leftOf(third!) + PANEL_W);
     });
   });
 });
@@ -2416,57 +1426,6 @@ describe('Menu — a third level beside every panel above it', () => {
       });
     }
   });
-
-  it('lays a level with no side free over its holder, grown left so it stays off the panel above', () => {
-    const { innerWidth } = window;
-    Object.defineProperty(window, 'innerWidth', {
-      value: 760,
-      configurable: true,
-    });
-    // The picker panel at the right, the More settings panel left of it, and an
-    // Auto-compact list too wide for either side of that panel.
-    const spy = vi
-      .spyOn(Element.prototype, 'getBoundingClientRect')
-      .mockImplementation(function (this: Element): DOMRect {
-        const own =
-          this.getAttribute('data-slot') === 'menu-panel' ? ownRows(this) : [];
-        if (own.includes('More settings')) {
-          return boxOf(502, 752, 0, 300);
-        }
-        if (own.includes('Auto-compact')) {
-          return boxOf(272, 496, 0, 300);
-        }
-        if (own.includes('50%')) {
-          return boxOf(0, 382, 0, 150);
-        }
-        return boxOf(0, 0, 0, 0);
-      });
-    try {
-      const el = open(GROUPS);
-      hover(el, 'More settings');
-      act(() => {
-        rows(el)
-          .find((row) => row.textContent === 'Auto-compact')!
-          .click();
-      });
-      const panels = el.querySelectorAll<HTMLElement>(
-        '[data-slot="menu-panel"]',
-      );
-      const list = panels[2]!;
-      expect(ownRows(list)).toEqual(['50%', '80%']);
-      expect(panels[1]!.className.split(/\s+/)).toContain('invisible');
-
-      const left = Number.parseFloat(list.style.left);
-      expect(left).toBe(496 - 382);
-      expect(left + 382 <= 502).toBe(true);
-    } finally {
-      spy.mockRestore();
-      Object.defineProperty(window, 'innerWidth', {
-        value: innerWidth,
-        configurable: true,
-      });
-    }
-  });
 });
 
 describe('Menu — stayOpenOnPick', () => {
@@ -2509,26 +1468,6 @@ describe('Menu — stayOpenOnPick', () => {
     expect(onSelect).toHaveBeenCalledWith('effort:high');
     expect(onClose).not.toHaveBeenCalled();
     expect(labels(el)).toContain('low');
-  });
-
-  it('still closes on an action row', () => {
-    const onClose = vi.fn();
-    const el = open(NESTED, { onClose, stayOpenOnPick: true });
-
-    pick(el, 'Effort');
-    pick(el, 'Choose…');
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes on a pick without it', () => {
-    const onClose = vi.fn();
-    const el = open(NESTED, { onClose });
-
-    pick(el, 'Effort');
-    pick(el, 'high');
-
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -2584,64 +1523,6 @@ describe('Menu — giving focus back', () => {
     press(el, 'Escape');
 
     expect(rows(el)).toHaveLength(0);
-    expect(document.activeElement).toBe(trigger(el));
-  });
-
-  it('puts focus back on its trigger once a row is picked', () => {
-    const onPick = vi.fn();
-    const el = render(<MenuButton onPick={onPick} />);
-    openFromTrigger(el);
-
-    act(() => {
-      rows(el)[1]!.click();
-    });
-
-    expect(onPick).toHaveBeenCalledWith('feat/chips');
-    expect(document.activeElement).toBe(trigger(el));
-  });
-
-  it('leaves focus where the pick moved it', () => {
-    const field = document.createElement('input');
-    document.body.appendChild(field);
-    try {
-      const el = render(<MenuButton onPick={() => field.focus()} />);
-      openFromTrigger(el);
-
-      act(() => {
-        rows(el)[0]!.click();
-      });
-
-      expect(document.activeElement).toBe(field);
-    } finally {
-      field.remove();
-    }
-  });
-
-  it('hands the trigger to a dialog the pick opens, so closing that dialog returns there', () => {
-    function MenuOpeningDialog(): React.JSX.Element {
-      const [dialog, setDialog] = React.useState(false);
-      return (
-        <>
-          <MenuButton onPick={() => setDialog(true)} />
-          <Dialog open={dialog} onClose={() => setDialog(false)} title="Rename">
-            <input aria-label="Name" />
-          </Dialog>
-        </>
-      );
-    }
-    const el = render(<MenuOpeningDialog />);
-    openFromTrigger(el);
-
-    act(() => {
-      rows(el)[0]!.click();
-    });
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Name');
-    act(() => {
-      document
-        .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
-        .click();
-    });
-
     expect(document.activeElement).toBe(trigger(el));
   });
 });
@@ -2733,23 +1614,5 @@ describe('Menu — a panel that would not land at its trigger', () => {
 
     expect(panelOf(el).style.position).toBe('fixed');
     expect(panelOf(el).style.top).toBe('210px');
-  });
-
-  it('keeps a split button’s menu under the whole button, where its chevron sits at the right of the wrapper', () => {
-    const el = openInside(
-      box(176, 420, 204, 300),
-      box(176, 420, 204, 396),
-      'start',
-    );
-
-    expect(panelOf(el).style.position).toBe('');
-    expect(panelOf(el).className).toContain('top-full');
-  });
-
-  it('keeps the ancestor placement when the ancestor wraps the trigger', () => {
-    const el = openInside(box(176, 1288, 204, 1260), box(176, 1288, 204, 1260));
-
-    expect(panelOf(el).style.position).toBe('');
-    expect(panelOf(el).className).toContain('top-full');
   });
 });

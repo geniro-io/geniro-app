@@ -1,5 +1,5 @@
 import { ArrowUpRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import {
   DEFAULT_KNOWLEDGE,
@@ -11,16 +11,19 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
-import { useLatestCallback } from '../components/use-latest-callback';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { KNOWLEDGE_AGENT_WRITES } from './setting-choices';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
+import { useNestedSetting } from './use-nested-setting';
 
 const DOCUMENTS_HINT =
   "Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app.";
@@ -42,36 +45,34 @@ export function Knowledge({
   /** Opens the Knowledge page; the Documents row is left out without it. */
   onOpenKnowledge?: () => void;
 }): React.JSX.Element {
-  const [knowledge, setKnowledge] = useState<KnowledgeSettings | null>(null);
+  const setting = useNestedSetting('knowledge');
+  const knowledge = setting.value;
   const [error, setError] = useState<string | null>(null);
   const save = useSettingsSave();
   const counts = useKnowledgeCounts(apis, client);
   const narrow = useNarrowViewport();
-
-  const readSettings = useLatestCallback((): void => {
-    void window.geniro
-      .getSettings()
-      .then((settings) => setKnowledge(settings.knowledge))
-      .catch((err: unknown) => setError(describeDaemonError(err)));
-  }, []);
-
-  useEffect(readSettings, [readSettings]);
+  // A zoomed Mac window is narrow too, and keeps its segments.
+  const phone = isRemoteRuntime() && narrow;
 
   const current = knowledge ?? DEFAULT_KNOWLEDGE;
 
-  const saveSettings = (next: KnowledgeSettings): void => {
-    const before = knowledge;
-    setKnowledge(next);
+  const saveSettings = (patch: Partial<KnowledgeSettings>): void => {
     setError(null);
     save
       .track(
-        () => window.geniro.updateSettings({ knowledge: next }),
-        () => saveSettings(next),
+        Object.keys(patch).map((field) => `knowledge:${field}`),
+        () => setting.change(patch),
+        () => saveSettings(patch),
       )
-      .catch((err: unknown) => {
-        setKnowledge(before);
-        setError(describeDaemonError(err));
-      });
+      .catch((err: unknown) => setError(describeDaemonError(err)));
+  };
+
+  const agentWritesLocked = knowledge === null || !current.enabled;
+  const pickAgentWrites = (value: string): void => {
+    const picked = KNOWLEDGE_AGENT_WRITES.find(({ id }) => id === value);
+    if (picked) {
+      saveSettings({ agentWrites: picked.id });
+    }
   };
 
   const documentsDescription =
@@ -81,23 +82,20 @@ export function Knowledge({
 
   return (
     <SettingsGroups>
-      {error !== null && knowledge !== null && (
+      {error !== null && (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
       <SettingsGroup title="Agent knowledge">
         <DataState
           what="knowledge settings"
           data={knowledge}
-          error={error}
+          error={setting.readError}
           loading={
             <LoadingState className="h-auto">
               Loading knowledge settings…
             </LoadingState>
           }
-          onRetry={() => {
-            setError(null);
-            readSettings();
-          }}>
+          onRetry={setting.retry}>
           {() => (
             <SettingsPanel>
               <SettingsPanelRow
@@ -108,27 +106,39 @@ export function Knowledge({
                   id="settings-knowledge-enabled"
                   checked={current.enabled}
                   disabled={knowledge === null}
-                  onCheckedChange={(on) =>
-                    saveSettings({ ...current, enabled: on })
-                  }
+                  onCheckedChange={(on) => saveSettings({ enabled: on })}
                 />
               </SettingsPanelRow>
               <SettingsPanelRow
                 {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
                 layout="choice"
                 description="Wait for my review: a new document or change waits for you first.">
-                <div id="settings-knowledge-agent-writes">
+                {phone ? (
+                  <Select
+                    aria-label="Agent writes"
+                    className={PHONE_TOUCH_REACH_TALL_CLASS}
+                    groups={[
+                      {
+                        items: KNOWLEDGE_AGENT_WRITES.map(({ id, label }) => ({
+                          value: id,
+                          label,
+                        })),
+                      },
+                    ]}
+                    value={current.agentWrites}
+                    disabled={agentWritesLocked}
+                    onValueChange={pickAgentWrites}
+                  />
+                ) : (
                   <SegmentedControl
                     ariaLabel="Agent writes"
                     options={KNOWLEDGE_AGENT_WRITES}
                     value={current.agentWrites}
-                    disabled={knowledge === null || !current.enabled}
+                    disabled={agentWritesLocked}
                     size={narrow ? 'touch' : 'default'}
-                    onSelect={(value) =>
-                      saveSettings({ ...current, agentWrites: value })
-                    }
+                    onSelect={pickAgentWrites}
                   />
-                </div>
+                )}
               </SettingsPanelRow>
             </SettingsPanel>
           )}

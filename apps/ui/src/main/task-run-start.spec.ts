@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
 import {
+  daemonPost,
   DaemonRefusal,
+  readStartPlace,
   refusalLineOf,
   refusalTextOf,
   type RunStartDeps,
@@ -28,6 +30,8 @@ interface Stand {
   /** What a read after a refused start answers; the press's card when absent. */
   cardAfterRefusal?: Answer;
   projectFolder: string | null;
+  /** What `GET /v1/tasks/t1/workplace` answers over a worktree in the card's folder, else its project's. */
+  workplace?: Record<string, unknown>;
   /** How `POST /v1/tasks/t1/runs` answers. */
   start: { status: number; body?: string };
 }
@@ -53,8 +57,16 @@ function daemon(stand: Stand) {
           ? cardReads.length > 1
             ? (stand.cardAfterRefusal ?? stand.card)
             : stand.card
-          : path === '/v1/projects/p1'
-            ? { id: 'p1', folder: stand.projectFolder }
+          : path === '/v1/tasks/t1/workplace'
+            ? {
+                place: 'worktree',
+                folder: stand.projectFolder,
+                repository: true,
+                branch: 'feature/login',
+                mainBranch: false,
+                workingThreads: [],
+                ...stand.workplace,
+              }
             : 404;
       return typeof answer === 'number'
         ? ({ ok: false, status: answer, text: async () => '' } as Response)
@@ -74,6 +86,7 @@ function deps(over: Partial<RunStartDeps> = {}): RunStartDeps {
     })),
     discardWorktree: vi.fn(async () => true),
     gitStamp: vi.fn(async () => ({ sha: START_SHA, dirty: false })),
+    changedFiles: vi.fn(async () => 0),
     agentOptions: () => ({ claude: { browserTools: true } }),
     customInstructions: () => 'Be brief.',
     replyLanguage: () => 'Russian',
@@ -100,7 +113,7 @@ describe('startCardPress', () => {
     vi.unstubAllGlobals();
   });
 
-  it("cuts the worktree from the project's folder for a card naming none, and starts the run as the user's press", async () => {
+  it("cuts the worktree from the folder the daemon answers, and starts the run as the user's press", async () => {
     const { starts } = daemon({
       card: card(),
       projectFolder: '/repo',
@@ -134,28 +147,6 @@ describe('startCardPress', () => {
     });
     expect(starts[0]).not.toHaveProperty('cwd');
     expect(starts[0]).not.toHaveProperty('approval');
-  });
-
-  it('cuts from the folder the CARD names, and asks nothing of its project', async () => {
-    const { reads } = daemon({
-      card: card({ folder: '/elsewhere' }),
-      projectFolder: '/repo',
-      start: { status: 201 },
-    });
-    const d = deps();
-
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.prepareWorktree).toHaveBeenCalledWith({
-      taskId: 't1',
-      folder: '/elsewhere',
-    });
-    expect(reads).not.toContain('/v1/projects/p1');
   });
 
   it('sends no prompt when the press said nothing', async () => {
@@ -318,46 +309,6 @@ describe('startCardPress', () => {
     expect(d.prepareWorktree).not.toHaveBeenCalled();
   });
 
-  it('answers a card that names no project, and makes no worktree', async () => {
-    daemon({
-      card: { id: 't1' },
-      projectFolder: '/repo',
-      start: { status: 201 },
-    });
-    const d = deps();
-
-    const result = await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: 'the card t1 names no project',
-    });
-    expect(d.prepareWorktree).not.toHaveBeenCalled();
-  });
-
-  it('answers a card with no folder of its own in a project with none, and makes no worktree', async () => {
-    daemon({ card: card(), projectFolder: null, start: { status: 201 } });
-    const d = deps();
-
-    const result = await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: 'the card t1 has no folder to work in',
-    });
-    expect(d.prepareWorktree).not.toHaveBeenCalled();
-  });
-
   it('gives back the worktree it made when the card is gone after the refusal', async () => {
     daemon({
       card: card(),
@@ -415,6 +366,28 @@ describe('startCardPress', () => {
     expect(d.discardWorktree).not.toHaveBeenCalled();
   });
 
+  it('keeps the worktree when the daemon has not answered the start in time, though the card is nobody’s yet', async () => {
+    daemon({ card: card(), projectFolder: '/repo', start: { status: 201 } });
+    const answered = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        throw new DOMException('The operation timed out', 'TimeoutError');
+      }
+      return answered(url, init);
+    });
+    const d = deps();
+
+    const result = await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(d.discardWorktree).not.toHaveBeenCalled();
+  });
+
   it('logs a worktree it could not give back, and still answers the refusal', async () => {
     daemon({
       card: card(),
@@ -451,6 +424,7 @@ describe('startCardPress', () => {
         worktreePath: '/thread',
       }),
       projectFolder: '/repo',
+      workplace: { place: 'thread' },
       start: { status: 201 },
     });
     const d = deps();
@@ -475,24 +449,6 @@ describe('startCardPress', () => {
     });
   });
 
-  it("reads an attached card's git stamp from its folder when it names no worktree", async () => {
-    daemon({
-      card: card({ folder: '/thread', runAttached: true }),
-      projectFolder: null,
-      start: { status: 201 },
-    });
-    const d = deps();
-
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.gitStamp).toHaveBeenCalledWith('/thread');
-  });
-
   it('gives nothing back when the start of an attached card is refused', async () => {
     const { reads } = daemon({
       card: card({
@@ -501,6 +457,7 @@ describe('startCardPress', () => {
         worktreePath: '/thread',
       }),
       projectFolder: '/repo',
+      workplace: { place: 'thread' },
       start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 moved'),
     });
     const d = deps();
@@ -515,30 +472,106 @@ describe('startCardPress', () => {
     expect(result).toEqual({ ok: false, error: 'task t1 moved' });
     expect(d.prepareWorktree).not.toHaveBeenCalled();
     expect(d.discardWorktree).not.toHaveBeenCalled();
-    expect(reads).toEqual(['/v1/tasks/t1']);
+    expect(reads).toEqual(['/v1/tasks/t1', '/v1/tasks/t1/workplace']);
   });
 
-  it('cuts a worktree for a card that is not attached, whatever path it names', async () => {
-    const { starts } = daemon({
-      card: card({ runAttached: 'yes', worktreePath: '/old' }),
+  describe('a card that works in the current checkout', () => {
+    const checkout = {
+      place: 'checkout',
+      folder: '/repo',
+      workingThreads: [],
+    };
+
+    it('makes no worktree, names no branch, and says what git found in the folder', async () => {
+      const { starts } = daemon({
+        card: card(),
+        projectFolder: '/repo',
+        workplace: checkout,
+        start: { status: 201 },
+      });
+      const d = deps({ changedFiles: vi.fn(async () => 2) });
+
+      const result = await startCardPress(
+        d,
+        handle,
+        { taskId: 't1', from: 'todo' },
+        () => undefined,
+      );
+
+      expect(result).toEqual({ ok: true });
+      expect(d.prepareWorktree).not.toHaveBeenCalled();
+      expect(d.gitStamp).toHaveBeenCalledWith('/repo');
+      expect(starts[0]).toMatchObject({
+        checkout: true,
+        startedBy: 'user',
+        startSha: START_SHA,
+        startDirty: true,
+      });
+      expect(starts[0]).not.toHaveProperty('branch');
+      expect(starts[0]).not.toHaveProperty('checkoutConfirmed');
+    });
+
+    it('says the presser confirmed only when they did, and nothing of a tree git could not read', async () => {
+      const { starts } = daemon({
+        card: card(),
+        projectFolder: '/repo',
+        workplace: checkout,
+        start: { status: 201 },
+      });
+
+      await startCardPress(
+        deps({ changedFiles: vi.fn(async () => null) }),
+        handle,
+        { taskId: 't1', from: 'todo', confirmed: true },
+        () => undefined,
+      );
+
+      expect(starts[0]).toMatchObject({ checkoutConfirmed: true });
+      expect(starts[0]).not.toHaveProperty('startDirty');
+    });
+
+    it('takes nothing down when its start is refused', async () => {
+      daemon({
+        card: card(),
+        projectFolder: '/repo',
+        workplace: checkout,
+        start: refusal(409, 'TASK_CHECKOUT_BUSY', '"Fix login" works there'),
+      });
+      const d = deps();
+
+      const result = await startCardPress(
+        d,
+        handle,
+        { taskId: 't1', from: 'todo' },
+        () => undefined,
+      );
+
+      expect(result).toEqual({ ok: false, error: '"Fix login" works there' });
+      expect(d.discardWorktree).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('readStartPlace', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each<[string, Record<string, unknown>, number | null]>([
+    ['a checkout', { place: 'checkout' }, 3],
+    ['a folder in no repository', { place: 'checkout', repository: false }, 0],
+    ['a worktree', { place: 'worktree' }, 0],
+  ])('counts the changed files of %s only', async (_, workplace, expected) => {
+    daemon({
+      card: card(),
       projectFolder: '/repo',
+      workplace,
       start: { status: 201 },
     });
-    const d = deps();
 
-    await startCardPress(
-      d,
-      handle,
-      { taskId: 't1', from: 'todo' },
-      () => undefined,
-    );
-
-    expect(d.prepareWorktree).toHaveBeenCalledWith({
-      taskId: 't1',
-      folder: '/repo',
-    });
-    expect(d.gitStamp).toHaveBeenCalledWith('/wt/t1');
-    expect(starts[0]).toMatchObject({ branch: 'geniro/task-t1' });
+    await expect(
+      readStartPlace({ changedFiles: async () => 3 }, handle, 't1'),
+    ).resolves.toMatchObject({ folder: '/repo', changedFiles: expected });
   });
 });
 
@@ -556,12 +589,45 @@ describe('refusalTextOf', () => {
       ),
     ).toBe('Settings can’t be read.\n~/p1.overlay.yaml\nYAML parse error: x');
   });
+});
 
-  it('is the log line of a refusal that gave no sentence', () => {
-    expect(
-      refusalTextOf(new DaemonRefusal('POST /x answered 400', 400, null)),
-    ).toBe('POST /x answered 400');
+describe('a daemon that answers nothing', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
+
+  const timedOut = new DOMException('The operation timed out', 'TimeoutError');
+
+  it.each<[string, Error, () => Promise<unknown>, string]>([
+    [
+      'a refused read',
+      new TypeError('fetch failed'),
+      () => readStartPlace({ changedFiles: async () => 0 }, handle, 't1'),
+      "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+    ],
+    [
+      'a slow read',
+      timedOut,
+      () => readStartPlace({ changedFiles: async () => 0 }, handle, 't1'),
+      "Geniro's background service didn't answer in time. Try again in a moment.",
+    ],
+    [
+      'a slow write',
+      timedOut,
+      () => daemonPost(handle, '/v1/tasks/t1/runs', {}),
+      "Geniro's background service didn't answer in time, so it may still have happened. Try again in a moment.",
+    ],
+  ])(
+    'says %s in words, and keeps the cause for the log',
+    async (_, cause, call, said) => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(cause));
+
+      const error = await call().catch((err: unknown) => err);
+
+      expect(refusalTextOf(error)).toBe(said);
+      expect(refusalLineOf(error)).toBe(cause.message);
+    },
+  );
 });
 
 describe('refusalLineOf', () => {
@@ -577,12 +643,5 @@ describe('refusalLineOf', () => {
     expect(refusalLineOf(refusal)).toBe(
       'POST /v1/tasks/t1/runs answered 400: TEAM_OVERLAY_UNREADABLE — Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
     );
-  });
-
-  it('is the plain log line for a refusal with no text behind it and for any other error', () => {
-    expect(
-      refusalLineOf(new DaemonRefusal('POST /x answered 400', 400, null)),
-    ).toBe('POST /x answered 400');
-    expect(refusalLineOf(new Error('boom'))).toBe('boom');
   });
 });

@@ -752,6 +752,10 @@ function unreadOr(
   return lifecycle.unread.includes(list) ? null : count;
 }
 
+/** What an agent is told of a pull request its read ran out of time before asking about. */
+const READ_BUDGET_SPENT_TEXT =
+  'not read yet, which is not the same as no events: the read ran out of its time before GitHub was asked. Read the same view again (readings already made are kept) or ask for this pull request alone with view=pr runId=<its run> pullRequest=<it>.';
+
 /** In words, why a GitLab merge request's life could not be read; null for any other reason. */
 export function glabReasonText(
   reason: PullRequestLifecycleUnavailable,
@@ -782,7 +786,10 @@ export function lifecycleSummary(
   host?: string,
 ): Record<string, unknown> {
   if ('unavailable' in read) {
-    const why = glabReasonText(read.unavailable, host);
+    const why =
+      read.unavailable === 'read-budget-spent'
+        ? READ_BUDGET_SPENT_TEXT
+        : glabReasonText(read.unavailable, host);
     return {
       lifecycle: null,
       lifecycleUnavailable: read.unavailable,

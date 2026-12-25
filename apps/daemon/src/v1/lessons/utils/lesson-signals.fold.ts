@@ -65,136 +65,163 @@ const CORRECTION_CUES =
 export function foldLessonSignals(
   items: readonly LessonSignalItem[],
   options: {
-    /** The stretch starts after a reflected one, which ended on a finished turn. */
     afterFinishedTurn?: boolean;
     unmetGoals?: readonly LessonSignalGoal[];
   } = {},
 ): LessonSignal[] {
-  const signals: LessonSignal[] = [];
-  let agentFinished = options.afterFinishedTurn ?? false;
-  const failedTools = new Map<string, { seq: number; excerpt: string }>();
-  const callNames = new Map<string, string>();
-  for (const item of items) {
-    const payload = parsePayload(item.payload);
-    switch (item.kind) {
-      case 'turn_complete':
-        agentFinished = true;
-        break;
-      case 'tool_call': {
-        const id = stringField(payload, 'id');
-        const name = stringField(payload, 'name');
-        if (id !== null && name !== null) {
-          callNames.set(id, name);
-        }
-        break;
-      }
-      case 'message': {
-        if (item.role !== 'user') {
+  const fold = new LessonSignalFold(options.afterFinishedTurn);
+  fold.add(items);
+  return fold.finish(options.unmetGoals);
+}
+
+/** {@link foldLessonSignals} fed a page at a time, so a long stretch is never held whole. */
+export class LessonSignalFold {
+  private readonly signals: LessonSignal[] = [];
+  private readonly failedTools = new Map<
+    string,
+    { seq: number; excerpt: string }
+  >();
+  private readonly callNames = new Map<string, string>();
+
+  constructor(
+    /** The stretch starts after a reflected one, which ended on a finished turn. */
+    private agentFinished = false,
+  ) {}
+
+  /** The stretch's next items, in seq order. */
+  add(items: readonly LessonSignalItem[]): void {
+    const { signals, failedTools, callNames } = this;
+    for (const item of items) {
+      const payload = parsePayload(item.payload);
+      switch (item.kind) {
+        case 'turn_complete':
+          this.agentFinished = true;
+          break;
+        case 'tool_call': {
+          const id = stringField(payload, 'id');
+          const name = stringField(payload, 'name');
+          if (id !== null && name !== null) {
+            callNames.set(id, name);
+          }
           break;
         }
-        const text = stringField(payload, 'text');
-        if (agentFinished && text !== null && CORRECTION_CUES.test(text)) {
-          signals.push({
-            kind: 'user_correction',
-            seq: item.seq,
-            excerpt: excerpt(text),
-          });
-        }
-        agentFinished = false;
-        break;
-      }
-      case 'approval_verdict':
-        if (payload?.allow === false) {
-          signals.push({
-            kind: 'approval_refused',
-            seq: item.seq,
-            excerpt: excerpt(
-              stringField(payload, 'answer') ?? 'An approval was declined',
-            ),
-          });
-        }
-        break;
-      case 'tool_result': {
-        const name = resultToolName(payload, callNames);
-        if (name === null) {
-          break;
-        }
-        if (payload?.isError === true) {
-          if (!failedTools.has(name)) {
-            failedTools.set(name, {
+        case 'message': {
+          if (item.role !== 'user') {
+            break;
+          }
+          const text = stringField(payload, 'text');
+          if (
+            this.agentFinished &&
+            text !== null &&
+            CORRECTION_CUES.test(text)
+          ) {
+            signals.push({
+              kind: 'user_correction',
               seq: item.seq,
-              excerpt: excerpt(`${name}: ${resultText(payload.result)}`),
+              excerpt: excerpt(text),
+            });
+          }
+          this.agentFinished = false;
+          break;
+        }
+        case 'approval_verdict':
+          if (payload?.allow === false) {
+            signals.push({
+              kind: 'approval_refused',
+              seq: item.seq,
+              excerpt: excerpt(
+                stringField(payload, 'answer') ?? 'An approval was declined',
+              ),
+            });
+          }
+          break;
+        case 'tool_result': {
+          const name = resultToolName(payload, callNames);
+          if (name === null) {
+            break;
+          }
+          if (payload?.isError === true) {
+            if (!failedTools.has(name)) {
+              failedTools.set(name, {
+                seq: item.seq,
+                excerpt: excerpt(`${name}: ${resultText(payload.result)}`),
+              });
+            }
+            break;
+          }
+          const failed = failedTools.get(name);
+          if (failed !== undefined) {
+            failedTools.delete(name);
+            signals.push({ kind: 'error_then_success', ...failed });
+          }
+          break;
+        }
+        case 'thread_outcome': {
+          const kind = stringField(payload, 'kind');
+          if (kind === 'failed' || kind === 'partial') {
+            signals.push({
+              kind: 'outcome_failed',
+              seq: item.seq,
+              excerpt: excerpt(
+                `${kind}: ${stringField(payload, 'summary') ?? ''}`.trim(),
+              ),
             });
           }
           break;
         }
-        const failed = failedTools.get(name);
-        if (failed !== undefined) {
-          failedTools.delete(name);
-          signals.push({ kind: 'error_then_success', ...failed });
+        case 'stage_change':
+          if (stringField(payload, 'action') === 'reopen') {
+            signals.push({
+              kind: 'stage_reopened',
+              seq: item.seq,
+              excerpt: excerpt(
+                `${stringField(payload, 'stageTitle') ?? 'A stage'}: ${stringField(payload, 'text') ?? ''}`,
+              ),
+            });
+          }
+          break;
+        case 'report_findings': {
+          const findings = Array.isArray(payload?.findings)
+            ? payload.findings.length
+            : 0;
+          if (findings > 0) {
+            signals.push({
+              kind: 'review_finding',
+              seq: item.seq,
+              excerpt: `A review reported ${findings} finding${findings === 1 ? '' : 's'}`,
+            });
+          }
+          break;
         }
-        break;
+        case 'team_note':
+          if (stringField(payload, 'kind') === 'pitfall') {
+            signals.push({
+              kind: 'pitfall_note',
+              seq: item.seq,
+              excerpt: excerpt(stringField(payload, 'text') ?? ''),
+            });
+          }
+          break;
+        default:
+          break;
       }
-      case 'thread_outcome': {
-        const kind = stringField(payload, 'kind');
-        if (kind === 'failed' || kind === 'partial') {
-          signals.push({
-            kind: 'outcome_failed',
-            seq: item.seq,
-            excerpt: excerpt(
-              `${kind}: ${stringField(payload, 'summary') ?? ''}`.trim(),
-            ),
-          });
-        }
-        break;
-      }
-      case 'stage_change':
-        if (stringField(payload, 'action') === 'reopen') {
-          signals.push({
-            kind: 'stage_reopened',
-            seq: item.seq,
-            excerpt: excerpt(
-              `${stringField(payload, 'stageTitle') ?? 'A stage'}: ${stringField(payload, 'text') ?? ''}`,
-            ),
-          });
-        }
-        break;
-      case 'report_findings': {
-        const findings = Array.isArray(payload?.findings)
-          ? payload.findings.length
-          : 0;
-        if (findings > 0) {
-          signals.push({
-            kind: 'review_finding',
-            seq: item.seq,
-            excerpt: `A review reported ${findings} finding${findings === 1 ? '' : 's'}`,
-          });
-        }
-        break;
-      }
-      case 'team_note':
-        if (stringField(payload, 'kind') === 'pitfall') {
-          signals.push({
-            kind: 'pitfall_note',
-            seq: item.seq,
-            excerpt: excerpt(stringField(payload, 'text') ?? ''),
-          });
-        }
-        break;
-      default:
-        break;
     }
   }
-  for (const goal of options.unmetGoals ?? []) {
-    signals.push({
-      kind: 'goal_unmet',
-      seq: goal.seq,
-      excerpt: excerpt(
-        `${goal.status} g${goal.number}: ${goal.text}${goal.evidence === null ? '' : ` — ${goal.evidence}`}`,
-      ),
-    });
+
+  /** The stretch's signals, its unmet goals among them, oldest first. */
+  finish(unmetGoals: readonly LessonSignalGoal[] = []): LessonSignal[] {
+    const { signals } = this;
+    for (const goal of unmetGoals) {
+      signals.push({
+        kind: 'goal_unmet',
+        seq: goal.seq,
+        excerpt: excerpt(
+          `${goal.status} g${goal.number}: ${goal.text}${goal.evidence === null ? '' : ` — ${goal.evidence}`}`,
+        ),
+      });
+    }
+    return signals.sort((a, b) => a.seq - b.seq);
   }
-  return signals.sort((a, b) => a.seq - b.seq);
 }
 
 function parsePayload(text: string): Record<string, unknown> | null {

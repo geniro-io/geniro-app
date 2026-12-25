@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  Circle,
   Ellipsis,
   FolderInput,
   FolderPlus,
@@ -27,8 +28,10 @@ import { ContextMenu, useContextMenu } from '../components/ui/context-menu';
 import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { paletteMenuItems } from '../components/ui/palette-menu';
+import { useFocusBack } from '../components/ui/return-focus';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
@@ -46,6 +49,10 @@ import {
   threadRowPhrase,
   type ThreadWaits,
 } from './run-status';
+import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
+
+/** The row's second line for a thread the manager awaits a reply from, lower-cased as every row phrase is. */
+const AWAITING_REPLY_ROW_TEXT = AWAITING_REPLY_TEXT.toLowerCase();
 import { notesPreview } from './thread-notes';
 import {
   ArchivedMark,
@@ -112,6 +119,7 @@ export const ChatListItem = memo(function ChatListItem({
   chatTeamSize = null,
   status: rowStatus,
   deciding = false,
+  awaitingReply = false,
   lastMessage,
   lastActivityAt,
   createdAt,
@@ -123,6 +131,7 @@ export const ChatListItem = memo(function ChatListItem({
   subagents = 0,
   waitsFor = null,
   unit = null,
+  scripts = null,
   systemKind = null,
   agentKind = null,
   taskIdentifier = null,
@@ -134,6 +143,7 @@ export const ChatListItem = memo(function ChatListItem({
   owed = false,
   naming = false,
   renameRequest = 0,
+  onRenameTaken,
   onActivate,
   onRename,
   onDelete,
@@ -184,6 +194,8 @@ export const ChatListItem = memo(function ChatListItem({
    * live state, which the row draws as it would without one.
    */
   deciding?: boolean;
+  /** The command center manager waits on this thread's reply, as its card says. */
+  awaitingReply?: boolean;
   lastMessage: string | null;
   /** ISO time of the run's last activity — see `lastActivityOf`. */
   lastActivityAt: string;
@@ -266,8 +278,10 @@ export const ChatListItem = memo(function ChatListItem({
    * that once the wait was measured.
    */
   naming?: boolean;
-  /** A counter the screen bumps to open this row's rename field from outside (the thread header's Rename). */
+  /** Not zero, and new each time, to open this row's rename field from outside (the thread header's Rename), also as the row first appears. */
   renameRequest?: number;
+  /** The rename field opened for {@link renameRequest}. */
+  onRenameTaken?: () => void;
   onActivate: (runId: string) => void;
   /** Commit a new title. Rejects to report the failure back into the row. */
   onRename: (runId: string, title: string) => Promise<void>;
@@ -347,20 +361,28 @@ export const ChatListItem = memo(function ChatListItem({
   const flagBeside = deciding && isWorkingFilterStatus(rowStatus);
   const flagAlone = deciding && !flagBeside;
   const status = flagAlone ? WAIT_META.deciding.status : rowStatus;
+  const awaitsReply =
+    !flagAlone &&
+    threadStateOf({ status, awaitingReply }).kind === 'awaiting-reply';
   const subline = flagAlone
     ? WAIT_META.deciding.label
-    : (threadRowPhrase({
-        status,
-        awaiting,
-        activity,
-        commands,
-        monitors,
-        subagents,
-        waitsFor,
-        unit,
-      }) ?? (lastMessage ? plainPreview(lastMessage) : null));
+    : awaitsReply
+      ? AWAITING_REPLY_ROW_TEXT
+      : (threadRowPhrase({
+          status,
+          awaiting,
+          activity,
+          commands,
+          monitors,
+          subagents,
+          waitsFor,
+          unit,
+          scripts,
+        }) ?? (lastMessage ? plainPreview(lastMessage) : null));
   const identities = useContext(AgentIdentityContext);
   const [editing, setEditing] = useState(false);
+  const activateRef = useRef<HTMLButtonElement>(null);
+  const closedByKey = useFocusBack(editing, () => activateRef.current);
   const draft = useOwnLiveValue(label);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -388,15 +410,16 @@ export const ChatListItem = memo(function ChatListItem({
       });
   };
 
-  const seenRename = useRef(renameRequest);
+  const seenRename = useRef(0);
   useEffect(() => {
-    if (renameRequest !== seenRename.current) {
+    if (renameRequest !== 0 && renameRequest !== seenRename.current) {
       seenRename.current = renameRequest;
       draft.set(label);
       setError(null);
       setEditing(true);
+      onRenameTaken?.();
     }
-  }, [renameRequest, label, draft]);
+  }, [renameRequest, label, draft, onRenameTaken]);
 
   useEffect(() => {
     if (editing) {
@@ -652,6 +675,7 @@ export const ChatListItem = memo(function ChatListItem({
     } catch (err) {
       // Stay open carrying the reason: closing would discard the typed name
       // and leave the failure invisible.
+      closedByKey(false);
       setError(describeDaemonError(err));
     } finally {
       setBusy(false);
@@ -673,6 +697,7 @@ export const ChatListItem = memo(function ChatListItem({
         dragging && 'opacity-40',
       )}
       activateLabel={label}
+      activateRef={activateRef}
       suspendActivation={editing}
       attention={owed || unseen}
       data={{
@@ -716,7 +741,7 @@ export const ChatListItem = memo(function ChatListItem({
       <Row gap={2} className="min-h-[18px]">
         <span
           data-slot="chat-row-glyph"
-          data-status={status}
+          data-status={awaitsReply ? 'awaiting-reply' : status}
           className="relative flex w-[14px] shrink-0 items-center justify-center">
           {naming && !unseen ? (
             <Sparkles aria-hidden="true" className="size-[12px] text-hint" />
@@ -726,6 +751,13 @@ export const ChatListItem = memo(function ChatListItem({
               aria-label={WAIT_META.deciding.label}
               title={WAIT_META.deciding.label}>
               <DecisionGlyph className="size-[12px]" />
+            </span>
+          ) : awaitsReply ? (
+            <span
+              role="img"
+              aria-label={AWAITING_REPLY_TEXT}
+              title={AWAITING_REPLY_TEXT}>
+              <Circle className="size-[12px] text-hint" />
             </span>
           ) : (
             <RunStatusGlyph status={status} />
@@ -748,8 +780,12 @@ export const ChatListItem = memo(function ChatListItem({
                 return;
               }
               if (event.key === 'Enter') {
+                // Focus moves before `keypress`, which would press the row.
+                event.preventDefault();
+                closedByKey();
                 void commit();
               } else if (event.key === 'Escape') {
+                closedByKey();
                 setError(null);
                 setEditing(false);
               }
@@ -870,7 +906,7 @@ export const ChatListItem = memo(function ChatListItem({
                 variant="ghost"
                 size="icon"
                 data-slot="chat-row-more"
-                className={ROW_ACTION_CLASS}
+                className={cn(ROW_ACTION_CLASS, PHONE_TOUCH_REACH_CLASS)}
                 aria-label={`More actions for ${label}`}
                 aria-haspopup="menu"
                 title="More actions"

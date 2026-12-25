@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import { ArtifactShareContext } from './artifact-share';
+import { LocalFileReaderContext } from './local-file-reader';
 import { LocalImageLoaderContext } from './local-image-loader';
 import {
   ArtifactAnswersContext,
@@ -30,19 +31,25 @@ export function ThreadRunBindings({
     () => reader.loadImage(threadRunId),
     [reader, threadRunId],
   );
+  const readFile = useMemo(
+    () => reader.readFile(threadRunId),
+    [reader, threadRunId],
+  );
   const answers = useMemo(
     () => reader.answers(threadRunId),
     [reader, threadRunId],
   );
   return (
     <LocalImageLoaderContext.Provider value={loadImage}>
-      <ArtifactUrlContext.Provider value={artifactUrl}>
-        <ArtifactShareContext.Provider value={null}>
-          <ArtifactAnswersContext.Provider value={answers}>
-            {children}
-          </ArtifactAnswersContext.Provider>
-        </ArtifactShareContext.Provider>
-      </ArtifactUrlContext.Provider>
+      <LocalFileReaderContext.Provider value={readFile}>
+        <ArtifactUrlContext.Provider value={artifactUrl}>
+          <ArtifactShareContext.Provider value={null}>
+            <ArtifactAnswersContext.Provider value={answers}>
+              {children}
+            </ArtifactAnswersContext.Provider>
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>
+      </LocalFileReaderContext.Provider>
     </LocalImageLoaderContext.Provider>
   );
 }

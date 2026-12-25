@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useContext } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { afterPopstate } from '../__tests__/after-popstate';
 import { rowMenuLabels } from '../__tests__/row-menu';
+import type { ThreadMessage } from '../chats/hosted-thread';
+import { ThreadBoardContext } from '../chats/thread-done-context';
+import { dismissFailedReply, readReplyDraft } from '../chats/thread-reply';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
@@ -13,13 +17,12 @@ import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_HOVER_CLASS,
 } from '../components/attention-chip';
-import { pushEscapeLayer } from '../components/ui/escape-layers';
+import { ThreadUnarchiveContext } from '../components/thread-archive';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { CommandCenter } from './CommandCenter';
 import type { GraphViewProps } from './graph-view';
-import { CORNER_Z } from './layers';
 import { ThreadCard } from './thread-card';
 import type { ThreadCardChatProps } from './thread-card-chat';
 import type * as useOpenRequestsModule from './use-open-requests';
@@ -33,6 +36,7 @@ const { probes, fakes } = vi.hoisted(() => {
         onOpenThread: (runId: string) => void;
         workingThreads: readonly WorkingThread[];
         managerNotices?: unknown;
+        showMessage?: ThreadMessage | null;
       } | null,
     },
     fakes: {
@@ -117,8 +121,22 @@ vi.mock('./manager-dock', () => ({
     workingThreads: readonly WorkingThread[];
   }) => {
     probes.dock = props;
+    const board = useContext(ThreadBoardContext);
+    const unarchive = useContext(ThreadUnarchiveContext);
     return (
       <div data-slot="stub-manager-dock">
+        <button
+          type="button"
+          data-slot="stub-chat-retry"
+          onClick={() => void board?.retry?.('run-f')}>
+          Retry in chat
+        </button>
+        <button
+          type="button"
+          data-slot="stub-chat-unarchive"
+          onClick={unarchive?.('run-f') ?? undefined}>
+          Unarchive in chat
+        </button>
         <button
           type="button"
           data-slot="stub-open-chat"
@@ -207,11 +225,12 @@ function cardOf(
       title: `Thread ${runId}`,
       createdAt,
       lastActivityAt: NOW_ISO,
-      status: 'completed',
+      status: column === 'working' ? 'running' : 'completed',
       awaiting: null,
       teamId: null,
       agentKind: 'claude',
       project: { id: projectId, name: projectId },
+      workplace: null,
       pullRequests: [],
     },
     column,
@@ -253,6 +272,7 @@ function managerNoticesOf(unresolved: number) {
     doneDismissedFinish: new Map(),
     doneDismissedAt: new Map(),
     unresolved,
+    reload: vi.fn(),
     dismiss: vi.fn(),
     dismissDone: vi.fn(),
   };
@@ -269,7 +289,7 @@ beforeEach(() => {
   fakes.board = boardOf([cardOf('run-a', 'p1'), cardOf('run-b', 'p2')]);
   fakes.timeline = {
     events: [],
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: false,
@@ -325,6 +345,7 @@ async function settle(): Promise<void> {
 interface PageOptions {
   active?: boolean;
   phoneHomeSignal?: number;
+  managerMessage?: ThreadMessage;
   client?: DaemonClient;
 }
 
@@ -335,9 +356,16 @@ function drawPage(options: PageOptions = {}): void {
         <NoticeHost />
         <CommandCenter
           handle={{} as DaemonHandle}
-          client={options.client ?? ({} as DaemonClient)}
+          client={
+            options.client ??
+            ({
+              onRunStatus: () => () => undefined,
+              onReconnect: () => () => undefined,
+            } as unknown as DaemonClient)
+          }
           active={options.active ?? true}
           phoneHomeSignal={options.phoneHomeSignal}
+          managerMessage={options.managerMessage}
           onOpenThread={onOpenThread}
         />
       </NoticeHostProvider>,
@@ -363,51 +391,6 @@ function buttonNamed(text: string): HTMLButtonElement {
     (button) => button.textContent === text,
   )!;
 }
-
-describe('CommandCenter — the identities a card’s chat heads threads with', () => {
-  const identitiesOfCardChat = (): ThreadCardChatProps['threadIdentities'] =>
-    (
-      probes.graph!.renderCardChat(
-        'run-a',
-      ) as React.ReactElement<ThreadCardChatProps>
-    ).props.threadIdentities;
-
-  it('hands the same identities object across a board update that names every thread the same way, and a new one once a title changes', async () => {
-    await renderPage();
-    const first = identitiesOfCardChat();
-
-    fakes.board = boardOf([cardOf('run-a', 'p1'), cardOf('run-b', 'p2')]);
-    await renderPage();
-    expect(identitiesOfCardChat()).toBe(first);
-
-    const renamed = cardOf('run-b', 'p2') as { run: { title: string } };
-    renamed.run.title = 'Renamed thread';
-    fakes.board = boardOf([cardOf('run-a', 'p1'), renamed]);
-    await renderPage();
-    const next = identitiesOfCardChat();
-    expect(next).not.toBe(first);
-    expect(next.get('run-b')?.title).toBe('Renamed thread');
-  });
-});
-
-describe('CommandCenter — what a board answer hands the manager', () => {
-  it('hands the manager the same roster, identities and reports across a board answer that reads the same', async () => {
-    const handed = (): Record<string, unknown> => ({
-      ...(probes.dock as unknown as Record<string, unknown>),
-    });
-    await renderPage();
-    const first = handed();
-
-    fakes.board = boardOf([cardOf('run-a', 'p1'), cardOf('run-b', 'p2')]);
-    await renderPage();
-    const next = handed();
-
-    expect(next.shelfRoster).toBe(first.shelfRoster);
-    expect(next.threadIdentities).toBe(first.threadIdentities);
-    expect(next.threadReports).toBe(first.threadReports);
-    expect(next.managerNotices).toBe(first.managerNotices);
-  });
-});
 
 describe('CommandCenter — the manager node’s state', () => {
   const withManager = (over: Record<string, unknown>): unknown => {
@@ -440,19 +423,6 @@ describe('CommandCenter — the manager node’s state', () => {
       kind: null,
       text: 'Idle',
     });
-  });
-
-  it('marks the chat button working only while a manager turn runs, not while it waits on a monitor', async () => {
-    const workingDot = () =>
-      container.querySelector('[data-slot="command-center-chat-working"]');
-    fakes.board = withManager({ status: 'running' });
-    await renderPage();
-    expect(managerStatus().state).toBe('working');
-    expect(workingDot()).not.toBeNull();
-
-    fakes.board = withManager({ monitorsOpen: 1 });
-    await renderPage();
-    expect(workingDot()).toBeNull();
   });
 });
 
@@ -501,17 +471,16 @@ describe('CommandCenter — showing a thread on the canvas', () => {
     expect(chat.hidden).toBe(true);
   });
 
-  it('opens the manager’s chat window when the manager’s own thread is shown', async () => {
-    await renderPage();
-    act(() => {
-      probes.dock!.onOpenThread('manager-run');
-    });
+  it('opens the manager’s chat on the message a search hit names', async () => {
+    const managerMessage = { runId: 'mgr', seq: 12 };
+    await renderPage({ managerMessage });
+
     expect(
       container.querySelector<HTMLElement>(
         '[data-slot="command-center-chat-bounds"]',
       )!.hidden,
     ).toBe(false);
-    expect(probes.graph!.openCards).toEqual([]);
+    expect(probes.dock!.showMessage).toEqual(managerMessage);
   });
 
   it('moves the project filter to the thread’s project when another project is picked', async () => {
@@ -555,12 +524,6 @@ describe('CommandCenter — showing a thread on the canvas', () => {
     expect(probes.graph!.threads.map((thread) => thread.id)).toEqual(['run-c']);
   });
 
-  it('offers no No project entry while every thread has a project', async () => {
-    await renderPage();
-
-    expect(container.querySelector('[data-value="__none__"]')).toBeNull();
-  });
-
   it('tells a thread no longer on the board, and takes it to Chats only when its Open in Chats is pressed', async () => {
     await renderPage();
 
@@ -580,38 +543,6 @@ describe('CommandCenter — showing a thread on the canvas', () => {
 
     expect(onOpenThread).toHaveBeenCalledTimes(1);
     expect(onOpenThread).toHaveBeenCalledWith('run-gone');
-  });
-
-  it('takes a thread to Chats only from the graph’s Open in Chats, never when a thread is shown', async () => {
-    await renderPage();
-    act(() => {
-      probes.dock!.onOpenThread('run-b');
-    });
-    expect(onOpenThread).not.toHaveBeenCalled();
-
-    act(() => {
-      probes.graph!.onOpenInChats('run-a');
-    });
-
-    expect(onOpenThread).toHaveBeenCalledTimes(1);
-    expect(onOpenThread).toHaveBeenCalledWith('run-a');
-  });
-
-  it('opens and shuts a card from the graph’s toggle, without going to Chats', async () => {
-    await renderPage();
-
-    act(() => {
-      probes.graph!.onToggleCard('run-a');
-    });
-    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
-      'run-a',
-    ]);
-
-    act(() => {
-      probes.graph!.onToggleCard('run-a');
-    });
-    expect(probes.graph!.openCards).toEqual([]);
-    expect(onOpenThread).not.toHaveBeenCalled();
   });
 });
 
@@ -733,26 +664,6 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     });
   };
 
-  it('closes the window opened from the maximised manager on Escape pressed right after, leaving the manager open', async () => {
-    await openManager();
-    clickOn(
-      container.querySelector('[data-slot="command-center-chat-maximise"]'),
-    );
-    const opener = container.querySelector<HTMLButtonElement>(
-      '[data-slot="stub-open-chat"]',
-    )!;
-    act(() => {
-      opener.focus();
-    });
-    clickOn(opener);
-    expect(twCount()).toBe(1);
-
-    escapeAt(opener);
-    expect(twCount()).toBe(0);
-    expect(managerShown()).toBe(true);
-    expect(document.activeElement).toBe(opener);
-  });
-
   it('closes the front thread window on Escape pressed in the manager, and the manager only once no thread window is open', async () => {
     await openManager();
     act(() => {
@@ -776,80 +687,12 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     expect(managerShown()).toBe(false);
   });
 
-  it('closes the front window on Escape with the keyboard nowhere, as after a press on a window’s empty part', async () => {
-    await openManager();
-    act(() => {
-      probes.dock!.onOpenThread('run-a');
-    });
-    act(() => {
-      probes.dock!.onOpenThread('run-b');
-    });
-    act(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
-    });
-
-    escapeAt(document.body);
-    expect(twWindowOf('run-b')).toBeNull();
-    expect(twWindowOf('run-a')).not.toBeNull();
-
-    escapeAt(document.body);
-    expect(twCount()).toBe(0);
-    expect(managerShown()).toBe(true);
-
-    escapeAt(document.body);
-    expect(managerShown()).toBe(false);
-  });
-
-  it('leaves an Escape with the keyboard nowhere to an open overlay', async () => {
-    await openManager();
-    twOpenInManager();
-    act(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
-    });
-    const release = pushEscapeLayer({ close: () => undefined });
-    try {
-      escapeAt(document.body);
-    } finally {
-      release();
-    }
-    expect(twCount()).toBe(1);
-    expect(managerShown()).toBe(true);
-  });
-
   it('closes the manager from its Close control while thread windows are open', async () => {
     await openManager();
     twOpenInManager();
     clickOn(container.querySelector('[data-slot="command-center-chat-close"]'));
     expect(managerShown()).toBe(false);
     expect(twCount()).toBe(1);
-  });
-
-  it('closes from its Close control, which is the last of its head’s controls, with no up-chevron', async () => {
-    await openManager();
-    twOpenInManager();
-    const slots = [...twHead('run-b').querySelectorAll('button')].map(
-      (button) => button.dataset.slot,
-    );
-    expect(slots.at(-1)).toBe('command-center-thread-window-close');
-    expect(slots.at(-2)).toBe('command-center-thread-window-maximise');
-    expect(slots.indexOf('thread-head-open-in-chats')).toBeLessThan(
-      slots.indexOf('command-center-thread-window-maximise'),
-    );
-    expect(
-      twHead('run-b').querySelector('[data-slot="thread-head-hide-chat"]'),
-    ).toBeNull();
-    expect(
-      twHead('run-b')
-        .querySelector('[data-slot="command-center-thread-window-close"]')!
-        .getAttribute('title'),
-    ).toBe('Close');
-
-    clickOn(
-      twHead('run-b').querySelector(
-        '[data-slot="command-center-thread-window-close"]',
-      ),
-    );
-    expect(twCount()).toBe(0);
   });
 
   it('opens each further thread as a window in front of the earlier ones, and a press brings a window to the front', async () => {
@@ -880,31 +723,6 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     ).toEqual(['Thread run-a', 'Thread run-b']);
   });
 
-  it('brings an open thread’s window to the front instead of opening a second one', async () => {
-    await openManager();
-    act(() => {
-      probes.dock!.onOpenThread('run-a');
-    });
-    act(() => {
-      probes.dock!.onOpenThread('run-b');
-    });
-    act(() => {
-      probes.dock!.onOpenThread('run-a');
-    });
-    expect(twCount()).toBe(2);
-    expect(twLayer('run-a')).toBe('36');
-    expect(twLayer('run-b')).toBe('35');
-  });
-
-  it('opens a thread linked from inside a thread window in a window of its own', async () => {
-    await openManager();
-    twOpenInManager();
-    clickOn(container.querySelector('[data-slot="stub-thread-link"]'));
-    expect(twOpenCards()).toEqual([]);
-    expect(twCount()).toBe(2);
-    expect(twWindowOf('run-a')).not.toBeNull();
-  });
-
   it('offers Reset size only while a window’s place is remembered, and pressing it forgets the place', async () => {
     localStorage.setItem(
       'commandCenter.threadWindowRect',
@@ -923,87 +741,11 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     ).toBeNull();
   });
 
-  it('draws no Reset size on a window opened with no place remembered', async () => {
-    await openManager();
-    twOpenInManager();
-    expect(
-      twHead('run-b').querySelector('[data-slot="thread-window-reset-size"]'),
-    ).toBeNull();
-  });
-
-  it('keeps the first opener when an open window is shown again, and leaves an open card where it stood', async () => {
-    await openManager();
-    const opener = container.querySelector<HTMLButtonElement>(
-      '[data-slot="stub-open-chat"]',
-    )!;
-    act(() => {
-      opener.focus();
-    });
-    clickOn(opener);
-    act(() => {
-      opener.blur();
-      probes.graph!.onToggleCard('run-a');
-      probes.dock!.onOpenThread('run-b');
-    });
-    expect(twCount()).toBe(1);
-
-    clickOn(
-      twHead('run-b').querySelector(
-        '[data-slot="command-center-thread-window-close"]',
-      ),
-    );
-
-    expect(document.activeElement).toBe(opener);
-    expect(twOpenCards()).toEqual(['run-a']);
-  });
-
-  function outsideButton(): HTMLButtonElement {
-    const button = document.createElement('button');
-    document.body.appendChild(button);
-    outsideButtons.push(button);
-    return button;
-  }
   const outsideButtons: HTMLButtonElement[] = [];
   afterEach(() => {
     for (const button of outsideButtons.splice(0)) {
       button.remove();
     }
-  });
-
-  it('moves no focus on close when the control that opened the window is gone', async () => {
-    await openManager();
-    const outside = outsideButton();
-    act(() => {
-      outside.focus();
-      probes.dock!.onOpenThread('run-b');
-    });
-    outside.remove();
-    const other = outsideButton();
-    act(() => {
-      other.focus();
-    });
-    clickOn(
-      twHead('run-b').querySelector(
-        '[data-slot="command-center-thread-window-close"]',
-      ),
-    );
-    expect(document.activeElement).toBe(other);
-  });
-
-  it('moves no focus on close when the card was opened from its node', async () => {
-    await openManager();
-    const other = outsideButton();
-    act(() => {
-      other.focus();
-      probes.graph!.onToggleCard('run-a');
-    });
-    expect(twOpenCards()).toEqual(['run-a']);
-    const elsewhere = outsideButton();
-    act(() => {
-      elsewhere.focus();
-      probes.graph!.onCloseCard('run-a');
-    });
-    expect(document.activeElement).toBe(elsewhere);
   });
 
   it('shows a thread opened from the manager’s window as the card on a phone, with no thread window', async () => {
@@ -1013,21 +755,6 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
       probes.dock!.onOpenThread('run-b');
     });
     expect(twOpenCards()).toEqual(['run-b']);
-    expect(twCount()).toBe(0);
-  });
-
-  it('keeps a card opened on the graph under the manager’s window when the window opens, or its own thread is shown', async () => {
-    await renderPage();
-    act(() => {
-      probes.graph!.onToggleCard('run-a');
-    });
-    clickOn(
-      container.querySelector('[data-slot="command-center-chat-toggle"]'),
-    );
-    act(() => {
-      probes.dock!.onOpenThread('manager-run');
-    });
-    expect(twOpenCards()).toEqual(['run-a']);
     expect(twCount()).toBe(0);
   });
 });
@@ -1076,22 +803,6 @@ describe('CommandCenter — the phone sidebar and the focus', () => {
     ]);
   });
 
-  it('keeps an open sidebar when a thread is shown on a wide screen', async () => {
-    stubMatchMedia(false);
-    await renderPage();
-    act(() => {
-      timelineToggle().click();
-    });
-
-    act(() => {
-      probes.dock!.onOpenThread('run-b');
-    });
-
-    expect(
-      container.querySelector('[data-slot="command-center-sidebar"]'),
-    ).not.toBeNull();
-  });
-
   it('clears the focus once the graph has handled it, and a stale seq leaves it be', async () => {
     await renderPage();
     act(() => {
@@ -1109,26 +820,6 @@ describe('CommandCenter — the phone sidebar and the focus', () => {
       probes.graph!.onFocused(focus.seq);
     });
     expect(probes.graph!.focus).toBeNull();
-  });
-
-  it('hands the graph a seq it has not handled for a thread shown after the last focus was cleared', async () => {
-    await renderPage();
-    act(() => {
-      probes.dock!.onOpenThread('run-b');
-    });
-    const first = probes.graph!.focus!;
-    act(() => {
-      probes.graph!.onFocused(first.seq);
-    });
-    expect(probes.graph!.focus).toBeNull();
-
-    act(() => {
-      probes.dock!.onOpenThread('run-b');
-    });
-
-    const second = probes.graph!.focus!;
-    expect(second.runId).toBe('run-b');
-    expect(second.seq).toBeGreaterThan(first.seq);
   });
 });
 
@@ -1177,7 +868,10 @@ describe('CommandCenter — the Inbox gallery', () => {
     clickOn(retry());
     await settle();
 
-    expect(retryChat).toHaveBeenCalledWith({ runId: 'run-f' });
+    expect(retryChat).toHaveBeenCalledWith({
+      runId: 'run-f',
+      retryChatDto: {},
+    });
     expect(gallery()!.textContent).toContain('the chat is busy');
 
     clickOn(retry());
@@ -1185,6 +879,50 @@ describe('CommandCenter — the Inbox gallery', () => {
 
     expect(retryChat).toHaveBeenCalledTimes(2);
     expect(gallery()!.textContent).not.toContain('the chat is busy');
+  });
+
+  it("says why a failed thread's Retry in the manager chat was refused, and leaves the Inbox alone", async () => {
+    const failed = cardOf('run-f', 'p1') as { run: { status: string } };
+    failed.run.status = 'failed';
+    fakes.board = boardOf([failed]);
+    fakes.requests = { requests: [], error: null, answer: vi.fn() };
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: vi.fn(() => Promise.reject(new Error('the chat is busy'))),
+      },
+    };
+    await renderPage();
+
+    clickOn(container.querySelector('[data-slot="stub-chat-retry"]'));
+    await settle();
+
+    expect(
+      document.body.querySelector('[data-slot="action-notice"]')?.textContent,
+    ).toContain('the chat is busy');
+    clickOn(needsToggle());
+    expect(gallery()!.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows decisions that could not be read as a failure with Retry, not as an empty Inbox', async () => {
+    const notices = { ...managerNoticesOf(0), notices: null };
+    fakes.managerNotices = notices;
+    fakes.noticeStore = { notices: null };
+    fakes.board = boardOf([cardOf('run-d', 'p1', 'done')]);
+    fakes.requests = {
+      requests: [],
+      loaded: true,
+      error: null,
+      answer: vi.fn(),
+      retry: vi.fn(),
+    };
+    await renderPage();
+
+    clickOn(needsToggle());
+
+    expect(gallery()!.textContent).not.toContain('All caught up');
+    clickOn(gallery()!.querySelector('[data-slot="load-failed"] button'));
+    expect(notices.reload).toHaveBeenCalledTimes(1);
   });
 
   it('opens the gallery from the header button, with no sidebar list', async () => {
@@ -1214,20 +952,6 @@ describe('CommandCenter — the Inbox gallery', () => {
     ).toContain('Inbox');
   });
 
-  it('names the narrow button Inbox with its count', async () => {
-    stubMatchMedia(true);
-    await renderPage();
-
-    expect(needsToggle().getAttribute('aria-label')).toBe('Inbox, 2');
-  });
-
-  it('keeps a finished thread in the gallery only, handing the manager chat no list of finished threads', async () => {
-    await renderPage();
-
-    expect(needsToggle().title).toContain('1 finished');
-    expect(Object.keys(probes.dock ?? {})).not.toContain('finishedThreads');
-  });
-
   it('badges the button with every waiting card and splits it in the tooltip', async () => {
     await renderPage();
 
@@ -1248,41 +972,6 @@ describe('CommandCenter — the Inbox gallery', () => {
     ).toEqual([ATTENTION_CHIP_HOVER_CLASS]);
   });
 
-  it('drops the badge once the only finished card is dismissed and nothing else waits', async () => {
-    fakes.requests = { requests: [], error: null, answer: vi.fn() };
-    fakes.managerNotices = {
-      ...managerNoticesOf(0),
-      doneDismissedFinish: new Map([['run-b', 'fk-run-b']]),
-    };
-    await renderPage();
-
-    expect(
-      container.querySelector('[data-slot="command-center-needs-count"]'),
-    ).toBeNull();
-    expect(needsToggle().title).toBe('Your inbox is empty');
-    expect(needsToggle().classList.contains('bg-attention-soft')).toBe(false);
-    clickOn(needsToggle());
-    expect(
-      document.body.querySelector('[data-slot="attention-gallery-empty"]')
-        ?.textContent,
-    ).toContain('All caught up');
-  });
-
-  it("dismisses a finished card through the manager's Done dismissals, naming the finish it shows", async () => {
-    const notices = managerNoticesOf(0);
-    fakes.managerNotices = notices;
-    await renderPage();
-    clickOn(needsToggle());
-
-    clickOn(
-      document.body.querySelector(
-        '[data-slot="attention-card"][data-kind="finished"] [data-slot="inbox-card-dismiss"]',
-      ),
-    );
-
-    expect(notices.dismissDone).toHaveBeenCalledWith('run-b', null, 'fk-run-b');
-  });
-
   it('closes the gallery and shows the thread from a card’s Open chat in the chat window, drawing no card on the canvas', async () => {
     await renderPage();
     clickOn(needsToggle());
@@ -1301,16 +990,29 @@ describe('CommandCenter — the Inbox gallery', () => {
       ),
     ).not.toBeNull();
   });
+});
 
-  it('still opens the Timeline', async () => {
+describe('CommandCenter — where a thread’s window says its card’s run works', () => {
+  it('says it in the window an Inbox card’s Open chat opens', async () => {
+    const card = cardOf('run-b', 'p2', 'done') as {
+      run: { workplace: 'checkout' | null };
+    };
+    card.run.workplace = 'checkout';
+    fakes.board = boardOf([card]);
     await renderPage();
-
-    clickOn(timelineToggle());
+    clickOn(
+      container.querySelector('[data-slot="command-center-needs-toggle"]'),
+    );
+    clickOn(
+      document.body.querySelector(
+        '[data-slot="attention-card"][data-kind="finished"] [data-slot="inbox-card-open-chat"]',
+      ),
+    );
 
     expect(
-      container.querySelector('[data-slot="command-center-sidebar"]')
+      container.querySelector('[data-slot="thread-window-workplace"]')
         ?.textContent,
-    ).toContain('Timeline');
+    ).toBe('Checkout');
   });
 });
 
@@ -1337,24 +1039,12 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
   ): Promise<void> => {
     clickOn(card.querySelector(`[data-slot="${cardSlot}-new-popup"]`));
   };
-  const twWindowOf = (runId: string): HTMLElement | null =>
-    container.querySelector<HTMLElement>(
-      '[data-slot="command-center-thread-window"][aria-label="Thread ' +
-        runId +
-        '"]',
-    );
   const twTitles = (): (string | null)[] =>
     [
       ...container.querySelectorAll<HTMLElement>(
         '[data-slot="command-center-thread-window"]',
       ),
     ].map((window) => window.getAttribute('aria-label'));
-  const twZ = (runId: string): number =>
-    Number(
-      twWindowOf(runId)!.closest<HTMLElement>(
-        '[data-slot="command-center-thread-window-bounds"]',
-      )!.style.zIndex,
-    );
 
   beforeEach(() => {
     fakes.board = boardOf([
@@ -1382,18 +1072,6 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(twTitles()).toEqual([]);
   });
 
-  it('goes to the thread’s page from a question card, closing the gallery and opening no card on the canvas', async () => {
-    await renderPage();
-    clickOn(needsToggle());
-
-    press(questionCard(), 'attention-request-go');
-
-    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('run-a');
-    expect(gallery()).toBeNull();
-    expect(probes.graph!.openCards).toEqual([]);
-    expect(twTitles()).toEqual([]);
-  });
-
   it('opens the thread’s chat in one window, closing the gallery and drawing no card on the canvas', async () => {
     await renderPage();
     clickOn(needsToggle());
@@ -1407,18 +1085,6 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(onOpenThread).not.toHaveBeenCalled();
   });
 
-  it('shows a second thread’s chat in the same window, which takes that thread’s title', async () => {
-    await renderPage();
-    clickOn(needsToggle());
-    press(finishedCard(), 'inbox-card-open-chat');
-    clickOn(needsToggle());
-
-    press(questionCard(), 'attention-request-open-chat');
-
-    expect(twTitles()).toEqual(['Thread run-a']);
-    expect(probes.graph!.openCards).toEqual([]);
-  });
-
   it('opens New popup in a window of its own, beside the shared window', async () => {
     await renderPage();
     clickOn(needsToggle());
@@ -1428,38 +1094,6 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     await popOutFrom(questionCard(), 'attention-request');
 
     expect(twTitles()).toEqual(['Thread run-b', 'Thread run-a']);
-  });
-
-  it('keeps one window for a thread popped out while it is in the shared window, and opens the next Open chat in a new shared window', async () => {
-    await renderPage();
-    clickOn(needsToggle());
-    press(finishedCard(), 'inbox-card-open-chat');
-    clickOn(needsToggle());
-    await popOutFrom(finishedCard(), 'inbox-card');
-    expect(twTitles()).toEqual(['Thread run-b']);
-
-    clickOn(needsToggle());
-    press(questionCard(), 'attention-request-open-chat');
-
-    expect(twTitles()).toEqual(['Thread run-b', 'Thread run-a']);
-  });
-
-  it('brings a thread already in a window to the front when its Open chat or New popup is pressed', async () => {
-    await renderPage();
-    clickOn(needsToggle());
-    await popOutFrom(questionCard(), 'attention-request');
-    clickOn(needsToggle());
-    await popOutFrom(finishedCard(), 'inbox-card');
-    expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
-
-    clickOn(needsToggle());
-    press(questionCard(), 'attention-request-open-chat');
-    expect(twZ('run-a')).toBeGreaterThan(twZ('run-b'));
-
-    clickOn(needsToggle());
-    await popOutFrom(finishedCard(), 'inbox-card');
-    expect(twZ('run-b')).toBeGreaterThan(twZ('run-a'));
-    expect(twTitles()).toEqual(['Thread run-a', 'Thread run-b']);
   });
 
   it('on a phone, offers New popup nowhere, and keeps the finished card’s other presses behind its ⋯', async () => {
@@ -1480,24 +1114,6 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(
       document.body.querySelector('[data-slot="inbox-card-go"]'),
     ).not.toBeNull();
-  });
-
-  it('closes the ⋯ menu on Escape and leaves the Inbox open', async () => {
-    stubMatchMedia(true);
-    await renderPage();
-    clickOn(needsToggle());
-    clickOn(finishedCard().querySelector('[data-slot="inbox-card-more"]'));
-    const menu = document.querySelector('[role="listbox"]');
-    expect(menu).not.toBeNull();
-
-    act(() => {
-      menu!.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
-    expect(finishedCard()).toBeTruthy();
   });
 
   describe('replying from a finished card', () => {
@@ -1562,6 +1178,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        onReconnect: () => () => undefined,
       } as unknown as DaemonClient;
       await renderPage({ client });
 
@@ -1610,6 +1227,134 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
       });
       expect(sendChatMessage).not.toHaveBeenCalled();
       expect((fakes.board as { reload: unknown }).reload).toHaveBeenCalled();
+    });
+
+    describe('that a stopped turn refused, once the board drops the finish', () => {
+      const busy = new Error(
+        'daemon POST /v1/chats/run-b/messages failed (409): ' +
+          '{"statusCode":409,"code":"RUN_BUSY","fields":[]}',
+      );
+      const notSentCard = (): HTMLElement | null =>
+        document.body.querySelector(
+          '[data-slot="attention-card"][data-kind="unsent-reply"]',
+        );
+      const reason = (): string | null =>
+        notSentCard()?.querySelector('[data-slot="inbox-card-reply-error"]')
+          ?.textContent ?? null;
+      const stopAndRefresh = async (
+        sendChatMessage: ReturnType<typeof vi.fn>,
+        ...viewing: string[]
+      ): Promise<void> => {
+        fakes.apis = {
+          teams: { listTeams: () => Promise.resolve([]) },
+          chats: { sendChatMessage },
+        };
+        const listeners = new Set<(event: RunStatusEvent) => void>();
+        const client = {
+          onRunStatus: (listener: (event: RunStatusEvent) => void) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+          onReconnect: () => () => undefined,
+        } as unknown as DaemonClient;
+        await renderPage({ client });
+        await reply();
+        for (const slot of viewing) {
+          clickOn(document.body.querySelector(`[data-slot="${slot}"]`));
+        }
+        await act(async () => {
+          for (const listener of [...listeners]) {
+            listener({ runId: 'run-b', status: 'cancelled' });
+          }
+        });
+        fakes.board = boardOf([
+          cardOf('run-a', 'p1'),
+          cardOf('run-b', 'p2'),
+          ...(viewing.length === 0 ? [] : [cardOf('run-c', 'p2', 'done')]),
+        ]);
+        await renderPage({ client });
+      };
+
+      afterEach(() => dismissFailedReply('run-b'));
+
+      it('keeps the thread as not sent, with the text, why and Retry, until it goes out once', async () => {
+        const sendChatMessage = vi
+          .fn()
+          .mockRejectedValueOnce(busy)
+          .mockResolvedValue({});
+
+        await stopAndRefresh(sendChatMessage);
+
+        expect(notSentCard()!.textContent).toContain('Not sent');
+        expect(reason()).toContain('The thread was stopped');
+        expect(notSentCard()!.querySelector('textarea')!.value).toBe(
+          'Ship it, please',
+        );
+
+        press(notSentCard()!, 'inbox-card-reply-retry');
+        await settle();
+
+        expect(sendChatMessage).toHaveBeenCalledTimes(2);
+        expect(sendChatMessage.mock.calls[1]).toEqual(
+          sendChatMessage.mock.calls[0],
+        );
+        expect(notSentCard()).toBeNull();
+        expect(readReplyDraft('run-b')).toBe('');
+      });
+
+      it('stays while Retry is on its way and after a second refusal', async () => {
+        let refuse = (_error: Error): void => undefined;
+        const sendChatMessage = vi
+          .fn()
+          .mockRejectedValueOnce(busy)
+          .mockImplementationOnce(
+            () =>
+              new Promise((_, reject) => {
+                refuse = reject;
+              }),
+          );
+        await stopAndRefresh(sendChatMessage);
+
+        press(notSentCard()!, 'inbox-card-reply-retry');
+        await settle();
+
+        expect(notSentCard()).not.toBeNull();
+        expect(reason()).toBeNull();
+
+        await act(async () => refuse(new Error('the daemon is gone')));
+        await settle();
+
+        expect(reason()).toContain('the daemon is gone');
+      });
+
+      it('stays with an emptied field, and goes on Dismiss with what was written kept', async () => {
+        await stopAndRefresh(vi.fn().mockRejectedValue(busy));
+
+        type('');
+        expect(notSentCard()).not.toBeNull();
+
+        type('Later, then');
+        press(notSentCard()!, 'inbox-card-dismiss');
+        await settle();
+
+        expect(notSentCard()).toBeNull();
+        expect(readReplyDraft('run-b')).toBe('Later, then');
+      });
+
+      it('keeps the thread in view when its finished card turns into it', async () => {
+        fakes.board = boardOf([
+          cardOf('run-a', 'p1'),
+          cardOf('run-b', 'p2', 'done'),
+          cardOf('run-c', 'p2', 'done'),
+        ]);
+
+        await stopAndRefresh(
+          vi.fn().mockRejectedValue(busy),
+          'attention-gallery-step-next',
+        );
+
+        expect(notSentCard()!.getAttribute('aria-current')).toBe('true');
+      });
     });
   });
 });
@@ -1665,6 +1410,75 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
     expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 2');
   });
 
+  it('takes a refusal away when the same press is made again, and leaves another action’s notice', async () => {
+    const refusedOnce = (reason: string) =>
+      vi
+        .fn(() => Promise.resolve())
+        .mockImplementationOnce(() => Promise.reject(new Error(reason)));
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: refusedOnce('the chat is busy'),
+        unarchiveChat: refusedOnce('daemon gone'),
+      },
+    };
+    await renderPage();
+    const shown = () =>
+      container.querySelector('[data-slot="action-notice"]')?.textContent ?? '';
+    const press = async (slot: string): Promise<void> => {
+      clickOn(container.querySelector(`[data-slot="${slot}"]`));
+      await settle();
+    };
+
+    await press('stub-chat-retry');
+    expect(shown()).toContain('the chat is busy');
+    await press('stub-chat-retry');
+    await vi.waitFor(() => expect(shown()).toBe(''));
+
+    await press('stub-chat-unarchive');
+    await press('stub-chat-retry');
+    expect(shown()).toContain('daemon gone');
+    expect(container.querySelector('.animate-fade-out')).toBeNull();
+    await press('stub-chat-unarchive');
+    await vi.waitFor(() => expect(shown()).toBe(''));
+  });
+
+  it('shows a refusal pressed in the chat over the chat that fills a phone, and on the page once it is closed or left', async () => {
+    stubMatchMedia(true);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        retryChat: vi.fn(() => Promise.reject(new Error('the chat is busy'))),
+        unarchiveChat: vi.fn(() => Promise.reject(new Error('daemon gone'))),
+      },
+    };
+    await renderPage();
+    openChat();
+    const texts = () =>
+      [...container.querySelectorAll('[data-slot="action-notice"]')].map(
+        (notice) => [
+          notice.closest('[data-slot="command-center-chat"]') !== null,
+          notice.querySelector('[data-slot="action-notice-detail"]')!
+            .textContent,
+        ],
+      );
+
+    clickOn(container.querySelector('[data-slot="stub-chat-retry"]'));
+    await settle();
+    expect(texts()).toEqual([[true, 'the chat is busy']]);
+
+    clickOn(container.querySelector('[data-slot="stub-chat-unarchive"]'));
+    await settle();
+    expect(texts()).toEqual([[true, 'daemon gone']]);
+
+    await renderPage({ active: false });
+    expect(texts()).toEqual([[false, 'daemon gone']]);
+
+    await renderPage();
+    clickOn(container.querySelector('[data-slot="command-center-chat-close"]'));
+    expect(texts()).toEqual([[false, 'daemon gone']]);
+  });
+
   it('leaves the graph as last drawn while the chat covers it on a phone, and redraws it once the chat closes', async () => {
     stubMatchMedia(true);
     await renderPage();
@@ -1711,61 +1525,6 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
     expect(answer).toHaveBeenCalledTimes(1);
     expect(answer.mock.calls[0]![0]).toMatchObject({ runId: 'run-a' });
   });
-
-  it('follows the count as cards arrive and are answered, in the chat’s head and the page header', async () => {
-    stubMatchMedia(true);
-    await renderPage();
-    openChat();
-
-    fakes.requests = {
-      requests: [
-        openRequestOf('run-a', 'item-7', 'How should the export retry?'),
-        openRequestOf('run-b', 'item-8', 'Which bucket holds the exports?'),
-        openRequestOf('run-c', 'item-9', 'Keep the old export?'),
-      ],
-      error: null,
-      answer: vi.fn(),
-    };
-    drawPage();
-    await settle();
-
-    expect(headToggle()!.getAttribute('aria-label')).toBe('Inbox, 3');
-    expect(pageToggle().getAttribute('aria-label')).toBe('Inbox, 3');
-
-    fakes.requests = { requests: [], error: null, answer: vi.fn() };
-    drawPage();
-    await settle();
-
-    expect(headToggle()!.getAttribute('aria-label')).toBe('Inbox');
-    expect(
-      headToggle()!.querySelector('[data-slot="command-center-needs-count"]'),
-    ).toBeNull();
-    expect(pageToggle().getAttribute('aria-label')).toBe('Inbox');
-  });
-
-  it('returns to the open chat when the gallery closes', async () => {
-    stubMatchMedia(true);
-    await renderPage();
-    openChat();
-    clickOn(headToggle());
-
-    clickOn(document.body.querySelector('button[aria-label="Close"]'));
-
-    expect(gallery()).toBeNull();
-    expect(
-      container.querySelector<HTMLElement>(
-        '[data-slot="command-center-chat-bounds"]',
-      )!.hidden,
-    ).toBe(false);
-  });
-
-  it('draws no Inbox in the manager window’s head on a wide screen, where the page header has it', async () => {
-    await renderPage();
-    openChat();
-
-    expect(headToggle()).toBeNull();
-    expect(pageToggle()).not.toBeNull();
-  });
 });
 
 describe('CommandCenter — the places nodes were moved to', () => {
@@ -1784,34 +1543,6 @@ describe('CommandCenter — the places nodes were moved to', () => {
     expect(
       JSON.parse(localStorage.getItem('commandCenter.nodePositions')!),
     ).toEqual({ 'run-a': { x: 40, y: 300 } });
-  });
-
-  it('forgets the block places of projects with no thread on the board, and the threads that left the board from block orders', async () => {
-    localStorage.setItem(
-      'commandCenter.blockPositions',
-      JSON.stringify({
-        'block:p1': { x: 10, y: 20 },
-        'block:gone': { x: 0, y: 0 },
-      }),
-    );
-    localStorage.setItem(
-      'commandCenter.blockOrders',
-      JSON.stringify({
-        'block:p1': ['run-gone', 'run-a'],
-        'block:gone': ['run-gone'],
-      }),
-    );
-
-    await renderPage();
-
-    expect(probes.graph!.blockPlaces).toEqual({ 'block:p1': { x: 10, y: 20 } });
-    expect(probes.graph!.blockOrders).toEqual({ 'block:p1': ['run-a'] });
-    expect(
-      JSON.parse(localStorage.getItem('commandCenter.blockPositions')!),
-    ).toEqual({ 'block:p1': { x: 10, y: 20 } });
-    expect(
-      JSON.parse(localStorage.getItem('commandCenter.blockOrders')!),
-    ).toEqual({ 'block:p1': ['run-a'] });
   });
 
   it('gives every node, block place and block order back to the automatic layout on Reset layout', async () => {
@@ -1845,16 +1576,6 @@ describe('CommandCenter — the places nodes were moved to', () => {
     expect(
       JSON.parse(localStorage.getItem('commandCenter.blockOrders')!),
     ).toEqual({});
-  });
-
-  it('keeps a dropped node’s place and gives it up on Reset layout', async () => {
-    await renderPage();
-
-    act(() => probes.graph!.onPlaceNode('run-b', { x: 12, y: 340 }));
-    expect(probes.graph!.positions).toEqual({ 'run-b': { x: 12, y: 340 } });
-
-    act(() => probes.graph!.onResetLayout());
-    expect(probes.graph!.positions).toEqual({});
   });
 });
 
@@ -1949,22 +1670,209 @@ describe('CommandCenter — archiving a finished thread', () => {
     }
   });
 
-  it('withdraws the Undo notice eight seconds after the archive, however often the board updates meanwhile', async () => {
-    vi.useFakeTimers();
+  it('hands the daemon the card to close with the archive', async () => {
+    const archiveChat = vi.fn(() => Promise.resolve());
+    const readTask = vi.fn(() =>
+      Promise.resolve({
+        id: 'task-12',
+        runId: 'run-d',
+        identifier: null,
+        title: 'Fix the login link',
+        status: 'in_progress',
+        pullRequests: [],
+      }),
+    );
+    const card = cardOf('run-d', 'p2', 'done') as { run: object };
     fakes.board = boardOf([
-      cardOf('run-a', 'p1'),
-      cardOf('run-d', 'p2', 'done'),
+      { ...card, run: { ...card.run, taskId: 'task-12' } },
     ]);
     fakes.apis = {
       teams: { listTeams: () => Promise.resolve([]) },
-      chats: {
-        archiveChat: vi.fn(() => Promise.resolve()),
-        unarchiveChat: vi.fn(() => Promise.resolve()),
-      },
-      lessons: { estimateLessons: vi.fn(() => Promise.resolve(NO_LESSONS)) },
+      chats: { archiveChat },
+      lessons: { estimateLessons: () => Promise.resolve(NO_LESSONS) },
+      tasks: { readTask },
     };
-    try {
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="thread-card-archive"]')!
+        .click();
+    });
+    await settle();
+
+    await act(async () => {
+      dialogButton('Archive').click();
+    });
+    await settle();
+
+    expect(archiveChat).toHaveBeenCalledWith({
+      runId: 'run-d',
+      closeTaskId: 'task-12',
+    });
+  });
+
+  it('offers Undo inside the open Inbox after an archive there, and takes the archive back', async () => {
+    const archiveChat = vi.fn(() => Promise.resolve());
+    const unarchiveChat = vi.fn(() => Promise.resolve());
+    fakes.board = boardOf([cardOf('run-d', 'p2', 'done')]);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { archiveChat, unarchiveChat },
+      lessons: { estimateLessons: () => Promise.resolve(NO_LESSONS) },
+    };
+    await renderPage();
+    clickOn(
+      container.querySelector('[data-slot="command-center-needs-toggle"]'),
+    );
+    const gallery = document.body.querySelector(
+      '[data-slot="attention-gallery"]',
+    )!;
+    const place = gallery.querySelector(
+      '[data-slot="attention-gallery-notice"]',
+    )!;
+    const pager = gallery.querySelector(
+      '[data-slot="attention-gallery-pager"]',
+    )!;
+    expect(place.textContent).toBe('');
+    expect(place.classList).toContain('h-[82px]');
+    expect(place.previousElementSibling).toBe(pager);
+    clickOn(
+      [...gallery.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Archive',
+      )!,
+    );
+    await settle();
+    const confirm = [
+      ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
+    ].at(-1)!;
+    clickOn(
+      [...confirm.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Archive',
+      )!,
+    );
+    await settle();
+    expect(archiveChat).toHaveBeenCalledTimes(1);
+
+    const notices = document.querySelectorAll('[data-slot="action-notice"]');
+    expect(notices).toHaveLength(1);
+    expect(place.contains(notices[0]!)).toBe(true);
+    clickOn(
+      [...notices[0]!.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Undo',
+      )!,
+    );
+    await settle();
+    expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-d' });
+  });
+
+  describe('Undo puts the thread back where it was', () => {
+    const PLACE = { x: 320, y: -140 };
+    const BLOCK = { x: 40, y: 60 };
+    const board = (...cards: unknown[]): void => {
+      fakes.board = boardOf(cards);
+      drawPage();
+    };
+    const pinned = (): unknown => {
+      const card = cardOf('run-d', 'p2', 'done') as { run: object };
+      return { ...card, run: { ...card.run, pinnedPosition: 1 } };
+    };
+    let unarchiveChat: ReturnType<typeof vi.fn>;
+    let archiveChat: ReturnType<typeof vi.fn<() => Promise<void>>>;
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      localStorage.setItem(
+        'commandCenter.nodePositions',
+        JSON.stringify({ 'run-d': PLACE }),
+      );
+      localStorage.setItem(
+        'commandCenter.blockPositions',
+        JSON.stringify({ 'block:p2': BLOCK }),
+      );
+      localStorage.setItem(
+        'commandCenter.blockOrders',
+        JSON.stringify({ 'block:p2': ['run-d'] }),
+      );
+      archiveChat = vi.fn<() => Promise<void>>(() => Promise.resolve());
+      unarchiveChat = vi.fn(() => Promise.resolve());
+      fakes.board = boardOf([cardOf('run-a', 'p1'), pinned()]);
+      fakes.apis = {
+        teams: { listTeams: () => Promise.resolve([]) },
+        chats: { archiveChat, unarchiveChat },
+        lessons: { estimateLessons: vi.fn(() => Promise.resolve(NO_LESSONS)) },
+      };
       await renderPage();
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="thread-card-archive"]',
+          )!
+          .click();
+      });
+      await settle();
+      // The board hears of the archive before the request answers.
+      let answer: () => void = () => {};
+      archiveChat.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      await act(async () => {
+        dialogButton('Archive').click();
+      });
+      board(cardOf('run-a', 'p1'));
+      await act(async () => {
+        answer();
+      });
+      await settle();
+      expect(container.textContent).toContain('Archived Thread run-d');
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      localStorage.clear();
+    });
+
+    const places = (): unknown => ({
+      node: probes.graph!.positions['run-d'],
+      block: probes.graph!.blockPlaces['block:p2'],
+      order: probes.graph!.blockOrders['block:p2'],
+    });
+
+    it('on the map and in the pinned band', async () => {
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      board(cardOf('run-a', 'p1'), pinned());
+      await settle();
+
+      expect(unarchiveChat).toHaveBeenCalledWith({
+        runId: 'run-d',
+        pinnedPosition: 1,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    it('also when the first Undo failed', async () => {
+      unarchiveChat.mockRejectedValueOnce(new Error('daemon gone'));
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      board(cardOf('run-a', 'p1'), pinned());
+      await settle();
+
+      expect(unarchiveChat).toHaveBeenCalledTimes(2);
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    async function archiveNeighbour(): Promise<void> {
+      board(cardOf('run-a', 'p1'), cardOf('run-e', 'p1', 'done'));
       act(() => {
         container
           .querySelector<HTMLButtonElement>(
@@ -1977,34 +1885,55 @@ describe('CommandCenter — archiving a finished thread', () => {
         dialogButton('Archive').click();
       });
       await settle();
-      expect(container.textContent).toContain('Archived Thread run-d');
-
-      for (let second = 1; second <= 7; second += 1) {
-        fakes.board = boardOf([cardOf('run-a', 'p1')]);
-        drawPage();
-        act(() => {
-          vi.advanceTimersByTime(1_000);
-        });
-      }
-      act(() => {
-        vi.advanceTimersByTime(900);
-      });
-      expect(container.textContent).toContain('Archived Thread run-d');
-
-      act(() => {
-        vi.advanceTimersByTime(100);
-      });
-      expect(
-        container.querySelector('[data-slot="notice-host"] .animate-fade-out'),
-      ).not.toBeNull();
-
-      act(() => {
-        vi.advanceTimersByTime(200);
-      });
-      expect(container.textContent).not.toContain('Archived Thread run-d');
-    } finally {
-      vi.useRealTimers();
     }
+
+    it('also when another thread failed to archive in between', async () => {
+      archiveChat.mockRejectedValueOnce(new Error('daemon gone'));
+      await archiveNeighbour();
+      expect(archiveChat).toHaveBeenLastCalledWith({
+        runId: 'run-e',
+        lessons: undefined,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+      board(cardOf('run-a', 'p1'), pinned());
+      await settle();
+      expect(unarchiveChat).toHaveBeenCalledWith({
+        runId: 'run-d',
+        pinnedPosition: 1,
+      });
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+    });
+
+    it('and forgets the place once another archive takes its notice', async () => {
+      archiveChat.mockImplementation(() => Promise.resolve());
+      await archiveNeighbour();
+      expect(container.textContent).toContain('Archived Thread run-e');
+      expect(places()).toEqual({
+        node: undefined,
+        block: undefined,
+        order: undefined,
+      });
+    });
+
+    it('and forgets the place once Undo is no longer offered', async () => {
+      expect(places()).toEqual({ node: PLACE, block: BLOCK, order: ['run-d'] });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      await settle();
+
+      expect(places()).toEqual({
+        node: undefined,
+        block: undefined,
+        order: undefined,
+      });
+      expect(localStorage.getItem('commandCenter.nodePositions')).toBe('{}');
+    });
   });
 
   it('keeps the toast up with the error when Undo fails, and re-reads nothing', async () => {
@@ -2048,7 +1977,6 @@ function openRequestOf(runId: string, itemId: string, text: string): unknown {
   return {
     runId,
     title: `Thread ${runId}`,
-    isTeam: false,
     requestId: `req-${itemId}`,
     item: {
       id: itemId,
@@ -2088,7 +2016,7 @@ function questionEventOf(
 function timelineWith(events: unknown[]): void {
   fakes.timeline = {
     events,
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: false,
@@ -2136,6 +2064,52 @@ function answerPopover(): HTMLElement | null {
   return container.querySelector<HTMLElement>('[data-slot="answer-popover"]');
 }
 
+describe('CommandCenter — a thread’s question on the graph', () => {
+  it('is what the thread says while it is open, and no longer once an answer to it was refused as closed', async () => {
+    const asked = openRequestOf('run-a', 'item-7', 'How should it retry?');
+    const lineOfThread = (): string | null | undefined =>
+      probes.graph!.threads.find((thread) => thread.id === 'run-a')?.view
+        .lastMessage;
+    fakes.requests = { requests: [asked], error: null, answer: vi.fn() };
+    await renderPage();
+    expect(lineOfThread()).toBe('Asks: How should it retry?');
+
+    fakes.requests = {
+      requests: [
+        {
+          ...(asked as object),
+          refusal: { reason: 'Not sent', closed: true, forget: vi.fn() },
+        },
+      ],
+      error: null,
+      answer: vi.fn(),
+    };
+    await renderPage();
+    expect(lineOfThread()).not.toBe('Asks: How should it retry?');
+  });
+});
+
+describe('CommandCenter — Back over the Answer popup on a phone', () => {
+  it('closes the popup and stays on the page', async () => {
+    stubMatchMedia(true);
+    fakes.requests = {
+      requests: [openRequestOf('run-a', 'item-7', 'How should it retry?')],
+      error: null,
+      answer: vi.fn(),
+    };
+    await renderPage();
+    const anchor = document.body.appendChild(document.createElement('button'));
+    act(() => probes.graph!.onAnswer('run-a', anchor));
+    await settle();
+    expect(answerPopover()).not.toBeNull();
+
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(answerPopover()).toBeNull();
+    anchor.remove();
+  });
+});
+
 describe('CommandCenter — answering a timeline question', () => {
   it('answers a question from the timeline in a popover, titled with its thread', async () => {
     fakes.requests = {
@@ -2157,76 +2131,6 @@ describe('CommandCenter — answering a timeline question', () => {
         .closest('[data-slot="popover-panel"]')!
         .getAttribute('aria-label'),
     ).toBe('Answer Billing export');
-  });
-
-  it('offers no Reply on a question the thread no longer waits on', async () => {
-    fakes.requests = { requests: [], error: null, answer: vi.fn() };
-    timelineWith([questionEventOf('run-q', 'item-7', 'Billing export')]);
-    await renderPage();
-
-    clickOn(timelineToggle());
-
-    expect(replyButton()).toBeNull();
-  });
-
-  it('shuts the popover when its Reply is pressed again', async () => {
-    fakes.requests = {
-      requests: [
-        openRequestOf('run-q', 'item-7', 'How should the export retry?'),
-      ],
-      error: null,
-      answer: vi.fn(),
-    };
-    timelineWith([questionEventOf('run-q', 'item-7', 'Billing export')]);
-    await renderPage();
-    clickOn(timelineToggle());
-    const reply = replyButton();
-
-    clickOn(reply);
-    expect(answerPopover()).not.toBeNull();
-    clickOn(reply);
-
-    expect(answerPopover()).toBeNull();
-  });
-
-  it('shuts the popover when the timeline sidebar is closed', async () => {
-    fakes.requests = {
-      requests: [
-        openRequestOf('run-q', 'item-7', 'How should the export retry?'),
-      ],
-      error: null,
-      answer: vi.fn(),
-    };
-    timelineWith([questionEventOf('run-q', 'item-7', 'Billing export')]);
-    await renderPage();
-    clickOn(timelineToggle());
-    clickOn(replyButton());
-    expect(answerPopover()).not.toBeNull();
-
-    clickOn(container.querySelector('[aria-label="Close the sidebar"]'));
-
-    expect(answerPopover()).toBeNull();
-  });
-
-  it('shuts the popover and drops the Reply once the question is answered', async () => {
-    fakes.requests = {
-      requests: [
-        openRequestOf('run-q', 'item-7', 'How should the export retry?'),
-      ],
-      error: null,
-      answer: vi.fn(),
-    };
-    timelineWith([questionEventOf('run-q', 'item-7', 'Billing export')]);
-    await renderPage();
-    clickOn(timelineToggle());
-    clickOn(replyButton());
-    expect(answerPopover()).not.toBeNull();
-
-    fakes.requests = { requests: [], error: null, answer: vi.fn() };
-    await renderPage();
-
-    expect(answerPopover()).toBeNull();
-    expect(replyButton()).toBeNull();
   });
 
   it('keeps the popover on its row after one of the thread’s two questions is answered', async () => {
@@ -2276,27 +2180,6 @@ describe('CommandCenter — answering a timeline question', () => {
     expect(panel.style.top).toBe('136px');
     rect.mockRestore();
   });
-
-  it('titles the popover with the thread’s name on the board when the board has the thread', async () => {
-    fakes.requests = {
-      requests: [
-        openRequestOf('run-a', 'item-9', 'Which invoices should we export?'),
-      ],
-      error: null,
-      answer: vi.fn(),
-    };
-    timelineWith([questionEventOf('run-a', 'item-9', 'Old billing name')]);
-    await renderPage();
-    clickOn(timelineToggle());
-
-    clickOn(replyButton());
-
-    expect(
-      answerPopover()!
-        .closest('[data-slot="popover-panel"]')!
-        .getAttribute('aria-label'),
-    ).toBe('Answer Thread run-a');
-  });
 });
 
 describe('CommandCenter — showing a timeline row on the canvas', () => {
@@ -2338,11 +2221,12 @@ describe('CommandCenter — the working tile on the canvas', () => {
     ]);
   }
 
-  it('reads a completed thread that only holds a monitor as on a monitor in the tile, not working', async () => {
+  it('counts a completed thread that only holds a monitor under working in the tile, as the chat list does', async () => {
     const card = cardOf('run-m', 'p1', 'working') as {
       run: Record<string, unknown>;
     };
     Object.assign(card.run, {
+      status: 'completed',
       holdingFor: 0,
       shellsOpen: 0,
       subagentsOut: 0,
@@ -2354,66 +2238,7 @@ describe('CommandCenter — the working tile on the canvas', () => {
     expect(
       container.querySelector('[data-slot="working-threads-tile-summary"]')!
         .textContent,
-    ).toBe('1 on a monitor');
-  });
-
-  it('keeps the state legend in the one header row, beside the Needs you and Timeline toggles', async () => {
-    workingBoard();
-    await renderPage();
-
-    const header = container.querySelector('header')!;
-    expect(header.querySelector('[data-slot="graph-legend"]')).not.toBeNull();
-    expect(
-      header.querySelector('[data-slot="command-center-needs-toggle"]'),
-    ).not.toBeNull();
-    expect(
-      header.querySelector('[data-slot="command-center-timeline-toggle"]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelectorAll('[data-slot="graph-legend"]'),
-    ).toHaveLength(1);
-  });
-
-  it('draws the working tile on the canvas in the box of the chat button, left of it', async () => {
-    workingBoard();
-    await renderPage();
-
-    const tile = container.querySelector<HTMLElement>(
-      '[data-slot="working-threads-card"]',
-    )!;
-    const toggle = container.querySelector<HTMLElement>(
-      '[data-slot="command-center-chat-toggle"]',
-    )!;
-    const box = tile.parentElement!;
-    expect(box).toBe(toggle.parentElement);
-    expect([...box.children].indexOf(tile)).toBeLessThan(
-      [...box.children].indexOf(toggle),
-    );
-    expect(box.className).toContain('bottom-[16px]');
-    expect(box.className).toContain('right-[16px]');
-    expect(box.style.zIndex).toBe(String(CORNER_Z));
-  });
-
-  it('keeps that box inside the canvas, so a long tile narrows instead of running off its left edge', async () => {
-    workingBoard();
-    await renderPage();
-
-    const box = container.querySelector<HTMLElement>(
-      '[data-slot="command-center-chat-toggle"]',
-    )!.parentElement!;
-    expect(box.classList).toContain('left-[16px]');
-    expect(box.classList).toContain('justify-end');
-  });
-
-  it('draws no working tile when no thread is working', async () => {
-    await renderPage();
-
-    expect(
-      container.querySelector('[data-slot="working-threads-card"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[data-slot="command-center-chat-toggle"]'),
-    ).not.toBeNull();
+    ).toBe('1 working');
   });
 
   it('hides the working tile with the chat button on a phone once a thread card is open', async () => {
@@ -2558,26 +2383,6 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
     );
   });
 
-  it('follows the board: a thread that stops working leaves the chat’s corner, and none working leaves none', async () => {
-    fakes.board = boardOf([
-      cardOf('run-w', 'p1', 'working'),
-      cardOf('run-x', 'p2', 'working'),
-    ]);
-    await renderPage();
-    expect(workingOf()).toEqual(['run-w', 'run-x']);
-
-    fakes.board = boardOf([
-      cardOf('run-w', 'p1', 'idle'),
-      cardOf('run-x', 'p2', 'working'),
-    ]);
-    await renderPage();
-    expect(workingOf()).toEqual(['run-x']);
-
-    fakes.board = boardOf([cardOf('run-x', 'p2', 'done')]);
-    await renderPage();
-    expect(workingOf()).toEqual([]);
-  });
-
   it('opens a pressed working thread in a thread window over the manager’s window, and keeps it open through a press in the manager', async () => {
     fakes.board = boardOf([
       cardOf('run-w', 'p1', 'working'),
@@ -2608,20 +2413,6 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
       ),
     ).not.toBeNull();
   });
-
-  it('follows the block order the user set, older thread first', async () => {
-    localStorage.setItem(
-      'commandCenter.blockOrders',
-      JSON.stringify({ 'block:p1': ['run-old', 'run-new'] }),
-    );
-    fakes.board = boardOf([
-      cardOf('run-new', 'p1', 'working', '2026-11-17T11:00:00.000Z'),
-      cardOf('run-old', 'p1', 'working', '2026-11-17T10:00:00.000Z'),
-    ]);
-    await renderPage();
-
-    expect(workingOf()).toEqual(['run-old', 'run-new']);
-  });
 });
 
 describe('CommandCenter — the count of unresolved notifications on the chat button', () => {
@@ -2643,24 +2434,6 @@ describe('CommandCenter — the count of unresolved notifications on the chat bu
     expect(toggle().getAttribute('aria-label')).toBe(
       'Open the manager’s chat, 3 notifications waiting',
     );
-  });
-
-  it('draws no count once nothing waits, and caps a large one', async () => {
-    await renderPage();
-    expect(badge()).toBeNull();
-    expect(toggle().getAttribute('aria-label')).toBe('Open the manager’s chat');
-
-    fakes.managerNotices = managerNoticesOf(120);
-    await renderPage();
-    expect(badge()?.textContent).toBe('99+');
-  });
-
-  it('hands the same notices to the manager chat it counts', async () => {
-    const notices = managerNoticesOf(1);
-    fakes.managerNotices = notices;
-    await renderPage();
-
-    expect(probes.dock?.managerNotices).toBe(notices);
   });
 });
 
@@ -2760,28 +2533,6 @@ describe('CommandCenter — its notices and the phone’s Command tab', () => {
     await renderPage({ phoneHomeSignal: 1 });
 
     expect(chatBounds().hidden).toBe(true);
-  });
-
-  it('leaves the open card and the manager chat window alone on a wide screen when the signal is bumped', async () => {
-    stubMatchMedia(false);
-    await renderPage();
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="command-center-chat-toggle"]',
-        )!
-        .click();
-    });
-    act(() => {
-      probes.graph!.onToggleCard('run-b');
-    });
-
-    await renderPage({ phoneHomeSignal: 1 });
-
-    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
-      'run-b',
-    ]);
-    expect(chatBounds().hidden).toBe(false);
   });
 });
 

@@ -97,6 +97,33 @@ describe('StandingQuestions — the call gave up before the user answered', () =
     expect(cards.peek(key)).toBeUndefined();
   });
 
+  it('says an answer found nobody, and gives up at the turn’s end what no retry collected', () => {
+    const collected: string[] = [];
+    const cards = new StandingQuestions((id) => collected.push(id));
+    const open = (title: string, id: string) => {
+      const key = StandingQuestions.keyFor(title, QUESTIONS);
+      const call = vi.fn();
+      return { key, call, card: cards.open(key, id, call) };
+    };
+    const heard = open('Heard', 'req-1');
+    const retried = open('Retried', 'req-2');
+    const left = open('Left', 'req-3');
+    const unanswered = open('Unanswered', 'req-4');
+    cards.detach(retried.card, retried.call);
+    cards.detach(left.card, left.call);
+    const said = { status: 'answered', answer: 'SQLite' } as const;
+
+    expect(cards.deliver(heard.key, heard.card, said)).toBe(true);
+    expect(cards.deliver(retried.key, retried.card, said)).toBe(false);
+    expect(cards.deliver(left.key, left.card, said)).toBe(false);
+    cards.collectHeld(retried.key);
+
+    expect(collected).toEqual(['req-2']);
+    expect(cards.takeHeld()).toEqual([{ requestId: 'req-3', outcome: said }]);
+    expect(cards.takeHeld()).toEqual([]);
+    expect(cards.peek(unanswered.key)).toBe(unanswered.card);
+  });
+
   it("does not let an OLD call's abort detach the retry that adopted the card", () => {
     const cards = new StandingQuestions();
     const key = StandingQuestions.keyFor(null, QUESTIONS);

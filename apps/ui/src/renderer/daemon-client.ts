@@ -84,7 +84,7 @@ function readResetWakes(wakes: readonly unknown[]): RunResetWake[] {
     if (wake === null || typeof wake !== 'object') {
       continue;
     }
-    const { instant, continuesAt, resetsAt, callIds } = wake as Record<
+    const { instant, continuesAt, resetsAt, callIds, members } = wake as Record<
       string,
       unknown
     >;
@@ -101,6 +101,17 @@ function readResetWakes(wakes: readonly unknown[]): RunResetWake[] {
       continuesAt,
       resetsAt,
       callIds: callIds.filter((id): id is string => typeof id === 'string'),
+      members: (Array.isArray(members) ? members : []).flatMap(
+        (member: unknown) => {
+          if (member === null || typeof member !== 'object') {
+            return [];
+          }
+          const { memberId, name } = member as Record<string, unknown>;
+          return typeof memberId === 'string' && typeof name === 'string'
+            ? [{ memberId, name }]
+            : [];
+        },
+      ),
     });
   }
   return out;
@@ -170,7 +181,7 @@ function readPullRequestOutcome(raw: unknown): PullRequestOutcome | null {
   if (
     isOutcomeCount(seq) &&
     typeof draft === 'boolean' &&
-    isOutcomeCount(reviewRounds) &&
+    (reviewRounds === null || isOutcomeCount(reviewRounds)) &&
     isRunOutcomeAcceptance(acceptance) &&
     isOutcomeCount(questionsAsked)
   ) {
@@ -531,6 +542,11 @@ export interface RunStatusEvent {
   /** Monitors the user stopped that their agents were not told about yet, beside {@link monitorsOpen}. */
   monitorsStopped?: number;
   /**
+   * The geniro tools whose results this run's handed-back scripts still wait
+   * for, or `undefined` when this event says nothing about them.
+   */
+  scriptWaits?: string[];
+  /**
    * What this team run waits on while nobody in it works, null once somebody
    * does, or absent when the event says nothing about it.
    */
@@ -707,6 +723,8 @@ export interface RunStatusEvent {
    */
   attentionAt?: string;
   seenAt?: string;
+  /** TWIN PARSER of the daemon's `RunStatusEvent.lastReadRootSeq`: a device read the run this far. */
+  lastReadRootSeq?: number;
   /**
    * When this chat's prompt cache lapses — TWIN PARSER of the daemon's
    * `RunStatusEvent.promptCacheExpiresAt`. Sent on a settle alone and absent
@@ -800,6 +818,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     monitorsChangedAt,
     monitorsOpen,
     monitorsStopped,
+    scriptWaits,
     callsWaiting,
     pullRequests,
     taskList,
@@ -825,6 +844,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     titlePending,
     attentionAt,
     seenAt,
+    lastReadRootSeq,
     promptCacheExpiresAt,
     promptCacheTtlMs,
     promptCacheTtlReason,
@@ -932,6 +952,10 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     ...(typeof monitorsStopped === 'number' && Number.isFinite(monitorsStopped)
       ? { monitorsStopped: Math.max(0, Math.trunc(monitorsStopped)) }
       : {}),
+    ...(Array.isArray(scriptWaits) &&
+    scriptWaits.every((tool) => typeof tool === 'string')
+      ? { scriptWaits: scriptWaits }
+      : {}),
     ...(callsWaiting === null || isCallsWait(callsWaiting)
       ? { callsWaiting }
       : {}),
@@ -1015,6 +1039,9 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // alone rather than read as "never".
     ...(isInstant(attentionAt) ? { attentionAt } : {}),
     ...(isInstant(seenAt) ? { seenAt } : {}),
+    ...(Number.isInteger(lastReadRootSeq) && (lastReadRootSeq as number) >= 0
+      ? { lastReadRootSeq: lastReadRootSeq as number }
+      : {}),
     ...(isInstant(promptCacheExpiresAt) ? { promptCacheExpiresAt } : {}),
     // The lifetime and its reason describe THAT expiry, so neither is read
     // without it. A positive number only; a reason outside the generated
@@ -1737,8 +1764,11 @@ export class DaemonClient {
   private readonly liveTextListeners = new Set<
     (event: LiveTextEvent) => void
   >();
+  private readonly firstConnectListeners = new Set<() => void>();
   private readonly reconnectListeners = new Set<(error?: Error) => void>();
   private readonly disconnectListeners = new Set<() => void>();
+  /** The `browser_request`s main is running for this connection. */
+  private readonly browserRequests = new Set<string>();
   private readonly verdictAckListeners = new Set<(ack: VerdictAck) => void>();
   private readonly runStatusListeners = new Set<
     (event: RunStatusEvent) => void
@@ -1750,6 +1780,7 @@ export class DaemonClient {
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
@@ -1892,10 +1923,15 @@ export class DaemonClient {
               listener(error);
             }
           });
+      } else {
+        for (const listener of this.firstConnectListeners) {
+          listener();
+        }
       }
     });
     socket.on('disconnect', (reason: string) => {
       this.rejectAllJoins('socket disconnected before joining run');
+      this.cancelBrowserRequests();
       for (const listener of this.disconnectListeners) {
         listener();
       }
@@ -1950,6 +1986,9 @@ export class DaemonClient {
       if (event === 'browser_request') {
         this.relayBrowserRequest(socket, data);
       }
+      if (event === 'browser_cancel') {
+        this.relayBrowserCancel(data);
+      }
       if (event === 'run_deleted') {
         // Carries a runId and nothing else: the run is GONE, so there is no
         // shape to parse beyond the id of what to forget.
@@ -1989,6 +2028,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
         for (const listener of this.signInsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'app_settings_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `app_settings_changed`
+        // emit: no payload — the listener re-reads the settings it draws.
+        for (const listener of this.appSettingsChangedListeners) {
           listener();
         }
       }
@@ -2157,10 +2203,7 @@ export class DaemonClient {
         }
       }
       if (event === 'verdict_ack') {
-        const ack = data as VerdictAck;
-        for (const listener of this.verdictAckListeners) {
-          listener(ack);
-        }
+        this.tellVerdictAck(data as VerdictAck);
       }
     });
   }
@@ -2204,6 +2247,17 @@ export class DaemonClient {
     return () => {
       this.verdictAckListeners.delete(listener);
     };
+  }
+
+  /** An answer the daemon took over HTTP, told to whoever waits for the socket's acknowledgment. */
+  noteVerdictApplied(runId: string, requestId: string): void {
+    this.tellVerdictAck({ runId, requestId, status: 'applied' });
+  }
+
+  private tellVerdictAck(ack: VerdictAck): void {
+    for (const listener of this.verdictAckListeners) {
+      listener(ack);
+    }
   }
 
   /**
@@ -2269,6 +2323,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every move of the Mac's settings, whichever window or device wrote them. */
+  onAppSettingsChanged(listener: () => void): () => void {
+    this.appSettingsChangedListeners.add(listener);
+    return () => {
+      this.appSettingsChangedListeners.delete(listener);
     };
   }
 
@@ -2484,6 +2546,14 @@ export class DaemonClient {
     };
   }
 
+  /** The socket's first open: what was read over HTTP before it may have changed unheard. */
+  onFirstConnect(listener: () => void): () => void {
+    this.firstConnectListeners.add(listener);
+    return () => {
+      this.firstConnectListeners.delete(listener);
+    };
+  }
+
   /**
    * Subscribe to reconnects (not the first connect); returns an unsubscribe
    * function. The renderer uses this to fetch items missed while offline.
@@ -2540,6 +2610,9 @@ export class DaemonClient {
    * session") — one of the ids the card's own row offered; omitted for a
    * one-time Approve or Deny.
    *
+   * False with nothing sent while the socket is down: it would keep the verdict
+   * and send it on a reconnect, after whatever the user pressed since.
+   *
    * TWIN PARSER: the daemon parses this `verdict` envelope in
    * `extractVerdict`
    * (apps/daemon/src/v1/notifications/gateways/notifications.gateway.ts) —
@@ -2554,14 +2627,18 @@ export class DaemonClient {
     allow: boolean,
     answer?: string,
     optionId?: string,
-  ): void {
-    this.socket?.emit('verdict', {
+  ): boolean {
+    if (this.socket?.connected !== true) {
+      return false;
+    }
+    this.socket.emit('verdict', {
       runId,
       requestId,
       allow,
       ...(answer !== undefined ? { answer } : {}),
       ...(optionId !== undefined ? { optionId } : {}),
     });
+    return true;
   }
 
   /**
@@ -2590,6 +2667,9 @@ export class DaemonClient {
       return;
     }
     const id = (request as { id?: unknown } | null)?.id;
+    if (typeof id === 'string') {
+      this.browserRequests.add(id);
+    }
     void (async () => {
       let reply: unknown;
       try {
@@ -2600,9 +2680,30 @@ export class DaemonClient {
           ok: false,
           error: BROWSER_WINDOW_FAILED,
         };
+      } finally {
+        if (typeof id === 'string') {
+          this.browserRequests.delete(id);
+        }
       }
       socket.emit('browser_reply', reply);
     })();
+  }
+
+  /** The daemon gave up on a `browser_request`: main ends it. */
+  private relayBrowserCancel(data: unknown): void {
+    const id = (data as { id?: unknown } | null)?.id;
+    if (isRemoteRuntime() || typeof id !== 'string') {
+      return;
+    }
+    void window.geniro.browserAgentCancel(id).catch(() => undefined);
+  }
+
+  /** A dropped connection carries no answer back, so what main still runs for it is given up. */
+  private cancelBrowserRequests(): void {
+    for (const id of this.browserRequests) {
+      this.relayBrowserCancel({ id });
+    }
+    this.browserRequests.clear();
   }
 
   /**
@@ -2622,6 +2723,20 @@ export class DaemonClient {
   /** Connected or reconnecting on its own; false once closed or ended by the daemon. */
   isActive(): boolean {
     return this.socket?.active === true;
+  }
+
+  /**
+   * Try the socket again now rather than after its back-off: the daemon behind
+   * it was just started again, and a paired device's address never changes, so
+   * it keeps this socket instead of opening a new one.
+   */
+  reconnectNow(): void {
+    const socket = this.socket;
+    if (socket === null || socket.connected) {
+      return;
+    }
+    socket.disconnect();
+    socket.connect();
   }
 
   close(): void {

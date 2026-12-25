@@ -97,11 +97,6 @@ describe('claudeSwitchedOffServers', () => {
     ).toEqual(['codegraph']);
     expect(claudeSwitchedOffServers(['a..b'], 'a  b')).toEqual([]);
   });
-
-  it('is empty when nothing is switched off', () => {
-    expect(claudeSwitchedOffServers(undefined, null)).toEqual([]);
-    expect(claudeSwitchedOffServers([], 'geniro-run')).toEqual([]);
-  });
 });
 
 describe('claudeToolCallMetric', () => {

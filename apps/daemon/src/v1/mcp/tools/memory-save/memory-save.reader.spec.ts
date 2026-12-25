@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import {
+  clearSecrets,
+  registerSecret,
+} from '../../../diagnostics/utils/redact';
 import type { MemoryEntry } from '../../../memory/memory.types';
 import { MEMORY_RESULT_PREFACE } from '../../../memory/memory.types';
 import { memorySaveResultText, readMemorySaveArgs } from './memory-save.reader';
+import { memorySaveIndexHint } from './memory-save.schema';
+import { MemorySaveTool } from './memory-save.tool';
 
 const ENTRY: MemoryEntry = {
   id: 'id-4',
@@ -32,6 +38,14 @@ const ENTRY: MemoryEntry = {
 };
 
 const FENCE = 'memory-entry-f00d';
+
+describe('memory_save in the execute catalog', () => {
+  it('is what the tool lists its own function with, and no other name', () => {
+    const tool = new MemorySaveTool({ enabled: true } as never);
+    expect(tool.indexHint('memory_save')).toEqual(memorySaveIndexHint());
+    expect(tool.indexHint('memory_read')).toBeNull();
+  });
+});
 
 describe('readMemorySaveArgs', () => {
   it('reads the tool’s `id` as the handle of the entry to update', () => {
@@ -75,6 +89,34 @@ describe('readMemorySaveArgs', () => {
 });
 
 describe('memorySaveResultText', () => {
+  afterEach(() => {
+    clearSecrets();
+  });
+
+  it("masks a secret of a duplicate's long title before cutting it", () => {
+    const secret = 'sk-duplicate-secret-0123456789';
+    registerSecret(secret, 'late');
+
+    const { text } = memorySaveResultText(
+      {
+        kind: 'near_duplicate',
+        candidates: [
+          {
+            ...ENTRY,
+            title: `${'a'.repeat(100)} ${secret} and the rest`,
+            excerpt: 'Never npm here.',
+          },
+        ],
+        pending: [],
+        updatable: true,
+      },
+      FENCE,
+    );
+
+    expect(text).toContain('‹late redacted›');
+    expect(text).not.toContain(secret.slice(0, 8));
+  });
+
   it('names a saved entry and says when it waits for review', () => {
     expect(
       memorySaveResultText({ kind: 'created', entry: ENTRY }, FENCE),
@@ -90,18 +132,6 @@ describe('memorySaveResultText', () => {
     ).toBe(
       "Updated m4 (rev 2, this project, project) — Use pnpm. It waits for the user's review before any agent sees it.",
     );
-  });
-
-  it('words a team entry’s scope as this team', () => {
-    expect(
-      memorySaveResultText(
-        {
-          kind: 'created',
-          entry: { ...ENTRY, projectId: null, teamSlug: 'a' },
-        },
-        FENCE,
-      ).text,
-    ).toBe('Saved m4 (rev 2, this team, project) — Use pnpm.');
   });
 
   it('names the near-duplicates and how to get past them', () => {
@@ -168,5 +198,43 @@ describe('memorySaveResultText', () => {
         FENCE,
       ),
     ).toEqual({ text: 'CONTAINS_SECRET: no secrets', isError: true });
+  });
+});
+
+describe('readMemorySaveArgs, another name for body and type', () => {
+  const title = 'Use pnpm';
+
+  it('reads content as the body', () => {
+    expect(readMemorySaveArgs({ title, content: 'Never npm.' })).toMatchObject({
+      ok: true,
+      query: { title, body: 'Never npm.' },
+    });
+  });
+
+  it.each(['user', 'feedback', 'project', 'reference'])(
+    'reads kind %s as the type',
+    (kind) => {
+      expect(readMemorySaveArgs({ title, body: 'b', kind })).toMatchObject({
+        ok: true,
+        query: { type: kind },
+      });
+    },
+  );
+
+  it('refuses a kind that names no memory type', () => {
+    expect(readMemorySaveArgs({ title, body: 'b', kind: 'decision' })).toEqual({
+      ok: false,
+      error: expect.stringContaining("unknown argument 'kind'"),
+    });
+  });
+
+  it.each([
+    [{ title, body: 'One.', content: 'Two.' }, 'send body once'],
+    [{ title, body: 'b', type: 'user', kind: 'project' }, 'send type once'],
+  ])('refuses %j, where the two names disagree', (args, refusal) => {
+    expect(readMemorySaveArgs(args)).toEqual({
+      ok: false,
+      error: expect.stringContaining(refusal),
+    });
   });
 });

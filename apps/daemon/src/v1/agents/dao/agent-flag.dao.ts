@@ -87,28 +87,12 @@ export class AgentFlagDao extends BaseDao<AgentFlag> {
     );
   }
 
-  /** What one conversation has already raised in this run: its summaries, for the cap and the duplicate check; the daemon's own flags left out. */
-  async summariesOf(
-    runId: string,
-    memberId: string | null,
-    conversationId: string | null,
-    txEm?: EntityManager,
-  ): Promise<{ conversation: string[]; run: string[] }> {
+  /** The summaries the run's agents have raised, for the duplicate check; the daemon's own flags left out. */
+  async agentSummaries(runId: string, txEm?: EntityManager): Promise<string[]> {
     const rows = await this.getRepo(txEm ?? this.em.fork()).find(
       { runId, automatic: false },
-      {
-        fields: ['summary', 'memberId', 'conversationId'],
-        disableIdentityMap: true,
-      },
+      { fields: ['summary'], disableIdentityMap: true },
     );
-    return {
-      run: rows.map((row) => row.summary),
-      conversation: rows
-        .filter(
-          (row) =>
-            row.memberId === memberId && row.conversationId === conversationId,
-        )
-        .map((row) => row.summary),
-    };
+    return rows.map((row) => row.summary);
   }
 }

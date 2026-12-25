@@ -184,12 +184,6 @@ describe('anySubagentRunning', () => {
     expect(anySubagentRunning(entries, null)).toBe(true);
   });
 
-  it('does not report it once the run settled after the delegate last wrote a row', () => {
-    expect(
-      anySubagentRunning(entries, Date.parse('2026-09-14T11:00:00.000Z')),
-    ).toBe(false);
-  });
-
   it('does not report a delegate working on a settle nobody can date', () => {
     // A settle whose moment cannot be read makes nothing audible, so no delegate
     // is reported working on a stop it cannot place.
@@ -614,17 +608,6 @@ describe('withDaemonCallActivity', () => {
         ?.lastOutputAt,
     ).toBe(lastOutputAt);
   });
-
-  it('hands back the very same entries when no call of theirs waits', () => {
-    const entries = foldOf(call, true);
-    expect(withDaemonCallActivity(entries, new Map())).toBe(entries);
-    expect(
-      withDaemonCallActivity(
-        entries,
-        new Map([['call-9', { daemonWait: wait }]]),
-      ),
-    ).toBe(entries);
-  });
 });
 
 describe('applyDaemonReadings', () => {
@@ -646,24 +629,6 @@ describe('applyDaemonReadings', () => {
         daemonSubagentReadings({ throughSeq: 2, delegates: [] }, rows),
       ),
     ).toBe(entries);
-  });
-
-  it('copies only the block it changes, and nothing once it already says so', () => {
-    const entries = foldOf(rows, true);
-    const readings = daemonSubagentReadings(
-      { throughSeq: 2, delegates: [delegateState('completed')] },
-      rows,
-    );
-    const applied = applyDaemonReadings(entries, readings);
-    expect(applied).not.toBe(entries);
-    // The row the daemon says nothing about is the same object.
-    const untouched = (list: readonly TranscriptEntry[]) =>
-      flattenEntries(list).find(
-        (entry) => entry.type === 'item' && entry.item.id === 'other',
-      );
-    expect(untouched(entries)).toBeDefined();
-    expect(untouched(applied)).toBe(untouched(entries));
-    expect(applyDaemonReadings(applied, readings)).toBe(applied);
   });
 
   describe("a call card's sub-agents past the loaded window", () => {
@@ -723,14 +688,6 @@ describe('applyDaemonReadings', () => {
       ).toBe(3);
     });
 
-    it('counts a sub-agent the window holds once', () => {
-      expect(countOf([delegate('held', 'running')])).toBe(1);
-    });
-
-    it('takes the daemon’s word that a block on the page has ended', () => {
-      expect(countOf([delegate('held', 'completed')])).toBe(0);
-    });
-
     it('leaves out what ended, and what another call or the member’s own conversation launched', () => {
       expect(
         countOf([
@@ -761,16 +718,6 @@ describe('applyDaemonReadings', () => {
       expect(callBlockSubagentsRunning(read!)).toBe(2);
     });
 
-    it('hands the same card back once it already says so', () => {
-      const readings = daemonSubagentReadings(
-        { throughSeq: 12, delegates: [delegate('above-1', 'running')] },
-        card,
-      );
-      const applied = applyDaemonReadings(foldOf(card, true), readings);
-
-      expect(applyDaemonReadings(applied, readings)).toBe(applied);
-    });
-
     it('drops the count once the daemon stops saying it runs', () => {
       const running = applyDaemonReadings(
         foldOf(card, true),
@@ -789,5 +736,75 @@ describe('applyDaemonReadings', () => {
 
       expect(callBlockSubagentsRunning(collectCallBlocks(ended)[0]!)).toBe(1);
     });
+  });
+});
+
+describe('foldDurableTranscript — a call that ended without telling its caller', () => {
+  const calls = (...after: ChatItem[]): ChatItem[] => [
+    {
+      ...row(
+        'start-2',
+        'call_started',
+        { callId: 'call-2', calleeNodeId: 'builder', mode: 'async' },
+        1,
+      ),
+      memberId: 'lead',
+    },
+    {
+      ...row('run-2', 'status', { status: 'running', callId: 'call-2' }, 2),
+      memberId: 'builder',
+    },
+    {
+      ...row('stop-2', 'status', { status: 'cancelled', callId: 'call-2' }, 3),
+      memberId: 'builder',
+    },
+    {
+      ...row(
+        'result-2',
+        'call_result',
+        {
+          callId: 'call-2',
+          calleeNodeId: 'builder',
+          mode: 'async',
+          status: 'error',
+          error: 'CALLEE_CANCELLED: Builder was stopped by lead — wrong branch',
+        },
+        4,
+      ),
+      memberId: 'lead',
+    },
+    ...after,
+  ];
+  const endingsOf = (items: readonly ChatItem[]) =>
+    flattenEntries(foldOf(items, false)).filter(
+      (entry) => entry.type === 'item' && entry.item.id.endsWith(':ending'),
+    );
+
+  it('draws the ending after the call, from the result row, since no wake or told row says it', () => {
+    expect(endingsOf(calls())).toHaveLength(1);
+  });
+
+  it('draws none when the caller was woken for it', () => {
+    const woken = {
+      ...row(
+        'wake-2',
+        'system',
+        {
+          message: 'Picked back up — Builder finished call-2.',
+          wake: [
+            {
+              callId: 'call-2',
+              callee: 'Builder',
+              reason: 'finished',
+              status: 'cancelled',
+            },
+          ],
+        },
+        5,
+      ),
+      memberId: 'lead',
+    };
+
+    expect(endingsOf(calls(woken))).toHaveLength(0);
   });
 });

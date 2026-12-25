@@ -14,8 +14,8 @@
     "storybook": "storybook dev -p 6006 --host 127.0.0.1",
     "build-storybook": "storybook build",
     "check-types": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint src .storybook",
-    "lint:fix": "eslint src .storybook --fix",
+    "lint": "oxlint --no-ignore=vcs src .storybook && eslint --concurrency=4 src .storybook",
+    "lint:fix": "oxlint --no-ignore=vcs --fix src .storybook; eslint src .storybook --fix && oxlint --no-ignore=vcs src .storybook",
     "test": "ELECTRON_RUN_AS_NODE=1 ../../node_modules/.bin/electron ../../node_modules/vitest/vitest.mjs run",
     "test:unit": "ELECTRON_RUN_AS_NODE=1 ../../node_modules/.bin/electron ../../node_modules/vitest/vitest.mjs run"
   },

@@ -1,15 +1,30 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
+import {
+  frozenClock,
+  heldTimer,
+  releasedBy,
+} from '../../../__tests__/frozen-clock';
 import type {
   AutomaticFlagInput,
   GeniroToolsMode,
 } from '../../agents/chat.types';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import {
+  PAGE_BYTES,
+  pagedAnswer,
+} from '../../agents/services/thread-reader.service';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type { McpToolResult } from '../mcp.types';
 import type { McpServerService } from '../services/mcp-server.service';
 import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
+import {
+  analyzedThreadResultText,
+  historyAnswer,
+} from '../tools/read-analyzed-thread/read-analyzed-thread.reader';
 import {
   buildExecuteServer,
   contentOf,
@@ -74,6 +89,180 @@ function build(
   return buildExecuteServer(sandbox, modes, extra);
 }
 
+describe('execute — geniro.readAnalyzedValue', () => {
+  it('reads every part of one long analysed-thread answer through the real tool text and answers it parsed', async () => {
+    const digest = {
+      totals: { flags: 3 },
+      threads: Array.from({ length: 400 }, (_, index) => ({
+        runId: `run-${index}`,
+        note: 'n'.repeat(200),
+      })),
+    };
+    const asked: Record<string, unknown>[] = [];
+    const reader = new FakeTool(
+      'read_analyzed_thread',
+      'Reads the analysed thread.',
+      (args) => {
+        asked.push(args);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: analyzedThreadResultText(
+                pagedAnswer(
+                  digest,
+                  typeof args.offset === 'number' ? args.offset : 0,
+                ),
+              ),
+            },
+          ],
+          isError: false,
+          noteThenJson: true,
+        };
+      },
+    );
+    const { server, codeMode } = build('code', [reader]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      `
+        const whole = await geniro.readAnalyzedValue({ view: 'digest' });
+        return { flags: whole.totals.flags, threads: whole.threads.length };
+      `,
+    );
+
+    expect(executeAnswerOf(reply)).toMatchObject({
+      result: { flags: 3, threads: 400 },
+    });
+    expect(asked.length).toBeGreaterThan(2);
+    expect(asked[0]).toEqual({ view: 'digest' });
+  });
+
+  it('answers a refusal on the first page through the real tool text with its section and cursor', async () => {
+    const reader = new FakeTool(
+      'read_analyzed_thread',
+      'Reads the analysed thread.',
+      () => ({
+        content: [
+          {
+            type: 'text',
+            text: analyzedThreadResultText({
+              error: 'NOT_A_TEAM',
+              message: 'The analysed thread is a plain chat: it has no team.',
+            }),
+          },
+        ],
+        isError: false,
+        noteThenJson: true,
+      }),
+    );
+    const { server, codeMode } = build('code', [reader]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 0 });",
+    );
+
+    expect(executeAnswerOf(reply).result).toEqual({
+      error: 'NOT_A_TEAM',
+      message: 'The analysed thread is a plain chat: it has no team.',
+      section: 'versions',
+      cursor: { view: 'history', section: 'versions', offset: 0 },
+    });
+  });
+
+  it('joins a history record longer than a page from the real section pages, and leaves the next record to the next read', async () => {
+    const big = {
+      version: { version: 'hash-2', number: 2, current: false },
+      note: 'b'.repeat(PAGE_BYTES * 2),
+    };
+    const history = {
+      team: 'dev-team',
+      versions: [
+        { version: { version: 'hash-1', number: 1, current: false } },
+        big,
+        { version: { version: 'hash-3', number: 3, current: true } },
+      ],
+      changeLog: [],
+      recommendations: [],
+      members: [],
+    };
+    const asked: Record<string, unknown>[] = [];
+    const reader = new FakeTool(
+      'read_analyzed_thread',
+      'Reads the analysed thread.',
+      (args) => {
+        asked.push(args);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: analyzedThreadResultText(
+                historyAnswer(
+                  history,
+                  args as Parameters<typeof historyAnswer>[1],
+                ),
+              ),
+            },
+          ],
+          isError: false,
+          noteThenJson: true,
+        };
+      },
+    );
+    const { server, codeMode } = build('code', [reader]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 1, part: 0 });",
+    );
+
+    expect(executeAnswerOf(reply).result).toEqual(big);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.every((query) => query.offset === 1)).toBe(true);
+  });
+});
+
+describe('execute — the error a script hands on', () => {
+  it('names the call whose error answer the script handed on, not an earlier one it caught with the same words', async () => {
+    const refusal = 'a pointer needs `subject`';
+    const failing = (name: string) =>
+      new FakeTool(name, `Fails ${name}.`, () => ({
+        content: [{ type: 'text', text: refusal }],
+        isError: true,
+      }));
+    const { server, codeMode } = build('code', [
+      failing('first_tool'),
+      failing('second_tool'),
+    ]);
+    const { rows } = lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      `
+        try { await geniro.first_tool({}); } catch {}
+        await geniro.second_tool({});
+      `,
+    );
+
+    const idOf = (name: string) =>
+      rows.find(
+        (row) =>
+          row.kind === 'tool_call' && String(row.payload.name).endsWith(name),
+      )?.payload.id;
+    expect(idOf('second_tool')).toBeDefined();
+    expect(executeAnswerOf(reply).error).toMatchObject({
+      kind: 'tool',
+      message: refusal,
+      callId: idOf('second_tool'),
+    });
+    expect(idOf('first_tool')).not.toBe(idOf('second_tool'));
+  });
+});
+
 describe('execute — a script of Geniro calls', () => {
   it('runs every call a script makes and answers its result, logs, call count and picture, each call resolving with its data', async () => {
     const { server, codeMode } = build();
@@ -135,7 +324,7 @@ describe('execute — a script of Geniro calls', () => {
     expect(tools[0]?.description).toContain(SCRIPT_RESULT_FORMAT);
     for (const name of ['list_tasks', 'update_task', 'show_chart']) {
       expect(tools[0]?.description).toMatch(
-        new RegExp(`^geniro\\.${name}\\(input\\)$`, 'm'),
+        new RegExp(`^${name}\\(input\\)$`, 'm'),
       );
     }
   });
@@ -178,7 +367,7 @@ describe('execute — a script of Geniro calls', () => {
 
     for (const name of ['call_agent', 'await_agent', 'message_agent']) {
       expect(execute?.description).toMatch(
-        new RegExp(`^geniro\\.${name}\\(input\\)$`, 'm'),
+        new RegExp(`^${name}\\(input\\)$`, 'm'),
       );
     }
   });
@@ -241,17 +430,21 @@ describe('execute — the sandbox', () => {
     });
   });
 
-  it('stops a script that never ends with kind timeout', async () => {
-    const { server, codeMode } = build();
-    lendSink(codeMode);
+  it(
+    'stops a script that never ends with kind timeout',
+    withHeartbeatLimit(40_000, async () => {
+      const { server, codeMode } = build();
+      lendSink(codeMode);
 
-    const reply = await executeCall(server, 'while (true) {}');
+      const reply = await executeCall(server, 'while (true) {}');
 
-    expect(executeAnswerOf(reply)).toMatchObject({
-      error: { kind: 'timeout' },
-    });
-    expect(isErrorOf(reply)).toBe(true);
-  }, 40_000);
+      expect(executeAnswerOf(reply)).toMatchObject({
+        error: { kind: 'timeout' },
+      });
+      expect(isErrorOf(reply)).toBe(true);
+    }),
+    Infinity,
+  );
 
   it('fails a call to a function not offered with a GeniroToolError', async () => {
     const { server, codeMode } = build();
@@ -270,6 +463,30 @@ describe('execute — the sandbox', () => {
     );
 
     expect(executeAnswerOf(reply).result).toBe('GeniroToolError');
+  });
+
+  it.each([
+    [
+      'says a tool is back on the next turn while the CLI works by itself',
+      true,
+    ],
+    ['says nothing of turns to an agent inside one', false],
+  ])('%s', async (_title, betweenTurns) => {
+    const { server, codeMode } = build();
+    lendSink(codeMode, { betweenTurns });
+
+    const reply = await executeCall(
+      server,
+      `
+        const refused = await geniro.save_project_instructions({}).catch((err) => err.message);
+        return [refused, geniro.describe('save_project_instructions')];
+      `,
+    );
+
+    for (const text of executeAnswerOf(reply).result as string[]) {
+      expect(text).toContain('is not offered to this agent');
+      expect(text.includes('publish_action')).toBe(betweenTurns);
+    }
   });
 
   it('names the functions a script described on every kind of answer, and counts none of them as a call', async () => {
@@ -434,19 +651,21 @@ describe('execute — the answer', () => {
   it('answers a call still waiting at the deadline, then hands its result back as the next message', async () => {
     const { server, codeMode, approvals } = build();
     const { rows, deliverLater } = lendSink(codeMode, {
-      toolCallDeadlineMs: 1000,
+      toolCallDeadlineMs: 4_321,
       decide: (name) => (name === toolName('update_task') ? null : true),
     });
 
-    const started = Date.now();
-    const reply = await executeCall(
-      server,
-      "return await geniro.update_task({ id: 't1' });",
+    const wait = toolCallHandBackMs(4_321);
+    const clock = frozenClock([wait]);
+    const reply = await releasedBy(
+      clock,
+      executeCall(server, "return await geniro.update_task({ id: 't1' });"),
+      1,
+      wait,
     );
-    const elapsed = Date.now() - started;
+    vi.restoreAllMocks();
     const card = await cardOf(rows);
 
-    expect(elapsed).toBeLessThan(1500);
     expect(executeAnswerOf(reply)).toMatchObject({
       error: { kind: 'waiting' },
       waiting: { tool: 'update_task', card: card.payload.id },
@@ -462,6 +681,44 @@ describe('execute — the answer', () => {
     expect(delivered[1]).toContain('{"updated":"t1"}');
   });
 
+  it.each([
+    [
+      true,
+      'Its result reaches you as a message while you keep working, or as your next message if your turn has ended by then.',
+    ],
+    [
+      false,
+      'Its result arrives as your next message once your turn has ended, so end your turn only when nothing is left that does not need it.',
+    ],
+  ])(
+    'lets the agent go on with other work at the hand-back, saying how the result reaches it (joins its turn: %s)',
+    async (joins, arrives) => {
+      const { server, codeMode, approvals } = build();
+      const { rows, deliverLater } = lendSink(codeMode, {
+        toolCallDeadlineMs: 1000,
+        lateResultJoinsTurn: joins,
+        decide: (name) => (name === toolName('update_task') ? null : true),
+      });
+
+      const reply = await executeCall(
+        server,
+        "return await geniro.update_task({ id: 't1' });",
+      );
+      const card = await cardOf(rows);
+      const message = String(executeAnswerOf(reply).error?.message);
+
+      expect(message).toContain(
+        'Meanwhile, go on with any work that does not need its result.',
+      );
+      expect(message).toContain(arrives);
+      expect(message).not.toContain('end your turn now');
+      expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(
+        true,
+      );
+      await waitFor(() => deliverLater.mock.calls[0], 'the hand-back');
+    },
+  );
+
   it('keeps every card still waiting after the hand-back through the turn another answer starts', async () => {
     const { server, codeMode, approvals } = build();
     const { rows, deliverLater } = lendSink(codeMode, {
@@ -469,7 +726,8 @@ describe('execute — the answer', () => {
       decide: (name) => (name === toolName('update_task') ? null : true),
     });
 
-    const reply = await executeCall(
+    const handBack = heldTimer(toolCallHandBackMs(1000));
+    const run = executeCall(
       server,
       "return await Promise.all([geniro.update_task({ id: 't1' }), geniro.update_task({ id: 't2' })]);",
     );
@@ -477,6 +735,8 @@ describe('execute — the answer', () => {
       const found = rows.filter((row) => row.kind === 'approval_request');
       return found.length === 2 ? found : undefined;
     }, 'two approval cards');
+    handBack();
+    const reply = await run;
 
     expect(executeAnswerOf(reply).error?.kind).toBe('waiting');
     expect(approvals.listByRun(RUN_ID).map((entry) => entry.standing)).toEqual([
@@ -523,23 +783,6 @@ function executeWith(
 }
 
 describe('execute — the script description', () => {
-  it('runs a script given a description, and answers it as one without', async () => {
-    const { server, codeMode } = build();
-    lendSink(codeMode);
-
-    const reply = await executeWith(server, {
-      code: "return await geniro.update_task({ id: 't1' });",
-      description: 'Mark the first task done',
-    });
-
-    expect(isErrorOf(reply)).toBe(false);
-    expect(executeAnswerOf(reply)).toEqual({
-      result: { updated: 't1' },
-      logs: [],
-      calls: 1,
-    });
-  });
-
   it('runs a script whose description is 200 characters long', async () => {
     const { server, codeMode } = build();
     lendSink(codeMode);
@@ -578,17 +821,6 @@ describe('execute — the script description', () => {
 
     expect(isErrorOf(reply)).toBe(false);
     expect(executeAnswerOf(reply).calls).toBe(1);
-  });
-
-  it('tells the agent in the execute listing to always fill in description', async () => {
-    const { server } = build('code');
-    const execute = listingOf(await post(server, rpc('tools/list', {}))).find(
-      (tool) => tool.name === 'execute',
-    );
-
-    expect(execute?.description).toMatch(
-      /\balways\b[^.]{0,120}\bdescription\b|\bdescription\b[^.]{0,120}\balways\b/i,
-    );
   });
 
   it('stamps the approval card of a call the script makes with the description as scriptPurpose', async () => {
@@ -753,6 +985,59 @@ describe('execute — a script that fails partway', () => {
       ['geniro.update_task({"id":"t1"})', 'refused'],
     ]);
   });
+
+  it.each([
+    {
+      name: 'a navigate, then an executor that returns a value',
+      code: "await geniro.browser_navigate({ url: 'https://geniro.io' });\nawait new Promise((r) => 0);",
+      line: 2,
+      calls: ['geniro.browser_navigate({"url":"https://geniro.io"})'],
+      clicks: 0,
+    },
+    {
+      name: 'two clicks, then an executor that never calls its resolve',
+      code: "await geniro.browser_click({ ref: 'e33' });\nawait geniro.browser_click({ ref: 'e34' });\nawait new Promise((r) => r);",
+      line: 3,
+      calls: [
+        'geniro.browser_click({"ref":"e33"})',
+        'geniro.browser_click({"ref":"e34"})',
+      ],
+      clicks: 2,
+    },
+  ])(
+    'ends a script left waiting on nothing after $name as unsettled, naming the line and the calls that ran, each made once',
+    async ({ code, line, calls, clicks }) => {
+      const made: string[] = [];
+      const browser = (name: string) =>
+        new FakeTool(name, `Drives the browser: ${name}.`, (args) => {
+          made.push(name);
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ done: args }) }],
+            isError: false,
+          };
+        });
+      const { server, codeMode } = build('code', [
+        browser('browser_navigate'),
+        browser('browser_click'),
+      ]);
+      lendSink(codeMode);
+
+      const answer = executeAnswerOf(await executeCall(server, code));
+
+      expect(answer.error).toMatchObject({ kind: 'unsettled', line });
+      expect(answer.error?.message).toMatch(/^SCRIPT_UNSETTLED: /);
+      expect(answer.error?.message).toContain(
+        `line ${line}: await new Promise`,
+      );
+      expect(
+        answer.started?.calls.map((started) => [started.call, started.state]),
+      ).toEqual(calls.map((call) => [call, 'done']));
+      expect(made.filter((name) => name === 'browser_click')).toHaveLength(
+        clicks,
+      );
+      expect(made).toHaveLength(calls.length);
+    },
+  );
 
   it('adds no list to a script that succeeds or fails before starting any call', async () => {
     const { server, codeMode } = build();

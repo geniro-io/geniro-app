@@ -273,12 +273,18 @@ function LastActivity({ at }: { at: number }): React.JSX.Element {
   );
 }
 
+/** What a message to a callee busy in a tool call says until that call ends. */
+export const SENT_WAITS_FOR_STEP = 'reaches it when its current step ends';
+
 const CallStepLine = memo(function CallStepLine({
   step,
   running,
+  waitsForStep = false,
 }: {
   step: CallStep;
   running: boolean;
+  /** A sent message the callee cannot read yet: a tool call of it still runs. */
+  waitsForStep?: boolean;
 }): React.JSX.Element {
   const durations = useContext(TurnDurationContext);
   if (step.kind === 'turn-end' && step.item !== undefined) {
@@ -301,7 +307,7 @@ const CallStepLine = memo(function CallStepLine({
     step.kind === 'tool'
       ? `${step.tool} ${step.text}`.trim()
       : step.kind === 'sent'
-        ? `${SENT_STEP_LABEL}: ${step.text}`
+        ? `${SENT_STEP_LABEL}: ${step.text}${waitsForStep ? ` — ${SENT_WAITS_FOR_STEP}` : ''}`
         : step.text;
   return (
     <li data-slot="call-step" data-kind={step.kind} title={whole}>
@@ -347,6 +353,13 @@ const CallStepLine = memo(function CallStepLine({
             <>
               <span className="text-muted-foreground">{SENT_STEP_LABEL}</span>
               <span className="ml-[6px] text-foreground">{step.text}</span>
+              {waitsForStep ? (
+                <span
+                  data-slot="call-step-waits"
+                  className="ml-[6px] text-hint">
+                  · {SENT_WAITS_FOR_STEP}
+                </span>
+              ) : null}
             </>
           ) : (
             <span
@@ -404,10 +417,14 @@ export const CallSteps = memo(function CallSteps({
   if (steps.length === 0 && lastOutputAt === null) {
     return null;
   }
+  const newest = steps.at(-1);
+  const stepRunning = steps.some(
+    (step) => step.kind === 'tool' && runningCalls.has(step.id),
+  );
   return (
     <div data-slot="call-steps" ref={fold.rootRef}>
       <SectionLabel>
-        <span className="flex items-center justify-between gap-[8px]">
+        <span className="flex flex-wrap items-center justify-between gap-x-[8px] gap-y-[4px]">
           {folded && steps.length > 0 ? (
             <button
               type="button"
@@ -433,6 +450,9 @@ export const CallSteps = memo(function CallSteps({
               key={step.id}
               step={step}
               running={step.kind === 'tool' && runningCalls.has(step.id)}
+              waitsForStep={
+                step === newest && step.kind === 'sent' && stepRunning
+              }
             />
           ))}
         </ol>
@@ -474,14 +494,17 @@ function CallExchange({
   brief,
   result,
   failure,
+  stopped,
   children,
 }: {
   blockId: string;
   callee: string;
   brief: string;
   result: string;
-  /** Why the call failed, as its caller was told; undefined when it did not. */
+  /** Why the call failed or was stopped, as its caller was told; undefined when it did neither. */
   failure: string | undefined;
+  /** The call was stopped rather than failed. */
+  stopped: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -504,7 +527,9 @@ function CallExchange({
       )}
       {failure === undefined ? null : (
         <div data-slot="call-failed">
-          <SectionLabel>Why it failed</SectionLabel>
+          <SectionLabel>
+            {stopped ? 'Why it stopped' : 'Why it failed'}
+          </SectionLabel>
           <div
             className={cn(
               'flex min-w-0 flex-wrap gap-y-[4px] rounded-lg px-3 py-2.5 text-[11px] leading-relaxed whitespace-pre-wrap text-foreground',
@@ -643,7 +668,12 @@ export function CallRecentMessages({
       callee={callee}
       brief={ask}
       result={final}
-      failure={block.status === 'failed' ? block.failure : undefined}>
+      failure={
+        block.status === 'failed' || block.status === 'cancelled'
+          ? block.failure
+          : undefined
+      }
+      stopped={block.status === 'cancelled'}>
       {host === null ? (
         <CallSteps
           steps={latestSteps(ownSteps, final)}
@@ -736,9 +766,9 @@ export function CallFiguresLine({
           size="sm"
           data-slot="call-show-conversation"
           onClick={onShowWhole}
-          className="ml-auto">
+          className="ml-auto max-w-full">
           <MessagesSquare aria-hidden="true" />
-          Show the whole conversation
+          <span className="truncate">Show the whole conversation</span>
         </Button>
       )}
     </div>

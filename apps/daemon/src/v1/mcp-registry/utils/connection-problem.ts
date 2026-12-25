@@ -156,11 +156,37 @@ const REFUSED: Readonly<Record<401 | 403, string>> = {
  * reached, and its other requests may well be allowed.
  */
 export class RequestRefusedError extends ProtocolError {
-  override readonly name = 'RequestRefusedError';
+  override readonly name: string = 'RequestRefusedError';
 
-  constructor() {
-    super(ProtocolErrorCode.InvalidRequest, REFUSED[403]);
+  constructor(message = REFUSED[403]) {
+    super(ProtocolErrorCode.InvalidRequest, message);
   }
+}
+
+/** One request the server refused with a 429: it was asked too often. */
+export class RateLimitedError extends RequestRefusedError {
+  override readonly name = 'RateLimitedError';
+}
+
+/** The older SSE transport's wording of a POST answered 429, before the body. */
+const SSE_RATE_LIMITED_POST = /^Error POSTing to endpoint \(HTTP 429\):? ?/;
+
+function tooManyRequests(error: unknown): RateLimitedError | null {
+  let body: unknown;
+  if (error instanceof SdkHttpError && error.status === 429) {
+    body = error.data.text;
+  } else if (
+    error instanceof Error &&
+    SSE_RATE_LIMITED_POST.test(error.message)
+  ) {
+    body = error.message.replace(SSE_RATE_LIMITED_POST, '');
+  } else {
+    return null;
+  }
+  const said = typeof body === 'string' ? body.trim().slice(0, MAX_TEXT) : '';
+  return new RateLimitedError(
+    `Too many requests (HTTP 429)${said === '' ? '' : `: ${said}`}`,
+  );
 }
 
 /**
@@ -242,6 +268,16 @@ export function gotNoAnswer(reason: string | null): boolean {
   );
 }
 
+/** Whether a worded reason is one a Mac with no working network gives for every server. */
+export function mayBeNetwork(reason: string | null): boolean {
+  return (
+    gotNoAnswer(reason) ||
+    /^(Address not found|Host unreachable|Network unreachable)/.test(
+      reason ?? '',
+    )
+  );
+}
+
 /**
  * Whether a reason is one of the worded ones above, optionally with the place
  * it names, and so carries no text a server or a command wrote.
@@ -278,10 +314,14 @@ function worded(code: string, place: string | null): string {
 }
 
 /**
- * A JSON-RPC error a 2026-07-28 server sent with an HTTP error status, which
- * the SDK raises as a failed POST: the server answered, so it is its answer.
+ * A failed POST that is the server's answer, so it was reached: a JSON-RPC
+ * error a 2026-07-28 server sent with an HTTP error status, or a 429.
  */
 export function answeredError(error: unknown): ProtocolError | null {
+  const limited = tooManyRequests(error);
+  if (limited !== null) {
+    return limited;
+  }
   if (
     !(error instanceof SdkHttpError) ||
     authRefusal(error) !== null ||

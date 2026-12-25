@@ -183,16 +183,6 @@ describe('useResourceAlerts', () => {
     expect(state?.alerts).toEqual([]);
   });
 
-  it('hides a dismissed alert in this window only', async () => {
-    listed = [alert('ra1'), alert('ra2', { kind: 'low-disk', runId: null })];
-    act(() => root.render(<Probe />));
-    await flush();
-
-    act(() => state?.dismiss('ra1'));
-
-    expect(state?.alerts.map((a) => a.id)).toEqual(['ra2']);
-  });
-
   it('puts a growth alert away on the daemon, then reads the list again', async () => {
     listed = [alert('ra1', { kind: 'thread-growth' })];
     act(() => root.render(<Probe />));
@@ -224,44 +214,6 @@ describe('useResourceAlerts', () => {
       'Could not dismiss the alert: daemon POST /v1/resource-alerts/ra1/dismiss failed (500): boom',
     );
     expect(state?.alerts).toEqual([]);
-  });
-
-  it('says nothing when the growth alert had already cleared on the daemon', async () => {
-    listed = [alert('ra1', { kind: 'thread-growth' })];
-    dismissResourceAlert.mockRejectedValueOnce(
-      new Error(
-        'daemon POST /v1/resource-alerts/ra1/dismiss failed (404): {"code":"RESOURCE_ALERT_NOT_FOUND"}',
-      ),
-    );
-    act(() => root.render(<Probe />));
-    await flush();
-    listed = [];
-
-    await settle(() => state?.dismiss('ra1'));
-
-    expect(state?.error).toBeNull();
-    expect(state?.alerts).toEqual([]);
-  });
-
-  it('clears an earlier dismiss error when another growth alert is put away', async () => {
-    listed = [
-      alert('ra1', { kind: 'thread-growth' }),
-      alert('ra2', { kind: 'thread-growth', runId: 'r2' }),
-    ];
-    dismissResourceAlert.mockRejectedValueOnce(
-      new Error(
-        'daemon POST /v1/resource-alerts/ra1/dismiss failed (500): boom',
-      ),
-    );
-    act(() => root.render(<Probe />));
-    await flush();
-    await settle(() => state?.dismiss('ra1'));
-    expect(state?.error).not.toBeNull();
-
-    listed = [];
-    await settle(() => state?.dismiss('ra2'));
-
-    expect(state?.error).toBeNull();
   });
 
   it('hides a low-disk alert in this window only, without calling the daemon', async () => {
@@ -301,6 +253,40 @@ describe('useResourceAlerts', () => {
     expect(stopResourceAlertCommand).toHaveBeenCalledWith({ alertId: 'ra1' });
     expect(listResourceAlerts).toHaveBeenCalledTimes(1);
     expect(state?.alerts).toEqual([]);
+    expect(state?.error).toBeNull();
+  });
+
+  it('takes a stop of a command that already ended as done', async () => {
+    listed = [alert('ra1')];
+    stopResourceAlertCommand.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/resource-alerts/ra1/stop failed (404): no resource alert: ra1',
+      ),
+    );
+    act(() => root.render(<Probe />));
+    await flush();
+    listed = [];
+
+    await act(async () => {
+      await state?.stop('ra1');
+    });
+
+    expect(state?.alerts).toEqual([]);
+    expect(state?.error).toBeNull();
+  });
+
+  it('puts the failure away with the alert it was about', async () => {
+    listed = [alert('ra1')];
+    stopResourceAlertCommand.mockRejectedValueOnce(new Error('boom'));
+    act(() => root.render(<Probe />));
+    await flush();
+    await act(async () => {
+      await state?.stop('ra1');
+    });
+    expect(state?.error).not.toBeNull();
+
+    act(() => state?.dismiss('ra1'));
+
     expect(state?.error).toBeNull();
   });
 

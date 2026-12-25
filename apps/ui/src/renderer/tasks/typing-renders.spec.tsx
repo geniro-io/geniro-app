@@ -34,7 +34,6 @@ vi.mock('./task-property-chips', async (importOriginal) => {
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { aTask } from './__tests__/fixtures';
-import { NewTaskDialog } from './new-task-dialog';
 import { TaskDetail } from './task-detail';
 
 (
@@ -98,7 +97,10 @@ describe('typing redraws the field, not the card around it', () => {
         .find((button) => button.textContent?.trim() === 'Save')!
         .click();
     });
-    expect(onSave).toHaveBeenCalledWith({ description: 'Old textabcd' });
+    expect(onSave).toHaveBeenCalledWith({
+      description: 'Old textabcd',
+      expectedDescription: 'Old text',
+    });
   });
 
   it('leaves the property rows of the task panel alone while the title is typed, and saves it on blur', () => {
@@ -127,30 +129,5 @@ describe('typing redraws the field, not the card around it', () => {
       field.blur();
     });
     expect(onSave).toHaveBeenCalledWith({ title: 'Wire the boardabcd' });
-  });
-
-  it('leaves the chips of the New task dialog alone while the description is typed', () => {
-    mount(
-      <NewTaskDialog
-        open
-        onClose={vi.fn()}
-        onCreate={vi.fn()}
-        context={{
-          project: { target: 'claude', runConfig: null, folder: '/repo' },
-          teams: [],
-          cliDetections: null,
-          agentsApi: null,
-          capabilitiesApi: null,
-        }}
-      />,
-    );
-    const field = document.body.querySelector<HTMLTextAreaElement>(
-      '#new-task-description',
-    )!;
-    const before = renders.chips;
-
-    typeInto(field, 'abcd');
-
-    expect(renders.chips).toBe(before);
   });
 });

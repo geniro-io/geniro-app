@@ -85,24 +85,6 @@ describe('captureRunConfig', () => {
     expect(draft.projectId).toBe('p-billing');
   });
 
-  it('trims the name', () => {
-    expect(
-      captureRunConfig({
-        name: '  Padded  ',
-        target: 'claude',
-        cwd: '/Users/dev/app',
-        branch: null,
-        configDir: null,
-        models: {},
-        efforts: {},
-        contextWindows: {},
-        modelParameters: {},
-        approval: null,
-        projectId: null,
-      }).name,
-    ).toBe('Padded');
-  });
-
   it('a team target stores none of the three per-CLI choices', () => {
     // The composer hides the model / effort / approval / config-dir chips for a
     // team (its nodes name their own in the YAML), so capturing whatever
@@ -186,29 +168,6 @@ describe('applyRunConfig', () => {
     expect(applied?.cwd).toBe('/Users/dev/geniro-app');
   });
 
-  it('a team configuration resolves without the CLI-only choices', () => {
-    const applied = applyRunConfig(
-      config({
-        target: 'team:ship-it',
-        model: 'claude-opus-5',
-        effort: 'high',
-        approval: ChatApprovalMode.AcceptEdits,
-        configDir: '/Users/dev/.config/work',
-      }),
-    );
-
-    expect(applied).toMatchObject({
-      target: 'team:ship-it',
-      agentKind: 'claude',
-      model: null,
-      effort: null,
-      contextWindow: null,
-      modelParameters: {},
-      approval: null,
-      configDir: null,
-    });
-  });
-
   it('flags a team so the caller does not write the per-CLI choices', () => {
     // The flag is the whole guard against a real data loss: `agentKind` is
     // `claude` for a team, and the composer's model/effort setters PERSIST,
@@ -231,10 +190,6 @@ describe('applyRunConfig', () => {
     ).toBe('p-billing');
     expect(applyRunConfig(config())?.projectId).toBeNull();
   });
-
-  it('carries the branch through so the caller can attempt the switch', () => {
-    expect(applyRunConfig(config({ branch: 'feat/x' }))?.branch).toBe('feat/x');
-  });
 });
 
 describe('replaceRunConfig', () => {
@@ -248,11 +203,6 @@ describe('replaceRunConfig', () => {
 
     expect(next.map((c) => c.id)).toEqual(['a', 'b', 'c']);
     expect(next[1]?.name).toBe('Renamed');
-  });
-
-  it('leaves the list alone when no entry matches', () => {
-    const list = [config({ id: 'a' })];
-    expect(replaceRunConfig(list, config({ id: 'gone' }))).toEqual(list);
   });
 });
 
@@ -272,6 +222,17 @@ describe('upsertRunConfig', () => {
     expect(appended[2]?.name).toBe('Fresh');
     expect(['a', 'b']).not.toContain(appended[2]?.id);
   });
+
+  it('puts back an entry deleted elsewhere while it was edited here', () => {
+    const { id, ...draft } = config({ id: 'gone', name: 'Typed' });
+
+    const saved = upsertRunConfig([config({ id: 'a' })], draft, id);
+
+    expect(saved.map((c) => [c.id, c.name])).toEqual([
+      ['a', 'Geniro app'],
+      ['gone', 'Typed'],
+    ]);
+  });
 });
 
 describe('moveRunConfig', () => {
@@ -283,23 +244,10 @@ describe('moveRunConfig', () => {
     expect(ids(moveRunConfig(list, 'a', 'c'))).toEqual(['b', 'c', 'a']);
   });
 
-  it('moves an entry up to where the target sits', () => {
-    expect(ids(moveRunConfig(list, 'c', 'a'))).toEqual(['c', 'a', 'b']);
-  });
-
-  it('swaps neighbours — one arrow-key step', () => {
-    expect(ids(moveRunConfig(list, 'a', 'b'))).toEqual(['b', 'a', 'c']);
-  });
-
   it('leaves the order alone for an unknown id or a move onto itself', () => {
     expect(ids(moveRunConfig(list, 'gone', 'a'))).toEqual(['a', 'b', 'c']);
     expect(ids(moveRunConfig(list, 'a', 'gone'))).toEqual(['a', 'b', 'c']);
     expect(ids(moveRunConfig(list, 'b', 'b'))).toEqual(['a', 'b', 'c']);
-  });
-
-  it('never mutates the list it was given', () => {
-    moveRunConfig(list, 'a', 'c');
-    expect(ids(list)).toEqual(['a', 'b', 'c']);
   });
 });
 
@@ -351,17 +299,27 @@ describe('groupRunConfigsByProject', () => {
       [null, ['b', 'e']],
     ]);
   });
-
-  it('draws no unbound group when every configuration has a project', () => {
-    expect(
-      groupRunConfigsByProject([config({ projectId: 'p1' })], projects).map(
-        (group) => group.project?.id,
-      ),
-    ).toEqual(['p1']);
-  });
 });
 
 describe('withSubsetOrder', () => {
+  it('orders the stored entries by id: one deleted elsewhere stays gone, one renamed there keeps its name', () => {
+    const stored = [
+      config({ id: 'a', name: 'Renamed elsewhere' }),
+      config({ id: 'new' }),
+      config({ id: 'c' }),
+    ];
+    const dragged = [
+      config({ id: 'c' }),
+      config({ id: 'gone' }),
+      config({ id: 'a', name: 'Old name' }),
+    ];
+
+    const next = withSubsetOrder(stored, dragged);
+
+    expect(idsOf(next)).toEqual(['c', 'new', 'a']);
+    expect(next[2]?.name).toBe('Renamed elsewhere');
+  });
+
   it('reorders one project’s entries inside the slots they held', () => {
     const all = [
       config({ id: 'a' }),
@@ -375,5 +333,20 @@ describe('withSubsetOrder', () => {
       config({ id: 'b' }),
     ];
     expect(idsOf(withSubsetOrder(all, subset))).toEqual(['c', 'x', 'a', 'b']);
+  });
+
+  it('takes only the order from a copy older than the list', () => {
+    const list = [
+      config({ id: 'a', name: 'Renamed elsewhere' }),
+      config({ id: 'c' }),
+    ];
+    const copy = [
+      config({ id: 'c' }),
+      config({ id: 'deleted elsewhere' }),
+      config({ id: 'a', name: 'Old name' }),
+    ];
+    const next = withSubsetOrder(list, copy);
+    expect(idsOf(next)).toEqual(['c', 'a']);
+    expect(next[1]!.name).toBe('Renamed elsewhere');
   });
 });

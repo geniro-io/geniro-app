@@ -74,6 +74,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   pending = null,
   onBrowseConfigDir,
   showProfile = false,
+  look,
+  onAgentChange,
 }: {
   value: T;
   onChange: (next: T) => void;
@@ -94,8 +96,12 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   pending?: PendingTexts | null;
   /** The caller's own folder dialog for the profile; absent opens one in the chosen profile. */
   onBrowseConfigDir?: () => void;
-  /** Name the profile on the chip itself, as a team member's chip does; `stacked` on a second line. */
-  showProfile?: boolean | 'stacked';
+  /** Name a non-default profile on the chip itself, as a team member's chip does. */
+  showProfile?: boolean;
+  /** See `ModelSettingsSelect`. */
+  look?: 'chip' | 'row';
+  /** Offers the CLI itself in the same menu, for a surface with no `TargetSelect` beside it. */
+  onAgentChange?: (agent: CliKind) => void;
 }): React.JSX.Element {
   const { agent: agentKind, model, configDir } = value;
   const runModel = model ?? inherited?.model ?? null;
@@ -159,7 +165,9 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
 
   const chip = (
     <ModelSettingsSelect
-      flexible
+      flexible={look !== 'row'}
+      {...(look === undefined ? {} : { look })}
+      {...(onAgentChange === undefined ? {} : { onAgentChange })}
       agentKind={agentKind}
       models={models.models}
       model={customMode ? model : (listedAs?.id ?? model)}
@@ -221,13 +229,20 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   return (
     <>
       {chip}
-      <CustomModelField
-        value={model}
-        hidden={!customMode}
-        focusOnShow={customPicked}
-        pending={pending}
-        onChange={changeModel}
-      />
+      <div
+        className={
+          look === 'row' && customMode
+            ? 'px-[14px] py-[9px] max-sm:pb-[15px]'
+            : 'contents'
+        }>
+        <CustomModelField
+          value={model}
+          hidden={!customMode}
+          focusOnShow={customPicked}
+          pending={pending}
+          onChange={changeModel}
+        />
+      </div>
     </>
   );
 }

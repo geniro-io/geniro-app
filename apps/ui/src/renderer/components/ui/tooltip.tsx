@@ -68,11 +68,24 @@ function titledElement(node: EventTarget | null): Element | null {
 }
 
 function titledBeneath(hit: Element, x: number, y: number): Element | null {
+  const layer = hit.closest('[popover]');
   let scope: Element | null = hit;
   for (let depth = 0; scope !== null && depth < 3; depth += 1) {
     let best: Element | null = null;
     let bestArea = Number.POSITIVE_INFINITY;
     for (const element of scope.querySelectorAll(TITLED)) {
+      // Ahead of the box: reading one inside a skipped transcript row lays the
+      // whole row out, once per title.
+      if (
+        typeof element.checkVisibility === 'function' &&
+        !element.checkVisibility({
+          contentVisibilityAuto: true,
+          opacityProperty: true,
+          visibilityProperty: true,
+        })
+      ) {
+        continue;
+      }
       const r = element.getBoundingClientRect();
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) {
         continue;
@@ -80,13 +93,7 @@ function titledBeneath(hit: Element, x: number, y: number): Element | null {
       if (element.closest('[aria-hidden="true"]') !== null) {
         continue;
       }
-      if (
-        typeof element.checkVisibility === 'function' &&
-        !element.checkVisibility({
-          opacityProperty: true,
-          visibilityProperty: true,
-        })
-      ) {
+      if (layer !== null && !layer.contains(element)) {
         continue;
       }
       const area = r.width * r.height;
@@ -98,7 +105,7 @@ function titledBeneath(hit: Element, x: number, y: number): Element | null {
     if (best !== null) {
       return best;
     }
-    scope = scope.parentElement;
+    scope = scope === layer ? null : scope.parentElement;
   }
   return null;
 }

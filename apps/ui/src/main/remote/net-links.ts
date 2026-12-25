@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import type { NetworkInterfaceInfo } from 'node:os';
 
 /** The shape `os.networkInterfaces()` returns — injected so a spec needs no real machine. */
@@ -28,23 +29,43 @@ export function lanAddresses(interfaces: NetworkInterfaces): string[] {
   return addresses;
 }
 
+const SCUTIL_TIMEOUT_MS = 2_000;
+
+/** The name macOS publishes over Bonjour, without `.local`; null when it cannot be read. */
+export function readBonjourName(): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      '/usr/sbin/scutil',
+      ['--get', 'LocalHostName'],
+      { encoding: 'utf8', timeout: SCUTIL_TIMEOUT_MS },
+      (err, stdout) => {
+        const name = err ? '' : stdout.trim();
+        resolve(name === '' ? null : name);
+      },
+    );
+  });
+}
+
 /**
- * `os.hostname()` normalised to `<name>.local`. macOS already publishes this
- * name over Bonjour with no help from this app — nothing here registers or
- * advertises anything, it only spells the address out.
+ * The `<name>.local` macOS already publishes over Bonjour with no help from
+ * this app — nothing here registers or advertises anything, it only spells the
+ * address out.
+ *
+ * `hostname` is that name only while it ends in `.local`: a router can hand the
+ * Mac one of its own (`mac.lan`, `macbook.fritz.box`), and then the published
+ * name is `bonjourName`, or at worst the hostname's first label.
  */
-export function hostLocalName(hostname: string): string | null {
+export function hostLocalName(
+  hostname: string,
+  bonjourName: string | null = null,
+): string | null {
   const trimmed = hostname.trim().toLowerCase();
-  if (trimmed.length === 0 || trimmed === 'localhost') {
-    return null;
+  if (trimmed.endsWith('.local')) {
+    return trimmed === '.local' ? null : trimmed;
   }
-  const base = trimmed.endsWith('.local')
-    ? trimmed.slice(0, -'.local'.length)
-    : trimmed;
-  if (base.length === 0) {
-    return null;
-  }
-  return `${base}.local`;
+  const base =
+    bonjourName?.trim().toLowerCase() || (trimmed.split('.')[0] ?? '');
+  return base === '' || base === 'localhost' ? null : `${base}.local`;
 }
 
 export interface RemoteLinks {
@@ -56,15 +77,17 @@ export interface RemoteLinks {
 
 export interface BuildRemoteLinksInput {
   hostname: string;
+  /** The name `scutil` answers, see {@link readBonjourName}. */
+  bonjourName?: string | null;
   interfaces: NetworkInterfaces;
 }
 
 /** The two URLs Settings shows. Both `null` when nothing can be built. */
 export function buildRemoteLinks(
   port: number,
-  { hostname, interfaces }: BuildRemoteLinksInput,
+  { hostname, bonjourName, interfaces }: BuildRemoteLinksInput,
 ): RemoteLinks {
-  const name = hostLocalName(hostname);
+  const name = hostLocalName(hostname, bonjourName);
   const hostUrl = name ? `http://${name}:${port}` : null;
 
   // The FIRST reachable address, not every one — Settings shows one fallback

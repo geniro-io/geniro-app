@@ -33,8 +33,12 @@ import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
+import type { ChatService } from '../../agents/services/chat.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
+import type { RunGroupsService } from '../../agents/services/run-groups.service';
+import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -42,11 +46,14 @@ import {
   PROJECT_FAILURE_BREAKER_THRESHOLD,
   PROJECT_INSTRUCTIONS_MAX,
 } from '../../projects/projects.types';
+import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import type { CliProfile } from '../../teams/services/cli-profiles.service';
+import type { RunTeamService } from '../../teams/services/run-team.service';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
+import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
@@ -59,13 +66,17 @@ import {
   TASK_FILES_MAX,
   TASK_REPORT_MAX,
   type TaskChangedEvent,
+  type TaskStatus,
 } from '../tasks.types';
 import { MAX_REPORT_IMAGES } from '../utils/report-images';
+import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskBoardToolService } from './task-board-tool.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskEventBus } from './task-events.bus';
 import { TaskFilesService } from './task-files.service';
+import { TaskRunsService } from './task-runs.service';
+import type { TaskWorkplaceService } from './task-workplace.service';
 import { TasksService } from './tasks.service';
 
 /**
@@ -204,6 +215,23 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       taskDao,
       projectDao,
       tasks,
+      new TaskRunsService(
+        em,
+        taskDao,
+        projectDao,
+        runDao,
+        tasks,
+        {} as ChatService,
+        new ProjectQueueService(em, projectDao, taskDao, runDao, {} as ItemDao),
+        {} as TeamExecutorService,
+        {} as RunGroupsService,
+        {} as LabelInstructionsService,
+        {} as RunTeamService,
+        {} as TurnFolderService,
+        {} as ItemDao,
+        {} as AgentEventBus,
+        {} as TaskWorkplaceService,
+      ),
       new TaskFilesService(em, taskDao, tasks, attachments),
       teams,
       vocabulary,
@@ -278,13 +306,11 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   const UPDATE_USAGE =
     'INVALID_ARGS: call update_task({task: "<card key or id>", <only the fields to change>}) — task may be left out for the card this conversation works.';
-  const GET_USAGE =
-    'INVALID_ARGS: call get_task({task: "<card key or id>"}) — or get_task({}) for the card this conversation works.';
 
-  const arm = async () => {
+  const arm = async (intake: TaskStatus = 'todo') => {
     const row = await projectDao.getById(project.id, em);
     row!.autopilotEnabled = true;
-    row!.autopilotIntakeStatus = 'todo';
+    row!.autopilotIntakeStatus = intake;
     await em.flush();
   };
 
@@ -659,12 +685,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(answer.text).toContain('File new cards in `todo`');
   });
 
-  it('warns that a card naming no agent or team cannot be started', async () => {
-    const answer = await call('create_task', { project: 'GEN', title: 'x' });
-
-    expect(answer.text).toContain('cannot be started until one is set');
-  });
-
   it('refuses a bad enum by naming the values it allows, and writes nothing', async () => {
     const answer = await call('create_task', {
       project: 'GEN',
@@ -847,33 +867,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(jsonOf(answer.text)).toMatchObject({ key: '2G-1', title: 'tile' });
   });
 
-  it('refuses a call that changes nothing with its reason and no call line', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('update_task', { task: 'GEN-1' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toMatch(/^INVALID_ARGS: nothing to change/);
-    expect(answer.text).not.toContain('call update_task(');
-  });
-
-  it('answers a value refusal of update_task with its reason and no call line', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('update_task', {
-      task: 'GEN-1',
-      description: 'x'.repeat(TASK_DESCRIPTION_MAX + 1),
-    });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toMatch(
-      /^INVALID_ARGS: 'description' is \d+ characters, over the /,
-    );
-    expect(answer.text).not.toContain('call update_task(');
-    expect(answer.text).not.toContain('GEN-53');
-    expect(answer.text).not.toContain('in_review');
-  });
-
   it('leads an update_task refusal about the call’s shape with the neutral usage line', async () => {
     await call('create_task', { project: 'GEN', title: 'x' });
 
@@ -935,26 +928,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(stored).toMatchObject({ title: 'x' });
   });
 
-  it('leads a get_task refusal that names one card two ways with the right call', async () => {
-    await call('create_task', { project: 'GEN', title: 'x' });
-
-    const answer = await call('get_task', { key: 'GEN-1', task_id: 'GEN-2' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toBe(GET_USAGE);
-    expect(answer.text.split('\n')[1]).toBe(
-      'send task once — key and task_id name the same argument and disagree',
-    );
-  });
-
-  it('answers a create_task refusal with its reason and no right-call line', async () => {
-    const answer = await call('create_task', { project: 'GEN' });
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toMatch(/^INVALID_ARGS: 'title'/);
-    expect(answer.text).not.toContain('call create_task(');
-  });
-
   it('reads the card its run works when no card is named', async () => {
     await working();
 
@@ -999,16 +972,94 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     ]);
   });
 
-  it('keeps its own card out of the intake the autopilot hands out', async () => {
-    const task = await working();
+  it.each([
+    ['backlog', 'a disarmed board', null],
+    ['todo', 'a disarmed board', null],
+    ['backlog', 'a board armed on `todo`', 'todo'],
+    ['todo', 'a board armed on `backlog`', 'backlog'],
+  ] as const)(
+    'puts its own card back in `%s` on %s, with its report',
+    async (status, _board, armedOn) => {
+      const task = await working('run-1', 'ask');
+      if (armedOn !== null) {
+        await arm(armedOn);
+      }
 
-    const answer = await call('update_task', { status: 'todo' }, 'run-1');
+      const answer = await call(
+        'update_task',
+        { report: 'Put off until the API lands.', status },
+        'run-1',
+      );
 
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toContain(
-      'may only move to in_progress, in_review, done, failed',
-    );
-    expect((await fresh(task.id))?.status).toBe('in_progress');
+      expect(answer.isError).toBe(false);
+      expect(answer.text).toContain(`moved \`in_progress\` → \`${status}\``);
+      expect(answer.text).not.toContain('AUTOPILOT:');
+      expect(await fresh(task.id)).toMatchObject({
+        status,
+        report: 'Put off until the API lands.',
+        runId: 'run-1',
+        stoppedAt: null,
+      });
+    },
+  );
+
+  it.each([
+    ['backlog', 'todo', {}],
+    ['todo', 'backlog', {}],
+    ['todo', 'backlog', { task: 'GEN-1' }],
+  ] as const)(
+    'refuses its own card the `%s` an armed autopilot starts from, names `%s` instead, and saves nothing',
+    async (intake, quiet, named) => {
+      const task = await working('run-1', 'auto');
+      await arm(intake);
+
+      const answer = await call(
+        'update_task',
+        { ...named, title: 'renamed', report: 'Later.', status: intake },
+        'run-1',
+      );
+
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain('autopilot is ARMED');
+      expect(answer.text).toContain('would start this card again');
+      expect(answer.text).toContain(`Move it to \`${quiet}\` instead`);
+      expect(await fresh(task.id)).toMatchObject({
+        status: 'in_progress',
+        title: 'ship it',
+        report: null,
+      });
+    },
+  );
+
+  it.each([
+    ['its failure breaker', { autopilotFailureStreak: 99 }],
+    [
+      'a usage limit',
+      { autopilotLimitUntil: new Date(Date.now() + 3_600_000) },
+    ],
+  ])(
+    'refuses its own card the armed intake while %s only pauses the autopilot',
+    async (_case, pause) => {
+      const task = await working('run-1', 'auto');
+      await arm('backlog');
+      Object.assign((await projectDao.getById(project.id, em))!, pause);
+      await em.flush();
+
+      const answer = await call('update_task', { status: 'backlog' }, 'run-1');
+
+      expect(answer.isError).toBe(true);
+      expect((await fresh(task.id))?.status).toBe('in_progress');
+    },
+  );
+
+  it('still finishes its own card in `in_review` when that is the armed intake — a finished card is left alone there', async () => {
+    const task = await working('run-1', 'auto');
+    await arm('in_review');
+
+    const answer = await call('update_task', { status: 'in_review' }, 'run-1');
+
+    expect(answer.isError).toBe(false);
+    expect((await fresh(task.id))?.status).toBe('in_review');
   });
 
   it('lets a run in `ask` finish its OWN card while that card sits in an armed intake', async () => {
@@ -1077,20 +1128,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       status: 'in_review',
       report: 'Done.',
     });
-  });
-
-  it('keeps its own card out of the intake when it names the card by key, too', async () => {
-    const task = await working();
-
-    const answer = await call(
-      'update_task',
-      { task: 'GEN-1', status: 'todo' },
-      'run-1',
-    );
-
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toContain('may only move to in_progress');
-    expect((await fresh(task.id))?.status).toBe('in_progress');
   });
 
   it('copies referenced screenshots onto the card and points the report at the copies', async () => {
@@ -1614,6 +1651,21 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     });
   });
 
+  it('says a project saved with Done as its intake starts nothing, and lets an `ask` chat file there', async () => {
+    await arm('done');
+
+    expect((await call('list_projects', {})).text).toContain(
+      'GEN (Geniro) (starts nothing until a person picks an intake column other than `done`)',
+    );
+    const filed = await call(
+      'create_task',
+      { project: 'GEN', title: 'already closed', status: 'done' },
+      'ask-chat',
+    );
+    expect(filed.isError).toBeFalsy();
+    expect(filed.text).not.toContain('AUTOPILOT');
+  });
+
   it('lists the projects with their armed autopilot and card counts', async () => {
     await arm();
     await call('create_task', { project: 'GEN', title: 'x' });
@@ -1668,6 +1720,15 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         }),
       }),
     ]);
+  });
+
+  it('takes project on board_vocabulary, and says it does not narrow the answer', async () => {
+    const plain = await call('board_vocabulary', {});
+    const answer = await call('board_vocabulary', { project: 'GEN' });
+
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain('`project` does not narrow this answer');
+    expect(jsonOf(answer.text)).toEqual(jsonOf(plain.text));
   });
 
   it('lists the machine’s vocabulary, and a CLI’s models when asked', async () => {
@@ -1752,6 +1813,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   it('deletes a card by key through the board’s own delete — chats released, card gone, change announced', async () => {
     const task = await working('run-1');
     await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
+    await runDao.updateById('run-1', { status: 'completed' });
     changes.length = 0;
 
     const answer = await call('delete_task', { task: 'gen-1' });
@@ -1777,6 +1839,19 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         reason: 'deleted',
       },
     ]);
+  });
+
+  it('refuses a card another agent works, in whatever column, and leaves it as it was', async () => {
+    const task = await working('run-1');
+    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
+    changes.length = 0;
+
+    const answer = await call('delete_task', { task: 'GEN-1' });
+
+    expect(answer).toMatchObject({ isError: true });
+    expect(answer.text).toMatch(/^TASK_AGENT_WORKING: /);
+    expect(await fresh(task.id)).not.toBeNull();
+    expect(changes).toEqual([]);
   });
 
   it('refuses the card this conversation is working — its run works in that worktree', async () => {

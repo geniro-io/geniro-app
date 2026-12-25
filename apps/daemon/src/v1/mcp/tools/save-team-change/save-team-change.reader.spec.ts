@@ -335,6 +335,26 @@ describe('readSaveTeamChangeArgs', () => {
     expect(ids(['R-1'])).toBe(false);
     expect(ids(['W-1'])).toBe(true);
   });
+
+  it('takes overlayHash null as the project having no overlay yet, and still drops a null the field does not take', () => {
+    const overlay = (extra: Record<string, unknown>) =>
+      readSaveTeamChangeArgs({
+        ids: ['O-1'],
+        overlay: { members: { reviewer: { extraInstructions: 'x' } } },
+        overlayProjectId: 'p1',
+        ...extra,
+      });
+
+    expect(overlay({ overlayHash: null })).toEqual({
+      ok: true,
+      query: expect.objectContaining({ overlayHash: null }),
+    });
+    expect(overlay({}).ok).toBe(false);
+    expect(overlay({ overlayHash: 'h1', dryRun: null })).toEqual({
+      ok: true,
+      query: expect.not.objectContaining({ dryRun: null }),
+    });
+  });
 });
 
 describe('readSaveTeamChangeArgs edits', () => {

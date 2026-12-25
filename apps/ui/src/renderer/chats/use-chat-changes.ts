@@ -7,6 +7,7 @@ import type {
 } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type ChangesSummary, summarizeAcrossFolders } from './changes-tree';
+import type { FolderReading } from './use-changes-source';
 
 /**
  * How long an automatic re-read is skipped for.
@@ -17,6 +18,8 @@ import { type ChangesSummary, summarizeAcrossFolders } from './changes-tree';
  * without a floor a busy thread would spend most of its life running one. An
  * explicit refresh (opening the dialog) ignores the floor, which is the whole
  * difference between "keep this roughly current" and "I am looking at it now".
+ * A read the floor held back is taken when the floor ends: the turn that asked
+ * for it may be the thread's last.
  */
 const CHANGES_FRESHNESS_MS = 15_000;
 
@@ -27,6 +30,7 @@ export interface WorkFolderChanges {
   /** What this folder is measured against, which the run folder's may not be. */
   upstreamBase: GitChanges['upstreamBase'];
   baseSha: string | null;
+  pullRequest: GitChanges['pullRequest'];
 }
 
 export interface ChatChanges {
@@ -54,6 +58,10 @@ export interface ChatChanges {
   upstreamBase: GitChanges['upstreamBase'];
   /** The commit `changes` is measured against, for reading a removed line's file. */
   baseSha: string | null;
+  /** The thread's open pull request the run folder is checked out on. */
+  pullRequest: GitChanges['pullRequest'];
+  /** Every folder read, the run folder first, as the review screen groups them. */
+  folders: readonly FolderReading[];
   /** An IPC failure, which is a different thing from git having no answer. */
   error: string | null;
   loading: boolean;
@@ -110,6 +118,8 @@ export function useChatChanges(
   const [upstreamBase, setUpstreamBase] =
     useState<GitChanges['upstreamBase']>(null);
   const [baseSha, setBaseSha] = useState<string | null>(null);
+  const [pullRequest, setPullRequest] =
+    useState<GitChanges['pullRequest']>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [read, setRead] = useState(false);
@@ -123,15 +133,33 @@ export function useChatChanges(
   const generation = useRef(0);
   const lastReadAt = useRef(0);
 
+  /** The read a turn asked for inside the floor, taken when the floor ends. */
+  const owedRead = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dropOwedRead = (): void => {
+    if (owedRead.current !== null) {
+      clearTimeout(owedRead.current);
+      owedRead.current = null;
+    }
+  };
+  useEffect(() => dropOwedRead, []);
+
   const refresh = useLatestCallback(
     (force = false): void => {
       if (cwd === null || startSha === null) {
         return;
       }
       const now = Date.now();
-      if (!force && now - lastReadAt.current < CHANGES_FRESHNESS_MS) {
+      const wait = lastReadAt.current + CHANGES_FRESHNESS_MS - now;
+      if (!force && wait > 0) {
+        if (owedRead.current === null) {
+          owedRead.current = setTimeout(() => {
+            owedRead.current = null;
+            refresh(true);
+          }, wait);
+        }
         return;
       }
+      dropOwedRead();
       lastReadAt.current = now;
       const mine = (generation.current += 1);
       setLoading(true);
@@ -156,6 +184,7 @@ export function useChatChanges(
                           changes: result.changes,
                           upstreamBase: result.upstreamBase,
                           baseSha: result.baseSha,
+                          pullRequest: result.pullRequest,
                         },
                         truncated: result.truncated,
                       }
@@ -179,6 +208,7 @@ export function useChatChanges(
           setMovedOffStart(result.movedOffStart);
           setUpstreamBase(result.upstreamBase);
           setBaseSha(result.baseSha);
+          setPullRequest(result.pullRequest);
           setRead(true);
         })
         .catch((err: unknown) => {
@@ -201,6 +231,7 @@ export function useChatChanges(
     // — without clearing it the incoming thread would state the previous one's
     // totals until its own read landed.
     generation.current += 1;
+    dropOwedRead();
     setChanges([]);
     setElsewhere([]);
     setTruncated(false);
@@ -208,6 +239,7 @@ export function useChatChanges(
     setMovedOffStart(false);
     setUpstreamBase(null);
     setBaseSha(null);
+    setPullRequest(null);
     setError(null);
     setRead(false);
     setSettledKey(null);
@@ -242,6 +274,31 @@ export function useChatChanges(
     [read, changes, shown],
   );
 
+  const folders = useMemo<FolderReading[]>(
+    () =>
+      cwd === null || startSha === null
+        ? []
+        : [
+            {
+              folder: cwd,
+              primary: true,
+              changes,
+              upstreamBase,
+              baseSha,
+              pullRequest,
+            },
+            ...shown.map((held) => ({
+              folder: held.folder,
+              primary: false,
+              changes: held.changes,
+              upstreamBase: held.upstreamBase,
+              baseSha: held.baseSha,
+              pullRequest: held.pullRequest,
+            })),
+          ],
+    [cwd, startSha, changes, upstreamBase, baseSha, pullRequest, shown],
+  );
+
   return {
     changes,
     elsewhere: shown,
@@ -250,6 +307,8 @@ export function useChatChanges(
     movedOffStart,
     upstreamBase,
     baseSha,
+    pullRequest,
+    folders,
     error,
     loading,
     settled: settledKey === readKey,

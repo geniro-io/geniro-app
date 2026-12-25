@@ -49,6 +49,14 @@ describe('RunDao (in-memory sqlite)', () => {
     dao = new RunDao(orm.em.fork());
   });
 
+  it('clears only the summary its agent read, never one written since', async () => {
+    await dao.create({ id: 'r1', pendingContext: 'plan B' });
+    await dao.clearPendingContext('r1', 'plan A');
+    expect(await dao.readPendingContext('r1')).toBe('plan B');
+    await dao.clearPendingContext('r1', 'plan B');
+    expect(await dao.readPendingContext('r1')).toBeNull();
+  });
+
   it('leaves a run it only READ exactly as it was when its fork is flushed', async () => {
     // Declared with the `'datetime'` string, every date column read as dirty
     // on load (its snapshot an ISO string, its value the stored number), so a
@@ -613,6 +621,37 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(listed.map((run) => run.id)).toEqual([old.id]);
     });
 
+    it('pages the archive last active first, so a thread made long ago and active today leads', async () => {
+      const archivedAt = new Date('2026-11-18T00:00:00.000Z');
+      const at = (day: number): Date => new Date(Date.UTC(2026, 10, day));
+      const longLived = await dao.create({ createdAt: at(1), archivedAt });
+      const newer = await dao.create({ createdAt: at(10), archivedAt });
+      const twin = await dao.create({ createdAt: at(9), archivedAt });
+      const silent = await dao.create({
+        createdAt: at(2),
+        updatedAt: at(3),
+        archivedAt,
+      });
+      const desk = await dao.create({ createdAt: at(11) });
+      await touched(longLived, at(1), at(16));
+      await touched(newer, at(12));
+      await touched(twin, at(12));
+      await touched(desk, at(17));
+      const twins = [newer.id, twin.id].sort().reverse();
+
+      const first = await dao.listChats('archived', undefined, {
+        limit: 2,
+        byActivity: {},
+      });
+      const second = await dao.listChats('archived', undefined, {
+        limit: 2,
+        byActivity: { before: { at: at(12), id: first.at(-1)!.id } },
+      });
+
+      expect(first.map((run) => run.id)).toEqual([longLived.id, twins[0]]);
+      expect(second.map((run) => run.id)).toEqual([twins[1], silent.id]);
+    });
+
     it('pages the chat listing below a cursor inside the window, archived chats on the archived shelf only', async () => {
       const today = new Date('2026-11-16T09:00:00.000Z');
       const newest = await dao.create({
@@ -791,6 +830,41 @@ describe('RunDao (in-memory sqlite)', () => {
         review.id,
       ]);
       expect(await threads({ projectId: 'p2' })).toEqual([review.id]);
+    });
+
+    it('reads %, _ and \\ in the query as typed, never as wildcards', async () => {
+      const percent = await dao.create({
+        title: '100% coverage',
+        createdAt: new Date(4_000),
+      });
+      await dao.create({
+        title: '1000 coverage',
+        createdAt: new Date(3_000),
+      });
+      const underscore = await dao.create({
+        title: 'fix run_id',
+        createdAt: new Date(2_000),
+      });
+      await dao.create({ title: 'fix run-id', createdAt: new Date(1_000) });
+      const slash = await dao.create({
+        title: 'path a\\b',
+        createdAt: new Date(500),
+      });
+
+      expect(await threads({ query: '100%' })).toEqual([percent.id]);
+      expect(await threads({ query: 'run_id' })).toEqual([underscore.id]);
+      expect(await threads({ query: 'a\\b' })).toEqual([slash.id]);
+    });
+
+    it('finds a title in any letter case, in scripts SQLite does not fold', async () => {
+      const review = await dao.create({
+        title: 'Проверка ревью',
+        createdAt: new Date(2_000),
+      });
+      await dao.create({ title: 'Поиск по чатам', createdAt: new Date(1_000) });
+
+      expect(await threads({ query: 'проверка' })).toEqual([review.id]);
+      expect(await threads({ query: 'РЕВЬЮ' })).toEqual([review.id]);
     });
 
     it('takes the window on the newest row: the start inclusive, the end exclusive, archived threads only when asked', async () => {
@@ -1405,6 +1479,50 @@ describe('RunDao (in-memory sqlite)', () => {
 
       const stored = await readBack(run.id);
       expect(stored?.pullRequestsScannedSeq).toBe(7);
+      expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
+    });
+
+    it('advanceReadSeq moves the read position forward only, and never dates the thread', async () => {
+      const run = await dao.create({ updatedAt: LAST_WORKED });
+
+      expect(await dao.advanceReadSeq(run.id, 0)).toBe(true);
+      expect(await dao.advanceReadSeq(run.id, 8)).toBe(true);
+      expect(await dao.advanceReadSeq(run.id, 8)).toBe(false);
+      expect(await dao.advanceReadSeq(run.id, 5)).toBe(false);
+
+      const stored = await readBack(run.id);
+      expect(stored?.lastReadRootSeq).toBe(8);
+      expect(stored?.seenAt).toBeNull();
+      expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
+    });
+
+    it('replaceNotes writes over the notes the edit began from, and over nothing else', async () => {
+      const run = await dao.create({ updatedAt: LAST_WORKED });
+
+      expect(await dao.replaceNotes(run.id, null, 'mine')).toBe(true);
+      expect(await dao.replaceNotes(run.id, null, 'late')).toBe(false);
+      expect(await dao.replaceNotes(run.id, null, 'mine')).toBe(true);
+      expect(await dao.replaceNotes(run.id, 'mine', null)).toBe(true);
+      expect(await dao.replaceNotes(run.id, 'mine', 'late')).toBe(false);
+      expect(await dao.replaceNotes('nope', null, 'x')).toBe(false);
+
+      const stored = await readBack(run.id);
+      expect(stored?.notes).toBeNull();
+      expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
+    });
+
+    it('advanceSeenAt moves the look forward only, to the millisecond, and never dates the thread', async () => {
+      const run = await dao.create({ updatedAt: LAST_WORKED });
+      const earlier = new Date('2026-01-02T10:00:00.000Z');
+      const later = new Date('2026-01-02T10:00:00.001Z');
+
+      expect(await dao.advanceSeenAt(run.id, earlier)).toBe(true);
+      expect(await dao.advanceSeenAt(run.id, later)).toBe(true);
+      expect(await dao.advanceSeenAt(run.id, later)).toBe(false);
+      expect(await dao.advanceSeenAt(run.id, earlier)).toBe(false);
+
+      const stored = await readBack(run.id);
+      expect(stored?.seenAt?.getTime()).toBe(later.getTime());
       expect(stored?.updatedAt.getTime()).toBe(LAST_WORKED.getTime());
     });
 

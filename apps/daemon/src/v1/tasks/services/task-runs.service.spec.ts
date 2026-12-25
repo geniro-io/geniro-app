@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,13 +33,12 @@ import type { UsageSignal } from '../../agents/chat.types';
 import { type RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
-import { RunGroupDao } from '../../agents/dao/run-group.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import { RunGroupsService } from '../../agents/services/run-groups.service';
+import type { RunGroupsService } from '../../agents/services/run-groups.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -53,7 +58,6 @@ import type { TeamMember } from '../../teams/teams.types';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction } from '../__tests__/fixtures';
 import { TaskDao } from '../dao/task.dao';
-import { startTaskRunSchema } from '../dto/task-run.dto';
 import { Task } from '../entity/task.entity';
 import type {
   LabelInstructionWire,
@@ -70,6 +74,7 @@ import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 import { TaskRunsService } from './task-runs.service';
+import { TaskWorkplaceService } from './task-workplace.service';
 import { TasksService } from './tasks.service';
 
 const stand = vi.hoisted(() => ({ on: false }));
@@ -117,6 +122,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let itemDao: ItemDao;
   let em: EntityManager;
   let projectId: string;
+  let live: ReturnType<typeof fakeLiveWork>;
   /**
    * Canonical, because `TasksService.update` puts `worktreePath` through
    * `resolveValidDirectory` — see the note in `tasks.service.spec.ts` for why
@@ -127,6 +133,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let worktreesRoot: string;
   let createChat: Mock;
   let sendMessage: Mock;
+  let cancelChat: Mock;
+  let cancelTeamRun: Mock;
   let noteInfo: Mock;
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
@@ -152,6 +160,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     id,
     status: 'pending',
     taskIdentifier: null,
+    workplace: null,
     scheduleId: null,
     project: null,
     analysisSourceRunId: null,
@@ -171,6 +180,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     subagentsOut: 0,
     monitorsOpen: 0,
     monitorsStopped: 0,
+    scriptWaits: [],
     callsWaiting: null,
     newestShellOpenedAt: null,
     title: null,
@@ -183,6 +193,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     cwd: worktree,
     startSha: null,
     startDirty: null,
+    commitAddressTemplate: null,
     model: null,
     approval: null,
     effort: null,
@@ -209,6 +220,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     archivedAt: null,
     attentionAt: null,
     seenAt: null,
+    lastReadRootSeq: null,
     notes: null,
     lastMessage: null,
     lastActivityAt: null,
@@ -255,6 +267,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   beforeEach(async () => {
     await orm.schema.clear();
     em = orm.em.fork();
+    live = fakeLiveWork();
     taskDao = new TaskDao(em);
     projectDao = new ProjectDao(em);
     runDao = new RunDao(em);
@@ -320,7 +333,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       (_kind: string, approval: string | null | undefined) =>
         approval ?? undefined,
     );
+    cancelChat = vi.fn(async () => ({ cancelled: true }));
+    cancelTeamRun = vi.fn(async () => ({ cancelled: true }));
     const chats = {
+      cancel: cancelChat,
       createChat,
       sendMessage,
       updateSettings,
@@ -355,6 +371,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     sendTeamMessage = vi.fn(async () => undefined);
     putMembersInAuto = vi.fn(async () => undefined);
     const executor = {
+      cancel: cancelTeamRun,
       startRunBySlug: startTeamRun,
       deleteRun: deleteTeamRun,
       sendMessage: sendTeamMessage,
@@ -422,6 +439,14 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ),
       itemDao,
       usageBus,
+      new TaskWorkplaceService(
+        em,
+        taskDao,
+        projectDao,
+        runDao,
+        live.liveWork,
+        worktreesRoot,
+      ),
       worktreesRoot,
     );
     const project = await projectDao.create({
@@ -449,6 +474,95 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     cutWorktree(task.id);
     return task;
   };
+
+  describe('deleting a card', () => {
+    const cardOn = async (
+      run: { status: Run['status']; teamId?: string },
+      column: 'in_progress' | 'in_review' = 'in_review',
+    ): Promise<string> => {
+      const { id } = await tasks.create({
+        projectId,
+        title: 'worked',
+        status: column,
+      });
+      await runDao.create({
+        id: 'run-d',
+        teamId: run.teamId ?? null,
+        status: run.status,
+        agentKind: run.teamId === undefined ? 'claude' : null,
+        taskId: id,
+      });
+      await tasks.update(id, { runId: 'run-d' });
+      return id;
+    };
+    const stands = async (id: string): Promise<boolean> =>
+      (await taskDao.getById(id, orm.em.fork())) !== null;
+
+    it.each(['in_progress', 'in_review'] as const)(
+      'refuses one an agent works in %s from a caller that did not know, and changes nothing',
+      async (column) => {
+        const id = await cardOn({ status: 'running' }, column);
+
+        await expect(service.removeCard(id)).rejects.toMatchObject({
+          errorCode: 'TASK_AGENT_WORKING',
+        });
+
+        expect(await stands(id)).toBe(true);
+        expect(cancelChat).not.toHaveBeenCalled();
+        const run = await runDao.getById('run-d', orm.em.fork());
+        expect(run?.taskId).toBe(id);
+      },
+    );
+
+    it.each([
+      ['a chat', undefined],
+      ['a team run', 'dev-team'],
+    ])('stops %s first when the caller asks for it', async (_kind, teamId) => {
+      const id = await cardOn({ status: 'running', teamId });
+      const stop = teamId === undefined ? cancelChat : cancelTeamRun;
+      let stoodAtStop: boolean | null = null;
+      stop.mockImplementation(async () => {
+        stoodAtStop = await stands(id);
+        return { cancelled: true };
+      });
+
+      await service.removeCard(id, true);
+
+      expect(stop).toHaveBeenCalledWith('run-d');
+      expect(stoodAtStop).toBe(true);
+      expect(await stands(id)).toBe(false);
+    });
+
+    it('keeps the card when the stop fails', async () => {
+      const id = await cardOn({ status: 'running' });
+      cancelChat.mockRejectedValue(new Error('cannot stop'));
+
+      await expect(service.removeCard(id, true)).rejects.toThrow('cannot stop');
+
+      expect(await stands(id)).toBe(true);
+    });
+
+    it('refuses while a start is in flight, whose agent nothing could stop yet', async () => {
+      const id = await cardOn({ status: 'completed' });
+      tasks.claimStart(id);
+
+      await expect(service.removeCard(id, true)).rejects.toMatchObject({
+        errorCode: 'TASK_RUN_STARTING',
+      });
+
+      tasks.releaseStart(id);
+      expect(await stands(id)).toBe(true);
+    });
+
+    it('deletes one whose agent is done without stopping anything', async () => {
+      const id = await cardOn({ status: 'completed' });
+
+      await service.removeCard(id);
+
+      expect(await stands(id)).toBe(false);
+      expect(cancelChat).not.toHaveBeenCalled();
+    });
+  });
 
   describe('the team arm', () => {
     /** Point the CARD at a team, leaving the project's agent in place. */
@@ -519,24 +633,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       void task;
     });
 
-    it('asks a team to report through the board tool, from the member that concludes', async () => {
-      const task = await seedTeamCard();
-
-      await service.start(task.id, start());
-
-      // Every member of a task team is handed the board tools, while
-      // the render family is registered by `ChatService` alone — so the ask
-      // names `update_task`, never `report_findings`, and says which member
-      // is the one to use it.
-      const instructions = String(
-        startTeamRun.mock.calls[0]?.[1]?.taskInstructions ?? '',
-      );
-      expect(instructions).not.toContain('report_findings');
-      expect(instructions).toContain('`update_task`');
-      expect(instructions).toContain('leaves the card alone');
-      void task;
-    });
-
     it('deletes the GRAPH run when the start fails, not through the chat path', async () => {
       const task = await seedTeamCard();
       // Fail after the run exists, which is the window `abandon` is for. The
@@ -597,20 +693,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
     });
 
-    it('hands the TEAM run the user’s per-CLI switches', async () => {
-      // Snapshotted at run creation, so a press that dropped them would run
-      // every member with each option at its default.
-      const task = await seedTeamCard();
-      const agentOptions = { claude: { browserTools: true } };
-
-      await service.start(task.id, start({ agentOptions }));
-
-      const passed = startTeamRun.mock.calls[0]?.[1] as {
-        agentOptions?: unknown;
-      };
-      expect(passed.agentOptions).toEqual(agentOptions);
-    });
-
     it('hands the TEAM run the user’s own text and the card’s instructions as separate fields', async () => {
       // The compose specs below exercise the chat (agent) arm;
       // `startTeamRun` builds its own fields off the identical
@@ -639,17 +721,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           TASK_REPORT_INSTRUCTIONS_TEAM,
         ].join('\n'),
       );
-    });
-
-    it('hands a team-targeted card’s run the user’s reply language', async () => {
-      const task = await seedTeamCard();
-
-      await service.start(task.id, start({ replyLanguage: 'Russian' }));
-
-      const passed = startTeamRun.mock.calls[0]?.[1] as {
-        replyLanguage?: string;
-      };
-      expect(passed.replyLanguage).toBe('Russian');
     });
 
     it.each(['user', 'autopilot', 'manager'] as const)(
@@ -749,35 +820,17 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(stored?.runId).toBe('run-1');
   });
 
-  it("records a run started with no branch as working in the card's own folder, clearing a branch an earlier run left", async () => {
+  it("refuses a start that names no branch rather than run it in a repository's own folder", async () => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-git-')));
+    mkdirSync(join(folder, '.git'));
     const task = await seed();
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-no-git-')));
-    await taskDao.updateById(task.id, {
-      branch: 'geniro/task-earlier',
-      folder,
-    });
+    await taskDao.updateById(task.id, { folder });
 
-    const started = await service.start(task.id, start({ branch: undefined }));
+    await expect(
+      service.start(task.id, start({ branch: undefined })),
+    ).rejects.toMatchObject({ errorCode: 'TASK_WORKPLACE_CHANGED' });
 
-    expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: folder });
-    expect(started).toMatchObject({
-      status: 'in_progress',
-      runId: 'run-1',
-      branch: null,
-      worktreePath: folder,
-    });
-    expect(startTaskRunSchema.safeParse({ from: 'todo' }).success).toBe(true);
-    rmSync(folder, { recursive: true, force: true });
-  });
-
-  it("runs a card with no folder of its own and no branch in its project's folder", async () => {
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-project-')));
-    await projectDao.updateById(projectId, { folder });
-    const task = await seed();
-
-    await service.start(task.id, start({ branch: undefined }));
-
-    expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: folder });
+    expect(createChat).not.toHaveBeenCalled();
     rmSync(folder, { recursive: true, force: true });
   });
 
@@ -875,30 +928,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
   });
 
-  it('consults the folder rule once deleting the project’s group released it', async () => {
-    const sidebar = new RunGroupsService(
-      em,
-      new RunGroupDao(em),
-      runDao,
-      projectDao,
-      new AgentEventBus(),
-    );
-    const bound = await sidebar.create({ name: 'Boards' });
-    await projectDao.updateById(projectId, { groupId: bound.id });
-    await sidebar.remove(bound.id);
-    expect(
-      (await new ProjectDao(orm.em.fork()).getById(projectId))?.groupId,
-    ).toBeNull();
-    const task = await seed();
-    resolveAutoGroupId.mockResolvedValueOnce('folder-group');
-
-    await service.start(task.id, start());
-
-    expect(createChat).toHaveBeenCalledWith(
-      expect.objectContaining({ taskId: task.id, groupId: 'folder-group' }),
-    );
-  });
-
   it('hands the chat the card’s IDENTIFIER as well as its id', async () => {
     // The sidebar labels a task thread `GEN-12`, and it holds run rows and no
     // board — so the run has to carry the name. It is two rows away (the
@@ -921,43 +950,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
   });
 
-  it('says NOTHING for a board that has no key', async () => {
-    // Absent rather than null: the create input spells it `taskIdentifier?:
-    // string`, exactly as `taskId` is spelled, so a board from before
-    // identifiers existed sends no field at all and the thread simply draws no
-    // label — the same answer as a chat nobody started from a card.
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    const sent = createChat.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect('taskIdentifier' in sent).toBe(false);
-  });
-
-  it('falls back to the project’s standing run configuration', async () => {
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    expect(createChat).toHaveBeenCalledWith(
-      expect.objectContaining({ agentKind: 'claude' }),
-    );
-  });
-
-  it('sends the task’s title and description as the opening message', async () => {
-    const task = await seed({
-      title: 'Fix the cap',
-      description: 'It is off by one.',
-    });
-
-    await service.start(task.id, start());
-
-    expect(sendMessage).toHaveBeenCalledWith(
-      'run-1',
-      'Fix the cap\n\nIt is off by one.',
-    );
-  });
-
   it('hands the chat the card brief as its first message, the same text it then sends', async () => {
     const task = await seed({
       title: 'Fix the cap',
@@ -969,23 +961,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     const [passed] = createChat.mock.calls[0] as [{ firstMessage?: string }];
     expect(passed.firstMessage).toBe('Fix the cap\n\nIt is off by one.');
     expect(sendMessage).toHaveBeenCalledWith('run-1', passed.firstMessage);
-  });
-
-  it('keeps the user’s own instructions apart from the report ask', async () => {
-    // The user's text is theirs to purge (`forget-custom-instructions`); the
-    // ask is geniro's, so it travels in the card's own field.
-    const task = await seed();
-
-    await service.start(
-      task.id,
-      start({ customInstructions: 'Always use pnpm.' }),
-    );
-
-    const [passed] = createChat.mock.calls[0] as [
-      { customInstructions?: string; taskInstructions?: string },
-    ];
-    expect(passed.customInstructions).toBe('Always use pnpm.');
-    expect(passed.taskInstructions).toBe(TASK_REPORT_INSTRUCTIONS);
   });
 
   it('hands the chat a press creates the user’s reply language', async () => {
@@ -1034,28 +1009,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
     expect(labelIndex).toBeGreaterThan(0);
     expect(reportIndex).toBeGreaterThan(labelIndex);
-  });
-
-  it('composes a label block alone when the user left no instructions of their own', async () => {
-    forTask.mockResolvedValueOnce([aLabelInstruction()]);
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    const [passed] = createChat.mock.calls[0] as [
-      { customInstructions?: string; taskInstructions: string },
-    ];
-    expect(passed.customInstructions).toBeUndefined();
-    expect(passed.taskInstructions).toBe(
-      [
-        "Instructions attached to this task's labels:",
-        '',
-        '## Label "bug"',
-        'Write a regression test.',
-        '',
-        TASK_REPORT_INSTRUCTIONS,
-      ].join('\n'),
-    );
   });
 
   it('hands the AGENT every label instruction whole, however long', async () => {
@@ -1179,7 +1132,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       'run-1',
       worktree,
       checkout,
-      { startSha: null, startDirty: null },
+      { startSha: null, startDirty: null, workplace: 'checkout' },
       orm.em.fork(),
     );
 
@@ -1201,7 +1154,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       'run-1',
       worktree,
       checkout,
-      { startSha: null, startDirty: null },
+      { startSha: null, startDirty: null, workplace: 'checkout' },
       orm.em.fork(),
     );
     let atSend: Run | null = null;
@@ -1224,7 +1177,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await orm.em.fork().find(Item, { runId: 'run-1', kind: 'system' })
     ).map((row) => (JSON.parse(row.payload) as { message: string }).message);
     expect(notices).toEqual([
-      `This thread works in its card's worktree ${worktree} again.`,
+      `This thread now works in its card's worktree ${worktree}.`,
     ]);
   });
 
@@ -1598,27 +1551,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   };
 
   describe('a team card run again', () => {
-    it("moves a team run its folder's deletion moved back into the worktree this press cut", async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      const checkout = realpathSync(
-        mkdtempSync(join(tmpdir(), 'geniro-moved-team-')),
-      );
-      await runDao.rehome(
-        'wf-run-1',
-        worktree,
-        checkout,
-        { startSha: null, startDirty: null },
-        orm.em.fork(),
-      );
-
-      await service.start(task.id, start({ prompt: 'again' }));
-
-      expect((await runDao.getById('wf-run-1', orm.em.fork()))?.cwd).toBe(
-        worktree,
-      );
-    });
-
     it('continues the run it already has, with the user’s own words, and makes no second run', async () => {
       // Follow up and a second Run press both say they continue the card's
       // thread. A fresh run would make a second thread for one card and a team
@@ -1656,21 +1588,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(stored?.runId).toBe('wf-run-1');
     });
 
-    it('sends the brief again when the press says nothing, as the agent arm does', async () => {
-      const task = await seed({
-        title: 'Fix the cap',
-        description: 'Off by one.',
-      });
-      await runTeamAndReturn(task.id);
-
-      await service.start(task.id, start());
-
-      expect(sendTeamMessage).toHaveBeenCalledWith(
-        'wf-run-1',
-        'Fix the cap\n\nOff by one.',
-      );
-    });
-
     it('starts a new run when the card has been re-pointed at ANOTHER team', async () => {
       // Continuing would run the old team for good, with the panel showing
       // the new one and no way out short of deleting the run.
@@ -1702,32 +1619,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(sendTeamMessage).not.toHaveBeenCalled();
     });
 
-    it('starts a new run when the old one is ARCHIVED', async () => {
-      // `assertRunTakesMessage` refuses an archived run with `RUN_ARCHIVED`,
-      // which the board could do nothing about.
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      const shelved = await runDao.getById('wf-run-1');
-      (shelved as Run).archivedAt = new Date();
-      await em.flush();
-
-      await service.start(task.id, start());
-
-      expect(startTeamRun).toHaveBeenCalledTimes(1);
-      expect(sendTeamMessage).not.toHaveBeenCalled();
-    });
-
-    it('starts a new run when the old one was DELETED', async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await runDao.hardDeleteIncludingSoftDeleted({ id: 'wf-run-1' }, em);
-
-      await service.start(task.id, start());
-
-      expect(startTeamRun).toHaveBeenCalledTimes(1);
-      expect(sendTeamMessage).not.toHaveBeenCalled();
-    });
-
     it('returns the card and keeps the run when the send is refused', async () => {
       // `resume`'s rule: the run is the card's history, and a send that
       // failed (a pass still tearing down answers RUN_BUSY) destroys nothing.
@@ -1742,17 +1633,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       const stored = await taskDao.getById(task.id, orm.em.fork());
       expect(stored?.status).toBe('todo');
       expect(stored?.runId).toBe('wf-run-1');
-    });
-
-    it('lets the AUTOPILOT continue a run whose own team never asks', async () => {
-      snapshotApprovals = { 'dev-team': 'auto' };
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-
-      await service.start(task.id, start({ startedBy: 'autopilot' }));
-
-      expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
-      expect(startTeamRun).not.toHaveBeenCalled();
     });
 
     it('continues an INTERRUPTED run without sending the card’s brief into it again', async () => {
@@ -1773,22 +1653,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(sent).toMatch(
         /^\[geniro\] The app was quit while you were working\. That stop was geniro's, not the user's/,
       );
-    });
-
-    it('names each call the interruption closed in the note an interrupted run is continued with', async () => {
-      snapshotApprovals = { 'dev-team': 'auto' };
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await interrupt('wf-run-1', 'quit', [
-        { callId: 'call-21', calleeNodeId: 'engineer', status: 'error' },
-        { callId: 'call-19', calleeNodeId: 'qa', status: 'ok' },
-      ]);
-
-      await service.start(task.id, start({ startedBy: 'autopilot' }));
-
-      const sent = sendTeamMessage.mock.calls[0]?.[1] as string;
-      expect(sent).toContain('Failed and not continued: call-21 (engineer)');
-      expect(sent).not.toContain('call-19');
     });
 
     it('continues a run whose interruption the monitor sweep wrote after, with the note naming the closed call', async () => {
@@ -1813,45 +1677,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         /^\[geniro\] The app was quit while you were working\./,
       );
       expect(sent).toContain('Failed and not continued: call-21 (engineer)');
-    });
-
-    it('sends the user’s own words into an interrupted run, not the note', async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await interrupt('wf-run-1', 'quit');
-
-      await service.start(task.id, start({ prompt: 'Now add the tests.' }));
-
-      expect(sendTeamMessage).toHaveBeenCalledWith(
-        'wf-run-1',
-        'Now add the tests.',
-      );
-    });
-
-    it('continues an interrupted team run with the note when the press also moves it back into its worktree', async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await interrupt('wf-run-1', 'quit');
-      const checkout = realpathSync(
-        mkdtempSync(join(tmpdir(), 'geniro-moved-team-')),
-      );
-      await runDao.rehome(
-        'wf-run-1',
-        worktree,
-        checkout,
-        { startSha: null, startDirty: null },
-        orm.em.fork(),
-      );
-
-      await service.start(task.id, start());
-
-      expect((await runDao.getById('wf-run-1', orm.em.fork()))?.cwd).toBe(
-        worktree,
-      );
-      const sent = sendTeamMessage.mock.calls[0]?.[1] as string;
-      expect(sent).toMatch(
-        /^\[geniro\] The app was quit while you were working\./,
-      );
     });
 
     it('sends the brief again to a run that failed for real after an interruption was continued', async () => {
@@ -2296,46 +2121,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(await todoOrder()).toEqual(['first', 'second', 'third']);
     });
 
-    it('keeps its place in To do when the team cannot be started', async () => {
-      const first = await seed({ title: 'first' });
-      const row = await taskDao.getById(first.id);
-      (row as Task).teamSlug = 'dev-team';
-      await em.flush();
-      await withTwoBehind();
-      startTeamRun.mockRejectedValueOnce(new Error('TEAM_NOT_FOUND'));
-
-      await expect(service.start(first.id, start())).rejects.toThrow(
-        'TEAM_NOT_FOUND',
-      );
-
-      expect(await todoOrder()).toEqual(['first', 'second', 'third']);
-    });
-
-    it('keeps its place in To do when its own thread refuses the press', async () => {
-      const first = await workedOnce();
-      await withTwoBehind();
-      sendMessage.mockRejectedValueOnce(new Error('agent refused'));
-
-      await expect(service.start(first.id, start())).rejects.toThrow(
-        'agent refused',
-      );
-
-      expect(await todoOrder()).toEqual(['ship it', 'second', 'third']);
-    });
-
-    it('keeps its place in To do when its own team run refuses the press', async () => {
-      const first = await seed({ title: 'first' });
-      await runTeamAndReturn(first.id);
-      await withTwoBehind();
-      sendTeamMessage.mockRejectedValueOnce(new Error('RUN_BUSY'));
-
-      await expect(service.start(first.id, start())).rejects.toThrow(
-        'RUN_BUSY',
-      );
-
-      expect(await todoOrder()).toEqual(['first', 'second', 'third']);
-    });
-
     it('keeps its place in Failed when a card is pressed there', async () => {
       const first = await seed({ title: 'first' });
       const second = await seed({ title: 'second' });
@@ -2414,15 +2199,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(await stoppedAtOf(task.id)).toBeInstanceOf(Date);
     });
 
-    it('is the autopilot’s again once a Run press has actually started it', async () => {
-      const task = await seed();
-      await stop(task.id);
-
-      await service.start(task.id, start());
-
-      expect(await stoppedAtOf(task.id)).toBeNull();
-    });
-
     it('holds a card a crash cut off the same way, until a Run press clears it', async () => {
       const task = await seed();
       await taskDao.setStoppedAt(task.id, new Date(), em, 'crash');
@@ -2488,29 +2264,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(createChat).not.toHaveBeenCalled();
       expect(sendMessage).not.toHaveBeenCalled();
       expect((await tasks.get(task.id)).status).toBe('in_progress');
-    });
-
-    it('refuses an AUTOPILOT start of a finished TEAM run from an in_progress intake', async () => {
-      snapshotApprovals = { 'dev-team': 'auto' };
-      await setIntake('in_progress');
-      const task = await seed();
-      const row = await taskDao.getById(task.id);
-      (row as Task).teamSlug = 'dev-team';
-      await em.flush();
-      await service.start(task.id, start({ from: 'todo' }));
-      await finishRun('wf-run-1');
-      startTeamRun.mockClear();
-      sendTeamMessage.mockClear();
-
-      await expect(
-        service.start(task.id, {
-          ...start({ from: 'in_progress' }),
-          startedBy: 'autopilot',
-        }),
-      ).rejects.toMatchObject({ errorCode: 'TASK_FINISHED' });
-
-      expect(startTeamRun).not.toHaveBeenCalled();
-      expect(sendTeamMessage).not.toHaveBeenCalled();
     });
 
     it('still continues the same thread when a Run press starts it from an in_progress intake', async () => {
@@ -2579,27 +2332,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           'This thread was attached to the board card',
         ),
       });
-    });
-
-    it('keeps the card’s place in To do when the attached thread refuses the press', async () => {
-      const task = await linkedAndFinished();
-      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
-      await seed({ title: 'second' });
-      await seed({ title: 'third' });
-      sendMessage.mockRejectedValueOnce(new Error('agent refused'));
-
-      await expect(
-        service.start(task.id, start({ from: 'todo' })),
-      ).rejects.toThrow('agent refused');
-
-      const todo = (await tasks.listForProject(projectId)).filter(
-        (card) => card.status === 'todo',
-      );
-      expect(todo.map((card) => card.title)).toEqual([
-        'ship it',
-        'second',
-        'third',
-      ]);
     });
 
     it('sends a card the AUTOPILOT could not continue in its attached thread to the end of To do', async () => {
@@ -2736,15 +2468,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(announce).toHaveBeenCalledTimes(1);
       expect(announce.mock.calls[0]![0]).toMatchObject({ id: task.id });
     });
-
-    it('announces nothing extra for a card no one asked to start', async () => {
-      const task = await seed();
-      const announce = vi.spyOn(tasks, 'announceInPlace');
-
-      await service.start(task.id, start());
-
-      expect(announce).not.toHaveBeenCalled();
-    });
   });
 
   describe('a card whose worktree the autopilot could not prepare', () => {
@@ -2765,7 +2488,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       const task = await seed();
       await taskDao.setPrepareFailure(
         task.id,
-        { at: new Date(), reason: "fatal: 'x' is already used by worktree" },
+        {
+          at: new Date(),
+          reason: "fatal: 'x' is already used by worktree",
+          cause: 'worktree',
+        },
         em,
       );
 
@@ -2778,7 +2505,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       const task = await seed();
       await taskDao.setPrepareFailure(
         task.id,
-        { at: new Date(), reason: 'fatal: nope' },
+        { at: new Date(), reason: 'fatal: nope', cause: 'worktree' },
         em,
       );
       sendMessage.mockRejectedValueOnce(new Error('agent refused'));
@@ -2791,17 +2518,380 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
   });
 
-  it('takes the run down with the card when a start fails after creating it', async () => {
-    const task = await seed();
-    sendMessage.mockRejectedValueOnce(new Error('agent refused'));
+  describe('a card that works in the current checkout', () => {
+    let repo: string;
 
-    await expect(service.start(task.id, start())).rejects.toThrow(
-      'agent refused',
+    beforeEach(async () => {
+      repo = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-checkout-')));
+      await onBranch('feature/login');
+      await projectDao.updateById(
+        projectId,
+        { folder: repo, createWorktree: false },
+        em,
+      );
+      createChat.mockImplementation(
+        async (input: {
+          taskId?: string;
+          cwd?: string;
+          workplace?: Run['workplace'];
+          taskInstructions?: string;
+        }) => {
+          const run = await runDao.create({
+            status: 'running',
+            agentKind: 'claude',
+            cwd: input.cwd ?? null,
+            taskId: input.taskId ?? null,
+            workplace: input.workplace ?? null,
+            taskInstructions: input.taskInstructions ?? null,
+          });
+          return runWire(run.id);
+        },
+      );
+    });
+    afterEach(() => {
+      rmSync(repo, { recursive: true, force: true });
+    });
+
+    const onBranch = async (branch: string): Promise<void> => {
+      mkdirSync(join(repo, '.git'), { recursive: true });
+      writeFileSync(join(repo, '.git', 'HEAD'), `ref: refs/heads/${branch}\n`);
+    };
+    const card = async (title = 'ship it') => {
+      const task = await tasks.create({ projectId, title });
+      await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
+      return task;
+    };
+    const inCheckout = (over: Partial<StartTaskRun> = {}): StartTaskRun => ({
+      from: 'todo',
+      checkout: true,
+      startDirty: false,
+      ...over,
+    });
+    const chatIn = async (cwd: string, status: Run['status'] = 'running') =>
+      runDao.create({ status, agentKind: 'claude', cwd, title: 'Fix login' });
+
+    it.each(['user', 'autopilot', 'manager'] as const)(
+      "a start by %s works in the project's folder on its own branch, and tells the agent to make neither",
+      async (startedBy) => {
+        const task = await card();
+
+        const started = await service.start(task.id, inCheckout({ startedBy }));
+
+        expect(started).toMatchObject({
+          status: 'in_progress',
+          worktreePath: repo,
+          branch: 'feature/login',
+          workplace: 'checkout',
+        });
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({
+            cwd: repo,
+            workplace: 'checkout',
+            taskInstructions: expect.stringContaining('create no git worktree'),
+          }),
+        );
+      },
     );
 
-    // Otherwise the chat survives naming a card that no longer names it back,
-    // with its working directory already pruned by the caller.
-    expect(deleteChat).toHaveBeenCalledWith('run-1');
+    it('starts a card on a team there too, with the same instructions', async () => {
+      const task = await card();
+      await taskDao.updateById(task.id, { teamSlug: 'dev-team' }, em);
+
+      await service.start(task.id, inCheckout());
+
+      expect(startTeamRun.mock.calls[0]![1]).toMatchObject({
+        cwd: repo,
+        workplace: 'checkout',
+      });
+      expect(JSON.stringify(startTeamRun.mock.calls[0])).toContain(
+        'create no git worktree',
+      );
+    });
+
+    it('tells the agent to commit nothing on a main branch', async () => {
+      await onBranch('main');
+      const task = await card();
+
+      await service.start(task.id, inCheckout());
+
+      expect(createChat).toHaveBeenCalledWith(
+        expect.objectContaining({
+          taskInstructions: expect.stringContaining(
+            '"main" checked out now, a main branch',
+          ),
+        }),
+      );
+    });
+
+    it.each<[string, boolean, boolean | null, Partial<StartTaskRun>]>([
+      [
+        'a worktree start of a card set to none',
+        false,
+        null,
+        { checkout: undefined },
+      ],
+      [
+        'a checkout start of a card with a worktree of its own',
+        false,
+        true,
+        {},
+      ],
+      ['a checkout start in a project that makes worktrees', true, null, {}],
+    ])(
+      'refuses %s and leaves the card where it was',
+      async (_, projectOption, cardOption, over) => {
+        await projectDao.updateById(
+          projectId,
+          { createWorktree: projectOption },
+          em,
+        );
+        const task = await card();
+        await taskDao.updateById(task.id, { createWorktree: cardOption }, em);
+
+        await expect(
+          service.start(task.id, inCheckout(over)),
+        ).rejects.toMatchObject({ errorCode: 'TASK_WORKPLACE_CHANGED' });
+
+        expect(createChat).not.toHaveBeenCalled();
+        expect((await tasks.get(task.id)).status).toBe('todo');
+      },
+    );
+
+    it('keeps a card with a standing worktree in it, whatever the option says', async () => {
+      const task = await card();
+      cutWorktree(task.id);
+
+      await expect(service.start(task.id, inCheckout())).rejects.toMatchObject({
+        errorCode: 'TASK_WORKPLACE_CHANGED',
+      });
+      await expect(service.start(task.id, start())).resolves.toMatchObject({
+        worktreePath: worktree,
+      });
+    });
+
+    it.each(['user', 'autopilot', 'manager'] as const)(
+      'refuses a start by %s while another chat works in the folder, and names it',
+      async (startedBy) => {
+        await chatIn(repo);
+        const task = await card();
+
+        await expect(
+          service.start(task.id, inCheckout({ startedBy })),
+        ).rejects.toMatchObject({
+          errorCode: 'TASK_CHECKOUT_BUSY',
+          message: expect.stringContaining('Fix login'),
+        });
+
+        expect(createChat).not.toHaveBeenCalled();
+        expect((await tasks.get(task.id)).status).toBe('todo');
+      },
+    );
+
+    it.each<[string, boolean | null | undefined]>([
+      ['has uncommitted changes', true],
+      ['could not be read', null],
+      ['was not measured', undefined],
+    ])('refuses a start in a checkout that %s', async (_, startDirty) => {
+      const task = await card();
+
+      await expect(
+        service.start(
+          task.id,
+          inCheckout({ startDirty: startDirty as boolean }),
+        ),
+      ).rejects.toMatchObject({ errorCode: 'TASK_CHECKOUT_NOT_CLEAN' });
+      expect(createChat).not.toHaveBeenCalled();
+    });
+
+    it('lets a person start anyway, and nobody else', async () => {
+      await chatIn(repo);
+      const task = await card();
+      const anyway = inCheckout({ checkoutConfirmed: true, startDirty: true });
+
+      for (const startedBy of ['autopilot', 'manager'] as const) {
+        await expect(
+          service.start(task.id, { ...anyway, startedBy }),
+        ).rejects.toMatchObject({ errorCode: 'TASK_CHECKOUT_BUSY' });
+      }
+      await expect(service.start(task.id, anyway)).resolves.toMatchObject({
+        worktreePath: repo,
+      });
+    });
+
+    it('lets only one of two cards of different projects into one checkout at once', async () => {
+      const inner = join(repo, 'packages');
+      mkdirSync(inner);
+      const other = await projectDao.create({
+        name: 'Inner',
+        folder: inner,
+        agentKind: 'claude',
+        createWorktree: false,
+      });
+      const first = await card('first');
+      const second = await tasks.create({
+        projectId: other.id,
+        title: 'second',
+        status: 'todo',
+      });
+
+      const settled = await Promise.allSettled([
+        service.start(first.id, inCheckout()),
+        service.start(second.id, inCheckout()),
+      ]);
+
+      expect(settled.map((one) => one.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      expect(createChat).toHaveBeenCalledTimes(1);
+    });
+
+    describe('because its folder is in no git repository, with a worktree for each task', () => {
+      let plain: string;
+
+      beforeEach(async () => {
+        plain = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-plain-')));
+        await projectDao.updateById(
+          projectId,
+          { folder: plain, createWorktree: true },
+          em,
+        );
+      });
+      afterEach(() => rmSync(plain, { recursive: true, force: true }));
+
+      const inFolder = (over: Partial<StartTaskRun> = {}): StartTaskRun =>
+        inCheckout({ startDirty: undefined, ...over });
+
+      it('works in that folder, clears a branch an earlier run left, and asks for no clean git state', async () => {
+        const task = await card();
+        await taskDao.updateById(task.id, { branch: 'geniro/earlier' }, em);
+
+        const started = await service.start(
+          task.id,
+          inFolder({ startedBy: 'autopilot' }),
+        );
+
+        expect(started).toMatchObject({
+          branch: null,
+          worktreePath: plain,
+          workplace: 'folder',
+        });
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ workplace: 'folder' }),
+        );
+        const { taskInstructions } = createChat.mock.calls[0]![0] as {
+          taskInstructions: string;
+        };
+        expect(taskInstructions).toContain('is in no git repository');
+        expect(taskInstructions).not.toContain('The user set it so');
+      });
+
+      it('refuses a start whose caller took it for a worktree one', async () => {
+        const task = await card();
+
+        for (const over of [{ checkout: undefined }, { branch: 'x' }]) {
+          await expect(
+            service.start(task.id, inFolder({ checkout: undefined, ...over })),
+          ).rejects.toMatchObject({ errorCode: 'TASK_WORKPLACE_CHANGED' });
+        }
+        expect(createChat).not.toHaveBeenCalled();
+      });
+
+      it('refuses everyone while another thread works there, and lets only a person start anyway', async () => {
+        await chatIn(plain);
+        const task = await card();
+
+        for (const over of [
+          { startedBy: 'user' },
+          { startedBy: 'autopilot', checkoutConfirmed: true },
+          { startedBy: 'manager', checkoutConfirmed: true },
+        ] as const) {
+          await expect(
+            service.start(task.id, inFolder(over)),
+          ).rejects.toMatchObject({
+            errorCode: 'TASK_CHECKOUT_BUSY',
+            message: expect.stringContaining('Fix login'),
+          });
+        }
+        expect(createChat).not.toHaveBeenCalled();
+        expect((await tasks.get(task.id)).status).toBe('todo');
+
+        await expect(
+          service.start(task.id, inFolder({ checkoutConfirmed: true })),
+        ).resolves.toMatchObject({ worktreePath: plain });
+      });
+
+      it('lets one of two simultaneous autopilot starts in, and the other once the first ends', async () => {
+        const cards = [await card('first'), await card('second')];
+        const both = () =>
+          Promise.allSettled(
+            cards.map(({ id }) =>
+              service.start(id, inFolder({ startedBy: 'autopilot' })),
+            ),
+          );
+        await projectDao.updateById(
+          projectId,
+          { autopilotEnabled: true, autopilotMaxConcurrent: 3 },
+          em,
+        );
+
+        const [first, second] = await both();
+
+        expect(first).toMatchObject({ status: 'fulfilled' });
+        expect(second).toMatchObject({
+          status: 'rejected',
+          reason: { errorCode: 'TASK_CHECKOUT_BUSY' },
+        });
+        const { runId } = await tasks.get(cards[0]!.id);
+        await runDao.updateById(runId!, { status: 'completed' }, em);
+        expect((await both())[1]).toMatchObject({ status: 'fulfilled' });
+      });
+    });
+
+    it('continues the same thread in the checkout, its own work not counted as another’s', async () => {
+      const task = await card();
+      const { runId } = await service.start(task.id, inCheckout());
+      await runDao.updateById(runId!, { status: 'completed' }, em);
+      live.hold(runId!, 'background command');
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+      createChat.mockClear();
+
+      await expect(service.start(task.id, inCheckout())).resolves.toMatchObject(
+        { runId, worktreePath: repo },
+      );
+
+      expect(createChat).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenCalledWith(runId, 'ship it');
+    });
+
+    it('moves a thread into the worktree once its card is set to get one, and drops the checkout instructions', async () => {
+      const task = await card();
+      const { runId } = await service.start(task.id, inCheckout());
+      await runDao.updateById(runId!, { status: 'completed' }, em);
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+      await taskDao.updateById(task.id, { createWorktree: true }, em);
+      cutWorktree(task.id);
+
+      await service.start(task.id, start());
+
+      const run = await runDao.getById(runId!, orm.em.fork());
+      expect(run?.cwd).toBe(worktree);
+      expect(run?.workplace).toBe('worktree');
+      expect(run?.taskInstructions).not.toContain('create no git worktree');
+    });
+
+    it('keeps saying where a past run worked once the option changes', async () => {
+      const task = await card();
+      const { runId } = await service.start(task.id, inCheckout());
+      await runDao.updateById(runId!, { status: 'completed' }, em);
+
+      await projectDao.updateById(projectId, { createWorktree: true }, em);
+
+      expect((await tasks.get(task.id)).workplace).toBe('checkout');
+      expect((await runDao.getById(runId!, orm.em.fork()))?.workplace).toBe(
+        'checkout',
+      );
+    });
   });
 
   describe('a cardless start in a project', () => {

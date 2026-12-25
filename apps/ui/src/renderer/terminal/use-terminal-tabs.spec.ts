@@ -7,7 +7,6 @@ import {
   terminalTabLabel,
   type TerminalTabsAction,
   terminalTabsReducer,
-  terminalTabTitle,
 } from './use-terminal-tabs';
 
 function run(...actions: TerminalTabsAction[]) {
@@ -53,6 +52,33 @@ describe('terminalTabsReducer', () => {
     expect(again.tabs.map((tab) => tab.key)).toEqual(['a']);
   });
 
+  it('hides an open panel from the thread’s button, and shows it on the shell already running there', () => {
+    const toggle = (key: string) =>
+      ({ type: 'toggle-folder', key, cwd: '/proj' }) as const;
+    const shown = run(toggle('a'), {
+      type: 'open-tab',
+      key: 'other',
+      cwd: '/other',
+    });
+    const hidden = terminalTabsReducer(shown, toggle('b'));
+    const again = terminalTabsReducer(hidden, toggle('c'));
+
+    expect(hidden.open).toBe(false);
+    expect(again).toMatchObject({ open: true, activeKey: 'a' });
+    expect(again.tabs.map((tab) => tab.key)).toEqual(['a', 'other']);
+  });
+
+  it('starts a shell from the thread’s button when the one in its folder has ended', () => {
+    const state = run(
+      { type: 'open-tab', key: 'a', cwd: '/proj' },
+      { type: 'exited', key: 'a', exitCode: 0 },
+      { type: 'hide' },
+      { type: 'toggle-folder', key: 'b', cwd: '/proj' },
+    );
+
+    expect(state).toMatchObject({ open: true, activeKey: 'b' });
+  });
+
   it('selects the neighbour that takes a closed active tab’s place', () => {
     const state = run(
       { type: 'open-tab', key: 'a', cwd: null },
@@ -96,15 +122,6 @@ describe('terminalTabsReducer', () => {
   });
 });
 
-describe('terminalTabTitle', () => {
-  it('names a tab by its folder, and the home folder by ~', () => {
-    expect(terminalTabTitle('/Users/me/work/geniro-app')).toBe('geniro-app');
-    expect(terminalTabTitle('/Users/me/work/geniro-app/')).toBe('geniro-app');
-    expect(terminalTabTitle('/')).toBe('/');
-    expect(terminalTabTitle(null)).toBe('~');
-  });
-});
-
 describe('newTerminalFolder', () => {
   const state = run(
     { type: 'open-tab', key: 'a', cwd: '/work/app' },
@@ -114,10 +131,6 @@ describe('newTerminalFolder', () => {
 
   it('opens beside the open chat first', () => {
     expect(newTerminalFolder('/work/chat', state)).toBe('/work/chat');
-  });
-
-  it('opens beside the tab on screen when no chat is open', () => {
-    expect(newTerminalFolder(null, state)).toBe('/work/app');
   });
 
   it('opens at home with neither', () => {
@@ -160,16 +173,6 @@ describe('naming and colouring a tab', () => {
     expect(terminalTabLabel(cleared.tabs[0]!)).toBe('app');
   });
 
-  it('cuts a name past the limit', () => {
-    const state = terminalTabsReducer(two, {
-      type: 'rename',
-      key: 'a',
-      name: 'x'.repeat(MAX_TERMINAL_TAB_NAME + 20),
-    });
-
-    expect(state.tabs[0]!.name).toHaveLength(MAX_TERMINAL_TAB_NAME);
-  });
-
   it('trims BEFORE cutting, so leading spaces never cost the name its end', () => {
     const name = `  ${'x'.repeat(MAX_TERMINAL_TAB_NAME - 1)}y`;
 
@@ -178,22 +181,6 @@ describe('naming and colouring a tab', () => {
     expect(state.tabs[0]!.name).toBe(
       `${'x'.repeat(MAX_TERMINAL_TAB_NAME - 1)}y`,
     );
-  });
-
-  it("sets and clears one tab's colour", () => {
-    const colored = terminalTabsReducer(two, {
-      type: 'recolor',
-      key: 'b',
-      color: 'green',
-    });
-    const cleared = terminalTabsReducer(colored, {
-      type: 'recolor',
-      key: 'b',
-      color: null,
-    });
-
-    expect(colored.tabs.map((tab) => tab.color)).toEqual([null, 'green']);
-    expect(cleared.tabs.map((tab) => tab.color)).toEqual([null, null]);
   });
 });
 

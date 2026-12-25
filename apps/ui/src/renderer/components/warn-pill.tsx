@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type * as React from 'react';
 
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 const warnPillVariants = cva(
@@ -12,7 +13,7 @@ const warnPillVariants = cva(
         destructive: 'bg-destructive-soft text-destructive',
       },
       asButton: {
-        true: 'focus-outline transition-colors duration-fast',
+        true: `focus-outline transition-colors duration-fast ${PHONE_TOUCH_REACH_TALL_CLASS}`,
         false: '',
       },
     },

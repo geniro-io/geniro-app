@@ -26,6 +26,7 @@ import type { HeldWorkService } from '../../agents/services/held-work.service';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
+import type { ItemKind } from '../../runs/runs.types';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
@@ -300,6 +301,9 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
     await turn('run-a', 0, { stopReason: 'end_turn' });
     await turn('run-a', 1, 'not json {');
     await turn('run-a', 2);
+    await turn('run-a', 3, {
+      usage: { contextOnly: true, contextTokens: 214 },
+    });
 
     const result = await service.backfill();
 
@@ -435,8 +439,70 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
     expect(await usageDao.getAll({})).toHaveLength(2);
   });
 
-  it('does nothing on an empty database', async () => {
-    expect(await service.backfill()).toEqual({ recovered: 0, scanned: 0 });
+  it('recovers a paid turn whatever the time of the rows written after it, and only once', async () => {
+    const hour = 60 * 60 * 1_000;
+    const now = Date.now();
+    const rowAt = (runId: string, seq: number, kind: ItemKind, at: number) =>
+      itemDao.create({
+        runId,
+        seq,
+        kind,
+        payload: JSON.stringify(USAGE),
+        createdAt: new Date(at),
+      });
+    await runDao.create({ id: 'run-seen', agentKind: 'claude' });
+    await rowAt('run-seen', 1, 'turn_complete', now);
+    await service.backfill();
+    await runDao.create({ id: 'run-back', agentKind: 'claude' });
+    await rowAt('run-back', 1, 'turn_complete', now - 40 * hour);
+    await rowAt('run-back', 2, 'turn_complete', now - hour);
+    await rowAt('run-back', 3, 'message', now - 30 * hour);
+
+    expect((await service.backfill()).recovered).toBe(1);
+    expect((await service.backfill()).recovered).toBe(0);
+
+    expect(
+      (await usageDao.getAll({ runId: 'run-back' })).map((row) => [
+        row.seq,
+        row.costUsd,
+      ]),
+    ).toEqual([[2, USAGE.usage.costUsd]]);
+  });
+
+  it('answers every recent turn end once, however the workers share the history', async () => {
+    const now = Date.now();
+    await runDao.create({ id: 'run-a', agentKind: 'claude' });
+    for (let seq = 1; seq <= 11; seq += 1) {
+      await itemDao.create({
+        runId: 'run-a',
+        seq,
+        kind: 'turn_complete',
+        payload: JSON.stringify(USAGE),
+        createdAt: new Date(now - (seq % 3 === 0 ? 100_000 : 0)),
+      });
+
+      const rows = await itemDao.allUsageRows(new Date(now - 50_000));
+
+      expect(rows.map((row) => row.seq).sort((x, y) => x - y)).toEqual(
+        Array.from({ length: seq }, (_, at) => at + 1).filter(
+          (at) => at % 3 !== 0,
+        ),
+      );
+    }
+  });
+
+  it('reads no thread row for turns that reported no figures, which every launch meets again', async () => {
+    await runDao.create({ id: 'run-a', agentKind: 'claude' });
+    await turn('run-a', 1);
+    await service.backfill();
+    await turn('run-a', 2, { stopReason: 'cancelled' });
+    const whole = vi.spyOn(runDao, 'getAll');
+    const some = vi.spyOn(runDao, 'rowsInOrder');
+
+    expect(await service.backfill()).toEqual({ recovered: 0, scanned: 2 });
+
+    expect(whole).not.toHaveBeenCalled();
+    expect(some).not.toHaveBeenCalled();
   });
 
   it('lets the daemon boot when the sweep itself fails', async () => {

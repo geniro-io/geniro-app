@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readSystemRowView } from './system-row-view';
+import { isPlainNoteRow, readSystemRowView } from './system-row-view';
 
 describe('readSystemRowView', () => {
   it('draws nothing for a row with no message', () => {
@@ -110,6 +110,32 @@ describe('readSystemRowView', () => {
     ).toEqual({ kind: 'info-note', message: 'A script call finished' });
   });
 
+  it('reads a daemon info notice that names its kind as a quiet system line', () => {
+    const row = {
+      severity: 'info',
+      caption: 'MCP servers still starting',
+      message: 'their tools are missing from this turn: claude.ai Linear.',
+    };
+
+    expect(readSystemRowView(row)).toEqual({
+      kind: 'system-line',
+      caption: 'MCP servers still starting',
+      message: 'their tools are missing from this turn: claude.ai Linear.',
+    });
+    expect(isPlainNoteRow({ kind: 'system', payload: row })).toBe(true);
+  });
+
+  it('never lets text the CLI wrote caption itself as a system line', () => {
+    expect(
+      readSystemRowView({
+        origin: 'cli',
+        severity: 'info',
+        caption: 'MCP servers still starting',
+        message: 'Compacting the notes',
+      }),
+    ).toEqual({ kind: 'cli-note', message: 'Compacting the notes' });
+  });
+
   it('reads a degrade as a warning, captioned by the producer or "not applied"', () => {
     expect(
       readSystemRowView({
@@ -138,5 +164,33 @@ describe('readSystemRowView', () => {
     expect(
       readSystemRowView({ message: 'The daemon could not save a row' }),
     ).toEqual({ kind: 'failure', message: 'The daemon could not save a row' });
+  });
+
+  it('reads a late script result that opened a turn as a divider naming its tools', () => {
+    const row = {
+      severity: 'info',
+      message:
+        'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
+      woke: true,
+      lateResult: true,
+      lateResultTools: ['call_agent'],
+    };
+
+    expect(readSystemRowView(row)).toEqual({
+      kind: 'late-result',
+      tools: ['call_agent'],
+    });
+    expect(isPlainNoteRow({ kind: 'system', payload: row })).toBe(true);
+  });
+
+  it('keeps a late script result that only joined a turn a plain note', () => {
+    expect(
+      readSystemRowView({
+        severity: 'info',
+        message: 'geniro.call_agent finished',
+        woke: false,
+        lateResult: true,
+      }),
+    ).toEqual({ kind: 'info-note', message: 'geniro.call_agent finished' });
   });
 });

@@ -9,12 +9,14 @@ import { GoalDao } from '../../agents/dao/goal.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import type { Team } from '../../teams/teams.types';
 import { teamOfCanonical } from '../../teams/utils/team-version';
 import { MemberAssessmentDao } from '../dao/member-assessment.dao';
+import { MemberCommitDao } from '../dao/member-commit.dao';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../dao/team-recommendation.dao';
 import { TeamVersionDao } from '../dao/team-version.dao';
@@ -62,19 +64,33 @@ export class TeamStatsService {
 
   constructor(
     private readonly em: EntityManager,
-    private readonly activityDao: UsageActivityDao,
-    private readonly usageDao: UsageEventDao,
+    private activityDao: UsageActivityDao,
+    private usageDao: UsageEventDao,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly ledger: MetricLedgerDao,
-    private readonly goals: GoalDao,
-    private readonly wallTurns: WallTurnDao,
-    private readonly assessments: MemberAssessmentDao,
-    private readonly recommendations: TeamRecommendationDao,
-    private readonly runDao: RunDao,
-    private readonly versions: TeamVersionsService,
-    private readonly versionDao: TeamVersionDao,
-    private readonly changeLog: TeamChangeLogService,
-  ) {}
+    private ledger: MetricLedgerDao,
+    private goals: GoalDao,
+    private wallTurns: WallTurnDao,
+    private assessments: MemberAssessmentDao,
+    private recommendations: TeamRecommendationDao,
+    private runDao: RunDao,
+    private versions: TeamVersionsService,
+    private versionDao: TeamVersionDao,
+    private changeLog: TeamChangeLogService,
+    private commits: MemberCommitDao,
+  ) {
+    this.activityDao = budgetedReads(activityDao);
+    this.usageDao = budgetedReads(usageDao);
+    this.ledger = budgetedReads(ledger);
+    this.goals = budgetedReads(goals);
+    this.wallTurns = budgetedReads(wallTurns);
+    this.assessments = budgetedReads(assessments);
+    this.recommendations = budgetedReads(recommendations);
+    this.runDao = budgetedReads(runDao);
+    this.versions = budgetedReads(versions);
+    this.versionDao = budgetedReads(versionDao);
+    this.changeLog = budgetedReads(changeLog);
+    this.commits = budgetedReads(commits);
+  }
 
   async read(slug: string): Promise<TeamStatsWire> {
     const em = this.em.fork();
@@ -134,6 +150,7 @@ export class TeamStatsService {
       outcomes: await this.activityDao.runOutcomes({ teamSlug: slug }, em),
       memberWork,
       changes,
+      commits: await this.commits.countsBySlug(slug, em),
       assessments: await this.assessmentsOf(
         slug,
         rows,

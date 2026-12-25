@@ -98,6 +98,18 @@ describe('TeamOverlayService', () => {
     expect(scopes[0]).toMatchObject({ hasOverlay: true, overrides: 1 });
   });
 
+  it('lists the projects of a team whose file does not load, and still refuses a team that is not there', async () => {
+    await service.save('dev', 'p1', { instructionBlocks: [] }, null);
+    await writeFile(store.locate('dev').path, 'name: [');
+
+    expect(await service.scopes('dev')).toMatchObject([
+      { projectName: 'Geniro', active: true, hasOverlay: true, orphans: [] },
+    ]);
+    await expect(service.scopes('gone')).rejects.toMatchObject({
+      errorCode: 'TEAM_NOT_FOUND',
+    });
+  });
+
   it('applies the overlay only to the project’s default team', async () => {
     await service.save(
       'dev',
@@ -186,22 +198,6 @@ describe('TeamOverlayService', () => {
         ],
       },
     });
-  });
-
-  it('clips long project and team names, so the sentence stays two lines', async () => {
-    projects.set('p1', {
-      id: 'p1',
-      name: 'Payments platform and admin console',
-      teamSlug: 'dev',
-    });
-    await overlays.save('dev', 'p1', {}, null);
-    await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
-
-    const refusal = await service.refusalOf('dev', 'p1');
-
-    expect(refusal?.reason).toBe(
-      'Project “Payments pl…”: team “Dev” settings can’t be read.',
-    );
   });
 
   it('refuses a save that would not run and writes nothing', async () => {

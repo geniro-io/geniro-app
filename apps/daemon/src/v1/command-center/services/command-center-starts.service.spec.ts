@@ -1,3 +1,7 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { ConflictException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,10 +22,12 @@ import { ThreadAnswerService } from '../../agents/services/thread-answer.service
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
+import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import type { TaskRunsService } from '../../tasks/services/task-runs.service';
+import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import type { TasksService } from '../../tasks/services/tasks.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
@@ -269,6 +275,14 @@ describe('CommandCenterStartsService', () => {
         profiles,
       ),
       { info: noticeInfo } as unknown as RunNoticeWriter,
+      new TaskWorkplaceService(
+        db.em,
+        taskDao,
+        {} as ProjectDao,
+        new RunDao(db.em),
+        fakeLiveWork().liveWork,
+        '/nowhere/worktrees',
+      ),
     );
   }
 
@@ -548,6 +562,7 @@ describe('CommandCenterStartsService', () => {
       const withFolder = await seedTask({
         title: 'Second',
         folder: '/work/custom',
+        createWorktree: false,
         startRequestedAt: new Date(2000),
         startRequestedByRunId: MANAGER,
         startApprovedAt: new Date(2000),
@@ -580,6 +595,7 @@ describe('CommandCenterStartsService', () => {
           title: 'First',
           status: 'backlog',
           folder: '/work/geniro',
+          checkout: false,
           startedBy: 'manager',
         },
         {
@@ -589,10 +605,26 @@ describe('CommandCenterStartsService', () => {
           title: 'Second',
           status: 'backlog',
           folder: '/work/custom',
+          checkout: true,
           startedBy: 'manager',
         },
       ]);
     });
+  });
+
+  it('marks a card whose folder is in no git repository as working in that folder', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'geniro-plain-'));
+    await seedTask({
+      title: 'Notes',
+      folder: plain,
+      startRequestedAt: new Date(1000),
+      startRequestedByRunId: MANAGER,
+      startApprovedAt: new Date(1000),
+    });
+
+    expect(await service.approvedStarts()).toMatchObject([
+      { folder: plain, checkout: true },
+    ]);
   });
 
   describe('failed', () => {
@@ -1016,6 +1048,7 @@ describe('CommandCenterStartsService', () => {
               title: 'Card start',
               status: 'backlog',
               folder: '/work/geniro',
+              checkout: false,
               startedBy: 'manager',
             },
             {

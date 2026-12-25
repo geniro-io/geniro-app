@@ -1,9 +1,7 @@
-import { setImmediate as nextTick } from 'node:timers/promises';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 
-import type { AnalysedRun } from '../../agents/chat.types';
+import type { AgentFlagWire, AnalysedRun } from '../../agents/chat.types';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -13,13 +11,14 @@ import {
   agentFlagWire,
 } from '../../agents/utils/agent-flags';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
-import { failedCallErrors } from '../../agents/utils/failed-call-errors';
+import { failedCallReadings } from '../../agents/utils/failed-call-errors';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
+import { idBatches } from '../../agents/utils/id-batches';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import { runSnapshotOf } from '../../agents/utils/run-snapshots';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
-import { readLessonSignals } from '../../lessons/utils/read-lesson-signals';
+import { foldLessonSignals } from '../../lessons/utils/lesson-signals.fold';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
 import { ScriptTurnsService } from '../../stats/services/script-turns.service';
 import { ToolUsageService } from '../../stats/services/tool-usage.service';
@@ -44,11 +43,46 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Failed calls whose result rows one read off the event loop takes in; a result can be large. */
+const FAILED_ROWS_PER_READ = 200;
+
+/** Threads whose user messages, approvals and turn ends one read off the event loop takes in. */
+const PUSH_BACK_RUNS_PER_READ = 25;
+
+/** Those reads run side by side: each waits for the disk, which answers several at once. */
+const PUSH_BACK_READS_ABREAST = 4;
+
+export interface SystemDigestPeriod {
+  from: Date;
+  to: Date;
+  days: number;
+}
+
+/** What {@link SystemDigestService.gather} read of a period, ready to be ranked. */
+export interface DigestGathering {
+  period: SystemDigestPeriod;
+  candidates: readonly DigestCandidate[];
+  flags: readonly AgentFlagWire[];
+  goneRunIds: ReadonlySet<string>;
+}
+
+/** A ranked digest whose threads are not pinned at their snapshots yet. */
+export interface FoldedDigest {
+  period: SystemDigestPeriod;
+  digest: SystemDigest;
+}
+
+/** A finished digest and the threads it ranks pinned at their snapshots. */
+export interface DigestBuild {
+  digest: SystemDigest;
+  runs: AnalysedRun[];
+}
+
 /** The period of the last `days` days, ending now. */
 export function systemPeriodOf(
   days: number,
   now = new Date(),
-): { from: Date; to: Date; days: number } {
+): SystemDigestPeriod {
   return { from: new Date(now.getTime() - days * DAY_MS), to: now, days };
 }
 
@@ -58,8 +92,9 @@ export function systemPeriodOf(
  * better-sqlite3 holds the event loop for every statement, so the ledgers —
  * flags, failed tool calls, outcomes, goals, dropped lessons — are read first
  * in a few indexed statements, and only the best candidates' transcripts are
- * read for corrections and refused approvals, one run at a time with a turn of
- * the loop between them.
+ * read for corrections and refused approvals. Whatever reads transcript rows
+ * runs off the event loop: they lie scattered over the whole file, and on a
+ * large profile one thread's can take the disk seconds.
  */
 @Injectable()
 export class SystemDigestService {
@@ -78,13 +113,20 @@ export class SystemDigestService {
 
   /** The digest, and the threads it ranks pinned at their snapshots: what a system analysis reads. */
   async build(
-    period: {
-      from: Date;
-      to: Date;
-      days: number;
-    },
+    period: SystemDigestPeriod,
     maxThreads: number,
-  ): Promise<{ digest: SystemDigest; runs: AnalysedRun[] }> {
+  ): Promise<DigestBuild> {
+    return this.complete(
+      await this.fold(await this.gather(period), maxThreads),
+    );
+  }
+
+  /**
+   * What the period's ledgers and transcripts say of each thread active in
+   * it, before any is ranked: the part of a build that reads the store, which
+   * {@link fold} ranks again under another thread limit without reading it.
+   */
+  async gather(period: SystemDigestPeriod): Promise<DigestGathering> {
     const em = this.em.fork();
     const window = { since: period.from, until: period.to };
     const [active, flags, failedCalls] = await Promise.all([
@@ -149,15 +191,24 @@ export class SystemDigestService {
       }),
     );
     await this.readTranscripts(candidates, wires);
-    const digest = foldSystemDigest({
+    return { period, candidates, flags: wires, goneRunIds };
+  }
+
+  /** The gathering ranked under `maxThreads`, with the usage counters: everything a digest says but the threads' snapshots. */
+  async fold(
+    gathering: DigestGathering,
+    maxThreads: number,
+  ): Promise<FoldedDigest> {
+    const { period } = gathering;
+    const digest = await foldSystemDigest({
       period: {
         from: period.from.toISOString(),
         to: period.to.toISOString(),
         days: period.days,
       },
-      candidates,
-      flags: wires,
-      goneRunIds,
+      candidates: gathering.candidates,
+      flags: gathering.flags,
+      goneRunIds: gathering.goneRunIds,
       maxThreads,
     });
     const usage = digestToolUsage(
@@ -170,6 +221,12 @@ export class SystemDigestService {
       calls: usage.calls,
       neverCalled: usage.neverCalled.length,
     };
+    return { period, digest };
+  }
+
+  /** The folded digest with its threads pinned at their snapshots, the script turns and the instruction health: what a start freezes. */
+  async complete({ period, digest }: FoldedDigest): Promise<DigestBuild> {
+    const em = this.em.fork();
     digest.scriptTurns = await this.scriptTurns.read(
       period.days,
       period.to.getTime(),
@@ -236,30 +293,46 @@ export class SystemDigestService {
 
   /**
    * The error text of every failed call of geniro's own tools among `runIds`,
-   * read off its result row; the other failures are only counted.
+   * read off its result row with the ids that link a script's call to the
+   * `execute` that carried its error; the other failures are only counted.
    */
   private async readGeniroErrors(
     runIds: readonly string[],
     failedByRun: ReadonlyMap<string, DigestFailedCall[]>,
   ): Promise<void> {
     const yieldTurn = eventLoopSlicer();
-    for (const runId of runIds) {
-      const geniro = (failedByRun.get(runId) ?? []).filter(
-        (call) => call.mcpServer === HOST_MCP_SERVER_NAME,
-      );
-      if (geniro.length === 0) {
-        continue;
-      }
-      const errors = await failedCallErrors(
-        this.itemDao,
-        runId,
-        geniro.map((call) => call.seq),
-        Number.MAX_SAFE_INTEGER,
+    const chunks = runIds.flatMap((runId) =>
+      idBatches(
+        (failedByRun.get(runId) ?? []).filter(
+          (call) => call.mcpServer === HOST_MCP_SERVER_NAME,
+        ),
+        FAILED_ROWS_PER_READ,
+      ).map((calls) => ({ runId, calls })),
+    );
+    for (const batch of failedRowReads(chunks)) {
+      const rows = await this.itemDao.rowsAtSeqsOfRuns(
+        batch.map(({ runId, calls }) => ({
+          runId,
+          seqs: calls.map((call) => call.seq),
+        })),
         this.em.fork(),
-        yieldTurn,
       );
-      for (const call of geniro) {
-        call.error = errors.get(call.seq) ?? null;
+      for (const { runId, calls } of batch) {
+        const readings = await failedCallReadings(
+          { rowsAtSeqs: () => Promise.resolve(rows.get(runId) ?? []) },
+          runId,
+          calls.map((call) => call.seq),
+          Number.MAX_SAFE_INTEGER,
+          this.em,
+          yieldTurn,
+        );
+        for (const call of calls) {
+          const reading = readings.get(call.seq);
+          call.error = reading?.error ?? null;
+          call.callId = reading?.callId ?? null;
+          call.parentCallId = reading?.parentCallId ?? null;
+          call.scriptFailure = reading?.scriptFailure ?? null;
+        }
       }
     }
   }
@@ -268,8 +341,8 @@ export class SystemDigestService {
    * Corrections and refused approvals, read off the transcripts of the
    * candidates the ledgers rank highest — at most
    * {@link SYSTEM_DIGEST_PAYLOAD_CANDIDATES} of geniro's own threads and as many
-   * of the user's, one run per turn of the loop. The command center dispatches,
-   * so its user messages are new requests and count as no correction.
+   * of the user's. The command center dispatches, so its user messages are new
+   * requests and count as no correction.
    */
   private async readTranscripts(
     candidates: DigestCandidate[],
@@ -309,25 +382,58 @@ export class SystemDigestService {
       user: SYSTEM_DIGEST_PAYLOAD_CANDIDATES,
       system: SYSTEM_DIGEST_PAYLOAD_CANDIDATES,
     });
-    for (const { candidate } of read) {
-      await nextTick();
-      const em = this.em.fork();
-      const maxSeq = await this.itemDao.maxSeq(candidate.runId, em);
-      const signals = await readLessonSignals(
-        { itemDao: this.itemDao, goalDao: this.goalDao },
-        candidate.runId,
-        -1,
-        maxSeq,
-        em,
+    const yieldTurn = eventLoopSlicer();
+    const reads = idBatches(read, PUSH_BACK_RUNS_PER_READ);
+    for (const abreast of idBatches(reads, PUSH_BACK_READS_ABREAST)) {
+      const answers = await Promise.all(
+        abreast.map((batch) =>
+          this.itemDao.pushBackRowsOf(
+            batch.map(({ candidate }) => candidate.runId),
+            this.em.fork(),
+          ),
+        ),
       );
-      candidate.corrections =
-        candidate.kind === 'command_center'
-          ? 0
-          : signals.filter((signal) => signal.kind === 'user_correction')
-              .length;
-      candidate.refusedApprovals = signals.filter(
-        (signal) => signal.kind === 'approval_refused',
-      ).length;
+      const rows = new Map(answers.flatMap((answer) => [...answer]));
+      for (const { candidate } of abreast.flat()) {
+        const signals = foldLessonSignals(rows.get(candidate.runId) ?? []);
+        candidate.corrections =
+          candidate.kind === 'command_center'
+            ? 0
+            : signals.filter((signal) => signal.kind === 'user_correction')
+                .length;
+        candidate.refusedApprovals = signals.filter(
+          (signal) => signal.kind === 'approval_refused',
+        ).length;
+        await yieldTurn();
+      }
     }
   }
+}
+
+/** One run's failed calls whose result rows are read together, at most {@link FAILED_ROWS_PER_READ}. */
+interface FailedCallChunk {
+  runId: string;
+  calls: DigestFailedCall[];
+}
+
+/** The chunks put together, in order, up to {@link FAILED_ROWS_PER_READ} rows a read. */
+function failedRowReads(
+  chunks: readonly FailedCallChunk[],
+): FailedCallChunk[][] {
+  const reads: FailedCallChunk[][] = [];
+  let rows = 0;
+  for (const chunk of chunks) {
+    const open = reads.at(-1);
+    if (
+      open !== undefined &&
+      rows + chunk.calls.length <= FAILED_ROWS_PER_READ
+    ) {
+      open.push(chunk);
+      rows += chunk.calls.length;
+    } else {
+      reads.push([chunk]);
+      rows = chunk.calls.length;
+    }
+  }
+  return reads;
 }

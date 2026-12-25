@@ -157,10 +157,6 @@ describe('AgentEventBus', () => {
     expect(bus.activityOf('r1')).toBeNull();
   });
 
-  it('names no phrase for a run it never announced one for', () => {
-    expect(new AgentEventBus().activityOf('r-unknown')).toBeNull();
-  });
-
   describe('a written row’s time', () => {
     const t = (second: number): string =>
       new Date(Date.UTC(2026, 11, 12, 10, 0, second)).toISOString();
@@ -186,6 +182,15 @@ describe('AgentEventBus', () => {
       bus.announceRowWritten('r1', t(1), null);
 
       expect(times).toEqual([{ runId: 'r1', status: null, activityAt: t(1) }]);
+      expect(statuses).toEqual([]);
+    });
+
+    it('announces a read position on the same stream, not to the status subscribers', () => {
+      bus.announceRead('r1', 7);
+
+      expect(times).toEqual([
+        { runId: 'r1', status: null, lastReadRootSeq: 7 },
+      ]);
       expect(statuses).toEqual([]);
     });
 

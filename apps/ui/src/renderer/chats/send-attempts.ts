@@ -34,13 +34,39 @@ export interface SendAttempts {
   failed(box: string, refused: boolean): void;
   /** The box's send was answered: what is written there next is a new one. */
   settle(box: string): void;
+  /** The box's send moved to another box, with its id and its earlier presses. */
+  handOver(from: string, to: string): void;
 }
 
-export function createSendAttempts(): SendAttempts {
-  const held = new Map<
-    string,
-    SendAttempt & { content: string; unanswered: boolean; presses: number }
-  >();
+/** A box's unconfirmed send as it is kept: with what decides whether the next press repeats it. */
+export type HeldAttempt = SendAttempt & {
+  content: string;
+  unanswered: boolean;
+  presses: number;
+};
+
+/** Where the unconfirmed sends are kept past a reload. */
+export interface AttemptStore {
+  read(): Iterable<readonly [string, HeldAttempt]>;
+  write(box: string, attempt: HeldAttempt | null): void;
+}
+
+export function createSendAttempts(store?: AttemptStore): SendAttempts {
+  // A send whose answer this page never saw may have been taken.
+  const held = new Map<string, HeldAttempt>(
+    [...(store?.read() ?? [])].map(([box, attempt]) => [
+      box,
+      { ...attempt, unanswered: true },
+    ]),
+  );
+  const put = (box: string, attempt: HeldAttempt): void => {
+    held.set(box, attempt);
+    store?.write(box, attempt);
+  };
+  const drop = (box: string): void => {
+    held.delete(box);
+    store?.write(box, null);
+  };
   return {
     next(box, draft, terms = null) {
       const content = JSON.stringify([draft.text, draft.sentKeys, terms]);
@@ -56,7 +82,7 @@ export function createSendAttempts(): SendAttempts {
               id: randomId(),
               pressedAt: new Date().toISOString(),
             };
-      held.set(box, attempt);
+      put(box, attempt);
       return attempt;
     },
     of(box) {
@@ -72,13 +98,20 @@ export function createSendAttempts(): SendAttempts {
         return;
       }
       if (!refused) {
-        held.set(box, { ...attempt, unanswered: true });
+        put(box, { ...attempt, unanswered: true });
       } else if (!attempt.unanswered) {
-        held.delete(box);
+        drop(box);
       }
     },
     settle(box) {
-      held.delete(box);
+      drop(box);
+    },
+    handOver(from, to) {
+      const attempt = held.get(from);
+      if (attempt !== undefined) {
+        drop(from);
+        put(to, attempt);
+      }
     },
   };
 }
@@ -89,36 +122,44 @@ const NOTHING_TYPED: SentDraft = { typed: '', text: '', sentKeys: [] };
  * Start the chat a new-chat box sends into. The start carries no message, so
  * its id holds while only the message changes between presses. A repeat can
  * answer with a chat the user has since written in or filed away: that one is
- * left as it is, and another is started.
+ * left as it is, and another is started. The send may move to another box
+ * while the start is out, so `at` is read again after it.
  */
 export async function startChatFrom(
   attempts: SendAttempts,
-  box: string,
+  at: { readonly box: string },
   terms: unknown,
   start: (runId: string) => Promise<ChatRun>,
 ): Promise<ChatRun> {
-  const heldId = attempts.of(box)?.id;
-  const { id } = attempts.next(box, NOTHING_TYPED, terms);
+  const heldId = attempts.of(at.box)?.id;
+  const { id } = attempts.next(at.box, NOTHING_TYPED, terms);
   const run = await start(id);
-  attempts.settle(box);
+  attempts.settle(at.box);
   const taken = run.status !== 'pending' || run.archivedAt !== null;
   return id === heldId && taken
-    ? startChatFrom(attempts, box, terms, start)
+    ? startChatFrom(attempts, at, terms, start)
     : run;
 }
 
 type SentPayload = { text?: unknown; clientMessageId?: unknown } | null;
+
+/** Whether `row` is the message sent under this id. */
+export function isSentAs(
+  { role, payload }: ChatItem,
+  clientMessageId: string,
+): boolean {
+  return (
+    role === 'user' &&
+    (payload as SentPayload)?.clientMessageId === clientMessageId
+  );
+}
 
 /** Whether the transcript holds the message a send went out as: the daemon took it, whatever became of its answer. */
 export function transcriptHolds(
   items: readonly ChatItem[],
   clientMessageId: string,
 ): boolean {
-  return items.some(
-    ({ role, payload }) =>
-      role === 'user' &&
-      (payload as SentPayload)?.clientMessageId === clientMessageId,
-  );
+  return items.some((item) => isSentAs(item, clientMessageId));
 }
 
 /** The newest seq in `items` — before the first row, which is seq 0, there is none: where the window stood when a message went out. */

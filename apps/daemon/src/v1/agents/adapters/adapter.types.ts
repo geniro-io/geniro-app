@@ -20,6 +20,7 @@ import type { AgentVersionService } from '../services/agent-version.service';
 import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
 import type { ProcessRegistry } from '../services/process-registry';
+import type { LessonsLane } from '../utils/answer-lane';
 import type {
   ModelPriceLookup,
   ModelPriceProvider,
@@ -206,6 +207,17 @@ export interface AgentUsage {
    * false alike mean the CLI stated it.
    */
   contextEstimated?: boolean;
+  /**
+   * Whether this turn's own request wrote no reading (an unchanged session
+   * store, a count replayed from an earlier turn), so the window here measures
+   * no request of the current model.
+   */
+  contextCarried?: boolean;
+  /**
+   * The CLI counted nothing for this turn: the object states the context, and
+   * no reader of spend counts it.
+   */
+  contextOnly?: true;
   costUsd: number | null;
   /**
    * Of {@link costUsd}, the part geniro PRICED itself — token counts at the
@@ -749,6 +761,12 @@ export type AgentErrorRecovery = 'cli-login' | 'service-refusal';
  */
 export type AgentFailureClass =
   'rate_limited' | 'auth_expired' | 'daemon_restart' | 'crashed';
+
+/** Why a CLI refused to start a turn, for now — see the `error` event's `startRefused`. */
+export interface StartRefusal {
+  /** One whole sentence naming the cause, shown while the turn is started again. */
+  readonly cause: string;
+}
 
 /** How a turn failed, as much of it as the CLI's own message can say. */
 export interface AgentTurnFailure {
@@ -1330,8 +1348,34 @@ type AgentEventBody =
        * every terminal kind (`endsRunTurn` in `settled-status.ts`).
        */
       insideTurn?: boolean;
+      /**
+       * Set when the CLI refused to start this turn for a cause that passes by
+       * itself, before any prompt reached the model: starting the same turn
+       * again repeats nothing. `AgentSessionRegistry` does so a few times, and
+       * a failure still carrying it is never handed to another pool member.
+       */
+      startRefused?: StartRefusal;
+      /**
+       * The `FollowUpMessage.deliveryId`s written into the failed turn that
+       * its CLI had not taken by then, stamped by `spawn-cli` while the
+       * process lives on: it may still take them by itself, so they are
+       * reported `follow_up_dropped` only once it ends without doing so.
+       */
+      untakenFollowUps?: string[];
     }
-  | { type: 'session'; sessionId: string }
+  | {
+      type: 'session';
+      sessionId: string;
+      /** What this process was started with to run hooks from; null or absent when nobody can tell. */
+      loadedHooks?: LoadedHooks | null;
+      /**
+       * The folder this CLI tells the agent to keep its temporary files in,
+       * one per session: `<root>/<project>/<session id>/<name>`, as the CLI
+       * itself named it, for the session geniro started the process on. Absent:
+       * it keeps none, named none, or what it named could not be confirmed.
+       */
+      scratchpad?: string;
+    }
   | {
       /**
        * The id this process's CLI was told to open its new session under, sent
@@ -1417,6 +1461,8 @@ type AgentEventBody =
        * not get to caption itself as one.
        */
       caption?: string;
+      /** Names a notice true of the whole run: its thread gets it once, whichever agent says it. */
+      oncePerRun?: string;
     }
   | {
       /**
@@ -1603,6 +1649,8 @@ type AgentEventBody =
       toolCallId: string | null;
       /** The CLI's own id for the unit (claude's `task_id`, e.g. `bash_1`). */
       workId: string;
+      /** How it ended, when the CLI said. */
+      outcome?: Exclude<BackgroundUnitOutcome, 'untracked'>;
       /** How it ended, for a command the daemon itself found ended. */
       ending?: CommandEnding;
       /** The daemon's shutdown ended it, with the process it ran in. */
@@ -2125,7 +2173,9 @@ export type ScriptPermissionRule =
    * An MCP server's tool, or every tool of it when `tool` is null, as the
    * rule names them; `*` in either stands for any text in a deny or ask rule.
    */
-  | { kind: 'mcp'; server: string; tool: string | null };
+  | { kind: 'mcp'; server: string; tool: string | null }
+  /** A deny entry Geniro matches no call against; it only says that something is denied. */
+  | { kind: 'other' };
 
 export interface ScriptPermissionRules {
   allow: ScriptPermissionRule[];
@@ -2137,19 +2187,49 @@ export interface ScriptPermissionRules {
 export type ScriptPermissionRulesReading =
   { rules: ScriptPermissionRules } | { unavailableReason: string };
 
+/** A plugin a CLI process loaded: its key in the CLI's settings, the folder it runs from, and its hooks file as it stood then (null: it ships none). */
+export interface LoadedPlugin {
+  key: string;
+  installPath: string;
+  hooks: Record<string, unknown> | null;
+}
+
+/** What one of a CLI's settings files says about hooks. */
+export interface HookSettingsFile {
+  path: string;
+  managed: boolean;
+  /** A file of the user's own beside the shared ones: the folder's, or the main checkout's, which only ever adds a guard. */
+  local?: 'own' | 'main';
+  settings: Record<string, unknown>;
+}
+
+/** What a CLI process was started with to run hooks from. */
+export interface LoadedHooks {
+  settings: readonly HookSettingsFile[];
+  /** Null when nobody can tell which plugins it loaded. */
+  plugins: readonly LoadedPlugin[] | null;
+}
+
 /** Where a turn runs, for reading what its CLI's own settings say about it. */
 export interface ScriptPolicyPlace {
   cwd: string;
   configDir: string | null;
+  /**
+   * What the turn's CLI process was started with to run hooks from
+   * (`AgentSession.loadedHooks`): the files as they are now can add a hook to
+   * it, never take one away. Null or absent when nobody can tell: a call a hook
+   * could refuse is refused.
+   */
+  loadedHooks?: LoadedHooks | null;
 }
 
 /** A script's call that the CLI's own hooks are run for, as before its own tool for the same action. */
-export type ScriptHookedAction = 'command' | 'edit' | 'write';
+export type ScriptHookedAction = 'command' | 'edit' | 'write' | 'read';
 
 /**
  * One hook the CLI runs before one of its own tools
  * (`AgentAdapter.readScriptHooks`), run by Geniro before a script's call
- * for the same action — `sh.run`, `fs.edit`, `fs.write` — the same way.
+ * for the same action — `sh.run`, `fs.edit`, `fs.write`, `fs.read` — the same way.
  */
 export interface ScriptHook {
   /** The command line, run through a shell as the CLI runs it. */
@@ -2204,6 +2284,9 @@ export interface TurnImage {
   path: string;
   mediaType: string;
 }
+
+/** What a later turn on a kept process says beside its message. */
+export type NextTurnExtras = Pick<AgentTurnInput, 'promptAside' | 'messageId'>;
 
 /**
  * A message the user sent while a turn was ALREADY running, for delivery into
@@ -2517,6 +2600,20 @@ export interface AgentGeniroCommand {
    * would throw away the very history the CLI had just summarised for itself.
    */
   readonly replacesSession: boolean;
+}
+
+/**
+ * One of a CLI's own slash commands that would take a decision Geniro owns
+ * away from it (grok's `/always-approve` turns its permission prompts off
+ * under whatever approval mode the chat is in). It is never offered in the
+ * composer's popup, a user message invoking it is refused with `reason`, and
+ * any other prompt that opens with it reaches the CLI as prose.
+ */
+export interface AgentWithheldCommand {
+  /** The name after `/`, as the CLI reports it. */
+  readonly name: string;
+  /** The sentence the user is told instead. */
+  readonly reason: string;
 }
 
 /**
@@ -3479,6 +3576,22 @@ export interface TurnAutoCompact {
 export interface AgentTurnInput {
   /** The user's message text for this turn. */
   prompt: string;
+  /**
+   * The id of the user's row this turn hands over, given to a CLI that keeps it
+   * beside the saved prompt, where {@link AgentAdapter.sessionHoldsMessage}
+   * finds it.
+   */
+  messageId?: string;
+  /**
+   * Text the agent reads beside `prompt`, never inside it, for a prompt that
+   * must stay as written: a slash command takes what follows it as arguments.
+   */
+  promptAside?: string;
+  /**
+   * Runs when the CLI echoes this turn's own prompt as taken. Never on a CLI
+   * without `followUp.consumptionReported`.
+   */
+  onPromptTaken?: () => void;
   /** How long the turn may be silent before it is failed; absent, the usual deadline. */
   silenceDeadlineMs?: number;
   /**
@@ -3733,6 +3846,7 @@ export interface AgentTurnInput {
    * tools are not delivered, while this text names no tool.
    */
   answeringACallPrompt?: string | null;
+  lessonsLane?: LessonsLane;
   /**
    * Tool-approval mode. `ask` blocks each permission-gated tool call on a
    * user verdict (elicitation card); `acceptEdits` auto-approves file edits
@@ -3907,6 +4021,12 @@ export interface AgentMcpGatewayServer {
   url: string;
   token: string;
   toolTimeoutMs?: number;
+  /**
+   * The CLI's own copies of this server that load beside it on this turn, by
+   * the name the CLI lists each under: the registry's confirmed link, and only
+   * for a server that works (`McpGatewayTurnServers.sameServers`).
+   */
+  copies?: readonly string[];
 }
 
 /** The fields of a turn its instruction block is composed from. */
@@ -3925,6 +4045,7 @@ export type TurnInstructionInput = Pick<
   | 'systemPrompt'
   | 'characterPrompt'
   | 'answeringACallPrompt'
+  | 'lessonsLane'
   | 'callSurfacePrompt'
   | 'geniroTools'
   | 'codeModeBridges'
@@ -4008,6 +4129,13 @@ export interface AgentSession {
    * The CLI's own pid — see `CliSession.pid`. Null once the process has ended.
    */
   readonly pid: number | null;
+  /** What this process was started with to run hooks from, as its latest `session` event held it; null or absent when nobody can tell. */
+  readonly loadedHooks?: LoadedHooks | null;
+  /**
+   * The scratchpad of the session this process is in now, as its latest
+   * `session` event named it; null or absent when it named none.
+   */
+  readonly scratchpad?: string | null;
   /**
    * Alive and idle, and yet not free: the CLI is standing still on a verdict
    * only the user can give, raised (or held) between turns.
@@ -4202,6 +4330,12 @@ export interface TurnDriver {
    */
   onSpendRecorded?(costUsd: number): void;
   /**
+   * What this driver measured and no ending it sends will now state — asked
+   * for a turn that ends without one (a Stop, a process gone) and as the
+   * process goes. What it answers counts as recorded.
+   */
+  takeUnrecordedUsage?(): AgentUsage | null;
+  /**
    * The CLI has said nothing for a while. Null when that is explained (a call
    * it reported is open), else the rows of what it has written so far.
    */
@@ -4338,6 +4472,11 @@ export interface AgentTurnHandle {
   /** {@link TurnDriver.subagentsAFollowUpCancels}, for this turn. */
   subagentsAFollowUpCancels?(): number;
   /**
+   * Suspend this turn's silence deadline while the CLI waits on geniro itself,
+   * until the returned function is called; a full window starts then.
+   */
+  pauseSilence?(): () => void;
+  /**
    * The delegate a render card drawn RIGHT NOW can be credited to, or null.
    *
    * A host render tool (`show_chart`, `show_metrics`, …) arrives over the
@@ -4464,6 +4603,15 @@ export interface SessionResumableInput {
  * `unsaved` — it was never written, or saved no prompt.
  */
 export type SessionResumability = 'resumable' | 'prompt-missing' | 'unsaved';
+
+/** Which message {@link AgentAdapter.sessionHoldsMessage} is asked about. */
+export interface SessionHoldsMessageInput extends Omit<
+  SessionResumableInput,
+  'prompts'
+> {
+  /** The {@link AgentTurnInput.messageId} its turn was given. */
+  readonly messageId: string;
+}
 
 /**
  * Whether the conversation followed the run to its new profile.
@@ -4696,6 +4844,8 @@ export interface AdapterConfig {
    * so the binary name is never spelled a second time.
    */
   readonly kind: AgentKind;
+  /** Whether a file found under this CLI's name is another program, which the resolver passes over. */
+  readonly isForeignBinary?: (path: string) => boolean;
   /**
    * The top-level names this adapter writes under the data folder, by what
    * they hold — read by Settings → Storage. `conversations` is what a live
@@ -4725,7 +4875,7 @@ export interface AdapterConfig {
   readonly identity: {
     /** The name on a card or a palette tile (`Cursor`). */
     readonly displayName: string;
-    /** The one word a row of chrome has room for (`cursor`). */
+    /** The one capitalised word a row of chrome has room for (`Cursor`). */
     readonly shortName: string;
     /** One sentence on what this agent is, for the team palette. */
     readonly summary: string;
@@ -4962,6 +5112,11 @@ export interface AdapterConfig {
      * once per session.
      */
     readonly agentNote: string | null;
+    /**
+     * Non-null when nothing tells geniro that a stretch this CLI ran by itself
+     * between turns has ended, so no call may be kept open for one.
+     */
+    readonly stretchEndUnreportedReason: string | null;
   };
 
   /**
@@ -4980,6 +5135,13 @@ export interface AdapterConfig {
    * code mode of its own.
    */
   readonly codeModeCallIdPrefix: string | null;
+  /**
+   * The words that name this CLI's own task-list tools and how to reach them,
+   * said when a team lead is reminded to keep its list matching the calls it
+   * has out. Null where the tools are not named (a CLI whose list tools were
+   * not measured): the reminder then speaks of "your task list" alone.
+   */
+  readonly taskListTools: string | null;
 
   // ── Approval policy ─────────────────────────────────────────────────────
   readonly approval: {
@@ -5237,6 +5399,9 @@ export interface AdapterConfig {
    * nothing added.
    */
   readonly geniroCommands: readonly AgentGeniroCommand[];
+
+  /** This CLI's own commands Geniro never passes on — see {@link AgentWithheldCommand}. */
+  readonly withheldCommands: readonly AgentWithheldCommand[];
 
   // ── Agent-to-agent calls (MCP) ──────────────────────────────────────────
   readonly mcp: {

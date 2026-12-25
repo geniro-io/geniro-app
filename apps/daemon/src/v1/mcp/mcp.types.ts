@@ -18,6 +18,9 @@ export type McpToolListing = {
   _meta?: Record<string, unknown>;
 };
 
+/** What a tool adds to its line of `execute`'s catalog: `input` stands in for the keys its schema needs, `note` follows the line. */
+export type McpToolIndexHint = { input?: string; note?: string };
+
 /** One picture a tool hands back beside its text: base64 png, as the MCP `image` part carries it. */
 export type McpToolImage = { data: string; mimeType: 'image/png' };
 
@@ -38,8 +41,14 @@ export type McpToolResult = {
   failure?: HostToolFailure;
   /** Set on a card's answer: the verdict reaches the agent as a message of its own, so a code-mode script that handed its call back is not told the outcome too. Never sent on the wire. */
   answerFollows?: true;
+  /** Set when the user's Stop ended the call: a code-mode script that handed it back tells the agent nothing, so no late answer starts a stopped agent again. Never sent on the wire. */
+  endedByStop?: true;
+  /** Set when the text is a note and then one JSON document that runs to its end: a code-mode script reads the document. Never sent on the wire. */
+  noteThenJson?: true;
   /** Set on an `execute` answer whose error is the one a `geniro` call inside the script answered, which was counted as that tool's own. Never sent on the wire. */
   failedInCall?: true;
+  /** An error answer that is the tool working as meant: nothing flags it. */
+  expected?: true;
 };
 
 /** WHO a listing is for: one member of one run, in one of its conversations. */
@@ -112,6 +121,7 @@ export interface McpTool {
   handles(name: string): boolean;
   /** What this entry offers one asker right now — empty when nothing. */
   list(context: McpListContext): McpToolListing[];
+  indexHint?(name: string): McpToolIndexHint | null;
   /** Answer one call. Never throws: a refusal is an answer the agent reads. */
   call(
     name: string,

@@ -62,7 +62,7 @@ export const DAEMON_STOP_CAUSE_NAME = 'daemon-stop-cause';
  */
 export const DAEMON_EXIT_NOTE_NAME = 'daemon-exit.json';
 
-/** The daemon's own beat (pid, start, time, RSS), read by the next boot (`./previous-stop.ts`). */
+/** The daemon's own beat (pid, start, time, RSS, heap), read by the next boot (`./previous-stop.ts`). */
 export const DAEMON_HEARTBEAT_NAME = 'daemon-heartbeat.json';
 
 /** The crash guards' one-line summary of an uncaught error, read by the next boot. */
@@ -111,8 +111,8 @@ export interface DaemonInfo {
    * whole boot (lock, schema sync, listen). A supervisor deciding whether to
    * SIGTERM `pid` needs the kernel's own answer to compare against: pids are
    * recycled, so a bare liveness check cannot tell the daemon from whatever
-   * inherited its number. Read from `process.uptime()`, which is exact and free
-   * — the alternative is asking `ps` about ourselves.
+   * inherited its number. So it is the kernel's reading (`startTimeToRecord`):
+   * a pid may have run another program before node, as under `taskpolicy`.
    */
   pidStartedAtMs: number;
   /** ISO-8601 timestamp the daemon became healthy. */

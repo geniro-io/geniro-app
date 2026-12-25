@@ -13,7 +13,6 @@ import {
   DEFAULT_KNOWLEDGE_CONFIG,
   KNOWLEDGE_INDEX_MAX_BYTES,
   KNOWLEDGE_REVISIONS_KEPT,
-  KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgeActor,
   type KnowledgeChangedEvent,
@@ -121,7 +120,7 @@ describe('KnowledgeService', () => {
     ).toBe(false);
     expect(
       await service.create(doc({ place: 'project:p1' }), 'lesson'),
-    ).toMatchObject({ kind: 'refused', code: 'INVALID_DOCUMENT' });
+    ).toMatchObject({ kind: 'existing', document: { handle: made.handle } });
     await service.setStatus(made.id, 'archived');
     expect(await service.destinationAvailable(write, IN_P1)).toBe(false);
   });
@@ -136,17 +135,17 @@ describe('KnowledgeService', () => {
       );
     });
 
-    it('stops an agent creating a second copy in the same place', async () => {
-      applied(await service.create(doc()));
+    it('answers an agent creating a second copy in the same place with the one it repeats', async () => {
+      const first = applied(await service.create(doc()));
       const { title, body, whenToRead } = doc();
       const repeated = await service.save(
         AGENT,
-        { title, body, whenToRead, reason: 'Again' },
+        { place: 'global', title, body, whenToRead, reason: 'Again' },
         NOWHERE,
       );
       expect(repeated).toMatchObject({
-        kind: 'refused',
-        code: 'INVALID_DOCUMENT',
+        kind: 'existing',
+        document: { handle: first.handle, rev: first.rev },
       });
       expect((await service.list({})).documents).toHaveLength(1);
     });
@@ -325,6 +324,7 @@ describe('KnowledgeService', () => {
         await service.save(
           AGENT,
           {
+            place: 'global',
             title: 'Secret plan',
             whenToRead: 'Never.',
             body: 'proposed text',
@@ -361,7 +361,13 @@ describe('KnowledgeService', () => {
       const made = proposed(
         await service.save(
           AGENT,
-          { title: 'Plan', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Plan',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -377,7 +383,13 @@ describe('KnowledgeService', () => {
       const made = proposed(
         await service.save(
           AGENT,
-          { title: 'Plan', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Plan',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -503,7 +515,13 @@ describe('KnowledgeService', () => {
       const made = applied(
         await service.save(
           AGENT,
-          { title: 'Direct', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Direct',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -526,21 +544,21 @@ describe('KnowledgeService', () => {
 
     it('caps the changes waiting on one document', async () => {
       const live = applied(await service.create(doc({ body: 'word' })));
-      const save = () =>
+      const save = (replace: string) =>
         service.save(
           AGENT,
           {
             handle: live.handle,
             rev: live.rev,
-            edits: [{ find: 'word', replace: 'other' }],
+            edits: [{ find: 'word', replace }],
             reason: 'r',
           },
           NOWHERE,
         );
       for (let i = 0; i < 20; i += 1) {
-        proposed(await save());
+        proposed(await save(`other ${i}`));
       }
-      expect(refusalOf(await save())).toBe('TOO_MANY_PROPOSALS');
+      expect(refusalOf(await save('one more'))).toBe('TOO_MANY_PROPOSALS');
     });
 
     it('refuses a registered secret in the title, when to read, the text, the edit or the reason', async () => {
@@ -556,7 +574,7 @@ describe('KnowledgeService', () => {
           refusalOf(
             await service.save(
               AGENT,
-              { ...input, title: `Plan ${SECRET}` },
+              { place: 'global', ...input, title: `Plan ${SECRET}` },
               NOWHERE,
             ),
           ),
@@ -690,7 +708,7 @@ describe('KnowledgeService', () => {
       expect(own.kind === 'found' && own.document.body).toBe('project body');
     });
 
-    it('files a new document at the nearest level unless told otherwise', async () => {
+    it('files a new document where place says, and refuses one that names no place', async () => {
       const save = (place: RunPlace, level?: 'global' | 'team' | 'project') =>
         service.save(
           AGENT,
@@ -703,7 +721,14 @@ describe('KnowledgeService', () => {
           },
           place,
         );
-      expect(proposed(await save(IN_P1)).place).toBe('project:p1');
+      const unplaced = await save(IN_P1);
+      expect(unplaced).toMatchObject({
+        kind: 'refused',
+        code: 'INVALID_DOCUMENT',
+        reason: expect.stringContaining('say who reads it'),
+      });
+      expect((await service.list({ status: 'waiting' })).documents).toEqual([]);
+      expect(proposed(await save(IN_P1, 'project')).place).toBe('project:p1');
       expect(proposed(await save(IN_P1, 'global')).place).toBe('global');
       expect(refusalOf(await save(IN_P1, 'team'))).toBe('NO_TEAM');
       expect(refusalOf(await save(NOWHERE, 'project'))).toBe('NO_PROJECT');
@@ -725,15 +750,13 @@ describe('KnowledgeService', () => {
 
     it('archives and restores, and permanently deletes only what is archived', async () => {
       const live = applied(await service.create(doc()));
-      expect(
-        refusalOf((await service.remove(live.id)) ?? { kind: 'gone' }),
-      ).toBe('NOT_EDITABLE');
+      expect(refusalOf(await service.remove(live.id))).toBe('NOT_EDITABLE');
       await service.setStatus(live.id, 'archived');
       expect((await service.read(NOWHERE, live.handle)).kind).toBe('missing');
       await service.setStatus(live.id, 'active');
       expect((await service.read(NOWHERE, live.handle)).kind).toBe('found');
       await service.setStatus(live.id, 'archived');
-      expect(await service.remove(live.id)).toBeNull();
+      expect((await service.remove(live.id)).kind).toBe('done');
       expect(await ftsRows(live.id)).toBe(0);
       expect(await service.get(live.id)).toBeNull();
       expect((await service.revisions(live.id)).revisions).toEqual([]);
@@ -861,6 +884,7 @@ describe('KnowledgeService', () => {
         const hidden = await service.save(
           AGENT,
           {
+            place: 'global',
             title: 'T',
             whenToRead: 'W.',
             body: 'text',
@@ -886,15 +910,6 @@ describe('KnowledgeService', () => {
       });
     });
 
-    it('names the length of a title over the limit', async () => {
-      const length = KNOWLEDGE_TITLE_MAX_CHARS + 1;
-      const refused = await service.create(doc({ title: 'x'.repeat(length) }));
-      expect(refused).toMatchObject({
-        kind: 'refused',
-        reason: `the title is ${length} characters, 1 over the ${KNOWLEDGE_TITLE_MAX_CHARS} limit`,
-      });
-    });
-
     it('refuses a secret split by a hidden character', async () => {
       registerSecret(SECRET, 'test key');
       try {
@@ -911,6 +926,7 @@ describe('KnowledgeService', () => {
       const hidden = await service.save(
         AGENT,
         {
+          place: 'global',
           title: 'T',
           whenToRead: 'W.',
           body: 'one\ntwo\u200bthree',
@@ -939,7 +955,13 @@ describe('KnowledgeService', () => {
       const made = proposed(
         await service.save(
           AGENT,
-          { title: 'New', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'project',
+            title: 'New',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           IN_P1,
         ),
       );
@@ -978,7 +1000,13 @@ describe('KnowledgeService', () => {
       proposed(
         await service.save(
           AGENT,
-          { title: 'New', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'project',
+            title: 'New',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           IN_P1,
         ),
       );
@@ -1032,7 +1060,13 @@ describe('KnowledgeService', () => {
       const saved = applied(
         await service.save(
           AGENT,
-          { title: 'Unreviewed', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Unreviewed',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -1060,7 +1094,13 @@ describe('KnowledgeService', () => {
       const saved = applied(
         await service.save(
           AGENT,
-          { title: 'Saved at once', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Saved at once',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -1076,9 +1116,75 @@ describe('KnowledgeService', () => {
       expect(listedThen).toContain('- saved-at-once — Saved at once.');
       expect(searchOnly).toMatchObject({
         kind: 'changed',
-        head: { approvedAt: null },
+        head: { approvedAt: expect.any(String), listed: false },
       });
       expect((await service.runSnapshot(facts)).knowledgeIndex).toBeNull();
+    });
+
+    it('keeps the user’s own document reviewed once it is off the list, and off the list through an edit and a restored version', async () => {
+      const facts = { taskId: null, cwd: null, projectId: null };
+      const made = applied(await service.create(doc()));
+
+      await service.setIndexed(made.id, false);
+      const off = await service.get(made.id);
+      expect(off).toMatchObject({
+        approvedAt: made.approvedAt,
+        listed: false,
+      });
+
+      const edited = applied(
+        await service.edit(made.id, { ...doc(), rev: 1, body: 'New steps.' }),
+      );
+      expect(edited).toMatchObject({
+        approvedAt: expect.any(String),
+        listed: false,
+      });
+
+      const { revisions } = await service.revisions(made.id);
+      const first = revisions.find((row) => row.rev === 1);
+      const restored = applied(
+        await service.restoreRevision(first?.id ?? '', edited.rev),
+      );
+      expect(restored).toMatchObject({
+        approvedAt: expect.any(String),
+        listed: false,
+      });
+      expect((await service.runSnapshot(facts)).knowledgeIndex).toBeNull();
+
+      await service.setIndexed(made.id, true);
+      expect((await service.runSnapshot(facts)).knowledgeIndex).toContain(
+        'Release checklist',
+      );
+    });
+
+    it('keeps a document off the list when the user approves an agent’s change to it', async () => {
+      service.setConfig({ enabled: true, agentWrites: 'review' });
+      const made = applied(await service.create(doc()));
+      await service.setIndexed(made.id, false);
+      proposed(
+        await service.save(
+          AGENT,
+          {
+            handle: made.handle,
+            rev: made.rev,
+            edits: [
+              { find: 'Tag only after CI is green.', replace: 'Agent steps.' },
+            ],
+            reason: 'r',
+          },
+          NOWHERE,
+        ),
+      );
+
+      const approved = applied(
+        await service.approve((await pendingOf(made.id)).id),
+      );
+
+      expect(approved).toMatchObject({
+        body: 'Agent steps.',
+        approvedAt: expect.any(String),
+        listed: false,
+      });
     });
 
     it('saves agent writes at once until Electron pushes a setting', () => {
@@ -1093,7 +1199,13 @@ describe('KnowledgeService', () => {
       const saved = applied(
         await service.save(
           AGENT,
-          { title: 'Loaded', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Loaded',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -1110,7 +1222,13 @@ describe('KnowledgeService', () => {
     it('refuses to move a proposed or archived document in or out of the index', async () => {
       const proposed = await service.save(
         AGENT,
-        { title: 'Proposed', whenToRead: 'W.', body: 'B', reason: 'r' },
+        {
+          place: 'global',
+          title: 'Proposed',
+          whenToRead: 'W.',
+          body: 'B',
+          reason: 'r',
+        },
         NOWHERE,
       );
       const archived = applied(await service.create(doc()));
@@ -1134,7 +1252,13 @@ describe('KnowledgeService', () => {
       const first = applied(
         await service.save(
           AGENT,
-          { title: 'Plan', whenToRead: 'W.', body: 'agent text', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Plan',
+            whenToRead: 'W.',
+            body: 'agent text',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -1338,7 +1462,13 @@ describe('KnowledgeService', () => {
       const waiting = proposed(
         await service.save(
           AGENT,
-          { title: 'Same', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'project',
+            title: 'Same',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           IN_P1,
         ),
       );
@@ -1376,7 +1506,13 @@ describe('KnowledgeService', () => {
       const made = proposed(
         await service.save(
           AGENT,
-          { title: 'Plan', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Plan',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );
@@ -1574,6 +1710,7 @@ describe('KnowledgeService', () => {
         await service.save(
           ACTOR,
           {
+            place: 'project',
             title: 'Stand',
             whenToRead: 'Starting the stand.',
             body: 'Start it first.',
@@ -1758,7 +1895,13 @@ describe('KnowledgeService', () => {
       applied(
         await service.save(
           AGENT,
-          { title: 'Unreviewed', whenToRead: 'W.', body: 'B', reason: 'r' },
+          {
+            place: 'global',
+            title: 'Unreviewed',
+            whenToRead: 'W.',
+            body: 'B',
+            reason: 'r',
+          },
           NOWHERE,
         ),
       );

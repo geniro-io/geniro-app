@@ -91,10 +91,23 @@ const mocks = vi.hoisted(() => {
       checker: null,
     },
     knowledge: { enabled: true, agentWrites: 'review' },
+    voiceInput: {
+      mode: 'offer',
+      language: 'auto',
+      microphoneId: null,
+      microphoneName: null,
+      words: [],
+    },
     semanticSearch: {
       enabled: false,
       sources: { memory: true, knowledge: true, chats: true },
       chatWindowDays: null,
+    },
+    commitAttribution: {
+      mode: 'coauthor',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      agentTrailer: false,
     },
     resourceAlerts: {
       enabled: true,
@@ -127,6 +140,7 @@ vi.mock('electron', () => ({
     showSaveDialog: vi.fn(),
   },
   ipcMain: { handle: mocks.handle },
+  BrowserWindow: { getAllWindows: () => [] },
 }));
 vi.mock('./cli-detect', () => ({ detectClis: vi.fn(() => []) }));
 vi.mock('./native-appearance', () => ({ applyTheme: vi.fn() }));
@@ -176,10 +190,12 @@ const BROWSER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'browserAnswerAuth',
   'browserCapture',
   'browserFocus',
+  'browserPaneInUse',
   'browserForgetRun',
   'browserStopAgent',
   'browserLabelTab',
   'browserAgentRequest',
+  'browserAgentCancel',
 ];
 
 const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
@@ -198,8 +214,10 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'openInTerminal',
   'revealPath',
   'showInFinder',
+  'openInTextEditor',
   'getAppStorage',
   'removeStorageWorktree',
+  'nudgeAutopilot',
   'clearBrowserCache',
   'restartDaemon',
   'openNotificationSettings',
@@ -214,11 +232,20 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'updateSearchModel',
   'deleteSearchModel',
   'notifySearchModelFailed',
+  'getSpeechModelState',
+  'setVoiceInputEnabled',
+  'downloadSpeechModel',
+  'updateSpeechModel',
+  'cancelSpeechModelDownload',
+  'deleteSpeechModel',
+  'askMicrophoneAccess',
+  'openMicrophoneSettings',
   'terminalCreate',
   'terminalWrite',
   'terminalResize',
   'terminalAck',
   'lineMeasurementsFlushed',
+  'editsSaved',
   // The line measurement's reads: the desktop window's alone.
   'getGitHead',
   'getChangesTotals',

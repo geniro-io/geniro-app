@@ -66,6 +66,7 @@ const IDS: MemoryReviewIds = { ids: ['e1'], warnedSkipped: 2 };
 
 const SUMMARY: MemoryReviewSummary = {
   active: 3,
+  indexed: 1,
   pending: 1,
   read: 1,
   neverRead: 2,
@@ -192,17 +193,6 @@ describe('MemoriesController', () => {
       statusCode: 400,
       errorCode: 'MEMORY_NOT_FORGOTTEN',
     });
-  });
-
-  it('passes the asked auto-forget window to the summary', async () => {
-    const summary = vi.fn(async () => SUMMARY);
-    const controller = controllerOver({}, { summary });
-
-    await controller.reviewSummary({ autoForgetDays: 30 });
-    await controller.reviewSummary({});
-
-    expect(summary).toHaveBeenNthCalledWith(1, expect.any(Date), 30);
-    expect(summary).toHaveBeenNthCalledWith(2, expect.any(Date), undefined);
   });
 
   it('answers a saved entry, and turns a refusal into its HTTP error', async () => {
@@ -392,7 +382,9 @@ describe('MemoriesController', () => {
       BATCH_RESULT,
     );
     expect(await controller.restoreBatch('b1')).toEqual({ restored: 1 });
-    expect(forgetBatch).toHaveBeenCalledWith(['e1', 'e2']);
+    expect(forgetBatch).toHaveBeenCalledWith(['e1', 'e2'], undefined);
+    await controller.forgetBatch({ ids: ['e1'], includeKept: true });
+    expect(forgetBatch).toHaveBeenLastCalledWith(['e1'], true);
     expect(restoreBatch).toHaveBeenCalledWith('b1');
   });
 

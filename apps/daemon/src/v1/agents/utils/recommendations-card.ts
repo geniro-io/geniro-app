@@ -268,10 +268,24 @@ export async function everySelectedMarked(
   return apply.ids.every((id) => marks.has(id));
 }
 
+/** How a W- item's save checks that the rule it takes out of the team stands in its new place. */
+export interface MovedRuleCheck {
+  /** Whose save this is: an analysis's `save_team_change`, or a builder chat's `propose_team` card. */
+  caller: 'analysis' | 'builder';
+  /** The recommendation ids a chat's writes logged under one card. */
+  written(chatRunId: string, cardSeq: number): Promise<ReadonlySet<string>>;
+  /** Whether the item's `change` stands now in its project's instructions, or in the team's overlay there. */
+  holds(
+    item: RecommendationsPayload['items'][number],
+    teamSlug: string | null,
+  ): Promise<boolean>;
+}
+
 /**
  * Why `ids` may not be written yet: text leaves its source only once the
  * document it moves to is written, so it is never in neither place. A retire
- * goes the other way round (`KnowledgeItemsService`).
+ * goes the other way round (`KnowledgeItemsService`). A rule moving out of
+ * the team into a project is `ruleMoveRefusal`'s.
  */
 export async function moveOrderRefusal(
   itemDao: ItemDao,
@@ -294,11 +308,11 @@ export async function moveOrderRefusal(
       message: 'Cannot verify the recommendation. Keep the source text.',
     };
   }
-  const documents = card.items.filter(
-    (item) =>
-      item.movesWith !== undefined &&
-      ids.includes(item.movesWith) &&
-      item.kind !== 'retire',
+  const partners = card.items.filter(
+    (item) => item.movesWith !== undefined && ids.includes(item.movesWith),
+  );
+  const documents = partners.filter(
+    (item) => item.target === 'knowledge' && item.kind !== 'retire',
   );
   if (documents.length === 0) {
     return null;
@@ -339,5 +353,104 @@ export async function moveOrderRefusal(
   return {
     error: 'MOVE_DOCUMENT_FIRST',
     message: `${waiting.movesWith} moves text into ${waiting.id}: write that document with knowledge_save and mark it applied first, so the text is never in neither place`,
+  };
+}
+
+/**
+ * Why a W- item in `ids` may not take its rule out of the team yet: the
+ * project or overlay item that adds it (its `movesWith` names the W- item)
+ * must hold its text there first, so the rule is never in neither place.
+ * `ids` carrying both halves write them at once and are checked where the
+ * card is raised. A mark or a log row alone proves no text; they only tell
+ * which way on the refusal names.
+ */
+export async function ruleMoveRefusal(
+  itemDao: ItemDao,
+  runId: string,
+  apply: Pick<RecommendationApply, 'cardSeq'> &
+    Partial<Pick<RecommendationApply, 'ids'>>,
+  ids: readonly string[],
+  em: EntityManager | undefined,
+  ruleMoves: MovedRuleCheck,
+): Promise<{ error: string; message: string } | null> {
+  if (!ids.some((id) => id.startsWith('W-'))) {
+    return null;
+  }
+  let card: RecommendationsPayload;
+  try {
+    card = await readCard(itemDao, runId, apply.cardSeq, em);
+  } catch {
+    if (apply.ids && !apply.ids.some((id) => /^[PO]-/.test(id))) {
+      return null;
+    }
+    return {
+      error: 'RECOMMENDATIONS_NOT_FOUND',
+      message: 'Cannot verify the recommendation. Keep the source text.',
+    };
+  }
+  const destinations = card.items.filter(
+    (item) =>
+      (item.target === 'project' || item.target === 'overlay') &&
+      item.movesWith !== undefined &&
+      ids.includes(item.movesWith) &&
+      !ids.includes(item.id),
+  );
+  let recorded: ReadonlySet<string> | null = null;
+  for (const item of destinations) {
+    if (await ruleMoves.holds(item, card.team?.slug ?? null)) {
+      continue;
+    }
+    recorded ??= await recordedHalves(
+      itemDao,
+      runId,
+      apply.cardSeq,
+      em,
+      ruleMoves,
+    );
+    return ruleMoveWords(item, recorded.has(item.id), ruleMoves.caller);
+  }
+  return null;
+}
+
+async function recordedHalves(
+  itemDao: ItemDao,
+  runId: string,
+  cardSeq: number,
+  em: EntityManager | undefined,
+  ruleMoves: MovedRuleCheck,
+): Promise<ReadonlySet<string>> {
+  const [written, applied] = await Promise.all([
+    ruleMoves.written(runId, cardSeq),
+    appliedMarksOf(itemDao, runId, cardSeq, em),
+  ]);
+  return new Set([...written, ...applied]);
+}
+
+function ruleMoveWords(
+  item: RecommendationsPayload['items'][number],
+  recorded: boolean,
+  caller: MovedRuleCheck['caller'],
+): { error: string; message: string } {
+  const w = item.movesWith!;
+  const p = item.id;
+  const holder =
+    item.target === 'project'
+      ? "the project's instructions do not hold"
+      : "the project's overlay does not hold";
+  if (!recorded) {
+    return {
+      error: 'MOVE_RULE_FIRST',
+      message:
+        caller === 'analysis'
+          ? `${w} takes a rule out of the team that ${p} adds, and ${holder} ${p}'s text yet, so nothing was saved and the rule stays in the team. Write ${p} first and mark it applied once the user approves it, then save ${w} in a call of its own. If ${p} failed or was declined, mark ${w} skipped.`
+          : `${w} takes a rule out of the team that ${p} adds, and ${holder} ${p}'s text yet, so the rule stays in the team. Name both in recommendation_ids on one propose_team card: its approval writes ${p} first and then ${w}. If ${p} cannot be written, mark ${w} skipped.`,
+    };
+  }
+  return {
+    error: 'MOVE_RULE_TEXT_MISSING',
+    message:
+      caller === 'analysis'
+        ? `${w} takes a rule out of the team that ${p} adds, and ${p} is marked applied, but ${holder} its text, so nothing was saved and the rule stays in the team. Write ${p} again with its \`change\` in it word for word, then save ${w} once the user approves that. If they decline it, mark ${w} skipped and tell the user the team keeps the rule.`
+        : `${w} takes a rule out of the team that ${p} adds, and ${p} is marked applied, but ${holder} its text, so the rule stays in the team. Name both in recommendation_ids on one propose_team card and send ${p}'s \`change\` word for word in what the card writes there: its approval writes ${p} first and then ${w}.`,
   };
 }

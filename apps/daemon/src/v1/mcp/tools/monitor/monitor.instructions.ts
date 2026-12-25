@@ -1,9 +1,11 @@
 import {
+  MONITOR_CONVERSATION_MAX,
   MONITOR_DESCRIPTION_MAX,
   MONITOR_RUN_MAX,
   MONITOR_TIMEOUT_DEFAULT_MS,
   MONITOR_TIMEOUT_MAX_MS,
 } from '../../../agents/chat.types';
+import { COMMAND_SHELL_TEXT } from '../../../agents/utils/command-shell';
 import {
   MONITOR_BATCH_WINDOW_MS,
   MONITOR_EVENT_MAX_BYTES,
@@ -26,7 +28,9 @@ export function monitorInstructions(): string {
     'when it next writes, so the pipeline never ends once the file stops growing. Do not use it for ' +
     'a command that finishes in seconds (run that with your shell tool) or to keep a server running ' +
     '(start that detached). ' +
+    'It also waits for a command you already started in the background: watch its process (`while kill -0 <pid> 2>/dev/null; do sleep 10; done; tail -5 <its log>`) rather than re-checking it yourself. ' +
     "It returns at once with the monitor's id (`m1`, `m2`, …); end your turn rather than wait. " +
+    "When you are answering another agent's call, end your turn the same way: the call stays open while your monitors run, and you are continued inside it with their output. " +
     'What the command prints arrives as your next turn, after the current one, in a ' +
     '`<message from="<description> · monitor" monitor="m1">` block — the command\'s output, not ' +
     "the user's words. The last one says how it ended (`· exit code 0`, `· timed out`, `· stopped`); " +
@@ -45,9 +49,10 @@ export function monitorInstructions(): string {
     'costs as much as a real turn. For a watcher that prints only when something happens (pull-request feedback, ' +
     'a deploy finishing), write the command to print nothing until then and give it a timeout as long as you are ' +
     'prepared to wait, rather than restarting a short one each time it times out quietly. ' +
-    `A thread runs at most ${MONITOR_RUN_MAX} monitors at once, and a command one of your monitors already runs ` +
+    `You run at most ${MONITOR_CONVERSATION_MAX} monitors at once, and the whole thread, every conversation in it, at most ${MONITOR_RUN_MAX}. A command one of your monitors already runs ` +
     'is refused. A newer monitor does not end an older one: the answer names your others, so stop the one it ' +
-    "replaces. It runs in this conversation's folder, under `/bin/sh`. Stop one early with stop_monitor; " +
+    `replaces. It runs in this conversation's folder under ${COMMAND_SHELL_TEXT}. What \`~/.zshenv\` prints is not delivered. ` +
+    'Stop one early with stop_monitor; ' +
     `list_monitors names the ones still running. \`description\` is ` +
     `how the user and you will tell its messages apart, e.g. "CI run 4812"; a longer one is cut to its first ${MONITOR_DESCRIPTION_MAX} characters.`
   );

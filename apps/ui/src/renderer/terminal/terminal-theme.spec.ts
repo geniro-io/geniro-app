@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readTerminalFont, readTerminalTheme } from './terminal-theme';
+import { readTerminalTheme } from './terminal-theme';
 
 afterEach(() => {
   document.documentElement.removeAttribute('style');
@@ -30,27 +30,5 @@ describe('readTerminalTheme', () => {
       brightRed: 'rgb(255, 80, 80)',
       brightBlack: 'rgb(90, 90, 90)',
     });
-  });
-
-  it('leaves a colour unset rather than empty when its token is missing', () => {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-
-    const theme = readTerminalTheme(host);
-
-    // An empty string would paint nothing; undefined keeps xterm's own default.
-    expect(theme.green).toBeUndefined();
-    expect(theme.brightGreen).toBeUndefined();
-  });
-});
-
-describe('readTerminalFont', () => {
-  it('uses the app’s mono stack', () => {
-    document.documentElement.style.setProperty(
-      '--font-family-mono',
-      'ui-monospace, Menlo',
-    );
-
-    expect(readTerminalFont()).toBe('ui-monospace, Menlo');
   });
 });

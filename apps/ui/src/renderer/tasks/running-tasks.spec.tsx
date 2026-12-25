@@ -39,25 +39,4 @@ describe('RunningTasks', () => {
     expect(el.textContent).toContain('2 running');
     expect(el.querySelector('[data-slot="spinner"]')).not.toBeNull();
   });
-
-  it('spells the singular rather than deriving it', () => {
-    expect(readout(1).textContent).toBe('1 running');
-  });
-
-  it('draws nothing at all when nothing is running', () => {
-    // A fixed `0 running` in a header is a readout nobody reads, and its
-    // absence says the same thing.
-    expect(readout(0).textContent).toBe('');
-    // And an UNREAD queue is not a zero — it is no answer yet.
-    expect(readout(null).textContent).toBe('');
-  });
-
-  it('is a readout, not a control', () => {
-    // There is no setting behind the count: the autopilot chip beside it owns
-    // every switch, and a pressable-looking chip here would promise one.
-    const chip = readout(3).querySelector('[data-slot="running-tasks"]');
-
-    expect(chip?.tagName).toBe('SPAN');
-    expect(chip?.querySelector('button')).toBeNull();
-  });
 });

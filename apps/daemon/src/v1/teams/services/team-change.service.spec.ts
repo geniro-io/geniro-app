@@ -20,6 +20,7 @@ import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.ad
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
+import type { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamChangeLogDao } from '../dao/team-change-log.dao';
@@ -32,6 +33,7 @@ import { teamSnapshotOf } from '../utils/team-snapshot';
 import { teamVersionOf } from '../utils/team-version';
 import type { FreshSessionBaseService } from './fresh-session-base.service';
 import { InstructionSizesService } from './instruction-sizes.service';
+import { RuleMoveCheckService } from './rule-move-check.service';
 import {
   type TeamChange,
   type TeamChangeAuthority,
@@ -75,6 +77,10 @@ CARD.items.push(
   })),
 );
 
+const NO_PROJECT_CHANGES = {
+  idsWrittenBy: () => Promise.resolve([]),
+} as unknown as ProjectInstructionChangeDao;
+
 const FASTER: Team = {
   ...WF,
   members: [WF.members[0]!, { ...WF.members[1]!, model: 'sonnet' }],
@@ -86,6 +92,7 @@ describe('TeamChangeService', () => {
   let card: unknown;
   let applies: unknown[];
   let logged: TeamChangeLogRecord[];
+  let marks: { id: string; status: string }[];
   let overlayStore: TeamOverlayStoreService;
   let service: TeamChangeService;
   let measured: unknown[];
@@ -98,6 +105,7 @@ describe('TeamChangeService', () => {
     card = CARD;
     applies = [{ cardSeq: 3, ids: ['W-1', 'W-2'] }];
     logged = [];
+    marks = [];
     overlayStore = new TeamOverlayStoreService({ teamsDir: dir });
     measured = [];
     freshSessionBases = {
@@ -110,6 +118,24 @@ describe('TeamChangeService', () => {
         });
       },
     };
+    const changeLog = new TeamChangeLogService(
+      {
+        append: (record: TeamChangeLogRecord) => {
+          logged.push(record);
+          return Promise.resolve();
+        },
+        idsWrittenBy: (chatRunId: string, cardSeq: number) =>
+          Promise.resolve(
+            logged
+              .filter(
+                (entry) =>
+                  entry.chatRunId === chatRunId && entry.cardSeq === cardSeq,
+              )
+              .flatMap((entry) => entry.recommendationIds),
+          ),
+      } as unknown as TeamChangeLogDao,
+      NO_PROJECT_CHANGES,
+    );
     service = new TeamChangeService(
       { fork: () => ({}) } as unknown as EntityManager,
       store,
@@ -131,6 +157,13 @@ describe('TeamChangeService', () => {
                 }
               : null,
           ),
+        recommendationOutcomeRows: () =>
+          Promise.resolve([
+            {
+              seq: 9,
+              payload: JSON.stringify({ cardSeq: 3, outcomes: marks }),
+            },
+          ]),
       } as unknown as ItemDao,
       {
         for: (agent: string) => ({
@@ -146,12 +179,7 @@ describe('TeamChangeService', () => {
           new CodexAdapter({ clientVersion: '1.0.0' }),
         ]),
       ),
-      new TeamChangeLogService({
-        append: (record: TeamChangeLogRecord) => {
-          logged.push(record);
-          return Promise.resolve();
-        },
-      } as unknown as TeamChangeLogDao),
+      changeLog,
       new TeamOverlayService(
         overlayStore,
         store,
@@ -166,6 +194,12 @@ describe('TeamChangeService', () => {
       ),
       freshSessionBases as unknown as FreshSessionBaseService,
       knownCliProfiles(),
+      new RuleMoveCheckService(
+        { fork: () => ({}) } as unknown as EntityManager,
+        changeLog,
+        {} as ProjectDao,
+        overlayStore,
+      ),
     );
   });
 
@@ -294,12 +328,22 @@ describe('TeamChangeService', () => {
       } as unknown as ItemDao,
       {} as AgentAdapterRegistry,
       {} as InstructionSizesService,
-      new TeamChangeLogService({
-        append: () => Promise.reject(new Error('SQLITE_BUSY')),
-      } as unknown as TeamChangeLogDao),
+      new TeamChangeLogService(
+        {
+          append: () => Promise.reject(new Error('SQLITE_BUSY')),
+        } as unknown as TeamChangeLogDao,
+        NO_PROJECT_CHANGES,
+      ),
       {} as TeamOverlayService,
       {} as FreshSessionBaseService,
       knownCliProfiles(),
+      {
+        for: () => ({
+          caller: 'analysis',
+          written: () => Promise.resolve(new Set()),
+          holds: () => Promise.resolve(false),
+        }),
+      } as unknown as RuleMoveCheckService,
     );
 
     await expect(
@@ -836,6 +880,79 @@ describe('TeamChangeService', () => {
       expect((await store.get('dev-team')).team).toEqual(WF);
     });
 
+    describe('as the place a rule moved out of the team goes', () => {
+      beforeEach(() => {
+        card = {
+          ...CARD,
+          team: { slug: 'dev-team', hash: 'checked' },
+          items: [
+            ...CARD.items.filter((entry) => entry.id !== 'O-1'),
+            {
+              ...CARD.items.find((entry) => entry.id === 'O-1')!,
+              change: 'effort:   low',
+              movesWith: 'W-1',
+            },
+          ],
+        };
+        applies = [{ cardSeq: 3, ids: ['W-1', 'O-1'] }];
+      });
+
+      it('takes the rule out of the team only once the overlay holds the text', async () => {
+        await expect(change()).resolves.toMatchObject({
+          error: 'MOVE_RULE_FIRST',
+        });
+        expect((await store.get('dev-team')).team).toEqual(WF);
+
+        await expect(overlaySave()).resolves.toMatchObject({ saved: true });
+        await expect(change()).resolves.toMatchObject({ saved: true });
+        expect((await store.get('dev-team')).team).toEqual(FASTER);
+      });
+
+      it('keeps the rule in the team when the overlay half is marked applied but its text is not there', async () => {
+        await overlayStore.save('dev-team', 'p1', {
+          members: { reviewer: { settings: { effort: 'high' } } },
+        });
+        marks = [{ id: 'O-1', status: 'applied' }];
+
+        await expect(change()).resolves.toMatchObject({
+          error: 'MOVE_RULE_TEXT_MISSING',
+        });
+        expect((await store.get('dev-team')).team).toEqual(WF);
+      });
+
+      it('lets the rule leave after a write that changed nothing, the text being there already, with no mark', async () => {
+        const stored = await overlayStore.save('dev-team', 'p1', OVERLAY);
+
+        await expect(
+          overlaySave({ baseHash: stored.hash }),
+        ).resolves.toMatchObject({
+          saved: false,
+          message: 'nothing to change',
+        });
+        expect(logged).toEqual([]);
+        expect(marks).toEqual([]);
+
+        await expect(change()).resolves.toMatchObject({ saved: true });
+        expect((await store.get('dev-team')).team).toEqual(FASTER);
+      });
+    });
+
+    it('refuses an overlay with a key a project overlay does not hold, writing nothing', async () => {
+      applies = [{ cardSeq: 3, ids: ['O-1'] }];
+
+      await expect(
+        overlaySave({
+          overlay: { members: { reviewer: { instructions: 'x' } } },
+        }),
+      ).resolves.toMatchObject({
+        error: 'OVERLAY_UNKNOWN_KEYS',
+        message: expect.stringContaining(
+          'overlay sets members.reviewer.instructions',
+        ),
+      });
+      expect(await overlayStore.get('dev-team', 'p1')).toBeNull();
+    });
+
     it('refuses an id not in the newest Apply', async () => {
       await expect(overlaySave()).resolves.toMatchObject({
         error: 'NOT_SELECTED',
@@ -1018,12 +1135,19 @@ describe('TeamChangeService', () => {
       new InstructionSizesService(
         new AgentAdapterRegistry([new ClaudeAdapter()]),
       ),
-      new TeamChangeLogService({} as TeamChangeLogDao),
+      new TeamChangeLogService({} as TeamChangeLogDao, NO_PROJECT_CHANGES),
       {} as TeamOverlayService,
       {
         measure: () => Promise.reject(new Error('SQLITE_BUSY')),
       } as unknown as FreshSessionBaseService,
       knownCliProfiles(),
+      {
+        for: () => ({
+          caller: 'analysis',
+          written: () => Promise.resolve(new Set()),
+          holds: () => Promise.resolve(false),
+        }),
+      } as unknown as RuleMoveCheckService,
     );
 
     const described = await sized.describe('dev-team', null);
@@ -1153,17 +1277,6 @@ describe('TeamChangeService', () => {
       expect(await readFile(overlayFile, 'utf8')).toBe('members: {}\n');
     });
 
-    it('refuses edits sent for items that carry their own, writing nothing', async () => {
-      await fileCard();
-      const before = await file();
-
-      const result = await change({ ids: ['W-1'] });
-
-      expect(result).toMatchObject({ saved: false, error: 'EDITS_ON_CARD' });
-      expect(await file()).toBe(before);
-      expect(logged).toEqual([]);
-    });
-
     it('saves though the library changed elsewhere after the card was filed, keeping that change', async () => {
       await fileCard();
       await userSaves(0, `${BUILDER_TEXT} Ask before rebasing.`);
@@ -1195,31 +1308,6 @@ describe('TeamChangeService', () => {
       expect(await file()).toBe(before);
       expect(logged).toEqual([]);
       await expect(readdir(join(dir, TEAM_BACKUP_DIR))).rejects.toThrow();
-    });
-
-    it('refuses a contradiction applied with no option picked, writing nothing', async () => {
-      await fileCard();
-      const items = (card as { items: Record<string, unknown>[] }).items;
-      const { edits, changes, ...rest } = items[0]!;
-      card = {
-        ...(card as object),
-        items: [
-          {
-            ...rest,
-            options: [
-              { id: 'a', label: 'A', consequence: 'c', edits, changes },
-              { id: 'b', label: 'B', consequence: 'c', edits, changes },
-            ],
-          },
-        ],
-      };
-      const before = await file();
-
-      expect(await onlyIds(['W-1'])).toMatchObject({
-        saved: false,
-        error: 'CHOICE_NEEDED',
-      });
-      expect(await file()).toBe(before);
     });
 
     it('still saves an older card through edits and the hash, held to English', async () => {

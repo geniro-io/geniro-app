@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Download } from 'lucide-react';
 
-import { Button } from '../components/ui/button';
 import { ArtifactDialog } from './artifact-dialog';
+import type { ArtifactSaver } from './artifact-save';
 import {
   ArtifactAnswersContext,
   type ArtifactAnswersStore,
@@ -19,9 +18,18 @@ const ARTIFACT: PublishedArtifact = {
 };
 
 const ANSWERS: ArtifactAnswersStore = {
+  runId: 'preview',
   read: () => Promise.resolve({ choice: 'second', note: 'keep the redirect' }),
   save: (_artifactId, changes) => Promise.resolve(changes),
   subscribe: () => () => undefined,
+};
+
+const SAVER: ArtifactSaver = {
+  canSave: true,
+  save: () => undefined,
+  savingFrom: null,
+  failure: null,
+  dismiss: () => undefined,
 };
 
 const meta = {
@@ -31,12 +39,7 @@ const meta = {
     artifact: ARTIFACT,
     open: true,
     onClose: () => undefined,
-    action: (
-      <Button variant="outline" size="sm">
-        <Download className="size-3.5" aria-hidden />
-        Save
-      </Button>
-    ),
+    saver: SAVER,
   },
   decorators: [
     (story) => (
@@ -59,5 +62,22 @@ export const SavedAnswers: Story = {};
 export const FirstVersion: Story = {
   args: {
     artifact: { ...ARTIFACT, version: 1 },
+  },
+};
+
+/** A save that could not reach the Mac: the reason under the header, with Try again. */
+export const SaveFailed: Story = {
+  args: {
+    saver: {
+      ...SAVER,
+      failure: {
+        message:
+          "Couldn't download the page: Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+        detail: 'TypeError: Failed to fetch',
+        reason:
+          "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+        source: null,
+      },
+    },
   },
 };

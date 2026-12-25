@@ -92,6 +92,7 @@ export interface ProposalProject {
 const RUN_CHANGE_FIELDS = [
   'role',
   'instructions',
+  'agent',
   'model',
   'effort',
   'profile',
@@ -144,8 +145,8 @@ export interface RunCardMember {
   agent: AgentKind;
   /** null: the CLI's default model. */
   model: string | null;
-  /** The CLI profile it runs on, by name; null: the CLI's default one. */
-  profile: string | null;
+  /** The CLI profile it runs on, by name; null: the CLI's default one; absent: a card raised before the field existed. */
+  profile?: string | null;
   approval: ApprovalMode;
 }
 
@@ -168,6 +169,8 @@ export type RunChange =
       memberId: string;
       name: string;
       fields: RunChangeValue[];
+      /** The profile it runs on once the change applies; null: the CLI's default one; absent: a card raised before the field existed. */
+      profile?: string | null;
       task: string | null;
     };
 
@@ -635,14 +638,14 @@ function readRunMember(raw: unknown): RunCardMember | null {
     return null;
   }
   const { agent, approval, model } = member;
-  const profile = member.profile ?? null;
+  const { profile } = member;
   if (
     !isString(member.memberId) ||
     !isString(member.name) ||
     !isString(member.role) ||
     !oneOf(AgentKind, agent) ||
     !nullableString(model) ||
-    !nullableString(profile) ||
+    (profile !== undefined && !nullableString(profile)) ||
     !oneOf(ApprovalMode, approval)
   ) {
     return null;
@@ -653,7 +656,7 @@ function readRunMember(raw: unknown): RunCardMember | null {
     role: member.role,
     agent,
     model,
-    profile,
+    ...(profile === undefined ? {} : { profile }),
     approval,
   };
 }
@@ -711,15 +714,18 @@ function readRunChange(raw: unknown): RunChange | null {
     return null;
   }
   const fields = readList(change.fields, readRunChangeValue);
-  return fields === null
-    ? null
-    : {
-        op: 'update',
-        memberId: change.memberId,
-        name: change.name,
-        fields,
-        task: change.task,
-      };
+  const { profile } = change;
+  if (fields === null || (profile !== undefined && !nullableString(profile))) {
+    return null;
+  }
+  return {
+    op: 'update',
+    memberId: change.memberId,
+    name: change.name,
+    fields,
+    ...(profile === undefined ? {} : { profile }),
+    task: change.task,
+  };
 }
 
 function readRunProposal(

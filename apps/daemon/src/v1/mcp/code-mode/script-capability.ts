@@ -1,4 +1,5 @@
 import type { ScriptAction } from '../../agents/utils/script-action-policy';
+import type { McpSessionReading } from '../../mcp-registry/mcp-registry.types';
 
 /**
  * How a call ended, as a failed script's `started` list and the call's own row
@@ -37,6 +38,15 @@ export interface ScriptCapabilityCaller {
 /** One script's own copy of a namespace. */
 export interface ScriptCapabilityView {
   functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+  /**
+   * Its calls go out partway through `PreparedScriptCall.run`, which says so
+   * through `sent`, and never once their scope's signal has tripped: it does
+   * for a call still not out when its script stops, whatever it waits for.
+   * Absent: running a call is sending it.
+   */
+  sendsLater?: true;
+  /** Lines the namespace adds to the script's `logs` once the script is over. */
+  closingLines?(): readonly string[];
   /**
    * JavaScript run in the script's realm once the namespace exists, before
    * the script: it may nest a dotted function name (`a.b`) into objects or
@@ -88,14 +98,9 @@ export interface PreparedScriptCall {
   land?(scope: ScriptCallScope): Promise<ScriptAction>;
   /**
    * Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}.
-   * `sent` is for a call that {@link sendsLater}.
+   * `sent` is for a namespace that sends later (`ScriptCapabilityView.sendsLater`).
    */
   run(scope: ScriptCallScope, sent?: () => void): Promise<unknown>;
-  /**
-   * The call goes out partway through {@link run}, which says so through
-   * `sent`; absent: running it is sending it.
-   */
-  sendsLater?: true;
   /**
    * How a call {@link run} resolved ended, where what it resolved with can say
    * it did not do what was asked; absent: it is done.
@@ -107,8 +112,16 @@ export interface PreparedScriptCall {
 export interface ScriptCallScope {
   /** The run the script acts for — what a command it starts is tagged with. */
   runId: string;
+  /** The team member whose script it is, whose commits a command marks; absent in a chat. */
+  memberId?: string | null;
   /** The folders the script may read, real paths, the run's own first. */
   roots(): Promise<readonly string[]>;
+  /**
+   * The scratchpad of the CLI session the script's agent is in now, a real
+   * path, or null while there is none; reached by `fs` alone, beside
+   * {@link roots}.
+   */
+  scratchpad(): Promise<string | null>;
   /** Trips when the script is stopped or the agent's request went away. */
   signal: AbortSignal;
   /** Count bytes handed to the script; throws once the script's budget is spent. */
@@ -122,6 +135,8 @@ export interface ScriptCallScope {
   chargeWrite(bytes: number): void;
   /** Record a file the script changed, by its real path, for `execute`'s `effects`. */
   changed(path: string): void;
+  /** Record which connection of a command server a call was served by, for `execute`'s `effects`. */
+  mcpSession(server: string, session: McpSessionReading): void;
   /** Run `work` after every earlier work of this script under the same key has settled: one file's changes one at a time. */
   oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T>;
 }

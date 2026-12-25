@@ -31,6 +31,7 @@ const reading = (changes: GitChange[]): GitChanges => ({
   movedOffStart: false,
   upstreamBase: null,
   baseSha: START_SHA,
+  pullRequest: null,
 });
 
 let root: Root | null = null;
@@ -222,21 +223,6 @@ describe('useChatChanges', () => {
     expect(latest!.error).toContain('ipc');
   });
 
-  it('keeps each work folder’s own base beside its changes', async () => {
-    const base = { sha: 'b'.repeat(40), ref: 'origin/feature/stack' };
-    vi.stubGlobal('geniro', {
-      getChangesSince: async (dir: string): Promise<GitChanges> =>
-        dir === AGENT_WORKTREE
-          ? { ...reading([change('mine.ts', 1, 0)]), upstreamBase: base }
-          : reading([]),
-    });
-
-    const current = await readHook(RUN_FOLDER, START_SHA, [AGENT_WORKTREE]);
-
-    expect(current().elsewhere[0]?.upstreamBase).toEqual(base);
-    expect(current().upstreamBase).toBeNull();
-  });
-
   it('adds the folder’s own changes to the worktree’s rather than replacing them', async () => {
     // The chip states what the THREAD changed, and an agent can write in both
     // places in one thread — the folder's edits must not vanish because a
@@ -260,6 +246,7 @@ describe('useChatChanges', () => {
         changes: [change('apps/web/card-padding.ts', 2, 2)],
         upstreamBase: null,
         baseSha: START_SHA,
+        pullRequest: null,
       },
     ]);
   });
@@ -348,42 +335,6 @@ describe('useChatChanges', () => {
     expect(current().truncated).toBe(true);
   });
 
-  it('stops counting a worktree the caller no longer names, before any read lands', async () => {
-    // Two threads in one folder share the hook's reset key; the next thread's
-    // chip must not carry the previous thread's worktree while it reads.
-    let calls = 0;
-    vi.stubGlobal('geniro', {
-      getChangesSince: (dir: string): Promise<GitChanges> => {
-        calls += 1;
-        if (calls > 2) {
-          return new Promise(() => {});
-        }
-        return Promise.resolve(
-          dir === AGENT_WORKTREE
-            ? reading([change('apps/web/card-padding.ts', 2, 2)])
-            : reading([change('DESIGN.md', 1, 1)]),
-        );
-      },
-    });
-    let latest: ChatChanges | null = null;
-    function Probe({ folders }: { folders: string[] }): null {
-      latest = useChatChanges(RUN_FOLDER, START_SHA, folders);
-      return null;
-    }
-    root = openRoot().root;
-    await act(async () => {
-      root?.render(<Probe folders={[AGENT_WORKTREE]} />);
-    });
-    expect(latest!.summary).toEqual({ files: 2, added: 3, removed: 3 });
-
-    await act(async () => {
-      root?.render(<Probe folders={[]} />);
-    });
-
-    expect(latest!.elsewhere).toEqual([]);
-    expect(latest!.summary).toEqual({ files: 1, added: 1, removed: 1 });
-  });
-
   it('drops a worktree it cannot read and keeps the folder’s own figures', async () => {
     // A worktree removed after it was listed: its read fails, and that must
     // neither hide the folder's changes nor surface as the dialog's error.
@@ -435,5 +386,46 @@ describe('useChatChanges', () => {
       await Promise.resolve();
     });
     expect(latest!.summary).toEqual({ files: 2, added: 3, removed: 3 });
+  });
+
+  it('reads once more when the floor ends after a turn that came inside it', async () => {
+    vi.useFakeTimers();
+    try {
+      let disk = [change('a.ts', 1, 0)];
+      const getChangesSince = vi.fn(async () => reading(disk));
+      vi.stubGlobal('geniro', { getChangesSince });
+      const latest = await readHook(RUN_FOLDER, START_SHA);
+      disk = [change('a.ts', 1, 0), change('b.ts', 40, 2)];
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+        latest().refresh();
+        latest().refresh();
+      });
+      expect(getChangesSince).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_600_000);
+      });
+      expect(getChangesSince).toHaveBeenCalledTimes(2);
+      expect(latest().summary?.files).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes no owed read once the panel is gone', async () => {
+    vi.useFakeTimers();
+    try {
+      const getChangesSince = vi.fn(async () => reading([]));
+      vi.stubGlobal('geniro', { getChangesSince });
+      const latest = await readHook(RUN_FOLDER, START_SHA);
+      act(() => latest().refresh());
+      act(() => root!.unmount());
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getChangesSince).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -2,13 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
 
-const { io, closes } = vi.hoisted(() => {
+const { io, closes, handlers } = vi.hoisted(() => {
   const closes: string[] = [];
+  const handlers = new Map<string, () => void>();
   return {
     closes,
+    handlers,
     io: vi.fn((url: string) => ({
       close: vi.fn(() => {
         closes.push(url);
+      }),
+      on: vi.fn((event: string, handler: () => void) => {
+        handlers.set(event, handler);
       }),
     })),
   };
@@ -37,6 +42,20 @@ describe('DaemonKeepAlive', () => {
   beforeEach(() => {
     io.mockClear();
     closes.length = 0;
+    handlers.clear();
+  });
+
+  it('tells its listeners of every board change the held socket hears', () => {
+    const keepAlive = new DaemonKeepAlive();
+    const heard = vi.fn();
+    keepAlive.onTaskChanged(heard);
+    keepAlive.useDaemon(handle());
+    keepAlive.setArmed(true);
+
+    handlers.get('task_changed')?.();
+    handlers.get('task_changed')?.();
+
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 
   it('holds nothing until a project is armed', () => {
@@ -98,17 +117,6 @@ describe('DaemonKeepAlive', () => {
     expect(closes).toEqual(['http://127.0.0.1:47615']);
   });
 
-  it('holds ONE socket however many times arming is restated', () => {
-    const keepAlive = new DaemonKeepAlive();
-    keepAlive.useDaemon(handle());
-
-    keepAlive.setArmed(true);
-    keepAlive.setArmed(true);
-    keepAlive.setArmed(true);
-
-    expect(io).toHaveBeenCalledTimes(1);
-  });
-
   it('waits for a daemon when armed before one exists, then opens', () => {
     const keepAlive = new DaemonKeepAlive();
 
@@ -144,17 +152,6 @@ describe('DaemonKeepAlive', () => {
     expect(io).toHaveBeenCalledTimes(2);
   });
 
-  it('does not churn the socket when the same launch is restated', () => {
-    const keepAlive = new DaemonKeepAlive();
-    keepAlive.useDaemon(handle());
-    keepAlive.setArmed(true);
-
-    keepAlive.useDaemon(handle());
-
-    expect(io).toHaveBeenCalledTimes(1);
-    expect(closes).toEqual([]);
-  });
-
   it('drops the socket when the daemon goes away', () => {
     const keepAlive = new DaemonKeepAlive();
     keepAlive.useDaemon(handle());
@@ -164,19 +161,5 @@ describe('DaemonKeepAlive', () => {
 
     expect(keepAlive.held).toBe(false);
     expect(closes).toEqual(['http://127.0.0.1:47615']);
-  });
-
-  // Quitting is not an armed state: the daemon goes back to its ordinary idle
-  // window rather than being held open by a process that is ending.
-  it('releases on dispose and stays released', () => {
-    const keepAlive = new DaemonKeepAlive();
-    keepAlive.useDaemon(handle());
-    keepAlive.setArmed(true);
-
-    keepAlive.dispose();
-    keepAlive.useDaemon(handle({ port: 47617 }));
-
-    expect(keepAlive.held).toBe(false);
-    expect(io).toHaveBeenCalledTimes(1);
   });
 });

@@ -10,6 +10,7 @@ import {
   CircleAlert,
   CircleHelp,
   CircleUser,
+  Clock,
   CreditCard,
   Download,
   Ellipsis,
@@ -83,6 +84,11 @@ import { Spinner } from '../components/ui/spinner';
 import { Textarea } from '../components/ui/textarea';
 import { TimeField } from '../components/ui/time-field';
 import { cn } from '../components/ui/utils';
+import { UnreadPicture } from '../components/unread-picture';
+import {
+  type RetriedRead,
+  useRetriedRead,
+} from '../components/use-retried-read';
 import {
   type A2uiComponent,
   boundPointer,
@@ -202,12 +208,20 @@ const BUTTON_VARIANT = {
   borderless: 'ghost',
 } as const;
 
+const HTML_COMMENT = /<!--[\s\S]*?-->|<![a-z][^>]*>/gi;
+const BRACKETED_LINK = /<(?:[a-z][a-z0-9+.-]*:|[^\s<>@]+@)[^\s<>]*>/gi;
+const TAG_SHAPE = /<\/?([a-z][a-z0-9-]*)(?:\s[^<>]*\w=[^\s<>][^<>]*)?\s*\/?>/gi;
+
 /** Links, pictures and raw HTML stay out of a card's text: an agent's link is a button the user presses. */
 export function cardMarkdown(text: string): string {
   return text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, '');
+    .replace(HTML_COMMENT, '')
+    .replace(BRACKETED_LINK, '')
+    .replace(TAG_SHAPE, (tag, name: string) =>
+      document.createElement(name) instanceof HTMLUnknownElement ? tag : '',
+    );
 }
 
 interface SurfaceRender {
@@ -433,46 +447,48 @@ function IconView({
   return <Glyph className="size-5 shrink-0" aria-hidden="true" />;
 }
 
-function useMediaUrl(
-  file: string | null,
-  kind: 'image' | 'av',
-  enabled: boolean,
-): string | null {
+function useMediaImage(file: string | null): RetriedRead<string> {
   const render = useContext(RenderContext);
-  const [url, setUrl] = useState<string | null>(null);
-  const readMedia = render?.state.readMedia;
+  return useRetriedRead({
+    id: file,
+    source: render?.state.readMedia ?? null,
+    read: async (readMedia, name) => {
+      const { mediaType, data } = await readMedia(name);
+      return `data:${mediaType};base64,${data}`;
+    },
+  });
+}
+
+/** A sound or a clip, read on Play. */
+function usePlayable(
+  file: string | null,
+  enabled: boolean,
+): Omit<RetriedRead<Blob>, 'value'> & { src: string | null } {
+  const render = useContext(RenderContext);
+  const { value: blob, ...reading } = useRetriedRead({
+    id: enabled ? file : null,
+    source: render?.state.readMedia ?? null,
+    read: async (readMedia, name) => {
+      const { mediaType, data } = await readMedia(name);
+      return new Blob(
+        [Uint8Array.from(atob(data), (char) => char.charCodeAt(0))],
+        { type: mediaType },
+      );
+    },
+  });
+  const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    if (file === null || !enabled || readMedia === undefined) {
+    if (blob === null) {
       return;
     }
-    let live = true;
-    let objectUrl: string | null = null;
-    void readMedia(file)
-      .then(({ mediaType, data }) => {
-        if (!live) {
-          return;
-        }
-        if (kind === 'image') {
-          setUrl(`data:${mediaType};base64,${data}`);
-          return;
-        }
-        const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-        objectUrl = URL.createObjectURL(new Blob([bytes], { type: mediaType }));
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (live) {
-          setUrl(null);
-        }
-      });
+    const url = URL.createObjectURL(blob);
+    setSrc(url);
     return () => {
-      live = false;
-      if (objectUrl !== null) {
-        URL.revokeObjectURL(objectUrl);
-      }
+      setSrc(null);
+      URL.revokeObjectURL(url);
     };
-  }, [file, kind, enabled, readMedia]);
-  return url;
+  }, [blob]);
+  return { ...reading, src };
 }
 
 function storedFile(value: unknown): string | null {
@@ -489,27 +505,32 @@ function ImageView({
 }): React.JSX.Element | null {
   const render = useContext(RenderContext);
   const file = storedFile(component.url);
-  const src = useMediaUrl(file, 'image', true);
+  const { value: src, failed, busy, retry } = useMediaImage(file);
   const source =
     file === null ? null : (render?.surface.media[file]?.source ?? null);
+  const variant = str(component.variant, 'mediumFeature');
+  const small = variant === 'icon' || variant === 'avatar';
+  if (src === null && failed) {
+    return (
+      <UnreadPicture
+        what="The card’s picture"
+        busy={busy}
+        onRetry={retry}
+        iconOnly={small}
+        className={cn('rounded-md', IMAGE_VARIANT[variant], small || 'w-full')}
+      />
+    );
+  }
   if (src === null) {
     return (
-      <div
-        className={cn(
-          'rounded-md bg-muted',
-          IMAGE_VARIANT[str(component.variant, 'mediumFeature')],
-        )}
-      />
+      <div className={cn('rounded-md bg-muted', IMAGE_VARIANT[variant])} />
     );
   }
   return (
     <ZoomableImage
       src={src}
       alt={source ?? ''}
-      className={cn(
-        'max-w-full',
-        IMAGE_VARIANT[str(component.variant, 'mediumFeature')],
-      )}
+      className={cn('max-w-full', IMAGE_VARIANT[variant])}
       imgClassName={cn(
         'size-full rounded-md',
         IMAGE_FIT[str(component.fit, 'fill')],
@@ -526,16 +547,23 @@ function MediaView({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const file = storedFile(component.url);
-  const poster = useMediaUrl(storedFile(component.posterUrl), 'image', true);
-  const src = useMediaUrl(file, 'av', open);
+  const poster = useMediaImage(storedFile(component.posterUrl)).value;
+  const { src, failed, busy, unasked, retry } = usePlayable(file, open);
   const video = component.component === 'Video';
+  const word = video ? 'video' : 'sound';
   if (!open || src === null) {
     return (
       <button
         type="button"
         data-slot="a2ui-media-play"
         disabled={file === null}
-        onClick={() => setOpen(true)}
+        aria-busy={(open && !failed) || busy || undefined}
+        onClick={() => {
+          setOpen(true);
+          if (failed && !busy) {
+            retry();
+          }
+        }}
         className={cn(
           'flex items-center justify-center gap-2 rounded-md border border-border bg-muted text-sm text-muted-foreground hover:text-foreground',
           video ? 'aspect-video w-full max-w-xl' : 'h-12 w-full max-w-md',
@@ -545,19 +573,32 @@ function MediaView({
             ? undefined
             : { backgroundImage: `url(${poster})`, backgroundSize: 'cover' }
         }>
-        {open ? (
-          <Spinner className="size-4 text-current" />
+        {open && (busy || !failed) ? (
+          <Spinner className="size-4 shrink-0 text-current" />
+        ) : failed ? (
+          <RefreshCw className="size-4 shrink-0 text-destructive" />
         ) : (
-          <Play className="size-4" />
+          <Play className="size-4 shrink-0" />
         )}
-        {video ? 'Play video' : 'Play sound'}
+        {failed && !busy ? `Couldn’t load the ${word}. Retry` : `Play ${word}`}
       </button>
     );
   }
+  // The player takes the button's own box, and one the connection's return brought waits for a press.
   return video ? (
-    <video controls autoPlay src={src} className="w-full max-w-xl rounded-md" />
+    <video
+      controls
+      autoPlay={!unasked}
+      src={src}
+      className="aspect-video w-full max-w-xl rounded-md bg-muted"
+    />
   ) : (
-    <audio controls autoPlay src={src} className="w-full max-w-md" />
+    <audio
+      controls
+      autoPlay={!unasked}
+      src={src}
+      className="h-12 w-full max-w-md"
+    />
   );
 }
 
@@ -601,6 +642,7 @@ function ModalView({
   scope: Scope;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  const render = useContext(RenderContext);
   return (
     <>
       <div
@@ -620,6 +662,9 @@ function ModalView({
       </div>
       <Dialog open={open} onClose={() => setOpen(false)}>
         <Node id={str(component.content, '')} scope={scope} />
+        {render === null ? null : (
+          <PressStatus surface={render.surface} state={render.state} />
+        )}
       </Dialog>
     </>
   );
@@ -700,6 +745,15 @@ function useBinding(component: A2uiComponent, scope: Scope) {
   };
 }
 
+/** The number typed, or the text itself where a number would not hold it whole. */
+function typedNumber(raw: string): number | string {
+  const number = Number(raw);
+  const held =
+    Number.isFinite(number) &&
+    (!Number.isInteger(number) || Number.isSafeInteger(number));
+  return raw !== '' && held ? number : raw;
+}
+
 function TextFieldView({
   component,
   scope,
@@ -712,7 +766,17 @@ function TextFieldView({
     scope,
   );
   const variant = str(component.variant, 'shortText');
-  const text = value === undefined || value === null ? '' : String(value);
+  const [typed, setTyped] = useState<{ raw: string; value: unknown } | null>(
+    null,
+  );
+  // A number's own text is not always what was typed ("0.0", "-0"): the typed
+  // text stays while the value is still the one it stands for.
+  const text =
+    typed !== null && typed.value === value
+      ? typed.raw
+      : value === undefined || value === null
+        ? ''
+        : String(value);
   const placeholder =
     component.placeholder === undefined
       ? undefined
@@ -744,12 +808,13 @@ function TextFieldView({
           disabled={render.inert}
           onChange={(event) => {
             const raw = event.currentTarget.value;
-            write(
-              variant === 'number' && raw !== '' && Number.isFinite(Number(raw))
-                ? Number(raw)
-                : raw,
-              variant === 'obscured',
-            );
+            if (variant !== 'number') {
+              write(raw, variant === 'obscured');
+              return;
+            }
+            const next = typedNumber(raw);
+            setTyped({ raw, value: next });
+            write(next);
           }}
         />
       )}
@@ -1012,6 +1077,96 @@ function boundPointers(render: SurfaceRender, scope: Scope): string[] {
   });
 }
 
+function eventOf(component: A2uiComponent): Record<string, unknown> | null {
+  const { action } = component;
+  const event =
+    typeof action === 'object' && action !== null
+      ? (action as Record<string, unknown>).event
+      : null;
+  return typeof event === 'object' && event !== null
+    ? (event as Record<string, unknown>)
+    : null;
+}
+
+function buttonName(
+  components: readonly A2uiComponent[],
+  button: A2uiComponent,
+  model: unknown,
+): string {
+  const label = components.find(({ id }) => id === button.child);
+  return label?.component === 'Text'
+    ? cardMarkdown(resolveText(label.text, { model, base: '' })).replace(
+        /[*_`]/g,
+        '',
+      )
+    : '';
+}
+
+/**
+ * What became of the card's presses, on a line that stands from the start:
+ * a line that came with a press would move the next button from under the
+ * pointer. Which button each word is about is the mark on that button. Each
+ * refused press says its own.
+ */
+export function PressStatus({
+  surface,
+  state,
+}: {
+  surface: SurfaceDto;
+  state: SurfaceState;
+}): React.JSX.Element | null {
+  const components = surface.components as A2uiComponent[];
+  const buttons = components.filter(
+    (component) =>
+      component.component === 'Button' && eventOf(component) !== null,
+  );
+  if (buttons.length === 0) {
+    return null;
+  }
+  const phaseOf = (button: A2uiComponent) => state.phases.get(button.id);
+  const spent = (button: A2uiComponent): boolean =>
+    isOneShot(button) && surface.oneShotPressed.includes(button.id);
+  const failures = buttons.flatMap((button) => {
+    const phase = phaseOf(button);
+    return spent(button) || phase?.kind !== 'error'
+      ? []
+      : [{ button, message: phase.message }];
+  });
+  if (failures.length > 0) {
+    return (
+      <p
+        role="status"
+        data-slot="a2ui-press-status"
+        className={cn(PRESS_STATUS_CLASS, 'text-destructive')}>
+        {failures.map(({ button, message }) => {
+          const name = buttonName(components, button, state.model);
+          return (
+            <span key={button.id} className="block">
+              {name === '' ? message : `${name} · ${message}`}
+            </span>
+          );
+        })}
+      </p>
+    );
+  }
+  return (
+    <p
+      role="status"
+      data-slot="a2ui-press-status"
+      className={cn(PRESS_STATUS_CLASS, 'text-muted-foreground')}>
+      {buttons.some((button) => phaseOf(button)?.kind === 'waiting')
+        ? 'Waiting — sent when the turn ends'
+        : buttons.some(spent)
+          ? 'Sent · this button works once'
+          : buttons.some((button) => phaseOf(button)?.kind === 'done')
+            ? 'Sent'
+            : null}
+    </p>
+  );
+}
+
+const PRESS_STATUS_CLASS = 'm-0 mt-1 min-h-4 break-words text-xs leading-4';
+
 function ButtonView({
   component,
   scope,
@@ -1058,34 +1213,36 @@ function ButtonView({
       </ChatLink>
     );
   }
-  const event =
-    typeof action.event === 'object' && action.event !== null
-      ? (action.event as Record<string, unknown>)
-      : null;
+  const event = eventOf(component);
   const checks = checkMessages(component, scope);
   const once = isOneShot(component);
   const spent = once && render.surface.oneShotPressed.includes(component.id);
-  const phase = render.state.phase;
-  const mine = phase.kind !== 'idle' && phase.componentId === component.id;
-  const busy = mine && (phase.kind === 'pressing' || phase.kind === 'waiting');
+  const phase = render.state.phases.get(component.id);
+  const waiting = phase?.kind === 'waiting';
   const blocked =
     render.inert ||
     spent ||
-    busy ||
     event === null ||
     (checks.length > 0 && render.touched.size > 0);
+  const Mark = waiting ? Clock : spent || phase?.kind === 'done' ? Check : null;
   return (
     <div
       className={cn(
-        'flex flex-col gap-1',
+        'relative flex flex-col gap-1',
         variant === 'default' && 'order-first',
       )}>
       <Button
         data-slot="a2ui-button"
         variant={variant}
         size="sm"
+        busy={phase?.kind === 'pressing'}
+        aria-busy={waiting || phase?.kind === 'pressing' || undefined}
+        aria-disabled={waiting || undefined}
         disabled={blocked}
         onClick={() => {
+          if (waiting) {
+            return;
+          }
           render.touch(boundPointers(render, scope));
           if (event === null || checks.length > 0) {
             return;
@@ -1107,25 +1264,8 @@ function ButtonView({
             ),
           );
         }}>
-        {busy ? <Spinner className="size-3.5 text-current" /> : null}
         {label}
       </Button>
-      {spent ? (
-        <span className="text-xs text-muted-foreground">
-          Sent · this button works once
-        </span>
-      ) : null}
-      {mine && phase.kind === 'waiting' ? (
-        <span className="text-xs text-muted-foreground">
-          Waiting — goes to the agent when its turn ends
-        </span>
-      ) : null}
-      {mine && phase.kind === 'sent' && !spent ? (
-        <span className="text-xs text-muted-foreground">✓ Sent</span>
-      ) : null}
-      {mine && phase.kind === 'error' ? (
-        <span className="text-xs text-destructive">{phase.message}</span>
-      ) : null}
       {checks.length > 0 && render.touched.size > 0
         ? checks.map((message) => (
             <span key={message} className="text-xs text-destructive">
@@ -1133,6 +1273,14 @@ function ButtonView({
             </span>
           ))
         : null}
+      {/* In the button's padding, so it takes no room of its own. */}
+      {Mark === null ? null : (
+        <Mark
+          aria-hidden="true"
+          data-slot="a2ui-button-mark"
+          className="pointer-events-none absolute top-px right-px size-[10px] text-foreground"
+        />
+      )}
     </div>
   );
 }

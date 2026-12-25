@@ -14,6 +14,8 @@ import {
 } from 'vitest';
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
+import type * as OffThreadRead from '../../../db/off-thread-read';
+import { readAllOffThread, readOffThread } from '../../../db/off-thread-read';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
@@ -30,6 +32,15 @@ import { idBatches } from '../utils/id-batches';
 import { PULL_REQUEST_NAMING_KINDS } from '../utils/pull-request-capture';
 import { ItemDao } from './item.dao';
 import { RunDao } from './run.dao';
+
+vi.mock('../../../db/off-thread-read', async (importOriginal) => {
+  const original = await importOriginal<typeof OffThreadRead>();
+  return {
+    ...original,
+    readOffThread: vi.fn(original.readOffThread),
+    readAllOffThread: vi.fn(original.readAllOffThread),
+  };
+});
 
 /**
  * Real-driver DAO spec: the service specs run in-memory fakes that only MIRROR
@@ -271,6 +282,75 @@ describe('ItemDao (in-memory sqlite)', () => {
       });
     });
 
+    it('opens only the rows it names by id, not every tool call of a long thread, so its page and its commands load at once', async () => {
+      await new RunDao(orm.em.fork()).create({
+        id: 'run-a',
+        status: 'running',
+        teamId: null,
+      });
+      const reads: Record<string, () => Promise<unknown>> = {
+        'a command’s words': () => dao.toolCallsByIds('run-a', ['toolu_1']),
+        'rows before a page': () =>
+          dao.rowsByPayloadId('run-a', ['tool_call'], ['toolu_1'], {
+            before: 9,
+          }),
+        'rows after a page': () =>
+          dao.rowsByPayloadId('run-a', ['tool_call'], ['toolu_1'], {
+            after: 9,
+          }),
+        'rows around a page': () =>
+          dao.rowsByPayloadId('run-a', ['tool_call'], ['toolu_1'], {
+            outside: { firstSeq: 2, lastSeq: 9 },
+          }),
+        'replies in one conversation': () =>
+          dao.rowsInCallsById(
+            'run-a',
+            ['tool_result'],
+            new Map([['call-1', ['toolu_1', 'toolu_2']]]),
+          ),
+      };
+      for (const [name, read] of Object.entries(reads)) {
+        const { sent, stop } = await recordSentStatements(orm);
+        await read();
+        stop();
+        const lookup = sent.find(({ sql }) => sql.includes('"payload_id" in'))!;
+        const plan = await orm.em
+          .getConnection()
+          .execute<{ detail: string }[]>(
+            `explain query plan ${lookup.sql}`,
+            lookup.params,
+          );
+        expect(plan[0]!.detail, name).toMatch(
+          /^SEARCH items USING INDEX items_run_id_kind_payload_id_index \(run_id=\? AND kind=\? AND payload_id=\?\)/,
+        );
+      }
+    });
+
+    it('finds a snapshot’s sub-agent calls without opening the thread’s tool rows, so an analysis does not stall the app', async () => {
+      await new RunDao(orm.em.fork()).create({
+        id: 'run-a',
+        status: 'running',
+        teamId: null,
+      });
+      await columnOnlyRows('run-a');
+      const { sent, stop } = await recordSentStatements(orm);
+      const seqs = await dao.delegateToolCallSeqs('run-a', undefined, 1);
+      const none = await dao.delegateToolCallSeqs('run-a', undefined, 0);
+      stop();
+
+      expect([seqs, none]).toEqual([[1], []]);
+      const lookup = sent.find(({ sql }) =>
+        sql.includes('"parent_tool_use_id" is not'),
+      )!;
+      const plan = await orm.em
+        .getConnection()
+        .execute<{ detail: string }[]>(
+          `explain query plan ${lookup.sql}`,
+          lookup.params,
+        );
+      expect(plan[0]!.detail).toMatch(/^SEARCH items USING COVERING INDEX /);
+    });
+
     it('pairs a tool call by its exact id, the later of two results winning', async () => {
       await new RunDao(orm.em.fork()).create({
         id: 'run-a',
@@ -383,6 +463,74 @@ describe('ItemDao (in-memory sqlite)', () => {
       expected.id,
     );
     expect(await dao.userMessageByClientId('run-a', 'missing')).toBeNull();
+  });
+
+  it('finds the message that sent a dropped one again, in its own run only', async () => {
+    const add = (runId: string, seq: number, resends?: string[]) =>
+      dao.create({
+        runId,
+        seq,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '', resends }),
+      });
+    await add('run-a', 0);
+    const both = await add('run-a', 1, ['d-1', 'd-2']);
+    await add('run-b', 0, ['d-3']);
+
+    expect((await dao.userMessageResending('run-a', ['d-2']))?.id).toBe(
+      both.id,
+    );
+    expect(await dao.userMessageResending('run-a', ['d-3'])).toBeNull();
+    expect(await dao.userMessageResending('run-a', ['d'])).toBeNull();
+  });
+
+  it('finds the user messages a turn was handed under these ids, in their own run only', async () => {
+    const add = (runId: string, seq: number, deliveryId?: string) =>
+      dao.create({
+        runId,
+        seq,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: `m${seq}`, deliveryId }),
+      });
+    await add('run-a', 0);
+    await add('run-a', 1, 'd-1');
+    await add('run-a', 2, 'd-2');
+    await add('run-b', 0, 'd-3');
+
+    expect(
+      await dao.userMessagesDelivered('run-a', ['d-2', 'd-1', 'd-3']),
+    ).toEqual([
+      { seq: 1, payload: JSON.stringify({ text: 'm1', deliveryId: 'd-1' }) },
+      { seq: 2, payload: JSON.stringify({ text: 'm2', deliveryId: 'd-2' }) },
+    ]);
+  });
+
+  it('knows a dropped message that was a card’s answer of the same words', async () => {
+    const add = (seq: number, payload: Record<string, unknown>) =>
+      dao.create({
+        runId: 'run-a',
+        seq,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '/compact', ...payload }),
+      });
+    await add(0, { deliveryId: 'typed' });
+    await add(1, { deliveryId: 'answer', literal: true });
+
+    expect(await dao.isLiteralAnswer('run-a', ['answer'], '/compact')).toBe(
+      true,
+    );
+    expect(await dao.isLiteralAnswer('run-a', ['answer'], '/clear')).toBe(
+      false,
+    );
+    expect(await dao.isLiteralAnswer('run-a', ['typed'], '/compact')).toBe(
+      false,
+    );
+    expect(await dao.isLiteralAnswer('run-b', ['answer'], '/compact')).toBe(
+      false,
+    );
   });
 
   it('stores the press trace as an object beside the client message id', async () => {
@@ -1010,7 +1158,7 @@ describe('ItemDao (in-memory sqlite)', () => {
         dao.latestMessageTextPerRun(runIds),
       );
 
-      expect(sent).toBe(4);
+      expect(sent).toBe(Math.ceil(runIds.length / 50));
     });
 
     it('takes the newer of two messages on the newest seq by createdAt, then by id', async () => {
@@ -1209,6 +1357,32 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(rows.map((r) => [r.runId, r.seq])).toEqual([['run-a', 0]]);
     });
 
+    it('reads a long list off the event loop the first time and in place after, with the same rows', async () => {
+      const ids = Array.from({ length: 12 }, (_, at) => `run-${at}`);
+      for (const runId of ids) {
+        await row(runId, 1, 'message', { text: 'one' }, 'assistant');
+        await row(runId, 2, 'message', { text: 'two' }, 'assistant');
+      }
+      const read = async (): Promise<[string, number][]> =>
+        (
+          await dao.ownFlowRows(
+            ids.map((runId) => ({ runId, kind: 'message', newest: 1 })),
+          )
+        )
+          .map((r): [string, number] => [r.runId, r.seq])
+          .sort();
+      vi.mocked(readAllOffThread).mockClear();
+
+      const first = await read();
+      const offThread = vi.mocked(readAllOffThread).mock.calls.length;
+      const second = await read();
+
+      expect(first).toEqual(ids.map((runId) => [runId, 2]).sort());
+      expect(second).toEqual(first);
+      expect(offThread).toBe(1);
+      expect(readAllOffThread).toHaveBeenCalledTimes(offThread);
+    });
+
     it('takes one role where a window names it, and any role where it names none', async () => {
       await row('run-a', 0, 'message', { text: 'asked' }, 'user');
       await row('run-a', 1, 'message', { text: 'answered' }, 'assistant');
@@ -1382,7 +1556,9 @@ describe('ItemDao (in-memory sqlite)', () => {
           ]),
         ),
       );
-      expect(await statementsOf(() => dao.ownFlowRows(windows))).toBe(4);
+      expect(await statementsOf(() => dao.ownFlowRows(windows))).toBe(
+        Math.ceil(windows.length / 50),
+      );
     });
 
     it('sends no statement for no window', async () => {
@@ -1514,6 +1690,27 @@ describe('ItemDao (in-memory sqlite)', () => {
       });
     });
 
+    it('reads the bumps of a list of threads off the event loop, and those of one announced thread in place', async () => {
+      await runs('run-a', 'run-b');
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'turn_complete',
+        payload: '{}',
+        createdAt: new Date(1_000),
+      });
+      vi.mocked(readAllOffThread).mockClear();
+
+      const list = await dao.runPreviews(['run-a', 'run-b']);
+      const offThread = vi.mocked(readAllOffThread).mock.calls.length;
+      expect(offThread).toBeGreaterThan(0);
+      const one = await dao.runPreviews(['run-a']);
+      expect(readAllOffThread).toHaveBeenCalledTimes(offThread);
+
+      expect(list.get('run-a')?.bumpedAt).toEqual(new Date(1_000));
+      expect(one.get('run-a')).toEqual(list.get('run-a'));
+    });
+
     it('dates a run by its highest seq and skips a soft-deleted newest row', async () => {
       await runs('run-a', 'run-b');
       await dao.create({
@@ -1550,6 +1747,43 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(latest.get('run-a')).toEqual(new Date(2_000));
       expect(latest.get('run-b')).toEqual(new Date(3_000));
+    });
+
+    it('takes the latest time among the newest rows of each kind when the clock went back between them', async () => {
+      const wrote = async (
+        runId: string,
+        rows: readonly [kind: ItemKind, role: string | null, at: number][],
+      ): Promise<void> => {
+        await runs(runId);
+        for (const [seq, [kind, role, at]] of rows.entries()) {
+          await dao.create({
+            runId,
+            seq: seq + 1,
+            kind,
+            role,
+            payload: JSON.stringify({ text: 'x' }),
+            createdAt: new Date(at),
+          });
+        }
+      };
+      await wrote('run-back', [
+        ['message', 'user', 50_000],
+        ['turn_complete', null, 30_000],
+        ['message', 'assistant', 31_000],
+      ]);
+      await wrote('run-forth', [
+        ['message', 'user', 20_000],
+        ['turn_complete', null, 40_000],
+      ]);
+      const expected = { 'run-back': 50_000, 'run-forth': 40_000 };
+
+      const list = await dao.runPreviews(Object.keys(expected));
+
+      for (const [runId, at] of Object.entries(expected)) {
+        expect(list.get(runId)?.bumpedAt, runId).toEqual(new Date(at));
+        const one = await dao.runPreviews([runId]);
+        expect(one.get(runId)?.bumpedAt, runId).toEqual(new Date(at));
+      }
     });
 
     it('bumps a run for what the user writes, a turn ending or a question, and never for agent output', async () => {
@@ -1827,6 +2061,28 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(await dao.searchByText('run-a', ['bloom'], 50)).toHaveLength(1);
     });
+
+    it('reads % and _ as the characters typed', async () => {
+      await indexed('run-a', 0, 'check step 100.');
+      await indexed('run-a', 1, 'progress 100% done');
+      await indexed('run-a', 2, 'stepx100.ts');
+      await indexed('run-a', 3, 'step_100.ts');
+
+      const percent = await dao.searchByText('run-a', ['100%'], 50);
+      const underscore = await dao.searchByText('run-a', ['step_100'], 50);
+
+      expect(percent.map((hit) => hit.seq)).toEqual([1]);
+      expect(underscore.map((hit) => hit.seq)).toEqual([3]);
+    });
+
+    it('reads a backslash as itself', async () => {
+      await indexed('run-a', 0, 'open c:\\temp\\notes');
+      await indexed('run-a', 1, 'open c:temp notes');
+
+      const hits = await dao.searchByText('run-a', ['c:\\temp'], 50);
+
+      expect(hits.map((hit) => hit.seq)).toEqual([0]);
+    });
   });
 
   describe('the timeline pair', () => {
@@ -2020,6 +2276,58 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
   });
 
+  it('reads the rows at the named seqs of several runs, deleted ones left out', async () => {
+    await insert('run-a', 1);
+    await insert('run-a', 4);
+    await insert('run-b', 1);
+    await dao.updateById((await insert('run-b', 2)).id, {
+      deletedAt: new Date(),
+    });
+
+    const rows = await dao.rowsAtSeqsOfRuns([
+      { runId: 'run-a', seqs: [4] },
+      { runId: 'run-b', seqs: [1, 2] },
+      { runId: 'run-c', seqs: [1] },
+    ]);
+
+    expect(
+      [...rows].map(([runId, found]) => [runId, found.map((row) => row.seq)]),
+    ).toEqual([
+      ['run-a', [4]],
+      ['run-b', [1]],
+      ['run-c', []],
+    ]);
+  });
+
+  it("reads each run's push-back rows apart and in seq order, without agent text or a turn's payload", async () => {
+    await dao.create({
+      runId: 'run-a',
+      seq: 3,
+      kind: 'message',
+      role: 'user',
+      payload: '{"text":"no"}',
+    });
+    await insert('run-a', 2, 'turn_complete', '{"usage":{}}');
+    await insert('run-a', 1);
+    await insert('run-a', 4, 'approval_verdict', '{"allow":false}');
+    await insert('run-b', 1, 'turn_complete', '{}');
+
+    const rows = await dao.pushBackRowsOf(['run-a', 'run-b', 'run-c']);
+
+    expect(rows.get('run-a')).toEqual([
+      { seq: 2, kind: 'turn_complete', role: null, payload: '{}' },
+      { seq: 3, kind: 'message', role: 'user', payload: '{"text":"no"}' },
+      {
+        seq: 4,
+        kind: 'approval_verdict',
+        role: null,
+        payload: '{"allow":false}',
+      },
+    ]);
+    expect(rows.get('run-b')).toHaveLength(1);
+    expect(rows.has('run-c')).toBe(false);
+  });
+
   describe('existingSeqs', () => {
     it('answers only the seqs the run holds at or below the snapshot', async () => {
       await insert('run-a', 1);
@@ -2056,6 +2364,17 @@ describe('ItemDao (in-memory sqlite)', () => {
   });
 
   describe('toolCallTimes', () => {
+    it("reads a long thread's tool rows off the event loop, so other requests answer meanwhile", async () => {
+      vi.mocked(readOffThread).mockClear();
+
+      await dao.toolCallTimes('run-a', 3);
+
+      expect(readOffThread).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(readOffThread).mock.calls[0]![1].compile().sql).toMatch(
+        /json_extract/,
+      );
+    });
+
     it('reads the id and name of each tool row up to the snapshot, and nothing it said', async () => {
       await insert(
         'run-a',
@@ -2524,6 +2843,45 @@ describe('ItemDao (in-memory sqlite)', () => {
       );
     });
 
+    it('says whether an agent answered after a row, never counting the user, a failure or a call', async () => {
+      const at = (
+        seq: number,
+        kind: ItemKind,
+        role: string | null,
+        memberId: string | null = null,
+        inCall = '',
+      ): Promise<Item> =>
+        dao.create({
+          runId: 'run-a',
+          seq,
+          kind,
+          role,
+          memberId,
+          inCall,
+          payload: '{}',
+        });
+      const worked = (
+        after: number,
+        memberId: string | null = null,
+      ): Promise<boolean> => dao.agentWorkedAfter('run-a', memberId, after);
+      await at(0, 'message', 'user');
+      await at(1, 'error', null);
+      await at(2, 'turn_cancelled', null);
+      await at(3, 'system', null);
+      await at(4, 'message', 'assistant', 'lead', 'call-1');
+      expect(await worked(-1)).toBe(false);
+      expect(await worked(-1, 'lead')).toBe(false);
+
+      await at(5, 'message', 'assistant');
+      await at(6, 'tool_call', null, 'lead');
+      expect(await worked(4)).toBe(true);
+      expect(await worked(5)).toBe(false);
+      expect(await worked(5, 'lead')).toBe(true);
+      expect(await planOf(() => worked(4))).toMatch(
+        /^SEARCH i0 USING INDEX items_run_id_in_call_kind_seq_index /,
+      );
+    });
+
     it('reads the rail’s kinds through the (run, kind, seq) index and answers them in seq order', async () => {
       await insert('run-a', 0, 'message', '{"text":"a"}');
       await insert('run-a', 1, 'reasoning');
@@ -2549,6 +2907,20 @@ describe('ItemDao (in-memory sqlite)', () => {
         [1, 'reasoning'],
         [3, 'message'],
       ]);
+    });
+
+    it('reads the call results of a seq range through the (run, kind, seq) index', async () => {
+      const { sent, stop } = await recordSentStatements(orm);
+      await dao.callResultSessions('run-a', 0, 2_000);
+      stop();
+
+      const { sql, params } = sent[0]!;
+      const plan = await orm.em
+        .getConnection()
+        .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+      expect(plan.map((step) => step.detail).join(' | ')).toMatch(
+        /^SEARCH items USING INDEX items_run_id_kind_seq_index /,
+      );
     });
 
     it('answers a single kind without repeating a row', async () => {
@@ -2814,7 +3186,9 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
 
     it('answers the busiest groups first, up to the limit', async () => {
+      vi.mocked(readOffThread).mockClear();
       const groups = await dao.toolUsage('run-a', 1);
+      expect(readOffThread).toHaveBeenCalledOnce();
       expect(groups).toEqual([
         {
           memberId: 'eng',
@@ -3790,6 +4164,56 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(times.get('run-chunk')?.get(204)).toEqual(
         new Date('2026-08-10T12:00:00.000Z'),
       );
+    });
+  });
+
+  describe('a read of a whole run', () => {
+    /** A run whose rows lie on both sides of several read windows. */
+    async function longRun(): Promise<number[]> {
+      const seqs = [0, 1_999, 2_000, 2_000, 2_001, 4_000, 6_500];
+      for (const [index, seq] of seqs.entries()) {
+        await insert('run-a', seq, 'message', 'x'.repeat(index + 1));
+      }
+      await insert('run-b', 3_000);
+      return seqs;
+    }
+
+    it('answers every row once and in seq order, rows sharing a seq included', async () => {
+      const seqs = await longRun();
+
+      const all = await dao.getByRun('run-a');
+      const later = await dao.getByRun('run-a', 1_999);
+
+      expect(all.map((row) => row.seq)).toEqual(seqs);
+      expect(new Set(all.map((row) => row.id)).size).toBe(seqs.length);
+      expect(later.map((row) => row.seq)).toEqual(seqs.slice(2));
+      expect(await dao.getByRun('run-a', 6_500)).toEqual([]);
+      expect(await dao.getByRun('no-such-run')).toEqual([]);
+    });
+
+    it('sums the payloads of every window', async () => {
+      await longRun();
+
+      expect(await dao.payloadCharsBetween('run-a', -1, 6_500)).toBe(28);
+      expect(await dao.payloadCharsBetween('run-a', 0, 4_000)).toBe(20);
+    });
+
+    it('lets a waiting request run between its windows', async () => {
+      await longRun();
+      let clock = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => (clock += 60));
+      let answered = false;
+      setImmediate(() => {
+        answered = true;
+      });
+      const pages = dao.pagesByRun('run-a');
+
+      await pages.next();
+      const before = answered;
+      await pages.next();
+      vi.restoreAllMocks();
+
+      expect([before, answered]).toEqual([false, true]);
     });
   });
 

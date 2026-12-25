@@ -1,9 +1,12 @@
 import { useContext } from 'react';
 
 import { ApprovalCard } from '../chats/approval-card';
+import { sendDtoOf } from '../chats/closed-answer';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
+import { ThreadReplyContext } from '../chats/thread-reply';
 import { ThreadRunBindings } from '../chats/thread-run-bindings';
 import { payloadString } from '../chats/transcript-payload';
+import { AnswerRefusalContext } from '../chats/use-question-answers';
 import type { OpenRequest, OpenRequestsState } from './use-open-requests';
 
 export type AnswerRequest = OpenRequestsState['answer'];
@@ -25,6 +28,7 @@ export function RequestCard({
   headline?: React.ReactNode;
 }): React.JSX.Element {
   const reader = useContext(ThreadContextReaderContext);
+  const thread = useContext(ThreadReplyContext);
   const payload = request.item.payload as {
     input?: unknown;
     questions?: unknown;
@@ -42,17 +46,25 @@ export function RequestCard({
       threadText={payloadString(request.item.payload, 'threadText')}
       scriptPurpose={payloadString(request.item.payload, 'scriptPurpose')}
       verdict={null}
+      expired={request.refusal?.closed ?? false}
       runId={request.runId}
-      onRespond={(allow, answer, images, optionId) =>
-        onAnswer(request, allow, answer, images, optionId)
+      onRespond={(...verdict) => onAnswer(request, ...verdict)}
+      onSendAsMessage={
+        thread === null
+          ? undefined
+          : (message) => thread.send(request.runId, sendDtoOf(message))
       }
     />
   );
-  return reader === null ? (
-    card
-  ) : (
-    <ThreadRunBindings reader={reader} threadRunId={request.runId}>
-      {card}
-    </ThreadRunBindings>
+  return (
+    <AnswerRefusalContext.Provider value={request.refusal ?? null}>
+      {reader === null ? (
+        card
+      ) : (
+        <ThreadRunBindings reader={reader} threadRunId={request.runId}>
+          {card}
+        </ThreadRunBindings>
+      )}
+    </AnswerRefusalContext.Provider>
   );
 }

@@ -23,6 +23,20 @@ function mount(element: ReactElement): HTMLDivElement {
   return container;
 }
 
+const described = (
+  description: string | null | undefined,
+): HTMLElement | null =>
+  mount(
+    <LibraryCard
+      label="Open Dev Team"
+      onOpen={() => undefined}
+      top={null}
+      title="Dev Team"
+      description={description}
+      line="3 members"
+    />,
+  ).querySelector<HTMLElement>('[data-slot="library-card-description"]');
+
 describe('LibraryCard', () => {
   it('opens the item from its press, named by its label', () => {
     const onOpen = vi.fn();
@@ -32,7 +46,7 @@ describe('LibraryCard', () => {
         onOpen={onOpen}
         top={null}
         title="Dev Team"
-        description="Plans and builds."
+        line="3 members"
       />,
     );
     const press = host.querySelector<HTMLButtonElement>(
@@ -42,67 +56,26 @@ describe('LibraryCard', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('puts the meter between the description and the footer, and draws no meter row without one', () => {
-    const host = mount(
-      <LibraryCard
-        label="Open Atlas"
-        onOpen={() => {}}
-        top={null}
-        description="Payments."
-        meter={<span>12 tasks</span>}
-        footer="Dev Team"
-      />,
-    );
-    const meter = host.querySelector('[data-slot="library-card-meter"]');
-    expect(meter?.textContent).toBe('12 tasks');
-    expect(meter?.previousElementSibling?.textContent).toBe('Payments.');
-    expect(meter?.nextElementSibling?.textContent).toBe('Dev Team');
-    act(() => root?.unmount());
-
-    const bare = mount(
-      <LibraryCard
-        label="Open Dev Team"
-        onOpen={() => {}}
-        top={null}
-        description={null}
-      />,
-    );
-    expect(bare.querySelector('[data-slot="library-card-meter"]')).toBeNull();
+  it('says what the item is for in at most two lines, the whole of it in the tooltip', () => {
+    const about = 'Plans a change, builds it and reviews it. '.repeat(6).trim();
+    const shown = described(about)!;
+    expect(shown.textContent).toBe(about);
+    expect(shown.title).toBe(about);
+    expect(shown.className).toContain('line-clamp-2');
   });
 
-  it('says No description in the hint colour when there is none', () => {
-    const host = mount(
-      <LibraryCard
-        label="Open Atlas"
-        onOpen={() => {}}
-        top={null}
-        description={null}
-      />,
-    );
-    const line = Array.from(host.querySelectorAll('p')).find(
-      (p) => p.textContent === 'No description',
-    );
-    expect(line?.className).toContain('text-hint');
-    expect(line?.className).toContain('min-h-[36px]');
+  it('keeps the same two lines of room with no description, so a text that comes or goes moves nothing', () => {
+    const classes = described('Plans a change.')!.className;
+    expect(classes).toContain('min-h-[2lh]');
+    for (const blank of ['  ', '', null]) {
+      const empty = described(blank)!;
+      expect(empty.className).toBe(classes);
+      expect(empty.textContent).toBe('');
+      expect(empty.hasAttribute('title')).toBe(false);
+    }
   });
 
-  it('puts the menu in the aside slot, shown only while hovered or focused', () => {
-    const host = mount(
-      <LibraryCard
-        label="Open Docs pair"
-        onOpen={() => {}}
-        top={null}
-        aside={<span data-testid="pill" />}
-        menu={<button type="button">More</button>}
-        description="x"
-      />,
-    );
-    const menu = host.querySelector('[data-slot="library-card-menu"]')!;
-    const pill = host.querySelector('[data-testid="pill"]')!.parentElement!;
-    expect(menu.className).toContain('opacity-0');
-    expect(menu.className).toContain('group-hover/card:opacity-100');
-    expect(pill.className).toContain('group-hover/card:opacity-0');
-    expect(menu.className).toContain('row-start-1');
-    expect(pill.className).toContain('row-start-1');
+  it('keeps no such room on a card that has no description at all', () => {
+    expect(described(undefined)).toBeNull();
   });
 });

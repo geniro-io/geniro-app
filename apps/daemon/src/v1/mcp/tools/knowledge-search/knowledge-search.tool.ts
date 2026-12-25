@@ -33,6 +33,7 @@ export class KnowledgeSearchTool extends KnowledgeMcpTool {
       place,
       read.query.query,
       read.query.limit,
+      read.query.status,
     );
     return this.masked(
       knowledgeSearchResultText(
@@ -42,6 +43,7 @@ export class KnowledgeSearchTool extends KnowledgeMcpTool {
           ...(elsewhere ? [knowledgePlacesLine(place)] : []),
           ...(read.query.query ? [this.knowledge.meaningNote()] : []),
         ].filter((note) => note !== null),
+        read.query.status,
       ),
     );
   }

@@ -11,6 +11,12 @@
  * instead of silently drifting from a hand-written copy.
  */
 
+import {
+  type CommitAttributionSettings,
+  DEFAULT_COMMIT_ATTRIBUTION,
+} from './commit-identity';
+import type { CommitPerson } from './commit-trailers';
+import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
 import type { MenuCommand } from './shortcuts';
@@ -54,6 +60,9 @@ export interface DaemonHandle {
 }
 
 /** One step of the data migration a starting daemon runs before it serves. */
+/** Where one `ensureDaemon` call stands, pushed to every window (`onDaemonStarting`). */
+export type DaemonStartPhase = 'starting' | 'started' | 'failed';
+
 export interface DaemonMigration {
   id: string;
   /** 1-based, among this start's pending migrations. */
@@ -209,6 +218,9 @@ export type ProfileColor = (typeof PROFILE_COLORS)[number];
 
 /** The longest name a browser tab may carry. TWIN: `BROWSER_TAB_NAME_MAX` in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export const BROWSER_TAB_NAME_MAX = 60;
+
+/** The longest name of an unsaved document main takes. An answer it refuses is an answer that never comes, and the quit then goes ahead. */
+export const UNSAVED_EDIT_NAME_MAX = 300;
 
 /** A tab name holds no control or format character, so it stays one plain line wherever it is shown or listed. */
 export const BROWSER_TAB_NAME_PATTERN = /^[^\p{Cc}\p{Cf}]*$/u;
@@ -442,6 +454,9 @@ export const DEFAULT_MEMORY: MemorySettings = {
   nativeMemoryOff: false,
 };
 
+export type { CommitAttributionSettings } from './commit-identity';
+export { DEFAULT_COMMIT_ATTRIBUTION } from './commit-identity';
+
 /** The bridges a code-mode script may call beyond the Geniro tools. */
 export interface CodeModeBridgesSettings {
   /** The `fs` namespace: read, list, glob and grep over the chat's folders. */
@@ -487,6 +502,30 @@ export const DEFAULT_SEMANTIC_SEARCH: SemanticSearchSettings = {
   enabled: false,
   sources: { memory: true, knowledge: true, chats: true },
   chatWindowDays: null,
+};
+
+/**
+ * Dictation into a message field, recognised on this Mac. `mode` is main's to
+ * write: it follows the model on disk (`SpeechModelService`). Desktop only: a
+ * paired device dictates with its own keyboard.
+ */
+export interface VoiceInputSettings {
+  mode: VoiceInputMode;
+  language: VoiceInputLanguage;
+  /** Null records from the system's own choice. */
+  microphoneId: string | null;
+  /** What the microphone was called when picked, to name it while it is unplugged. */
+  microphoneName: string | null;
+  /** Names and terms to spell this way. */
+  words: string[];
+}
+
+export const DEFAULT_VOICE_INPUT: VoiceInputSettings = {
+  mode: 'offer',
+  language: 'auto',
+  microphoneId: null,
+  microphoneName: null,
+  words: [],
 };
 
 /** Whether a thread is reflected on when it is archived: never, or automatically. */
@@ -822,6 +861,15 @@ export interface Settings {
   knowledge: KnowledgeSettings;
   /** Whether search also matches by meaning. See {@link SemanticSearchSettings}. */
   semanticSearch: SemanticSearchSettings;
+  /** Dictation. See {@link VoiceInputSettings}. */
+  voiceInput: VoiceInputSettings;
+  /**
+   * How team members mark the commits their agents make, and the templates of
+   * the name and address. Pushed to the daemon with the app settings copy; a
+   * team run snapshots it when it is created, under a project's or a team's own
+   * mode. TWIN of the daemon's `CommitAttributionSettingsSchema`.
+   */
+  commitAttribution: CommitAttributionSettings;
   /**
    * When the daemon warns about a thread's processes eating memory, the system
    * running short of memory, or the Data volume running short of space. Owned
@@ -1115,6 +1163,7 @@ export function runSettingsOf(
 /** The setting objects {@link GeniroApi.patchSettings} merges one level deep. */
 export const NESTED_SETTINGS_KEYS = [
   'codeModeBridges',
+  'commitAttribution',
   'memory',
   'knowledge',
   'lessons',
@@ -1182,6 +1231,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lessons: DEFAULT_LESSONS,
   knowledge: DEFAULT_KNOWLEDGE,
   semanticSearch: DEFAULT_SEMANTIC_SEARCH,
+  voiceInput: DEFAULT_VOICE_INPUT,
+  commitAttribution: DEFAULT_COMMIT_ATTRIBUTION,
   resourceAlerts: DEFAULT_RESOURCE_ALERTS,
   archiveRetentionDays: null,
   toolCallLogRetentionDays: DEFAULT_TOOL_CALL_LOG_RETENTION_DAYS,
@@ -1297,6 +1348,33 @@ export interface SearchModelState {
   systemVersion: string | null;
   modelBytes: number;
 }
+
+/**
+ * What the speech model is doing, pushed at every window on every change.
+ * `receivedBytes` is set while bytes move, `reason` only in `failed`, and
+ * `modelBytes` is what the installed model takes on disk, 0 when there is none,
+ * and `leftoverBytes` what an unfinished update keeps beside it for the next try.
+ * `totalBytes` is the size of the model this build pins.
+ */
+export interface SpeechModelState {
+  phase: 'absent' | 'downloading' | 'checking' | 'ready' | 'failed';
+  receivedBytes: number;
+  totalBytes: number;
+  reason: SearchModelFailureReason | null;
+  modelBytes: number;
+  leftoverBytes: number;
+  /** Set while dictation runs on another model than this build pins; `phase` stays `ready` throughout. */
+  update: SpeechModelUpdate | null;
+}
+
+export interface SpeechModelUpdate {
+  phase: 'available' | 'downloading' | 'checking' | 'failed';
+  receivedBytes: number;
+  reason: SearchModelFailureReason | null;
+}
+
+/** What macOS says about Geniro and the microphone. */
+export type MicrophoneAccess = 'granted' | 'denied' | 'not-determined';
 
 export const UPDATE_CHANNELS = ['stable', 'beta'] as const;
 
@@ -1651,12 +1729,24 @@ export interface CliAccount {
   plan: string | null;
 }
 
+/**
+ * Said in place of "Not installed" of an installed CLI whose command another
+ * program now answers to, so its row offers a reinstall. Backticks in `text`
+ * mark code.
+ */
+export interface CliNotice {
+  label: string;
+  text: string;
+}
+
 /** Result of probing the host for a single CLI agent. */
 export interface CliDetection {
   kind: CliKind;
   /** True when the binary was located and reported a version. */
   found: boolean;
-  /** Absolute path to the resolved binary, when found. */
+  /** Set only while `found` is false and there is more to say than that. */
+  notice?: CliNotice;
+  /** Absolute path of the program, kept when it reported no version; null when this Mac has none. */
   path: string | null;
   /** Version string the binary reported, when found. */
   version: string | null;
@@ -1848,6 +1938,50 @@ export interface GitChanges {
    * upstream base, the fork point or HEAD. Null when the list could not be read.
    */
   baseSha: string | null;
+  /**
+   * The thread's open pull request this folder is checked out on, when the
+   * list is measured from where that pull request starts — so the list is that
+   * pull request's changes as this Mac holds them. Null otherwise.
+   */
+  pullRequest: GitChangesPullRequest | null;
+}
+
+export interface GitChangesPullRequest {
+  repository: string;
+  headRefName: string;
+}
+
+/** How a commit's signature read (`%G?`): `none` unsigned, `unknown` signed but not checked here. */
+export type CommitSignature = 'good' | 'bad' | 'unknown' | 'none';
+
+/** One commit as the commits list draws it. */
+export interface CommitEntry {
+  sha: string;
+  authorName: string;
+  authorEmail: string;
+  /** ISO time the commit was made (the committer's date). */
+  committedAt: string;
+  subject: string;
+  /** The `Co-authored-by` lines with an address, in order: a CLI's model line included. */
+  coAuthors: CommitPerson[];
+  /** The `Geniro-Agent` line's value, when the member's commits carry one. */
+  agentLine: string | null;
+  signature: CommitSignature;
+}
+
+/** The most commits one listing returns; past it {@link CommitList.truncated} is set. */
+export const COMMITS_MAX = 500;
+
+export interface CommitList {
+  commits: CommitEntry[];
+  truncated: boolean;
+  unavailableReason: string | null;
+}
+
+/** A hosted pull request's commits, read through the user's `gh` or `glab`. */
+export interface PullRequestCommits extends CommitList {
+  ref: PullRequestRef;
+  access?: PullRequestAccess;
 }
 
 /** The most lines one {@link GeniroApi.readFileLines} call returns. */
@@ -1933,6 +2067,33 @@ export type TaskRunStartResult =
   { ok: true } | { ok: false; error: string; detail?: string };
 
 /**
+ * Where a Run press on a board card would start it, and what the presser should
+ * know before that. TWIN PARSER: `TaskWorkplaceSchema` in
+ * `apps/daemon/src/v1/tasks/tasks.types.ts`, plus what git says of the folder.
+ */
+export interface TaskStartPlace {
+  /** A worktree of its own, its folder's current checkout, or the thread the card is attached to. */
+  place: 'worktree' | 'checkout' | 'thread';
+  folder: string;
+  repository: boolean;
+  branch: string | null;
+  /** The branch out there is a main one, where the agent leaves its changes uncommitted. */
+  mainBranch: boolean;
+  /** The other threads at work in that checkout; always empty for the other places. */
+  workingThreads: {
+    runId: string;
+    title: string | null;
+    taskIdentifier: string | null;
+  }[];
+  /** Files of that checkout with uncommitted changes, untracked ones included; null when git could not say. */
+  changedFiles: number | null;
+}
+
+/** {@link TaskStartPlace}, or the sentence saying why it could not be read. */
+export type TaskStartPlaceResult =
+  { ok: true; place: TaskStartPlace } | { ok: false; error: string };
+
+/**
  * What became of a finished card's worktree.
  *
  * Two facts rather than one, because "kept" has two causes a caller may want
@@ -1950,7 +2111,10 @@ export interface TaskWorktreeSettleResult {
 export interface BranchSwitchResult {
   ok: boolean;
   branch: string | null;
-  /** Why the switch was refused or failed; null on success. */
+  /**
+   * Why the switch was refused or failed. On success null, or what went wrong
+   * after the branch moved: the repository's own post-checkout hook.
+   */
   error: string | null;
   /**
    * The switch was REFUSED over uncommitted work, rather than having failed.
@@ -2000,7 +2164,7 @@ export interface BranchCarryResult {
   ok: boolean;
   /** The branch now checked out, or null when the folder is no repository. */
   branch: string | null;
-  /** git's own first line when it refused; null on success. */
+  /** git's own first line when it refused; on success as {@link BranchSwitchResult.error}. */
   error: string | null;
   /** As {@link BranchPullResult.stashLeft}. */
   stashLeft: string | null;
@@ -2144,9 +2308,26 @@ export interface PullRequestRefResult {
   pullRequest: PullRequestInfo | null;
   /** Set when `pullRequest` is null because a CLI, a login or access was missing. */
   access?: PullRequestAccess;
+  /**
+   * Set when the host was asked and gave no answer: its request limit was spent
+   * (`rate-limit`), the query failed (`failed`) or the host answered that no such
+   * pull request exists (`not-found`, never beside a `pullRequest`); `pending` is
+   * the renderer's own mark for one not asked about yet. Beside a `pullRequest`
+   * it is the last state read, which the latest read could not refresh.
+   */
+  unread?: PullRequestUnread;
 }
 
+export type PullRequestUnread =
+  'pending' | 'rate-limit' | 'failed' | 'not-found';
+
 export const MAX_PULL_REQUEST_CHANGES = 20;
+
+/**
+ * How many pull requests one resolve may be asked about. The renderer asks
+ * about a longer list in parts of this size.
+ */
+export const MAX_PULL_REQUEST_REFS = 500;
 
 export interface PullRequestChanges {
   ref: PullRequestRef;
@@ -2279,6 +2460,10 @@ export interface OnboardingInput {
 export type FinderOutcome =
   { shown: 'opened' | 'revealed' } | { shown: null; reason: string };
 
+/** What opening a text file in the user's text editor did, or why it opened nothing. */
+export type TextEditorOutcome =
+  { opened: true } | { opened: false; reason: string };
+
 /**
  * The typed API surface the preload exposes on `window.geniro`. The renderer
  * never touches Node or Electron directly — every privileged action is one of
@@ -2317,6 +2502,8 @@ export interface GeniroApi {
     isPackaged: boolean;
     /** The version this process runs, whatever an update has staged on disk. */
     appVersion: string;
+    /** The launch id a stand script gave this app (`main/stand-launch.ts`); null in a user's app. */
+    standLaunch: string | null;
   }>;
   /** Daemon connection handle (host + port + token) for opening an authed WS. */
   getDaemonHandle(): Promise<DaemonHandle | null>;
@@ -2333,6 +2520,11 @@ export interface GeniroApi {
   ensureDaemon(): Promise<DaemonHandle>;
   /** Subscribe to daemon restarts that rotate the loopback handle/token. */
   onDaemonRestarted(listener: (handle: DaemonHandle) => void): () => void;
+  /**
+   * Subscribe to every `ensureDaemon` call, whichever window or paired device
+   * asked: `starting` when it begins, then `started` or `failed`.
+   */
+  onDaemonStarting(listener: (phase: DaemonStartPhase) => void): () => void;
   /**
    * Subscribe to the data migration a starting daemon reports, step by step,
    * and null once that start has settled.
@@ -2360,6 +2552,11 @@ export interface GeniroApi {
    * answer {@link lineMeasurementsFlushed} with the id it was asked under (`main/line-measurement-flush.ts`).
    */
   onFlushLineMeasurements(listener: (requestId: string) => void): () => void;
+  /**
+   * A quit or a reload is about to take this window: write the edits it holds, then answer
+   * {@link editsSaved} with the id it was asked under (`main/unsaved-edits.ts`).
+   */
+  onSaveEdits(listener: (requestId: string) => void): () => void;
   /**
    * The settings file was just written — by any window or a paired phone. No
    * payload: a view that shows figures derived from settings re-reads them.
@@ -2495,6 +2692,24 @@ export interface GeniroApi {
   deleteSearchModel(): Promise<SearchModelState>;
   /** Post the banner for a failed download. Main shows it only if the user has notifications on. */
   notifySearchModelFailed(reason: SearchModelFailureReason): Promise<void>;
+  /** The speech model's state, for a screen that just mounted. */
+  getSpeechModelState(): Promise<SpeechModelState>;
+  /** Subscribe to speech-model state changes. */
+  onSpeechModelState(listener: (state: SpeechModelState) => void): () => void;
+  /** Turn voice input on or off. Off keeps the model on disk; on downloads nothing. */
+  setVoiceInputEnabled(enabled: boolean): Promise<Settings>;
+  /** Download the speech model, or resume a failed download. */
+  downloadSpeechModel(): Promise<SpeechModelState>;
+  /** Download the model this build pins while dictation goes on with the one on disk. */
+  updateSpeechModel(): Promise<SpeechModelState>;
+  /** Stop the download and delete its partial files. */
+  cancelSpeechModelDownload(): Promise<SpeechModelState>;
+  /** Delete every speech model on disk. */
+  deleteSpeechModel(): Promise<SpeechModelState>;
+  /** Ask macOS for the microphone; it shows its own question only the first time. */
+  askMicrophoneAccess(): Promise<MicrophoneAccess>;
+  /** Open the macOS Microphone privacy pane. */
+  openMicrophoneSettings(): Promise<void>;
   /** Read a folder's git state (repo? branch? branches? dirty?). */
   getGitInfo(dir: string): Promise<GitInfo>;
   /**
@@ -2556,6 +2771,8 @@ export interface GeniroApi {
   ): Promise<ChangesTotals | ChangesBaseUnreachable | null>;
   /** Answer a quit-time {@link onFlushLineMeasurements}: this window has posted what it was holding. */
   lineMeasurementsFlushed(requestId: string): Promise<void>;
+  /** Answer {@link onSaveEdits}: this window has written its edits, all but the documents `unsaved` names, each in at most {@link UNSAVED_EDIT_NAME_MAX} characters. */
+  editsSaved(requestId: string, unsaved: string[]): Promise<void>;
   /**
    * Open the user's own terminal on a command — the handoff out of geniro.
    * Takes the command as DATA (never a shell string) so nothing here has to
@@ -2664,13 +2881,17 @@ export interface GeniroApi {
     /** The column the presser saw the card in; a start against a moved card loses. */
     from: string;
     prompt?: string;
+    /** The presser was shown what {@link getTaskStartPlace} warns of and starts it anyway. */
+    confirmed?: boolean;
   }): Promise<TaskRunStartResult>;
+  /** Where a Run press would start the card now, and whether its checkout is free. */
+  getTaskStartPlace(taskId: string): Promise<TaskStartPlaceResult>;
   /**
-   * Take down the worktree a task was given, keeping its BRANCH.
+   * Take down the worktree of a DELETED task, keeping its BRANCH.
    *
    * Answers false when this app never made one for that task — the caller
    * cannot name a path, only a task, so nothing outside the registry is
-   * reachable from here.
+   * reachable from here — and while an agent still works in it.
    */
   pruneTaskWorktree(taskId: string): Promise<boolean>;
   /**
@@ -2682,7 +2903,7 @@ export interface GeniroApi {
    * the worktree instead — the branch is the only place the work would
    * survive, so nothing is removed until it is on there.
    *
-   * Separate from `pruneTaskWorktree`, the failed-start and card-delete path,
+   * Separate from `pruneTaskWorktree`, the card-delete path,
    * which must never commit: it removes only a clean tree, and the only
    * changes in that directory would be the user's own.
    */
@@ -2692,6 +2913,8 @@ export interface GeniroApi {
    * for a schedule just saved or run by hand.
    */
   nudgeSchedules(): Promise<void>;
+  /** Sweeps the autopilot's armed projects now rather than at its next tick. */
+  nudgeAutopilot(): Promise<void>;
   /**
    * Settings → Storage: size the data folder's entries the daemon did not
    * claim (its `unclaimed` answer) — the task worktrees one by one, the
@@ -2736,6 +2959,16 @@ export interface GeniroApi {
     refs: readonly PullRequestRef[],
   ): Promise<PullRequestChanges[]>;
   /**
+   * The commits a folder holds past `baseSha` (the base its changes are
+   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only;
+   * never rejects.
+   */
+  listCommits(dir: string, baseSha: string): Promise<CommitList>;
+  /** A hosted pull request's commits, one entry per ref, in order; never rejects. */
+  getPullRequestCommits(
+    refs: readonly PullRequestRef[],
+  ): Promise<PullRequestCommits[]>;
+  /**
    * Show one of the daemon's own files in Finder — the debug log.
    *
    * Deliberately narrow: it REVEALS (selects in a file manager) rather than
@@ -2753,6 +2986,11 @@ export interface GeniroApi {
    * revealed, so nothing is ever launched. Desktop only.
    */
   showInFinder(path: string): Promise<FinderOutcome>;
+  /**
+   * Open a text file an agent named in the user's default text editor
+   * (`open -t`), so nothing it holds is run. Desktop only.
+   */
+  openInTextEditor(path: string): Promise<TextEditorOutcome>;
   /**
    * Toggle Chrome DevTools on this window — the same Elements / Console /
    * Network panels a browser gives you, because the renderer IS a browser.
@@ -2892,8 +3130,10 @@ export interface GeniroApi {
   ): Promise<void>;
   /** A still of the chat's active tab as a data URL, shown while an overlay covers the pane. */
   browserCapture(runId: string): Promise<string | null>;
-  /** Give the chat's active tab the keyboard: the user clicked the still that stood in for it. */
+  /** Give the chat's active tab the keyboard: the user opened an address in it or clicked the still that stood in for it. */
   browserFocus(runId: string): Promise<void>;
+  /** The chat whose browser the user is in, in this window; null once they turn to anything else. */
+  browserPaneInUse(runId: string | null): Promise<void>;
   /** Close a deleted or archived chat's tabs and clear its cookies. */
   browserForgetRun(runId: string): Promise<void>;
   /** Stop the agent operation running on a tab. */
@@ -2906,6 +3146,8 @@ export interface GeniroApi {
   ): Promise<void>;
   /** Run one agent operation the daemon relayed (`browser_request`); answers its `browser_reply`. */
   browserAgentRequest(request: unknown): Promise<unknown>;
+  /** End a relayed operation the daemon gave up on (`browser_cancel`). */
+  browserAgentCancel(id: string): Promise<void>;
   onBrowserState(listener: (event: BrowserStateEvent) => void): () => void;
   /**
    * The absolute path of a file the OS handed the renderer — a paste, a drop.
@@ -2985,6 +3227,8 @@ export interface AppStorageUsage {
   appData: AppStorageEntry[];
   /** The downloaded search model folder, or null when none is on disk. */
   searchModel: AppStorageEntry | null;
+  /** The downloaded speech model folder, or null when none is on disk. */
+  speechModel: AppStorageEntry | null;
 }
 
 /** What a Remove press did to one worktree. */
@@ -3001,11 +3245,13 @@ export const IPC = {
   ensureDaemon: 'geniro:ensureDaemon',
   onDaemonRestarted: 'geniro:onDaemonRestarted',
   onDaemonMigrating: 'geniro:onDaemonMigrating',
+  onDaemonStarting: 'geniro:onDaemonStarting',
   onClearAgentCaches: 'geniro:onClearAgentCaches',
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',
   onMenuCommand: 'geniro:onMenuCommand',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
+  onSaveEdits: 'geniro:onSaveEdits',
   onSettingsChanged: 'geniro:onSettingsChanged',
   pickProjectFolder: 'geniro:pickProjectFolder',
   pickAgentBinary: 'geniro:pickAgentBinary',
@@ -3041,6 +3287,15 @@ export const IPC = {
   updateSearchModel: 'geniro:updateSearchModel',
   deleteSearchModel: 'geniro:deleteSearchModel',
   notifySearchModelFailed: 'geniro:notifySearchModelFailed',
+  getSpeechModelState: 'geniro:getSpeechModelState',
+  onSpeechModelState: 'geniro:onSpeechModelState',
+  setVoiceInputEnabled: 'geniro:setVoiceInputEnabled',
+  downloadSpeechModel: 'geniro:downloadSpeechModel',
+  updateSpeechModel: 'geniro:updateSpeechModel',
+  cancelSpeechModelDownload: 'geniro:cancelSpeechModelDownload',
+  deleteSpeechModel: 'geniro:deleteSpeechModel',
+  askMicrophoneAccess: 'geniro:askMicrophoneAccess',
+  openMicrophoneSettings: 'geniro:openMicrophoneSettings',
   getGitInfo: 'geniro:getGitInfo',
   getGitStamp: 'geniro:getGitStamp',
   getGitHead: 'geniro:getGitHead',
@@ -3049,10 +3304,13 @@ export const IPC = {
   listWorktrees: 'geniro:listWorktrees',
   getChangesTotals: 'geniro:getChangesTotals',
   lineMeasurementsFlushed: 'geniro:lineMeasurementsFlushed',
+  editsSaved: 'geniro:editsSaved',
   startTaskRun: 'geniro:startTaskRun',
+  getTaskStartPlace: 'geniro:getTaskStartPlace',
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
   nudgeSchedules: 'geniro:nudgeSchedules',
+  nudgeAutopilot: 'geniro:nudgeAutopilot',
   openInTerminal: 'geniro:openInTerminal',
   terminalCreate: 'geniro:terminalCreate',
   terminalWrite: 'geniro:terminalWrite',
@@ -3070,8 +3328,11 @@ export const IPC = {
   carryChangesToBranch: 'geniro:carryChangesToBranch',
   getPullRequestsByRef: 'geniro:getPullRequestsByRef',
   getPullRequestChanges: 'geniro:getPullRequestChanges',
+  listCommits: 'geniro:listCommits',
+  getPullRequestCommits: 'geniro:getPullRequestCommits',
   revealPath: 'geniro:revealPath',
   showInFinder: 'geniro:showInFinder',
+  openInTextEditor: 'geniro:openInTextEditor',
   getAppStorage: 'geniro:getAppStorage',
   removeStorageWorktree: 'geniro:removeStorageWorktree',
   clearBrowserCache: 'geniro:clearBrowserCache',
@@ -3102,10 +3363,12 @@ export const IPC = {
   browserAnswerAuth: 'geniro:browserAnswerAuth',
   browserCapture: 'geniro:browserCapture',
   browserFocus: 'geniro:browserFocus',
+  browserPaneInUse: 'geniro:browserPaneInUse',
   browserForgetRun: 'geniro:browserForgetRun',
   browserStopAgent: 'geniro:browserStopAgent',
   browserLabelTab: 'geniro:browserLabelTab',
   browserAgentRequest: 'geniro:browserAgentRequest',
+  browserAgentCancel: 'geniro:browserAgentCancel',
   onBrowserState: 'geniro:onBrowserState',
 } as const satisfies Record<
   Exclude<keyof GeniroApi, PreloadLocalMethod>,

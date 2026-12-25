@@ -280,7 +280,7 @@ function GlobalServers({
         <SettingsGroup
           title="Needs you"
           count={needs.length}
-          hint="Servers that wait on you before an agent can use them.">
+          help="Servers that wait on you before an agent can use them.">
           <SettingsList aria-label="Servers that need you">
             {needs.map((server) => (
               <McpRegistryRow
@@ -321,7 +321,7 @@ function GlobalServers({
               : 'Servers'
           }
           count={ready.length === 0 ? null : ready.length}
-          hint="Servers every project gets, unless one switches it off. Open one for its details."
+          help="Servers every project gets, unless one switches it off. Open one for its details."
           actions={
             <>
               {list.length === 0 ? null : (
@@ -343,8 +343,9 @@ function GlobalServers({
             <EmptyState
               icon={<Plug className="size-[18px]" />}
               heading="No servers yet">
-              Add one, or move one your CLIs already run, and every agent can
-              use it, whatever its CLI.
+              {remote
+                ? 'Add or move servers in Geniro on your Mac, and every agent can use them, whatever its CLI.'
+                : 'Add one, or move one your CLIs already run, and every agent can use it, whatever its CLI.'}
             </EmptyState>
           ) : ready.length === 0 ? null : (
             <SettingsList aria-label="Ready servers">

@@ -1,6 +1,7 @@
 import { User } from 'lucide-react';
 import {
   Fragment,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,6 +9,7 @@ import {
   useState,
 } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   RunWaterfallDto,
   RunWaterfallLane,
@@ -547,6 +549,7 @@ function LaneTrack({
   onMove: (pct: number | null) => void;
   atOf: (pct: number | null) => string;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const colour = categoryToken(index);
   const laneName = lane.memberId ?? 'agent';
   const path = data.criticalPath;
@@ -598,7 +601,13 @@ function LaneTrack({
           clientY: event.clientY,
           title: laneName,
           rows: [
-            { label: 'agent', value: lane.agentKind ?? '—' },
+            {
+              label: 'agent',
+              value:
+                lane.agentKind === null || lane.agentKind === undefined
+                  ? '—'
+                  : agentShortName(identities, lane.agentKind),
+            },
             {
               label: 'tools',
               value: toolsCaption(lane.toolCalls, lane.delegateToolCalls),

@@ -10,6 +10,7 @@ import {
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import type { UntrustedFolder } from '../../agents/adapters/adapter.types';
 import type {
+  AwaitCollectedPayload,
   CallActivity,
   CallNoticeRowWire,
   CallResultPayload,
@@ -31,10 +32,13 @@ import {
   callNumber,
   RESTART_CONTINUED_KEY,
 } from '../../agents/utils/call-seed';
+import { callTitleFromMessage } from '../../agents/utils/call-title';
 import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
+  CallAgentAnswer,
   CalleeActivityWire,
   CalleePoolPlan,
   CalleeTurnOutcome,
@@ -49,6 +53,7 @@ import type {
   ResetWakeHooks,
   RunCallCapability,
   TeamMember,
+  WakeResults,
 } from '../teams.types';
 import {
   conversationStartMember,
@@ -71,7 +76,10 @@ import {
   stalledCallPrompt,
 } from '../utils/call-activity';
 import { readCallFolder } from '../utils/call-folder';
-import { calleeFailedEnvelopeError } from '../utils/callee-failure';
+import {
+  calleeFailedEnvelopeError,
+  calleeFailedSummary,
+} from '../utils/callee-failure';
 import {
   PUBLISHED_ACTIONS_NOTE,
   PUBLISHED_PAGES_NOTE,
@@ -91,8 +99,10 @@ import {
   promptCacheStanding,
   statedPercent,
 } from '../utils/prompt-cache-standing';
-import { resetInstantFrom } from '../utils/reset-instant';
-import { resetWakePrompt } from '../utils/reset-wake-prompt';
+import { resetClock, resetInstantFrom } from '../utils/reset-instant';
+import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
+import { sharedFolderNote } from '../utils/shared-folder';
+import { wakeResultsText } from '../utils/wake-results';
 import { PoolCooldowns, type PoolSite } from './pool-cooldowns.store';
 
 /** The run has no live call surface — reused by call_agent and await_agent. */
@@ -156,19 +166,6 @@ const STOPPING = Symbol('await-stopping');
 type WaitRelease = typeof INTERRUPTED | typeof STOPPING;
 
 /**
- * The share of a caller CLI's tool-call deadline (`AdapterConfig.mcp.
- * toolCallDeadlineMs`) one wait may take; the rest is margin for the answer to
- * travel back before the client gives up on the request carrying it.
- *
- * A wait that outlives that deadline is worse than a short one: the model is
- * handed the CLI's own timeout error, while this side still holds a waiter for
- * a reply nobody will read — a question parked meanwhile was handed to it,
- * marked delivered and failed QUESTION_TIMEOUT unseen. 0.8 of claude's 300s is
- * the 240s `MAX_AWAIT_TIMEOUT_MS` already measured safe; of cursor's 60s, 48s.
- */
-const WAIT_CEILING_FRACTION = 0.8;
-
-/**
  * The title of the call that picks a callee back up in its own conversation
  * when calls it made come back after its own call ended — see
  * `CallBroker.startOwnerTurn`. Shown on that call's card, under the caller it
@@ -181,7 +178,7 @@ const PICKED_BACK_UP_TITLE =
 function syncOutlastedNote(callId: string): string {
   return (
     `This call is still running — it outlasted how long one tool call can stay open for you, so it continues as an async call. ` +
-    `Nothing was cancelled: keep working or end your turn, and collect it with await_agent(call_id: '${callId}').`
+    `Nothing was cancelled: end your turn and its result comes to you when it finishes, or keep working and collect it with await_agent(call_id: '${callId}').`
   );
 }
 
@@ -191,12 +188,24 @@ const USER_MESSAGE_NOTE =
   'Read it and respond to it first. Your calls are untouched and still running: collect them with await_agent afterwards ' +
   '(if you have already answered that message, simply wait again).';
 
+/** What a wait on a report that rides a message of geniro's is answered with. */
+const IN_MESSAGE_NOTE =
+  'It has finished, and its result comes to you in a message from geniro: read it there if you have it, else go on with other work or end your turn. Do not wait for it here.';
+
 /** What a caller released by {@link STOPPING} is told to do next. */
 const DAEMON_STOPPING_NOTE =
   'geniro is shutting down, so this wait ended early. Nothing was cancelled: end your turn — ' +
   'when geniro starts again it tells you what became of your calls.';
 
-interface AsyncCallEntry {
+/**
+ * One report a call owes its caller: its own result, or what its callee
+ * reported by itself after the call had returned. Each is told, handed over and
+ * collected apart, so none is lost behind another or given twice.
+ */
+interface CallReport {
+  /** The call's id for its own result; a later report has an id of its own. */
+  id: string;
+  callId: string;
   /**
    * The caller that started the call — only it may collect the result. A
    * caller KEY (`utils/caller-key.ts`): a member in one conversation, never a
@@ -212,15 +221,23 @@ interface AsyncCallEntry {
   calleeId: string;
   settled: Promise<CallEnvelope>;
   /**
-   * Whether the caller has been WOKEN to collect this result — once per call,
-   * for the reason {@link ParkedQuestion.ownerTold} is once per question.
+   * Whether the caller has been WOKEN with this report — once, for the reason
+   * {@link ParkedQuestion.ownerTold} is once per question, unless the wake
+   * ended before its caller took it ({@link WakeResults.returned}).
    */
   told: boolean;
+  /** A wake that starts a turn carries it: nothing else hands it over until that ended. */
+  inFlight: boolean;
   /** How the call ended, once its callee settled — what the caller's card of it shows. */
   outcome?: CallSettleOutcome;
-  /** The result is the callee's report from after the call returned (`CallBroker.noteLateReport`). */
-  later?: true;
 }
+
+/**
+ * Wakes in a row that ended before their conversation took the results they
+ * carried: at this many geniro starts it for them no more until a turn of it
+ * reads its prompt, so two failures never wake each other without end.
+ */
+const UNREAD_WAKES_MAX = 2;
 
 /** A call its caller stopped itself, once the stopped turn has settled: what the caller collects of it. */
 interface OwnCancellation {
@@ -294,6 +311,13 @@ export interface OpenToolCall {
 
 interface ActiveCall {
   calleeId: string;
+  /** What a later call sharing its folder is told: who it is, and the run's subfolder. */
+  calleeName: string;
+  folder: string | null;
+  /** Its turn slot is its own and its turn is starting or has run. */
+  started: boolean;
+  /** What it was told at that start about calls already in its checkout. */
+  sharedFolder: string | null;
   /** The caller that started the call — only it may answer or collect. A caller key. */
   owner: string;
   depth: number;
@@ -366,6 +390,8 @@ interface ActiveCall {
   pendingMessages: string[];
   /** Messages in a held wake's prompt, awaiting evidence that the CLI took it. */
   wakingMessages: string[];
+  /** The results in the call's wake prompt, collected once its CLI took it. */
+  wakingResults: WakeResults | null;
   messageRetry: NodeJS.Timeout | null;
   /**
    * Whether the transcript has ALREADY been told this call went quiet.
@@ -420,9 +446,10 @@ interface ActiveCall {
   /**
    * The prompt a DEFERRED question's outcome continues the callee with, kept
    * while its turn is still running and handed over the moment the call is
-   * held — or null when nothing is owed.
+   * held — or null when nothing is owed. `question` is what the caller
+   * answered, for a call that ends before the callee could be continued.
    */
-  answerOwed: string | null;
+  answerOwed: { prompt: string; question: string | null } | null;
   /**
    * The call its OWNER was answering when it made this one, or null for a call
    * made from a member's own conversation. A conversation outlives its calls — a
@@ -444,6 +471,8 @@ interface ActiveCall {
    * the caller a partial answer as completed.
    */
   cancelledOwing: boolean;
+  /** What the callee's process reported by itself since its last turn ended, or null. */
+  stretchReport: string | null;
   /**
    * How many calls the transcript last said this HELD call waits for, so the
    * card's count follows them down as they finish — written again only when
@@ -527,6 +556,13 @@ interface ThreadRecord {
   folder: string | null;
 }
 
+interface OpenedCall {
+  callId: string;
+  call: ActiveCall;
+  calleeId: string;
+  mode: CallMode;
+}
+
 interface RunCallState {
   /** The run this state belongs to — what a clock re-armed from a helper names. */
   runId: string;
@@ -534,12 +570,14 @@ interface RunCallState {
   callSeq: number;
   /** Live callee turns keyed by call id. */
   activeCalls: Map<string, ActiveCall>;
-  /** Results retained until their caller collects them via await_agent. */
-  pendingAsync: Map<string, AsyncCallEntry>;
+  /** Reports retained until their caller collects them, via await_agent or a wake it took, oldest first. */
+  pendingReports: Set<CallReport>;
+  /** Wakes whose results went unread in a row, by conversation — see {@link UNREAD_WAKES_MAX}. */
+  unreadWakes: Map<string, number>;
   /**
    * Waits on a COLLECTED call whose callee works on by itself, keyed by call
    * id: each resolves when that call's later report lands
-   * ({@link CallBroker.noteLateReport}). Carried like `pendingAsync`.
+   * ({@link CallBroker.noteLateReport}). Carried like `pendingReports`.
    */
   laterReportWaiters: Map<string, Set<() => void>>;
   /**
@@ -559,6 +597,12 @@ interface RunCallState {
   /** Failed calls {@link CallBroker.callAgain} has repeated. */
   madeAgain: Set<string>;
   /**
+   * The callee and folder whose last call its CLI refused for an untrusted
+   * folder, keyed by {@link trustBlockKey}: a new call there would only be
+   * refused again, so it waits for the user's trust press or the next pass.
+   */
+  trustBlocked: Map<string, { callId: string; path: string }>;
+  /**
    * Each callee conversation's newest call, recorded when the call opens —
    * where a page or button its callee publishes after that call settled is
    * named from ({@link CallBroker.callToNoteOn}). Kept apart from `threads`
@@ -572,7 +616,7 @@ interface RunCallState {
    * result died with that daemon, and the refusal says so.
    */
   seededCallSeq: number;
-  /** Calls whose result `await_agent` already handed over, refused as such. */
+  /** Calls whose result their caller already has, refused as such. */
   collectedCalls: Set<string>;
   /**
    * What each caller is blocked on right now, as a set of names (caller key →
@@ -662,6 +706,7 @@ interface RunCallState {
 /** A fired reset waiting for its owner's conversation — see `pendingResetDeliveries`. */
 interface PendingResetDelivery {
   calls: readonly WakeResult[];
+  ownTurn: boolean;
   resetsAt: string;
   instant: number;
 }
@@ -696,35 +741,66 @@ interface WakeAsked extends WakeQuestion {
 interface WakeFinished extends WakeResult {
   calleeNodeId: string;
   outcome: CallSettleOutcome | null;
+  /** What the wake hands over of the call, oldest first. */
+  reports: readonly CallReport[];
 }
+
+/** What a cancelled call says when nobody gave a reason. TWIN of the renderer's `NO_STOP_REASON` (`chats/call-error.ts`). */
+const CALLEE_CANCELLED_ERROR =
+  'CALLEE_CANCELLED: the callee turn was cancelled';
 
 /** How a settled call ended, as its caller's transcript tells it. */
 interface CallSettleOutcome {
   status: CalleeTurnOutcome['status'];
   /** The start of the callee's answer, only when it completed. */
   result: string | null;
+  /** Why it did not complete, as the caller's envelope words it less what it tells the caller to do next; absent when it completed. */
+  error?: string;
 }
 
-function settleOutcomeOf(outcome: CalleeTurnOutcome): CallSettleOutcome {
+/** What a call that did not complete says about why, as a row of its caller's transcript keeps it. */
+function endingErrorOf(
+  outcome: CalleeTurnOutcome,
+  failReason: string | null,
+): string {
+  if (failReason !== null) {
+    return failReason;
+  }
+  return outcome.status === 'cancelled'
+    ? CALLEE_CANCELLED_ERROR
+    : calleeFailedSummary(outcome);
+}
+
+function settleOutcomeOf(
+  outcome: CalleeTurnOutcome,
+  failReason: string | null,
+): CallSettleOutcome {
+  if (outcome.status === 'completed') {
+    return {
+      status: outcome.status,
+      result:
+        outcome.finalText !== null ? cappedRowText(outcome.finalText) : null,
+    };
+  }
   return {
     status: outcome.status,
-    result:
-      outcome.status === 'completed' && outcome.finalText !== null
-        ? cappedRowText(outcome.finalText)
-        : null,
+    result: null,
+    error: cappedRowText(endingErrorOf(outcome, failReason)),
   };
 }
 
 /** A settled call's ending, as the keys of a row about it. */
 function endingKeys(
   outcome: CallSettleOutcome | null,
-): Pick<WakeRowEntry, 'status' | 'result'> {
+): Pick<WakeRowEntry, 'status' | 'result' | 'error'> {
   if (outcome === null) {
     return {};
   }
-  return outcome.result === null
-    ? { status: outcome.status }
-    : { status: outcome.status, result: outcome.result };
+  return {
+    status: outcome.status,
+    ...(outcome.result === null ? {} : { result: outcome.result }),
+    ...(outcome.error === undefined ? {} : { error: outcome.error }),
+  };
 }
 
 /** One caller's calls a single usage-limit reset will reopen. */
@@ -732,6 +808,8 @@ interface ResetWake {
   timer: ReturnType<typeof setTimeout>;
   /** Owner member → the calls of its that limit stopped, with their callees. */
   owners: Map<string, WakeResult[]>;
+  /** Owners whose own turn that limit stopped, by the agent's name; each is in `owners` too. */
+  ownTurns: Map<string, string>;
   /** The CLI's own words for when, verbatim — what the caller is told. */
   resetsAt: string;
   /** When the continue is made — the reset plus the grace, epoch ms. */
@@ -744,10 +822,14 @@ function persistedWake(instant: number, wake: ResetWake): PersistedResetWake {
     instant,
     continuesAt: wake.continuesAt,
     resetsAt: wake.resetsAt,
-    owners: [...wake.owners].map(([owner, calls]) => ({
-      owner,
-      calls: calls.map((call) => ({ ...call })),
-    })),
+    owners: [...wake.owners].map(([owner, calls]) => {
+      const ownTurn = wake.ownTurns.get(owner);
+      return {
+        owner,
+        calls: calls.map((call) => ({ ...call })),
+        ...(ownTurn === undefined ? {} : { ownTurn }),
+      };
+    }),
   };
 }
 
@@ -802,6 +884,8 @@ function wakePrompt(
   whileWorking = false,
   /** {@link unreadTeamNotesLine}, said last. */
   unreadLine: string | null = null,
+  /** The owner's other calls still out, which its task list should still show. */
+  stillOpen: StillOpen | null = null,
 ): string {
   const lines = [
     whileWorking
@@ -814,7 +898,7 @@ function wakePrompt(
     lines.push(
       '',
       `- ${item.callee} is blocked on a question in ${item.callId}: "${item.question}"${options}`,
-      `  Answer it with answer_agent(call_id: "${item.callId}", answer: ...) — or, if it is the user's decision rather than yours, ask the user first — then collect the result with await_agent(call_id: "${item.callId}").`,
+      `  Answer it with answer_agent(call_id: "${item.callId}", answer: ...) — or, if it is the user's decision rather than yours, ask the user first — then go on, or end your turn: its result comes to you when it finishes.`,
     );
     if (item.pages.length > 0) {
       lines.push(
@@ -826,14 +910,47 @@ function wakePrompt(
     lines.push(
       '',
       item.later === true
-        ? `- ${item.callee} kept working after ${item.callId} returned to you, and has now sent its report. Collect it with await_agent(call_id: "${item.callId}") and carry on from there.`
-        : `- ${item.callee} has finished ${item.callId}. Collect its result with await_agent(call_id: "${item.callId}") and carry on from there.`,
+        ? `- ${item.callee} kept working after ${item.callId} returned to you, and has now sent its report. ${whileWorking ? `Collect it with await_agent(call_id: "${item.callId}")` : 'Read it below'} and carry on from there.`
+        : `- ${item.callee} has finished ${item.callId}. ${whileWorking ? `Collect its result with await_agent(call_id: "${item.callId}")` : 'Read its result below'} and carry on from there.`,
     );
+  }
+  if (stillOpen !== null && stillOpen.calls.length > 0) {
+    lines.push('', stillOpenLine(stillOpen));
   }
   if (unreadLine !== null) {
     lines.push('', unreadLine);
   }
   return lines.join('\n');
+}
+
+interface StillOpenCall {
+  callId: string;
+  callee: string;
+}
+
+/** An owner's other calls still out, and whether its task list is to be named beside them. */
+interface StillOpen {
+  calls: readonly StillOpenCall[];
+  reminder: { tools: string | null } | null;
+}
+
+/**
+ * What a woken owner still has out, and what its task list should say of it:
+ * the instruction to keep that list current goes unread by an agent mid-run,
+ * so the wake that changes it repeats it beside the calls themselves.
+ */
+function stillOpenLine({ calls, reminder }: StillOpen): string {
+  const running = `[geniro] Still running: ${calls
+    .map((call) => `${call.callId} (${call.callee})`)
+    .join(', ')}.`;
+  if (reminder === null) {
+    return running;
+  }
+  const where =
+    reminder.tools === null
+      ? 'if your CLI keeps one'
+      : `with ${reminder.tools}`;
+  return `${running} Before you reply, put them on your task list ${where}: one item in progress per call still running, one pending per decision waiting on the user, and the calls above completed once you have acted on them.`;
 }
 
 /**
@@ -862,6 +979,7 @@ function heldWake(
   lead: string | null = null,
   /** {@link unreadTeamNotesLine}, said after the calls still running. */
   unreadLine: string | null = null,
+  results: WakeResults | null = null,
 ): CallHoldRelease {
   const lines = [lead ?? wakePrompt(asked, finished)];
   if (stillRunning > 0) {
@@ -873,7 +991,12 @@ function heldWake(
   if (unreadLine !== null) {
     lines.push('', unreadLine);
   }
-  return { kind: 'wake', prompt: lines.join('\n'), note: HELD_RESULT_NOTE };
+  return {
+    kind: 'wake',
+    prompt: lines.join('\n'),
+    note: HELD_RESULT_NOTE,
+    ...(results === null ? {} : { results }),
+  };
 }
 
 /** Said last in every wake of a held call — see `CallHoldRelease`. */
@@ -1090,11 +1213,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       activeCalls: new Map(),
       settledMadeIn: new Map(),
       madeAgain: new Set(),
+      trustBlocked: new Map(),
       newestCallOf: new Map(),
       // Carried like `resetWakes`: a call of the previous pass settles into
       // the map it captured. Only a daemon's first pass reads the transcript.
-      pendingAsync:
-        previous?.pendingAsync ?? restoredResults(seed?.records ?? []),
+      pendingReports:
+        previous?.pendingReports ?? restoredReports(seed?.records ?? []),
+      unreadWakes: new Map(),
       collectedCalls:
         previous?.collectedCalls ?? collectedResults(seed?.records ?? []),
       laterReportWaiters:
@@ -1429,9 +1554,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   private ceilingFor(state: RunCallState, owner: string): number | null {
     const deadline = state.capability.toolCallDeadlineMs(owner);
-    return deadline === null
-      ? null
-      : Math.floor(deadline * WAIT_CEILING_FRACTION);
+    return deadline === null ? null : toolCallHandBackMs(deadline);
   }
 
   /**
@@ -1484,7 +1607,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
      * a client that cuts long tool calls off. Absent = cannot be abandoned.
      */
     signal?: AbortSignal,
-  ): Promise<CallEnvelope> {
+  ): Promise<CallAgentAnswer> {
     const state = this.runs.get(runId);
     if (!state) {
       return RUN_NOT_ACTIVE;
@@ -1496,7 +1619,58 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if ('refused' in opened) {
       return opened.refused;
     }
-    const { callId, call, calleeId, mode } = opened;
+    const answer = await this.answerOpened(
+      runId,
+      state,
+      caller,
+      opened,
+      signal,
+    );
+    // Nothing until the callee has started: a queued call's answer claims nothing.
+    const note = opened.call.sharedFolder;
+    return note === null ? answer : { ...answer, shared_folder: note };
+  }
+
+  /**
+   * `callId` holds its turn slot and is starting: mark it at work, and answer
+   * what it is told about the other calls at work in its checkout right now.
+   */
+  noteCalleeStarting(
+    runId: string,
+    callId: string,
+    root: string | null | undefined,
+  ): string | null {
+    const state = this.runs.get(runId);
+    const mine = state?.activeCalls.get(callId);
+    if (!state || !mine) {
+      return null;
+    }
+    mine.started = true;
+    if (!root) {
+      return null;
+    }
+    const others = [...state.activeCalls]
+      .filter(
+        ([id, call]) =>
+          id !== callId && call.started && !isFinishedWork(state, call),
+      )
+      .map(([id, call]) => ({
+        callId: id,
+        name: call.calleeName,
+        folder: call.folder,
+      }));
+    mine.sharedFolder = sharedFolderNote(root, mine.folder, others);
+    return mine.sharedFolder;
+  }
+
+  /** `call_agent`'s reply to an opened call: at once, or the sync outcome. */
+  private async answerOpened(
+    runId: string,
+    state: RunCallState,
+    caller: string,
+    { callId, call, calleeId, mode }: OpenedCall,
+    signal: AbortSignal | undefined,
+  ): Promise<CallEnvelope> {
     if (mode === 'sync') {
       const lease: WaitLease = { release: () => {} };
       // A sync call had no bound of its own, so one longer than the caller
@@ -1739,6 +1913,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
        * without waiting under the run's active-turn cap, as any wake is.
        */
       wake?: boolean;
+      /** What {@link wake} hands over after `message`; its row keeps `message` alone. */
+      results?: WakeResults;
       /** {@link resumeCall}'s call: opened again under its own id. */
       resume?: {
         callId: string;
@@ -1750,9 +1926,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       /** {@link callAgain}'s call: the failed one it repeats, its folder trusted. */
       again?: { callId: string; trustedFolder: string };
     },
-  ):
-    | { refused: CallEnvelope }
-    | { callId: string; call: ActiveCall; calleeId: string; mode: CallMode } {
+  ): { refused: CallEnvelope } | OpenedCall {
     const refuse = (error: string): { refused: CallEnvelope } => ({
       refused: { status: 'error', error },
     });
@@ -1871,6 +2045,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       preferredMember ??= thread.preferredMember;
       folder = thread.folder;
     }
+    const trustBlock =
+      args.again === undefined && args.resume === undefined
+        ? state.trustBlocked.get(trustBlockKey(callee.id, folder))
+        : undefined;
+    if (trustBlock !== undefined) {
+      return refuse(trustBlockedRefusal(callee.id, trustBlock));
+    }
     const selected = this.selectPoolMember(
       { cwd: state.capability.cwd ?? null, runId, memberId: callee.id },
       callee,
@@ -1894,6 +2075,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const mode: CallMode = args.mode ?? 'sync';
     const call: ActiveCall = {
       calleeId: callee.id,
+      calleeName: callee.name ?? callee.id,
+      folder,
+      started: false,
+      sharedFolder: null,
       owner: caller,
       depth,
       mode,
@@ -1915,6 +2100,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       saidStalled: false,
       pendingMessages: [],
       wakingMessages: [],
+      wakingResults: args.results ?? null,
       messageRetry: null,
       blockedOnVerdicts: 0,
       asksUser: null,
@@ -1927,6 +2113,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       madeIn: callEntryInConversation(state, caller)?.[0] ?? null,
       everHeld: false,
       cancelledOwing: false,
+      stretchReport: null,
       reportedWaitingOn: 0,
       published: new Map(),
       publishedActions: new Map(),
@@ -1954,6 +2141,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         message: args.message,
         ...(args.thread !== undefined ? { thread: args.thread } : {}),
         title: args.title,
+        ...(args.title === callTitleFromMessage(args.message)
+          ? { titleFromMessage: true as const }
+          : {}),
         ...(selected.plan !== null ? { member: selected.plan.member } : {}),
         ...(folder !== null ? { folder } : {}),
         ...(args.again !== undefined ? { retryOf: args.again.callId } : {}),
@@ -1965,6 +2155,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         severity: 'info',
         message: args.resume.note,
         [RESTART_CONTINUED_KEY]: callId,
+        // The silence an earlier daemon marked ended with that daemon.
+        stalledCall: false,
       });
     }
 
@@ -1988,6 +2180,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         {
           ...(selected.plan !== null ? { pool: selected.plan } : {}),
           wake: args.wake === true,
+          ...(args.results !== undefined ? { results: args.results } : {}),
           ...(folder !== null ? { folder } : {}),
           ...(args.again !== undefined
             ? { trustedFolder: args.again.trustedFolder }
@@ -2019,6 +2212,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         threadCache = cache;
         threadSessionId = outcome.sessionId;
         untrustedFolder = outcome.untrustedFolder ?? null;
+        if (untrustedFolder !== null) {
+          state.trustBlocked.set(trustBlockKey(callee.id, folder), {
+            callId,
+            path: untrustedFolder.path,
+          });
+        } else if (outcome.status === 'completed') {
+          state.trustBlocked.delete(trustBlockKey(callee.id, folder));
+        }
         if (selected.plan !== null) {
           threadMember = member;
         }
@@ -2072,6 +2273,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         // call must not later announce that it went quiet.
         stopSilenceWatch(call);
         this.dropPendingMessages(state, callId, call);
+        call.wakingResults?.returned();
+        call.wakingResults = null;
         state.settledMadeIn.set(callId, call.madeIn);
         state.activeCalls.delete(callId);
         this.announceCallsWaiting(state);
@@ -2082,6 +2285,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         ) {
           return final;
         }
+        const owed = pendingReportsOf(state, callId);
         state.capability.persistItem(callerMemberId, 'call_result', null, {
           callId,
           callerNodeId: callerMemberId,
@@ -2099,21 +2303,18 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           ...(untrustedFolder !== null && final.status === 'error'
             ? { untrustedFolder }
             : {}),
+          ...(mode !== 'async' && owed.length > 0 ? { collectable: true } : {}),
           ...final,
         } satisfies CallResultPayload);
         const ownReason = call.ownCancelReason;
-        if (
-          ownReason !== null &&
-          final.status !== 'ok' &&
-          state.pendingAsync.has(callId)
-        ) {
+        if (ownReason !== null && final.status !== 'ok' && owed.length > 0) {
           state.ownCancellations.set(callId, {
             owner: caller,
             calleeId: callee.id,
             reason: ownReason,
             reported: false,
           });
-          this.collect(state, caller, callId, final);
+          this.markCollected(state, caller, owed);
         }
         // The conversation that made this call may be HELD waiting for it —
         // and only now, with it gone from `activeCalls`, can that wait see it
@@ -2126,12 +2327,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       });
 
     if (mode === 'async') {
-      state.pendingAsync.set(callId, {
-        owner: caller,
-        calleeId: callee.id,
-        settled: call.settled,
-        told: false,
-      });
+      makeCollectable(state, callId, call);
     }
     return { callId, call, calleeId: callee.id, mode };
   }
@@ -2178,6 +2374,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     /** WHO is asking — a caller key, as `callAgent` takes one. */
     caller: string,
+    /** One callee to narrow to, by id or name. */
+    agent?: string,
   ): CallEnvelope {
     const state = this.runs.get(runId);
     if (!state) {
@@ -2216,7 +2414,37 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         entry(call.conversationId, call.calleeId).running.push(callId);
       }
     }
+    // A member this caller talked to stays nameable after it leaves the team.
+    const callees = state.capability.calleesOf.get(callerNodeOf(caller)) ?? [];
+    const talkedTo = new Set(
+      [...byConversation.values()].map((found) => found.calleeId),
+    );
+    const gone = (state.capability.members ?? []).filter(
+      (member) =>
+        member.id !== callerNodeOf(caller) &&
+        !callees.some((callee) => callee.id === member.id),
+    );
+    const left = gone.filter((member) => talkedTo.has(member.id));
+    const nameable = [...callees, ...left];
+    // An exact id, of a member here or gone, beats any display name.
+    const named =
+      agent === undefined
+        ? null
+        : (gone.find((member) => member.id === agent.trim()) ??
+          resolveCallee(callees, agent) ??
+          resolveCallee(left, agent));
+    const only = named !== null && nameable.includes(named) ? named : null;
+    if (agent !== undefined && only === null) {
+      const names = nameable
+        .map((member) => `${member.name} (${member.id})`)
+        .join(', ');
+      return {
+        status: 'error',
+        error: `UNKNOWN_AGENT: '${agent}' names no member you can call or have a conversation with — name one of: ${names || 'none'}; or call list_agent_threads() for every conversation`,
+      };
+    }
     const threads = [...byConversation.values()]
+      .filter((found) => only === null || found.calleeId === only.id)
       .map((found) => {
         const settled = [...found.settled].sort(byCallNumber);
         const running = [...found.running].sort(byCallNumber);
@@ -2328,7 +2556,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       };
     }
     // Whatever window was asked for, never past what the caller's CLI holds a
-    // tool call open for — see WAIT_CEILING_FRACTION.
+    // tool call open for — see toolCallHandBackMs.
     const timeoutMs = boundedWait(
       args.timeout_ms,
       this.ceilingFor(state, caller),
@@ -2337,8 +2565,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return this.awaitAny(runId, state, caller, timeoutMs, signal);
     }
     const callId = args.call_id;
-    const entry = state.pendingAsync.get(callId);
-    if (!entry || entry.owner !== caller) {
+    const reports = collectableReportsOf(state, callId);
+    const [oldest] = reports;
+    if (oldest === undefined || oldest.owner !== caller) {
+      const inMessage = this.inMessageAnswer(state, caller, callId);
+      if (inMessage !== null) {
+        return inMessage;
+      }
       if (this.worksAfterCollected(state, caller, callId)) {
         return this.awaitLaterReport(
           runId,
@@ -2355,18 +2588,20 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         this.unknownCall(state, null, callId, 'un-collected async call')
       );
     }
+    const { calleeId } = oldest;
+    const settled = envelopeOf(reports);
     const lease: WaitLease = { release: () => {} };
     // A request already gone must not reach `waitForOutcome`, which would hand
     // it — and mark delivered — a question nobody will read.
     const envelope = signal?.aborted
       ? ABANDONED
-      : await (this.readyOutcome(state, callId, entry.settled) ??
+      : await (this.readyOutcome(state, callId, settled) ??
           this.whileWaiting(state, caller, () =>
             this.untilAbandoned(
               signal,
               this.untilDeadline(
                 timeoutMs,
-                this.waitForOutcome(state, callId, entry.settled, lease),
+                this.waitForOutcome(state, callId, settled, lease),
               ),
             ),
           ));
@@ -2398,10 +2633,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // the abandonment above — the two differ only in what the caller is told,
     // because only one of them was the caller's own decision.
     if (envelope === TIMED_OUT) {
-      return this.pendingEnvelope(state, callId, entry.calleeId);
+      return this.pendingEnvelope(state, callId, calleeId);
     }
     if (envelope === INTERRUPTED) {
-      return this.pendingEnvelope(state, callId, entry.calleeId, {
+      return this.pendingEnvelope(state, callId, calleeId, {
         interrupted: 'user_message',
         note: USER_MESSAGE_NOTE,
       });
@@ -2410,7 +2645,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return {
         status: 'pending',
         call_id: callId,
-        agent: entry.calleeId,
+        agent: calleeId,
         note: DAEMON_STOPPING_NOTE,
       };
     }
@@ -2425,17 +2660,38 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (envelope.status === 'stalled') {
       return envelope;
     }
-    // A concurrent waiter may have collected while this one was blocked —
-    // collection stays exactly-once (question envelopes are the only
-    // non-consuming reads), so the loser is told the call is gone rather
-    // than duplicating the await_collected row.
+    // A concurrent waiter or a wake may have taken a report while this one was
+    // blocked — each is handed over exactly once (question envelopes are the
+    // only non-consuming reads), so the loser is answered with what is left.
     return (
-      this.collect(state, caller, callId, envelope) ??
-      this.ownCancelledAnswer(state, caller, callId) ?? {
-        status: 'error',
-        error: `UNKNOWN_CALL: no un-collected async call '${callId}' started by you`,
-      }
+      this.collect(state, caller, reports, envelope) ??
+      this.awaitAgent(runId, caller, args, signal)
     );
+  }
+
+  /**
+   * The answer to a wait on a report a wake of `caller` carries — of
+   * `callId`, or of any of its calls — or null.
+   */
+  private inMessageAnswer(
+    state: RunCallState,
+    caller: string,
+    callId?: string,
+  ): CallEnvelope | null {
+    const report = [...state.pendingReports].find(
+      (entry) =>
+        entry.inFlight &&
+        entry.owner === caller &&
+        (callId === undefined || entry.callId === callId),
+    );
+    return report === undefined
+      ? null
+      : {
+          status: 'pending',
+          call_id: report.callId,
+          agent: report.calleeId,
+          note: IN_MESSAGE_NOTE,
+        };
   }
 
   /**
@@ -2562,7 +2818,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return [...state.threads.keys()]
       .filter(
         (callId) =>
-          !state.pendingAsync.has(callId) &&
+          pendingReportsOf(state, callId).length === 0 &&
           this.worksAfterCollected(state, caller, callId),
       )
       .sort(byCallNumber);
@@ -2577,10 +2833,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (!state.collectedCalls.has(callId) || thread?.owner !== caller) {
       return null;
     }
-    const agent = this.calleeName(state, caller, thread.calleeId);
     return {
-      status: 'error',
-      error: `ALREADY_COLLECTED: you already collected '${callId}' — await_agent hands each result over once, and nothing newer is waiting. If ${agent} goes on working by itself, its report comes back as a new result of '${callId}'.`,
+      status: 'already_collected',
+      call_id: callId,
+      can_receive_new: true,
     };
   }
 
@@ -2596,30 +2852,47 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * Consume one settled call's result, exactly once — null when a concurrent
-   * collection already took it.
+   * Consume the reports `envelope` hands over, exactly once — null when a
+   * concurrent collection or a wake took one of them meanwhile.
    */
   private collect(
     state: RunCallState,
     caller: string,
-    callId: string,
+    reports: readonly CallReport[],
     envelope: CallEnvelope,
   ): CallEnvelope | null {
-    if (!state.pendingAsync.has(callId)) {
+    if (
+      reports.some(
+        (report) => report.inFlight || !state.pendingReports.has(report),
+      )
+    ) {
       return null;
     }
-    state.pendingAsync.delete(callId);
-    state.collectedCalls.add(callId);
-    state.capability.persistItem(
-      callerNodeOf(caller),
-      'await_collected',
-      null,
-      {
-        callId,
-        callerNodeId: callerNodeOf(caller),
-      },
-    );
+    this.markCollected(state, caller, reports);
     return envelope;
+  }
+
+  private markCollected(
+    state: RunCallState,
+    caller: string,
+    reports: readonly CallReport[],
+  ): void {
+    for (const report of reports) {
+      state.pendingReports.delete(report);
+      state.collectedCalls.add(report.callId);
+    }
+    for (const [callId, taken] of byCall(reports)) {
+      state.capability.persistItem(
+        callerNodeOf(caller),
+        'await_collected',
+        null,
+        {
+          callId,
+          callerNodeId: callerNodeOf(caller),
+          reports: taken.map((report) => report.id),
+        } satisfies AwaitCollectedPayload,
+      );
+    }
   }
 
   /**
@@ -2650,9 +2923,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // the race and the collect; the calls still open are then waited on again
     // rather than the caller being told about a call that is not its to take.
     for (;;) {
-      const open = [...state.pendingAsync].filter(
-        ([, entry]) => entry.owner === caller,
-      );
+      const open = [
+        ...byCall(
+          [...state.pendingReports].filter(
+            (report) => report.owner === caller && !report.inFlight,
+          ),
+        ),
+      ];
       const ownCancelled = [...state.ownCancellations].filter(
         ([, record]) => record.owner === caller && !record.reported,
       );
@@ -2662,11 +2939,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         ownCancelled.length === 0 &&
         resumed.length === 0
       ) {
-        return {
-          status: 'error',
-          error:
-            'NO_OPEN_CALLS: you have no un-collected calls — start one with call_agent first',
-        };
+        return (
+          this.inMessageAnswer(state, caller) ?? {
+            status: 'error',
+            error:
+              'NO_OPEN_CALLS: you have no un-collected calls — start one with call_agent first',
+          }
+        );
       }
       if (signal?.aborted) {
         return abandoned;
@@ -2708,10 +2987,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         return ownCancelledEnvelope(ownCallId, record);
       }
       let collectedSettled: CallEnvelope | null = null;
-      for (const [callId, entry] of open) {
+      for (const [callId, owed] of open) {
         if (!state.activeCalls.has(callId)) {
-          const settled = await entry.settled;
-          const collected = this.collect(state, caller, callId, settled);
+          const settled = await envelopeOf(owed);
+          const collected = this.collect(state, caller, owed, settled);
           if (collected !== null) {
             collectedSettled = withCallId(collected, callId);
             break;
@@ -2732,15 +3011,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       let shown: string | null | undefined;
       const first = Promise.race<{
         callId: string;
+        owed: readonly CallReport[];
         envelope: CallEnvelope | null;
       }>([
         ...reports.map(({ callId, landed }) =>
-          landed.then(() => ({ callId, envelope: null })),
+          landed.then(() => ({ callId, owed: [], envelope: null })),
         ),
-        ...open.map(([callId, entry]) => {
+        ...open.map(([callId, owed]) => {
           const lease: WaitLease = { release: () => {} };
           leases.push(lease);
-          return this.listen(state, callId, entry.settled, lease).then(
+          return this.listen(state, callId, envelopeOf(owed), lease).then(
             (envelope) => {
               if (envelope.status === 'question') {
                 questionsSeen.push(envelope.call_id);
@@ -2748,7 +3028,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
                   this.unseeQuestion(state, envelope.call_id);
                 }
               }
-              return { callId, envelope };
+              return { callId, owed, envelope };
             },
           );
         }),
@@ -2793,9 +3073,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         outcome === STOPPING
       ) {
         const waitingOn = [
-          ...open.map(([callId, entry]) => ({
+          ...open.map(([callId, owed]) => ({
             call_id: callId,
-            agent: entry.calleeId,
+            agent: owed[0]!.calleeId,
             ...this.calleeField(state, callId),
           })),
           ...resumed.map((callId) => ({
@@ -2838,7 +3118,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       const collected = this.collect(
         state,
         caller,
-        outcome.callId,
+        outcome.owed,
         outcome.envelope,
       );
       if (collected !== null) {
@@ -2896,7 +3176,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // whose turn ended with work of its own still out — held, or about to be —
     // has not finished, and is cancelled like a running one.
     if (isFinishedWork(state, call)) {
-      const collectable = state.pendingAsync.has(args.call_id);
+      const collectable = collectableReportsOf(state, args.call_id).length > 0;
       return {
         status: 'ok',
         result: {
@@ -3004,10 +3284,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       // Its result — cancelled here, failed already, or real for finished
       // work — is not news to wake anyone with: the call it was made for is
       // being stopped. It stays collectable with await_agent either way.
-      const entry = state.pendingAsync.get(subId);
-      if (entry) {
-        entry.told = true;
-      }
+      markReportsTold(state, subId);
       // Already stopped, or finished work, which stands: only bookkeeping
       // holds it open.
       if (sub.failReason !== null || isFinishedWork(state, sub)) {
@@ -3057,10 +3334,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   ): void {
     const inScope = (callId: string): boolean =>
       madeIn === null || state.threads.get(callId)?.madeIn === madeIn;
-    for (const callId of untoldResults(state, owner)) {
-      const entry = state.pendingAsync.get(callId);
-      if (entry && inScope(callId)) {
-        entry.told = true;
+    for (const report of untoldReports(state, owner)) {
+      if (inScope(report.callId)) {
+        report.told = true;
       }
     }
     // The transcript promised each continue; it says why it will not come.
@@ -3071,7 +3347,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         owner,
         instant,
         ids: stopped.map((call) => call.callId),
-        why: 'because the call it was for was cancelled',
+        why: 'the call it was for was cancelled',
       });
     };
     const split = (calls: readonly WakeResult[]) => ({
@@ -3084,7 +3360,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       if (stopped.length === 0) {
         continue;
       }
-      if (kept.length > 0) {
+      if (kept.length > 0 || wake.ownTurns.has(owner)) {
         wake.owners.set(owner, kept);
       } else {
         wake.owners.delete(owner);
@@ -3107,7 +3383,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         if (stopped.length > 0) {
           calledOff(delivery.instant, stopped);
         }
-        if (kept.length > 0) {
+        if (kept.length > 0 || delivery.ownTurn) {
           left.push({ ...delivery, calls: kept });
         }
       }
@@ -3213,7 +3489,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         'live call',
       );
       const thread =
-        state.pendingAsync.get(args.call_id) ?? state.threads.get(args.call_id);
+        pendingReportsOf(state, args.call_id)[0] ??
+        state.threads.get(args.call_id);
       if (thread?.owner === caller && refusal.status === 'error') {
         this.recordUndeliveredMessage(
           state,
@@ -3379,6 +3656,19 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     for (const message of call.wakingMessages.splice(0)) {
       this.recordDeliveredMessage(state, callId, call, message);
     }
+  }
+
+  /**
+   * A turn of `caller`'s conversation read its prompt: the results in a wake of
+   * the call it answers are collected, and it can be woken for others again.
+   */
+  notePromptRead(runId: string, caller: string): void {
+    const state = this.runs.get(runId);
+    const call = state && callInConversation(state, caller);
+    if (call?.failReason === null && call.wakingResults?.taken() === true) {
+      call.wakingResults = null;
+    }
+    state?.unreadWakes.delete(caller);
   }
 
   /**
@@ -3687,7 +3977,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Park a callee's mid-turn question (M4): the executor's capture seam calls
    * this instead of tracking a renderer approval. False when the call is
-   * unknown/settled or already parked — the executor then denies the request
+   * unknown/settled, stopped or already parked — the executor then denies the request
    * so the callee continues instead of hanging.
    */
   parkQuestion(
@@ -3697,7 +3987,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   ): boolean {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
-    if (!state || !call || call.parked) {
+    if (
+      !state ||
+      !call ||
+      call.parked ||
+      call.failReason !== null ||
+      state.capability.isCancelled()
+    ) {
       return false;
     }
     const ttlMs = input.ttlMs ?? QUESTION_TTL_MS;
@@ -3854,7 +4150,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (
       !state.capability.tellLiveNode(
         owner,
-        wakePrompt([asked], [], true, this.unreadLine(state, owner)),
+        wakePrompt(
+          [asked],
+          [],
+          true,
+          this.unreadLine(state, owner),
+          this.stillOpenOf(state, owner, [callId]),
+        ),
       )
     ) {
       return;
@@ -3953,6 +4255,19 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       return;
     }
+    // A wake just opened has yet to read its reports: a reset sent now would
+    // start first and refuse it, so it waits for that turn's end.
+    if (!this.drainOwed(runId, state, caller)) {
+      this.deliverPendingResets(runId, caller);
+    }
+  }
+
+  /** What `caller`'s calls left it, now that its conversation is free; true when a wake took it on. */
+  private drainOwed(
+    runId: string,
+    state: RunCallState,
+    caller: string,
+  ): boolean {
     const standing = this.standsOnCard(state, caller);
     const questions: string[] = [];
     for (const [callId, call] of state.activeCalls) {
@@ -3979,10 +4294,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const results = untoldResults(state, caller);
     if (questions.length === 0 && results.length === 0) {
       this.tellOwedStalls(runId, state, caller);
-      return;
+      return false;
     }
     if (this.wakeOwner(runId, state, caller, questions, results)) {
-      return;
+      return true;
     }
     for (const callId of questions) {
       const call = state.activeCalls.get(callId);
@@ -3995,6 +4310,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         );
       }
     }
+    return false;
   }
 
   /**
@@ -4020,13 +4336,17 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
     if (call) {
-      call.outcome = settleOutcomeOf(outcome);
+      call.outcome = settleOutcomeOf(outcome, call.failReason);
     }
-    const entry = state?.pendingAsync.get(callId);
-    if (entry && call) {
-      entry.outcome = call.outcome;
+    if (!state || !call) {
+      return;
     }
-    if (!state || !call || !entry || entry.told) {
+    const [own] = pendingReportsOf(state, callId);
+    if (own === undefined) {
+      return;
+    }
+    own.outcome = call.outcome;
+    if (own.told) {
       return;
     }
     if (call.ownCancelReason !== null && outcome.status !== 'completed') {
@@ -4052,69 +4372,70 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * as the call's result and nothing else would ever show it this one, so the
    * report becomes the call's result again: collectable with await_agent, told
    * to a working caller and woken for by one that has ended, as a finished
-   * call's is. A result still uncollected rides along as `earlier_text`.
+   * call's is. An earlier report nothing has handed over yet goes with it as
+   * `earlier_text`; one a wake already carries does not.
    *
-   * Called by the executor BEFORE the stretch stops holding the run open, for
-   * the reason {@link noteCalleeSettling} is.
+   * Answers the report's envelope for the executor to keep on the row that ends
+   * the stretch, so neither is ever stored without the other, and to hand to
+   * {@link deliverLateReport} BEFORE the stretch stops holding the run open, for
+   * the reason {@link noteCalleeSettling} is. Null when nobody is owed it; on a
+   * call still open it waits in {@link stretchReportOf} for the call to settle.
    */
-  noteLateReport(runId: string, callId: string, report: string): void {
+  noteLateReport(
+    runId: string,
+    callId: string,
+    text: string,
+  ): CallEnvelope | null {
+    const state = this.runs.get(runId);
+    const open = state?.activeCalls.get(callId);
+    if (open?.turnEnded === true) {
+      open.stretchReport = text;
+    }
+    const thread = state?.threads.get(callId);
+    return open !== undefined ||
+      thread === undefined ||
+      thread.mode === 'fire_and_forget' ||
+      state?.ownCancellations.has(callId) === true
+      ? null
+      : {
+          status: 'ok',
+          result: {
+            call_id: callId,
+            agent: thread.calleeId,
+            text,
+            later_report: true,
+            note: laterReportNote(thread.calleeId, callId),
+          } satisfies CallSettledResult,
+        };
+  }
+
+  /** Hand over the report {@link noteLateReport} answered, once row `id` keeps it. */
+  deliverLateReport(
+    runId: string,
+    callId: string,
+    id: string,
+    envelope: CallEnvelope,
+  ): void {
     const state = this.runs.get(runId);
     const thread = state?.threads.get(callId);
-    if (
-      !state ||
-      !thread ||
-      thread.mode === 'fire_and_forget' ||
-      state.activeCalls.has(callId) ||
-      state.ownCancellations.has(callId)
-    ) {
+    if (!state || !thread) {
       return;
     }
-    const later: CallSettledResult = {
-      call_id: callId,
-      agent: thread.calleeId,
-      text: report,
-      later_report: true,
-      note: laterReportNote(thread.calleeId, callId),
-    };
-    const earlier = state.pendingAsync.get(callId);
-    const settled: Promise<CallEnvelope> =
-      earlier === undefined
-        ? Promise.resolve({ status: 'ok', result: later })
-        : earlier.settled.then((envelope) => {
-            const earlierText =
-              envelope.status === 'ok' ? answersOf(envelope.result) : null;
-            return {
-              status: 'ok',
-              result:
-                earlierText === null
-                  ? later
-                  : { ...later, earlier_text: earlierText },
-            };
-          });
-    const outcome: CallSettleOutcome = {
-      status: 'completed',
-      result: cappedRowText(report),
-    };
-    state.pendingAsync.set(callId, {
-      owner: thread.owner,
-      calleeId: thread.calleeId,
-      settled,
-      told: false,
-      outcome,
-      later: true,
-    });
+    const { owner, calleeId } = thread;
+    const report = settledReport({ id, callId, owner, calleeId }, envelope);
+    state.pendingReports.add(report);
     for (const resume of state.laterReportWaiters.get(callId) ?? []) {
       resume();
     }
-    if (state.capability.isNodeLive(thread.owner)) {
-      this.tellWorkingOwnerFinished(state, thread.owner, callId, {
-        calleeId: thread.calleeId,
-        outcome,
+    if (state.capability.isNodeLive(owner)) {
+      this.tellWorkingOwnerFinished(state, owner, callId, {
+        calleeId,
+        outcome: report.outcome ?? null,
         later: true,
       });
       return;
     }
-    this.wakeOwner(runId, state, thread.owner, [], [callId]);
+    this.wakeOwner(runId, state, owner, [], [callId]);
   }
 
   /**
@@ -4157,7 +4478,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (
       !state.capability.tellLiveNode(
         owner,
-        wakePrompt([], [finished], true, this.unreadLine(state, owner)),
+        wakePrompt(
+          [],
+          [finished],
+          true,
+          this.unreadLine(state, owner),
+          this.stillOpenOf(state, owner, [callId]),
+        ),
       )
     ) {
       return;
@@ -4217,6 +4544,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       state.resetWakes.set(instant, {
         timer: this.armResetWake(runId, instant, delay),
         owners: new Map([[owner, [call]]]),
+        ownTurns: new Map(),
         resetsAt,
         continuesAt,
       });
@@ -4227,7 +4555,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // as stuck with nothing on screen explaining it.
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
-      message: `${callId} stopped at the usage limit — geniro continues it when the limit resets (${resetsAt}).`,
+      message: `${callId} stopped at the usage limit — Geniro continues it right after the limit resets at ${resetClock(instant)}.`,
       resetWake: {
         phase: 'scheduled',
         instant,
@@ -4236,6 +4564,110 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       },
     });
     return true;
+  }
+
+  /**
+   * Start `memberId`'s own conversation again when the usage window that
+   * failed its turn reopens: the member's whole pool is spent, so time is the
+   * other way on beside moving it to another profile or model. The same promise
+   * a stopped call gets — one timer per reset, kept on the run row, shown as
+   * the shelf's continue chip and called off there. A later turn of its own
+   * before the reset calls it off (`dropOwnTurnReset`). False when the run has
+   * no live pass, or the sentence names no exact instant, or one too far out.
+   */
+  promiseOwnTurnReset(
+    runId: string,
+    memberId: string,
+    name: string,
+    resetsAt: string,
+  ): boolean {
+    const state = this.runs.get(runId);
+    if (state === undefined) {
+      return false;
+    }
+    const instant = resetInstantFrom(resetsAt, new Date());
+    if (instant === null) {
+      return false;
+    }
+    const delay = instant + RESET_WAKE_GRACE_MS - Date.now();
+    if (delay > MAX_RESET_WAIT_MS) {
+      return false;
+    }
+    const owner = callerKey(memberId, null);
+    if (state.resetWakes.get(instant)?.ownTurns.has(owner) === true) {
+      return true;
+    }
+    this.forgetOwnTurn(state, owner);
+    const continuesAt = instant + RESET_WAKE_GRACE_MS;
+    const existing = state.resetWakes.get(instant);
+    if (existing) {
+      existing.owners.set(owner, existing.owners.get(owner) ?? []);
+      existing.ownTurns.set(owner, name);
+    } else {
+      state.resetWakes.set(instant, {
+        timer: this.armResetWake(runId, instant, delay),
+        owners: new Map([[owner, []]]),
+        ownTurns: new Map([[owner, name]]),
+        resetsAt,
+        continuesAt,
+      });
+    }
+    this.saveResetWakes(runId);
+    state.capability.persistItem(memberId, 'system', null, {
+      severity: 'info',
+      message: `${name}'s turn stopped at the usage limit. Geniro starts it again right after the limit resets at ${resetClock(instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
+      resetWake: {
+        phase: 'scheduled',
+        instant,
+        continuesAt,
+        callIds: [],
+        ownTurn: true,
+      },
+    });
+    return true;
+  }
+
+  /** `memberId` took a turn of its own before the reset: its promised own-turn continue is over. */
+  dropOwnTurnReset(runId: string, memberId: string): void {
+    const state = this.runs.get(runId);
+    if (state === undefined) {
+      return;
+    }
+    const owner = callerKey(memberId, null);
+    for (const instant of this.forgetOwnTurn(state, owner)) {
+      this.noteResetWakeCalledOff({
+        runId,
+        state,
+        owner,
+        instant,
+        ids: [],
+        ownTurn: true,
+        why: 'it went on before then',
+        wentOn: true,
+      });
+    }
+  }
+
+  /** Takes `owner`'s own turn out of every promise, answering the instants it was in. */
+  private forgetOwnTurn(state: RunCallState, owner: string): number[] {
+    const instants: number[] = [];
+    for (const [instant, wake] of state.resetWakes) {
+      if (!wake.ownTurns.delete(owner)) {
+        continue;
+      }
+      instants.push(instant);
+      if ((wake.owners.get(owner) ?? []).length === 0) {
+        wake.owners.delete(owner);
+      }
+      if (wake.owners.size === 0) {
+        clearTimeout(wake.timer);
+        state.resetWakes.delete(instant);
+      }
+    }
+    if (instants.length > 0) {
+      this.saveResetWakes(state.runId);
+    }
+    return instants;
   }
 
   /** The one timer a promised continue fires on — never what keeps us alive. */
@@ -4297,6 +4729,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         owners: new Map(
           wake.owners.map((owner) => [owner.owner, [...owner.calls]]),
         ),
+        ownTurns: new Map(
+          wake.owners.flatMap((owner) =>
+            owner.ownTurn === undefined ? [] : [[owner.owner, owner.ownTurn]],
+          ),
+        ),
         resetsAt: wake.resetsAt,
         continuesAt: wake.continuesAt,
       });
@@ -4320,7 +4757,12 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     const cancelled: string[] = [];
     const owners = new Set<string>();
-    const calledOff = (owner: string, instant: number, ids: string[]) => {
+    const calledOff = (
+      owner: string,
+      instant: number,
+      ids: string[],
+      ownTurn: boolean,
+    ) => {
       owners.add(owner);
       cancelled.push(...ids);
       this.noteResetWakeCalledOff({
@@ -4329,6 +4771,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         owner,
         instant,
         ids,
+        ownTurn,
         why: null,
       });
     };
@@ -4339,6 +4782,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           owner,
           instant,
           calls.map((call) => call.callId),
+          wake.ownTurns.has(owner),
         );
       }
     }
@@ -4348,6 +4792,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           owner,
           delivery.instant,
           delivery.calls.map((call) => call.callId),
+          delivery.ownTurn,
         );
       }
     }
@@ -4378,19 +4823,28 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     owner,
     instant,
     ids,
+    ownTurn = false,
     why,
+    wentOn = false,
   }: {
     runId: string;
     state: RunCallState | undefined;
     owner: string;
     instant: number;
     ids: readonly string[];
+    ownTurn?: boolean;
     why: string | null;
+    wentOn?: boolean;
   }): void {
     const payload = {
       severity: 'info',
-      message: `The continue of ${ids.join(', ')} at the usage-limit reset was called off${why !== null ? ` ${why}` : ''} — send this agent a message when you want it picked up.`,
-      resetWake: { phase: 'cancelled', instant, callIds: [...ids] },
+      message: `Geniro will no longer pick up ${resetWakeSubject(ids, ownTurn)} when the usage limit resets${why !== null ? `: ${why}` : ''}.${wentOn ? '' : ' Send this agent a message when you want it picked up.'}`,
+      resetWake: {
+        phase: 'cancelled',
+        instant,
+        callIds: [...ids],
+        ...(ownTurn ? { ownTurn: true } : {}),
+      },
     };
     if (state !== undefined) {
       state.capability.persistItem(
@@ -4449,15 +4903,21 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     for (const [owner, calls] of wake.owners) {
-      this.deliverResetWake(runId, owner, calls, wake.resetsAt, instant);
+      this.deliverResetWake(
+        runId,
+        owner,
+        calls,
+        wake.ownTurns.has(owner),
+        wake.resetsAt,
+        instant,
+      );
     }
   }
 
   /**
    * Tell one owner its usage limit has reset — inside its running turn, by a
-   * turn of its own, or, when its conversation's call is not free yet (queued,
-   * or its turn ending and not held yet), queued as owed work and delivered
-   * inside that call once it is held, or when it settles
+   * turn of its own, or, when neither can take it yet, queued as owed work
+   * and delivered once its turn has ended, its call is held or it settles
    * (`pendingResetDeliveries`). The run is re-read each time, for
    * `fireResetWake`'s reason.
    */
@@ -4465,6 +4925,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     owner: string,
     calls: readonly WakeResult[],
+    ownTurn: boolean,
     resetsAt: string,
     instant: number,
   ): void {
@@ -4474,16 +4935,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     // Every branch below sends this one text, so the unread line rides all.
     const unread = this.unreadLine(state, owner);
-    const news = resetWakePrompt(resetsAt, calls);
+    const news = resetWakePrompt(resetsAt, calls, ownTurn);
     const prompt = unread === null ? news : `${news}\n\n${unread}`;
     const reached = this.reachOwner(runId, state, owner, prompt, () =>
-      this.deliverResetWake(runId, owner, calls, resetsAt, instant),
+      this.deliverResetWake(runId, owner, calls, ownTurn, resetsAt, instant),
     );
     if (reached.outcome === 'deferred') {
       // Its call may be held before it settles — the news then belongs
       // inside it (`holdCall` delivers it), and until then it is owed.
       const pending = state.pendingResetDeliveries.get(owner) ?? [];
-      pending.push({ calls, resetsAt, instant });
+      pending.push({ calls, ownTurn, resetsAt, instant });
       state.pendingResetDeliveries.set(owner, pending);
       void callInConversation(state, owner)?.settled.then(() =>
         this.deliverPendingResets(runId, owner),
@@ -4491,27 +4952,32 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     const told = reached.outcome === 'told';
-    const ids = calls.map((call) => call.callId).join(', ');
+    const ids = resetWakeSubject(
+      calls.map((call) => call.callId),
+      ownTurn,
+    );
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
       // Inside the held call's block, as every row of the turn it opens is.
       ...(reached.heldCallId === null ? {} : { callId: reached.heldCallId }),
       message: told
-        ? `The usage limit reset (${resetsAt}) — told this agent to continue ${ids}.`
-        : `The usage limit reset (${resetsAt}), but this agent could not be reached to continue ${ids} — send it a message to pick them up.`,
+        ? `The usage limit reset at ${resetClock(instant)} — told this agent to continue ${ids}.`
+        : `The usage limit reset at ${resetClock(instant)}, but this agent could not be reached to continue ${ids} — send it a message to pick them up.`,
       resetWake: {
         phase: told ? 'fired' : 'unreachable',
         instant,
         callIds: calls.map((call) => call.callId),
+        ...(ownTurn ? { ownTurn: true } : {}),
       },
     });
   }
 
   /**
    * Give one owner news of its calls wherever it can take it: inside its held
-   * call, inside its running turn, or by a turn of its own. `deferred` when
-   * its conversation's call is neither held nor free yet. `redeliver` runs
-   * when a turn that accepted the news ends before taking it.
+   * call, inside its running turn, or by a turn of its own. `deferred` when a
+   * running turn cannot take it, or its conversation's call is neither held nor
+   * free yet. `redeliver` runs when a turn that accepted the news ends before
+   * taking it.
    */
   private reachOwner(
     runId: string,
@@ -4537,14 +5003,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       heldCallId: null,
     });
     if (state.capability.isNodeLive(owner)) {
-      if (state.capability.tellLiveNode(owner, prompt, redeliver)) {
-        return answer('told');
-      }
-      // A live conversation that could not be told is one whose turn is
-      // ending with its call not held yet — waited for like a queued call.
+      // Not told mid-turn — its CLI takes no message then, or the turn is on
+      // its way out — so it is told once that turn has ended.
       return answer(
-        callInConversation(state, owner) === undefined
-          ? 'unreachable'
+        state.capability.tellLiveNode(owner, prompt, redeliver)
+          ? 'told'
           : 'deferred',
       );
     }
@@ -4559,9 +5022,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * Deliver the resets that fired while `owner`'s conversation had a call not
-   * yet free — now that the call is held or has settled. Taken off the queue
-   * first, so a delivery that defers again queues itself afresh.
+   * Deliver the resets that fired while `owner`'s conversation could not take
+   * them — now that its turn has ended, or its call is held or has settled.
+   * Taken off the queue first, so a delivery that defers again queues itself
+   * afresh.
    */
   private deliverPendingResets(runId: string, owner: string): void {
     const state = this.runs.get(runId);
@@ -4570,8 +5034,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     state.pendingResetDeliveries.delete(owner);
-    for (const { calls, resetsAt, instant } of pending) {
-      this.deliverResetWake(runId, owner, calls, resetsAt, instant);
+    for (const { calls, ownTurn, resetsAt, instant } of pending) {
+      this.deliverResetWake(runId, owner, calls, ownTurn, resetsAt, instant);
     }
   }
 
@@ -4609,7 +5073,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       runId,
       state,
       owner,
-      wakePrompt(asked, finished, false, this.unreadLine(state, owner)),
+      wakePrompt(
+        asked,
+        finished,
+        false,
+        this.unreadLine(state, owner),
+        this.stillOpenOf(state, owner, [...questions, ...results]),
+      ),
+      this.wakeResults(state, owner, asked, finished),
     );
     if (started === null) {
       return false;
@@ -4625,6 +5096,108 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     this.markTold(runId, state, owner, asked, finished, started.callId);
     return true;
+  }
+
+  /**
+   * What a wake of `owner` carries of `finished`, or null when that is nothing.
+   * One too long for the message is left to `await_agent`.
+   */
+  private wakeResults(
+    state: RunCallState,
+    owner: string,
+    asked: readonly WakeAsked[],
+    finished: readonly WakeFinished[],
+  ): WakeResults | null {
+    if (finished.length === 0) {
+      return null;
+    }
+    const handed = finished.flatMap(({ reports }) => reports);
+    const carried = new Set<string>();
+    let took = false;
+    const giveBack = (): void => {
+      for (const report of handed) {
+        report.inFlight = false;
+        report.told = false;
+      }
+    };
+    return {
+      carried,
+      text: Promise.all(
+        finished.map(async ({ callId, callee, reports }) => ({
+          callId,
+          callee,
+          envelope: withCallId(await envelopeOf(reports), callId),
+        })),
+      ).then((results) => {
+        const { text, left } = wakeResultsText(results);
+        for (const { callId, reports } of finished) {
+          if (!left.has(callId)) {
+            // Of the ones before it the envelope keeps the words alone.
+            carried.add(reports.at(-1)!.id);
+            continue;
+          }
+          for (const report of reports) {
+            report.inFlight = false;
+          }
+        }
+        return text;
+      }),
+      taken: () => {
+        const current = this.runs.get(state.runId);
+        if (took || !current || current.capability.isCancelled()) {
+          return took;
+        }
+        took = true;
+        this.markCollected(
+          current,
+          owner,
+          handed.filter((report) => report.inFlight),
+        );
+        return true;
+      },
+      returned: () => {
+        if (took) {
+          return;
+        }
+        giveBack();
+        // A callee's own caller hears that the call failed and decides: the
+        // results wait for the next turn of that conversation.
+        const unread = this.runs.get(state.runId)?.unreadWakes;
+        unread?.set(
+          owner,
+          callerConversationOf(owner) === null
+            ? (unread.get(owner) ?? 0) + 1
+            : UNREAD_WAKES_MAX,
+        );
+      },
+      busy: () => {
+        giveBack();
+        for (const { callId } of asked) {
+          const parked = state.activeCalls.get(callId)?.parked;
+          if (parked) {
+            parked.ownerTold = false;
+          }
+        }
+        state.capability.tellLiveNode(owner, wakePrompt(asked, finished, true));
+      },
+    };
+  }
+
+  /** `owner`'s calls still running that a wake about `told` does not name. */
+  private stillOpenOf(
+    state: RunCallState,
+    owner: string,
+    told: readonly string[],
+  ): StillOpen {
+    return {
+      calls: openSubCalls(state, owner)
+        .filter(([callId]) => !told.includes(callId))
+        .map(([callId, call]) => ({
+          callId,
+          callee: this.calleeName(state, owner, call.calleeId),
+        })),
+      reminder: state.capability.taskListReminder?.(owner) ?? null,
+    };
   }
 
   /** The questions and results a wake would tell `owner` about, as it names them. */
@@ -4650,18 +5223,22 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         : [];
     });
     const finished = results.flatMap((callId): WakeFinished[] => {
-      const entry = state.pendingAsync.get(callId);
-      return entry
-        ? [
+      const reports = pendingReportsOf(state, callId).filter(
+        (report) => !report.told,
+      );
+      const newest = reports.at(-1);
+      return newest === undefined
+        ? []
+        : [
             {
               callId,
-              callee: this.calleeName(state, owner, entry.calleeId),
-              calleeNodeId: entry.calleeId,
-              outcome: entry.outcome ?? null,
-              ...(entry.later === true ? { later: true } : {}),
+              callee: this.calleeName(state, owner, newest.calleeId),
+              calleeNodeId: newest.calleeId,
+              outcome: newest.outcome ?? null,
+              ...(newest.id === callId ? {} : { later: true }),
+              reports,
             },
-          ]
-        : [];
+          ];
     });
     return { asked, finished };
   }
@@ -4688,11 +5265,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       // a question first seen through await_agent.
       this.rearmQuestionTtl(runId, item.callId);
     }
-    for (const item of finished) {
-      const entry = state.pendingAsync.get(item.callId);
-      if (entry) {
-        entry.told = true;
-      }
+    for (const report of finished.flatMap((item) => item.reports)) {
+      report.told = true;
+      report.inFlight = true;
     }
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
@@ -4723,6 +5298,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return null;
     }
     const key = calleeKeyOf(call);
+    // Its turn completed on work of the process's own, without reading them:
+    // this hold hands them over again.
+    if (call.wakingResults !== null) {
+      call.wakingResults.returned();
+      call.wakingResults = null;
+      state.unreadWakes.delete(key);
+    }
     // A question it was already woken for, and ended again without answering,
     // is orphaned — `drainWhenFree`'s rule, which bounds a wake to one apiece.
     for (const [subId, sub] of state.activeCalls) {
@@ -4744,8 +5326,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     });
     call.everHeld = true;
     call.heldSince = Date.now();
-    // Nothing of the callee's own can arrive while it waits, so its silence
-    // window would be timing the calls it is waiting on — which have their own.
+    // Its silence window would be timing the calls it is waiting on, which
+    // have their own; `reviewHold` arms it again for a stretch.
     stopSilenceWatch(call);
     if (open > 0) {
       const callee = this.calleeName(state, call.owner, call.calleeId);
@@ -4793,7 +5375,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     if (call.answerOwed !== null) {
-      const prompt = call.answerOwed;
+      const { prompt } = call.answerOwed;
       call.answerOwed = null;
       this.releaseHold(state, call, {
         kind: 'wake',
@@ -4834,13 +5416,18 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       if (
         !hasPendingResetWake(state, key) &&
         state.capability.monitorsOwed?.(key) !== true &&
+        !waitsForStretch(state, call) &&
         call.parked?.deferred !== true
       ) {
         this.releaseHold(state, call, { kind: 'settle' });
+      } else {
+        this.armSilenceWatch(runId, callId, call);
       }
       return;
     }
     this.markTold(runId, state, key, asked, finished, callId);
+    const results = this.wakeResults(state, key, asked, finished);
+    call.wakingResults = results;
     this.releaseHold(
       state,
       call,
@@ -4850,6 +5437,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         open.length - asked.length,
         null,
         this.unreadLine(state, key),
+        results,
       ),
     );
   }
@@ -4899,18 +5487,82 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     callId: string,
     prompt: string,
+    question: string | null = null,
   ): boolean {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
     if (state === undefined || call === undefined) {
       return false;
     }
-    call.answerOwed = prompt;
+    const owed = call.answerOwed;
+    call.answerOwed =
+      owed === null
+        ? { prompt, question }
+        : {
+            prompt: `${owed.prompt}\n\n${prompt}`,
+            question: owed.question ?? question,
+          };
     this.reviewHold(runId, state, callId, call);
     return true;
   }
 
-  /** A held callee's monitor ended unannounced: settle the call if nothing else is owed. */
+  /**
+   * The caller answered `question` after the callee's client gave up on asking
+   * it, and the callee's turn ended without asking again: its call is held and
+   * the answer continues it there.
+   */
+  oweUnheardAnswer(
+    runId: string,
+    callId: string,
+    question: string,
+    answer: string,
+  ): void {
+    this.continueAsked(
+      runId,
+      callId,
+      `Your question was: ${question}\n${deferredQuestionPrompt(answer)}`,
+      question,
+    );
+  }
+
+  /**
+   * The callee of `callId` ended a completed turn with its question to its
+   * caller still parked: keep the question and the call open, as a deferred
+   * question is kept, so the call is held rather than settled on the turn's
+   * words, and the caller's answer — or word that none came — continues the
+   * callee inside this call once. False when no blocking question is parked.
+   */
+  deferParked(runId: string, callId: string): boolean {
+    const state = this.runs.get(runId);
+    const call = state?.activeCalls.get(callId);
+    const parked = call?.parked;
+    if (
+      state === undefined ||
+      call === undefined ||
+      parked === null ||
+      parked === undefined ||
+      parked.deferred
+    ) {
+      return false;
+    }
+    parked.deferred = true;
+    parked.stopsTurn = false;
+    parked.deliver = (answer) =>
+      this.continueAsked(runId, callId, deferredQuestionPrompt(answer));
+    parked.fail = () => {
+      this.continueAsked(runId, callId, deferredQuestionPrompt(null));
+    };
+    this.unblockOwner(state, calleeKeyOf(call), parkBlocker(callId));
+    return true;
+  }
+
+  /** The question `callId`'s callee asked its caller and has no answer to yet, or null. */
+  unansweredQuestionOf(runId: string, callId: string): string | null {
+    const call = this.runs.get(runId)?.activeCalls.get(callId);
+    return call?.parked?.question ?? call?.answerOwed?.question ?? null;
+  }
+
+  /** A held callee's monitor or off-turn stretch ended: settle the call if nothing else is owed. */
   reviewHeldCallee(runId: string, caller: string): void {
     const state = this.runs.get(runId);
     const held = state === undefined ? undefined : heldCallOf(state, caller);
@@ -5004,10 +5656,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state: RunCallState,
     owner: string,
     prompt: string,
+    results: WakeResults | null = null,
   ): { callId: string | null } | 'deferred' | null {
     const conversationId = callerConversationOf(owner);
     if (conversationId === null) {
-      return state.capability.wakeNode(owner, prompt) ? { callId: null } : null;
+      return state.capability.wakeNode(owner, prompt, results ?? undefined)
+        ? { callId: null }
+        : null;
     }
     // A call already on the conversation that is not LIVE (this runs only for
     // an owner that is not): queued under the active-turn cap, or waking the run.
@@ -5043,6 +5698,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       mode: 'async',
       title: PICKED_BACK_UP_TITLE,
       wake: true,
+      ...(results === null ? {} : { results }),
     });
     if ('refused' in opened) {
       // The run is stopping, superseded, or out of call turns or depth — the
@@ -5160,8 +5816,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Orphan a parked question — and say so in the caller's transcript, since a
    * callee cancelled under its own question is otherwise a stop with no error
-   * anywhere. The result is marked told as well: the caller has had its
-   * chance, and a turn spent only to report this orphaning back would be noise.
+   * anywhere. The result of a callee this stops is marked told as well: the caller
+   * has had its chance, and a turn spent only to report this orphaning back
+   * would be noise. One that goes on has an answer still to come.
    */
   private orphan(
     state: RunCallState,
@@ -5169,12 +5826,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     call: ActiveCall,
     reason: string,
   ): void {
-    const entry = state.pendingAsync.get(callId);
-    if (entry) {
-      entry.told = true;
+    const continues = call.parked?.stopsTurn === false;
+    if (!continues) {
+      markReportsTold(state, callId);
     }
     const callee = this.calleeName(state, call.owner, call.calleeId);
-    const continues = call.parked?.stopsTurn === false;
     state.capability.persistItem(callerNodeOf(call.owner), 'system', null, {
       severity: 'info',
       ...inAnsweredCall(state, call.owner),
@@ -5385,10 +6041,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return null;
   }
 
+  /** What the callee of an open call reported by itself since its last turn, or null. */
+  stretchReportOf(runId: string, callId: string): string | null {
+    return this.runs.get(runId)?.activeCalls.get(callId)?.stretchReport ?? null;
+  }
+
   /** A turn of the callee begins: its silence is measured from here. */
   noteCalleeTurnStarted(runId: string, callId: string): void {
     const call = this.runs.get(runId)?.activeCalls.get(callId);
     if (call) {
+      call.stretchReport = null;
       call.turnSince = Date.now();
       this.armSilenceWatch(runId, callId, call);
     }
@@ -5756,6 +6418,27 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       : threadEntriesOf(state, conversationId).map(([callId]) => callId);
   }
 
+  /** The ids of the settled calls `caller` made whose result it has been given, or told how to read. */
+  toldCallsOf(runId: string, caller: string): string[] {
+    return [...(this.runs.get(runId)?.threads ?? [])]
+      .filter(
+        ([callId, thread]) =>
+          thread.owner === caller && !this.owesResult(runId, callId),
+      )
+      .map(([callId]) => callId);
+  }
+
+  /** Whether the next wake of its caller will still bring `callId`'s own result. */
+  owesResult(runId: string, callId: string): boolean {
+    const state = this.runs.get(runId);
+    return (
+      state !== undefined &&
+      pendingReportsOf(state, callId).some(
+        (report) => report.id === callId && !report.told,
+      )
+    );
+  }
+
   /**
    * A page is being published from call `callId` (the one
    * {@link callToNoteOn} names — possibly settled; the walk goes up past it):
@@ -5998,6 +6681,15 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     this.armSilenceWatch(runId, callId, call);
   }
 
+  /** A callee's process closed: between turns, what it left open went with it. */
+  noteCalleeProcessClosed(runId: string, callId: string): void {
+    const call = this.runs.get(runId)?.activeCalls.get(callId);
+    if (call?.turnEnded === true) {
+      call.openToolCalls.clear();
+      call.turnWait = null;
+    }
+  }
+
   /**
    * The CLI holds the callee's turn open for background work it started, or
    * lets go of it (`open` 0): the callee has stopped and waits, so nothing
@@ -6169,7 +6861,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     callId: string,
     call: ActiveCall,
   ): void {
-    const silenceMs = silenceWindowOf(call);
+    const state = this.runs.get(runId);
+    const silenceMs = state === undefined ? null : silenceWindowOf(state, call);
     if (silenceMs === null || call.stalledSince !== null) {
       stopSilenceWatch(call);
       return;
@@ -6289,10 +6982,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The user's press on a stalled call. `stop` cancels it, its caller told as
-   * of any call that ends; `resume` stops the silent turn and goes on with the
-   * same call in the same conversation. Refused once the callee has spoken
-   * again: both would end work that is going on.
+   * The user's press on a call. `stop` cancels it, stalled or working, its
+   * caller told as of any call that ends; `resume` stops a silent turn and
+   * goes on with the same call in the same conversation, refused once the
+   * callee has spoken again.
    */
   settleStall(
     runId: string,
@@ -6310,27 +7003,32 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       return 'not_running';
     }
-    if (call.stalledSince === null) {
-      return 'not_stalled';
-    }
     const callee = this.calleeName(state, call.owner, call.calleeId);
-    const silentFor = elapsedText(Date.now() - call.stalledSince);
     if (choice === 'stop') {
+      const why =
+        call.stalledSince === null
+          ? 'while it was working'
+          : `— it had produced nothing for ${elapsedText(Date.now() - call.stalledSince)}`;
       call.stalledSince = null;
       this.stopCall(
         state,
         callId,
         call,
-        `CALLEE_CANCELLED: ${callee} was stopped by the user — it had produced nothing for ${silentFor}`,
+        `CALLEE_CANCELLED: ${callee} was stopped by the user ${why}`,
       );
       return 'done';
     }
-    if (
-      state.capability.resumeCallee?.(callId, {
-        prompt: callResumedPrompt(silentFor),
-        note: CALL_RESUMED_NOTE,
-      }) !== true
-    ) {
+    if (call.stalledSince === null) {
+      return 'not_stalled';
+    }
+    const silentFor = elapsedText(Date.now() - call.stalledSince);
+    const resumed = {
+      prompt: callResumedPrompt(silentFor),
+      note: CALL_RESUMED_NOTE,
+      // The silent process may have died without reading them.
+      ...(call.wakingResults === null ? {} : { results: call.wakingResults }),
+    };
+    if (state.capability.resumeCallee?.(callId, resumed) !== true) {
       return 'not_running';
     }
     call.stalledSince = null;
@@ -6344,6 +7042,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       stalledCall: false,
       message: `You resumed ${callee}: its silent process was stopped after ${silentFor}, and the call goes on in the same conversation.`,
     });
+    this.releaseHold(state, call, { kind: 'wake', ...resumed });
     this.announceCallsWaiting(state);
     return 'done';
   }
@@ -6396,7 +7095,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     callId: string,
     what: string,
   ): CallEnvelope {
-    const pending = state.pendingAsync.get(callId);
+    const [pending] = pendingReportsOf(state, callId);
     if (caller !== null && pending?.owner === caller) {
       return this.finishedCall(state, caller, callId, pending.calleeId, false);
     }
@@ -6405,7 +7104,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       number !== null &&
       number <= state.seededCallSeq &&
       !state.activeCalls.has(callId) &&
-      !state.pendingAsync.has(callId) &&
+      pending === undefined &&
       !state.collectedCalls.has(callId)
     ) {
       const resumable = (state.threads.get(callId)?.sessionId ?? null) !== null;
@@ -6665,6 +7364,17 @@ function callEntryInConversation(
   return undefined;
 }
 
+function trustBlockKey(calleeId: string, folder: string | null): string {
+  return `${calleeId}\0${folder ?? ''}`;
+}
+
+function trustBlockedRefusal(
+  calleeId: string,
+  block: { callId: string; path: string },
+): string {
+  return `WORKSPACE_TRUST_REQUIRED: ${calleeId}'s CLI refused to start in ${JSON.stringify(block.path)} in '${block.callId}', because the user has not trusted that folder, and nothing has changed since — this call would only be refused again, so it was not started. Only the user can allow it, with the trust button on '${block.callId}' in the chat; geniro then makes that call again by itself, once. Tell the user what you need and go on with work that does not depend on it.`;
+}
+
 function folderTrustedNote(
   call: { callId: string; trustedFolder: string },
   callee: string,
@@ -6697,13 +7407,21 @@ function heldCallOf(
   return entry !== undefined && entry[1].hold !== null ? entry : undefined;
 }
 
+function waitsForStretch(state: RunCallState, call: ActiveCall): boolean {
+  return state.capability.callWaitsForStretch?.(call.conversationId) === true;
+}
+
 /**
  * Whether `call`'s conversation is still owed work a hold would wait for: a
  * call of its own still running, a result it has not been woken for, a
- * usage-limit continue promised to it, or the outcome of its own deferred
- * question.
+ * usage-limit continue promised to it, the outcome of its own deferred
+ * question, its monitors, or the end of a stretch its process runs by itself.
  */
 function owesHold(state: RunCallState, call: ActiveCall): boolean {
+  return owesBesideStretch(state, call) || waitsForStretch(state, call);
+}
+
+function owesBesideStretch(state: RunCallState, call: ActiveCall): boolean {
   const key = calleeKeyOf(call);
   return (
     call.answerOwed !== null ||
@@ -6727,16 +7445,17 @@ function isFinishedWork(state: RunCallState, call: ActiveCall): boolean {
 
 /**
  * How long `call`'s callee may be silent before the call reads stalled, or null
- * while its silence is explained: no turn of it runs, a card or its caller's
+ * while its silence is explained: it does not run, a card or its caller's
  * answer holds it, or it waits on sub-agents and background work it started.
  */
-function silenceWindowOf(call: ActiveCall): number | null {
+function silenceWindowOf(state: RunCallState, call: ActiveCall): number | null {
   if (
     call.queued ||
     call.blockedOnVerdicts > 0 ||
     call.parked !== null ||
-    call.hold !== null ||
-    call.turnWait !== null
+    call.turnWait !== null ||
+    (call.hold !== null &&
+      (owesBesideStretch(state, call) || !waitsForStretch(state, call)))
   ) {
     return null;
   }
@@ -6804,14 +7523,92 @@ function ownCancelledEnvelope(
   };
 }
 
-/** Results `owner` is owed and has not been woken for: settled, uncollected. */
+/** Reports `owner` is owed and has not been woken for: settled, uncollected. */
+function untoldReports(state: RunCallState, owner: string): CallReport[] {
+  return [...state.pendingReports].filter(
+    (report) =>
+      report.owner === owner &&
+      !report.told &&
+      !state.activeCalls.has(report.callId),
+  );
+}
+
+/**
+ * The calls {@link untoldReports} belong to — none while `owner`'s last wakes
+ * went unread ({@link UNREAD_WAKES_MAX}).
+ */
 function untoldResults(state: RunCallState, owner: string): string[] {
-  return [...state.pendingAsync]
-    .filter(
-      ([callId, entry]) =>
-        entry.owner === owner && !entry.told && !state.activeCalls.has(callId),
-    )
-    .map(([callId]) => callId);
+  return (state.unreadWakes.get(owner) ?? 0) >= UNREAD_WAKES_MAX
+    ? []
+    : [...byCall(untoldReports(state, owner)).keys()];
+}
+
+/** What `callId` still owes its caller, oldest first. */
+function pendingReportsOf(state: RunCallState, callId: string): CallReport[] {
+  return [...state.pendingReports].filter((report) => report.callId === callId);
+}
+
+/** What of it `await_agent` hands over: all but what a wake carries. */
+function collectableReportsOf(
+  state: RunCallState,
+  callId: string,
+): CallReport[] {
+  return pendingReportsOf(state, callId).filter((report) => !report.inFlight);
+}
+
+function markReportsTold(state: RunCallState, callId: string): void {
+  for (const report of pendingReportsOf(state, callId)) {
+    report.told = true;
+  }
+}
+
+function byCall(reports: readonly CallReport[]): Map<string, CallReport[]> {
+  return Map.groupBy(reports, (report) => report.callId);
+}
+
+/**
+ * Reports of one call as the one envelope its caller gets: the newest, with
+ * what the earlier ones said as `earlier_text`.
+ */
+async function envelopeOf(
+  reports: readonly CallReport[],
+): Promise<CallEnvelope> {
+  const envelopes = await Promise.all(reports.map((report) => report.settled));
+  const newest = envelopes.at(-1)!;
+  const earlier = envelopes
+    .slice(0, -1)
+    .flatMap((envelope) =>
+      envelope.status === 'ok' ? (answersOf(envelope.result) ?? []) : [],
+    );
+  return newest.status !== 'ok' || earlier.length === 0
+    ? newest
+    : {
+        status: 'ok',
+        result: {
+          ...(newest.result as CallSettledResult),
+          earlier_text: earlier.join('\n\n'),
+        },
+      };
+}
+
+/** A report of a call that has ended, as nobody has been told of it yet. */
+function settledReport(
+  of: Pick<CallReport, 'id' | 'callId' | 'owner' | 'calleeId'>,
+  envelope: CallEnvelope,
+): CallReport {
+  return {
+    ...of,
+    settled: Promise.resolve(envelope),
+    told: false,
+    inFlight: false,
+    outcome:
+      envelope.status === 'ok'
+        ? {
+            status: 'completed',
+            result: cappedRowText(answersOf(envelope.result) ?? ''),
+          }
+        : { status: 'failed', result: null },
+  };
 }
 
 /**
@@ -6894,6 +7691,7 @@ const RESULT_ROW_KEYS: Record<
   contextTokens: true,
   contextWindowTokens: true,
   untrustedFolder: true,
+  collectable: true,
 };
 
 /** The envelope a `call_result` row stored, or null for a row that holds none. */
@@ -6910,36 +7708,21 @@ function storedEnvelope(payload: Record<string, unknown>): CallEnvelope | null {
 }
 
 /**
- * The async results an earlier daemon left uncollected, collectable again —
- * and untold, since no row records whether that daemon got to wake the caller.
+ * The reports an earlier daemon left uncollected, collectable again — and
+ * untold, since no row records whether that daemon got to wake the caller.
  */
-function restoredResults(
-  records: readonly CallSeedRecord[],
-): Map<string, AsyncCallEntry> {
-  const restored = new Map<string, AsyncCallEntry>();
-  for (const record of records) {
-    const result = record.asyncResult;
-    const envelope =
-      result === undefined || result.collected
-        ? null
-        : storedEnvelope(result.payload);
-    if (envelope !== null) {
-      restored.set(record.callId, {
-        owner: callerKey(
-          record.callerMemberId,
-          record.callerConversationId ?? null,
-        ),
-        calleeId: record.calleeMemberId,
-        settled: Promise.resolve(envelope),
-        told: false,
-        outcome:
-          envelope.status === 'ok'
-            ? {
-                status: 'completed',
-                result: cappedRowText(answersOf(envelope.result) ?? ''),
-              }
-            : { status: 'failed', result: null },
-      });
+function restoredReports(records: readonly CallSeedRecord[]): Set<CallReport> {
+  const restored = new Set<CallReport>();
+  for (const { callId, calleeMemberId: calleeId, ...record } of records) {
+    const owner = callerKey(
+      record.callerMemberId,
+      record.callerConversationId ?? null,
+    );
+    for (const { id, payload } of record.reports ?? []) {
+      const envelope = storedEnvelope(payload);
+      if (envelope !== null) {
+        restored.add(settledReport({ id, callId, owner, calleeId }, envelope));
+      }
     }
   }
   return restored;
@@ -6948,7 +7731,7 @@ function restoredResults(
 function collectedResults(records: readonly CallSeedRecord[]): Set<string> {
   return new Set(
     records
-      .filter((record) => record.asyncResult?.collected === true)
+      .filter((record) => record.collected === true)
       .map((record) => record.callId),
   );
 }
@@ -6963,12 +7746,15 @@ function makeCollectable(
   callId: string,
   call: ActiveCall,
 ): void {
-  if (!state.pendingAsync.has(callId)) {
-    state.pendingAsync.set(callId, {
+  if (pendingReportsOf(state, callId).length === 0) {
+    state.pendingReports.add({
+      id: callId,
+      callId,
       owner: call.owner,
       calleeId: call.calleeId,
       settled: call.settled,
       told: false,
+      inFlight: false,
       ...(call.outcome === undefined ? {} : { outcome: call.outcome }),
     });
   }
@@ -7163,7 +7949,7 @@ function toEnvelope(
         ? [
             // Facts, not orders: a test run still going is as likely as a
             // server the caller asked for, and nothing here tells them apart.
-            `${calleeId} answered while ${commandsOut} command(s) it started in the background were still running${listed.length > 0 ? `: ${listed.join('; ')}` : ''}. Its work may not be finished: they keep running after this result. When ${calleeId} reports after they end, that report is delivered to you as a later result of this call, collected with await_agent(call_id: '${callId}'), and you are woken for it if your turn has ended. It can be asked to stop them in its conversation (call_agent with thread: '${callId}').`,
+            `${calleeId} answered while ${commandsOut} command(s) it started in the background were still running${listed.length > 0 ? `: ${listed.join('; ')}` : ''}. Its work may not be finished: they keep running after this result. When ${calleeId} reports after they end, that report is a later result of this call: you are started again with it if your turn has ended, and await_agent(call_id: '${callId}') collects it while you work. It can be asked to stop them in its conversation (call_agent with thread: '${callId}').`,
           ]
         : []),
       ...(published.size > 0 ? [PUBLISHED_PAGES_NOTE] : []),
@@ -7174,6 +7960,9 @@ function toEnvelope(
       agent: calleeId,
       ...poolEnvelopeFields(outcome, preferred),
       text: outcome.finalText ?? '',
+      ...(outcome.earlierText !== undefined
+        ? { earlier_text: outcome.earlierText }
+        : {}),
       ...(stillOut > 0 ? { delegates_still_running: stillOut } : {}),
       ...(callsOut > 0 ? { calls_still_running: callsOut } : {}),
       ...(commandsOut > 0 ? { commands_still_running: commandsOut } : {}),
@@ -7189,7 +7978,7 @@ function toEnvelope(
   if (outcome.status === 'cancelled') {
     return {
       status: 'error',
-      error: 'CALLEE_CANCELLED: the callee turn was cancelled',
+      error: CALLEE_CANCELLED_ERROR,
     };
   }
   return {

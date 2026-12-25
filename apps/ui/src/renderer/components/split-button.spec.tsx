@@ -29,6 +29,7 @@ async function render(props: {
   onSelect: (value: string) => void;
   onMenuOpen?: () => void;
   disabled?: boolean;
+  busy?: boolean;
 }): Promise<HTMLDivElement> {
   ({ root, container } = openRoot());
   await act(async () => {
@@ -97,5 +98,28 @@ describe('SplitButton', () => {
       ),
     ];
     expect(buttons.map((button) => button.disabled)).toEqual([true, true]);
+  });
+
+  it('withholds the menu half while busy even when the caller says it is free', async () => {
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <SplitButton
+          groups={GROUPS}
+          value="a"
+          menuLabel="Choose"
+          busy
+          menuDisabled={false}
+          onClick={vi.fn()}
+          onSelect={vi.fn()}>
+          Run alpha
+        </SplitButton>,
+      );
+    });
+
+    expect(
+      container.querySelector<HTMLButtonElement>('[data-menu-trigger]')!
+        .disabled,
+    ).toBe(true);
   });
 });

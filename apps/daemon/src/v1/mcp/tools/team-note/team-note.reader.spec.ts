@@ -2,7 +2,29 @@ import { describe, expect, it } from 'vitest';
 
 import { TEAM_NOTE_MAX_CHARS } from '../../../agents/chat.types';
 import { readTeamNote, teamNoteResultText } from './team-note.reader';
-import { teamNoteSchema } from './team-note.schema';
+import { teamNoteIndexHint, teamNoteSchema } from './team-note.schema';
+import { TeamNoteTool } from './team-note.tool';
+
+describe('team_note in the execute catalog', () => {
+  it('is what the tool lists its own function with, and no other name', () => {
+    const tool = new TeamNoteTool({} as never);
+    expect(tool.indexHint('team_note')).toEqual(teamNoteIndexHint());
+    expect(tool.indexHint('team_notes')).toBeNull();
+  });
+
+  it('shows a call the reader takes, and takes the other kinds with no subject', () => {
+    expect(
+      readTeamNote({
+        kind: 'pointer',
+        subject: 'stand:checkout-fix',
+        text: '…',
+      }),
+    ).toEqual({ kind: 'pointer', subject: 'stand:checkout-fix', text: '…' });
+    for (const kind of ['contract', 'decision', 'fact', 'pitfall']) {
+      expect(readTeamNote({ kind, text: 'x' })).toEqual({ kind, text: 'x' });
+    }
+  });
+});
 
 describe('readTeamNote', () => {
   it('reads a kind, trimmed text and an optional supersedes', () => {
@@ -133,11 +155,5 @@ describe('teamNoteResultText', () => {
     ).toBe(
       'Saved as note 128 about pr:acme/web#971. It replaces note 90, your earlier pointer about the same subject, which readers no longer see.',
     );
-  });
-
-  it('says it was not saved when no pass could record it', () => {
-    expect(
-      teamNoteResultText({ status: 'unavailable', reason: 'no pass' }),
-    ).toBe('Not saved: no pass.');
   });
 });

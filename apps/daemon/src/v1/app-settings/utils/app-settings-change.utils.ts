@@ -60,6 +60,7 @@ const LABELS: Record<AppSettingsField, string> = {
   semanticSearch: 'Search by meaning',
   keptSessionIdleMinutes: 'Kept sessions, idle minutes',
   keptSessionLimit: 'Kept sessions, limit',
+  commitAttribution: 'Commit marking',
 };
 
 /** The change `patch` would make to `current`, or the refusal that keeps the card from being raised. */
@@ -105,6 +106,12 @@ export function planSettingsChange(
   }
   if (resolved.lessons !== undefined) {
     draft.lessons = { ...current.lessons, ...resolved.lessons };
+  }
+  if (resolved.commitAttribution !== undefined) {
+    draft.commitAttribution = {
+      ...current.commitAttribution,
+      ...resolved.commitAttribution,
+    };
   }
   if (resolved.semanticSearch !== undefined) {
     draft.semanticSearch = {
@@ -285,6 +292,14 @@ function changeNotices(
       'Reflections run by themselves when a thread is archived, and each one spends agent time.',
     );
   }
+  if (
+    values.commitAttribution.mode === 'author' &&
+    current.commitAttribution.mode !== 'author'
+  ) {
+    notices.push(
+      "New team runs make the member each commit's author: repositories that check DCO sign-offs, CLAs or authors may refuse those commits.",
+    );
+  }
   if (values.semanticSearch.enabled && !current.semanticSearch.enabled) {
     notices.push(
       'Search by meaning downloads its search model on this Mac when it is switched on.',
@@ -327,6 +342,7 @@ function changeRowsOf(
         current.configProfiles,
         values.configProfiles,
         { lineVocabulary: { Approval: 'approval' } },
+        runConfigModelAgent,
       );
     case 'fastActions':
       return itemRows(
@@ -416,6 +432,30 @@ function changeRowsOf(
           onOff(values.semanticSearch.enabled),
         ),
       ];
+    case 'commitAttribution':
+      return [
+        ...flagRow(
+          'Commit marking',
+          current.commitAttribution.mode,
+          values.commitAttribution.mode,
+          'commitAttribution',
+        ),
+        ...flagRow(
+          'Commit name',
+          current.commitAttribution.nameTemplate,
+          values.commitAttribution.nameTemplate,
+        ),
+        ...flagRow(
+          'Commit address',
+          current.commitAttribution.addressTemplate,
+          values.commitAttribution.addressTemplate,
+        ),
+        ...flagRow(
+          'Commit CLI and model line',
+          current.commitAttribution.agentTrailer,
+          values.commitAttribution.agentTrailer,
+        ),
+      ];
     case 'keptSessionIdleMinutes':
       return [
         textRow(
@@ -451,8 +491,22 @@ function itemRows<T extends { id: string; name: string }>(
   profilesBefore: readonly ConfigProfile[],
   profilesAfter: readonly ConfigProfile[],
   mark: ValueMark = {},
+  modelAgentOf: (item: T) => string | null = () => null,
 ): ResourceCardChange[] {
   const rows: ResourceCardChange[] = [];
+  const withModels = (
+    was: T | null,
+    now: T | null,
+    row: ResourceCardChange,
+  ): ResourceCardChange => {
+    const modelAgents = {
+      was: was === null ? null : modelAgentOf(was),
+      becomes: now === null ? null : modelAgentOf(now),
+    };
+    return modelAgents.was === null && modelAgents.becomes === null
+      ? row
+      : { ...row, modelAgents: { ...modelAgents, line: 'Model' } };
+  };
   const previous = new Map(before.map((item) => [item.id, item]));
   const kept = new Set(after.map((item) => item.id));
   for (const item of after) {
@@ -460,7 +514,11 @@ function itemRows<T extends { id: string; name: string }>(
     const was = previous.get(item.id);
     if (was === undefined) {
       rows.push(
-        textRow(label, null, linesOf(fieldsOf(item, profilesAfter)), mark),
+        withModels(
+          null,
+          item,
+          textRow(label, null, linesOf(fieldsOf(item, profilesAfter)), mark),
+        ),
       );
       continue;
     }
@@ -470,11 +528,15 @@ function itemRows<T extends { id: string; name: string }>(
     );
     if (differing.length > 0) {
       rows.push(
-        textRow(
-          label,
-          linesOf(differing.map(([old]) => old)),
-          linesOf(differing.map(([, now]) => now)),
-          mark,
+        withModels(
+          was,
+          item,
+          textRow(
+            label,
+            linesOf(differing.map(([old]) => old)),
+            linesOf(differing.map(([, now]) => now)),
+            mark,
+          ),
         ),
       );
     }
@@ -531,6 +593,13 @@ function profileRows(
     }
   }
   return rows;
+}
+
+/** The agent whose model list names a run configuration's model; null for a team or no model. */
+function runConfigModelAgent(config: RunConfig): string | null {
+  return config.model === null || config.target.startsWith('team:')
+    ? null
+    : config.target;
 }
 
 function runConfigFields(

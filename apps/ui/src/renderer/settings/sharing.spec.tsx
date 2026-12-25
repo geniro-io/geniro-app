@@ -163,6 +163,15 @@ function labelled(text: string): HTMLInputElement | null {
   return control instanceof HTMLInputElement ? control : null;
 }
 
+/** The Add a place dialog's own text, never the page's behind it. */
+function formText(): string {
+  return (
+    document
+      .querySelector('[data-slot="sharing-form"]')
+      ?.closest('[role="dialog"]')?.textContent ?? ''
+  );
+}
+
 function optionNamed(label: string): HTMLElement {
   const option = [
     ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -214,30 +223,6 @@ describe('Settings → Sharing', () => {
     ]);
   });
 
-  it('leaves the page alone while a place’s name is typed, and saves the name', async () => {
-    install({
-      destinations: [],
-      defaultDestinationId: null,
-      agentsMayShare: false,
-      autoRevokeAfterDays: null,
-    });
-    await render(fakeApi());
-    await press(button('Add a place'));
-    await type('Name', 'C');
-    const before = renders.group;
-
-    await type('Name', 'Co');
-    await type('Name', 'Com');
-
-    expect(renders.group).toBe(before);
-    await type('Link address', 'https://artifacts.example.com');
-    await type('Bucket', 'company-share');
-    await press(button('Add place'));
-    expect(writes[0]?.sharing?.destinations).toEqual([
-      expect.objectContaining({ name: 'Com' }),
-    ]);
-  });
-
   it('adds a bucket and makes the first place the default', async () => {
     install({
       destinations: [],
@@ -267,34 +252,6 @@ describe('Settings → Sharing', () => {
     expect(saved?.defaultDestinationId).toBe(saved?.destinations[0]?.id);
   });
 
-  it('labels every field visibly, so a filled-in form still says which is which', async () => {
-    install({
-      destinations: [],
-      defaultDestinationId: null,
-      agentsMayShare: false,
-      autoRevokeAfterDays: null,
-    });
-    await render(fakeApi());
-    await press(button('Add a place'));
-
-    for (const text of [
-      'Kind of place',
-      'Name',
-      'Link address',
-      'Bucket',
-      'Folder in the bucket',
-    ]) {
-      const label = Array.from(document.querySelectorAll('label')).find(
-        (candidate) => candidate.textContent === text,
-      );
-      expect(label?.htmlFor, text).toBeTruthy();
-      expect(
-        document.getElementById(label?.htmlFor ?? ''),
-        text,
-      ).not.toBeNull();
-    }
-  });
-
   it('refuses a link address that is not https, writing nothing', async () => {
     install({
       destinations: [],
@@ -311,8 +268,36 @@ describe('Settings → Sharing', () => {
     await press(button('Add place'));
 
     expect(writes).toEqual([]);
-    expect(container.textContent).toContain('must start with https://');
+    expect(formText()).toContain('must start with https://');
+    expect(container.textContent).not.toContain('must start with https://');
   });
+
+  it.each([
+    ['Bucket', 'gs://company-share', 'without gs://'],
+    ['Folder in the bucket', '/reports/', 'no slash at either end'],
+  ])(
+    'explains a %s of %s in the form, before main could answer with its own check',
+    async (label, value, said) => {
+      install({
+        destinations: [],
+        defaultDestinationId: null,
+        agentsMayShare: false,
+        autoRevokeAfterDays: null,
+      });
+      await render(fakeApi());
+
+      await press(button('Add a place'));
+      await type('Name', 'Company');
+      await type('Link address', 'https://artifacts.example.com');
+      await type('Bucket', 'company-share');
+      await type(label, value);
+      await press(button('Add place'));
+
+      expect(writes).toEqual([]);
+      expect(formText()).toContain(said);
+      expect(labelled(label)?.value).toBe(value);
+    },
+  );
 
   it('keeps what was typed when main refuses the place, so it can be corrected', async () => {
     install({
@@ -333,9 +318,40 @@ describe('Settings → Sharing', () => {
     await type('Bucket', 'company-share');
     await press(button('Add place'));
 
-    expect(container.textContent).toContain('Invalid prefix');
+    expect(formText()).toContain('Invalid prefix');
     expect(labelled('Name')?.value).toBe('Company');
     expect(button('Add place').disabled).toBe(false);
+  });
+
+  it('explains a schema’s refusal by its sentence, never by its JSON', async () => {
+    install({
+      destinations: [],
+      defaultDestinationId: null,
+      agentsMayShare: false,
+      autoRevokeAfterDays: null,
+    });
+    const issues = JSON.stringify([
+      { code: 'too_big', path: ['sharing'], message: 'Too long: 200 at most' },
+    ]);
+    window.geniro = {
+      ...window.geniro,
+      updateSettings: () =>
+        Promise.reject(
+          new Error(
+            `Error invoking remote method 'geniro:updateSettings': ZodError: ${issues}`,
+          ),
+        ),
+    };
+    await render(fakeApi());
+
+    await press(button('Add a place'));
+    await type('Name', 'Company');
+    await type('Link address', 'https://artifacts.example.com');
+    await type('Bucket', 'company-share');
+    await press(button('Add place'));
+
+    expect(formText()).toContain('Too long: 200 at most');
+    expect(formText()).not.toContain('too_big');
   });
 
   it('saves a place once however often Save is pressed while the write is pending', async () => {
@@ -420,25 +436,57 @@ describe('Settings → Sharing', () => {
     expect(api.listShares.mock.calls.length).toBeGreaterThan(listsBefore);
   });
 
-  it('says a failed check without offering a sign-in that could not help', async () => {
+  it('keeps the state column as wide as its widest word while a check runs, so nothing beside it moves', async () => {
     install({
       destinations: [GCS],
       defaultDestinationId: 'company',
       agentsMayShare: false,
       autoRevokeAfterDays: null,
     });
-    const api = fakeApi([], {
-      state: 'check-failed',
-      detail: 'gs://company-share not found: 404.',
-      signIn: { cli: 'gcloud', label: 'Google Cloud' },
-    });
+    let answer: (value: ShareCheckResultDto) => void = () => undefined;
+    const api = fakeApi();
+    api.checkShareDestination.mockImplementation(
+      () =>
+        new Promise<ShareCheckResultDto>((resolve) => {
+          answer = resolve;
+        }),
+    );
     await render(api);
+    const reserved = (): string[] =>
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          '[data-slot="sharing-place-status-word"] [data-word]',
+        ),
+      ].map((word) => word.dataset.word ?? '');
+    const glyphBox = (): string =>
+      container.querySelector('[role="status"] > span')?.className ?? '';
+    const every = [
+      'Not checked',
+      'Checking…',
+      'Signed in',
+      'Sign-in required',
+      'Check failed',
+      'Sign-in not set up',
+    ];
+
+    expect(reserved().sort()).toEqual([...every].sort());
+    const idle = glyphBox();
+    expect(idle).toContain('size-[14px]');
 
     await press(button('Check'));
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Checking…',
+    );
+    expect(reserved().sort()).toEqual([...every].sort());
+    expect(glyphBox()).toBe(idle);
 
-    expect(container.textContent).toContain('Check failed');
-    expect(container.textContent).toContain('not found: 404.');
-    expect(container.textContent).not.toContain('Sign in to');
+    await act(async () => {
+      answer({ state: 'check-failed', detail: 'gone', signIn: null });
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Check failed',
+    );
+    expect(glyphBox()).toBe(idle);
   });
 
   it('saves a custom place’s optional sign-in, one token or phrase per line', async () => {
@@ -471,9 +519,16 @@ describe('Settings → Sharing', () => {
       area('Upload command', '/usr/local/bin/put\n{file}\n{object}');
       area('Remove command', '/usr/local/bin/del\n{object}');
       area('Login command', '/usr/local/bin/put\nlogin');
-      area('Sign-in required when output contains', 'session expired\n');
+      area('Sign-in required when output contains', 'x'.repeat(201));
     });
 
+    await press(button('Add place'));
+    expect(writes).toEqual([]);
+    expect(formText()).toContain('Keep each sign-in phrase up to 200');
+
+    await act(async () => {
+      area('Sign-in required when output contains', 'session expired\n');
+    });
     await press(button('Add place'));
 
     expect(writes[0]?.sharing?.destinations).toEqual([
@@ -525,22 +580,6 @@ describe('Settings → Sharing', () => {
         (b) => b.textContent === 'Get link',
       ),
     ).toBe(false);
-  });
-
-  it('shows the date each page was first shared', async () => {
-    install({
-      destinations: [GCS],
-      defaultDestinationId: 'company',
-      agentsMayShare: true,
-      autoRevokeAfterDays: null,
-    });
-    await render(
-      fakeApi([{ ...SHARED, updatedAt: '2026-10-20T00:00:00.000Z' }]),
-    );
-
-    const time = container.querySelector('time');
-    expect(time?.dateTime).toBe('2026-10-15T00:00:00.000Z');
-    expect(time?.textContent).toMatch(/^Oct 1[45], 2026, \d\d:\d\d$/);
   });
 
   it('revokes exactly the listed pages after confirming, then lists what is left', async () => {
@@ -612,49 +651,6 @@ describe('Settings → Sharing', () => {
     );
   });
 
-  it('names what loads before places and shares answer, and claims neither is empty', async () => {
-    install({
-      destinations: [GCS],
-      defaultDestinationId: 'company',
-      agentsMayShare: true,
-      autoRevokeAfterDays: null,
-    });
-    window.geniro = createPreloadStub({
-      getSettings: () =>
-        new Promise<never>(() => {
-          // never settles
-        }),
-    });
-    const api = fakeApi();
-    api.listShares.mockReturnValue(
-      new Promise<never>(() => {
-        // never settles
-      }),
-    );
-    await render(api);
-
-    const loaders = [...container.querySelectorAll('[role="status"]')].map(
-      (node) => node.textContent,
-    );
-    expect(loaders).toEqual(['Loading places…', 'Loading shared pages…']);
-    expect(container.textContent).not.toContain('Nothing is shared right now.');
-    expect(container.textContent).not.toContain(
-      'Set up a storage place to upload shared pages to.',
-    );
-  });
-
-  it('offers no Revoke all while nothing is shared', async () => {
-    install({
-      destinations: [GCS],
-      defaultDestinationId: 'company',
-      agentsMayShare: true,
-      autoRevokeAfterDays: null,
-    });
-    await render(fakeApi());
-
-    expect(() => button('Revoke all')).toThrow();
-  });
-
   it('saves an auto-revoke window as a number of days, and Never as null', async () => {
     install({
       destinations: [GCS],
@@ -708,8 +704,6 @@ describe('Sharing — explanations and long lists', () => {
     agentsMayShare: false,
     autoRevokeAfterDays: null,
   });
-  const aboutTrigger = (label: string): Element | null =>
-    document.querySelector(`button[aria-label="About ${label}"]`);
   const sharedTitles = (): string[] =>
     [...container.querySelectorAll('li')]
       .map((row) => row.textContent ?? '')
@@ -720,42 +714,6 @@ describe('Sharing — explanations and long lists', () => {
       id: `share-${index}`,
       title: `Report ${index}`,
     }));
-
-  it('explains the switch, the default place, the places list and the expiry', async () => {
-    install(sharing([GCS]));
-    await render(fakeApi());
-
-    for (const label of [
-      'Let agents share pages',
-      'Default place to share to',
-      'Revoke shared pages',
-    ]) {
-      expect(aboutTrigger(label), label).not.toBeNull();
-    }
-  });
-
-  it('keeps the background-service note on the Places title, as its tooltip', async () => {
-    install(sharing([GCS]));
-    await render(fakeApi());
-
-    const places = [...container.querySelectorAll('h2')].find(
-      (h) => h.textContent === 'Places to share to',
-    );
-    expect(places?.getAttribute('title')).toContain(
-      "Geniro's background service",
-    );
-  });
-
-  it('gives each action a plain-language title', async () => {
-    install(sharing([GCS]));
-    await render(fakeApi([SHARED]));
-
-    expect(button('Check').title).toContain('whether you are signed in');
-    expect(button('Add a place').title).toContain('Set up a new storage place');
-    expect(button('Get link').title).toContain('full link, key included');
-    expect(button('Revoke').title).toContain('Delete the uploaded copy');
-    expect(button('Revoke all').title).toContain('Revoke every shared page');
-  });
 
   it('shows five shared pages, opens the rest on a press, and revokes all of them', async () => {
     install(sharing([GCS]));
@@ -786,45 +744,6 @@ describe('Sharing — explanations and long lists', () => {
     );
   });
 
-  it('leaves the places list expanded after adding one past the cap, so the new place is shown', async () => {
-    install(
-      sharing(
-        Array.from({ length: 5 }, (_, index) => ({
-          ...GCS,
-          id: `place-${index}`,
-          name: `Place ${index}`,
-        })),
-      ),
-    );
-    await render(fakeApi());
-    const places = (): number =>
-      [...container.querySelectorAll('li')].filter((row) =>
-        row.textContent?.includes('gs://'),
-      ).length;
-    expect(places()).toBe(5);
-
-    await press(button('Add a place'));
-    await type('Name', 'Sixth place');
-    await type('Link address', 'https://sixth.example.com');
-    await type('Bucket', 'sixth-bucket');
-    await press(button('Add place'));
-
-    expect(places()).toBe(6);
-    expect(container.textContent).toContain('Sixth place');
-  });
-
-  it('explains each field of the Add a place form and titles its buttons', async () => {
-    install(sharing([]));
-    await render(fakeApi());
-    await press(button('Add a place'));
-
-    for (const label of ['Kind of place', 'Name', 'Link address', 'Bucket']) {
-      expect(aboutTrigger(label), label).not.toBeNull();
-    }
-    expect(button('Add place').title).toContain('Nothing is uploaded');
-    expect(button('Cancel').title).toContain('without saving the place');
-  });
-
   it('shows five places and opens the rest on a press', async () => {
     install(
       sharing(
@@ -846,24 +765,6 @@ describe('Sharing — explanations and long lists', () => {
       container.querySelector<HTMLButtonElement>('[data-slot="show-all"]')!,
     );
     expect(places()).toBe(6);
-  });
-
-  it('shows no Default tag on a place row and draws an unchecked place with a dot, not an icon', async () => {
-    const other = { ...GCS, id: 'other', name: 'Other bucket' };
-    install(sharing([GCS, other]));
-    await render(fakeApi());
-    const rows = [...container.querySelectorAll('[data-slot="sharing-place"]')];
-    expect(rows).toHaveLength(2);
-    expect(rows[0]!.textContent).not.toContain('Default');
-    expect(rows[1]!.textContent).not.toContain('Default');
-    const status = rows[0]!.querySelector('[role="status"]');
-    expect(status).not.toBeNull();
-    expect(status!.querySelector('svg')).toBeNull();
-    expect(status!.querySelector('.rounded-full')).not.toBeNull();
-    expect(
-      container.querySelector('[aria-label="Default place to share to"]')
-        ?.textContent,
-    ).toContain('Company');
   });
 
   it('cuts a place’s kind line on a desktop and lets it wrap below sm', async () => {

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 
 import type {
@@ -12,7 +13,9 @@ import type {
 } from '../shared/contracts';
 import { gitFailureLine } from './git-failure';
 import {
+  gitReadEnv,
   IGNORE_SUBMODULE_WORKTREES,
+  READ_CONFIG,
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
@@ -32,13 +35,19 @@ const GIT_TIMEOUT_MS = 5000;
 const GIT_PULL_TIMEOUT_MS = 60_000;
 
 /**
+ * A command that rewrites the working tree runs the repository's own filters
+ * and hooks (Git LFS, an install after a checkout). Cut off halfway it leaves
+ * files of two branches in the user's folder, so it gets minutes.
+ */
+const GIT_TREE_TIMEOUT_MS = 5 * 60_000;
+
+/**
  * Every git call here is made under `git-safe-config.ts`'s config: the reads
  * a folder being OPENED triggers (`readGitInfo`, `readGitStamp`) under the
  * per-repository {@link readSafeConfig}, and the ACTIONS the user pressed for
- * (`switch`, `pull`, `stash`, and the stash-tip ref reads inside one) under the
- * plain {@link SAFE_CONFIG} — see `readSafeConfig` for why the line falls
- * there. The stash-tip reads touch refs alone, so no filter could run in them
- * anyway.
+ * (`switch`, `pull`, `stash`) under the plain {@link SAFE_CONFIG} — see
+ * `readSafeConfig` for why the line falls there. The stash and upstream reads touch refs
+ * and config alone, so no filter can run in them and {@link READ_CONFIG} is enough.
  */
 const NOT_A_REPO: GitInfo = {
   isRepo: false,
@@ -58,13 +67,16 @@ async function git(
   cwd: string,
   args: string[],
   config: readonly string[],
+  // A repo with thousands of branches must not blow up the IPC payload.
+  maxBuffer: number = 1024 * 1024,
+  timeout: number = GIT_TIMEOUT_MS,
 ): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync('git', [...config, ...args], {
       cwd,
-      timeout: GIT_TIMEOUT_MS,
-      // A repo with thousands of branches must not blow up the IPC payload.
-      maxBuffer: 1024 * 1024,
+      env: gitReadEnv(),
+      timeout,
+      maxBuffer,
     });
     return stdout.trim();
   } catch {
@@ -86,11 +98,10 @@ async function git(
  * the current branch behind a refusal.
  */
 async function readWorktrees(
-  dir: string,
+  read: (args: string[]) => Promise<string | null>,
   self: string | null,
-  config: readonly string[],
 ): Promise<{ held: BranchWorktree[]; main: string | null }> {
-  const entries = await readWorktreeEntries((args) => git(dir, args, config));
+  const entries = await readWorktreeEntries(read);
   if (entries === null) {
     return { held: [], main: null };
   }
@@ -108,34 +119,38 @@ async function readWorktrees(
  *
  * A detached HEAD reports `branch: null` — there is no branch to name, and
  * claiming one ("HEAD") would put a bogus entry in the picker.
+ *
+ * An action passes a longer `timeout` than the chip: a status cut off for time
+ * reads as uncommitted work, and would refuse the switch over a clean folder.
  */
-export async function readGitInfo(dir: string): Promise<GitInfo> {
+export async function readGitInfo(
+  dir: string,
+  timeout: number = GIT_TIMEOUT_MS,
+): Promise<GitInfo> {
   // Null is a config nobody could read, or a repository whose own filters
   // could not be neutralised — drawn as no repository at all, since every read
   // below would otherwise run them.
-  const config = await readSafeConfig(dir, GIT_TIMEOUT_MS);
+  const config = await readSafeConfig(dir, timeout);
   if (config === null) {
     return NOT_A_REPO;
   }
-  const inside = await git(dir, ['rev-parse', '--is-inside-work-tree'], config);
+  const read = (args: string[]): Promise<string | null> =>
+    git(dir, args, config, undefined, timeout);
+  const inside = await read(['rev-parse', '--is-inside-work-tree']);
   if (inside !== 'true') {
     return NOT_A_REPO;
   }
   const [head, refs, status, root] = await Promise.all([
-    git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], config),
-    git(
-      dir,
-      ['for-each-ref', '--format=%(refname:short)', 'refs/heads'],
-      config,
-    ),
-    git(dir, ['status', '--porcelain', IGNORE_SUBMODULE_WORKTREES], config),
+    read(['rev-parse', '--abbrev-ref', 'HEAD']),
+    read(['for-each-ref', '--format=%(refname:short)', 'refs/heads']),
+    read(['status', '--porcelain', IGNORE_SUBMODULE_WORKTREES]),
     // The worktree ROOT, not `dir`: a run's folder is routinely a subdirectory
     // of the checkout, and comparing that against the paths `worktree list`
     // prints would match none of them — leaving this folder's own branch listed
     // as held somewhere else, and unswitchable-to for good.
-    git(dir, ['rev-parse', '--show-toplevel'], config),
+    read(['rev-parse', '--show-toplevel']),
   ]);
-  const listed = await readWorktrees(dir, root, config);
+  const listed = await readWorktrees(read, root);
   return {
     isRepo: true,
     branch: head === null || head === 'HEAD' ? null : head,
@@ -164,8 +179,9 @@ export async function readGitInfo(dir: string): Promise<GitInfo> {
 export async function switchBranch(
   dir: string,
   branch: string,
+  timeout: number = GIT_TREE_TIMEOUT_MS,
 ): Promise<BranchSwitchResult> {
-  const info = await readGitInfo(dir);
+  const info = await readGitInfo(dir, GIT_TREE_TIMEOUT_MS);
   if (!info.isRepo) {
     return {
       ok: false,
@@ -209,6 +225,33 @@ export async function switchBranch(
       worktree: null,
     };
   }
+  const { moved, error } = await moveToBranch(
+    dir,
+    branch,
+    info.branch,
+    timeout,
+  );
+  return {
+    ok: moved,
+    branch: moved ? branch : info.branch,
+    error,
+    dirty: false,
+    worktree: null,
+  };
+}
+
+/**
+ * `git switch` over a clean tree, told by where the folder ENDED UP rather
+ * than by git's exit code: a post-checkout hook that fails or outlasts the
+ * budget leaves the folder on the new branch, while a checkout cut off midway
+ * leaves it on the old one with files of the new.
+ */
+async function moveToBranch(
+  dir: string,
+  branch: string,
+  from: string | null,
+  timeout: number,
+): Promise<{ moved: boolean; error: string | null }> {
   try {
     // `switch`, never `checkout`: checkout resolves its argument as a branch OR
     // a pathspec, so in a repo holding a file named like the branch it would
@@ -218,24 +261,34 @@ export async function switchBranch(
     // there is no shell to inject into either.
     await execFileAsync('git', [...SAFE_CONFIG, 'switch', branch], {
       cwd: dir,
-      timeout: GIT_TIMEOUT_MS,
+      timeout,
+      maxBuffer: 32 * 1024 * 1024,
     });
+    return { moved: true, error: null };
   } catch (error) {
-    return {
-      ok: false,
-      branch: info.branch,
-      error: gitFailureLine(error, 'git switch failed'),
-      dirty: false,
-      worktree: null,
-    };
+    const timedOut =
+      error instanceof Error &&
+      (error as Error & { killed?: boolean }).killed === true;
+    const now = await readGitInfo(dir, GIT_TREE_TIMEOUT_MS);
+    if (now.branch === branch) {
+      return {
+        moved: true,
+        error: `Switched to ${branch}, but this repository's post-checkout hook ${timedOut ? 'did not finish in time' : 'failed'}`,
+      };
+    }
+    if (timedOut) {
+      return {
+        moved: false,
+        error: `Switching to ${branch} took too long and was stopped — this folder is still on ${from ?? 'a detached HEAD'}${now.dirty ? `, with some files of ${branch} left in it` : ''}`,
+      };
+    }
+    return { moved: false, error: gitFailureLine(error, 'git switch failed') };
   }
-  return { ok: true, branch, error: null, dirty: false, worktree: null };
 }
 
 /**
- * The stash this makes, named so the user can find it if it has to be left
- * behind. `git stash pop` keeps the entry when applying it conflicts, which is
- * the one path where the message has to point somewhere.
+ * The stash a pull makes, named so the user can find it if it has to be left
+ * behind: a restore that conflicts keeps the entry.
  */
 const PULL_STASH_MESSAGE = 'geniro: pull';
 
@@ -243,53 +296,46 @@ const PULL_STASH_MESSAGE = 'geniro: pull';
 const CARRY_STASH_MESSAGE = 'geniro: bring changes along';
 
 /**
- * Whether the current stash tip is the one THIS pull just pushed, not a
- * concurrent write from elsewhere.
- *
- * git prefixes every `--message` with `On <branch>: `, so the tip's subject
- * is never exactly {@link PULL_STASH_MESSAGE} — only ends with it.
- *
- * BOTH signals are required, and neither is sufficient alone. The subject alone
- * matches a LEFTOVER entry from an earlier run whose pop conflicted (the
- * documented `stashLeft` state) — and `git stash push` on a tree that is not
- * really dirty exits 0 having created nothing, which is reachable because
- * `readGitInfo` reports a FAILED `git status` as dirty. The ref alone matches a
- * concurrent `git stash` from the user's own terminal. Popping on either
- * mistake applies work this pull never moved.
+ * The repository's stash, newest first, so an entry's place is its
+ * `stash@{n}`. The list belongs to every worktree of the repository: another
+ * agent's `git stash` moves the places at any moment, and only the commit id
+ * names one entry for good. Null when git could not say.
  */
-async function stashTipOid(dir: string): Promise<string | null> {
-  return git(dir, ['rev-parse', '-q', '--verify', 'refs/stash'], SAFE_CONFIG);
-}
-
-async function stashTipSubject(dir: string): Promise<string | null> {
-  return git(dir, ['log', '-1', '--format=%s', 'refs/stash'], SAFE_CONFIG);
-}
-
-/**
- * The ownership decision itself, separated from the three git reads that feed
- * it so both halves of the AND can be entered by a test — the reachable
- * mistakes need a `git status` failure to reproduce end to end, which a
- * real-repo spec cannot force.
- */
-export function pullStashIsOurs(
-  before: string | null,
-  after: string | null,
-  subject: string | null,
-  message: string = PULL_STASH_MESSAGE,
-): boolean {
-  return (
-    after !== null &&
-    after !== before &&
-    subject !== null &&
-    subject.endsWith(message)
+async function readStash(
+  dir: string,
+): Promise<{ oid: string; subject: string }[] | null> {
+  const list = await git(
+    dir,
+    ['stash', 'list', '--format=%H %s'],
+    READ_CONFIG,
+    undefined,
+    GIT_PULL_TIMEOUT_MS,
   );
+  if (list === null) {
+    return null;
+  }
+  return list === ''
+    ? []
+    : list.split('\n').map((line) => {
+        const at = line.indexOf(' ');
+        return { oid: line.slice(0, at), subject: line.slice(at + 1) };
+      });
+}
+
+async function stashPlace(dir: string, oid: string): Promise<string | null> {
+  const at = (await readStash(dir))?.findIndex((entry) => entry.oid === oid);
+  return at === undefined || at === -1 ? null : `stash@{${at}}`;
 }
 
 /**
- * Move uncommitted work aside under `message`: `true` when an entry of ours
- * now needs popping back, `false` when there was nothing to move, or git's own
- * reason when the push failed — in which case nothing moved and the caller
- * must not go on to touch the tree.
+ * Move uncommitted work aside under `message`: the entry's commit id when it
+ * now needs putting back, null when there was nothing to move, or a refusal —
+ * after which the caller must not go on to touch the tree.
+ *
+ * The message carries an id of its own, so the entry found under it is this
+ * push's and never one another worktree pushed meanwhile, nor a leftover of an
+ * earlier run: `git stash push` on a tree that is not really dirty exits 0
+ * having created nothing.
  *
  * `--include-untracked`, because a new file the user has not added yet is work
  * in exactly the same sense as an edit to a tracked one, and a pull or switch
@@ -299,27 +345,71 @@ async function stashWork(
   dir: string,
   dirty: boolean,
   message: string,
-): Promise<boolean | string> {
+): Promise<{ oid: string | null } | { refused: string }> {
   if (!dirty) {
-    return false;
+    return { oid: null };
   }
-  const before = await stashTipOid(dir);
+  const named = `${message} ${randomUUID().slice(0, 8)}`;
   const push = await runGit(dir, [
     'stash',
     'push',
     '--include-untracked',
     '--message',
-    message,
+    named,
   ]);
   if (push !== true) {
-    return push;
+    return { refused: push };
   }
-  return pullStashIsOurs(
-    before,
-    await stashTipOid(dir),
-    await stashTipSubject(dir),
-    message,
+  const entries = await readStash(dir);
+  if (entries === null) {
+    return {
+      refused: `Your changes were stashed as “${named}”, but git could not list the stash to put them back`,
+    };
+  }
+  return {
+    oid: entries.find((entry) => entry.subject.endsWith(named))?.oid ?? null,
+  };
+}
+
+/**
+ * Put the work {@link stashWork} moved aside back into the tree: null once it
+ * is there, or where the entry is still kept when it would not apply.
+ */
+async function restoreWork(
+  dir: string,
+  oid: string | null,
+): Promise<string | null> {
+  if (oid === null) {
+    return null;
+  }
+  if ((await runGit(dir, ['stash', 'apply', oid])) !== true) {
+    return (await stashPlace(dir, oid)) ?? oid;
+  }
+  await dropStash(dir, oid);
+  return null;
+}
+
+/**
+ * Drop one entry by its commit id. git drops by place only, and a push from
+ * another worktree between the read and the drop moves the places, so an entry
+ * dropped by mistake is stored back; ours then stays as a spare copy.
+ */
+async function dropStash(dir: string, oid: string): Promise<void> {
+  const place = await stashPlace(dir, oid);
+  if (place === null) {
+    return;
+  }
+  const said = await git(dir, ['stash', 'drop', place], SAFE_CONFIG);
+  const dropped = /\(([0-9a-f]{40,64})\)/.exec(said ?? '')?.[1];
+  if (dropped === undefined || dropped === oid) {
+    return;
+  }
+  const subject = await git(
+    dir,
+    ['log', '-1', '--format=%s', dropped],
+    READ_CONFIG,
   );
+  await runGit(dir, ['stash', 'store', '--message', subject ?? 'WIP', dropped]);
 }
 
 /**
@@ -339,21 +429,11 @@ async function stashWork(
  * itself conflicts git keeps the entry, and {@link BranchPullResult.stashLeft}
  * says where it is rather than leaving the user to guess.
  *
- * **The push runs on the pull's own budget, not the chip-read one**, and its
- * result is checked rather than discarded: a large tree's stash push can
- * outrun the chip-read timeout and be cut off mid-operation with the failure
- * invisible, after which a pull would run against a still-dirty tree with no
- * protection. A failed push aborts the pull rather than proceeding.
- *
- * Whether anything was stashed — and so needs popping back — is decided by the
- * new stash tip's own message AND its ref moving (see {@link pullStashIsOurs}),
- * not merely by the
- * stash ref having moved: the ref moving is also what a concurrent
- * `git stash` from somewhere else looks like, and popping that entry into the
- * tree is not this pull's business.
+ * **The push's result is checked rather than discarded**: a pull after a push
+ * that failed would run against a still-dirty tree with no protection.
  */
 export async function pullBranch(dir: string): Promise<BranchPullResult> {
-  const info = await readGitInfo(dir);
+  const info = await readGitInfo(dir, GIT_TREE_TIMEOUT_MS);
   if (!info.isRepo) {
     return {
       ok: false,
@@ -373,21 +453,30 @@ export async function pullBranch(dir: string): Promise<BranchPullResult> {
     };
   }
   const branch = info.branch;
-  const stashed = await stashWork(dir, info.dirty, PULL_STASH_MESSAGE);
-  if (typeof stashed === 'string') {
-    // The tree is exactly as dirty as it was — nothing was moved aside, so
-    // there is nothing to leave stashed, and a pull now would run against
-    // uncommitted work with no protection.
-    return { ok: false, branch, error: stashed, stashLeft: null };
+  const upstream = await git(
+    dir,
+    ['config', '--get', `branch.${branch}.merge`],
+    READ_CONFIG,
+  );
+  if (upstream === null) {
+    return {
+      ok: false,
+      branch,
+      error: `${branch} has no remote branch to pull from`,
+      stashLeft: null,
+    };
   }
-  const pull = await runGit(dir, ['pull', '--ff-only']);
-  const restore = stashed ? await runGit(dir, ['stash', 'pop']) : null;
-  const stashLeft = restore !== null && restore !== true ? 'stash@{0}' : null;
+  const stashed = await stashWork(dir, info.dirty, PULL_STASH_MESSAGE);
+  if ('refused' in stashed) {
+    return { ok: false, branch, error: stashed.refused, stashLeft: null };
+  }
+  const pull = await runGit(dir, ['pull', '--ff-only'], GIT_PULL_TIMEOUT_MS);
+  const stashLeft = await restoreWork(dir, stashed.oid);
   if (pull !== true) {
     return {
       ok: false,
       branch,
-      error: pull,
+      error: withStashLeft(pull, stashLeft),
       stashLeft,
     };
   }
@@ -424,7 +513,7 @@ export async function carryChangesToBranch(
   dir: string,
   branch: string,
 ): Promise<BranchCarryResult> {
-  const info = await readGitInfo(dir);
+  const info = await readGitInfo(dir, GIT_TREE_TIMEOUT_MS);
   if (!info.isRepo) {
     return {
       ok: false,
@@ -445,14 +534,28 @@ export async function carryChangesToBranch(
     };
   }
   const stashed = await stashWork(dir, info.dirty, CARRY_STASH_MESSAGE);
-  if (typeof stashed === 'string') {
-    return { ok: false, branch: info.branch, error: stashed, stashLeft: null };
+  if ('refused' in stashed) {
+    return {
+      ok: false,
+      branch: info.branch,
+      error: stashed.refused,
+      stashLeft: null,
+    };
   }
-  const moved = await runGit(dir, ['switch', branch]);
-  const restore = stashed ? await runGit(dir, ['stash', 'pop']) : null;
-  const stashLeft = restore !== null && restore !== true ? 'stash@{0}' : null;
-  if (moved !== true) {
-    return { ok: false, branch: info.branch, error: moved, stashLeft };
+  const { moved, error } = await moveToBranch(
+    dir,
+    branch,
+    info.branch,
+    GIT_TREE_TIMEOUT_MS,
+  );
+  const stashLeft = await restoreWork(dir, stashed.oid);
+  if (!moved) {
+    return {
+      ok: false,
+      branch: info.branch,
+      error: withStashLeft(error ?? 'git switch failed', stashLeft),
+      stashLeft,
+    };
   }
   if (stashLeft !== null) {
     return {
@@ -464,7 +567,14 @@ export async function carryChangesToBranch(
       stashLeft,
     };
   }
-  return { ok: true, branch, error: null, stashLeft: null };
+  return { ok: true, branch, error, stashLeft: null };
+}
+
+/** A failure, with where the user's work is when it could not be put back. */
+function withStashLeft(error: string, stashLeft: string | null): string {
+  return stashLeft === null
+    ? error
+    : `${error} — your changes are kept in ${stashLeft}`;
 }
 
 /**
@@ -475,11 +585,15 @@ export async function carryChangesToBranch(
  * — right for reading state, useless for an action whose whole value on failure
  * is git's explanation of what it refused and why.
  */
-async function runGit(dir: string, args: string[]): Promise<true | string> {
+async function runGit(
+  dir: string,
+  args: string[],
+  timeout: number = GIT_TREE_TIMEOUT_MS,
+): Promise<true | string> {
   try {
     await execFileAsync('git', [...SAFE_CONFIG, ...args], {
       cwd: dir,
-      timeout: GIT_PULL_TIMEOUT_MS,
+      timeout,
     });
     return true;
   } catch (error) {
@@ -530,6 +644,30 @@ export async function readGitStamp(dir: string): Promise<GitStamp> {
 }
 
 /**
+ * How many files of the checkout `dir` is in hold uncommitted changes, every
+ * untracked file counted, whatever `status.showUntrackedFiles` says. Null when
+ * git could not say, in no repository included.
+ */
+export async function countChangedFiles(dir: string): Promise<number | null> {
+  const config = await readSafeConfig(dir, GIT_TIMEOUT_MS);
+  if (config === null) {
+    return null;
+  }
+  const status = await git(
+    dir,
+    [
+      'status',
+      '--porcelain',
+      '--untracked-files=all',
+      IGNORE_SUBMODULE_WORKTREES,
+    ],
+    config,
+    32 * 1024 * 1024,
+  );
+  return status === null ? null : status === '' ? 0 : status.split('\n').length;
+}
+
+/**
  * The repository a folder belongs to and the branch it has checked out — what a folder's line
  * totals are keyed by. The ROOT rather than the folder, because the totals are measured over
  * the whole repository: a thread in `apps/ui` and one at the root of the same checkout measure
@@ -537,7 +675,7 @@ export async function readGitStamp(dir: string): Promise<GitStamp> {
  *
  * Its own read rather than {@link readGitStamp}, which also runs `git status` over the whole
  * tree — a cost the line measurement pays after every turn and has no use for. ONE process,
- * and under {@link SAFE_CONFIG} alone: `rev-parse` reads no index and runs no filter, so the
+ * and under {@link READ_CONFIG} alone: `rev-parse` reads no index and runs no filter, so the
  * repository's drivers need no neutralising pass first.
  *
  * Null for a folder that is not a repository or whose repository has no commit yet, since
@@ -549,7 +687,7 @@ export async function readGitHead(dir: string): Promise<GitHead | null> {
   const out = await git(
     dir,
     ['rev-parse', '--show-toplevel', 'HEAD', '--abbrev-ref', 'HEAD'],
-    SAFE_CONFIG,
+    READ_CONFIG,
   );
   // Read from the END: the top level is printed unquoted, so a path holding a newline is
   // several lines, while the commit and the branch are one line each.

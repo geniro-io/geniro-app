@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 
 import { Button } from './ui/button';
 import { Menu, type MenuItem } from './ui/menu';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
@@ -17,6 +18,8 @@ export function RowActionsMenu({
   label,
   items,
   onSelect,
+  held = false,
+  onHeldClose,
   disabled = false,
   variant = 'ghost',
   className,
@@ -25,6 +28,10 @@ export function RowActionsMenu({
   label: string;
   items: MenuItem[];
   onSelect: (value: string) => void;
+  /** Keeps the menu open after a pick while the screen reads what the pick needs. */
+  held?: boolean;
+  /** A held menu was dismissed: the pick is taken back. */
+  onHeldClose?: () => void;
   /** The trigger's data-slot. */
   slot?: string;
   disabled?: boolean;
@@ -48,20 +55,29 @@ export function RowActionsMenu({
         disabled={disabled}
         aria-label={label}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={open || held}
         title={label}
         className={cn(
           'shrink-0 rounded-control [&_svg]:size-4',
           variant === 'ghost'
-            ? 'text-hint is-hover:text-muted-foreground'
+            ? cn(
+                'text-hint is-hover:text-muted-foreground',
+                PHONE_TOUCH_REACH_TALL_CLASS,
+              )
             : 'text-foreground',
           className,
         )}
-        onClick={() => setOpen((next) => !next)}>
+        onClick={() => {
+          if (held) {
+            onHeldClose?.();
+          } else {
+            setOpen((next) => !next);
+          }
+        }}>
         <MoreHorizontal aria-hidden="true" />
       </Button>
       <Menu
-        open={open}
+        open={open || held}
         align="end"
         side="bottom"
         anchor="viewport"
@@ -72,7 +88,12 @@ export function RowActionsMenu({
           setOpen(false);
           onSelect(value);
         }}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          setOpen(false);
+          if (held) {
+            onHeldClose?.();
+          }
+        }}
       />
     </>
   );

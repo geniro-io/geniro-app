@@ -16,6 +16,8 @@ export function SplitButton({
   value,
   menuLabel,
   disabled = false,
+  busy = false,
+  held = false,
   menuDisabled = disabled,
   onClick,
   onSelect,
@@ -32,6 +34,10 @@ export function SplitButton({
   /** Names the menu trigger for assistive technology and tests. */
   menuLabel: string;
   disabled?: boolean;
+  /** The labelled half is working on its press: it spins, keeping its width and its focus. */
+  busy?: boolean;
+  /** Unavailable for a moment: both halves are dimmed and take no press, yet keep their focus. */
+  held?: boolean;
   menuDisabled?: boolean;
   onClick: () => void;
   onSelect: (value: string) => void;
@@ -47,6 +53,7 @@ export function SplitButton({
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const menuHeld = busy || menuDisabled;
 
   return (
     <span
@@ -57,10 +64,12 @@ export function SplitButton({
         size="sm"
         variant={variant}
         className="min-w-0 rounded-r-none pr-[10px]"
+        busy={busy}
         disabled={disabled}
+        aria-disabled={held || undefined}
         aria-label={label}
         title={title}
-        onClick={onClick}>
+        onClick={held ? undefined : onClick}>
         <span className="truncate">{children}</span>
       </Button>
       <Button
@@ -78,17 +87,20 @@ export function SplitButton({
             ? 'before:bg-foreground/8'
             : 'before:bg-primary-foreground/25',
         )}
-        disabled={menuDisabled}
+        disabled={menuHeld}
+        aria-disabled={held || undefined}
         onPointerDown={onMenuOpen}
         onFocus={onMenuOpen}
         onClick={() => {
-          onMenuOpen?.();
-          setOpen((current) => !current);
+          if (!held) {
+            onMenuOpen?.();
+            setOpen((current) => !current);
+          }
         }}>
         <ChevronDown aria-hidden="true" className="size-[12px]" />
       </Button>
       <Menu
-        open={open && !menuDisabled}
+        open={open && !menuHeld}
         groups={groups}
         value={value}
         side="bottom"

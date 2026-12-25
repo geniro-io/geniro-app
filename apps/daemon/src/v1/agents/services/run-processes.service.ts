@@ -21,6 +21,7 @@ import {
   type ThreadResourceSample,
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
+import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
 import {
   listProcessUsage,
@@ -41,7 +42,7 @@ import { RunProcessAttribution } from './run-process-attribution.service';
 import { RunProcessReaper } from './run-process-reaper.service';
 
 const PS_UNREADABLE =
-  'the process table could not be read — `ps` failed or timed out';
+  'the process table could not be read — ps failed or timed out';
 
 /** Kept to one decimal: `ps` reports no finer, and sums drift past it. */
 function roundCpu(value: number): number {
@@ -72,7 +73,7 @@ export interface RunProcessesOptions {
  * kept under `<runId>::…` keys and come back as one tree per node or call.
  *
  * A `monitor` command is the daemon's own child, found by its registry rather
- * than its tag (a tagged `/bin/sh` is invisible to `ps -E`), and claimed with
+ * than its tag (a tagged system shell is invisible to `ps -E`), and claimed with
  * its whole process group, so it is one row and never also listed as detached.
  */
 @Injectable()
@@ -458,7 +459,7 @@ interface Attribution {
 const MAX_COMMAND_LABEL_CHARS = 160;
 
 function oneLineCommand(args: string): string {
-  const flat = maskedCommand(args).replace(/\s+/g, ' ').trim();
+  const flat = maskedCommand(asAgentWrote(args)).replace(/\s+/g, ' ').trim();
   return flat.length > MAX_COMMAND_LABEL_CHARS
     ? `${flat.slice(0, MAX_COMMAND_LABEL_CHARS - 1)}…`
     : flat;
@@ -546,7 +547,10 @@ function toWire(row: OwnedProcess): RunProcess {
     name: processName(row),
     // Redacted before it leaves the daemon: argv is where an MCP server's
     // launch line can carry a credential this daemon registered.
-    args: redactSecrets(row.args).slice(0, MAX_PROCESS_ARGS_CHARS),
+    args: redactSecrets(asAgentWrote(row.args)).slice(
+      0,
+      MAX_PROCESS_ARGS_CHARS,
+    ),
     cpuPercent: roundCpu(row.cpuPercent),
     rssBytes: row.rssBytes,
     elapsedSeconds: row.elapsedSeconds,

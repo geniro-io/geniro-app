@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { recordOutcomeInstructions } from './record-outcome.instructions';
 import {
   answerMarkResultText,
   isThreadOutcomeCall,
@@ -19,18 +18,6 @@ const ARGS = {
   review_rounds: 0,
   acceptance: 'not_yet',
 };
-
-describe('recordOutcomeSchema', () => {
-  it('tells the agent pr_url may be a GitHub pull request or a GitLab merge request', () => {
-    const properties = recordOutcomeSchema().properties as Record<
-      string,
-      { description: string }
-    >;
-
-    expect(properties.pr_url?.description).toContain('github.com');
-    expect(properties.pr_url?.description).toContain('merge_requests');
-  });
-});
 
 describe('readRecordOutcome', () => {
   it('reads a GitLab merge request URL into the broker’s input', () => {
@@ -118,6 +105,7 @@ describe('recordOutcomeResultText', () => {
         status: 'recorded',
         seq: 412,
         questionsAsked: 1,
+        reviewRounds: 0,
       }),
     ).toBe(
       'Recorded as outcome 412 (1 question asked of the user on this run so far).',
@@ -127,22 +115,11 @@ describe('recordOutcomeResultText', () => {
         status: 'recorded',
         seq: 412,
         questionsAsked: 3,
+        reviewRounds: 0,
       }),
     ).toBe(
       'Recorded as outcome 412 (3 questions asked of the user on this run so far).',
     );
-  });
-
-  it('says nothing was written when the outcome already stands', () => {
-    expect(recordOutcomeResultText({ status: 'unchanged', seq: 412 })).toBe(
-      'Unchanged: outcome 412 already records this draft state, review rounds and acceptance for the pull request, so nothing was written.',
-    );
-  });
-
-  it('says it was not recorded when no pass could record it', () => {
-    expect(
-      recordOutcomeResultText({ status: 'unavailable', reason: 'no pass' }),
-    ).toBe('Not recorded: no pass.');
   });
 });
 
@@ -183,19 +160,47 @@ describe('readThreadOutcomeCall', () => {
     ).toMatchObject({ needsYou: '' });
   });
 
-  it('refuses a needs_you past one sentence and an empty main_page', () => {
+  it('refuses a needs_you past one sentence', () => {
     const long = readThreadOutcomeCall({
       outcome: 'success',
       summary: 'Ready.',
       needs_you: 'x'.repeat(301),
     });
     expect('error' in long && long.error).toContain('needs_you is over 300');
-    const blank = readThreadOutcomeCall({
+  });
+
+  it.each(['', '  ', '\n'])(
+    'reads an empty main_page (%j) as no page, like one left out',
+    (blank) => {
+      const withBlank = readThreadOutcomeCall({
+        outcome: 'success',
+        summary: 'Ready.',
+        needs_you: '',
+        main_page: blank,
+      });
+      expect(withBlank).toEqual({
+        kind: 'success',
+        summary: 'Ready.',
+        needsYou: '',
+        mainPage: null,
+      });
+      expect(withBlank).toEqual(
+        readThreadOutcomeCall({
+          outcome: 'success',
+          summary: 'Ready.',
+          needs_you: '',
+        }),
+      );
+    },
+  );
+
+  it('still refuses a main_page that is not text', () => {
+    const number = readThreadOutcomeCall({
       outcome: 'success',
       summary: 'Ready.',
-      main_page: '  ',
+      main_page: 7,
     });
-    expect('error' in blank && blank.error).toContain('main_page is empty');
+    expect('error' in number && number.error).toContain('main_page');
   });
 
   it('needs a summary and refuses pull request fields beside it', () => {
@@ -204,14 +209,32 @@ describe('readThreadOutcomeCall', () => {
     expect(
       readThreadOutcomeCall({ outcome: 'failed', summary: '  ' }),
     ).toMatchObject({ error: expect.stringContaining('summary is required') });
+    const plain = readThreadOutcomeCall({ outcome: 'failed', summary: '  ' });
+    expect('error' in plain && plain.error).not.toContain('second call');
     const mixed = readThreadOutcomeCall({
       outcome: 'success',
       summary: 'x',
       pr_number: 3,
     });
-    expect('error' in mixed && mixed.error).toContain(
-      'record a pull request in a call of its own',
-    );
+    const error = 'error' in mixed ? mixed.error : '';
+    expect(error).toContain('in a second call of its own');
+    for (const field of [
+      'pr_number',
+      'pr_url',
+      'draft',
+      'review_rounds',
+      'acceptance',
+    ]) {
+      expect(error).toContain(`"${field}"`);
+    }
+    for (const value of [
+      'accepted',
+      'changes_requested',
+      'not_yet',
+      'not_needed',
+    ]) {
+      expect(error).toContain(value);
+    }
   });
 
   it('words the receipt', () => {
@@ -280,18 +303,9 @@ describe('answerMarkResultText', () => {
         reason: 'no pass is running that could record it',
       }),
     ).toBe('Answer not marked: no pass is running that could record it.');
-  });
-});
-
-describe('recordOutcomeInstructions', () => {
-  it('tells the agent to mark the answer and to leave nothing that points back to it', () => {
-    const text = recordOutcomeInstructions();
-
-    expect(text).toContain('`answer: "final"`');
-    expect(text).toContain('`answer: "previous"`');
-    expect(text).toContain('"see above"');
-    expect(text).toContain('never write one after the answer');
-    expect(text).toContain('An agent answering a call marks nothing');
+    expect(answerMarkResultText('final', { status: 'compacting' })).toMatch(
+      /^Answer not marked: this turn compacts the conversation.*end it with the summary alone\.$/,
+    );
   });
 });
 
@@ -303,5 +317,59 @@ describe('recordOutcomeSchema answer', () => {
     >;
 
     expect(properties.answer?.enum).toEqual(['final', 'previous']);
+  });
+});
+
+describe('a pull request recorded with no review_rounds', () => {
+  const withoutRounds = Object.fromEntries(
+    Object.entries(ARGS).filter(([key]) => key !== 'review_rounds'),
+  );
+
+  it.each([withoutRounds, { ...ARGS, review_rounds: null }])(
+    'is read with the number not measured',
+    (args) => {
+      expect(readRecordOutcome(args)).toMatchObject({
+        reviewRounds: null,
+        acceptance: 'not_yet',
+      });
+    },
+  );
+
+  it('still refuses a number that is not a count', () => {
+    for (const rounds of [-1, 1.5, 'two']) {
+      expect(
+        readRecordOutcome({ ...ARGS, review_rounds: rounds }),
+      ).toHaveProperty('error');
+    }
+  });
+
+  it.each(['recorded', 'unchanged'] as const)(
+    'says in the %s receipt that the number is missing and how to add it',
+    (status) => {
+      const text = recordOutcomeResultText({
+        status,
+        seq: 7,
+        questionsAsked: 0,
+        reviewRounds: null,
+      });
+
+      expect(text).toContain('review_rounds is not measured');
+      expect(text).toContain('record_outcome again');
+    },
+  );
+
+  it('says nothing about it when the outcome holds a number', () => {
+    expect(
+      recordOutcomeResultText({
+        status: 'recorded',
+        seq: 7,
+        questionsAsked: 0,
+        reviewRounds: 0,
+      }),
+    ).not.toContain('not measured');
+  });
+
+  it('does not require review_rounds in the listed schema', () => {
+    expect(recordOutcomeSchema().required).toBeUndefined();
   });
 });

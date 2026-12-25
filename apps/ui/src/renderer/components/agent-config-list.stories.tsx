@@ -56,7 +56,7 @@ const UPDATE_CLIS: CliDetection[] = [
       available: null,
       latestVersion: null,
       checkUnavailableReason:
-        'claude has no check of its own — it looks for a new version only while installing one.',
+        'Claude has no check of its own — it looks for a new version only while installing one.',
     },
   },
   {
@@ -80,7 +80,11 @@ const SIGNED_OUT_CLIS: CliDetection[] = [
 function AgentConfigListDemo(
   props: Omit<
     AgentConfigListProps,
-    'open' | 'onToggle' | 'binaryPaths' | 'onBinaryPathChange'
+    | 'open'
+    | 'onToggle'
+    | 'binaryPaths'
+    | 'onBinaryPathChange'
+    | 'onBinaryPathCommit'
   >,
 ): React.JSX.Element {
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({
@@ -99,6 +103,7 @@ function AgentConfigListDemo(
         onBinaryPathChange={(kind, value) =>
           binaryPaths.set((prev) => ({ ...prev, [kind]: value }))
         }
+        onBinaryPathCommit={() => undefined}
       />
     </div>
   );

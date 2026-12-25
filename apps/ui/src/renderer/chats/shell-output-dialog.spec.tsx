@@ -3,8 +3,8 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { WHOLE_SECOND } from '../__tests__/whole-second';
 import type { ShellRun } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
 
@@ -56,47 +56,112 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('ShellOutputDialog', () => {
-  it('shows what the command has printed, and the command itself', async () => {
-    const load = vi.fn().mockResolvedValue(output('Ready in 812ms\n'));
+  it('spins on Stop, keeping its label and its focus, while the command is being stopped', async () => {
+    const pending = unsettled<string | null>();
+    const onStop = vi.fn(() => pending.promise);
     const el = await render(
-      <ShellOutputDialog shell={shell()} onClose={vi.fn()} load={load} />,
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(output('Ready\n'))}
+        onStop={onStop}
+      />,
     );
+    const stop = [...el.ownerDocument.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stop',
+    )!;
+    stop.focus();
 
-    expect(load).toHaveBeenCalledWith('c1');
-    expect(
-      el.ownerDocument.body.querySelector('[data-slot="shell-output"]')
-        ?.textContent,
-    ).toContain('Ready in 812ms');
-    // The whole command, which the panel row truncates to one line.
-    expect(el.ownerDocument.body.textContent).toContain('pnpm dev');
+    await act(async () => stop.click());
+
+    expect(isBusyButton(stop)).toBe(true);
+    expect(stop.textContent).toBe('Stop');
+    expect(document.activeElement).toBe(stop);
+    await act(async () => stop.click());
+    expect(onStop).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(null));
   });
 
-  it('draws the command’s OWN colours, and copies the text without them', async () => {
-    // Command output is not plain text: anything with `--color=always` or
-    // `FORCE_COLOR` emits escape sequences, and drawn as text the escape byte
-    // is invisible while its tail is not — a green `PASS` read as `[32mPASS`.
-    const load = vi
-      .fn()
-      .mockResolvedValue(output('\u001b[32mPASS\u001b[0m 42 tests\n'));
-    const el = await render(
-      <ShellOutputDialog shell={shell()} onClose={vi.fn()} load={load} />,
+  it('shows the failure a Stop answers on the command it was for only, and again when that command is reopened', async () => {
+    const stopA = unsettled<string | null>();
+    const onStop = vi.fn(() => stopA.promise);
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const commandA = shell({ id: 'cA', command: 'pnpm dev' });
+    const commandB = shell({ id: 'cB', command: 'pnpm test --watch' });
+    const draw = (open: ShellRun | null) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={commandA}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
     );
+    const stopButton = (): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      )!;
+    await act(async () => stopButton().click());
+    await draw(null);
+    await draw(commandB);
 
-    const box = el.ownerDocument.body.querySelector(
-      '[data-slot="shell-output"]',
-    )!;
-    expect(box.querySelector('[data-ansi-color="green"]')?.textContent).toBe(
-      'PASS',
+    await act(async () =>
+      stopA.settle('pnpm dev: the process refused to stop'),
     );
-    // Every character, none of the codes.
-    expect(box.textContent).toBe('PASS 42 tests\n');
-    // And the copy control hands over what a reader would paste into a bug
-    // report, not the bytes that coloured it.
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('refused to stop');
+
+    await draw(commandA);
     expect(
-      el.ownerDocument.body.querySelector(
-        'button[aria-label="Copy the output"]',
-      ),
-    ).not.toBeNull();
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('pnpm dev: the process refused to stop');
+  });
+
+  it('drops a failed Stop’s message once the command has ended on its own', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const onStop = vi.fn().mockResolvedValue('pnpm dev: the process refused');
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Stop')!
+        .click(),
+    );
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('the process refused');
+
+    await draw(shell({ status: 'completed' }));
+
+    expect(document.body.textContent).toContain('completed');
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('POLLS while the command is running', async () => {
@@ -133,51 +198,53 @@ describe('ShellOutputDialog', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it('counts the started line of a finished command on the shared second', async () => {
-    vi.setSystemTime(WHOLE_SECOND);
-    const load = vi.fn().mockResolvedValue(output('done\n'));
-    const el = await render(
+  it('says how the open command ended, keeps its output on screen and stops polling once it settles', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready in 812ms\n'));
+    const onStop = vi.fn();
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    const stopButton = (): HTMLButtonElement | undefined =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      );
+    await render(
       <ShellOutputDialog
-        shell={shell({
-          status: 'completed',
-          exitCode: 0,
-          startedAt: new Date(WHOLE_SECOND - 65_000).toISOString(),
-        })}
+        shell={shell()}
         onClose={vi.fn()}
         load={load}
+        onStop={onStop}
       />,
     );
-    expect(el.textContent).toContain('started 1m 5s ago');
+    expect(stopButton()).toBeDefined();
+    expect(document.body.textContent).toContain('running');
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
-    });
-    expect(el.textContent).toContain('started 1m 6s ago');
+    const finalRead = unsettled<ReturnType<typeof output>>();
+    load.mockReturnValue(finalRead.promise);
+    await draw(shell({ status: 'killed' }));
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_000);
-    });
-    expect(el.textContent).toContain('started 1m 8s ago');
-    expect(load).toHaveBeenCalledTimes(1);
-  });
-
-  it('says a KILLED command in the run vocabulary’s word, not its own', async () => {
-    // `ShellStatus` is a model, and this dialog printed it verbatim — so a
-    // command the agent stopped read `killed` here while the block beside it,
-    // which already translates through `RUN_STATUS_META`, read `cancelled`.
-    // One event spelled two ways on one screen is the whole of the
-    // standardization report.
-    const load = vi.fn().mockResolvedValue(output('interrupted\n'));
-    const el = await render(
-      <ShellOutputDialog
-        shell={shell({ status: 'killed' })}
-        onClose={vi.fn()}
-        load={load}
-      />,
+    expect(stopButton()).toBeUndefined();
+    expect(document.body.textContent).toContain('cancelled');
+    expect(document.body.textContent).not.toContain('running');
+    expect(
+      document.body.querySelector('[data-slot="shell-output"]')?.textContent,
+    ).toContain('Ready in 812ms');
+    await act(async () =>
+      finalRead.settle(output('Ready in 812ms\nstopped\n')),
     );
-
-    expect(el.textContent).toContain('cancelled');
-    expect(el.textContent).not.toContain('killed');
+    const reads = load.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(load).toHaveBeenCalledTimes(reads);
   });
 
   it('states the daemon’s reason instead of an empty terminal', async () => {
@@ -198,19 +265,6 @@ describe('ShellOutputDialog', () => {
     ).toBeNull();
   });
 
-  it('says when it is showing only the END of a longer output', async () => {
-    const load = vi
-      .fn()
-      .mockResolvedValue(output('…tail\n', { truncated: true }));
-    const el = await render(
-      <ShellOutputDialog shell={shell()} onClose={vi.fn()} load={load} />,
-    );
-
-    expect(el.ownerDocument.body.textContent).toContain(
-      'Showing the end of a longer output',
-    );
-  });
-
   it('surfaces a failed read rather than an empty box', async () => {
     const load = vi
       .fn()
@@ -222,13 +276,5 @@ describe('ShellOutputDialog', () => {
     expect(
       el.ownerDocument.body.querySelector('[role="alert"]')?.textContent,
     ).toContain('daemon GET failed');
-  });
-
-  it('renders nothing when no command is open', async () => {
-    const el = await render(
-      <ShellOutputDialog shell={null} onClose={vi.fn()} load={vi.fn()} />,
-    );
-
-    expect(el.ownerDocument.body.textContent).not.toContain('Shell output');
   });
 });

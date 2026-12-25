@@ -1,40 +1,44 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 
-import { EXTERNAL_LINK_SCHEMES } from '../../shared/link-schemes';
 import { ErrorBanner } from '../components/error-banner';
+import { ViewerCloseContext } from '../components/ui/dialog';
 import { closeTopEscapeLayer } from '../components/ui/escape-layers';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useThemeAppearance } from '../theme/apply-theme';
+import {
+  keepArtifactAnswer,
+  watchArtifactAnswers,
+  withUnsavedAnswers,
+} from './artifact-answers-outbox';
 import { themePalettes, themeVars } from './artifact-theme';
-import { useBrowserPane } from './browser/browser-pane-context';
-import { openInChatBrowserByDefault } from './browser/chat-link';
 import {
   ArtifactAnswersContext,
-  type ArtifactAnswersStore,
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
+import { reloadFrame } from './reload-frame';
 import {
   FRAME_GESTURE_EVENT,
   type FrameGesture,
   frameGestureOf,
 } from './scroll-follow';
+import { FRAME_SOURCE, useFrameLinks } from './use-frame-links';
 import { pathToOpen, useShowInFinder } from './use-show-in-finder';
 
 /**
  * The message `source` tags, and the messages either side sends.
  *
  * TWIN PARSER: apps/daemon/src/v1/agents/utils/artifact-page.ts — the page half of
- * this channel. The frame sends `ready`, `height`, `link`, `picture`, `escape`,
- * `open-path`, `answer` and `gesture` (`touch-start`, `touch-end`, `wheel-up`);
+ * this channel. The frame sends `links` (with a port, `use-frame-links.ts`),
+ * `ready`, `height`, `picture`, `escape`, `open-path`, `answer`, `gesture`
+ * (`touch-start`, `touch-end`, `wheel-up`) and `traversed`;
  * the host sends `theme` and `answers`. There is no
  * generated type for a `postMessage` payload, so the two files are the whole
  * contract.
  */
 const HOST_SOURCE = 'geniro-host';
-const FRAME_SOURCE = 'geniro-artifact';
 
 /**
  * One of the page's own pictures: a click on it, or on a link to it, opens it in
@@ -51,33 +55,30 @@ interface FramePicture {
   alt: string;
 }
 
+/**
+ * The frame's loads and the page's `ready`s counted since the host last
+ * loaded it again (a `ready` may land before or after its own load), whether
+ * the page ever announced itself, and whether the host already loaded it again
+ * for a load the page did not announce.
+ */
+interface FrameLoads {
+  loads: number;
+  readies: number;
+  everReady: boolean;
+  reloaded: boolean;
+}
+
+/**
+ * How long after a load the page's `ready` may still arrive before the host
+ * reads the load as one that is not the page.
+ */
+export const FRAME_READY_GRACE_MS = 500;
+
 function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
   if (typeof src !== 'string' || !PICTURE_SOURCE.test(src)) {
     return null;
   }
   return { src, alt: typeof alt === 'string' ? alt : '' };
-}
-
-/**
- * The address a page's link asks to open, as the URL parser reads it, or null when
- * its scheme is not one a link may open.
- *
- * It is opened at once, with no confirmation: asked for in those words ("all links
- * should be opened without confirmation"). What still bounds it is the scheme — only
- * a web or mail address reaches the browser, here and again at main's window-open
- * handler.
- */
-function linkToOpen(href: unknown): string | null {
-  if (typeof href !== 'string') {
-    return null;
-  }
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return null;
-  }
-  return EXTERNAL_LINK_SCHEMES.has(url.protocol) ? url.href : null;
 }
 
 /**
@@ -97,28 +98,6 @@ function isAnswerName(name: unknown): name is string {
     name.length <= MAX_ANSWER_NAME &&
     name !== '__proto__'
   );
-}
-
-/** How long a page's answers settle before they are kept, so typing saves once. */
-export const ANSWERS_SAVE_DELAY_MS = 400;
-
-/** How long a refused save waits before it is sent again. */
-export const ANSWERS_RETRY_MS = 2000;
-
-/** How many times one batch of answers is sent before the frame says it was not kept. */
-const ANSWERS_SAVE_ATTEMPTS = 3;
-
-/**
- * Answers the page changed and not yet kept, with the page they belong to, the
- * page's save count each reached (handed back once they are kept, so the page lets
- * a newer pick from another frame show) and how many sends they have had.
- */
-interface PendingAnswers {
-  store: ArtifactAnswersStore;
-  artifactId: string;
-  changes: Record<string, unknown>;
-  confirms: Record<string, number>;
-  attempts: number;
 }
 
 /** Where a frame starts before its page has reported anything. */
@@ -143,15 +122,24 @@ export const MAX_INLINE_HEIGHT = 520;
  * which admits library scripts, styles and fonts from the fixed CDNs and no
  * other network (see `ARTIFACT_PAGE_CSP`).
  *
- * A link in the page never navigates the frame. The page posts the link to the
- * host, which opens a web or mail address in the system browser. No window is
- * created for the page, so the sandbox grants no popups. A link to one of the
+ * A link in the page never navigates the frame. A click on one reaches the host
+ * on a private port ({@link useFrameLinks}), which opens a web or mail address in
+ * the system browser. No window is created for the page, so the sandbox grants no popups. A link to one of the
  * page's own pictures, or a click on one, arrives as `picture` and opens in the
  * app's image viewer.
  *
  * An Escape pressed inside the frame never reaches this document, so the page
  * posts the ones it did not act on as `escape`, which closes the overlay on top —
- * the full-screen view the frame sits in, when it does.
+ * the full-screen view the frame sits in, when it does. A step back through
+ * the page's own hash or pushState history, which the platform's Back takes
+ * before the app's, arrives as `traversed` and closes the full-screen view the
+ * same way: Back leaves the page at once rather than turning its slides back.
+ *
+ * A load the page never announced itself for (its own `location.reload()`,
+ * which a paired device's gateway refuses: the request comes from the frame's
+ * opaque origin, which sends no `SameSite` cookie) is loaded again from here,
+ * once, after {@link FRAME_READY_GRACE_MS}, in place of the refused one, so it
+ * adds no history entry.
  *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
  * embedder's CSP — see {@link ARTIFACT_PAGE_CSP} in the daemon's
@@ -186,10 +174,16 @@ export function ArtifactFrame({
   clippedAction?: React.ReactNode;
 }): React.JSX.Element {
   const urlFor = useContext(ArtifactUrlContext);
+  const closeViewer = useContext(ViewerCloseContext);
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
-  const pendingAnswers = useRef<PendingAnswers | null>(null);
-  const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loads = useRef<FrameLoads>({
+    loads: 0,
+    readies: 0,
+    everReady: false,
+    reloaded: false,
+  });
+  const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   const [picture, setPicture] = useState<FramePicture | null>(null);
@@ -198,7 +192,7 @@ export function ArtifactFrame({
   // Re-sent on a theme change: the page holds whatever it was last given, so
   // without this an artifact stays in the palette it was opened under.
   const appearance = useThemeAppearance();
-  const pane = useBrowserPane();
+  useFrameLinks(frame);
 
   const postTheme = useLatestCallback(() => {
     frame.current?.contentWindow?.postMessage(
@@ -239,92 +233,26 @@ export function ArtifactFrame({
       .read(artifact.artifactId)
       .then((values) => {
         if (frame.current?.contentWindow === page) {
-          postAnswers(values);
+          postAnswers(
+            withUnsavedAnswers(answersStore, artifact.artifactId, values),
+          );
         }
       })
       .catch(() => undefined);
   }, [answersStore, artifact.artifactId, postAnswers]);
-
-  const saveAnswers = useLatestCallback((): void => {
-    if (answersTimer.current !== null) {
-      clearTimeout(answersTimer.current);
-      answersTimer.current = null;
-    }
-    const pending = pendingAnswers.current;
-    pendingAnswers.current = null;
-    if (pending === null) {
-      return;
-    }
-    pending.store
-      .save(pending.artifactId, pending.changes, frameToken.current)
-      .then((values) => {
-        setSaveFailure(null);
-        postAnswers(values, pending.confirms);
-      })
-      .catch((error: unknown) => {
-        const newer = pendingAnswers.current;
-        const sameTarget =
-          newer === null ||
-          (newer.store === pending.store &&
-            newer.artifactId === pending.artifactId);
-        if (!sameTarget || pending.attempts + 1 >= ANSWERS_SAVE_ATTEMPTS) {
-          setSaveFailure(
-            `Your picks on this page were not saved: ${error instanceof Error ? error.message : String(error)}`,
-          );
-          return;
-        }
-        pendingAnswers.current = {
-          ...pending,
-          changes: { ...pending.changes, ...newer?.changes },
-          confirms: { ...pending.confirms, ...newer?.confirms },
-          attempts: pending.attempts + 1,
-        };
-        if (answersTimer.current !== null) {
-          clearTimeout(answersTimer.current);
-        }
-        answersTimer.current = setTimeout(saveAnswers, ANSWERS_RETRY_MS);
-      });
-  }, [postAnswers]);
 
   const keepAnswer = useLatestCallback(
     (name: string, value: unknown, seq: unknown): void => {
       if (answersStore === null) {
         return;
       }
-      const pending = pendingAnswers.current;
-      if (
-        pending !== null &&
-        (pending.store !== answersStore ||
-          pending.artifactId !== artifact.artifactId)
-      ) {
-        saveAnswers();
-      }
-      const current = pendingAnswers.current;
-      pendingAnswers.current = {
-        store: answersStore,
-        artifactId: artifact.artifactId,
-        changes: { ...current?.changes, [name]: value ?? null },
-        confirms:
-          typeof seq === 'number'
-            ? { ...current?.confirms, [name]: seq }
-            : { ...current?.confirms },
-        attempts: 0,
-      };
-      if (answersTimer.current !== null) {
-        clearTimeout(answersTimer.current);
-      }
-      answersTimer.current = setTimeout(saveAnswers, ANSWERS_SAVE_DELAY_MS);
+      keepArtifactAnswer(answersStore, artifact.artifactId, name, {
+        value: value ?? null,
+        frame: frameToken.current,
+        seq: typeof seq === 'number' ? seq : null,
+      });
     },
-    [answersStore, artifact.artifactId, saveAnswers],
-  );
-
-  const openLink = useLatestCallback(
-    (link: string): void => {
-      if (!openInChatBrowserByDefault(pane, link)) {
-        window.open(link, '_blank', 'noopener');
-      }
-    },
-    [pane],
+    [answersStore, artifact.artifactId],
   );
 
   useEffect(() => {
@@ -353,15 +281,11 @@ export function ArtifactFrame({
         return;
       }
       if (message.type === 'ready') {
+        loads.current.readies += 1;
+        loads.current.everReady = true;
+        loads.current.reloaded = false;
         postTheme();
         restoreAnswers();
-        return;
-      }
-      if (message.type === 'link') {
-        const link = linkToOpen(message.href);
-        if (link !== null) {
-          openLink(link);
-        }
         return;
       }
       if (message.type === 'gesture') {
@@ -373,6 +297,12 @@ export function ArtifactFrame({
               detail: gesture,
             }),
           );
+        }
+        return;
+      }
+      if (message.type === 'traversed') {
+        if (fill) {
+          closeViewer?.();
         }
         return;
       }
@@ -416,19 +346,52 @@ export function ArtifactFrame({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postTheme, openLink, restoreAnswers, keepAnswer, finder.show]);
+  }, [postTheme, restoreAnswers, keepAnswer, finder.show, fill, closeViewer]);
 
-  // Answers still settling when the frame goes are kept, not dropped.
-  useEffect(() => saveAnswers, [saveAnswers]);
+  useEffect(
+    () => () => {
+      if (loadCheck.current !== null) {
+        clearTimeout(loadCheck.current);
+      }
+    },
+    [],
+  );
 
-  // What another frame of this page saves reaches this one too.
+  const frameLoaded = useLatestCallback((): void => {
+    postTheme();
+    loads.current.loads += 1;
+    if (loadCheck.current !== null) {
+      clearTimeout(loadCheck.current);
+    }
+    loadCheck.current = setTimeout(() => {
+      loadCheck.current = null;
+      const state = loads.current;
+      const url = urlFor?.(artifact);
+      if (
+        state.readies >= state.loads ||
+        !state.everReady ||
+        state.reloaded ||
+        frame.current === null ||
+        url === undefined
+      ) {
+        return;
+      }
+      state.reloaded = true;
+      state.loads = state.readies;
+      reloadFrame(frame.current, url);
+    }, FRAME_READY_GRACE_MS);
+  }, [postTheme, urlFor, artifact]);
+
   useEffect(
     () =>
-      answersStore?.subscribe(
-        artifact.artifactId,
-        frameToken.current,
-        postAnswers,
-      ),
+      answersStore === null
+        ? undefined
+        : watchArtifactAnswers(
+            answersStore,
+            artifact.artifactId,
+            frameToken.current,
+            { saved: postAnswers, notice: setSaveFailure },
+          ),
     [answersStore, artifact.artifactId, postAnswers],
   );
 
@@ -470,7 +433,7 @@ export function ArtifactFrame({
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       scrolling={inlineClip ? 'no' : undefined}
-      onLoad={postTheme}
+      onLoad={frameLoaded}
       className={cn(
         'w-full rounded-lg border border-border bg-transparent',
         cutOff && 'mask-b-from-70%',

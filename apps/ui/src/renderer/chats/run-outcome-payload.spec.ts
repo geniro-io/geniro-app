@@ -59,3 +59,11 @@ describe('readRunOutcomePayload', () => {
     }
   });
 });
+
+describe('a pull request whose review count was not measured', () => {
+  it('is read, with the number left empty rather than zero', () => {
+    expect(
+      readRunOutcomePayload({ ...PAYLOAD, reviewRounds: null }),
+    ).toMatchObject({ reviewRounds: null, acceptance: 'not_needed' });
+  });
+});

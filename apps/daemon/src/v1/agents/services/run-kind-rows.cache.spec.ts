@@ -27,6 +27,7 @@ import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { OUTSIDE_ANY_CALL } from '../utils/call-membership';
 import { CALL_RECORDS } from '../utils/call-seed';
+import { EVENT_LOOP_SLICE_MS } from '../utils/event-loop-slices';
 import { AgentEventBus } from './agent-events.bus';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
@@ -325,6 +326,51 @@ describe('RunKindRowsCache (in-memory sqlite)', () => {
       [1_999, 3_999],
       [3_999, 4_500],
     ]);
+  });
+
+  it.each([
+    {
+      what: 'quick windows let nothing queued cut in',
+      windowMs: 0,
+      turned: false,
+    },
+    {
+      what: 'a window as long as a slice is followed by a turn',
+      windowMs: EVENT_LOOP_SLICE_MS,
+      turned: true,
+    },
+  ])('gives the event loop a turn by the time held: $what', async (given) => {
+    await write(0, 'turn_complete');
+    await write(4_500, 'turn_complete');
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let turns = 0;
+    let reading = true;
+    const queued = (): void => {
+      turns += 1;
+      if (reading) {
+        setImmediate(queued);
+      }
+    };
+    const turnsAt: number[] = [];
+    const read = items.rowsOfKindsBetween.bind(items);
+    vi.spyOn(items, 'rowsOfKindsBetween').mockImplementation(
+      async (...args) => {
+        if (turnsAt.length === 0) {
+          setImmediate(queued);
+        }
+        turnsAt.push(turns);
+        now += given.windowMs;
+        return read(...args);
+      },
+    );
+
+    expect(await seqsOf(['turn_complete'])).toEqual([0, 4_500]);
+    reading = false;
+    clock.mockRestore();
+
+    expect(turnsAt).toHaveLength(3);
+    expect(turnsAt.at(-1)! > 0).toBe(given.turned);
   });
 
   it('forgets a deleted run, so a run id reused by a test or an import starts over', async () => {

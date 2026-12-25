@@ -10,6 +10,7 @@ import type {
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { containsRule } from '../../agents/utils/instruction-policy';
 import {
   appliedCardOf,
@@ -17,6 +18,7 @@ import {
   moveOrderRefusal,
   newestWritableApply,
   readCard,
+  ruleMoveRefusal,
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
 import { sizedUserInstructionFiles } from '../../agents/utils/user-instruction-files';
@@ -35,6 +37,10 @@ import {
 } from '../utils/card-edits';
 import { firstLineOf } from '../utils/config-dir-redaction';
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
+import {
+  unknownOverlayKeysOf,
+  unknownOverlayKeysRefusal,
+} from '../utils/overlay-change-keys';
 import { backUpTeam, readTeamSource } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
 import type { TeamEdit } from '../utils/team-edits';
@@ -46,6 +52,7 @@ import {
   type InstructionSizesInput,
   InstructionSizesService,
 } from './instruction-sizes.service';
+import { RuleMoveCheckService } from './rule-move-check.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
@@ -181,16 +188,26 @@ export class TeamChangeService {
 
   constructor(
     private readonly em: EntityManager,
-    private readonly store: TeamStoreService,
-    private readonly itemDao: ItemDao,
+    private store: TeamStoreService,
+    private itemDao: ItemDao,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly instructionSizes: InstructionSizesService,
-    private readonly changeLog: TeamChangeLogService,
-    private readonly overlays: TeamOverlayService,
-    private readonly freshSessionBases: FreshSessionBaseService,
-    private readonly cliProfiles: CliProfilesService,
-    @Optional() private readonly knowledge?: KnowledgeService,
-  ) {}
+    private instructionSizes: InstructionSizesService,
+    private changeLog: TeamChangeLogService,
+    private overlays: TeamOverlayService,
+    private freshSessionBases: FreshSessionBaseService,
+    private cliProfiles: CliProfilesService,
+    private readonly ruleMoves: RuleMoveCheckService,
+    @Optional() private knowledge?: KnowledgeService,
+  ) {
+    this.store = budgetedReads(store);
+    this.itemDao = budgetedReads(itemDao);
+    this.instructionSizes = budgetedReads(instructionSizes);
+    this.changeLog = budgetedReads(changeLog);
+    this.overlays = budgetedReads(overlays);
+    this.freshSessionBases = budgetedReads(freshSessionBases);
+    this.cliProfiles = budgetedReads(cliProfiles);
+    this.knowledge = knowledge && budgetedReads(knowledge);
+  }
 
   /**
    * The team as the library holds it now, the hash a save must quote, how
@@ -324,6 +341,13 @@ export class TeamChangeService {
         card === null
           ? 'the card these items were filed on can no longer be read'
           : `${elsewhere.map((item) => item.id).join(', ')} ${elsewhere.length === 1 ? 'is' : 'are'} about another project's overlay`,
+      );
+    }
+    const unknownKeys = unknownOverlayKeysOf(change.overlay);
+    if (unknownKeys.length > 0) {
+      return refuse(
+        'OVERLAY_UNKNOWN_KEYS',
+        unknownOverlayKeysRefusal('overlay', unknownKeys),
       );
     }
     const current = await this.readCurrent(change.slug);
@@ -900,6 +924,14 @@ export class TeamChangeService {
         authority.ids,
         this.em.fork(),
         this.knowledge,
+      )) ??
+      (await ruleMoveRefusal(
+        this.itemDao,
+        authority.analysisRunId,
+        apply,
+        authority.ids,
+        this.em.fork(),
+        this.ruleMoves.for('analysis'),
       ));
     return refusal === null ? null : refuse(refusal.error, refusal.message);
   }

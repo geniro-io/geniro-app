@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentEvent, AgentTurnInput, TurnIo } from '../adapter.types';
+import { CODEX_SKILL_LOOKUP_TIMEOUT_MS } from './codex.const';
 import { CodexSession } from './codex-session';
 import type { CodexTurnOptions } from './codex-turn.driver';
 import { codexTurnPolicy } from './utils/codex-policy.utils';
@@ -123,6 +124,59 @@ describe('the speed tier a turn asks for', () => {
     expect(started()('turn/start')!.params).not.toHaveProperty(
       'serviceTierForTurn',
     );
+  });
+});
+
+describe('a window codex restates rather than measures', () => {
+  const count = (turnId: string) => ({
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: THREAD,
+      turnId,
+      tokenUsage: {
+        total: { totalTokens: 100, inputTokens: 100, outputTokens: 0 },
+        last: { totalTokens: 10, inputTokens: 10, outputTokens: 0 },
+        modelContextWindow: 200_000,
+      },
+    },
+  });
+  const carriedAtEnd = (
+    session: ReturnType<typeof openConversation>['session'],
+    turnId: string,
+  ) =>
+    session
+      .onMessage({
+        method: 'turn/completed',
+        params: {
+          threadId: THREAD,
+          turn: { id: turnId, status: 'completed' },
+        },
+      })
+      .find((event) => event.type === 'turn_complete')?.usage?.contextCarried;
+
+  it('calls a window carried until a count arrives under the finished turn’s own id', () => {
+    const { session, request, io } = openConversation({
+      prompt: 'Hello',
+      cwd: '/repo',
+    });
+    session.onMessage({
+      id: request('thread/start')!.id,
+      result: { thread: { id: THREAD } },
+    });
+    session.onMessage(count('earlier-turn'));
+    session.onMessage({
+      id: request('turn/start')!.id,
+      result: { turn: { id: TURN } },
+    });
+    expect(carriedAtEnd(session, TURN)).toBe(true);
+
+    session.openTurn(io, { prompt: 'again', cwd: '/repo' });
+    session.onMessage({
+      id: request('turn/start')!.id,
+      result: { turn: { id: 'next-turn' } },
+    });
+    session.onMessage(count('next-turn'));
+    expect(carriedAtEnd(session, 'next-turn')).toBeUndefined();
   });
 });
 
@@ -385,6 +439,161 @@ describe("the user's own codex PermissionRequest hooks", () => {
     const { sent } = conversationIn({ approvalMode: undefined });
     expect(sent('hooks/list')).toBeUndefined();
     expect(configOf(sent('thread/start'))).toBeUndefined();
+  });
+});
+
+describe('a skill invoked as /name', () => {
+  const PROJECT_SKILL = '/tmp/repo/.codex/skills/proj-probe/SKILL.md';
+  const USER_SKILL = '/tmp/codex-home/skills/user-probe/SKILL.md';
+  const SKILLS_LISTED = {
+    data: [
+      {
+        cwd: '/repo',
+        skills: [
+          {
+            name: 'proj-probe',
+            path: PROJECT_SKILL,
+            scope: 'repo',
+            enabled: true,
+          },
+          {
+            name: 'user-probe',
+            path: USER_SKILL,
+            scope: 'user',
+            enabled: true,
+          },
+          {
+            name: 'off-probe',
+            path: '/tmp/repo/.codex/skills/off-probe/SKILL.md',
+            scope: 'repo',
+            enabled: false,
+          },
+          { name: 'compact', path: '/tmp/repo/.codex/skills/compact/SKILL.md' },
+        ],
+      },
+    ],
+  };
+
+  function opened(prompt: string) {
+    const { session, frames, request } = openConversation({
+      prompt,
+      cwd: '/repo',
+    });
+    const events = session.onMessage({
+      id: request('thread/start')!.id,
+      result: { thread: { id: THREAD } },
+    });
+    const methods = () =>
+      frames()
+        .map((frame) => frame.method)
+        .filter(
+          (method) => method !== 'initialize' && method !== 'initialized',
+        );
+    const turnInput = () =>
+      (request('turn/start')?.params as { input?: unknown } | undefined)?.input;
+    return { session, events, request, methods, turnInput };
+  }
+
+  it.each([
+    ['a project', 'proj-probe', PROJECT_SKILL],
+    ['a user', 'user-probe', USER_SKILL],
+  ])(
+    'hands codex %s skill by the name and path skills/list reported, ahead of the untouched text',
+    (_scope, name, path) => {
+      const prompt = `/${name} summarise README.md`;
+      const { session, request, methods, turnInput } = opened(prompt);
+      expect(methods()).toEqual(['thread/start', 'skills/list']);
+      expect(request('skills/list')!.params).toEqual({ cwds: ['/repo'] });
+
+      session.onMessage({
+        id: request('skills/list')!.id,
+        result: SKILLS_LISTED,
+      });
+
+      expect(methods()).toEqual(['thread/start', 'skills/list', 'turn/start']);
+      expect(turnInput()).toEqual([
+        { type: 'skill', name, path },
+        { type: 'text', text: prompt, text_elements: [] },
+      ]);
+    },
+  );
+
+  it.each([
+    ['a name no skill has', '/nope do it'],
+    ['a disabled skill', '/off-probe'],
+  ])('sends %s as plain text', (_case, prompt) => {
+    const { session, request, turnInput } = opened(prompt);
+    session.onMessage({
+      id: request('skills/list')!.id,
+      result: SKILLS_LISTED,
+    });
+    expect(turnInput()).toEqual([
+      { type: 'text', text: prompt, text_elements: [] },
+    ]);
+  });
+
+  it('sends plain text and fails nothing when codex refuses skills/list', () => {
+    const { session, request, turnInput } = opened('/proj-probe');
+    const events = session.onMessage({
+      id: request('skills/list')!.id,
+      error: { code: -32601, message: 'method not found' },
+    });
+    expect(events.filter((event) => event.type === 'error')).toEqual([]);
+    expect(turnInput()).toEqual([
+      { type: 'text', text: '/proj-probe', text_elements: [] },
+    ]);
+  });
+
+  it('sends plain text once skills/list has not answered in time, and a late answer sends nothing more', () => {
+    vi.useFakeTimers();
+    try {
+      const { session, request, methods, turnInput } = opened('/proj-probe');
+      vi.advanceTimersByTime(CODEX_SKILL_LOOKUP_TIMEOUT_MS - 1);
+      expect(request('turn/start')).toBeUndefined();
+      vi.advanceTimersByTime(1);
+      expect(turnInput()).toEqual([
+        { type: 'text', text: '/proj-probe', text_elements: [] },
+      ]);
+
+      session.onMessage({
+        id: request('skills/list')!.id,
+        result: SKILLS_LISTED,
+      });
+
+      expect(
+        methods().filter((method) => method === 'turn/start'),
+      ).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['an absolute path', '/etc/hosts — what is this file?'],
+    ['a command later in the message', 'please run /proj-probe'],
+    ['ordinary words', 'Hello'],
+  ])('asks no skills/list for %s and sends one plain turn', (_case, prompt) => {
+    const { methods, turnInput } = opened(prompt);
+    expect(methods()).toEqual(['thread/start', 'turn/start']);
+    expect(turnInput()).toEqual([
+      { type: 'text', text: prompt, text_elements: [] },
+    ]);
+  });
+
+  it.each(['/compact do it thoroughly', '/Compact', '  /COMPACT  now please'])(
+    'never looks up a skill for the reserved name in %j, so a skill named compact cannot take it',
+    (prompt) => {
+      const { methods, turnInput } = opened(prompt);
+      expect(methods()).toEqual(['thread/start', 'turn/start']);
+      expect(turnInput()).toEqual([
+        { type: 'text', text: prompt, text_elements: [] },
+      ]);
+    },
+  );
+
+  it('keeps /compact a compaction, even with a skill named compact', () => {
+    const { methods } = opened('/compact');
+    expect(methods()).toEqual(['thread/start', 'thread/compact/start']);
   });
 });
 

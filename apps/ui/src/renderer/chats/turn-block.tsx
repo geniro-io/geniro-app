@@ -14,13 +14,19 @@ import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
 import { useFreshLiveItem } from './live-text-store';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
 import {
+  NewMessagesContext,
+  NewMessagesMark,
+  type NewMessagesPlace,
+} from './new-messages-divider';
+import { isNewEntry } from './read-marks';
+import {
   reasoningRunFoldKey,
   type ReasoningRunPiece,
   runThoughtMs,
   withReasoningRuns,
 } from './reasoning-runs';
 import { formatClockTime } from './relative-time';
-import { SubagentBlock } from './subagent-block';
+import { SubagentActivityBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import {
   ReasoningHeadings,
@@ -32,8 +38,11 @@ import { ToolGroup } from './tool-group';
 import {
   type CallBlockEntry,
   entryStartSeq,
+  groupSubagentRuns,
   isCardEntry,
+  type SubagentBlockEntry,
   type TranscriptEntry,
+  transcriptEntryKey,
   type TurnBlockEntry,
 } from './transcript-groups';
 import {
@@ -113,6 +122,12 @@ export const TurnBlock = memo(function TurnBlock({
       </span>
     );
   const mark = useContext(JumpMarkContext);
+  const newMessages = useContext(NewMessagesContext);
+  const blockKey = transcriptEntryKey(block);
+  const placesInside = [newMessages.line, ...newMessages.spaces].filter(
+    (place): place is NewMessagesPlace =>
+      place !== null && place.inside && place.key === blockKey,
+  );
   /**
    * Each row of the block as a place a jump can land (`data-row-seq`), marked
    * the way the transcript marks its own rows — a turn runs to hundreds of
@@ -120,7 +135,9 @@ export const TurnBlock = memo(function TurnBlock({
    * A `TranscriptRow`, whose `empty:hidden` keeps a row that draws nothing
    * out of the column's gaps.
    */
-  const renderRow = (piece: ReasoningRunPiece): React.ReactNode => {
+  const renderRow = (
+    piece: Exclude<ReasoningRunPiece, SubagentBlockEntry>,
+  ): React.ReactNode => {
     if (piece.type === 'reasoning-run') {
       const seq = piece.entries[0]!.item.seq;
       return (
@@ -155,12 +172,75 @@ export const TurnBlock = memo(function TurnBlock({
     entries: readonly TranscriptEntry[],
   ): React.ReactNode[] => {
     const out: React.ReactNode[] = [];
+    let toDraw = placesInside;
+    const takeMark = (
+      rows: readonly TranscriptEntry[],
+    ): React.ReactElement | null => {
+      const here = toDraw.filter((place) =>
+        rows.some((row) => isNewEntry(row, place.from)),
+      );
+      if (here.length === 0) {
+        return null;
+      }
+      toDraw = toDraw.filter((place) => !here.includes(place));
+      return (
+        <NewMessagesMark
+          key={`new-messages:${here[0]!.from}`}
+          marks={newMessages}
+          holds={(place) => here.includes(place)}
+        />
+      );
+    };
+    const markBefore = (rows: readonly TranscriptEntry[]): void => {
+      const taken = takeMark(rows);
+      if (taken !== null) {
+        out.push(taken);
+      }
+    };
+    const pushSubagents = (
+      key: string,
+      blocks: readonly SubagentBlockEntry[],
+    ): void => {
+      markBefore(blocks.slice(0, 1));
+      const inner = blocks.map((block, index) =>
+        index === 0 ? null : takeMark([block]),
+      );
+      out.push(
+        <SubagentActivityBlock
+          key={key}
+          blocks={blocks}
+          nodes={nodes}
+          chatAgentName={chatAgentName}
+          renderRow={(block, row, index) => (
+            <>
+              {inner[index] ? (
+                <div className="flex flex-col px-[12px] py-[0.3125rem]">
+                  {inner[index]}
+                </div>
+              ) : null}
+              <TranscriptRow
+                className={cn(
+                  mark?.key === `subagent:${block.id}` && JUMP_MARK_CLASS,
+                )}
+                {...jumpAnchorProps(
+                  'row',
+                  entryStartSeq(block),
+                  `subagent:${block.id}`,
+                )}>
+                {row}
+              </TranscriptRow>
+            </>
+          )}
+        />,
+      );
+    };
     let calls: CallBlockEntry[] = [];
     const flush = (): void => {
       const first = calls[0];
       if (first === undefined) {
         return;
       }
+      markBefore(calls);
       const seq = entryStartSeq(first);
       out.push(
         <TranscriptRow
@@ -176,34 +256,31 @@ export const TurnBlock = memo(function TurnBlock({
       );
       calls = [];
     };
-    for (const piece of withReasoningRuns(entries)) {
+    for (const piece of groupSubagentRuns(withReasoningRuns(entries))) {
       if (piece.type === 'call-block') {
         calls.push(piece);
         continue;
       }
       flush();
+      if (piece.type === 'subagent-run') {
+        pushSubagents(piece.id, piece.blocks);
+        continue;
+      }
+      markBefore(piece.type === 'reasoning-run' ? piece.entries : [piece]);
       out.push(renderRow(piece));
     }
     flush();
     return out;
   };
-  const renderInner = (entry: TranscriptEntry): React.ReactNode => {
+  const renderInner = (
+    entry: Exclude<TranscriptEntry, SubagentBlockEntry>,
+  ): React.ReactNode => {
     if (entry.type === 'tools') {
       return <ToolGroup key={entry.id} group={entry} nodes={nodes} />;
     }
     if (entry.type === 'call-block') {
       return (
         <CallBlock
-          key={entry.id}
-          block={entry}
-          nodes={nodes}
-          chatAgentName={chatAgentName}
-        />
-      );
-    }
-    if (entry.type === 'subagent-block') {
-      return (
-        <SubagentBlock
           key={entry.id}
           block={entry}
           nodes={nodes}

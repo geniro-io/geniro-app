@@ -11,6 +11,8 @@ export interface ManagerNotices {
   notices: ReadonlyMap<string, SettingsNotice> | null;
   /** The first read has answered or failed, so what is counted from these stands until they change. */
   read: boolean;
+  /** Read the notices and the dismissals again. */
+  reload: () => void;
   /** Per thread, the seq of the newest Done row the user dismissed. */
   doneDismissedThrough: ReadonlyMap<string, number>;
   /** Per thread, the board's `finishKey` of the finish the user dismissed. */
@@ -21,7 +23,7 @@ export interface ManagerNotices {
   unresolved: number;
   /** Hidden at once, and shown again if the daemon refuses it. */
   dismiss: (noticeId: string) => void;
-  /** A Done row's seq, or null for every row so far; `finishKey` is the finish shown, hidden at once. */
+  /** A Done row's seq, or null for every row so far; `finishKey` is the finish shown, hidden at once, and with no seq the daemon puts away no other. */
   dismissDone: (
     runId: string,
     seq: number | null,
@@ -183,7 +185,8 @@ export function useManagerNotices(
       void apis.commandCenter
         .dismissCommandCenterThreadDone({
           runId,
-          dismissThreadDoneDto: seq === null ? {} : { seq },
+          dismissThreadDoneDto:
+            seq !== null ? { seq } : finishKey === null ? {} : { finishKey },
         })
         .then(
           (list) => {
@@ -210,6 +213,7 @@ export function useManagerNotices(
     () => ({
       notices,
       read,
+      reload,
       doneDismissedThrough,
       doneDismissedFinish,
       doneDismissedAt,
@@ -220,6 +224,7 @@ export function useManagerNotices(
     [
       notices,
       read,
+      reload,
       doneDismissedThrough,
       doneDismissedFinish,
       doneDismissedAt,

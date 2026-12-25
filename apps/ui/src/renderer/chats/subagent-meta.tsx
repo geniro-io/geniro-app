@@ -9,6 +9,7 @@ import {
 
 import { HoverPopover } from '../components/hover-popover';
 import { cn } from '../components/ui/utils';
+import { plural } from '../plural';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import { formatElapsed } from './live-row';
 import type { SubagentFiguresView } from './subagent-figures';
@@ -19,18 +20,22 @@ function MetaChip({
   children,
   slot,
   onPhone,
+  alone = false,
 }: {
   icon: React.ReactNode;
   children: React.ReactNode;
   slot: string;
   onPhone: boolean;
+  /** The plate's only chip, which a narrow column has room for. */
+  alone?: boolean;
 }): React.JSX.Element {
   return (
     <span
       data-slot={slot}
       className={cn(
         'flex shrink-0 items-center gap-0.5 tabular-nums',
-        !onPhone && 'max-sm:hidden',
+        !onPhone && 'compact:hidden',
+        !onPhone && !alone && '@max-[720px]/work-block:hidden',
       )}>
       {icon}
       {children}
@@ -42,28 +47,23 @@ function DetailRow({
   label,
   value,
   indent = false,
-  className,
 }: {
   label: string;
   value: React.ReactNode;
   indent?: boolean;
-  className?: string;
 }): React.JSX.Element {
   return (
     <div
       className={cn(
         'flex items-baseline justify-between gap-4',
         indent && 'pl-3',
-        className,
       )}>
-      <span className="text-muted-foreground">{label}</span>
-      <span className="tabular-nums text-foreground">{value}</span>
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span className="min-w-0 text-right wrap-anywhere tabular-nums text-foreground">
+        {value}
+      </span>
     </div>
   );
-}
-
-export function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 /** Zero is no figure: a delegate that measured no messages states none. */
@@ -96,10 +96,10 @@ function figureHint({
 }
 
 /**
- * The figure a phone's header keeps, its popover holding the rest. The run time
- * is not one: the state mark's clock already states it.
+ * The figure a phone's row keeps, its popover holding the rest. The run time is
+ * not one: the state mark's clock already states it.
  */
-export function phoneFigureOf({
+function phoneFigureOf({
   view,
   tasks,
 }: {
@@ -135,7 +135,7 @@ export function SubagentMetaChips({
 }: {
   /** The delegate's own name, so the popover says what it is describing. */
   title: string;
-  /** Stated in the popover on a phone, whose header leaves it off. */
+  /** Stated in the popover, whose row may cut it. */
   kind: string | null;
   model: string | null;
   view: SubagentFiguresView;
@@ -178,13 +178,8 @@ export function SubagentMetaChips({
       panelLabel={`What ${title} spent`}
       side="bottom"
       align="end"
-      // A phone card under 320px (nested in a call at 360px) has no room for a
-      // figure beside its title.
-      triggerClassName={cn(
-        'rounded-md max-sm:@max-[320px]/subagent:hidden',
-        lead === null && 'max-sm:hidden',
-      )}
-      panelClassName="min-w-56"
+      triggerClassName={cn('rounded-md', lead === null && 'compact:hidden')}
+      panelClassName="min-w-56 max-w-[22rem]"
       trigger={
         <span
           data-slot="subagent-meta-chips"
@@ -224,14 +219,15 @@ export function SubagentMetaChips({
               {`≈${formatExactUsd(costUsd)}`}
             </MetaChip>
           )}
-          {took === null ? null : (
+          {lead === null && took !== null ? (
             <MetaChip
               onPhone={false}
+              alone
               slot="subagent-meta-duration"
               icon={<Timer aria-hidden="true" className="size-3" />}>
               {formatElapsed(took)}
             </MetaChip>
-          )}
+          ) : null}
           {tasks === null ? null : (
             <MetaChip
               onPhone={lead === 'tasks'}
@@ -246,9 +242,7 @@ export function SubagentMetaChips({
         data-slot="subagent-meta-detail"
         className="flex flex-col gap-1 text-xs">
         {model === null ? null : <DetailRow label="Model" value={model} />}
-        {kind === null ? null : (
-          <DetailRow label="Type" value={kind} className="sm:hidden" />
-        )}
+        {kind === null ? null : <DetailRow label="Type" value={kind} />}
         {requests === null ? null : (
           <DetailRow label="Requests (model calls)" value={requests} />
         )}

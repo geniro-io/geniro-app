@@ -36,10 +36,14 @@ const meta = {
   component: ProjectInstructionsForm,
   args: {
     project: BILLING,
+    addSlot: null,
     api: fakeApi(),
     sizes: createLiveValue(UNMEASURED_INSTRUCTION_SIZES),
     onStatus: () => {},
+    onBlocksToFix: () => {},
+    onHeld: () => {},
     onError: () => {},
+    onErrorCleared: () => {},
   },
   decorators: [
     (story) => (
@@ -53,10 +57,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Both texts filled in; typing saves after a pause. */
+/** The instructions every run gets; typing saves after a pause. */
 export const Filled: Story = {};
 
-/** A project nobody has described yet. */
+/** A project with no instructions yet. */
 export const Empty: Story = {
   args: {
     project: aProject({ id: 'p-new', name: 'New', folder: '/w/new' }),

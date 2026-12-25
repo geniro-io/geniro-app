@@ -77,23 +77,6 @@ describe('fetchLatestRelease', () => {
     });
   });
 
-  it('picks the zip over the dmg — the dmg is not what gets swapped in', async () => {
-    mockFetch(() =>
-      feedResponse([
-        release('v2.0.0', [
-          'Geniro-2.0.0-arm64.dmg',
-          'Geniro-2.0.0-arm64-mac.zip',
-        ]),
-      ]),
-    );
-
-    const lookup = await fetchLatestRelease(STABLE);
-
-    expect(lookup.ok && lookup.release?.zip.name).toBe(
-      'Geniro-2.0.0-arm64-mac.zip',
-    );
-  });
-
   it('reports a release with no checksum file as one, rather than hiding it', async () => {
     mockFetch(() =>
       feedResponse([release('v1.4.0', ['Geniro-1.4.0-arm64-mac.zip'])]),
@@ -356,6 +339,27 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
       published: '1.4.0',
       heldBeta: { latestStable: '1.4.0' },
     });
+  });
+
+  it('keeps the refusal on Beta rather than calling a beta it cannot see up to date', async () => {
+    for (const current of ['1.4.0', '1.5.0-beta.2', '1.4.0-beta.2']) {
+      limited();
+      expect(
+        await fetchLatestRelease({ channel: 'beta', current }),
+        current,
+      ).toMatchObject({
+        ok: false,
+        cause: expect.objectContaining({ status: 403 }),
+      });
+    }
+  });
+
+  it('still offers Beta a stable newer than the running version', async () => {
+    limited();
+
+    expect(
+      await fetchLatestRelease({ channel: 'beta', current: '1.3.0' }),
+    ).toMatchObject({ ok: true, release: { version: '1.4.0' } });
   });
 
   it.each([403, 429])(

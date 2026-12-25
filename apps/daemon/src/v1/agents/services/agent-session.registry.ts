@@ -24,6 +24,7 @@ import {
   MIN_KEPT_SESSION_LIMIT,
 } from '../chat.types';
 import type { RecordedGroup } from '../utils/process-descendants';
+import { retryRefusedStart } from '../utils/retry-refused-start';
 import { runTagEnv } from '../utils/run-process-scan';
 import {
   callConversationOf,
@@ -327,6 +328,8 @@ interface SessionEntry {
    * call-1 and nested in call-1's block. Each turn now installs its own.
    */
   offTurn: { current: ((event: AgentEvent) => void) | undefined };
+  /** Where the user is asked what the posture will not decide between turns, held on {@link offTurn}'s terms. */
+  heldApproval: { current: CliSessionOptions['onHeldApproval'] };
 }
 
 /**
@@ -391,6 +394,8 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   private readonly runUsedAt = new Map<string, number>();
   private shuttingDown = false;
   private owedNotes: OwedNoteSource | null = null;
+  /** Writes a `oncePerRun` notice to its run; installed by `RunNoticeWriter`. */
+  tellRunOnce: ((runId: string, notice: AgentEvent) => void) | null = null;
   /** Every process {@link closeAll} has signalled, until the daemon is gone. */
   private readonly endingForShutdown = new Set<SessionEntry>();
   /** When {@link closeAll} stops waiting for them; set by its first call. */
@@ -602,13 +607,20 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     onBetweenTurnEvent?: (event: AgentEvent) => void,
     /**
      * How a request the posture will not decide reaches the USER with no turn
-     * in flight — see `CliSessionOptions.onHeldApproval`. Bound at spawn like
-     * the event sink above and for the same reason: it files the card under the
-     * RUN, which does not change from turn to turn.
+     * in flight — see `CliSessionOptions.onHeldApproval`. Installed on every
+     * call, like the event sink above: the card belongs to the turn that filed
+     * the conversation last.
      */
     onHeldApproval?: CliSessionOptions['onHeldApproval'],
+    /** The session now running this turn, when its first one was refused and it was started again. */
+    onRestarted?: (session: AgentSession) => void,
   ): AgentTurnHandle {
     this.noteUsed(runId);
+    const emit = onEvent;
+    onEvent = (event) =>
+      event.type === 'notice' && event.oncePerRun && this.tellRunOnce
+        ? this.tellRunOnce(runIdOfSessionKey(runId), event)
+        : emit(event);
     const existing = this.entries.get(runId);
     // Asked to work again, replaced or reused: a later close is not the Stop's.
     existing?.session.noteCloseCause?.(null);
@@ -633,6 +645,9 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       // what the CLI does next on the floor.
       if (onBetweenTurnEvent !== undefined) {
         existing.offTurn.current = onBetweenTurnEvent;
+      }
+      if (onHeldApproval !== undefined) {
+        existing.heldApproval.current = onHeldApproval;
       }
       // A stale entry reaching here is one whose change may wait: it stays
       // marked, and the first turn that starts with no background work in it
@@ -672,68 +687,93 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     this.evictIfFull();
 
     const turnInput = this.withOwedNotes(runId, input);
-    const policy: SessionEntry['policy'] = { current: betweenTurnApproval };
-    const offTurn: SessionEntry['offTurn'] = { current: onBetweenTurnEvent };
-    const session = adapter.startSession(turnInput, {
-      // A daemon that is shutting down must not keep a process alive past the
-      // drain: `close()` would have to arrive from a hook that has already run.
-      runScoped: !this.shuttingDown,
-      // Read THROUGH the holder on every request, so the posture is the one
-      // the most recent turn declared rather than the one this spawn saw.
-      // Only installed when this caller has a posture at all — a session with
-      // no policy must keep `spawn-cli`'s own default (hold a question, refuse
-      // a permission), which an always-present indirection would erase.
-      betweenTurnApproval:
-        betweenTurnApproval === undefined
-          ? undefined
-          : // A later turn that supplies none falls back to HOLDING rather
-            // than to the refuse default — between the two, the direction that
-            // cannot grant something unasked is the one to fail toward.
-            (request) => policy.current?.(request) ?? null,
-      // Wrapped so an off-turn row RESTARTS the idle clock — see
-      // {@link touchOffTurn} — and read THROUGH the holder, so it reaches the
-      // sink the most recent turn installed. Only when the caller supplied a
-      // sink: passing a function where it passed none would change what
-      // `startSession` is told about this session, and the re-arm has nothing
-      // to observe anyway.
-      onBetweenTurnEvent:
-        onBetweenTurnEvent === undefined
-          ? undefined
-          : (event) => {
-              this.touchOffTurn(runId);
-              offTurn.current?.(event);
-            },
-      onHeldApproval,
-      // The RUN, not this key: a team files each member and conversation
-      // under its own key, and the run's teardown searches by the run alone.
-      runTag: runTagEnv(runIdOfSessionKey(runId), this.runOwner),
-    });
-    const handle = session.startTurn(turnInput, onEvent);
-    if (!handle) {
-      // A freshly opened session always accepts its first turn — a spawn
-      // failure comes back as a settled handle carrying an `error` event. This
-      // is a broken adapter contract, not a runtime condition.
-      session.close();
-      throw new Error(`agent session for run ${runId} refused its first turn`);
-    }
-    // A spawn that failed has no agent to read the line; it waits for the next.
-    this.tellStopped(runId, turnInput !== input && session.alive, onEvent);
-    const entry: SessionEntry = {
-      session,
-      agent: adapter.getConfig().kind,
-      cwd: input.cwd,
-      configDir: input.configDir ?? null,
-      stale: null,
-      lastUsedAt: Date.now(),
-      offTurnActiveAt: 0,
-      timer: null,
-      timerArmedAt: null,
-      policy,
-      offTurn,
-    };
-    this.entries.set(runId, entry);
-    this.forgetWhenClosed(runId, entry);
-    return this.track(runId, entry, handle);
+    let refused: SessionEntry | null = null;
+    return retryRefusedStart((sink) => {
+      if (refused !== null) {
+        // The refused process may still be exiting, and must not take this turn.
+        if (this.entries.get(runId) === refused) {
+          this.closeEntry(runId, refused, 'it refused to start the turn');
+        }
+        this.evictIfFull();
+      }
+      const policy: SessionEntry['policy'] = { current: betweenTurnApproval };
+      const offTurn: SessionEntry['offTurn'] = { current: onBetweenTurnEvent };
+      const heldApproval: SessionEntry['heldApproval'] = {
+        current: onHeldApproval,
+      };
+      const session = adapter.startSession(turnInput, {
+        // A daemon that is shutting down must not keep a process alive past the
+        // drain: `close()` would have to arrive from a hook that has already run.
+        runScoped: !this.shuttingDown,
+        // Read THROUGH the holder on every request, so the posture is the one
+        // the most recent turn declared rather than the one this spawn saw.
+        // Only installed when this caller has a posture at all — a session with
+        // no policy must keep `spawn-cli`'s own default (hold a question, refuse
+        // a permission), which an always-present indirection would erase.
+        betweenTurnApproval:
+          betweenTurnApproval === undefined
+            ? undefined
+            : // A later turn that supplies none falls back to HOLDING rather
+              // than to the refuse default — between the two, the direction that
+              // cannot grant something unasked is the one to fail toward.
+              (request) => policy.current?.(request) ?? null,
+        // Wrapped so an off-turn row RESTARTS the idle clock — see
+        // {@link touchOffTurn} — and read THROUGH the holder, so it reaches the
+        // sink the most recent turn installed. Only when the caller supplied a
+        // sink: passing a function where it passed none would change what
+        // `startSession` is told about this session, and the re-arm has nothing
+        // to observe anyway.
+        onBetweenTurnEvent:
+          onBetweenTurnEvent === undefined
+            ? undefined
+            : (event) => {
+                this.touchOffTurn(runId);
+                offTurn.current?.(event);
+              },
+        onHeldApproval:
+          onHeldApproval === undefined
+            ? undefined
+            : (event, respond) =>
+                heldApproval.current?.(event, respond) ?? false,
+        // The RUN, not this key: a team files each member and conversation
+        // under its own key, and the run's teardown searches by the run alone.
+        runTag: runTagEnv(runIdOfSessionKey(runId), this.runOwner),
+      });
+      const handle = session.startTurn(turnInput, sink);
+      if (!handle) {
+        // A freshly opened session always accepts its first turn — a spawn
+        // failure comes back as a settled handle carrying an `error` event. This
+        // is a broken adapter contract, not a runtime condition.
+        session.close();
+        throw new Error(
+          `agent session for run ${runId} refused its first turn`,
+        );
+      }
+      if (refused === null) {
+        // A spawn that failed has no agent to read the line; it waits for the next.
+        this.tellStopped(runId, turnInput !== input && session.alive, onEvent);
+      } else {
+        onRestarted?.(session);
+      }
+      const entry: SessionEntry = {
+        session,
+        agent: adapter.getConfig().kind,
+        cwd: input.cwd,
+        configDir: input.configDir ?? null,
+        stale: null,
+        lastUsedAt: Date.now(),
+        offTurnActiveAt: 0,
+        timer: null,
+        timerArmedAt: null,
+        policy,
+        offTurn,
+        heldApproval,
+      };
+      this.entries.set(runId, entry);
+      refused = entry;
+      this.forgetWhenClosed(runId, entry);
+      return this.track(runId, entry, handle);
+    }, onEvent);
   }
 
   /**

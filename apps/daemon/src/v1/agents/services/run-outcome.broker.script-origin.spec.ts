@@ -12,6 +12,7 @@ import type { RunDao } from '../dao/run.dao';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import type { ChatArtifactsService } from './chat-artifacts.service';
+import { GoalWritersBroker } from './goal-writers.broker';
 import type { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeBroker, type RunOutcomeSink } from './run-outcome.broker';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
@@ -136,6 +137,7 @@ function setUp(): Harness {
         };
       },
     } as unknown as ChatArtifactsService,
+    new GoalWritersBroker(),
   );
   return harness;
 }

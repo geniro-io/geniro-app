@@ -16,6 +16,7 @@ import type {
   ToolSpan,
   ToolTotal,
 } from '../chat.types';
+import { firstIndexWhere } from './first-index-where';
 
 type Interval = readonly [number, number];
 
@@ -47,16 +48,18 @@ function subtract(
 ): Interval[] {
   const holes = merge(cut);
   const out: Interval[] = [];
+  let passed = 0;
   for (const [start, end] of merge(base)) {
     let cursor = start;
-    for (const [holeStart, holeEnd] of holes) {
-      if (holeEnd <= cursor || holeStart >= end) {
-        continue;
-      }
+    while (passed < holes.length && holes[passed]![1] <= start) {
+      passed += 1;
+    }
+    for (let at = passed; at < holes.length && holes[at]![0] < end; at += 1) {
+      const [holeStart, holeEnd] = holes[at]!;
       if (holeStart > cursor) {
         out.push([cursor, holeStart]);
       }
-      cursor = Math.max(cursor, holeEnd);
+      cursor = holeEnd;
     }
     if (cursor < end) {
       out.push([cursor, end]);
@@ -100,6 +103,7 @@ export function pairToolCalls(
         seq: row.seq,
         resultSeq: null,
         memberId: row.memberId,
+        inCall: row.inCall,
         name: row.name ?? 'unknown',
         startMs: row.at,
         durationMs: null,
@@ -136,32 +140,71 @@ export function pairToolCalls(
  * going latest before the cursor — the "last finisher" chain. An interval that
  * runs PAST the cursor counts up to the cursor: it was busy right then, and
  * dropping it would report its stretch as idle. A stretch nothing on the chain
- * covers is a wait on the user when a card was open, else idle.
+ * covers is a wait on the user when a card was open, unconfirmed where a
+ * member's recovered turn spans it, else idle.
  *
  * Parallel work that finished earlier than its sibling is, by construction,
  * off the path: shortening it would not have ended the run any sooner.
  */
 function criticalPath(
   work: readonly { memberId: string | null; interval: Interval }[],
+  unconfirmed: readonly { memberId: string | null; interval: Interval }[],
   userWaits: readonly Interval[],
   from: number,
   to: number,
 ): CriticalSegment[] {
   const out: CriticalSegment[] = [];
-  const gap = (start: number, end: number): void => {
-    if (end <= start) {
-      return;
-    }
-    const waited = intersect([[start, end]], userWaits);
+  const unattended = (start: number, end: number): void => {
     let cursor = start;
-    for (const [waitStart, waitEnd] of waited) {
-      if (waitStart > cursor) {
+    while (cursor < end) {
+      const covering = unconfirmed
+        .filter(({ interval }) => interval[0] <= cursor && interval[1] > cursor)
+        .sort((a, b) => a.interval[0] - b.interval[0]);
+      const owner = covering[0];
+      if (owner === undefined) {
+        const next = Math.min(
+          end,
+          ...unconfirmed
+            .map(({ interval }) => interval[0])
+            .filter((startMs) => startMs > cursor),
+        );
         out.push({
           kind: 'idle',
           memberId: null,
           startMs: cursor,
-          durationMs: waitStart - cursor,
+          durationMs: next - cursor,
         });
+        cursor = next;
+        continue;
+      }
+      const next = Math.min(end, owner.interval[1]);
+      out.push({
+        kind: 'unconfirmed',
+        memberId: owner.memberId,
+        startMs: cursor,
+        durationMs: next - cursor,
+      });
+      cursor = next;
+    }
+  };
+  const waits = merge(userWaits);
+  const gap = (start: number, end: number): void => {
+    if (end <= start) {
+      return;
+    }
+    let cursor = start;
+    for (
+      let at = firstIndexWhere(
+        waits.length,
+        (index) => waits[index]![1] > start,
+      );
+      at < waits.length && waits[at]![0] < end;
+      at += 1
+    ) {
+      const waitStart = Math.max(start, waits[at]![0]);
+      const waitEnd = Math.min(end, waits[at]![1]);
+      if (waitStart > cursor) {
+        unattended(cursor, waitStart);
       }
       out.push({
         kind: 'waiting_on_user',
@@ -172,37 +215,45 @@ function criticalPath(
       cursor = waitEnd;
     }
     if (cursor < end) {
-      out.push({
-        kind: 'idle',
-        memberId: null,
-        startMs: cursor,
-        durationMs: end - cursor,
-      });
+      unattended(cursor, end);
     }
   };
-  let remaining = work.filter(({ interval }) => interval[1] > interval[0]);
+  const byStart = work
+    .filter(({ interval }) => interval[1] > interval[0])
+    .sort((a, b) => a.interval[0] - b.interval[0]);
+  // Of the work begun by each point, the one that ends last; of several that
+  // end together, the one begun first.
+  const lastEnding: typeof byStart = [];
+  for (const candidate of byStart) {
+    const held = lastEnding.at(-1);
+    lastEnding.push(
+      held === undefined || candidate.interval[1] > held.interval[1]
+        ? candidate
+        : held,
+    );
+  }
   let cursor = to;
   while (cursor > from) {
-    let best: { memberId: string | null; interval: Interval } | null = null;
-    let bestEnd = Number.NEGATIVE_INFINITY;
-    for (const candidate of remaining) {
-      const [start, end] = candidate.interval;
-      if (start >= cursor) {
-        continue;
-      }
-      const reach = Math.min(end, cursor);
-      if (
-        reach > bestEnd ||
-        (reach === bestEnd && best !== null && start < best.interval[0])
-      ) {
-        best = candidate;
-        bestEnd = reach;
-      }
-    }
-    if (best === null) {
+    const now = cursor;
+    const begun = firstIndexWhere(
+      byStart.length,
+      (index) => byStart[index]!.interval[0] >= now,
+    );
+    if (begun === 0) {
       gap(from, cursor);
       break;
     }
+    const best =
+      lastEnding[
+        Math.min(
+          begun - 1,
+          firstIndexWhere(
+            begun,
+            (index) => lastEnding[index]!.interval[1] >= now,
+          ),
+        )
+      ]!;
+    const bestEnd = Math.min(best.interval[1], cursor);
     gap(bestEnd, cursor);
     out.push({
       kind: 'work',
@@ -211,13 +262,24 @@ function criticalPath(
       durationMs: bestEnd - best.interval[0],
     });
     cursor = best.interval[0];
-    remaining = remaining.filter(({ interval }) => interval[0] < cursor);
   }
   return out.reverse();
 }
 
 /** How many of the largest critical-path holders a summary names. */
 const SINK_COUNT = 3;
+
+/**
+ * A turn geniro bracketed from its status rows that ended failed or cancelled:
+ * its CLI timed nothing, so its wall span is recovered, not measured — it can
+ * hold a sleep, a lost connection or a wait for a cancel.
+ */
+function recovered(turn: TimelineSpans['turns'][number]): boolean {
+  return (
+    turn.timingSource === 'derived' &&
+    (turn.outcome === 'failed' || turn.outcome === 'cancelled')
+  );
+}
 
 export function foldThreadTimeline(
   spans: TimelineSpans,
@@ -245,6 +307,7 @@ export function foldThreadTimeline(
     span(wait.startedAt, wait.durationMs),
   );
   const work: { memberId: string | null; interval: Interval }[] = [];
+  const unconfirmed: { memberId: string | null; interval: Interval }[] = [];
   const busyAll: Interval[] = [];
   const nodes: NodeTime[] = [...memberIds].map((memberId) => {
     const turns = spans.turns
@@ -261,14 +324,34 @@ export function foldThreadTimeline(
     const userWaits = spans.waits
       .filter((wait) => wait.memberId === memberId)
       .map((wait) => span(wait.startedAt, wait.durationMs));
+    const lane = tools.filter((tool) => tool.memberId === memberId);
+    const confirmed = [
+      ...spans.turns
+        .filter((turn) => turn.memberId === memberId && !recovered(turn))
+        .map((turn) => span(turn.startedAt, turn.durationMs)),
+      ...lane
+        .filter((tool) => tool.durationMs !== null)
+        .map((tool): Interval => [
+          tool.startMs,
+          tool.startMs + tool.durationMs!,
+        ]),
+    ];
+    const unknown = subtract(
+      spans.turns
+        .filter((turn) => turn.memberId === memberId && recovered(turn))
+        .map((turn) => span(turn.startedAt, turn.durationMs)),
+      [...confirmed, ...calleeWaits, ...userWaits],
+    );
     const onCallee = intersect(turns, calleeWaits);
     const onUser = subtract(intersect(turns, userWaits), onCallee);
-    const busy = subtract(turns, [...calleeWaits, ...userWaits]);
+    const busy = subtract(turns, [...calleeWaits, ...userWaits, ...unknown]);
     for (const interval of busy) {
       work.push({ memberId, interval });
       busyAll.push(interval);
     }
-    const lane = tools.filter((tool) => tool.memberId === memberId);
+    for (const interval of unknown) {
+      unconfirmed.push({ memberId, interval });
+    }
     const own = lane.filter((tool) => !tool.delegate);
     return {
       memberId,
@@ -276,6 +359,7 @@ export function foldThreadTimeline(
       waitingOnCalleeMs: length(onCallee),
       waitingOnUserMs: length(onUser),
       busyMs: length(busy),
+      unconfirmedMs: length(unknown),
       turns: turns.length,
       toolCalls: own.length,
       delegateToolCalls: lane.length - own.length,
@@ -286,7 +370,13 @@ export function foldThreadTimeline(
     };
   });
 
-  const path = criticalPath(work, allUserWaits, spans.from, spans.to);
+  const path = criticalPath(
+    work,
+    unconfirmed,
+    allUserWaits,
+    spans.from,
+    spans.to,
+  );
   const byNode = new Map<string | null, number>();
   for (const segment of path) {
     if (segment.kind === 'work') {
@@ -322,6 +412,7 @@ export function foldThreadTimeline(
     to: spans.to,
     wallMs: Math.max(0, spans.to - spans.from),
     activeMs: length(busyAll),
+    unconfirmedMs: length(unconfirmed.map(({ interval }) => interval)),
     waitingOnUserMs: length(allUserWaits),
     criticalPathMs: [...byNode.values()].reduce((sum, ms) => sum + ms, 0),
     criticalPath: path,

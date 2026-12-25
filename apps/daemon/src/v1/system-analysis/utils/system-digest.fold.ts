@@ -5,9 +5,15 @@ import type {
   ToolUsageFigures,
 } from '../../agents/chat.types';
 import {
-  type FailedCall,
-  groupFailures,
-} from '../../agents/utils/failure-groups';
+  eventLoopSlicer,
+  mapInSlices,
+} from '../../agents/utils/event-loop-slices';
+import { groupFailures } from '../../agents/utils/failure-groups';
+import {
+  groupIncidents,
+  type IncidentCall,
+  type ScriptFailure,
+} from '../../agents/utils/failure-incidents';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import type {
   ToolUsageListWire,
@@ -81,6 +87,12 @@ export interface DigestFailedCall {
   mcpServer: string | null;
   /** What it answered; read only for geniro's own tools. */
   error: string | null;
+  /** The call's id as its result row names it; read only for geniro's own tools. */
+  callId?: string | null;
+  /** The `execute` call a script made it in. */
+  parentCallId?: string | null;
+  /** What an `execute` answer ended in; null for any other call. */
+  scriptFailure?: ScriptFailure | null;
 }
 
 /** One thread active in the period, with everything the score reads. */
@@ -200,20 +212,26 @@ function failedToolsOf(
     .slice(0, SYSTEM_DIGEST_TOOLS_PER_THREAD);
 }
 
-function geniroCallsOf(candidate: DigestCandidate): FailedCall[] {
+/** An `execute` is signed by what its script ended in, not by the envelope that carries it. */
+function geniroCallsOf(candidate: DigestCandidate): IncidentCall[] {
   return candidate.failedTools
     .filter((call) => call.mcpServer === HOST_MCP_SERVER_NAME)
-    .map((call) => ({
-      runId: candidate.runId,
-      seq: call.seq,
-      resultSeq: call.seq,
-      at: candidate.lastActivityAt.toISOString(),
-      tool: call.tool,
-      error:
-        call.error === null || call.error.trim().length === 0
-          ? NO_ERROR_TEXT
-          : call.error,
-    }));
+    .map((call) => {
+      const scriptFailure = call.scriptFailure ?? null;
+      const error = scriptFailure?.message ?? call.error;
+      return {
+        runId: candidate.runId,
+        seq: call.seq,
+        resultSeq: call.seq,
+        at: candidate.lastActivityAt.toISOString(),
+        tool: call.tool,
+        error:
+          error === null || error.trim().length === 0 ? NO_ERROR_TEXT : error,
+        callId: call.callId ?? null,
+        parentCallId: call.parentCallId ?? null,
+        scriptFailure,
+      };
+    });
 }
 
 function toolErrorOf(
@@ -233,9 +251,10 @@ function toolErrorOf(
  * to the newest activity, then the run id, so the same rows always rank the
  * same way. Up to `maxThreads` of the user's threads are pinned
  * and up to SYSTEM_DIGEST_SYSTEM_THREADS of geniro's own, each group in that
- * order. Failed calls are counted over every candidate, ranked or not.
+ * order. Failed calls are counted over every candidate, ranked or not. The
+ * event loop turns between slices: signing a busy period's errors takes long.
  */
-export function foldSystemDigest(input: {
+export async function foldSystemDigest(input: {
   period: SystemPeriod;
   candidates: readonly DigestCandidate[];
   /** Every flag raised in the period, deleted threads' included. */
@@ -244,15 +263,16 @@ export function foldSystemDigest(input: {
   goneRunIds: ReadonlySet<string>;
   /** The most of the user's threads pinned for the analysis. */
   maxThreads: number;
-}): SystemDigest {
+}): Promise<SystemDigest> {
+  const slice = eventLoopSlicer();
   const flagsByRun = new Map<string, AgentFlagWire[]>();
   for (const flag of input.flags) {
     const list = flagsByRun.get(flag.runId) ?? [];
     list.push(flag);
     flagsByRun.set(flag.runId, list);
   }
-  const ranked = input.candidates
-    .map((candidate) => {
+  const ranked = (
+    await mapInSlices(input.candidates, (candidate) => {
       const flags = flagsByRun.get(candidate.runId) ?? [];
       const signals: DigestScoreSignals = {
         workFlags: flags.filter((flag) => flag.cost === 'work').length,
@@ -285,13 +305,13 @@ export function foldSystemDigest(input: {
       };
       return { candidate, thread };
     })
-    .sort(
-      (a, b) =>
-        b.thread.score - a.thread.score ||
-        Date.parse(b.thread.lastActivityAt) -
-          Date.parse(a.thread.lastActivityAt) ||
-        a.thread.runId.localeCompare(b.thread.runId),
-    );
+  ).sort(
+    (a, b) =>
+      b.thread.score - a.thread.score ||
+      Date.parse(b.thread.lastActivityAt) -
+        Date.parse(a.thread.lastActivityAt) ||
+      a.thread.runId.localeCompare(b.thread.runId),
+  );
   const scored = ranked.filter(({ thread }) => thread.score > 0);
   const threads = withSystemSlots(
     scored.map(({ thread }) => thread),
@@ -306,11 +326,18 @@ export function foldSystemDigest(input: {
   const allCalls = input.candidates.flatMap(
     (candidate) => candidate.failedTools,
   );
+  const periodCalls = [
+    ...ranked.filter(({ candidate }) => read.has(candidate.runId)),
+    ...ranked.filter(({ candidate }) => !read.has(candidate.runId)),
+  ].flatMap(({ candidate }) => geniroCallsOf(candidate));
+  await slice();
   const periodGroups = groupFailures(
-    [
-      ...ranked.filter(({ candidate }) => read.has(candidate.runId)),
-      ...ranked.filter(({ candidate }) => !read.has(candidate.runId)),
-    ].flatMap(({ candidate }) => geniroCallsOf(candidate)),
+    periodCalls,
+    SYSTEM_DIGEST_TOOL_ERROR_CHARS,
+  );
+  await slice();
+  const periodIncidents = groupIncidents(
+    periodCalls,
     SYSTEM_DIGEST_TOOL_ERROR_CHARS,
   );
   const geniroToolErrors: PeriodToolError[] = periodGroups
@@ -348,6 +375,20 @@ export function foldSystemDigest(input: {
         }
       : {}),
     geniroToolErrors,
+    geniroIncidents: {
+      rawFailedCalls: periodCalls.length,
+      incidents: periodIncidents.reduce(
+        (sum, group) => sum + group.incidents,
+        0,
+      ),
+      groups: periodIncidents.length,
+      rows: periodIncidents
+        .slice(0, SYSTEM_DIGEST_TOOL_ERRORS)
+        .map((group) => ({
+          ...group,
+          readable: read.has(group.example.runId),
+        })),
+    },
     threads,
   };
 }

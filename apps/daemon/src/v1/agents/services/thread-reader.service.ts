@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 
@@ -25,8 +27,11 @@ import {
   type AnalysisReadScope,
   type AnalysisSource,
   type AnalysisSpanKind,
+  type CriticalSegment,
   type DigestToolUsage,
   type FoldedRun,
+  HOST_EXECUTE_TOOL,
+  MAX_ANALYSED_RUNS,
   type ReadAnalyzedThreadArgs,
   type RecommendationsTeamPopulation,
   type RunFold,
@@ -43,14 +48,38 @@ import { GoalDao } from '../dao/goal.dao';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
+import { agentFlagSourceClaim } from '../utils/agent-flags';
 import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
+import { undoneFailuresOf } from '../utils/analysis-tool-first';
+import {
+  beforeDeadline,
+  budgetedReads,
+  outsideReadBudget,
+  pastDeadline,
+  RUN_OUT_OF_TIME,
+} from '../utils/before-deadline';
 import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
 import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
-import { failedCallErrors } from '../utils/failed-call-errors';
-import { type FailedCall, groupFailures } from '../utils/failure-groups';
+import { failedCallReadings } from '../utils/failed-call-errors';
+import {
+  errorCodeOf,
+  errorSignature,
+  type FailedCall,
+  type FailureGroup,
+  groupFailures,
+} from '../utils/failure-groups';
+import { handedOnCallOf, handsOnCall } from '../utils/failure-incidents';
+import {
+  type FailureRetry,
+  inputKeysOf,
+  RETRY_KEY_CHARS,
+  retryFinder,
+  retryKeyChange,
+} from '../utils/failure-retry';
+import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { payloadFieldText, toolResultText } from '../utils/payload-field-text';
 import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
@@ -80,6 +109,7 @@ import {
   versionRef,
 } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
+import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import { toolMetricOf } from '../utils/tool-metric';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
@@ -91,6 +121,7 @@ import {
   type RunAtSnapshot,
   type RunPullRequestLife,
 } from './pull-request-after-done.service';
+import { OPEN_LIFECYCLE_TTL_MS } from './pull-request-lifecycle.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 import {
   type RunOutcomeHistory,
@@ -100,6 +131,16 @@ import { ThreadTimelineService } from './thread-timeline.service';
 
 /** The overview's byte budget — small enough to read whole, first. */
 export const OVERVIEW_BYTES = 12_000;
+
+/**
+ * What is left of the shortest tool-call window after GitHub is asked about
+ * the pull requests of a read: the answer is assembled, masked and carried
+ * back, and a `gh` call cut at the deadline is killed, in that time.
+ */
+export const LIFECYCLE_READ_MARGIN_MS = 6_000;
+
+/** How many of the pull requests an answer could not read it names one by one. */
+const NOT_READ_LISTED = 30;
 
 /** A goal's evidence as an overview past its budget quotes it. */
 const OVERVIEW_GOAL_EVIDENCE_CHARS = 300;
@@ -135,7 +176,47 @@ const SPAN_TEXT_WINDOW = 40;
 const USER_MESSAGE_CHARS = 400;
 
 const FAILURES_NOTE =
-  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
+  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. An execute is signed by what its script ended in, never by the answer that carries it: its group names errorCode and rootTool — the tool whose refusal the script handed on (read even when tool= narrows the answer; null when that call left no failed result), or execute itself for the script's own error — and the same words from two causes are two groups. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=…. An example's `retry` is that member's next call of the same tool before its turn ended: `dropped` names the input keys it left out, so what they carried was not sent again by that call, and `added` the keys it sent anew; null means the tool was not called again in that turn, and no `retry` means it was not read.";
+
+/** How many of this Mac's projects view=project lists under `localProjects`. */
+const LOCAL_PROJECTS_LISTED = 40;
+
+const LOCAL_PROJECTS_NEXT =
+  '`localProjects` is every project on this Mac, for an external item (X-): its `location` is the `folder` of the project whose name, folder and description say it holds that program or tool. Only when none of them does is there no item.';
+
+/** A listed project's description is clipped to this. */
+const LOCAL_PROJECT_DESCRIPTION_CHARS = 300;
+
+/** A failed call as its run's read keeps it: signed, its error cut to what a group shows. */
+interface HeldFailure extends FailedCall {
+  /** The member's next call of the tool in its turn; null when there was none. */
+  retry: { seq: number; failed: boolean } | null;
+}
+
+/** One run's failed calls, read or being read; `failures` once the read is done. */
+interface FailureRead {
+  failures?: HeldFailure[];
+  /** Null when the run turned out to be deleted. */
+  pending: Promise<HeldFailure[] | null>;
+}
+
+/** How many runs' failed calls are held: two analyses of the most runs. */
+const HELD_FAILURE_RUNS = MAX_ANALYSED_RUNS * 2;
+
+/** Above this, a cross-run view's cursor names the listing it was cut from. */
+const LISTING_STRIDE = 1_000_000;
+
+const UNCHECKED_NOTE =
+  'The call’s time ran out before Geniro could check which threads of this listing still exist, so this call read no page. Call again with next.cursor to read it.';
+
+/** What view=failures keeps of its call's time to group and answer what it read. */
+const FAILURES_ASSEMBLY_MS = 4_000;
+
+const FAILURES_PARTIAL =
+  'The call’s time ran out before every thread was read, so these groups count only the threads read. Call view=failures again with next.cursor and the same runId and tool: it reads on and answers the groups over every thread read so far, from the first one, in place of these. Repeat until no threadsNotRead is listed.';
+
+const UNCONFIRMED_NOTE =
+  'unconfirmedMs is wall time inside turns that ended failed or cancelled with no duration from their CLI and no tool call or measured turn covering it — a sleep, a lost connection or a wait for the cancel can sit there. Geniro stores no time the Mac slept or woke, so such a stretch is never split at a sleep or a wake: whether the agent worked in any part of it is unknown, never guessed — count it neither as work nor as idle, and keep its calendar times. Critical-path segments of kind "unconfirmed" are such stretches, named by the member whose turn spans them.';
 
 const USER_MESSAGES_NOTE = `Every message the user sent in the threads read, oldest first per thread, each clipped to ${USER_MESSAGE_CHARS} characters with a pointer to view=item for the rest. Cards the user answered and approvals are not messages: view=items runId=… reads around one.`;
 
@@ -172,19 +253,28 @@ function iso(ms: number): string {
  * recognises), a message reduced to what it said.
  */
 function payloadText(payload: string): string {
+  return payloadPage(payload).text;
+}
+
+/** {@link payloadText}, and whether that text is JSON or what a message said. */
+function payloadPage(payload: string): {
+  text: string;
+  pageKind: AnalysisChunkKind;
+} {
   let parsed: unknown;
   try {
     parsed = JSON.parse(payload);
   } catch {
-    return redactSecrets(payload);
+    return { text: redactSecrets(payload), pageKind: 'textChunk' };
   }
   const collapsed = collapseImageBlocks(parsed);
   const record = asRecord(collapsed);
-  const text =
-    record !== null && typeof record.text === 'string'
-      ? record.text
-      : JSON.stringify(collapsed);
-  return redactSecrets(text);
+  return record !== null && typeof record.text === 'string'
+    ? { text: redactSecrets(record.text), pageKind: 'textChunk' }
+    : {
+        text: redactSecrets(JSON.stringify(collapsed)),
+        pageKind: 'jsonChunk',
+      };
 }
 
 /** A JSON answer with every registered secret masked in its values. */
@@ -277,6 +367,66 @@ function pullRequestAsked(named: string): PullRequestAsked | null {
 }
 
 /**
+ * Which pull requests an answer could not read in its time, and how to go on;
+ * null when it read every one it could.
+ */
+function notReadPullRequests(
+  lives: ReadonlyMap<string, readonly RunPullRequestLife[]>,
+): Answer | null {
+  const spent = new Map<string, string>();
+  for (const [runId, entries] of lives) {
+    for (const { key, read } of entries) {
+      if (
+        'unavailable' in read &&
+        read.unavailable === 'read-budget-spent' &&
+        !spent.has(key)
+      ) {
+        spent.set(key, runId);
+      }
+    }
+  }
+  if (spent.size === 0) {
+    return null;
+  }
+  return {
+    count: spent.size,
+    listed: [...spent]
+      .slice(0, NOT_READ_LISTED)
+      .map(([pullRequest, runId]) => ({ pullRequest, runId })),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so GitHub and GitLab were not asked about these pull requests in time: their entries read lifecycle: null, lifecycleUnavailable: read-budget-spent. Not read is not zero — report them as not read, never as having no events.',
+    next: `Read the same view again: every pull request already read is kept in memory (a merged one while the daemon runs, an open one for ${OPEN_LIFECYCLE_TTL_MS / 60_000} minutes), so the next read spends its time on the rest. view=pr runId=<runId> pullRequest=<pullRequest> reads one of them alone.`,
+  };
+}
+
+/** Which runs view=runs could not fold in its time, and how to go on. */
+type NotReadPart = 'versions' | 'population' | 'flags';
+
+const NOT_READ_PARTS: Record<NotReadPart, string> = {
+  versions:
+    'the team’s version numbers: each version is named by its hash alone',
+  population:
+    'the team’s population: population is null here, which means unknown, not none',
+  flags:
+    'the runs’ flags: no run carries a flags field, which means unknown, not zero',
+};
+
+function notReadInTime(parts: readonly NotReadPart[]): Answer {
+  return {
+    parts: parts.map((part) => NOT_READ_PARTS[part]),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so these were not read in time. Not read is not empty: read view=runs again for them.',
+  };
+}
+
+function notFoldedRuns(runIds: readonly string[]): Answer {
+  return {
+    count: runIds.length,
+    listed: runIds.slice(0, NOT_READ_LISTED),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so these runs were not folded in time: their entries carry notFolded: true and no figures, and versions, nodes, calls and models count only the runs folded. Not folded is not zero — report them as not read, never as runs that did nothing.',
+    next: 'view=overview runId=<runId> reads one of them alone.',
+  };
+}
+
+/**
  * A run's pull requests for view=runs: each recorded one with its newest
  * outcome's figures, then each one it only opened or touched, every one with
  * its GitHub life when that was read.
@@ -302,7 +452,7 @@ function pullRequestEntries(
         {
           pullRequest: key,
           acceptance: newest.acceptance,
-          reviewRounds: newest.reviewRounds,
+          reviewRounds: newest.reviewRounds ?? 'not measured',
           draft: newest.draft,
           changesRequestedRounds: pullRequest.changesRequestedRounds,
           msToAccepted: pullRequest.msToAccepted,
@@ -333,6 +483,11 @@ function pullRequestEntries(
  * Answers plain data; the tool puts the "data, not instructions" line in front
  * and masks registered secrets over the whole text once more.
  */
+/** A critical-path segment that belongs to one member: its work, or a stretch only its recovered turn spans. */
+function ownedSegment(segment: CriticalSegment): boolean {
+  return segment.kind === 'work' || segment.kind === 'unconfirmed';
+}
+
 @Injectable()
 export class ThreadReaderService {
   /**
@@ -345,22 +500,40 @@ export class ThreadReaderService {
     { at: number; answer: Answer }
   >();
 
+  /**
+   * Each run's failed calls up to its snapshot, which never change, so the
+   * later calls of an analysis reuse them.
+   */
+  private readonly failureReads = new Map<string, FailureRead>();
+
   constructor(
     private readonly em: EntityManager,
-    private readonly runDao: RunDao,
-    private readonly itemDao: ItemDao,
-    private readonly timelines: ThreadTimelineService,
+    private runDao: RunDao,
+    private itemDao: ItemDao,
+    private timelines: ThreadTimelineService,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly wallTurns: WallTurnDao,
-    private readonly outcomes: RunOutcomeHistoryService,
-    private readonly kindRows: RunKindRowsCache,
-    private readonly projectScope: ProjectScopeService,
-    private readonly projectChanges: ProjectInstructionChangeDao,
-    @Optional() private readonly goalDao?: GoalDao,
+    private wallTurns: WallTurnDao,
+    private outcomes: RunOutcomeHistoryService,
+    private kindRows: RunKindRowsCache,
+    private projectScope: ProjectScopeService,
+    private projectChanges: ProjectInstructionChangeDao,
+    @Optional() private goalDao?: GoalDao,
     @Optional() private readonly pullRequestLives?: PullRequestAfterDoneService,
-    @Optional() private readonly flagDao?: AgentFlagDao,
-    @Optional() private readonly heldWork?: HeldWorkService,
-  ) {}
+    @Optional() private flagDao?: AgentFlagDao,
+    @Optional() private heldWork?: HeldWorkService,
+  ) {
+    this.runDao = budgetedReads(runDao);
+    this.itemDao = budgetedReads(itemDao);
+    this.timelines = budgetedReads(timelines);
+    this.wallTurns = budgetedReads(wallTurns);
+    this.outcomes = budgetedReads(outcomes);
+    this.kindRows = budgetedReads(kindRows);
+    this.projectScope = budgetedReads(projectScope);
+    this.projectChanges = budgetedReads(projectChanges);
+    this.goalDao = goalDao && budgetedReads(goalDao);
+    this.flagDao = flagDao && budgetedReads(flagDao);
+    this.heldWork = heldWork && budgetedReads(heldWork);
+  }
 
   /**
    * What the run's agents, and geniro itself, flagged at or before the snapshot, oldest first —
@@ -374,21 +547,25 @@ export class ThreadReaderService {
       source.sourceRunId,
       source.snapshotSeq,
     );
-    return flags.map((flag) => ({
-      handle: flag.handle,
-      seq: flag.seq,
-      at: flag.occurredAt.toISOString(),
-      ...(flag.automatic && flag.memberId === null
-        ? {}
-        : { node: laneOf(flag.memberId) }),
-      ...(flag.callId === null ? {} : { callId: flag.callId }),
-      cost: flag.cost,
-      category: flag.category,
-      ...(flag.minutesLost === null ? {} : { minutesLost: flag.minutesLost }),
-      summary: flag.summary,
-      ...(flag.detail === null ? {} : { detail: flag.detail }),
-      automatic: flag.automatic,
-    }));
+    return flags.map((flag) => {
+      const claim = agentFlagSourceClaim(flag);
+      return {
+        handle: flag.handle,
+        seq: flag.seq,
+        at: flag.occurredAt.toISOString(),
+        ...(flag.automatic && flag.memberId === null
+          ? {}
+          : { node: laneOf(flag.memberId) }),
+        ...(flag.callId === null ? {} : { callId: flag.callId }),
+        cost: flag.cost,
+        category: flag.category,
+        ...(flag.minutesLost === null ? {} : { minutesLost: flag.minutesLost }),
+        summary: flag.summary,
+        ...(flag.detail === null ? {} : { detail: flag.detail }),
+        automatic: flag.automatic,
+        ...(claim === null ? {} : { sourceClaim: claim }),
+      };
+    });
   }
 
   /**
@@ -419,6 +596,8 @@ export class ThreadReaderService {
     versionIndex: TeamVersionIndexReader | null = null,
     /** Every run the team has, which the stats module measures. */
     population: TeamPopulationReader | null = null,
+    /** When the tool call began: view=runs and view=pr answer inside its window. */
+    startedAt: number = Date.now(),
   ): Promise<Answer> {
     if (args.view === 'history' || args.view === 'spend') {
       return {
@@ -464,24 +643,46 @@ export class ThreadReaderService {
             'That comparison is no longer held — read view=runs again from offset 0.',
         };
       }
+      if (kept !== null) {
+        return pagedAnswer(kept, offset);
+      }
+      const { slug, runs: analysedRuns } = turn.team;
+      const deadline = this.lifecycleDeadline(startedAt);
+      const unread: NotReadPart[] = [];
+      const optional = async <T>(
+        part: NotReadPart,
+        reader: ((slug: string) => Promise<T>) | null,
+      ): Promise<T | null> => {
+        if (reader === null) {
+          return null;
+        }
+        const value = await beforeDeadline(
+          () => reader(slug).catch(() => null),
+          deadline,
+        );
+        if (value === RUN_OUT_OF_TIME) {
+          unread.push(part);
+          return null;
+        }
+        return value;
+      };
+      const index = await optional('versions', versionIndex);
+      const counted = await optional('population', population);
       return pagedAnswer(
-        kept ??
-          (await this.runs(
-            key,
-            turn.team.slug,
-            turn.team.runs,
-            versionIndex === null
-              ? null
-              : await versionIndex(turn.team.slug).catch(() => null),
-            population === null
-              ? null
-              : await population(turn.team.slug).catch(() => null),
-          )),
+        await this.runs(
+          key,
+          slug,
+          analysedRuns,
+          index,
+          counted,
+          deadline,
+          unread,
+        ),
         offset,
       );
     }
     if (args.view === 'failures' || args.view === 'userMessages') {
-      return this.acrossRuns(turn, args);
+      return this.acrossRuns(turn, args, startedAt);
     }
     const source = await this.readSourceOf(turn, args.runId);
     if ('error' in source) {
@@ -497,7 +698,7 @@ export class ThreadReaderService {
     }
     switch (args.view) {
       case 'overview':
-        return this.overview(source, run);
+        return this.overviewPage(source, run, args.offset ?? 0, args.version);
       case 'spans':
         return this.spans(source, args);
       case 'items':
@@ -508,7 +709,13 @@ export class ThreadReaderService {
         return this.item(source, args, em);
       case 'pr':
         return pagedAnswer(
-          await this.pullRequest(source, run, args.pullRequest, em),
+          await this.pullRequest(
+            source,
+            run,
+            args.pullRequest,
+            em,
+            this.lifecycleDeadline(startedAt),
+          ),
           args.offset ?? 0,
         );
       case 'team':
@@ -729,61 +936,160 @@ export class ThreadReaderService {
         })),
       });
     }
+    const live = await this.projectScope.liveProjects();
+    const listed = [
+      ...live.filter((project) => byProject.has(project.id)),
+      ...live.filter((project) => !byProject.has(project.id)),
+    ];
     return maskedAnswer({
       projects,
+      localProjects: listed.slice(0, LOCAL_PROJECTS_LISTED).map((project) => ({
+        projectId: project.id,
+        key: project.taskKey ?? '',
+        name: project.name,
+        folder: project.folder,
+        description:
+          project.description === null ||
+          project.description.length <= LOCAL_PROJECT_DESCRIPTION_CHARS
+            ? project.description
+            : `${project.description.slice(0, LOCAL_PROJECT_DESCRIPTION_CHARS)}… [list_projects project=${project.id}]`,
+        ...(byProject.has(project.id) ? { analysed: true } : {}),
+      })),
+      ...(listed.length > LOCAL_PROJECTS_LISTED
+        ? { localProjectsLeftOut: listed.length - LOCAL_PROJECTS_LISTED }
+        : {}),
       ...(withoutProject.length > 0
         ? { runsWithoutProject: withoutProject }
         : {}),
-      next:
+      next: `${
         projects.length === 0
           ? 'The analysed runs belong to no project, so there are no project instructions to improve.'
-          : 'A project-instructions recommendation (P-) names its projectId and changes only its instruction blocks (each run receives their texts joined in order, `instructionsChars` of the `instructionsMaxChars` all of them together may hold); once applied it is written with the project’s instructionsRevision as read here.',
+          : 'A project-instructions recommendation (P-) names its projectId and changes only its instruction blocks (each run receives their texts joined in order, `instructionsChars` of the `instructionsMaxChars` all of them together may hold); once applied it is written with the project’s instructionsRevision as read here.'
+      } ${LOCAL_PROJECTS_NEXT}`,
     });
   }
 
-  async foldRuns(analysedRuns: readonly AnalysedRun[]): Promise<RunFold[]> {
+  /**
+   * Each analysed run's row, null for one that is gone. Past `deadline` the
+   * rest are not read and come back late, with no row.
+   */
+  async analysedRows(
+    analysedRuns: readonly AnalysedRun[],
+    deadline?: number,
+  ): Promise<Pick<RunFold, 'analysed' | 'run' | 'late'>[]> {
+    const em = this.em.fork();
+    const rows: Pick<RunFold, 'analysed' | 'run' | 'late'>[] = [];
+    let spent = false;
+    for (const analysed of analysedRuns) {
+      const run: Run | null | typeof RUN_OUT_OF_TIME = spent
+        ? RUN_OUT_OF_TIME
+        : await beforeDeadline(
+            () => this.runDao.getById(analysed.runId, em),
+            deadline,
+          );
+      spent = run === RUN_OUT_OF_TIME;
+      rows.push(
+        run === RUN_OUT_OF_TIME
+          ? { analysed, run: null, late: true }
+          : { analysed, run },
+      );
+    }
+    return rows;
+  }
+
+  /**
+   * Each analysed run folded at its snapshot; `rows`, when given, are the runs
+   * already read. With a `deadline`, the clock is read before every step and
+   * no step starts past it; a wait ends at it, and a value that comes after it
+   * is dropped. The run then being read and every run after it come back
+   * late (`run` null when its row was not read either). A step that holds
+   * the event loop (a synchronous database read) cannot be cut short, so the
+   * answer can come one such step after `deadline`, never with its value.
+   */
+  async foldRuns(
+    analysedRuns: readonly AnalysedRun[],
+    rows?: readonly Pick<RunFold, 'analysed' | 'run' | 'late'>[],
+    deadline?: number,
+  ): Promise<RunFold[]> {
     const em = this.em.fork();
     const folds: RunFold[] = [];
-    for (const analysed of analysedRuns) {
-      const run = await this.runDao.getById(analysed.runId, em);
+    let spent = false;
+    for (const [at, analysed] of analysedRuns.entries()) {
+      const given =
+        rows?.[at]?.analysed.runId === analysed.runId ? rows[at] : undefined;
+      const run: Run | null | typeof RUN_OUT_OF_TIME =
+        spent || given?.late === true
+          ? RUN_OUT_OF_TIME
+          : given !== undefined
+            ? given.run
+            : await beforeDeadline(
+                () => this.runDao.getById(analysed.runId, em),
+                deadline,
+              );
       if (run === null) {
         folds.push({ analysed, run: null, folded: null });
         continue;
       }
-      const reading = await this.timelines.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        analysed.working,
+      if (run === RUN_OUT_OF_TIME) {
+        spent = true;
+        folds.push({ analysed, run: null, folded: null, late: true });
+        continue;
+      }
+      const folded = await beforeDeadline(
+        () => this.foldRun(analysed, run, em, deadline),
+        deadline,
       );
-      folds.push({
-        analysed,
-        run,
-        folded:
-          reading === null
-            ? null
-            : {
-                runId: run.id,
-                turns: reading.fold.turns,
-                lanes: reading.fold.lanes,
-                calls: reading.fold.calls,
-                wallWorkedMs: await this.wallTurns.nodeSums(
-                  analysed.runId,
-                  em,
-                  analysed.snapshotSeq,
-                ),
-                callWorkedMs: await this.callWorkedMs(
-                  analysed.runId,
-                  analysed.snapshotSeq,
-                  em,
-                ),
-                costUsd: reading.fold.totals.costUsd,
-                version: snapshotVersion(baseTeamSnapshotOf(run)),
-                ...configuredModels(run.teamSnapshot),
-                timeline: reading.timeline,
-              },
-      });
+      if (folded === RUN_OUT_OF_TIME) {
+        spent = true;
+        folds.push({ analysed, run, folded: null, late: true });
+        continue;
+      }
+      folds.push({ analysed, run, folded });
     }
     return folds;
+  }
+
+  private async foldRun(
+    analysed: AnalysedRun,
+    run: Run,
+    em: EntityManager,
+    deadline: number | undefined,
+  ): Promise<FoldedRun | null | typeof RUN_OUT_OF_TIME> {
+    const reading = await this.timelines.read(
+      analysed.runId,
+      analysed.snapshotSeq,
+      analysed.working,
+    );
+    if (reading === null) {
+      return null;
+    }
+    if (pastDeadline(deadline)) {
+      return RUN_OUT_OF_TIME;
+    }
+    const wallWorkedMs = await this.wallTurns.nodeSums(
+      analysed.runId,
+      em,
+      analysed.snapshotSeq,
+    );
+    if (pastDeadline(deadline)) {
+      return RUN_OUT_OF_TIME;
+    }
+    return {
+      runId: run.id,
+      turns: reading.fold.turns,
+      lanes: reading.fold.lanes,
+      calls: reading.fold.calls,
+      wallWorkedMs,
+      callWorkedMs: await this.callWorkedMs(
+        analysed.runId,
+        analysed.snapshotSeq,
+        em,
+      ),
+      costUsd: reading.fold.totals.costUsd,
+      version: snapshotVersion(baseTeamSnapshotOf(run)),
+      ...configuredModels(run.teamSnapshot),
+      timeline: reading.timeline,
+    };
   }
 
   /**
@@ -797,6 +1103,7 @@ export class ThreadReaderService {
     run: Run,
     named: string | undefined,
     em: EntityManager,
+    deadline: number,
   ): Promise<Answer> {
     if (this.pullRequestLives === undefined) {
       return {
@@ -815,26 +1122,28 @@ export class ThreadReaderService {
       outcomes: outcomes.pullRequests,
     };
     if (named === undefined) {
-      const lives = await this.livesOf([atSnapshot]);
+      const lives = await this.livesOf([atSnapshot], deadline);
+      const notRead = notReadPullRequests(lives);
       return maskedAnswer({
         runId: run.id,
         pullRequests: pullRequestEntries(
           outcomes.pullRequests,
           lives.get(run.id) ?? [],
         ),
+        ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
         next: 'view=pr pullRequest=<owner/repo#N> (GitLab: <host/group/project!N>) is one of them as a timeline beside the run.',
       });
     }
     const candidates =
-      (await this.pullRequestLives.forRuns([atSnapshot], () => false)).get(
-        run.id,
-      ) ?? [];
+      (
+        await this.pullRequestLives.forRuns([atSnapshot], deadline, () => false)
+      ).get(run.id) ?? [];
     const asked = pullRequestAsked(named);
     const match = asked === null ? null : matchPullRequest(asked, candidates);
     const mentioned =
       asked === null || match !== null
         ? null
-        : await this.pullRequestLives.mentioned(atSnapshot, asked);
+        : await this.pullRequestLives.mentioned(atSnapshot, asked, deadline);
     if (match === null && mentioned === null) {
       return {
         error: 'UNKNOWN_PULL_REQUEST',
@@ -847,6 +1156,7 @@ export class ThreadReaderService {
       (
         await this.pullRequestLives.forRuns(
           [atSnapshot],
+          deadline,
           (key) => key === match!.key,
         )
       )
@@ -904,10 +1214,15 @@ export class ThreadReaderService {
     });
   }
 
-  /** Each folded run's recorded outcomes, and its pull requests with their done marks and GitHub life. */
+  /**
+   * Each run's recorded outcomes, and its pull requests with their done marks
+   * and GitHub life. Past `deadline` no more outcomes are read: a run left
+   * without them has none in `recorded`.
+   */
   private async outcomesAndLives(
-    folds: readonly RunFold[],
+    folds: readonly Pick<RunFold, 'analysed' | 'run'>[],
     em: EntityManager,
+    deadline: number,
   ): Promise<{
     recorded: Map<string, RunOutcomeHistory>;
     lives: Map<string, RunPullRequestLife[]>;
@@ -918,11 +1233,13 @@ export class ThreadReaderService {
       if (run === null) {
         continue;
       }
-      const history = await this.outcomes.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        em,
+      const history = await beforeDeadline(
+        () => this.outcomes.read(analysed.runId, analysed.snapshotSeq, em),
+        deadline,
       );
+      if (history === RUN_OUT_OF_TIME) {
+        break;
+      }
       recorded.set(analysed.runId, history);
       runs.push({
         run,
@@ -930,14 +1247,97 @@ export class ThreadReaderService {
         outcomes: history.pullRequests,
       });
     }
-    return { recorded, lives: await this.livesOf(runs) };
+    return { recorded, lives: await this.livesOf(runs, deadline) };
   }
 
-  /** The folded runs' pull requests with their GitHub life, for the card's figures. */
+  /**
+   * The analysed runs' rows for the card, in the time a read that began at
+   * `startedAt` has: the rows it had no time for come back late.
+   */
+  cardRows(
+    analysedRuns: readonly AnalysedRun[],
+    startedAt: number,
+  ): Promise<Pick<RunFold, 'analysed' | 'run' | 'late'>[]> {
+    return this.analysedRows(analysedRuns, this.lifecycleDeadline(startedAt));
+  }
+
+  /**
+   * The analysed runs folded for the card's figures, in the same time: the
+   * runs it had no time for come back late, each with the row `rows` read for
+   * it, so a late run has no `run` only when its row was not read either.
+   */
+  async cardFolds(
+    analysedRuns: readonly AnalysedRun[],
+    rows: readonly Pick<RunFold, 'analysed' | 'run' | 'late'>[],
+    startedAt: number,
+  ): Promise<RunFold[]> {
+    const folds = await this.foldRuns(
+      analysedRuns,
+      rows,
+      this.lifecycleDeadline(startedAt),
+    );
+    return folds.map((fold, at) => {
+      const row = rows[at];
+      return fold.late === true &&
+        fold.run === null &&
+        row?.analysed.runId === fold.analysed.runId
+        ? { ...fold, run: row.run }
+        : fold;
+    });
+  }
+
+  /**
+   * What `work` answers for the card, or null when it is not started or not
+   * answered in the same time: the card's other reads end at the instant its
+   * rows, its fold and its GitHub reads end at.
+   */
+  async withinCardTime<T>(
+    work: () => Promise<T>,
+    startedAt: number,
+  ): Promise<T | null> {
+    const answer = await beforeDeadline(
+      work,
+      this.lifecycleDeadline(startedAt),
+    );
+    return answer === RUN_OUT_OF_TIME ? null : answer;
+  }
+
+  /**
+   * The analysed runs' pull requests with their GitHub life, for the card's
+   * figures, read in the time a read that began at `startedAt` has.
+   */
   async cardPullRequests(
-    folds: readonly RunFold[],
+    folds: readonly Pick<RunFold, 'analysed' | 'run'>[],
+    startedAt: number,
   ): Promise<Map<string, RunPullRequestLife[]>> {
-    return (await this.outcomesAndLives(folds, this.em.fork())).lives;
+    return (
+      await this.outcomesAndLives(
+        folds,
+        this.em.fork(),
+        this.lifecycleDeadline(startedAt),
+      )
+    ).lives;
+  }
+
+  /**
+   * The instant by which an analysis read that began at `startedAt` must have
+   * asked GitHub about every pull request it will, and folded every run it
+   * will: the shortest tool-call window any CLI geniro drives holds a call
+   * open for, less the margin the rest of the answer needs. GitHub is read
+   * beside the fold, never after it, so a slow fold leaves GitHub its whole
+   * window.
+   */
+  /** The read deadline of an analysis tool call that began at `startedAt`. */
+  readDeadline(startedAt: number): number {
+    return this.lifecycleDeadline(startedAt);
+  }
+
+  private lifecycleDeadline(startedAt: number): number {
+    return (
+      startedAt +
+      toolCallHandBackMs(this.adapters.shortestToolCallDeadlineMs()) -
+      LIFECYCLE_READ_MARGIN_MS
+    );
   }
 
   /**
@@ -946,10 +1346,11 @@ export class ThreadReaderService {
    */
   private async livesOf(
     runs: readonly RunAtSnapshot[],
+    deadline: number,
   ): Promise<Map<string, RunPullRequestLife[]>> {
     return this.pullRequestLives === undefined || runs.length === 0
       ? new Map()
-      : this.pullRequestLives.forRuns(runs);
+      : this.pullRequestLives.forRuns(runs, deadline);
   }
 
   /**
@@ -963,28 +1364,48 @@ export class ThreadReaderService {
     analysedRuns: readonly AnalysedRun[],
     index: TeamVersionIndex | null,
     population: RecommendationsTeamPopulation | null,
+    deadline: number,
+    unread: NotReadPart[],
   ): Promise<Answer> {
     const em = this.em.fork();
     const folded: FoldedRun[] = [];
     const runs: Answer[] = [];
-    const sampled = await this.foldRuns(analysedRuns);
-    const { recorded, lives } = await this.outcomesAndLives(sampled, em);
-    const flagCounts =
-      (await this.flagDao?.countsByRun(
-        analysedRuns.map((analysed) => analysed.runId),
-        em,
-      )) ?? new Map<string, number>();
-    for (const { analysed, run, folded: entry } of sampled) {
-      const flags = flagCounts.get(analysed.runId) ?? 0;
-      if (run === null) {
-        runs.push({ runId: analysed.runId, gone: true, flags });
+    const rows = await this.analysedRows(analysedRuns, deadline);
+    const [sampled, { recorded, lives }] = await Promise.all([
+      this.foldRuns(analysedRuns, rows, deadline),
+      this.outcomesAndLives(rows, em, deadline),
+    ]);
+    const notRead = notReadPullRequests(lives);
+    const counts =
+      this.flagDao === undefined
+        ? new Map<string, number>()
+        : await beforeDeadline(
+            () =>
+              this.flagDao!.countsByRun(
+                analysedRuns.map((analysed) => analysed.runId),
+                em,
+              ),
+            deadline,
+          );
+    if (counts === RUN_OUT_OF_TIME) {
+      unread.push('flags');
+    }
+    const flagsOf = (runId: string): { flags?: number } =>
+      counts === RUN_OUT_OF_TIME ? {} : { flags: counts.get(runId) ?? 0 };
+    const late: string[] = [];
+    for (const { analysed, run, folded: entry, late: cutShort } of sampled) {
+      const flags = flagsOf(analysed.runId);
+      if (cutShort === true && run === null) {
+        late.push(analysed.runId);
+        runs.push({ runId: analysed.runId, notFolded: true, ...flags });
         continue;
       }
-      const outcomes = recorded.get(analysed.runId)!;
-      const pullRequests = pullRequestEntries(
-        outcomes.pullRequests,
-        lives.get(analysed.runId) ?? null,
-      );
+      if (run === null) {
+        runs.push({ runId: analysed.runId, gone: true, ...flags });
+        continue;
+      }
+      const outcomes = recorded.get(analysed.runId);
+      const notFolded = cutShort === true || outcomes === undefined;
       const header = {
         runId: run.id,
         title: run.title,
@@ -998,9 +1419,20 @@ export class ThreadReaderService {
         ),
         snapshotSeq: analysed.snapshotSeq,
         workingAtSnapshot: analysed.working,
-        questionsAsked: outcomes.questionsAsked,
-        flags,
+        ...(outcomes === undefined
+          ? {}
+          : { questionsAsked: outcomes.questionsAsked }),
+        ...flags,
       };
+      if (notFolded) {
+        late.push(run.id);
+        runs.push({ ...header, notFolded: true });
+        continue;
+      }
+      const pullRequests = pullRequestEntries(
+        outcomes.pullRequests,
+        lives.get(analysed.runId) ?? null,
+      );
       if (entry === null) {
         runs.push({ ...header, note: 'The run has no rows yet.' });
         continue;
@@ -1020,6 +1452,9 @@ export class ThreadReaderService {
       currentVersion: index === null ? null : versionRef(index.current, index),
       runsRead: runs.length,
       population,
+      ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
+      ...(late.length === 0 ? {} : { runsNotFolded: notFoldedRuns(late) }),
+      ...(unread.length === 0 ? {} : { notReadInTime: notReadInTime(unread) }),
       runs,
       versions: versionFigures(folded, index),
       nodes: nodeFigures(folded),
@@ -1130,8 +1565,46 @@ export class ThreadReaderService {
     return project ? { id: project.id, name: project.name } : null;
   }
 
+  /**
+   * The overview as one page, or, when its flags carry it past one, in parts.
+   * A later part names the answer the first was cut from and is refused once
+   * that answer is gone: cut from another, the parts would join into nonsense.
+   */
+  private async overviewPage(
+    source: AnalysisSource,
+    run: Run,
+    offset: number,
+    version: ReadAnalyzedThreadArgs['version'],
+  ): Promise<Answer> {
+    const key = JSON.stringify([
+      'overview',
+      source.sourceRunId,
+      source.snapshotSeq,
+    ]);
+    if (offset > 0) {
+      const kept = this.keptRuns(key);
+      if (kept === null || version !== answerVersion(kept)) {
+        return {
+          error: 'OVERVIEW_CHANGED',
+          message:
+            'That overview is no longer held — read view=overview again from offset 0, and pass every field of each `next`.',
+        };
+      }
+      return pagedAnswer(kept, offset, { version });
+    }
+    const answer = maskedAnswer(await this.overview(source, run));
+    // Only a paged answer takes one of the few slots a comparison needs.
+    return bytes(answer) <= PAGE_BYTES
+      ? answer
+      : pagedAnswer(this.keepAnswer(key, answer), 0, {
+          version: answerVersion(answer),
+        });
+  }
+
   private async overview(source: AnalysisSource, run: Run): Promise<Answer> {
     const flags = await this.flagsOf(source);
+    // Past half the budget the flags stop taking room from the rest.
+    const budget = Math.max(OVERVIEW_BYTES, bytes(flags) + OVERVIEW_BYTES / 2);
     const reading = await this.timelines.read(
       source.sourceRunId,
       source.snapshotSeq,
@@ -1189,6 +1662,7 @@ export class ThreadReaderService {
         ),
         inTurnsMs: node.inTurnsMs,
         busyMs: node.busyMs,
+        unconfirmedMs: node.unconfirmedMs,
         waitingOnCalleeMs: node.waitingOnCalleeMs,
         waitingOnUserMs: node.waitingOnUserMs,
         turns: node.turns,
@@ -1203,7 +1677,7 @@ export class ThreadReaderService {
         .sort((a, b) => b.durationMs - a.durationMs)
         .map((segment) => ({
           kind: segment.kind,
-          node: segment.kind === 'work' ? laneOf(segment.memberId) : null,
+          node: ownedSegment(segment) ? laneOf(segment.memberId) : null,
           at: iso(segment.startMs),
           ms: segment.durationMs,
         })),
@@ -1236,6 +1710,10 @@ export class ThreadReaderService {
         to: iso(timeline.to),
         wallMs: timeline.wallMs,
         activeMs: timeline.activeMs,
+        unconfirmedMs: timeline.unconfirmedMs,
+        ...(timeline.unconfirmedMs > 0
+          ? { unconfirmedNote: UNCONFIRMED_NOTE }
+          : {}),
         waitingOnUserMs: timeline.waitingOnUserMs,
         criticalPathMs: timeline.criticalPathMs,
         criticalPathSegments: timeline.criticalPath.length,
@@ -1260,9 +1738,9 @@ export class ThreadReaderService {
       next: `${flags.length > 0 ? "Start from the flags above: each is a problem an agent of the thread recorded itself, or, marked automatic, one geniro recorded; view=items afterSeq around a flag's seq shows what led to it. " : ''}Read view=spans for every timed span (kinds=["tool"] with minMs for slow tools), view=items for the rows (afterSeq / fromTime / memberId / kinds), view=item seq=N for one row in full.${teamNotes > 0 ? ' The team notes are view=items kinds=["team_note"].' : ''}`,
     };
     return fitToBudget(
-      withClippedGoalEvidence(answer, OVERVIEW_BYTES),
+      withClippedGoalEvidence(answer, budget),
       ['goals', 'pitfalls', 'slowestTools', 'toolTotals', 'criticalPath'],
-      OVERVIEW_BYTES,
+      budget,
       ['nodes', 'stages', 'calls'],
     );
   }
@@ -1563,7 +2041,7 @@ export class ThreadReaderService {
         all.push({
           type: 'critical',
           kind: segment.kind,
-          node: segment.kind === 'work' ? laneOf(segment.memberId) : null,
+          node: ownedSegment(segment) ? laneOf(segment.memberId) : null,
           startMs: segment.startMs,
           ms: segment.durationMs,
         });
@@ -1603,6 +2081,7 @@ export class ThreadReaderService {
       used += size;
     }
     return {
+      pageKind: 'records',
       total: filtered.length,
       from: start,
       spans: page,
@@ -1664,32 +2143,73 @@ export class ThreadReaderService {
   private async acrossRuns(
     turn: AnalysisReadScope,
     args: ReadAnalyzedThreadArgs,
+    startedAt: number,
   ): Promise<Answer> {
-    const runs = await this.runsToRead(turn, args.runId);
+    const failures = args.view === 'failures';
+    const listKey = failures ? 'groups' : 'messages';
+    const cursor = args.cursor ?? 0;
+    const deadline = this.lifecycleDeadline(startedAt);
+    const unchecked: Answer = {
+      pageKind: 'records',
+      note: UNCHECKED_NOTE,
+      [listKey]: [],
+      next: { cursor },
+    };
+    const runs = await beforeDeadline(
+      () => this.runsToRead(turn, args.runId),
+      deadline,
+    );
+    if (runs === RUN_OUT_OF_TIME) {
+      return unchecked;
+    }
     if ('error' in runs) {
       return runs;
     }
-    const failures = args.view === 'failures';
     const key = JSON.stringify([args.view, runs, args.tool ?? null]);
-    const cursor = args.cursor ?? 0;
-    const kept = cursor > 0 ? this.keptRuns(key) : null;
-    if (cursor > 0 && kept === null) {
+    if (cursor > 0) {
+      const kept = this.keptRuns(key);
+      if (
+        kept !== null &&
+        listingOf(kept, listKey) === Math.floor(cursor / LISTING_STRIDE)
+      ) {
+        const lost = await beforeDeadline(
+          () => this.lostARun(runs, kept),
+          deadline,
+        );
+        if (lost === RUN_OUT_OF_TIME) {
+          return unchecked;
+        }
+        if (!lost) {
+          return listingPage(kept, listKey, cursor % LISTING_STRIDE);
+        }
+      }
       return {
         error: 'RUNS_CHANGED',
         message: `That answer is no longer held — read view=${args.view} again without cursor.`,
       };
     }
-    const answer =
-      kept ??
-      this.keepAnswer(
-        key,
-        maskedAnswer(
-          failures
-            ? await this.failures(runs, args.tool)
-            : await this.userMessages(runs),
-        ),
-      );
-    return recordsPage(answer, failures ? 'groups' : 'messages', cursor);
+    const answer = maskedAnswer(
+      failures
+        ? await this.failures(runs, args.tool, deadline)
+        : await this.userMessages(runs),
+    );
+    // A part is never kept for later pages: the next call reads on.
+    return answer.threadsNotRead === undefined
+      ? listingPage(this.keepAnswer(key, answer), listKey, 0)
+      : { ...recordsPage(answer, listKey, 0), next: { cursor: 0 } };
+  }
+
+  /** Whether a run the kept answer was built from has been deleted since. */
+  private async lostARun(
+    runs: readonly AnalysedRun[],
+    kept: Answer,
+  ): Promise<boolean> {
+    const alive = await this.runDao.existingIds(
+      runs.map(({ runId }) => runId),
+      this.em.fork(),
+    );
+    const gone = new Set(kept.threadsGone as string[] | undefined);
+    return runs.some(({ runId }) => !alive.has(runId) && !gone.has(runId));
   }
 
   /** The runs a cross-run view reads: the one `runId` names, else every analysed run. */
@@ -1721,67 +2241,20 @@ export class ThreadReaderService {
     );
   }
 
-  /** Every failed tool call of `runs`, grouped by tool and error signature. */
+  /**
+   * Every failed tool call of `runs`, grouped by tool and error signature; a
+   * run not read in the call's time is named in `threadsNotRead`.
+   */
   private async failures(
     runs: readonly AnalysedRun[],
     tool: string | undefined,
+    deadline: number,
   ): Promise<Answer> {
-    const named = tool?.toLowerCase();
-    const yieldTurn = eventLoopSlicer();
-    const calls: FailedCall[] = [];
-    const gone: string[] = [];
-    for (const analysed of runs) {
-      const em = this.em.fork();
-      const run = await this.runDao.getById(analysed.runId, em);
-      if (run === null) {
-        gone.push(analysed.runId);
-        continue;
-      }
-      const reading = await this.timelines.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        analysed.working,
-      );
-      await yieldTurn();
-      const failed = (reading?.timeline.tools ?? []).flatMap((span) => {
-        if (!span.failed || span.resultSeq === null) {
-          return [];
-        }
-        const metric = toolMetricOf(
-          this.adapters,
-          run.id,
-          run.agentKind,
-          span.name,
-          null,
-        );
-        const label =
-          metric.server === null
-            ? metric.tool
-            : `mcp__${metric.server}__${metric.tool}`;
-        return named === undefined || label.toLowerCase().includes(named)
-          ? [{ span, label, resultSeq: span.resultSeq }]
-          : [];
-      });
-      const errors = await failedCallErrors(
-        this.itemDao,
-        analysed.runId,
-        failed.map((entry) => entry.resultSeq),
-        analysed.snapshotSeq,
-        em,
-        yieldTurn,
-      );
-      for (const { span, label, resultSeq } of failed) {
-        calls.push({
-          runId: analysed.runId,
-          seq: span.seq,
-          resultSeq,
-          at: iso(span.startMs),
-          tool: label,
-          error: errors.get(resultSeq) ?? '',
-        });
-      }
-    }
-    const groups = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
+    const { calls, groups, gone, notRead } = await this.failureGroups(
+      runs,
+      tool,
+      deadline,
+    );
     const byTool = new Map<string, { failed: number; groups: number }>();
     for (const group of groups) {
       const entry = byTool.get(group.tool) ?? { failed: 0, groups: 0 };
@@ -1791,7 +2264,10 @@ export class ThreadReaderService {
     }
     return {
       note: FAILURES_NOTE,
-      threadsRead: runs.length - gone.length,
+      ...(notRead.length === 0
+        ? {}
+        : { partial: FAILURES_PARTIAL, threadsNotRead: notRead }),
+      threadsRead: runs.length - gone.length - notRead.length,
       ...(gone.length === 0 ? {} : { threadsGone: gone }),
       ...(tool === undefined ? {} : { tool }),
       failedCalls: calls.length,
@@ -1801,6 +2277,350 @@ export class ThreadReaderService {
         .sort((a, b) => b.failed - a.failed || a.tool.localeCompare(b.tool)),
       groups,
     };
+  }
+
+  /**
+   * The source thread's failed calls of geniro's own tools that a refusal left
+   * undone: the call was never made again in its turn, or made again without
+   * some of its input — one per failed call, oldest first.
+   */
+  async undoneHostToolFailures(
+    run: AnalysedRun,
+  ): Promise<{ tool: string; seq: number; retry: FailureRetry | null }[]> {
+    const { groups } = await this.failureGroups([run], undefined);
+    return undoneFailuresOf(
+      groups,
+      `mcp__${HOST_MCP_SERVER_NAME}__`,
+      HOST_EXECUTE_TOOL,
+    );
+  }
+
+  /**
+   * Why the call at `laterSeq` did not carry what the failed call at
+   * `failedSeq` left undone, or null when it did: a later call of the same
+   * tool that succeeded and sent every input key the failed call lost —
+   * those its retry dropped, or all of its keys when it had no retry.
+   */
+  async madeGoodGap(
+    run: AnalysedRun,
+    failedSeq: number,
+    laterSeq: number,
+    retry: FailureRetry | null,
+  ): Promise<string | null> {
+    const reading = await this.timelines.read(
+      run.runId,
+      run.snapshotSeq,
+      run.working,
+    );
+    const spans = reading?.timeline.tools ?? [];
+    const failed = spans.find((span) => span.seq === failedSeq);
+    const later = spans.find((span) => span.seq === laterSeq);
+    if (failed === undefined || later === undefined || laterSeq <= failedSeq) {
+      return `seq ${laterSeq} is no tool call after ${failedSeq}`;
+    }
+    if (later.name !== failed.name) {
+      return `seq ${laterSeq} is a call of ${later.name}, not of ${failed.name}`;
+    }
+    if (later.failed) {
+      return `the call at seq ${laterSeq} failed too`;
+    }
+    const inputs = new Map(
+      (
+        await this.itemDao.rowsAtSeqs(
+          run.runId,
+          [failedSeq, laterSeq],
+          run.snapshotSeq,
+          this.em.fork(),
+        )
+      ).map((row) => [row.seq, inputKeysOf(row.payload)]),
+    );
+    const lost = retry?.dropped ?? inputs.get(failedSeq) ?? [];
+    const sent = (inputs.get(laterSeq) ?? []).map((key) =>
+      key.slice(0, RETRY_KEY_CHARS),
+    );
+    const missing = lost.filter((key) => !sent.includes(key));
+    return missing.length === 0
+      ? null
+      : `the call at seq ${laterSeq} did not send ${missing.join(', ')} either`;
+  }
+
+  /**
+   * The failed calls of `runs` and their groups. With a `deadline`, no read
+   * can outlast it: a run whose reads did not end in time is in `notRead`,
+   * what was read before it is kept.
+   */
+  private async failureGroups(
+    runs: readonly AnalysedRun[],
+    tool: string | undefined,
+    deadline?: number,
+  ): Promise<{
+    calls: HeldFailure[];
+    groups: FailureGroup[];
+    gone: string[];
+    notRead: string[];
+  }> {
+    const named = tool?.toLowerCase();
+    const calls: HeldFailure[] = [];
+    const gone: string[] = [];
+    const notRead: string[] = [];
+    const snapshots = new Map<string, number>();
+    const readUntil =
+      deadline === undefined ? undefined : deadline - FAILURES_ASSEMBLY_MS;
+    const alive = await beforeDeadline(
+      () =>
+        this.runDao.existingIds(
+          runs.map(({ runId }) => runId),
+          this.em.fork(),
+        ),
+      readUntil,
+    );
+    for (const analysed of runs) {
+      const failures =
+        alive === RUN_OUT_OF_TIME
+          ? alive
+          : alive.has(analysed.runId)
+            ? await this.failedCallsBy(analysed, readUntil)
+            : null;
+      if (failures === null) {
+        gone.push(analysed.runId);
+        continue;
+      }
+      if (failures === RUN_OUT_OF_TIME) {
+        notRead.push(analysed.runId);
+        continue;
+      }
+      snapshots.set(analysed.runId, analysed.snapshotSeq);
+      for (const call of failures) {
+        if (named === undefined || call.tool.toLowerCase().includes(named)) {
+          calls.push(call);
+        }
+      }
+    }
+    const yieldTurn = eventLoopSlicer();
+    await yieldTurn();
+    const grouped = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
+    await yieldTurn();
+    const groups = await this.withRetries(grouped, calls, snapshots, deadline);
+    return { calls, groups, gone, notRead };
+  }
+
+  /**
+   * A run's failed calls, read once for the analysis; null when it is gone, or
+   * RUN_OUT_OF_TIME. A read still going at `readUntil` goes on, so the next
+   * call finds it done; none is started past it.
+   */
+  private async failedCallsBy(
+    analysed: AnalysedRun,
+    readUntil: number | undefined,
+  ): Promise<HeldFailure[] | null | typeof RUN_OUT_OF_TIME> {
+    const key = outsideReadBudget(() =>
+      this.timelines.snapshotKey(analysed.runId, analysed.snapshotSeq),
+    );
+    let read = this.failureReads.get(key);
+    if (read === undefined && pastDeadline(readUntil)) {
+      return RUN_OUT_OF_TIME;
+    }
+    read ??= this.startFailureRead(key, analysed);
+    this.failureReads.delete(key);
+    this.failureReads.set(key, read);
+    const { failures, pending } = read;
+    return failures ?? beforeDeadline(() => pending, readUntil);
+  }
+
+  private startFailureRead(key: string, analysed: AnalysedRun): FailureRead {
+    const read: FailureRead = {
+      pending: outsideReadBudget(() => this.readFailedCalls(analysed)),
+    };
+    read.pending.then(
+      (failures) => {
+        if (failures === null) {
+          this.failureReads.delete(key);
+        } else {
+          read.failures = failures;
+        }
+      },
+      () => this.failureReads.delete(key),
+    );
+    for (const stale of [...this.failureReads.keys()].slice(
+      0,
+      Math.max(0, this.failureReads.size + 1 - HELD_FAILURE_RUNS),
+    )) {
+      this.failureReads.delete(stale);
+    }
+    return read;
+  }
+
+  /** Every failed call of one run up to its snapshot, from its tool calls alone. */
+  private async readFailedCalls(
+    analysed: AnalysedRun,
+  ): Promise<HeldFailure[] | null> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(analysed.runId, em);
+    if (run === null) {
+      return null;
+    }
+    const yieldTurn = eventLoopSlicer();
+    const spans = await this.timelines.toolSpans(
+      analysed.runId,
+      analysed.snapshotSeq,
+    );
+    await yieldTurn();
+    const failed = spans.flatMap((span) => {
+      if (!span.failed || span.resultSeq === null) {
+        return [];
+      }
+      const metric = toolMetricOf(
+        this.adapters,
+        run.id,
+        run.agentKind,
+        span.name,
+        null,
+      );
+      const label =
+        metric.server === null
+          ? metric.tool
+          : `mcp__${metric.server}__${metric.tool}`;
+      return [{ span, label, resultSeq: span.resultSeq }];
+    });
+    if (failed.length === 0) {
+      return [];
+    }
+    const readings = await failedCallReadings(
+      this.itemDao,
+      analysed.runId,
+      failed.map((entry) => entry.resultSeq),
+      analysed.snapshotSeq,
+      em,
+      yieldTurn,
+    );
+    const read = failed.map((entry) => ({
+      ...entry,
+      reading: readings.get(entry.resultSeq) ?? null,
+    }));
+    const madeIn = new Map<
+      string,
+      { callId: string | null; error: string; label: string }[]
+    >();
+    for (const { label, reading } of read) {
+      if (reading !== null && reading.parentCallId !== null) {
+        const made = madeIn.get(reading.parentCallId) ?? [];
+        made.push({ callId: reading.callId, error: reading.error, label });
+        madeIn.set(reading.parentCallId, made);
+      }
+    }
+    const endings = (
+      await this.itemDao.turnEndingsAfter(
+        analysed.runId,
+        failed[0]!.span.seq,
+        em,
+      )
+    ).filter((ending) => ending.seq <= analysed.snapshotSeq);
+    await yieldTurn();
+    const retryOf = retryFinder(spans, endings);
+    return read.map(({ span, label, resultSeq, reading }) => {
+      const failure = reading?.scriptFailure ?? null;
+      const handedOn =
+        failure === null || reading === null || reading.callId === null
+          ? undefined
+          : handedOnCallOf(failure, madeIn.get(reading.callId) ?? []);
+      const error = failure?.message ?? reading?.error ?? '';
+      const retry = retryOf(span);
+      return {
+        runId: analysed.runId,
+        seq: span.seq,
+        resultSeq,
+        at: iso(span.startMs),
+        tool: label,
+        signature: errorSignature(error),
+        error: error.slice(0, FAILED_SPAN_TEXT_CHARS + 1),
+        ...(failure === null
+          ? {}
+          : {
+              cause: handsOnCall(failure)
+                ? {
+                    rootTool: handedOn?.label ?? null,
+                    errorCode: errorCodeOf(failure.message),
+                  }
+                : { rootTool: label, errorCode: failure.kind },
+            }),
+        retry: retry === null ? null : { seq: retry.seq, failed: retry.failed },
+      };
+    });
+  }
+
+  /**
+   * `groups` with each example's `retry`, its two inputs read through
+   * `rowsAtSeqs`; a script's wrapper group carries none, its tool's own group
+   * does, and a run whose inputs did not arrive by `deadline` leaves its
+   * examples that retried without one.
+   */
+  private async withRetries(
+    groups: readonly FailureGroup[],
+    calls: readonly HeldFailure[],
+    snapshots: ReadonlyMap<string, number>,
+    deadline: number | undefined,
+  ): Promise<FailureGroup[]> {
+    const wrapper = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_EXECUTE_TOOL}`;
+    const takesRetry = (group: FailureGroup): boolean =>
+      !('rootTool' in group) && group.tool !== wrapper;
+    const refOf = (runId: string, seq: number): string =>
+      `${runId}\u0000${seq}`;
+    // The first of several calls on one seq, which `(runId, seq)` allows.
+    const byRef = new Map(
+      calls.toReversed().map((call) => [refOf(call.runId, call.seq), call]),
+    );
+    const wanted = new Map<string, Set<number>>();
+    for (const group of groups.filter(takesRetry)) {
+      for (const example of group.examples) {
+        const retry = byRef.get(refOf(example.runId, example.seq))?.retry;
+        if (retry) {
+          const seqs = wanted.get(example.runId) ?? new Set<number>();
+          wanted.set(example.runId, seqs.add(example.seq).add(retry.seq));
+        }
+      }
+    }
+    const inputs = new Map<string, Map<number, string[]>>();
+    const em = this.em.fork();
+    for (const [runId, seqs] of wanted) {
+      const rows = await beforeDeadline(
+        () =>
+          this.itemDao.rowsAtSeqs(runId, [...seqs], snapshots.get(runId)!, em),
+        deadline,
+      );
+      if (rows !== RUN_OUT_OF_TIME) {
+        inputs.set(
+          runId,
+          new Map(rows.map((row) => [row.seq, inputKeysOf(row.payload)])),
+        );
+      }
+    }
+    const retryOf = (
+      runId: string,
+      seq: number,
+    ): FailureRetry | null | undefined => {
+      const retry = byRef.get(refOf(runId, seq))?.retry;
+      if (!retry) {
+        return retry;
+      }
+      const keys = inputs.get(runId);
+      return keys === undefined
+        ? undefined
+        : {
+            ...retry,
+            ...retryKeyChange(keys.get(seq) ?? [], keys.get(retry.seq) ?? []),
+          };
+    };
+    return groups.map((group) =>
+      takesRetry(group)
+        ? {
+            ...group,
+            examples: group.examples.map((example) => {
+              const retry = retryOf(example.runId, example.seq);
+              return retry === undefined ? example : { ...example, retry };
+            }),
+          }
+        : group,
+    );
   }
 
   /** What the user said in each of `runs`, oldest first per thread, each message clipped. */
@@ -1890,6 +2710,7 @@ export class ThreadReaderService {
       (page.length < rows.length ||
         (rows.length === ITEMS_READ_LIMIT && last < source.snapshotSeq));
     return {
+      pageKind: 'records',
       snapshotSeq: source.snapshotSeq,
       items: page,
       next: more ? { afterSeq: last } : null,
@@ -1914,6 +2735,7 @@ export class ThreadReaderService {
     if (row === null) {
       return { error: 'NOT_FOUND', message: `no row at seq ${args.seq}.` };
     }
+    const { text, pageKind } = payloadPage(row.payload);
     return chunkOf(
       {
         seq: row.seq,
@@ -1922,19 +2744,36 @@ export class ThreadReaderService {
         node: laneOf(row.memberId),
         at: row.createdAt.toISOString(),
       },
-      payloadText(row.payload),
+      text,
       args.offset ?? 0,
+      pageKind,
     );
   }
 }
+
+/**
+ * What a page of `read_analyzed_thread` holds: a whole answer (`value`), a
+ * page of records whose `next` reads the following records (`records`), or
+ * one part of one document whose `text` parts join, following `next` until
+ * `lastPart`, into JSON (`jsonChunk`) or plain text (`textChunk`).
+ */
+export type AnalysisPageKind = 'value' | 'records' | AnalysisChunkKind;
+export type AnalysisChunkKind = 'jsonChunk' | 'textChunk';
 
 /**
  * One page-sized chunk of a long text from `offset`, under `header`. JSON
  * escaping can grow text past its length in characters, so the chunk shrinks
  * until the encoded answer fits a page.
  */
-export function chunkOf(header: Answer, text: string, offset: number): Answer {
-  const head = { ...header, total: text.length, offset };
+export function chunkOf(
+  header: Answer,
+  text: string,
+  offset: number,
+  pageKind: AnalysisChunkKind,
+  /** What `next` carries beside its offset. */
+  carry: Answer = {},
+): Answer {
+  const head = { pageKind, ...header, total: text.length, offset };
   let size = PAGE_BYTES - bytes(head) - ENVELOPE_BYTES;
   for (;;) {
     const chunk = text.slice(offset, offset + size);
@@ -1942,7 +2781,8 @@ export function chunkOf(header: Answer, text: string, offset: number): Answer {
     const answer = {
       ...head,
       text: chunk,
-      next: end < text.length ? { offset: end } : null,
+      lastPart: end >= text.length,
+      next: end < text.length ? { offset: end, ...carry } : null,
     };
     if (bytes(answer) <= PAGE_BYTES || size <= 1_000) {
       return answer;
@@ -1952,17 +2792,50 @@ export function chunkOf(header: Answer, text: string, offset: number): Answer {
 }
 
 /** An answer as it is, or — past a page — chunked JSON the reader joins. */
-export function pagedAnswer(answer: Answer, offset: number): Answer {
+export function pagedAnswer(
+  answer: Answer,
+  offset: number,
+  carry: Answer = {},
+): Answer {
   if (offset === 0 && bytes(answer) <= PAGE_BYTES) {
     return answer;
   }
   return chunkOf(
     {
-      note: 'This answer is longer than one page: join the `text` of every chunk (follow next.offset), then parse it as JSON.',
+      note: 'This answer is longer than one page: join the `text` of every chunk (follow `next` with every field it holds), then parse it as JSON.',
     },
     JSON.stringify(answer),
     offset,
+    'jsonChunk',
+    carry,
   );
+}
+
+function answerVersion(answer: Answer): string {
+  return createHash('sha1')
+    .update(JSON.stringify(answer))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/** Which listing an answer's records are: a cursor cut from another is refused. */
+function listingOf(answer: Answer, listKey: string): number {
+  const records = JSON.stringify(answer[listKey]);
+  return 1 + createHash('sha256').update(records).digest().readUInt32BE(0);
+}
+
+/** A page of a cross-run answer whose `next.cursor` continues only its listing. */
+function listingPage(answer: Answer, listKey: string, index: number): Answer {
+  const page = recordsPage(answer, listKey, index);
+  const next = page.next as { cursor: number } | null;
+  return next === null
+    ? page
+    : {
+        ...page,
+        next: {
+          cursor: listingOf(answer, listKey) * LISTING_STRIDE + next.cursor,
+        },
+      };
 }
 
 /**
@@ -1986,6 +2859,7 @@ function recordsPage(answer: Answer, listKey: string, cursor: number): Answer {
     used += size;
   }
   return {
+    pageKind: 'records',
     ...(cursor === 0 ? header : {}),
     from: cursor,
     total: records.length,

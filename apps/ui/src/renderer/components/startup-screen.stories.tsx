@@ -30,6 +30,14 @@ export const UpdatingData: Story = {
   },
 };
 
+export const NoAnswerFromTheMac: Story = {
+  args: {
+    unreachable: true,
+    reason:
+      "Your Mac isn't answering. Check that it's awake, Geniro is open on it and this device is on the same network, then try again.",
+  },
+};
+
 export const Failed: Story = {
   args: {
     reason: 'daemon exited during startup (code 1)',

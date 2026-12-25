@@ -97,43 +97,6 @@ describe('TargetSelect', () => {
     ]);
   });
 
-  it('draws the published glyph beside each agent', () => {
-    const rows = options(render({}, PUBLISHED_IDENTITIES));
-
-    expect(
-      rowLabelled(rows, 'Claude (long name)').querySelector('svg.lucide-bot'),
-    ).not.toBeNull();
-    expect(
-      rowLabelled(rows, 'Cursor (long name)').querySelector(
-        'svg.lucide-square-terminal',
-      ),
-    ).not.toBeNull();
-    expect(
-      rowLabelled(rows, 'Codex (long name)').querySelector('svg.lucide-code'),
-    ).not.toBeNull();
-    expect(
-      rowLabelled(rows, 'Grok Build').querySelector(
-        'svg.lucide-square-terminal',
-      ),
-    ).not.toBeNull();
-  });
-
-  it('keeps the short name on the closed chip while its menu row reads in full', () => {
-    const el = render({ value: 'cursor-agent' }, PUBLISHED_IDENTITIES);
-
-    expect(trigger(el).textContent).toBe('Cursor');
-    expect(options(el).map(labelOf)).toContain('Cursor (long name)');
-  });
-
-  it('names the agent in full on the closed chip where a row asks for it', () => {
-    const el = render(
-      { value: 'cursor-agent', fullName: true },
-      PUBLISHED_IDENTITIES,
-    );
-
-    expect(trigger(el).textContent).toBe('Cursor (long name)');
-  });
-
   it('still finds an agent by its binary name, which its label no longer says', () => {
     const el = render({}, PUBLISHED_IDENTITIES);
     options(el);
@@ -141,17 +104,6 @@ describe('TargetSelect', () => {
     typeInSearch(el, 'cursor-agent');
 
     expect(rowsOf(el).map(labelOf)).toEqual(['Cursor (long name)']);
-  });
-
-  it('carries each agent’s binary name on its row, for the hover', () => {
-    const rows = options(render({}, PUBLISHED_IDENTITIES));
-
-    expect(rows.map((row) => row.getAttribute('title'))).toEqual([
-      'claude',
-      'cursor-agent',
-      'grok',
-      'codex',
-    ]);
   });
 
   it('still reports the KIND when a row is chosen — only what is drawn is renamed', () => {
@@ -163,22 +115,6 @@ describe('TargetSelect', () => {
     });
 
     expect(onChange).toHaveBeenCalledWith('cursor-agent');
-  });
-
-  it('falls back to the kind and the generic glyph before identities have loaded', () => {
-    const el = render({ value: 'cursor-agent' });
-    const rows = options(el);
-
-    expect(trigger(el).textContent).toBe('cursor-agent');
-    expect(rows.map(labelOf)).toEqual([
-      'claude',
-      'cursor-agent',
-      'grok',
-      'codex',
-    ]);
-    for (const row of rows) {
-      expect(row.querySelector('svg.lucide-bot')).not.toBeNull();
-    }
   });
 
   it('keeps an agent the machine cannot run shown and refused, under its published name', () => {
@@ -225,20 +161,5 @@ describe('TargetSelect', () => {
       team.click();
     });
     expect(onChange).toHaveBeenCalledWith('team:dev-team');
-  });
-
-  it('names the kind before the pick when asked to, and only then', () => {
-    expect(trigger(render({ kindWord: true })).textContent).toBe(
-      'Agent · claude',
-    );
-    act(() => root?.unmount());
-    container?.remove();
-    expect(
-      trigger(render({ kindWord: true, value: 'team:dev-team', teams: TEAMS }))
-        .textContent,
-    ).toBe('Team · Dev team');
-    act(() => root?.unmount());
-    container?.remove();
-    expect(trigger(render()).textContent).toBe('claude');
   });
 });

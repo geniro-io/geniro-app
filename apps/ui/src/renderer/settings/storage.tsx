@@ -2,6 +2,7 @@ import { RefreshCw } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
 import type {
+  AppStorageEntry,
   AppStorageUsage,
   SearchModelState,
   StorageWorktree,
@@ -19,6 +20,7 @@ import {
 import { formatAgo } from '../chats/relative-time';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorBanner } from '../components/error-banner';
+import { ipcErrorText } from '../components/ipc-error-text';
 import { DataState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
@@ -26,9 +28,9 @@ import { Button } from '../components/ui/button';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
-import { Spinner } from '../components/ui/spinner';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
+import { deleteSpeechModel } from '../dictation/voice-input';
 import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { STORAGE_SETTINGS } from './catalog/storage';
@@ -92,7 +94,7 @@ const GROUP_TEXT: Record<
   [StorageGroupIdEnum.TeamBackups]: {
     title: 'Team backups',
     about:
-      'Copies saved before a team was replaced or restored. An analysis that changes a team saves one too. Safe to delete.',
+      'Copies of replaced, restored or deleted teams. An analysis that changes a team saves one too. Safe to delete once you want none of them back.',
   },
   [StorageGroupIdEnum.Plugins]: {
     title: 'Plugins',
@@ -188,6 +190,9 @@ const APP_DATA_ABOUT = 'The window’s own storage, settings and pairings. Kept.
 
 const MODEL_ABOUT =
   'The downloaded search model. Turning search by meaning off keeps it; deleting it turns the feature off, and turning it on again downloads it.';
+
+const SPEECH_MODEL_ABOUT =
+  'Downloaded to turn dictation into text. Turning voice input off keeps it.';
 
 /** The first sentence of an explanation is the row's line; the rest sits behind its "?". */
 function firstSentence(text: string): string {
@@ -474,9 +479,7 @@ export function Storage({
     () => kept?.appError ?? null,
   );
   const [notice, setNotice] = useState<string | null>(null);
-  const [worktreeNotes, setWorktreeNotes] = useState<Record<string, string>>(
-    {},
-  );
+  const [restarting, setRestarting] = useState(() => compactionAwaited);
   const generation = useRef(0);
 
   const measure = useLatestCallback(
@@ -544,9 +547,22 @@ export function Storage({
     });
   }, [measure]);
 
+  // Every percent of a download is a state; the size on disk changes only when one ends.
+  useEffect(() => {
+    let previous: number | null = null;
+    return window.geniro.onSpeechModelState(({ modelBytes, leftoverBytes }) => {
+      const bytes = modelBytes + leftoverBytes;
+      if (bytes !== previous) {
+        void measure();
+      }
+      previous = bytes;
+    });
+  }, [measure]);
+
   const job = reading?.daemon.job ?? null;
   const running = job?.state === 'running';
-  const busy = running || job?.state === 'scheduled';
+  const scheduled = job?.state === 'scheduled';
+  const busy = running || scheduled;
 
   useEffect(() => {
     if (!running || api === null) {
@@ -618,21 +634,26 @@ export function Storage({
     generation.current += 1;
     setLoading(false);
     try {
-      const started = await api.cleanStorage({
-        storageCleanDto: { target, archivedBefore },
-      });
+      // The daemon refuses a second job while one waits for its restart.
+      const started =
+        scheduled && job?.target === target
+          ? job
+          : await api.cleanStorage({
+              storageCleanDto: { target, archivedBefore },
+            });
       keepJob(started);
       setReading((current) =>
         current === null ? current : withJob(current, started),
       );
       if (started.state === 'scheduled') {
         compactionAwaited = true;
-        setNotice('Restarting Geniro’s background service to compact…');
+        setRestarting(true);
         await window.geniro.restartDaemon();
       }
     } catch (err) {
       compactionAwaited = false;
-      setError(describeDaemonError(err));
+      setRestarting(false);
+      throw new Error(ipcErrorText(describeDaemonError(err)), { cause: err });
     }
   };
 
@@ -651,18 +672,15 @@ export function Storage({
 
   const removeWorktree = async (name: string): Promise<void> => {
     setError(null);
-    try {
-      const outcome = await window.geniro.removeStorageWorktree(name);
-      setWorktreeNotes((notes) => ({
-        ...notes,
-        [name]: outcome.removed ? 'Removed.' : `Kept: ${outcome.reason ?? ''}`,
-      }));
-      if (outcome.removed) {
-        await measure();
-      }
-    } catch (err) {
-      setError(describeDaemonError(err));
+    const outcome = await window.geniro
+      .removeStorageWorktree(name)
+      .catch((err: unknown) => {
+        throw new Error(describeDaemonError(err));
+      });
+    if (!outcome.removed) {
+      throw new Error(`Kept: ${outcome.reason ?? 'no reason given'}`);
     }
+    await measure();
   };
 
   if (reading === null) {
@@ -700,6 +718,7 @@ export function Storage({
   const browserCache = app?.browserCache ?? [];
   const appData = app?.appData ?? [];
   const searchModel = app?.searchModel ?? null;
+  const speechModel = app?.speechModel ?? null;
 
   const total = sum([
     ...daemon.groups,
@@ -707,6 +726,7 @@ export function Storage({
     { bytes: sum(browserCache) },
     { bytes: sum(appData) },
     { bytes: searchModel?.bytes ?? 0 },
+    { bytes: speechModel?.bytes ?? 0 },
   ]);
   const databaseBytes = groupOf(StorageGroupIdEnum.Database)?.bytes ?? 0;
   const cleanButtons = (
@@ -718,6 +738,7 @@ export function Storage({
           variant="ghost"
           className={ACTION_CLASS}
           disabled={busy}
+          errorInPlace
           {...confirmOf(option)}
           onConfirm={() => clean(option.target)}>
           {buttonLabelOf(option)}
@@ -806,7 +827,6 @@ export function Storage({
                       <WorktreeItem
                         key={worktree.name}
                         worktree={worktree}
-                        note={worktreeNotes[worktree.name] ?? null}
                         onRemove={() => removeWorktree(worktree.name)}
                       />
                     ))}
@@ -836,32 +856,43 @@ export function Storage({
       </ConfirmActionButton>
     );
 
-  const searchModelSpec: RowSpec | null =
-    searchModel === null
+  const modelSpec = (
+    key: string,
+    entry: AppStorageEntry | null,
+    text: {
+      name: string;
+      about: string;
+      title: string;
+      question: string;
+      description: string;
+    },
+    remove: () => Promise<unknown>,
+  ): RowSpec | null =>
+    entry === null
       ? null
       : {
-          key: 'searchModel',
-          bytes: searchModel.bytes,
+          key,
+          bytes: entry.bytes,
           render: (share) => (
             <StorageRow
-              name="Search model"
-              description={firstSentence(MODEL_ABOUT)}
-              hint={detailsHint(MODEL_ABOUT, undefined, [searchModel])}
-              size={formatBytes(searchModel.bytes) ?? '0 B'}
-              bytes={searchModel.bytes}
+              name={text.name}
+              description={firstSentence(text.about)}
+              hint={detailsHint(text.about, undefined, [entry])}
+              size={formatBytes(entry.bytes) ?? '0 B'}
+              bytes={entry.bytes}
               share={share}
               action={
                 <ConfirmActionButton
                   variant="ghost"
                   className={ACTION_CLASS}
                   disabled={remote}
-                  title="Delete the search model from this Mac; search by meaning turns off"
-                  question="Delete the search model?"
-                  description="The model is removed from this Mac and search by meaning turns off. Turning it on again downloads it."
+                  title={text.title}
+                  question={text.question}
+                  description={text.description}
                   confirmLabel="Delete"
                   busyLabel="Deleting…"
                   onConfirm={async () => {
-                    await window.geniro.deleteSearchModel();
+                    await remove();
                     void measure();
                   }}>
                   Delete…
@@ -870,6 +901,35 @@ export function Storage({
             />
           ),
         };
+
+  const searchModelSpec = modelSpec(
+    'searchModel',
+    searchModel,
+    {
+      name: 'Search model',
+      about: MODEL_ABOUT,
+      title:
+        'Delete the search model from this Mac; search by meaning turns off',
+      question: 'Delete the search model?',
+      description:
+        'The model is removed from this Mac and search by meaning turns off. Turning it on again downloads it.',
+    },
+    () => window.geniro.deleteSearchModel(),
+  );
+
+  const speechModelSpec = modelSpec(
+    'speechModel',
+    speechModel,
+    {
+      name: 'Speech model',
+      about: SPEECH_MODEL_ABOUT,
+      title: 'Delete the speech model from this Mac',
+      question: 'Delete the speech model?',
+      description:
+        'The model is removed from this Mac. Dictation needs it, and offers to download it again.',
+    },
+    deleteSpeechModel,
+  );
 
   const appDataSpec: RowSpec | null =
     appData.length === 0
@@ -949,6 +1009,7 @@ export function Storage({
     cacheSpec,
     appDataSpec,
     searchModelSpec,
+    speechModelSpec,
   ]
     .filter(isRowSpec)
     .sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0));
@@ -981,7 +1042,16 @@ export function Storage({
         measuredAt={daemon.scannedAt}
         loading={loading}
         onMeasure={() => void measure()}
-        runningText={running && job !== null ? RUNNING_TEXT[job.target] : null}
+        jobText={
+          running && job !== null
+            ? RUNNING_TEXT[job.target]
+            : scheduled
+              ? restarting
+                ? 'Restarting Geniro’s background service to compact…'
+                : 'Will compact at Geniro’s next start; other clean-ups wait'
+              : null
+        }
+        working={running}
       />
 
       {chatsSpecs.length === 0 ? null : (
@@ -1035,14 +1105,18 @@ function InUse({
   measuredAt,
   loading,
   onMeasure,
-  runningText,
+  jobText,
+  working,
 }: {
   total: number;
   folder: string;
   measuredAt: string;
   loading: boolean;
   onMeasure: () => void;
-  runningText: string | null;
+  /** The clean-up running or waiting; it takes the place of how the total was measured. */
+  jobText: string | null;
+  /** A clean-up runs now, so the reserved bar moves. */
+  working: boolean;
 }): React.JSX.Element {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -1050,8 +1124,8 @@ function InUse({
     return () => clearInterval(timer);
   }, []);
   const state =
-    runningText !== null
-      ? runningText
+    jobText !== null
+      ? jobText
       : loading
         ? 'measuring…'
         : 'in use · ' + measuredLabel(measuredAt, now);
@@ -1068,7 +1142,7 @@ function InUse({
         </span>
         <span
           data-slot="storage-measured-at"
-          className="min-w-0 text-[12.5px] text-hint max-sm:col-span-3 max-sm:row-start-2">
+          className="min-w-0 text-[12.5px] leading-[14px] text-hint max-sm:col-span-3 max-sm:row-start-2">
           {state}
         </span>
         <span className="col-start-3 row-start-1 flex shrink-0 items-center gap-[4px]">
@@ -1081,16 +1155,16 @@ function InUse({
               MEASURE_HELP.how,
               MEASURE_HELP.worth,
             ].join(' ')}
-            disabled={loading}
+            busy={loading}
             onClick={onMeasure}>
-            {loading ? <Spinner /> : <RefreshCw />} Measure again
+            <RefreshCw /> Measure again
           </Button>
         </span>
       </div>
       <div className="h-[4px]">
-        {runningText === null ? null : (
-          <ProgressBar fraction={null} label={runningText} />
-        )}
+        {working && jobText !== null ? (
+          <ProgressBar fraction={null} label={jobText} />
+        ) : null}
       </div>
     </div>
   );
@@ -1134,6 +1208,7 @@ function ArchivedChatsRow({
             variant="ghost"
             className={ACTION_CLASS}
             disabled={disabled}
+            errorInPlace
             question={text.question}
             description={
               <>
@@ -1189,11 +1264,10 @@ function worktreeState(worktree: StorageWorktree): string {
 
 function WorktreeItem({
   worktree,
-  note,
   onRemove,
 }: {
   worktree: StorageWorktree;
-  note: string | null;
+  /** Rejects with why it was kept, which stays in the question's dialog. */
   onRemove: () => Promise<void>;
 }): React.JSX.Element {
   return (
@@ -1204,7 +1278,6 @@ function WorktreeItem({
         </span>
         <span className="truncate text-xs text-muted-foreground">
           {formatBytes(worktree.bytes)} · {worktreeState(worktree)}
-          {note === null ? null : ` · ${note}`}
         </span>
       </div>
       {worktree.kind === 'worktree' ? (
@@ -1216,12 +1289,13 @@ function WorktreeItem({
             <>
               The checkout is deleted and its branch is kept. Uncommitted
               changes on the card’s own branch are committed to it first; one
-              with changes on another branch, or whose card is still open, is
-              kept instead.
+              with changes on another branch, with another git repository
+              inside, or whose card is still open, is kept instead.
             </>
           }
           confirmLabel="Remove"
           busyLabel="Removing…"
+          errorInPlace
           onConfirm={onRemove}>
           Remove
         </ConfirmActionButton>

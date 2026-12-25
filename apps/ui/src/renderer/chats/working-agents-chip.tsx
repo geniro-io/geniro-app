@@ -19,7 +19,6 @@ import {
 } from './conversation-work-chips';
 import { formatClockTime } from './relative-time';
 import { SHELF_CHIP_WRAPPER_CLASS, shelfChip } from './shelf-chip';
-import { SHELF_KEPT_SLOT } from './shelf-fit';
 import { CallGlyph } from './shelf-glyphs';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import { payloadString } from './transcript-payload';
@@ -32,17 +31,13 @@ import {
   WorkingAgentTitle,
 } from './working-agent-row';
 import {
+  agentsChipTile,
   isWorkingAgentBusy,
   isWorkingAgentLive,
-  leadWorkingAgent,
   type WorkingAgentRow,
   workingAgentsSummary,
 } from './working-agents';
-import {
-  AgentsTile,
-  CONTROL_HOVER,
-  type TileActivity,
-} from './working-card-parts';
+import { AgentsTile, CONTROL_HOVER } from './working-card-parts';
 
 function failureSeenKey(row: WorkingAgentRow): string {
   return `working-agents:failure-seen:${row.callId}`;
@@ -229,9 +224,9 @@ function AgentsPanel({
         <span
           data-slot="working-agents-panel-summary"
           className="min-w-0 truncate text-xs text-muted-foreground">
-          {current.length === 0
-            ? 'No current runs'
-            : workingAgentsSummary(current)}
+          {current.length > 0
+            ? workingAgentsSummary(current)
+            : 'No current runs'}
         </span>
       </div>
       {current.length === 0 ? null : (
@@ -320,8 +315,9 @@ function AgentsPanel({
 }
 
 /**
- * The team run's agents, as a shelf chip: the face of whoever works now in
- * its ring — spinning while anyone works — the count of live agents beside it,
+ * The team run's called agents, as a shelf chip drawn once one has been called:
+ * the face of whoever works now in its ring — spinning while a called agent
+ * works — the count of live agents beside it,
  * and a panel that lists who runs what, opened on hover and kept by a press. A press on a run opens its whole conversation through
  * `onOpenConversation`, the dialog the transcript's own call rows open.
  */
@@ -332,11 +328,14 @@ export function WorkingAgentsChip({
   client,
   work,
   leadId = null,
+  runWorking = false,
   onOpenConversation,
 }: {
   rows: readonly WorkingAgentRow[];
   /** The team run's lead, by member id: its face carries the lead mark. */
   leadId?: string | null;
+  /** The run works by the status its header and its chat-list row read. */
+  runWorking?: boolean;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
@@ -358,21 +357,18 @@ export function WorkingAgentsChip({
       }
     }
   });
-  if (rows.length === 0) {
+  const tile = agentsChipTile(rows, runWorking, (row) =>
+    unseenFailures.includes(row),
+  );
+  if (tile === null) {
     return null;
   }
   const summary = workingAgentsSummary(rows);
-  const tile = leadWorkingAgent(rows, (row) => unseenFailures.includes(row));
-  const anyoneWorking = rows.some(isWorkingAgentBusy);
-  const activity: TileActivity = anyoneWorking
-    ? 'working'
-    : live.length > 0
-      ? 'waiting'
-      : 'idle';
-  const dimmed = !panelOpen && live.length === 0 && unseenFailures.length === 0;
+  const dimmed =
+    !panelOpen && tile.activity === 'idle' && unseenFailures.length === 0;
   return (
     <HoverPopover
-      slot={SHELF_KEPT_SLOT}
+      slot="working-agents-toggle"
       label={`Agents · ${summary}`}
       title={`Agents · ${summary}`}
       panelLabel="Agents this run started"
@@ -391,19 +387,17 @@ export function WorkingAgentsChip({
       panelClassName="w-[300px] max-h-[390px] overflow-y-auto p-0"
       trigger={
         <>
-          {tile === null ? null : (
-            <AgentsTile
-              face={{
-                name: tile.lead.callee,
-                colorKey: tile.lead.calleeKey,
-                avatar: tile.lead.calleeAvatar,
-                lead: tile.lead.calleeKey === leadId,
-              }}
-              others={live.length > 0 ? 0 : tile.others}
-              activity={activity}
-              size="chip"
-            />
-          )}
+          <AgentsTile
+            face={{
+              name: tile.face.name,
+              colorKey: tile.face.key,
+              avatar: tile.face.avatar,
+              lead: tile.face.key === leadId,
+            }}
+            others={tile.others}
+            activity={tile.activity}
+            size="chip"
+          />
           {live.length > 0 ? (
             <span
               data-slot="working-agents-count"

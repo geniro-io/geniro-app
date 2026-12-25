@@ -37,6 +37,8 @@ export interface AgentStanding {
   what: string | null;
   /** When the wait or the silence began, epoch ms. */
   since: number | null;
+  /** {@link what} names agents alone; a command there can run to many lines. */
+  namesAgentsOnly?: true;
 }
 
 const counted = (count: number | null, noun: string): string =>
@@ -153,6 +155,9 @@ export function agentStanding({
     waiting: true,
     what: named.length === 0 ? null : [...new Set(named)].join(', '),
     since,
+    ...(waits.every(({ kind }) => kind === 'call')
+      ? { namesAgentsOnly: true as const }
+      : {}),
   };
 }
 
@@ -197,6 +202,19 @@ export function activityStanding(
  * that has returned its report stands on the commands it left running, as a
  * finished chat does.
  */
+/** Each conversation's standing now, under the call it was last continued in. */
+export function callStandingsOf(
+  index: ReadonlyMap<string, CallBlockEntry>,
+): Map<string, AgentStanding> {
+  const standings = new Map<string, AgentStanding>();
+  for (const [callId, block] of index) {
+    if (block.callIds.at(-1) === callId) {
+      standings.set(callId, callStanding(block));
+    }
+  }
+  return standings;
+}
+
 export function callStanding(block: CallBlockEntry): AgentStanding {
   if (block.calleeWorking === true) {
     return agentStanding({ status: 'running' });
@@ -306,8 +324,11 @@ export function ownStanding({
   status: RunStatusKind;
   /** What the user owes it on an open card. */
   asks: RunAwaiting | null;
-  /** The call it waits for inside its turn, and how many more beside it. */
-  awaited: { calleeMemberId: string | null; more: number } | null;
+  /** Whom it waits for inside its turn, one entry per awaited call. */
+  awaited: {
+    calleeMemberIds: readonly (string | null)[];
+    inScript?: boolean;
+  } | null;
   /** The background work its finished reply keeps its turn open for. */
   held: { open: number; unit: RunDto['holdingUnit'] } | null;
   calls: readonly RunCallState[];
@@ -333,14 +354,19 @@ export function ownStanding({
     ids.map((id) => ({ kind: 'call', what: nameOf(id), count: null }));
   if (status === 'running') {
     if (awaited !== null) {
-      return agentStanding({
+      const waiting = agentStanding({
         status: 'held',
-        waits: callWaits(
-          awaited.more === 0
-            ? [awaited.calleeMemberId]
-            : out.map(({ calleeMemberId }) => calleeMemberId),
-        ),
+        waits: callWaits(awaited.calleeMemberIds),
       });
+      return awaited.inScript
+        ? {
+            ...waiting,
+            status: 'running',
+            words: 'Running a script',
+            waiting: false,
+            what: waiting.what === null ? null : `waiting for ${waiting.what}`,
+          }
+        : waiting;
     }
     return held === null
       ? agentStanding({ status })

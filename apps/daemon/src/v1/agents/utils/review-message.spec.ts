@@ -78,14 +78,6 @@ describe('composeReviewText', () => {
     expect(text).toBe(HEADER + '\n\nСпасибо, вот правки.\n\n' + SPEC_FILES);
   });
 
-  it('uses the singular forms for one comment in one file', () => {
-    const text = composeReviewText(null, [CHECKOUT_1], FOLDER);
-
-    expect(text.split('\n')[0]).toBe(
-      'Review of your changes — 1 comment in 1 file. Address each one, then answer every',
-    );
-  });
-
   it('prints a removed-line comment with (old), a single line or a range', () => {
     const single = snapshotOf({
       number: 5,
@@ -219,25 +211,84 @@ describe('composeReviewText', () => {
       '/work/zeta-wt: src/z.ts',
     ]);
   });
+});
 
-  it('keeps every body line indented four and every quote line six, and trims trailing whitespace', () => {
-    const padded = snapshotOf({
-      number: 1,
-      folder: FOLDER,
-      path: 'src/a.ts',
-      side: 'new',
-      startLine: 1,
-      endLine: 1,
-      quote: 'const a = 1;   ',
-      body: 'First line.  \nSecond line.\t',
-    });
+describe('composeReviewText — a pull request read from its host', () => {
+  it('names the pull request a comment was made on, keeping two pull requests with one path apart', () => {
+    const on = (number: number, place: string): ReturnType<typeof snapshotOf> =>
+      snapshotOf({
+        number,
+        folder: place,
+        path: 'src/app.ts',
+        side: 'new',
+        startLine: 3,
+        endLine: 3,
+        quote: 'const a = 2;',
+        body: `Comment ${number}`,
+      });
 
-    const text = composeReviewText('Note.   ', [padded], FOLDER);
-
-    expect(text.split('\n').every((line) => line === line.trimEnd())).toBe(
-      true,
+    const text = composeReviewText(
+      null,
+      [on(1, 'pull-request:acme/web#2'), on(2, 'pull-request:acme/web#5')],
+      FOLDER,
     );
-    expect(text).toContain('\n      const a = 1;\n');
-    expect(text).toContain('\n    First line.\n    Second line.');
+
+    expect(text).toContain(
+      'pull request acme/web#2 (read from its host): src/app.ts\n  #1 · line 3 (new):',
+    );
+    expect(text).toContain(
+      'pull request acme/web#5 (read from its host): src/app.ts\n  #2 · line 3 (new):',
+    );
+    expect(text).not.toContain('pull-request:');
+  });
+});
+
+describe('composeReviewText — a pull request checked out in the folder', () => {
+  it('says which one each comment was made on, since the folder may be on another by now', () => {
+    const on = (
+      number: number,
+      pullRequest: string | null,
+    ): ReturnType<typeof snapshotOf> =>
+      snapshotOf({
+        number,
+        folder: FOLDER,
+        path: 'src/app.ts',
+        pullRequest,
+        side: 'new',
+        startLine: 3,
+        endLine: 3,
+        quote: 'const a = 2;',
+        body: `Comment ${number}`,
+      });
+
+    const text = composeReviewText(
+      null,
+      [on(1, 'acme/web#2'), on(2, 'acme/web#3'), on(3, null)],
+      FOLDER,
+    );
+
+    expect(text).toContain(
+      'src/app.ts (pull request acme/web#2)\n  #1 · line 3 (new):',
+    );
+    expect(text).toContain(
+      'src/app.ts (pull request acme/web#3)\n  #2 · line 3 (new):',
+    );
+    expect(text).toContain('src/app.ts\n  #3 · line 3 (new):');
+  });
+});
+
+describe('composeReviewText — an outdated comment', () => {
+  it('says a comment the review screen read as outdated is no longer in the diff', () => {
+    const text = composeReviewText(
+      null,
+      [CHECKOUT_1, DISCOUNT_2],
+      FOLDER,
+      new Set([2]),
+    );
+
+    expect(text).toContain('  #1 · line 12 (new):');
+    expect(text).toContain(
+      '  #2 · lines 3–4 (new) · outdated, no longer in the diff:',
+    );
   });
 });

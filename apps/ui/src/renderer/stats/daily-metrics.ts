@@ -1,4 +1,5 @@
 import { formatTokens, formatUsd, markEstimate } from '../chats/agent-activity';
+import { plural } from '../plural';
 import type { DayPoint } from './chart-data';
 import {
   durationAxisTicks,
@@ -54,12 +55,8 @@ export interface DailyMetric {
   table: readonly TableColumn[];
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${formatCount(count)} ${count === 1 ? one : many}`;
-}
-
 const threadsOf = (day: DayPoint): string =>
-  plural(day.threadsCreated, 'thread', 'threads');
+  plural(day.threadsCreated, 'thread', 'threads', formatCount);
 
 const orDash = (value: number | null, format: (value: number) => string) =>
   value === null ? NOT_MEASURED : format(value);
@@ -137,7 +134,8 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
     ticks: 'whole',
     valueOf: (day) => day.pullRequests,
     running: false,
-    tip: (day) => plural(day.pullRequests, 'pull request', 'pull requests'),
+    tip: (day) =>
+      plural(day.pullRequests, 'pull request', 'pull requests', formatCount),
     table: [
       {
         header: 'Pull requests',
@@ -172,6 +170,15 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
 export function dailyMetricOf(id: DailyMetricId): DailyMetric {
   return METRICS[id];
 }
+
+/** What Running total's table says: the figure its line draws, through each day. */
+export const RUNNING_TOTAL_TABLE: readonly TableColumn[] = [
+  {
+    header: 'Total so far',
+    cell: (day) =>
+      markEstimate(formatUsd(day.cumulativeUsd), day.cumulativeEstimatedUsd),
+  },
+];
 
 /** The tokens chart's own figures: input under output, per day. */
 export const TOKENS_TABLE: readonly TableColumn[] = [

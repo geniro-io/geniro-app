@@ -3,11 +3,19 @@ import { Logger } from '@nestjs/common';
 import { HOST_ANALYZED_THREAD_TOOL } from '../../../agents/chat.types';
 import type { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import {
+  LIFECYCLE_READ_MARGIN_MS,
   maskedAnswer,
   pagedAnswer,
   type ThreadReaderService,
 } from '../../../agents/services/thread-reader.service';
 import { analysedRunIdsOf } from '../../../agents/utils/analysed-runs';
+import {
+  beforeDeadline,
+  budgetedReads,
+  ReadTimeSpent,
+  RUN_OUT_OF_TIME,
+  withReadBudget,
+} from '../../../agents/utils/before-deadline';
 import type { TeamHistoryService } from '../../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../../system-analysis/services/system-analysis-history.service';
 import type { TeamChangeService } from '../../../teams/services/team-change.service';
@@ -30,6 +38,15 @@ import {
 } from './read-analyzed-thread.reader';
 import { readAnalyzedThreadSchema } from './read-analyzed-thread.schema';
 
+/** How long after the read deadline the answer may still leave: half the margin the deadline keeps before the CLI hands the call back. */
+const ANSWER_GRACE_MS = LIFECYCLE_READ_MARGIN_MS / 2;
+
+const READ_TIME_SPENT = {
+  error: 'READ_TIME_SPENT',
+  message:
+    'This read did not finish inside the tool call’s time, so it stopped before reading more and shows nothing partial. Read a narrower part — one run (runId), one page (offset), one section — or read it again.',
+};
+
 const NOT_A_TEAM = {
   error: 'NOT_A_TEAM',
   message: 'The analysed thread is a plain chat (or is gone): it has no team.',
@@ -47,14 +64,20 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
   private readonly logger = new Logger(ReadAnalyzedThreadTool.name);
 
   constructor(
-    private readonly analysis: AnalysisBroker,
-    private readonly threads: ThreadReaderService,
-    private readonly teams: TeamChangeService,
-    private readonly history: TeamHistoryService,
-    private readonly systemHistory: SystemAnalysisHistoryService,
-    private readonly teamText: Pick<TeamInstructionReviewService, 'read'>,
+    private analysis: AnalysisBroker,
+    private threads: ThreadReaderService,
+    private teams: TeamChangeService,
+    private history: TeamHistoryService,
+    private systemHistory: SystemAnalysisHistoryService,
+    private teamText: Pick<TeamInstructionReviewService, 'read'>,
   ) {
     super();
+    this.analysis = budgetedReads(analysis);
+    this.threads = budgetedReads(threads);
+    this.teams = budgetedReads(teams);
+    this.history = budgetedReads(history);
+    this.systemHistory = budgetedReads(systemHistory);
+    this.teamText = budgetedReads(teamText);
   }
 
   protected isOffered({ runId, memberId }: McpListContext): boolean {
@@ -69,9 +92,31 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
     return readAnalyzedThreadSchema();
   }
 
+  /**
+   * One budget for the whole call: every read starts before the deadline the
+   * reader gives a call that began now, and the answer leaves by half the
+   * margin after it, before the CLI hands the call back.
+   */
   protected async run(
     args: Record<string, unknown>,
+    context: McpCallContext,
+  ): Promise<McpToolResult> {
+    const startedAt = Date.now();
+    const deadline = this.threads.readDeadline(startedAt);
+    const answered = await beforeDeadline(
+      () =>
+        withReadBudget(deadline, () => this.answer(args, context, startedAt)),
+      deadline + ANSWER_GRACE_MS,
+    );
+    return answered === RUN_OUT_OF_TIME
+      ? this.noteThenJson(analyzedThreadResultText(READ_TIME_SPENT))
+      : answered;
+  }
+
+  private async answer(
+    args: Record<string, unknown>,
     { runId, memberId }: McpCallContext,
+    startedAt: number,
   ): Promise<McpToolResult> {
     const read = readAnalyzedThreadArgs(args);
     if (!read.ok) {
@@ -83,7 +128,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
     }
     try {
       if (turn.system && read.query.view === 'history') {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             pagedAnswer(
               maskedAnswer({ ...(await this.systemHistory.read(runId)) }),
@@ -98,7 +143,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         read.query.section !== undefined
       ) {
         const frozen = await this.threads.frozenToolUsage(turn);
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             'error' in frozen
               ? frozen.error
@@ -109,12 +154,12 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
       if (read.query.view === 'history' || read.query.view === 'spend') {
         const team = await this.threads.analysedTeamOf(turn);
         if (team === null) {
-          return this.text(analyzedThreadResultText(NOT_A_TEAM));
+          return this.noteThenJson(analyzedThreadResultText(NOT_A_TEAM));
         }
         const analysedRunIds = analysedRunIdsOf(turn);
         // Masked BEFORE any cut: a secret split across two pages matches in
         // neither, and the per-page pass would let both halves out.
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             read.query.view === 'history'
               ? historyAnswer(
@@ -142,7 +187,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         read.query.section !== undefined &&
         turn.team
       ) {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             otherRunsAnswer(
               maskedAnswer({
@@ -157,27 +202,28 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         );
       }
       if (read.query.view !== 'team' && read.query.view !== 'instructions') {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             await this.threads.read(
               turn,
               read.query,
               (slug) => this.history.versionIndex(slug),
               (slug) => this.history.population(slug),
+              startedAt,
             ),
           ),
         );
       }
       const named = await this.threads.readSourceOf(turn, read.query.runId);
       if ('error' in named) {
-        return this.text(analyzedThreadResultText(named));
+        return this.noteThenJson(analyzedThreadResultText(named));
       }
       const team = await this.threads.analysedTeamOf(turn, named);
       if (team === null) {
-        return this.text(analyzedThreadResultText(NOT_A_TEAM));
+        return this.noteThenJson(analyzedThreadResultText(NOT_A_TEAM));
       }
       if (read.query.view === 'instructions') {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             instructionsAnswer(
               maskedAnswer(
@@ -192,7 +238,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
           ),
         );
       }
-      return this.text(
+      return this.noteThenJson(
         analyzedThreadResultText(
           pagedAnswer(
             // Masked BEFORE paging: a secret cut across two chunks matches
@@ -214,6 +260,9 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         ),
       );
     } catch (error) {
+      if (error instanceof ReadTimeSpent) {
+        return this.noteThenJson(analyzedThreadResultText(READ_TIME_SPENT));
+      }
       // A failed read names database and file paths; the model is told a
       // fixed sentence, the rule `HostSinkBroker.deliver` states.
       this.logger.error(

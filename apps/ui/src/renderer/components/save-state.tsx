@@ -30,10 +30,10 @@ const wordVariants = cva(
  * one grid cell, so swapping between them moves nothing and the box keeps the
  * width of the wider one. A held state — `chat-working` (autosave held while a
  * chat's agent changes the same thing, with Open chat when `onOpenChat` is given),
- * `error` (Retry) and `changed-elsewhere` (Reload) — is mounted only while it is
- * the state, so it takes width only while shown; in a row too narrow for it, its
- * words give way with an ellipsis and its button keeps its width. `errorReason`
- * follows Not saved after a dash when the page knows why.
+ * `error` (Retry, when `onRetry` is given) and `changed-elsewhere` (Reload) — is
+ * mounted only while it is the state, so it takes width only while shown; in a
+ * row too narrow for it, its words give way with an ellipsis and its button keeps
+ * its width. `errorReason` follows Not saved after a dash when the page knows why.
  */
 export function SaveState({
   state,
@@ -57,7 +57,7 @@ export function SaveState({
       data-slot="save-state"
       data-state={state}
       aria-live="polite"
-      className="inline-grid min-w-0 shrink-0 max-sm:shrink grid-cols-[minmax(0,auto)] items-center">
+      className="inline-grid min-w-0 grid-cols-[minmax(0,auto)] items-center">
       <Cell active={state === 'saved'} tone="hint">
         <Check aria-hidden="true" className="size-[12px] shrink-0" />
         Saved
@@ -90,14 +90,16 @@ export function SaveState({
               ? 'Not saved'
               : `Not saved — ${errorReason}`}
           </span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="shrink-0"
-            onClick={onRetry}>
-            Retry
-          </Button>
+          {onRetry === undefined ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              onClick={onRetry}>
+              Retry
+            </Button>
+          )}
         </Cell>
       ) : null}
       {state === 'changed-elsewhere' ? (

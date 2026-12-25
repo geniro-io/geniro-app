@@ -171,7 +171,7 @@ function MemberBase({
         <span className="text-[13px] font-medium text-foreground">{label}</span>
         {entry.poolMember !== null && entry.poolMember > 1 ? (
           <span className="text-muted-foreground">
-            · pool member {entry.poolMember}
+            · backup {entry.poolMember - 1}
           </span>
         ) : null}
         {entry.model ? (

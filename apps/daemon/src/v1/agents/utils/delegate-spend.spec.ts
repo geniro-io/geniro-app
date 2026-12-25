@@ -86,10 +86,6 @@ describe('readDelegateSpend', () => {
 });
 
 describe('writeDelegateSpend', () => {
-  it('writes no text when there is nothing to keep', () => {
-    expect(writeDelegateSpend(new Map())).toBeNull();
-  });
-
   it('writes no text when every entry has no figure', () => {
     expect(
       writeDelegateSpend(

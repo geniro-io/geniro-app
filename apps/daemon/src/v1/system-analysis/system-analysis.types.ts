@@ -32,6 +32,12 @@ export const SYSTEM_DIGEST_TOOL_ERROR_CHARS = 200;
 export const SYSTEM_ANALYSIS_DAYS_MAX = 90;
 /** How long a start reuses the digest the scope read built for the same period length. */
 export const SYSTEM_DIGEST_REUSE_MS = 5 * 60_000;
+/**
+ * How long one scope request waits for the period's reading before it answers
+ * that the reading still runs. Below the phone gateway's response window
+ * (`DAEMON_RESPONSE_TIMEOUTS.ordinaryMs`), which cuts a longer wait with a 502.
+ */
+export const SYSTEM_SCOPE_WAIT_MS = 10_000;
 
 /** The signal weights of a thread's score; each counted signal times its weight. */
 export const SYSTEM_DIGEST_WEIGHTS = {
@@ -77,6 +83,47 @@ export const PeriodToolErrorSchema = DigestToolErrorSchema.extend({
   error: z.string(),
 }).meta({ id: 'PeriodToolError' });
 export type PeriodToolError = z.infer<typeof PeriodToolErrorSchema>;
+
+/**
+ * Every failure of one geniro tool with one primary cause: a refusal a script
+ * passed on is one incident whose call and carrying `execute` are two failed calls.
+ */
+export const DigestIncidentSchema = z
+  .object({
+    /** The tool that failed first; `execute` for a script's own error. */
+    rootTool: z.string(),
+    /** The error's own code, or the kind of a script's own error; null when it is only words. */
+    errorCode: z.string().nullable(),
+    signature: z.string(),
+    incidents: z.number().int(),
+    /** The failed calls that recorded them. */
+    calls: z.number().int(),
+    threads: z.number().int(),
+    /** False when every incident of it is in a thread outside the digest, which cannot be opened. */
+    readable: z.boolean(),
+    /** The first incident's root call's result row. */
+    example: z.object({ runId: z.string(), seq: z.number().int() }),
+    /** The result row of the `execute` that carried the example's error; null when none did. */
+    wrapperSeq: z.number().int().nullable(),
+    /** The example's error text, clipped. */
+    error: z.string(),
+  })
+  .meta({ id: 'DigestIncident' });
+export type DigestIncident = z.infer<typeof DigestIncidentSchema>;
+
+export const DigestIncidentsSchema = z
+  .object({
+    /** Every failed call of geniro's own tools in the period: what `totals.failedToolCallsByKind.geniro` counts. */
+    rawFailedCalls: z.number().int(),
+    /** Their primary causes, over every group. */
+    incidents: z.number().int(),
+    /** Groups of tool and signature, listed or not. */
+    groups: z.number().int(),
+    /** The first {@link SYSTEM_DIGEST_TOOL_ERRORS} groups, the most incidents first. */
+    rows: z.array(DigestIncidentSchema),
+  })
+  .meta({ id: 'DigestIncidents' });
+export type DigestIncidents = z.infer<typeof DigestIncidentsSchema>;
 
 export const DigestSignalsSchema = z
   .object({
@@ -220,6 +267,8 @@ export const SystemDigestSchema = z
     excludedFlagsReason: z.string().optional(),
     /** The period's geniro tool failures by tool and error signature, the most frequent first. */
     geniroToolErrors: z.array(PeriodToolErrorSchema).optional(),
+    /** The same failures by primary cause, so a script's passed-on refusal counts once. Absent from a digest built before incidents. */
+    geniroIncidents: DigestIncidentsSchema.optional(),
     /** Every tool and capability's use, counted for good rather than over the period. */
     toolUsage: DigestToolUsageSchema.optional(),
     /** Turns with and without scripts over the period, per agent and model. */
@@ -232,15 +281,29 @@ export type SystemDigest = z.infer<typeof SystemDigestSchema>;
 export const SystemAnalysisScopeQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(SYSTEM_ANALYSIS_DAYS_MAX),
   maxThreads: AnalysedRunsLimitQuerySchema.optional(),
+  /** The reading an earlier answer named: its result is handed over instead of reading the period again. */
+  readingId: z.string().optional(),
 });
 
-export const SystemAnalysisScopeSchema = z.object({
-  period: SystemPeriodSchema,
-  totals: SystemDigestTotalsSchema,
-  threads: z.array(DigestThreadSchema),
-  maxThreads: AnalysedRunsLimitSchema,
-});
+export const SystemAnalysisScopeSchema = z
+  .object({
+    period: SystemPeriodSchema,
+    totals: SystemDigestTotalsSchema,
+    threads: z.array(DigestThreadSchema),
+    maxThreads: AnalysedRunsLimitSchema,
+  })
+  .meta({ id: 'SystemAnalysisScope' });
 export type SystemAnalysisScope = z.infer<typeof SystemAnalysisScopeSchema>;
+
+export const SystemAnalysisScopeAnswerSchema = z.object({
+  /** Names this reading of the period; sent back to go on waiting for it. */
+  readingId: z.string(),
+  /** Null while the period is still being read: ask again with `readingId`. */
+  scope: SystemAnalysisScopeSchema.nullable(),
+});
+export type SystemAnalysisScopeAnswer = z.infer<
+  typeof SystemAnalysisScopeAnswerSchema
+>;
 
 /** `POST /v1/system-analyses`: the analysis agent's setup, as "Analyze thread" takes it, and the period. */
 export const StartSystemAnalysisSchema = analyzeThreadSchema
@@ -257,6 +320,12 @@ export const SYSTEM_ANALYSIS_STATUSES = [
   'filed',
   'started',
   'kept',
+  /** The picked items went to the analysis agent, and the card is decided. */
+  'applied',
+  /** It finished with nothing to propose. */
+  'empty',
+  /** It was stopped before it filed a report. */
+  'stopped',
   'failed',
 ] as const;
 
@@ -275,7 +344,11 @@ export const SystemAnalysisRowSchema = z
     status: SystemAnalysisStatusSchema,
     filed: z.number().int(),
     started: z.number().int(),
+    /** Items of the report the analysis agent applied. */
+    applied: z.number().int(),
     failed: z.number().int(),
+    /** What the analysis cost so far; null when its CLI measured none of it. */
+    costUsd: z.number().nullable(),
   })
   .meta({ id: 'SystemAnalysisRow' });
 export type SystemAnalysisRow = z.infer<typeof SystemAnalysisRowSchema>;

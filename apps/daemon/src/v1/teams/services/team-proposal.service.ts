@@ -34,6 +34,7 @@ import {
   moveOrderRefusal,
   newestWritableApply,
   readCard,
+  ruleMoveRefusal,
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -69,6 +70,7 @@ import {
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
 import { fromLegacyPendingProposal } from '../utils/legacy-proposal';
 import { withPictures } from '../utils/proposed-pictures';
+import { ruleTextHeld } from '../utils/rule-move-text';
 import { backUpTeam, readTeamSource } from '../utils/team-backup';
 import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
@@ -77,6 +79,7 @@ import { agentsThatRunAuto } from '../utils/unattended';
 import { AvatarStoreService } from './avatar-store.service';
 import { ChatTeamService } from './chat-team.service';
 import { CliProfilesService } from './cli-profiles.service';
+import { RuleMoveCheckService } from './rule-move-check.service';
 import { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -157,6 +160,7 @@ export class TeamProposalService {
     private readonly overlays: TeamOverlayService,
     private readonly projects: ProjectsService,
     private readonly cliProfiles: CliProfilesService,
+    private readonly ruleMoves: RuleMoveCheckService,
     /** A team run's cards; optional only so specs that build no team run need not supply it. */
     @Optional() private readonly teamCards?: TeamCardsService,
     /** `run_team`'s cards; optional for the same reason. */
@@ -291,6 +295,14 @@ export class TeamProposalService {
         ids,
         em,
         this.knowledge,
+      )) ??
+      (await ruleMoveRefusal(
+        this.itemDao,
+        runId,
+        apply,
+        ids,
+        em,
+        this.ruleMoves.for('builder'),
       ));
     if (refusal !== null) {
       return { ok: false, code: refusal.error, message: refusal.message };
@@ -320,6 +332,39 @@ export class TeamProposalService {
         ok: false,
         code: 'OTHER_PROJECT',
         message: `${elsewhere.join(', ')} ${elsewhere.length === 1 ? 'was' : 'were'} not filed about the project this card changes`,
+      };
+    }
+    const half = card.items.find(
+      (item) =>
+        (item.target === 'project' || item.target === 'overlay') &&
+        item.movesWith !== undefined &&
+        ids.includes(item.id) &&
+        !ids.includes(item.movesWith),
+    );
+    if (half !== undefined) {
+      return {
+        ok: false,
+        code: 'MOVE_SPLIT',
+        message: `${half.id} adds a rule that ${half.movesWith} takes out of the team: they are one move, so name both in recommendation_ids on this card, or neither`,
+      };
+    }
+    const unheld = card.items.find(
+      (item) =>
+        (item.target === 'project' || item.target === 'overlay') &&
+        item.movesWith !== undefined &&
+        ids.includes(item.id) &&
+        !ruleTextHeld(
+          item,
+          item.target === 'project'
+            ? { blocks: halves?.project?.blocks ?? [] }
+            : { overlay: halves?.overlay?.overlay },
+        ),
+    );
+    if (unheld !== undefined) {
+      return {
+        ok: false,
+        code: 'MOVE_RULE_TEXT_MISSING',
+        message: `${unheld.id} adds the rule that ${unheld.movesWith} takes out of the team, and what this card writes to ${unheld.target === 'project' ? "the project's instructions" : "the project's overlay"} does not hold ${unheld.id}'s \`change\`, so no card was raised and the rule stays in the team. Send the card again with ${unheld.id}'s \`change\` in it word for word.`,
       };
     }
     return {
@@ -1184,17 +1229,28 @@ export class TeamProposalService {
     if (
       by &&
       typeof proposal.recommendationCardSeq === 'number' &&
-      proposal.recommendationIds &&
-      this.knowledge
+      proposal.recommendationIds
     ) {
-      const problem = await moveOrderRefusal(
-        this.itemDao,
-        by.runId,
-        { cardSeq: proposal.recommendationCardSeq },
-        proposal.recommendationIds,
-        this.em.fork(),
-        this.knowledge,
-      );
+      const card = { cardSeq: proposal.recommendationCardSeq };
+      const problem =
+        (this.knowledge
+          ? await moveOrderRefusal(
+              this.itemDao,
+              by.runId,
+              card,
+              proposal.recommendationIds,
+              this.em.fork(),
+              this.knowledge,
+            )
+          : null) ??
+        (await ruleMoveRefusal(
+          this.itemDao,
+          by.runId,
+          card,
+          proposal.recommendationIds,
+          this.em.fork(),
+          this.ruleMoves.for('builder'),
+        ));
       if (problem) {
         throw new ConflictException(problem.error, problem.message);
       }

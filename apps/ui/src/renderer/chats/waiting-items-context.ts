@@ -16,8 +16,8 @@ export interface WaitingItemsStore {
   lessons: ReadonlyMap<string, LessonProposal> | null;
   /** Pending knowledge revisions by revision id; null until the first read answers. */
   knowledge: ReadonlyMap<string, KnowledgeRevisionHead> | null;
-  /** The projects an entry may name, for its scope line and its edit form. */
-  projects: readonly { id: string; name: string }[];
+  /** The projects an entry may name, for its scope line and its edit form; null until they are read. */
+  projects: readonly { id: string; name: string }[] | null;
   /** The library teams an entry may name, for its scope line and its edit form. */
   teams: readonly MemoryTeamOption[];
   /** A list that has not answered yet failed its last read, so the cards would be short of it. */

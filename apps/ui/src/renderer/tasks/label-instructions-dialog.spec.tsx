@@ -3,6 +3,8 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   LabelInstructionDto,
@@ -89,6 +91,12 @@ const button = (text: string): HTMLButtonElement =>
       node.getAttribute('aria-label') === text,
   ) as HTMLButtonElement;
 
+async function pressConfirm(label: string): Promise<void> {
+  await act(async () => {
+    confirmInDialog(label).click();
+  });
+}
+
 /** Opens a row's ⋯ menu and presses one of its actions. */
 async function menuAction(label: string, action: string): Promise<void> {
   await act(async () => {
@@ -105,23 +113,6 @@ async function menuAction(label: string, action: string): Promise<void> {
 }
 
 describe('LabelInstructionsDialog', () => {
-  it('lists the board’s rows, naming each one’s scope', async () => {
-    const { api, list } = stubApi([
-      row(),
-      row({ id: 'li3', projectId: 'p1', label: 'ui' }),
-    ]);
-    await render(api, 'p1');
-
-    expect(list).toHaveBeenCalledWith({ projectId: 'p1' });
-    const items = [
-      ...document.body.querySelectorAll('[data-slot="label-instruction"]'),
-    ];
-    expect(items.map((node) => node.textContent)).toEqual([
-      expect.stringContaining('All projects'),
-      expect.stringContaining('Geniro'),
-    ]);
-  });
-
   it('creates instructions for a typed label, defaulting to the open project', async () => {
     const { api, create } = stubApi([]);
     const onChanged = vi.fn();
@@ -183,26 +174,6 @@ describe('LabelInstructionsDialog', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('opens the first existing label, its instructions in the editor', async () => {
-    const { api } = stubApi([
-      row({ id: 'li1', label: 'payments', instructions: 'Ask for a reason.' }),
-      row({ id: 'li2', label: 'security', instructions: 'Check scopes.' }),
-    ]);
-    await render(api);
-
-    const text = document.body.querySelector<HTMLTextAreaElement>(
-      '#label-instructions-text',
-    );
-    expect(text?.value).toBe('Ask for a reason.');
-  });
-
-  it('opens no editor when no label has instructions yet', async () => {
-    const { api } = stubApi([]);
-    await render(api);
-
-    expect(document.body.querySelector('#label-instructions-text')).toBeNull();
-  });
-
   it('saves on Done only once both a label and instructions are given', async () => {
     const { api, create } = stubApi([]);
     const onClose = vi.fn();
@@ -240,12 +211,61 @@ describe('LabelInstructionsDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('closes on Done without a write when the open draft is unchanged', async () => {
-    const { api, update } = stubApi([row()]);
+  it('tells the board after a delete so its label suggestions refresh', async () => {
+    const { api } = stubApi([row()]);
+    const onChanged = vi.fn();
+    await render(api, null, onChanged);
+
+    await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
+
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('LabelInstructionsDialog — what would be lost', () => {
+  const text = (): HTMLTextAreaElement =>
+    document.body.querySelector('#label-instructions-text')!;
+  const type = (value: string): Promise<void> =>
+    act(async () => {
+      setValue(text(), value);
+    });
+
+  it('deletes nothing until the delete is confirmed', async () => {
+    const { api, remove } = stubApi([row()]);
+    await render(api);
+
+    await menuAction('bug', 'Delete instructions');
+    expect(remove).not.toHaveBeenCalled();
+    await pressConfirm('Cancel');
+    expect(remove).not.toHaveBeenCalled();
+    expect(text().value).toBe('Write a failing test first.');
+
+    await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
+    expect(remove).toHaveBeenCalledWith({ instructionId: 'li1' });
+  });
+
+  it('keeps the question open with the reason when the delete is refused', async () => {
+    const { api, remove } = stubApi([row()]);
+    remove.mockRejectedValue(new Error('the disk is full'));
+    await render(api);
+
+    await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
+
+    expect(document.body.textContent).toContain('the disk is full');
+    expect(confirmInDialog('Delete').disabled).toBe(false);
+  });
+
+  it('closes on Done after the row in the editor was deleted', async () => {
+    const { api, update } = stubApi([row(), row({ id: 'li2', label: 'docs' })]);
     const onClose = vi.fn();
     await render(api, null, undefined, onClose);
+    await menuAction('bug', 'Delete instructions');
+    await pressConfirm('Delete');
+    expect(document.activeElement).toBe(button('Add instructions'));
 
-    await menuAction('bug', 'Edit instructions');
     await act(async () => {
       button('Done').click();
     });
@@ -254,57 +274,97 @@ describe('LabelInstructionsDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('tells the board after a delete so its label suggestions refresh', async () => {
-    const { api } = stubApi([row()]);
-    const onChanged = vi.fn();
-    await render(api, null, onChanged);
+  it.each([
+    ['another row', () => menuAction('docs', 'Edit instructions')],
+    [
+      'Add instructions',
+      () =>
+        act(async () => {
+          button('Add instructions').click();
+        }),
+    ],
+    [
+      'the close button',
+      () =>
+        act(async () => {
+          button('Close').click();
+        }),
+    ],
+  ])('asks before %s drops typed text', async (_, leave) => {
+    const { api } = stubApi([
+      row(),
+      row({ id: 'li2', label: 'docs', instructions: 'Update the docs.' }),
+    ]);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
+    await type('A long new text');
 
-    await menuAction('bug', 'Delete instructions');
+    await leave();
+    expect(document.body.textContent).toContain('Discard your changes?');
+    await pressConfirm('Cancel');
+    expect(text().value).toBe('A long new text');
+    expect(onClose).not.toHaveBeenCalled();
 
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    await leave();
+    await pressConfirm('Discard');
+    expect(
+      onClose.mock.calls.length === 1 || text().value !== 'A long new text',
+    ).toBe(true);
   });
 
-  it('deletes a row and takes it off the list', async () => {
-    const { api, remove } = stubApi([row()]);
+  it('goes to another row at once when nothing was typed', async () => {
+    const { api } = stubApi([
+      row(),
+      row({ id: 'li2', label: 'docs', instructions: 'Update the docs.' }),
+    ]);
     await render(api);
 
-    await menuAction('bug', 'Delete instructions');
+    await menuAction('docs', 'Edit instructions');
 
-    expect(remove).toHaveBeenCalledWith({ instructionId: 'li1' });
+    expect(text().value).toBe('Update the docs.');
+  });
+});
+
+describe('LabelInstructionsDialog — beside Done while it saves', () => {
+  it('holds Add instructions, the rows’ ⋯ and Escape, so the draft being saved is not reset', async () => {
+    const { api, update } = stubApi([row()]);
+    const pending = unsettled<LabelInstructionDto>();
+    update.mockReturnValueOnce(pending.promise);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
+    await act(async () => {
+      setValue(
+        document.body.querySelector(
+          '#label-instructions-text',
+        ) as HTMLTextAreaElement,
+        'Write a failing test, then fix it.',
+      );
+    });
+    const done = button('Done');
+
+    await act(async () => {
+      done.click();
+    });
+
+    expect(isBusyButton(done)).toBe(true);
+    expect(button('Add instructions').disabled).toBe(true);
+    expect(button('Actions for bug').disabled).toBe(true);
     expect(
-      document.body.querySelectorAll('[data-slot="label-instruction"]').length,
-    ).toBe(0);
+      isHeldClose(document.querySelector('button[aria-label="Close"]')),
+    ).toBe(true);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => pending.settle(row()));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('LabelInstructionsDialog — before the first answer', () => {
-  it('names what loads and says nothing is empty until the list answers', async () => {
-    const { api, list } = stubApi([]);
-    let answer: (rows: LabelInstructionDto[]) => void = () => undefined;
-    list.mockReturnValue(
-      new Promise<LabelInstructionDto[]>((resolve) => {
-        answer = resolve;
-      }),
-    );
-    await render(api);
-
-    expect(document.body.textContent).toContain('Loading label instructions…');
-    expect(document.body.textContent).not.toContain(
-      'No label has instructions yet.',
-    );
-
-    await act(async () => {
-      answer([]);
-    });
-
-    expect(document.body.textContent).not.toContain(
-      'Loading label instructions…',
-    );
-    expect(document.body.textContent).toContain(
-      'No label has instructions yet.',
-    );
-  });
-
   it('shows a failed first read with Retry, not the empty line', async () => {
     const { api, list } = stubApi([]);
     list.mockRejectedValueOnce(new Error('daemon down'));

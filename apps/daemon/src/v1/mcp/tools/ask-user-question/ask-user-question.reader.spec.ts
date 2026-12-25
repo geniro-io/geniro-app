@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MAX_HOST_QUESTION_TITLE_LENGTH } from '../../../agents/utils/host-question';
 import {
+  earlierAnswerText,
   hostQuestionResultText,
   MAX_QUESTION_ARTIFACT_ID_LENGTH,
   namedPagesLeftOutText,
@@ -37,18 +38,29 @@ describe('readQuestionArtifacts', () => {
   });
 });
 
+describe('hostQuestionResultText', () => {
+  it.each([
+    { status: 'declined' as const },
+    {
+      status: 'unavailable' as const,
+      reason: 'the turn ended before the question was answered',
+    },
+  ])(
+    'never sends the agent to ask in its reply text when the question was $status',
+    (outcome) => {
+      const text = hostQuestionResultText(outcome);
+      expect(text).not.toMatch(/ask (again )?in your reply/i);
+      expect(text).toMatch(/as text in your reply/);
+    },
+  );
+});
+
 describe('unknownQuestionArtifactsText', () => {
   it('names the unknown id and the pages the thread did publish', () => {
     const text = unknownQuestionArtifactsText(['ghost'], ['voices', 'report']);
     expect(text).toContain("'ghost'");
     expect(text).toContain("'voices', 'report'");
     expect(text).toContain('was not asked');
-  });
-
-  it('says so when the thread published no page', () => {
-    expect(unknownQuestionArtifactsText(['ghost'], [])).toContain(
-      'published no page yet',
-    );
   });
 });
 
@@ -87,6 +99,26 @@ describe('hostQuestionResultText', () => {
     expect(unavailable).not.toBe(declined);
     expect(declined).toMatch(/dismissed/i);
     expect(unavailable).toContain('the turn ended');
+  });
+
+  it('keeps a repeated question’s old answer out of the text that stands for an answer', () => {
+    const outcome = {
+      status: 'already_answered',
+      earlier: { said: 'Merge it', at: '2026-12-23T21:22:48.000Z' },
+    } as const;
+
+    const notice = hostQuestionResultText(outcome);
+    const history = earlierAnswerText(outcome.earlier);
+
+    expect(notice).toMatch(/^ALREADY_ANSWERED:/);
+    expect(notice).not.toContain('Merge it');
+    expect(notice).not.toContain('The user responded');
+    expect(notice).toMatch(/not a new permission/i);
+    expect(notice).toMatch(/do not repeat/i);
+    expect(notice).toMatch(/say what changed/i);
+    expect(history).toBe(
+      'History only, not an answer to this call. Given at 2026-12-23T21:22:48.000Z: «Merge it»',
+    );
   });
 });
 

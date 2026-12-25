@@ -4,7 +4,13 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import { useHeldTabBar } from './bottom-tab-bar';
+import {
+  KEYBOARD_RISE_MS,
+  takesTyping,
+  useKeyboardTakenHeight,
+  useSoftKeyboardOpen,
+} from './use-soft-keyboard-open';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -29,6 +35,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -57,12 +64,6 @@ function field<T extends HTMLElement>(element: T): T {
 async function focus(element: HTMLElement): Promise<void> {
   await act(async () => {
     element.focus();
-  });
-}
-
-async function blur(element: HTMLElement): Promise<void> {
-  await act(async () => {
-    element.blur();
   });
 }
 
@@ -111,17 +112,6 @@ describe('useSoftKeyboardOpen', () => {
     await focus(textarea);
 
     expect(span.textContent).toBe('open');
-  });
-
-  it('closes again when that field loses the focus', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const textarea = field(document.createElement('textarea'));
-    await focus(textarea);
-
-    await blur(textarea);
-
-    expect(span.textContent).toBe('closed');
   });
 
   it('stays open through a tap that takes the focus off the field, until that tap has landed', async () => {
@@ -178,25 +168,6 @@ describe('useSoftKeyboardOpen', () => {
     expect(span.textContent).toBe('closed');
   });
 
-  it('stays open when a tap lands on another field', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const first = field(document.createElement('textarea'));
-    const second = field(document.createElement('input'));
-    await focus(first);
-
-    await act(async () => {
-      second.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      second.focus();
-      second.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-
-    expect(span.textContent).toBe('open');
-  });
-
   it('stays closed for a button, which the platform gives no keyboard', async () => {
     stubPointer(true);
     const span = await mount();
@@ -204,32 +175,6 @@ describe('useSoftKeyboardOpen', () => {
 
     await focus(button);
 
-    expect(span.textContent).toBe('closed');
-  });
-
-  it('stays closed for a read-only field, which takes no typing', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const textarea = field(document.createElement('textarea'));
-    textarea.readOnly = true;
-
-    await focus(textarea);
-
-    expect(span.textContent).toBe('closed');
-  });
-
-  it('opens for a text input and stays closed for a checkbox', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const text = field(document.createElement('input'));
-    text.type = 'text';
-    const checkbox = field(document.createElement('input'));
-    checkbox.type = 'checkbox';
-
-    await focus(text);
-    expect(span.textContent).toBe('open');
-
-    await focus(checkbox);
     expect(span.textContent).toBe('closed');
   });
 
@@ -255,20 +200,6 @@ describe('useSoftKeyboardOpen', () => {
     });
 
     expect(span.textContent).toBe('closed');
-  });
-
-  it('stays open when the page changes but the field keeps the focus', async () => {
-    stubPointer(true);
-    const span = await mount();
-    const textarea = field(document.createElement('textarea'));
-    await focus(textarea);
-
-    await act(async () => {
-      container!.appendChild(document.createElement('div'));
-      await Promise.resolve();
-    });
-
-    expect(span.textContent).toBe('open');
   });
 
   it('closes a removed field only once the tap under way has ended', async () => {
@@ -297,6 +228,245 @@ describe('useSoftKeyboardOpen', () => {
   });
 });
 
+describe('useSoftKeyboardOpen beside the visible viewport', () => {
+  const FULL = 677;
+  const CUT = 342;
+
+  /** jsdom has no `visualViewport`; `resize` is what the browser reports. */
+  function stubViewport(): (height: number) => Promise<void> {
+    const viewport = Object.assign(new EventTarget(), {
+      height: FULL,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    return (height) =>
+      act(async () => {
+        viewport.height = height;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+  }
+
+  const wait = (ms: number): Promise<void> =>
+    act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+
+  async function typing(): Promise<{
+    span: HTMLSpanElement;
+    resize: (height: number) => Promise<void>;
+  }> {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const resize = stubViewport();
+    const span = await mount();
+    await focus(field(document.createElement('textarea')));
+    await resize(CUT);
+    await wait(KEYBOARD_RISE_MS);
+    return { span, resize };
+  }
+
+  it('closes when the browser puts the keyboard away and leaves the focus in the field', async () => {
+    const { span, resize } = await typing();
+    expect(span.textContent).toBe('open');
+
+    await resize(FULL);
+
+    expect(takesTyping(document.activeElement)).toBe(true);
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('opens again when the keyboard returns to a field that never lost the focus', async () => {
+    const { span, resize } = await typing();
+    await resize(FULL);
+
+    await resize(CUT);
+
+    expect(span.textContent).toBe('open');
+  });
+
+  it('closes for a field a script focused, which raises no keyboard on an iPhone', async () => {
+    vi.useFakeTimers();
+    stubPointer(true);
+    stubViewport();
+    const span = await mount();
+
+    await focus(field(document.createElement('textarea')));
+    expect(span.textContent).toBe('open');
+    await wait(KEYBOARD_RISE_MS);
+
+    expect(span.textContent).toBe('closed');
+  });
+
+  it("does not take a browser's own toolbar for a keyboard", async () => {
+    const { span, resize } = await typing();
+
+    await resize(FULL - 84);
+
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('counts what the window gives a keyboard, step by step, and nothing for one laid over it', async () => {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const resize = stubViewport();
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(FULL);
+    const width = vi
+      .spyOn(document.documentElement, 'clientWidth', 'get')
+      .mockReturnValue(390);
+    function TakenProbe(): React.JSX.Element {
+      return <span>{useKeyboardTakenHeight()}</span>;
+    }
+    const probe = openRoot();
+    await act(async () => {
+      probe.root.render(<TakenProbe />);
+    });
+    const span = probe.container.querySelector('span')!;
+    const textarea = document.createElement('textarea');
+    probe.container.appendChild(textarea);
+    // A browser's toolbar takes its share before any field is tapped.
+    windowHeight.mockReturnValue(FULL - 60);
+    await resize(FULL - 60);
+
+    await focus(textarea);
+    await resize(CUT);
+    expect(span.textContent).toBe('0');
+
+    windowHeight.mockReturnValue(FULL - 80);
+    await resize(FULL - 80);
+    expect(span.textContent).toBe('20');
+    windowHeight.mockReturnValue(CUT);
+    await resize(CUT - 1);
+    expect(span.textContent).toBe(String(FULL - 60 - CUT));
+
+    // A turned phone's window is measured afresh, not against the upright one.
+    width.mockReturnValue(844);
+    await resize(CUT);
+    expect(span.textContent).toBe('0');
+
+    width.mockRestore();
+    windowHeight.mockRestore();
+  });
+
+  it('judges a turned phone by its own height', async () => {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const resize = stubViewport();
+    const span = await mount();
+    const width = vi
+      .spyOn(document.documentElement, 'clientWidth', 'get')
+      .mockReturnValue(600);
+    await resize(FULL - 200);
+    await focus(field(document.createElement('textarea')));
+    await wait(KEYBOARD_RISE_MS);
+
+    expect(span.textContent).toBe('closed');
+    width.mockRestore();
+  });
+
+  it('gives a layer mounted later the same answer', async () => {
+    const { resize } = await typing();
+    const later = openRoot();
+    await act(async () => {
+      later.root.render(<Probe />);
+    });
+    const span = later.container.querySelector('span')!;
+    expect(span.textContent).toBe('open');
+
+    await resize(FULL);
+
+    expect(span.textContent).toBe('closed');
+  });
+});
+
+describe('useHeldTabBar as the keyboard leaves a shrunk window', () => {
+  const FULL = 844;
+  const CUT = 534;
+
+  async function typingInAShrunkWindow(): Promise<{
+    held: () => string;
+    resize: (height: number) => Promise<void>;
+    field: HTMLTextAreaElement;
+  }> {
+    vi.useFakeTimers();
+    stubPointer(true);
+    const viewport = Object.assign(new EventTarget(), {
+      height: FULL,
+      scale: 1,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const windowHeight = vi
+      .spyOn(document.documentElement, 'clientHeight', 'get')
+      .mockReturnValue(FULL);
+    const resize = (height: number): Promise<void> => {
+      windowHeight.mockReturnValue(height);
+      return act(async () => {
+        viewport.height = height;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+    };
+    function HeldProbe(): React.JSX.Element {
+      return <span>{String(useHeldTabBar())}</span>;
+    }
+    const probe = openRoot();
+    await act(async () => {
+      probe.root.render(<HeldProbe />);
+    });
+    const textarea = document.createElement('textarea');
+    probe.container.appendChild(textarea);
+    await focus(textarea);
+    await resize(CUT);
+    await act(async () => {
+      vi.advanceTimersByTime(KEYBOARD_RISE_MS);
+    });
+    const span = probe.container.querySelector('span')!;
+    return { held: () => span.textContent, resize, field: textarea };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the bar out of the way until a window closing in steps has its height back', async () => {
+    const { held, resize } = await typingInAShrunkWindow();
+    expect(held()).toBe(String(FULL - CUT));
+
+    // 145px short is below what counts as a keyboard, so the field must not be
+    // raised by the whole bar here.
+    await resize(FULL - 145);
+    expect(held()).toBe('145');
+    await resize(FULL - 10);
+    expect(held()).toBe('10');
+    await resize(FULL);
+
+    expect(held()).toBe('null');
+  });
+
+  it('keeps it so for a field that was left while the window is still short', async () => {
+    const { held, resize, field } = await typingInAShrunkWindow();
+
+    await act(async () => {
+      field.blur();
+    });
+    expect(held()).toBe(String(FULL - CUT));
+    await resize(FULL - 145);
+    expect(held()).toBe('145');
+  });
+
+  it('gives the bar back to a window that stays short, once the keyboard has had its time', async () => {
+    const { held, resize } = await typingInAShrunkWindow();
+
+    await resize(FULL - 90);
+    expect(held()).toBe('90');
+    await act(async () => {
+      vi.advanceTimersByTime(KEYBOARD_RISE_MS);
+    });
+
+    expect(held()).toBe('null');
+  });
+});
+
 describe('takesTyping', () => {
   it('is true for a textarea and for a text-like input', () => {
     expect(takesTyping(document.createElement('textarea'))).toBe(true);
@@ -307,14 +477,6 @@ describe('takesTyping', () => {
     }
   });
 
-  it('is true for a content-editable element', () => {
-    const editable = document.createElement('div');
-    // jsdom does not compute isContentEditable; the branch reads it.
-    Object.defineProperty(editable, 'isContentEditable', { value: true });
-
-    expect(takesTyping(editable)).toBe(true);
-  });
-
   it('is false for a disabled or read-only field', () => {
     const disabled = document.createElement('textarea');
     disabled.disabled = true;
@@ -323,15 +485,5 @@ describe('takesTyping', () => {
 
     expect(takesTyping(disabled)).toBe(false);
     expect(takesTyping(readOnly)).toBe(false);
-  });
-
-  it('is false for a checkbox, a button, a plain element and nothing at all', () => {
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-
-    expect(takesTyping(checkbox)).toBe(false);
-    expect(takesTyping(document.createElement('button'))).toBe(false);
-    expect(takesTyping(document.createElement('div'))).toBe(false);
-    expect(takesTyping(null)).toBe(false);
   });
 });

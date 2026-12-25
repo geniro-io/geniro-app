@@ -11,13 +11,17 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import { BaseException } from '@packages/common';
+import type { FastifyReply } from 'fastify';
 import { ZodResponse } from 'nestjs-zod';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
@@ -27,7 +31,6 @@ import type {
   ArtifactAnswersWire,
   AttachmentDataWire,
   CallMessagesWire,
-  ChatExportWire,
   ChatHistoryWire,
   ChatMetricsWire,
   ChatSearchResult,
@@ -35,10 +38,13 @@ import type {
   ChatTotalsResponse,
   ChatUploadWire,
   ItemWire,
+  LocalFileWire,
   LocalImageWire,
   RunArtifactsWire,
+  RunNotesWire,
   RunOutcomesWire,
   RunProcessesWire,
+  RunReadWire,
   RunSeenWire,
   RunStateWire,
   RunTeamNotesWire,
@@ -53,6 +59,7 @@ import type {
   ThreadOverviewWire,
   ToldMonitorStop,
 } from '../chat.types';
+import { ARCHIVED_CARD_NOT_CLOSED } from '../chat.types';
 import {
   ActionPressDto,
   AnalyzeThreadDto,
@@ -79,18 +86,25 @@ import {
   ItemDto,
   KeepRecommendationsDto,
   ListChatsQueryDto,
+  LocalFileDto,
+  LocalFileQueryDto,
   LocalImageDto,
   LocalImageQueryDto,
+  MarkRunReadDto,
+  MarkRunSeenQueryDto,
   NamedPathsDto,
   NamedPathsResultDto,
   PressActionDto,
   PressSurfaceDto,
   RenameRunDto,
   RetriedDto,
+  RetryChatDto,
   RunArtifactsDto,
   RunDto,
+  RunNotesDto,
   RunOutcomesDto,
   RunProcessesDto,
+  RunReadDto,
   RunSeenDto,
   RunStateDto,
   RunTeamNotesDto,
@@ -115,6 +129,7 @@ import {
   ThreadOverviewQueryDto,
   ToldMonitorStopDto,
   TrustFolderDto,
+  UnarchiveRunQueryDto,
   UpdateChatSettingsDto,
   UploadChatFileDto,
 } from '../dto/chat.dto';
@@ -135,6 +150,7 @@ import { ChatTeamNotesService } from '../services/chat-team-notes.service';
 import { ChatTimelineService } from '../services/chat-timeline.service';
 import { ChatUploadStoreService } from '../services/chat-upload-store.service';
 import { ChatWaterfallService } from '../services/chat-waterfall.service';
+import { LocalFileService } from '../services/local-file.service';
 import { LocalImageService } from '../services/local-image.service';
 import { MonitorStopNotes } from '../services/monitor-stop-notes.service';
 import { RecommendationsApplyService } from '../services/recommendations-apply.service';
@@ -168,6 +184,7 @@ export class ChatController {
     private readonly chatExport: ChatExportService,
     private readonly history: ChatHistoryService,
     private readonly localImages: LocalImageService,
+    private readonly localFiles: LocalFileService,
     private readonly metrics: ChatMetricsService,
     private readonly search: ChatSearchService,
     private readonly namedPaths: RunNamedPathsService,
@@ -274,19 +291,32 @@ export class ChatController {
 
   @Patch(':runId/notes')
   @ApiOperation({ operationId: 'setRunNotes' })
-  @ZodResponse({ status: 200, type: RunDto })
+  @ZodResponse({ status: 200, type: RunNotesDto })
   setNotes(
     @Param('runId') runId: string,
     @Body() dto: SetRunNotesDto,
-  ): Promise<RunWire> {
-    return this.chatService.setNotes(runId, dto.notes);
+  ): Promise<RunNotesWire> {
+    return this.chatService.setNotes(runId, dto.notes, dto.base);
   }
 
   @Post(':runId/seen')
   @ApiOperation({ operationId: 'markRunSeen' })
   @ZodResponse({ status: 200, type: RunSeenDto })
-  markSeen(@Param('runId') runId: string): Promise<RunSeenWire> {
-    return this.chatService.markSeen(runId);
+  markSeen(
+    @Param('runId') runId: string,
+    @Query() query: MarkRunSeenQueryDto,
+  ): Promise<RunSeenWire> {
+    return this.chatService.markSeen(runId, query.attentionAt);
+  }
+
+  @Post(':runId/read')
+  @ApiOperation({ operationId: 'markRunRead' })
+  @ZodResponse({ status: 200, type: RunReadDto })
+  markRead(
+    @Param('runId') runId: string,
+    @Body() dto: MarkRunReadDto,
+  ): Promise<RunReadWire> {
+    return this.chatService.markRead(runId, dto.seq);
   }
 
   @Patch(':runId/settings')
@@ -597,6 +627,7 @@ export class ChatController {
       await this.chatService.sendMessage(runId, message.text, [], {
         clientMessageId: message.clientMessageId,
         storedText: message.storedText,
+        withheld: message.withheld,
       });
     });
   }
@@ -655,9 +686,13 @@ export class ChatController {
    */
   @Get(':runId/export')
   @ApiOperation({ operationId: 'exportChat' })
-  @ZodResponse({ status: 200, type: ChatExportDto })
-  exportChat(@Param('runId') runId: string): Promise<ChatExportWire> {
-    return this.chatExport.export(runId);
+  @ApiOkResponse({ type: ChatExportDto.Output })
+  async exportChat(
+    @Param('runId') runId: string,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    const document = await this.chatExport.export(runId);
+    void reply.type('application/json; charset=utf-8').send(document);
   }
 
   /**
@@ -769,6 +804,7 @@ export class ChatController {
   ): Promise<ItemWire> {
     return this.chatService.sendMessage(runId, dto.text, dto.images, {
       clientMessageId: dto.clientMessageId,
+      resends: dto.resends,
       backgroundWork: dto.backgroundWork,
       waitForAnswer: dto.waitForAnswer,
       pressTrace: dto.pressTrace,
@@ -810,6 +846,24 @@ export class ChatController {
     @Query() query: LocalImageQueryDto,
   ): Promise<LocalImageWire> {
     return this.localImages.read(runId, query.path);
+  }
+
+  /**
+   * A local file a link in the transcript names, for the file viewer: its text
+   * at once inside the run's folders, else only after the user confirms (the
+   * `confirm` token an earlier answer gave). `LocalFileService` holds the rules.
+   */
+  @Get(':runId/file')
+  @ApiOperation({ operationId: 'readLocalFile' })
+  @ZodResponse({ status: 200, type: LocalFileDto })
+  readLocalFile(
+    @Param('runId') runId: string,
+    @Query() query: LocalFileQueryDto,
+  ): Promise<LocalFileWire> {
+    return this.localFiles.readForRun(runId, query.path, {
+      confirm: query.confirm,
+      head: query.head,
+    });
   }
 
   /**
@@ -881,18 +935,19 @@ export class ChatController {
   }
 
   /**
-   * Reopen a failed turn's conversation without replaying its prompt.
-   *
-   * Its own route rather than a flag on `sendChatMessage`: the guarantee that
-   * matters here is that NO prompt goes out, and a route whose name promises a
-   * message would bury that in a branch. 200 rather than 201 for the same
-   * reason `cancel` is — nothing is created that the caller did not have.
+   * Carry a failed turn on: what that turn was sent goes out again, or, when it
+   * was sent nothing and the CLI can, its conversation is reopened. 200 rather
+   * than 201 for the same reason `cancel` is — nothing is created that the
+   * caller did not have. 409 `RETRY_STALE` once the turn finished or was tried.
    */
   @Post(':runId/retry')
   @ApiOperation({ operationId: 'retryChat' })
   @ZodResponse({ status: 200, type: RetriedDto })
-  retry(@Param('runId') runId: string): Promise<{ retried: boolean }> {
-    return this.chatService.retry(runId);
+  retry(
+    @Param('runId') runId: string,
+    @Body() dto: RetryChatDto,
+  ): Promise<{ retried: boolean }> {
+    return this.chatService.retry(runId, dto.seq ?? null);
   }
 
   /**
@@ -930,9 +985,15 @@ export class ChatController {
       this.archiveLessons?.expect(runId, query.lessons);
     }
     try {
-      return await this.chatService.archive(runId);
+      return await this.chatService.archive(runId, query.closeTaskId);
     } catch (err) {
-      this.archiveLessons?.forget(runId);
+      // The thread IS archived then, and its reflection is still owed.
+      if (!(
+        err instanceof BaseException &&
+        err.errorCode === ARCHIVED_CARD_NOT_CLOSED
+      )) {
+        this.archiveLessons?.forget(runId);
+      }
       throw err;
     }
   }
@@ -940,8 +1001,11 @@ export class ChatController {
   @Post(':runId/unarchive')
   @ApiOperation({ operationId: 'unarchiveChat' })
   @ZodResponse({ status: 200, type: RunDto })
-  unarchive(@Param('runId') runId: string): Promise<RunWire> {
-    return this.chatService.unarchive(runId);
+  unarchive(
+    @Param('runId') runId: string,
+    @Query() query: UnarchiveRunQueryDto,
+  ): Promise<RunWire> {
+    return this.chatService.unarchive(runId, query.pinnedPosition);
   }
 
   @Delete(':runId')

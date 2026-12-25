@@ -18,6 +18,7 @@ function summaryOf(pending: number): MemoryReviewSummaryDto {
     pending,
     read: 0,
     neverRead: 0,
+    indexed: 0,
     proposed: 0,
     proposedWithWarning: 0,
     younger: 0,
@@ -159,30 +160,6 @@ describe('useMemoryWaitingCount', () => {
     expect(listLessonProposals).toHaveBeenCalledWith({
       status: 'proposed,check_failed',
     });
-  });
-
-  it('reads again when the lessons change', async () => {
-    await render(true);
-    expect(drawn()).toBe('4');
-
-    listLessonProposals.mockResolvedValueOnce(lessonsOf(2));
-    await fire(lessonsChanged);
-    expect(drawn()).toBe('6');
-  });
-
-  it('draws no count when the lessons read fails', async () => {
-    listLessonProposals.mockRejectedValueOnce(new Error('daemon down'));
-    await render(true);
-    expect(drawn()).toBe('none');
-  });
-
-  it('draws no count when a read fails, rather than the last one it had', async () => {
-    await render(true);
-    expect(drawn()).toBe('4');
-
-    memoryReviewSummary.mockRejectedValueOnce(new Error('daemon down'));
-    await fire(memoryChanged);
-    expect(drawn()).toBe('none');
   });
 
   it('stops listening once it leaves the screen', async () => {

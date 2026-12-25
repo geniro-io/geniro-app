@@ -53,6 +53,10 @@ import type {
   SendMessageDto,
   SendReviewDto,
   SetPoolMemberResultDto,
+  SetRunMemberAutoCompactDto,
+  SetRunMemberAutoCompactResultDto,
+  SetRunMemberSettingsDto,
+  SetRunMemberSettingsResultDto,
   SetTeamRunPoolMemberDto,
   StageMoveResultDto,
   StalledCallSettledDto,
@@ -72,6 +76,7 @@ import type {
   TeamSummaryDto,
   ThreadAnalysisDto,
   TrustFolderDto,
+  UnreadableTeamDto,
   UploadTeamAvatarDto,
 } from '../models/index';
 
@@ -195,6 +200,8 @@ export interface TeamsApiListTeamRunsRequest {
     scope?: ListTeamRunsScopeEnum;
     limit?: number;
     beforeCreatedAt?: string;
+    order?: ListTeamRunsOrderEnum;
+    beforeActivityAt?: string;
     beforeId?: string;
     runId?: string;
     includeSystem?: ListTeamRunsIncludeSystemEnum;
@@ -283,6 +290,18 @@ export interface TeamsApiSendTeamReviewRequest {
 export interface TeamsApiSendTeamRunMessageRequest {
     runId: string;
     sendMessageDto: SendMessageDto;
+}
+
+export interface TeamsApiSetTeamRunMemberAutoCompactRequest {
+    runId: string;
+    memberId: string;
+    setRunMemberAutoCompactDto: SetRunMemberAutoCompactDto;
+}
+
+export interface TeamsApiSetTeamRunMemberSettingsRequest {
+    runId: string;
+    memberId: string;
+    setRunMemberSettingsDto: SetRunMemberSettingsDto;
 }
 
 export interface TeamsApiSetTeamRunPoolMemberRequest {
@@ -699,6 +718,10 @@ export class TeamsApi extends runtime.BaseAPI {
 
         const queryParameters: any = {};
 
+        if (requestParameters['slug'] != null) {
+            queryParameters['slug'] = requestParameters['slug'];
+        }
+
         if (requestParameters['memories'] != null) {
             queryParameters['memories'] = requestParameters['memories'];
         }
@@ -718,8 +741,7 @@ export class TeamsApi extends runtime.BaseAPI {
             }
         }
 
-        let urlPath = `/v1/teams/{slug}`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+        let urlPath = `/v1/teams`;
 
         const response = await this.request({
             path: urlPath,
@@ -1644,6 +1666,14 @@ export class TeamsApi extends runtime.BaseAPI {
             queryParameters['beforeCreatedAt'] = requestParameters['beforeCreatedAt'];
         }
 
+        if (requestParameters['order'] != null) {
+            queryParameters['order'] = requestParameters['order'];
+        }
+
+        if (requestParameters['beforeActivityAt'] != null) {
+            queryParameters['beforeActivityAt'] = requestParameters['beforeActivityAt'];
+        }
+
         if (requestParameters['beforeId'] != null) {
             queryParameters['beforeId'] = requestParameters['beforeId'];
         }
@@ -1729,6 +1759,43 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async listTeams(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<TeamSummaryDto>> {
         const response = await this.listTeamsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listUnreadableTeamsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<UnreadableTeamDto>>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/unreadable`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listUnreadableTeams(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<UnreadableTeamDto>> {
+        const response = await this.listUnreadableTeamsRaw(initOverrides);
         return await response.value();
     }
 
@@ -2600,6 +2667,132 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async setTeamRunMemberAutoCompactRaw(requestParameters: TeamsApiSetTeamRunMemberAutoCompactRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SetRunMemberAutoCompactResultDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling setTeamRunMemberAutoCompact().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling setTeamRunMemberAutoCompact().'
+            );
+        }
+
+        if (requestParameters['setRunMemberAutoCompactDto'] == null) {
+            throw new runtime.RequiredError(
+                'setRunMemberAutoCompactDto',
+                'Required parameter "setRunMemberAutoCompactDto" was null or undefined when calling setTeamRunMemberAutoCompact().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/members/{memberId}/auto-compact`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['setRunMemberAutoCompactDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberAutoCompact(requestParameters: TeamsApiSetTeamRunMemberAutoCompactRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SetRunMemberAutoCompactResultDto> {
+        const response = await this.setTeamRunMemberAutoCompactRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberSettingsRaw(requestParameters: TeamsApiSetTeamRunMemberSettingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SetRunMemberSettingsResultDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling setTeamRunMemberSettings().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling setTeamRunMemberSettings().'
+            );
+        }
+
+        if (requestParameters['setRunMemberSettingsDto'] == null) {
+            throw new runtime.RequiredError(
+                'setRunMemberSettingsDto',
+                'Required parameter "setRunMemberSettingsDto" was null or undefined when calling setTeamRunMemberSettings().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/members/{memberId}/settings`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['setRunMemberSettingsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberSettings(requestParameters: TeamsApiSetTeamRunMemberSettingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SetRunMemberSettingsResultDto> {
+        const response = await this.setTeamRunMemberSettingsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async setTeamRunPoolMemberRaw(requestParameters: TeamsApiSetTeamRunPoolMemberRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SetPoolMemberResultDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -3022,6 +3215,14 @@ export const ListTeamRunsScopeEnum = {
     Archived: 'archived'
 } as const;
 export type ListTeamRunsScopeEnum = typeof ListTeamRunsScopeEnum[keyof typeof ListTeamRunsScopeEnum];
+/**
+ * @export
+ */
+export const ListTeamRunsOrderEnum = {
+    Created: 'created',
+    Activity: 'activity'
+} as const;
+export type ListTeamRunsOrderEnum = typeof ListTeamRunsOrderEnum[keyof typeof ListTeamRunsOrderEnum];
 /**
  * @export
  */

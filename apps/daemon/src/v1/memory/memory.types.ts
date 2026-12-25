@@ -44,7 +44,10 @@ export type MemoryActorKind = (typeof MEMORY_ACTOR_KINDS)[number];
 export const MEMORY_HANDLE_PATTERN = /^m?(\d{1,9})$/i;
 
 export const MEMORY_BODY_MAX_BYTES = 8192;
-export const MEMORY_TITLE_MAX_CHARS = 120;
+/** The longest title an entry takes; a saver is asked for the shorter {@link MEMORY_TITLE_SHOWN_CHARS}. */
+export const MEMORY_TITLE_MAX_CHARS = 160;
+/** How much of a title a list shows. TWIN: `apps/ui/src/renderer/components/memory-row-text.ts`. */
+export const MEMORY_TITLE_SHOWN_CHARS = 120;
 export const MEMORY_SEARCH_MAX = 10;
 /** Text matches a search reranks by its marks, use and scope before its limit cuts the list. */
 export const MEMORY_SEARCH_CANDIDATES = 50;
@@ -577,6 +580,8 @@ export type MemoryForgetBatchList = z.infer<typeof MemoryForgetBatchListSchema>;
 
 export const MemoryReviewSummarySchema = z.object({
   active: z.number().int(),
+  /** Active entries a memory index may list, in any scope; the rest are found by search only. */
+  indexed: z.number().int(),
   pending: z.number().int(),
   /** Active entries an agent ever read. */
   read: z.number().int(),
@@ -630,6 +635,12 @@ export type MemoryPurgeResult = z.infer<typeof MemoryPurgeResultSchema>;
 
 export const MemoryForgetBatchRequestSchema = z.object({
   ids: z.array(z.string().min(1).max(200)).min(1).max(MEMORY_FORGET_BATCH_MAX),
+  includeKept: z
+    .boolean()
+    .optional()
+    .describe(
+      'Forget an entry the user keeps too: set when the user pressed Forget on that very entry. Otherwise a kept entry is skipped.',
+    ),
 });
 export type MemoryForgetBatchRequest = z.infer<
   typeof MemoryForgetBatchRequestSchema
@@ -639,7 +650,7 @@ export const MemoryForgetBatchResultSchema = z.object({
   /** Null when nothing was forgotten. */
   batchId: z.string().nullable(),
   forgotten: z.number().int(),
-  /** Entries left as they were: gone, or already forgotten meanwhile. */
+  /** Entries left as they were: gone, already forgotten, or kept by the user. */
   skipped: z.array(
     z.object({
       id: z.string(),
@@ -959,16 +970,12 @@ export const MemoryFindingListSchema = z.object({
 export type MemoryFindingList = z.infer<typeof MemoryFindingListSchema>;
 
 /** Entries to merge into one new entry of the user's, with its text as the user saved it. */
-export const MemoryMergeRequestSchema = MemoryTextFieldsSchema.omit({
-  notDuplicateOf: true,
-})
-  .extend({
-    sourceIds: z
-      .array(z.string().min(1).max(200))
-      .min(2)
-      .max(MEMORY_MERGE_SOURCES_MAX),
-  })
-  .refine(notBothScopes, NOT_BOTH_SCOPES);
+export const MemoryMergeRequestSchema = MemoryTextFieldsSchema.extend({
+  sourceIds: z
+    .array(z.string().min(1).max(200))
+    .min(2)
+    .max(MEMORY_MERGE_SOURCES_MAX),
+}).refine(notBothScopes, NOT_BOTH_SCOPES);
 export type MemoryMergeRequest = z.infer<typeof MemoryMergeRequestSchema>;
 
 export const MemoryMergeResultSchema = z.object({

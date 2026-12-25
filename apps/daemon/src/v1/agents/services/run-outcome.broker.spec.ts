@@ -15,6 +15,7 @@ import { readRunOutcomes } from '../utils/run-outcomes';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import type { ChatArtifactsService } from './chat-artifacts.service';
+import { GoalWritersBroker } from './goal-writers.broker';
 import type { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeBroker, type RunOutcomeSink } from './run-outcome.broker';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
@@ -33,6 +34,7 @@ type RunColumns = Pick<
 
 interface Harness {
   broker: RunOutcomeBroker;
+  goalWriters: GoalWritersBroker;
   rows: { memberId: string | null; kind: string; payload: RunOutcomePayload }[];
   run: RunColumns | null;
   /** Each announce asked of the capture pass: the column as it stood then. */
@@ -53,6 +55,7 @@ interface Harness {
 function setUp(): Harness {
   const harness: Harness = {
     broker: undefined as unknown as RunOutcomeBroker,
+    goalWriters: new GoalWritersBroker(),
     rows: [],
     run: {
       teamId: 'dev-team',
@@ -154,6 +157,7 @@ function setUp(): Harness {
         };
       },
     } as unknown as ChatArtifactsService,
+    harness.goalWriters,
   );
   return harness;
 }
@@ -212,6 +216,7 @@ describe('RunOutcomeBroker', () => {
       status: 'recorded',
       seq: 101,
       questionsAsked: 0,
+      reviewRounds: 2,
     });
     expect(harness.rows).toEqual([
       {
@@ -231,6 +236,38 @@ describe('RunOutcomeBroker', () => {
           conversationId: null,
         },
       },
+    ]);
+  });
+
+  it('records a pull request with no review count, and a later call with one adds it', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'manager', sinkFor(harness));
+    const record = (reviewRounds: number | null) =>
+      harness.broker.record('run-1', 'manager', 'manager', {
+        ...INPUT,
+        acceptance: 'accepted',
+        reviewRounds,
+      });
+
+    expect(await record(null)).toMatchObject({
+      status: 'recorded',
+      reviewRounds: null,
+    });
+    expect(
+      readRunOutcomes(harness.run?.runOutcomes).get('acme/platform#87'),
+    ).toMatchObject({ acceptance: 'accepted', reviewRounds: null });
+    expect(await record(2)).toMatchObject({
+      status: 'recorded',
+      reviewRounds: 2,
+    });
+    // A later call that leaves it out keeps the number already measured.
+    expect(await record(null)).toMatchObject({
+      status: 'unchanged',
+      reviewRounds: 2,
+    });
+    expect(harness.rows.map((row) => row.payload.reviewRounds)).toEqual([
+      null,
+      2,
     ]);
   });
 
@@ -266,23 +303,14 @@ describe('RunOutcomeBroker', () => {
       reviewRounds: 1,
     });
 
-    expect(repeat).toEqual({ status: 'unchanged', seq: 101 });
+    expect(repeat).toEqual({
+      status: 'unchanged',
+      seq: 101,
+      reviewRounds: 0,
+    });
     expect(harness.announced.length).toBe(announcedBefore + 1);
     expect(changed).toMatchObject({ status: 'recorded', seq: 102 });
     expect(harness.rows.map((row) => row.payload.reviewRounds)).toEqual([0, 1]);
-  });
-
-  it('records a call that changes the draft state alone', async () => {
-    const harness = setUp();
-    harness.broker.register('run-1', 'manager', sinkFor(harness));
-    await harness.broker.record('run-1', 'manager', 'manager', INPUT);
-
-    expect(
-      await harness.broker.record('run-1', 'manager', 'manager', {
-        ...INPUT,
-        draft: false,
-      }),
-    ).toMatchObject({ status: 'recorded', seq: 102 });
   });
 
   it('judges a repeat by the newest row, not by a pull-request column whose write failed', async () => {
@@ -319,7 +347,7 @@ describe('RunOutcomeBroker', () => {
 
     expect(
       await harness.broker.record('run-1', 'manager', 'manager', changed),
-    ).toEqual({ status: 'unchanged', seq: 102 });
+    ).toEqual({ status: 'unchanged', seq: 102, reviewRounds: 0 });
     expect(harness.rows).toHaveLength(2);
     expect(
       readRunOutcomes(harness.run?.runOutcomes).get('acme/platform#87'),
@@ -464,7 +492,11 @@ describe('RunOutcomeBroker', () => {
     });
 
     expect(first).toMatchObject({ status: 'recorded', seq: 101 });
-    expect(repeat).toEqual({ status: 'unchanged', seq: 101 });
+    expect(repeat).toEqual({
+      status: 'unchanged',
+      seq: 101,
+      reviewRounds: 0,
+    });
     expect(harness.rows[0]?.payload).toMatchObject({
       prOwner: 'acme/team',
       prRepo: 'web',
@@ -474,22 +506,6 @@ describe('RunOutcomeBroker', () => {
     expect([...readRunOutcomes(harness.run?.runOutcomes).keys()]).toEqual([
       'gitlab.example.com/acme/team/web!42',
     ]);
-  });
-
-  it('names a merge request with its own sign when the number disagrees with the URL', async () => {
-    const harness = setUp();
-    harness.broker.register('run-1', 'manager', sinkFor(harness));
-
-    const outcome = await harness.broker.record('run-1', 'manager', 'manager', {
-      ...INPUT,
-      prNumber: 7,
-      prUrl: 'https://gitlab.com/acme/web/-/merge_requests/42',
-    });
-
-    expect(outcome).toEqual({
-      status: 'refused',
-      reason: 'pr_number 7 does not match pr_url, which names !42',
-    });
   });
 
   it('keeps the newest outcome per pull request on the run and announces it on the list', async () => {
@@ -889,20 +905,6 @@ describe('RunOutcomeBroker — how the thread ended', () => {
     expect(harness.rows).toHaveLength(0);
   });
 
-  it('reads no page listing when the call names no main page', async () => {
-    const harness = setUp();
-    harness.broker.register('run-1', 'agent', sinkFor(harness));
-
-    await harness.broker.recordThread('run-1', 'agent', 'agent', {
-      kind: 'success',
-      summary: 'Done.',
-      needsYou: '',
-      mainPage: null,
-    });
-
-    expect(harness.listingReads).toBe(0);
-  });
-
   it('leaves out a main page the thread never published and says so', async () => {
     const harness = setUp();
     harness.pages = ['plan-1'];
@@ -968,7 +970,7 @@ describe('RunOutcomeBroker — the answer mark', () => {
     });
   });
 
-  it('refuses a conversation that answers a call, writing nothing', async () => {
+  it('answers a conversation that answers a call that nothing needs marking, writing nothing', async () => {
     const harness = setUp();
     harness.broker.register('run-1', 'reviewer', sinkFor(harness));
 
@@ -979,7 +981,7 @@ describe('RunOutcomeBroker — the answer mark', () => {
       'final',
     );
 
-    expect(marked).toMatchObject({ status: 'refused' });
+    expect(marked).toEqual({ status: 'in-call' });
     expect(harness.rows).toHaveLength(0);
   });
 
@@ -989,5 +991,186 @@ describe('RunOutcomeBroker — the answer mark', () => {
     expect(
       await harness.broker.markAnswer('run-1', 'agent', 'agent', 'final'),
     ).toMatchObject({ status: 'unavailable' });
+  });
+});
+
+describe('RunOutcomeBroker — a success while goals stand open', () => {
+  const goal = (
+    id: string,
+    status: 'open' | 'achieved' | 'not_achieved' | 'dropped',
+    text = `Goal ${id}`,
+  ) => ({
+    id,
+    text,
+    source: 'agent' as const,
+    status,
+    evidence: status === 'open' ? null : 'done',
+    memberId: null,
+    createdAt: '2026-12-04T10:00:00.000Z',
+    closedAt: status === 'open' ? null : '2026-12-04T11:00:00.000Z',
+  });
+  const SUCCESS = {
+    kind: 'success' as const,
+    summary: 'Everything on the board is merged.',
+    needsYou: null,
+    mainPage: null,
+  };
+
+  /** A team run whose lead writes the goals, and a goals column holding these. */
+  function leadRun(...goals: ReturnType<typeof goal>[]): Harness {
+    const harness = setUp();
+    harness.run!.goals = goals.length === 0 ? null : JSON.stringify(goals);
+    harness.broker.register('run-1', 'lead', sinkFor(harness));
+    harness.goalWriters.register(
+      'run-1',
+      'lead',
+      { runId: 'run-1' },
+      { offeredTo: (conversationId) => conversationId === null },
+    );
+    return harness;
+  }
+
+  const recordSuccess = (harness: Harness, caller = 'lead') =>
+    harness.broker.recordThread('run-1', 'lead', caller, SUCCESS);
+
+  it('refuses the lead, naming every open goal and what to do with each, and writes nothing', async () => {
+    const harness = leadRun(
+      goal('g1', 'open', 'Cover the whole board'),
+      goal('g2', 'open'),
+      goal('g3', 'achieved'),
+      goal('g4', 'open'),
+    );
+
+    const outcome = await recordSuccess(harness);
+
+    expect(outcome).toMatchObject({ status: 'refused' });
+    const reason = (outcome as { reason: string }).reason;
+    expect(reason).toContain('g1 ("Cover the whole board")');
+    expect(reason).toContain('g2 ("Goal g2")');
+    expect(reason).toContain('g4 ("Goal g4")');
+    expect(reason).not.toContain('g3');
+    expect(reason).toContain('achieved with the evidence');
+    expect(reason).toContain('dropped');
+    expect(reason).toContain('not_achieved with the reason');
+    expect(reason).toContain('closes none of them for you');
+    expect(harness.rows).toEqual([]);
+    expect(harness.run!.threadOutcome).toBeNull();
+  });
+
+  it('refuses the same success again once a goal was reopened, never answering it as unchanged', async () => {
+    const harness = leadRun(goal('g1', 'achieved'));
+    expect(await recordSuccess(harness)).toMatchObject({ status: 'recorded' });
+    const standing = harness.run!.threadOutcome;
+    const rows = harness.rows.length;
+    harness.run!.goals = JSON.stringify([goal('g1', 'open')]);
+
+    const again = await recordSuccess(harness);
+
+    expect(again).toMatchObject({ status: 'refused' });
+    expect((again as { reason: string }).reason).toContain('g1');
+    expect(harness.rows).toHaveLength(rows);
+    expect(harness.run!.threadOutcome).toBe(standing);
+  });
+
+  it('leaves every goal exactly as it was', async () => {
+    const harness = leadRun(goal('g1', 'open'), goal('g2', 'open'));
+    const before = harness.run!.goals;
+
+    await recordSuccess(harness);
+
+    expect(harness.run!.goals).toBe(before);
+  });
+
+  it('refuses again while they stay open, and records once each is closed', async () => {
+    const harness = leadRun(goal('g1', 'open'), goal('g2', 'open'));
+    expect(await recordSuccess(harness)).toMatchObject({ status: 'refused' });
+    expect(await recordSuccess(harness)).toMatchObject({ status: 'refused' });
+
+    harness.run!.goals = JSON.stringify([
+      goal('g1', 'achieved'),
+      goal('g2', 'dropped'),
+    ]);
+
+    expect(await recordSuccess(harness)).toEqual({
+      status: 'recorded',
+      seq: 101,
+    });
+    expect(harness.rows.map((row) => row.kind)).toEqual(['thread_outcome']);
+  });
+
+  it('names a goal closed not_achieved as reconciled, leaving the divergence to be shown', async () => {
+    const harness = leadRun(goal('g1', 'not_achieved'));
+
+    expect(await recordSuccess(harness)).toEqual({
+      status: 'recorded',
+      seq: 101,
+    });
+  });
+
+  it('records a success when the run has no goals', async () => {
+    const harness = leadRun();
+
+    expect(await recordSuccess(harness)).toEqual({
+      status: 'recorded',
+      seq: 101,
+    });
+  });
+
+  it.each(['partial', 'failed', 'abandoned'] as const)(
+    'records %s with goals open',
+    async (kind) => {
+      const harness = leadRun(goal('g1', 'open'));
+
+      expect(
+        await harness.broker.recordThread('run-1', 'lead', 'lead', {
+          ...SUCCESS,
+          kind,
+        }),
+      ).toEqual({ status: 'recorded', seq: 101 });
+    },
+  );
+
+  it('marks an answer alone with goals open', async () => {
+    const harness = leadRun(goal('g1', 'open'));
+
+    expect(
+      await harness.broker.markAnswer('run-1', 'lead', 'lead', 'final'),
+    ).toEqual({ status: 'recorded', seq: 101 });
+  });
+
+  it('does not hold a member that cannot close goals', async () => {
+    const harness = leadRun(goal('g1', 'open'));
+    harness.broker.register('run-1', 'builder', sinkFor(harness));
+    harness.goalWriters.register(
+      'run-1',
+      'builder',
+      { runId: 'run-1' },
+      {
+        offeredTo: () => false,
+      },
+    );
+
+    expect(
+      await harness.broker.recordThread('run-1', 'builder', 'builder', SUCCESS),
+    ).toMatchObject({ status: 'recorded' });
+  });
+
+  it('does not hold the lead while it answers a call in another conversation', async () => {
+    const harness = leadRun(goal('g1', 'open'));
+
+    expect(await recordSuccess(harness, 'lead/chat-2')).toMatchObject({
+      status: 'recorded',
+    });
+  });
+
+  it('does not hold a chat, whose agent registers no goal writer', async () => {
+    const harness = setUp();
+    harness.run!.teamId = null;
+    harness.run!.goals = JSON.stringify([goal('g1', 'open')]);
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', SUCCESS),
+    ).toEqual({ status: 'recorded', seq: 101 });
   });
 });

@@ -60,7 +60,13 @@ export function RunOutcomeRow({
   const recorded = recordedAt === null ? '' : formatDateTime(recordedAt);
   const facts: { label: string; value: string }[] = [
     { label: 'Status', value: words.draft },
-    { label: 'Review rounds', value: String(outcome.reviewRounds) },
+    {
+      label: 'Review rounds',
+      value:
+        outcome.reviewRounds === null
+          ? 'Not measured'
+          : String(outcome.reviewRounds),
+    },
     { label: 'Questions asked', value: String(outcome.questionsAsked) },
     ...(recorded === '' ? [] : [{ label: 'Recorded', value: recorded }]),
   ];

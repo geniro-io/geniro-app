@@ -30,6 +30,7 @@ import {
   pullRequestRefOf,
 } from '../../agents/utils/pull-request-ref';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
+import { relayTargetOf } from '../../agents/utils/thread-question-relay';
 import {
   ANSWERABILITY_KINDS,
   unansweredRequests,
@@ -47,6 +48,7 @@ import {
   finishCarriesAttention,
   finishKeyHash,
   finishKeyOf,
+  lastAskedAt,
   outcomeClosedBy,
 } from '../utils/finish-key';
 import type { ManagerAnnounced } from '../utils/manager-announced';
@@ -585,8 +587,8 @@ export class CommandCenterNotifyService
   }
 
   /**
-   * Whether the user dismissed the thread after it last finished, so its card
-   * stays put away even when this build names that finish by another key.
+   * Whether the user dismissed the thread after it last asked for them, so its
+   * card stays put away even when this build names that finish by another key.
    */
   private async dismissedSinceFinish(
     managerRunId: string,
@@ -594,10 +596,11 @@ export class CommandCenterNotifyService
     em: EntityManager,
   ): Promise<boolean> {
     const dismissal = await this.dismissals.of(managerRunId, run.id, em);
+    const askedAt = lastAskedAt(run);
     return (
       dismissal !== null &&
-      typeof run.attentionAt === 'string' &&
-      dismissal.dismissedAt.getTime() >= Date.parse(run.attentionAt)
+      askedAt !== null &&
+      dismissal.dismissedAt.getTime() >= Date.parse(askedAt)
     );
   }
 
@@ -692,7 +695,6 @@ export class CommandCenterNotifyService
       };
       const input: ThreadQuestionCardInput = {
         threadRunId: run.id,
-        threadIsTeam: run.teamId !== null,
         threadRequestId: entry.requestId,
         handle,
         threadTitle: run.title ?? UNTITLED_THREAD,
@@ -852,16 +854,4 @@ function restoreShown(
 
 function relayKey(threadRunId: string, requestId: string): string {
   return `${threadRunId}\n${requestId}`;
-}
-
-/** The thread and request a relayed card's stored `input` answers, or null when it names none. */
-function relayTargetOf(
-  input: unknown,
-): Pick<Relay, 'threadRunId' | 'threadRequestId'> | null {
-  const record = asRecord(input);
-  const threadRunId = record?.threadRunId;
-  const threadRequestId = record?.threadRequestId;
-  return typeof threadRunId === 'string' && typeof threadRequestId === 'string'
-    ? { threadRunId, threadRequestId }
-    : null;
 }

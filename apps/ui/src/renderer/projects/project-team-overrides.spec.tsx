@@ -63,6 +63,7 @@ function Scoped({
             projectName={projectName}
             projectFolder={projectFolder}
             apis={scope.apis}
+            picker={null}
             onOpenTeam={onOpenTeam}
           />
         )
@@ -238,7 +239,7 @@ async function mountWith(
   await act(async () => {
     container!
       .querySelector<HTMLButtonElement>(
-        '[data-slot="member-row"] button[aria-label^="Open "]',
+        '[data-slot="person-card"] button[aria-label^="Open "]',
       )!
       .click();
   });
@@ -265,6 +266,13 @@ async function typeInBlock(blockId: string, text: string): Promise<void> {
   });
 }
 
+async function openView(view: string): Promise<void> {
+  await act(async () =>
+    sheet!.querySelector<HTMLButtonElement>(`[data-view="${view}"]`)!.click(),
+  );
+  await settle();
+}
+
 const button = (label: string): HTMLButtonElement | undefined =>
   [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
     (candidate) =>
@@ -287,6 +295,7 @@ const savedLead = (): unknown =>
 describe('ProjectTeamOverrides — the MCP allow list', () => {
   it('overrides a team without a list with the servers that load now', async () => {
     await mountWith({}, {});
+    await openView('tools');
     await press('Only picked');
     expect(savedLead()).toEqual({ mcpAllowed: ['codegraph', 'linear'] });
   });
@@ -309,6 +318,7 @@ describe('ProjectTeamOverrides — the MCP allow list', () => {
     );
     await mountWith({ mcpAllowed: ['codegraph'] }, {});
 
+    await openView('tools');
     expect(agentsApi.listAgentMcpServers).toHaveBeenCalledWith(
       expect.objectContaining({ agent: 'claude', cwd: '/work/billing' }),
       expect.anything(),
@@ -319,41 +329,17 @@ describe('ProjectTeamOverrides — the MCP allow list', () => {
 
   it('overrides the team’s list with null for every server in this project', async () => {
     await mountWith({ mcpAllowed: ['codegraph'] }, {});
+    await openView('tools');
     expect(document.body.textContent).toContain('Only picked');
     await press('All');
     expect(savedLead()).toEqual({ mcpAllowed: null });
   });
-
-  it('marks an override, names the team’s value and resets to the team’s list', async () => {
-    await mountWith(
-      { mcpAllowed: ['codegraph'] },
-      { members: { lead: { mcpAllowed: null } } },
-    );
-    expect(document.body.textContent).toContain('Team: only codegraph');
-    await press('Reset Loads to the team');
-    expect(savedLead()).toBeUndefined();
-  });
 });
 
 describe('ProjectTeamOverrides — the member sheet in project mode', () => {
-  it('reads the team’s role and instructions, and edits only the extra instructions for the project', async () => {
-    await mountWith({ role: 'Reviews code.', instructions: 'Be brief.' }, {});
-    expect(sheet!.querySelector('#member-name')).toBeNull();
-    expect(sheet!.textContent).toContain('Reviews code.');
-    expect(sheet!.textContent).toContain('Extra for Billing API');
-    expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
-    expect(
-      [
-        ...sheet!.querySelectorAll<HTMLButtonElement>(
-          '[data-slot="member-sheet-jumps"] button',
-        ),
-      ].map((jump) => jump.textContent),
-    ).toEqual(['Runs on', 'Instructions', 'Tools', 'Results']);
-    expect(sheet!.querySelector('[data-section="results"]')).not.toBeNull();
-  });
-
   it('keeps the extra instructions typed while the overlay is read back after a chat turn', async () => {
     await mountWith({}, {});
+    await openView('extra');
     const reread = Promise.withResolvers<ReturnType<typeof overlayWire>>();
     teamsApi.getTeamOverlay.mockImplementationOnce(() => reread.promise);
     await act(async () => {
@@ -402,6 +388,32 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     });
   });
 
+  it('reopens the extra instructions on what was saved, so typing again does not bring back older text', async () => {
+    await mountWith(
+      {},
+      { members: { lead: { extraInstructions: 'Use CI.' } } },
+    );
+    await openView('extra');
+    const field = (): HTMLTextAreaElement =>
+      sheet!.querySelector<HTMLTextAreaElement>(
+        '#member-project-instructions',
+      )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field(), 'Use CI. Then deploy.');
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await settle();
+    expect(savedLead()).toEqual({ extraInstructions: 'Use CI. Then deploy.' });
+
+    await press('Back to Lead');
+    await openView('extra');
+
+    expect(field().value).toBe('Use CI. Then deploy.');
+  });
+
   it('writes a project-only block’s text typed just before the page is left', async () => {
     await mountWith(
       {},
@@ -435,6 +447,7 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
 
   it('writes the extra instructions typed just before the page is left, though the pause never came', async () => {
     await mountWith({}, {});
+    await openView('extra');
     const field = sheet!.querySelector<HTMLTextAreaElement>(
       '#member-project-instructions',
     )!;
@@ -459,18 +472,50 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
   });
 });
 
-describe('ProjectTeamOverrides — before the team is read', () => {
-  it('names what loads while the team and its overlay are unanswered', async () => {
-    teamsApi.getTeam.mockReturnValue(
-      new Promise(() => {
-        // never settles
-      }),
-    );
-    teamsApi.getTeamOverlay.mockReturnValue(
-      new Promise(() => {
-        // never settles
-      }),
-    );
+describe('ProjectTeamOverrides — comparing with the team', () => {
+  const CREW = {
+    name: 'Crew',
+    members: [
+      {
+        id: 'lead',
+        name: 'Lead',
+        agent: 'claude',
+        approval: 'auto',
+        model: 'opus',
+        pool: [{ agent: 'claude' }, { agent: 'codex' }],
+      },
+      { id: 'qa', name: 'QA', agent: 'claude', approval: 'auto' },
+      { id: 'docs', name: 'Docs', agent: 'claude', approval: 'auto' },
+    ],
+    triggers: [{ kind: 'first-message', member: 'lead' }],
+    instructionBlocks: [],
+  };
+  const OVERLAY = {
+    members: {
+      lead: { settings: { model: 'sonnet' }, extraInstructions: 'Use CI.' },
+      qa: { settings: { effort: 'max' } },
+      docs: { extraInstructions: 'Short pages.' },
+    },
+    instructionBlocks: [
+      { id: 'ob1', title: 'Billing', text: 'Ledger', audience: 'everyone' },
+    ],
+  };
+
+  async function openCompare(
+    overlay: Record<string, unknown> = OVERLAY,
+    qa: Record<string, unknown> = {},
+  ): Promise<void> {
+    teamsApi.getTeam.mockResolvedValue({
+      slug: 'crew',
+      hash: 'team-1',
+      team: {
+        ...CREW,
+        members: CREW.members.map((member) =>
+          member.id === 'qa' ? { ...member, ...qa } : member,
+        ),
+      },
+    });
+    teamsApi.getTeamOverlay.mockResolvedValue(overlayWire(overlay));
     container = document.createElement('div');
     sheet = document.createElement('div');
     document.body.append(container, sheet);
@@ -492,11 +537,193 @@ describe('ProjectTeamOverrides — before the team is read', () => {
         </ProjectPageSlotsContext.Provider>,
       );
     });
+    await settle();
+    await press('Compare with team');
+  }
 
+  async function confirm(label: string): Promise<void> {
+    const press = [...document.body.querySelectorAll('button')].find(
+      (candidate) => candidate.textContent === label,
+    );
+    await act(async () => press!.click());
+    await settle();
+  }
+
+  const rows = (): Element[] => [
+    ...document.body.querySelectorAll('[data-slot="compare-row"]'),
+  ];
+  const saved = (): unknown =>
+    (
+      teamsApi.saveTeamOverlay.mock.lastCall![0] as {
+        saveTeamOverlayDto: { overlay: unknown };
+      }
+    ).saveTeamOverlayDto.overlay;
+
+  it('writes the effort every Claude member takes with a capital letter', async () => {
+    await openCompare({ allMembers: { claude: { effort: 'high' } } });
+
+    expect(rows()[0]!.textContent).toContain('members');
+    expect(rows()[0]!.textContent).toContain('High');
+  });
+
+  it('draws each member once, whatever backups they have', async () => {
+    await openCompare();
     expect(
-      container.querySelector('[data-slot="loading-state"]'),
-    ).not.toBeNull();
-    expect(container.textContent).toContain('Loading the team…');
+      [
+        ...container!.querySelectorAll(
+          '[data-slot="person-card"] button[aria-label^="Open "]',
+        ),
+      ].map((card) => card.getAttribute('aria-label')),
+    ).toEqual(['Open Lead', 'Open QA', 'Open Docs']);
+  });
+
+  it('names the project’s own instruction blocks, though every setting is the team’s', async () => {
+    await openCompare({ instructionBlocks: OVERLAY.instructionBlocks });
+    expect(
+      document.body.querySelector('[data-slot="compare-same"]'),
+    ).toBeNull();
+    expect(rows()).toHaveLength(1);
+    expect(button('Reset all to team')).toBeUndefined();
+  });
+
+  const changesOf = (row: number): string[] =>
+    [...rows()[row]!.querySelectorAll('[aria-label="becomes"]')].map(
+      (arrow) =>
+        `${arrow.previousElementSibling!.textContent} → ${arrow.nextElementSibling!.textContent}`,
+    );
+
+  it('names every setting a reset drops, on another CLI and model too', async () => {
+    await openCompare({
+      members: {
+        lead: {
+          settings: {
+            agent: 'codex',
+            model: 'gpt-6',
+            effort: 'high',
+            contextWindow: '1M',
+            configDir: '/home/me/.codex-work',
+            autoCompactPercent: 70,
+            modelParameters: { fastMode: 'true' },
+          },
+        },
+      },
+    });
+
+    expect(rows()).toHaveLength(1);
+    expect(changesOf(0)).toEqual([
+      'claude · opus → codex · gpt-6',
+      'Default effort → High',
+      'Default window → 1M',
+      'Default fast mode → Fast mode on',
+      'Default profile → .codex-work',
+      'Auto-compact off → Auto-compact 70%',
+    ]);
+  });
+
+  const backupsOf = (row: number): string[] =>
+    [...rows()[row]!.querySelectorAll('[data-slot="compare-backup"]')].map(
+      (backup) => backup.textContent,
+    );
+
+  it('names what an added and a dropped backup run and set for themselves, so a reset loses nothing unseen', async () => {
+    await openCompare(
+      {
+        members: {
+          qa: {
+            pool: [
+              {
+                agent: 'claude',
+                model: 'haiku',
+                effort: 'high',
+                configDir: '/home/me/.claude-work',
+                autoCompactPercent: 70,
+                modelParameters: { codeMode: 'true' },
+              },
+              {
+                agent: 'claude',
+                model: 'sonnet',
+                configDir: '/home/me/.claude-spare',
+                approval: 'ask',
+                mcpAllowed: ['codegraph'],
+                mcpDisabled: ['linear'],
+              },
+            ],
+          },
+        },
+      },
+      { pool: [{ agent: 'codex', model: 'gpt-6', approval: 'acceptEdits' }] },
+    );
+
+    expect(backupsOf(0)).toEqual([
+      '.claude-work addedclaude · haiku · High · Code mode on · Auto\u2011compact 70%',
+      '.claude-spare addedclaude · sonnet · Ask · Only codegraph · linear off',
+      'Default removedcodex · gpt-6 · Accept edits',
+    ]);
+  });
+
+  it('names what a backup on the same account ran and runs, its servers and approvals too', async () => {
+    const spare = { agent: 'claude', configDir: '/home/me/.claude-spare' };
+    await openCompare(
+      {
+        members: {
+          qa: {
+            pool: [
+              { ...spare, model: 'sonnet', approval: 'acceptEdits' },
+              { agent: 'codex', mcpAllowed: ['codegraph'] },
+            ],
+          },
+        },
+      },
+      { pool: [spare, { agent: 'codex' }] },
+    );
+
+    expect(backupsOf(0)).toEqual([
+      '.claude-spare changedclaude · Default modelclaude · sonnet · Accept edits',
+      'Default changedcodex · Default modelcodex · Default model · Only codegraph',
+    ]);
+  });
+
+  it('names the servers that differ when as many are off on both sides', async () => {
+    await openCompare(
+      { members: { qa: { mcpDisabled: ['linear'] } } },
+      { mcpDisabled: ['codegraph'] },
+    );
+
+    expect(changesOf(0)).toEqual(['codegraph off → linear off']);
+  });
+
+  it('resets one person’s settings and leaves the others, and every text written for the project', async () => {
+    await openCompare();
+    expect(rows()).toHaveLength(4);
+    expect(button('Reset Docs to the team')).toBeUndefined();
+
+    await press('Reset Lead to the team');
+    expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
+    await confirm('Reset');
+
+    expect(saved()).toEqual({
+      members: {
+        lead: { extraInstructions: 'Use CI.' },
+        qa: { settings: { effort: 'max' } },
+        docs: { extraInstructions: 'Short pages.' },
+      },
+      instructionBlocks: OVERLAY.instructionBlocks,
+    });
+  });
+
+  it('resets everyone only after asking, and keeps every text written for the project', async () => {
+    await openCompare();
+    await press('Reset all to team');
+    expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
+    await confirm('Reset all');
+
+    expect(saved()).toEqual({
+      members: {
+        lead: { extraInstructions: 'Use CI.' },
+        docs: { extraInstructions: 'Short pages.' },
+      },
+      instructionBlocks: OVERLAY.instructionBlocks,
+    });
   });
 });
 
@@ -548,84 +775,7 @@ describe('ProjectTeamOverrides — settings that cannot be read', () => {
     await press('Retry');
 
     expect(container.querySelector('[data-slot="load-failed"]')).toBeNull();
-    expect(container.querySelector('[data-slot="member-row"]')).not.toBeNull();
-  });
-});
-
-describe('ProjectTeamOverrides — settings that break after they were read', () => {
-  const brokenRead = (): Error =>
-    new Error(
-      'daemon GET /v1/teams/crew/overlays/p1 failed (400): {"statusCode":400,"message":"Project “Billing API”: team “Crew” settings can’t be read.","fields":[{"name":"detail","path":"detail","message":"~/overlays/crew/p1.overlay.yaml\\nYAML parse error: x"}]}',
-    );
-
-  async function readBackAgain(): Promise<void> {
-    await act(async () => {
-      root!.render(
-        <ProjectPageSlotsContext.Provider value={{ sheet: sheet! }}>
-          <Scoped
-            projectId="p1"
-            projectName="Billing API"
-            projectFolder="/work/billing"
-            slug="crew"
-            apis={apis}
-            chatWorking={false}
-            reloadKey={1}
-            flushRef={{ current: null }}
-            onOpenTeam={() => undefined}
-          />
-        </ProjectPageSlotsContext.Provider>,
-      );
-    });
-    await settle();
-  }
-
-  it('keeps the sentence and puts the file and the parser line behind Details, over the settings already drawn', async () => {
-    await mountWith({}, {});
-    teamsApi.getTeamOverlay.mockRejectedValueOnce(brokenRead());
-
-    await readBackAgain();
-
-    expect(container!.querySelector('[data-slot="load-failed"]')).toBeNull();
-    expect(container!.textContent).toContain(
-      'Project “Billing API”: team “Crew” settings can’t be read.',
-    );
-    expect(container!.textContent).not.toContain('p1.overlay.yaml');
-
-    await press('Details');
-
-    expect(container!.textContent).toContain(
-      '~/overlays/crew/p1.overlay.yaml\nYAML parse error: x',
-    );
-  });
-
-  it('drops Details with the read it belonged to when a refused write replaces the sentence', async () => {
-    await mountWith({}, {});
-    teamsApi.getTeamOverlay.mockRejectedValueOnce(brokenRead());
-    await readBackAgain();
-    expect(button('Details')).toBeDefined();
-    teamsApi.saveTeamOverlay.mockRejectedValueOnce(
-      new Error(
-        'daemon PUT /v1/teams/crew/overlays/p1 failed (500): {"statusCode":500,"message":"the disk is full"}',
-      ),
-    );
-
-    const field = sheet!.querySelector<HTMLTextAreaElement>(
-      '#member-project-instructions',
-    )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )!.set!.call(field, 'Run the billing suite.');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await settle();
-
-    expect(container!.textContent).not.toContain(
-      'team “Crew” settings can’t be read.',
-    );
-    expect(container!.textContent).toContain('the disk is full');
-    expect(button('Details')).toBeUndefined();
+    expect(container.querySelector('[data-slot="person-card"]')).not.toBeNull();
   });
 });
 

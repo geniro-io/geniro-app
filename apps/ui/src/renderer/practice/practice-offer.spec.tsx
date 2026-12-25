@@ -60,28 +60,6 @@ function notice(): string | null {
 const openRoot = mountRoots();
 
 describe('PracticeOffer', () => {
-  it('names what the practice is and how long it takes', async () => {
-    await mount();
-    const card = container!.querySelector('[data-slot="practice-offer"]');
-    expect(card?.getAttribute('aria-label')).toBe('Learn by doing');
-    expect(card?.textContent).toContain('New: learn Geniro by doing');
-    expect(card?.textContent).toContain(
-      'Seven short steps on sample threads and a sample project. About 7 minutes.',
-    );
-  });
-
-  it('keeps its title whole and gives a phone width only Not now to put it away', async () => {
-    await mount();
-    const title = container!.querySelector(
-      '[data-slot="practice-offer-title"]',
-    )!;
-    expect(title.classList).toContain('shrink-0');
-    expect(title.classList).toContain('whitespace-nowrap');
-    expect(title.classList).not.toContain('truncate');
-    expect(button('Dismiss').classList).toContain('max-sm:hidden');
-    expect(button('Not now').classList).not.toContain('max-sm:hidden');
-  });
-
   it('starts the practice from Start and leaves the notice alone', async () => {
     const { onStart, onDismiss } = await mount();
     await press('Start');

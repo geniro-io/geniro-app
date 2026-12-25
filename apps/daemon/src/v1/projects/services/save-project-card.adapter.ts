@@ -11,6 +11,7 @@ import type {
   ResourceCardPrepared,
 } from '../../agents/services/resource-card.service';
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
+import type { TaskStatus } from '../../tasks/tasks.types';
 import { CONFIG_DIR_TOKEN_PREFIX } from '../../teams/utils/config-dir-redaction';
 import {
   type ExpectableProjectField,
@@ -43,6 +44,7 @@ const CHANGE_FIELDS: readonly ExpectableProjectField[] = [
   'contextWindow',
   'modelParameters',
   'configDir',
+  'createWorktree',
   'autopilotEnabled',
   'autopilotIntakeStatus',
   'autopilotMaxConcurrent',
@@ -205,6 +207,7 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
       approval: args.approval,
       configDir,
       teamSlug: args.teamSlug,
+      createWorktree: args.createWorktree,
       autopilotEnabled: args.autopilotEnabled,
       autopilotIntakeStatus: args.autopilotIntakeStatus,
       autopilotMaxConcurrent: args.autopilotMaxConcurrent,
@@ -308,11 +311,18 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
           becomes: wanted[field],
         })),
         names,
+        {
+          was: current.agentKind,
+          becomes:
+            wanted.agentKind === undefined
+              ? current.agentKind
+              : wanted.agentKind,
+        },
       ),
       notices: noticesOf(
         {
           autopilotEnabled: merged('autopilotEnabled') === true,
-          autopilotIntakeStatus: String(merged('autopilotIntakeStatus')),
+          autopilotIntakeStatus: merged('autopilotIntakeStatus') as TaskStatus,
           autopilotMaxConcurrent: Number(merged('autopilotMaxConcurrent')),
           approval: (merged('approval') as string | null) ?? null,
         },

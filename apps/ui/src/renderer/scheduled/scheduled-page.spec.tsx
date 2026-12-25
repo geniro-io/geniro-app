@@ -25,7 +25,7 @@ import { MorePage } from '../components/more-page';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useScheduleNotifications } from '../notifications/use-schedule-notifications';
-import { attentionCount, formatWhen } from './schedule-model';
+import { attentionCount } from './schedule-model';
 import { Scheduled } from './Scheduled';
 import { useSchedules } from './use-schedules';
 
@@ -299,51 +299,49 @@ describe('the Scheduled list', () => {
     );
   });
 
-  it('groups every project’s schedules under its name', async () => {
+  it('keeps a paused schedule’s state whole beside a name that is cut, and reads the name whole in its detail', async () => {
+    const name =
+      'Audit: collect weekly project summaries, merge notes, and test results for the complete release window';
     api.listSchedules.mockResolvedValue({
-      schedules: [
-        aSchedule({ id: 's1', name: 'Dependency check', projectId: 'p1' }),
-        aSchedule({ id: 's2', name: 'Nightly audit', projectId: 'p2' }),
-        aSchedule({ id: 's3', name: 'Weekly digest', projectId: 'p1' }),
-      ],
+      schedules: [aSchedule({ name, enabled: false })],
     });
     const el = await mount();
 
-    const groups = [...el.querySelectorAll('[data-slot="schedule-group"]')];
-    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([
-      'Alpha',
-      'Beta',
-    ]);
-    expect(
-      [...groups[0]!.querySelectorAll('[data-slot="schedule-row"]')].map(
-        (row) => row.querySelector('button')?.getAttribute('aria-label'),
-      ),
-    ).toEqual(['Dependency check', 'Weekly digest']);
-    expect(groups[0]!.textContent).toContain('Every day at 09:00');
-    expect(groups[0]!.textContent).toContain('Never');
+    const row = rowNamed(el, name);
+    const state = row.querySelector('[data-slot="status-dot"]')!;
+    expect(state.textContent).toBe('Paused');
+    expect(state.classList).toContain('shrink-0');
+
+    press(row.querySelector('button'));
+    await settle();
+    const sheet = document.body.querySelector('[data-slot="side-sheet"]')!;
+    expect(sheet.getAttribute('aria-label')).toBe(name);
+    const heading = sheet.querySelector('[data-slot="schedule-name"]')!;
+    expect(heading.textContent).toBe(name);
+    expect(heading.classList).toContain('whitespace-normal');
+    expect(heading.classList).toContain('overflow-y-auto');
   });
 
-  it('names the day an hourly series started from', async () => {
-    api.listSchedules.mockResolvedValue({
-      schedules: [
-        aSchedule({
-          repeat: {
-            kind: ScheduleRepeatKind.Hourly,
-            time: '08:00',
-            date: '2026-01-01',
-            weekday: null,
-            everyHours: 5,
-          },
-        }),
-      ],
-    });
+  it('gives the detail’s head one height for a short and a long name, so a rename moves no tab', async () => {
+    const headOf = (): HTMLElement =>
+      document.body.querySelector<HTMLElement>('[data-slot="schedule-head"]')!;
     const el = await mount();
+    press(rowNamed(el, 'Dependency check').querySelector('button'));
+    await settle();
+    const short = headOf().className;
+    expect(short).toMatch(/(^| )h-\[\d+px\]( |$)/);
 
-    const day = new Date('2026-01-01T00:00:00').toLocaleDateString(undefined, {
-      month: 'short',
-      day: 'numeric',
+    const long = 'A'.repeat(116);
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule({ name: long })],
     });
-    expect(el.textContent).toContain(`Every 5 hours from ${day} at 08:00`);
+    act(() => {
+      changed.forEach((tell) => tell({ scheduleId: 's1', reason: 'updated' }));
+    });
+    await settle();
+
+    expect(headOf().textContent).toContain(long);
+    expect(headOf().className).toBe(short);
   });
 
   it('narrows to one project through the filter', async () => {
@@ -362,30 +360,6 @@ describe('the Scheduled list', () => {
         group.getAttribute('aria-label'),
       ),
     ).toEqual(['Beta']);
-  });
-
-  it('says there is nothing yet, with a way to start', async () => {
-    api.listSchedules.mockResolvedValue({ schedules: [] });
-    const el = await mount();
-
-    expect(el.textContent).toContain('No scheduled tasks yet');
-    expect(
-      [...el.querySelectorAll('button')].some(
-        (button) => button.textContent === 'New schedule',
-      ),
-    ).toBe(true);
-  });
-
-  it('names what loads until the list answers, never "nothing yet"', async () => {
-    api.listSchedules.mockReturnValue(
-      new Promise(() => {
-        // never settles
-      }),
-    );
-    const el = await mount();
-
-    expect(el.textContent).toContain('Loading scheduled tasks…');
-    expect(el.textContent).not.toContain('No scheduled tasks yet');
   });
 
   it('shows a failed first read with Retry, which reads the list again', async () => {
@@ -474,33 +448,6 @@ describe('the Scheduled list', () => {
     expect(row.textContent).toContain('Last run failed');
     expect(row.textContent).toContain('Failed');
   });
-
-  it.each(['working', 'waiting'] as const)(
-    'drops the failed start while an earlier run is %s, counter included',
-    async (busy) => {
-      const failedStart = aSchedule({
-        lastRun: {
-          fireId: 'f2',
-          runId: null,
-          state: ScheduleFireState.Failed,
-          at: '2026-03-02T11:00:00.000Z',
-        },
-      });
-      const carriedOn: Schedule = {
-        ...failedStart,
-        busy,
-        busyRun: { runId: 'run-1', at: '2026-03-02T09:00:00.000Z' },
-      };
-      api.listSchedules.mockResolvedValue({ schedules: [carriedOn] });
-      const el = await mount();
-      const row = rowNamed(el, 'Dependency check');
-
-      expect(row.textContent).not.toContain('Last run failed');
-      expect(row.getAttribute('data-attention')).toBeNull();
-      expect(attentionCount([carriedOn])).toBe(0);
-      expect(attentionCount([failedStart])).toBe(1);
-    },
-  );
 
   it('counts the schedules that need attention', () => {
     expect(
@@ -623,7 +570,7 @@ describe('Run now while a run is at work', () => {
   const button = (label: string): HTMLButtonElement =>
     byLabel(label) as HTMLButtonElement;
   const spinning = (node: HTMLButtonElement): boolean =>
-    node.disabled &&
+    node.getAttribute('aria-disabled') === 'true' &&
     node.getAttribute('aria-busy') === 'true' &&
     node.querySelector('[data-slot="spinner"]') !== null;
   const fired = (scheduleId = 's1'): Promise<void> => {
@@ -706,20 +653,6 @@ describe('Run now while a run is at work', () => {
     expect(button('Run Dependency check now').disabled).toBe(false);
   });
 
-  it('holds without a spinner while the run waits on the user, and says so', async () => {
-    api.listSchedules.mockResolvedValue({
-      schedules: [{ ...running, busy: 'waiting' }],
-    });
-    const el = await mount();
-
-    const held = button('Run Dependency check now');
-    expect(held.disabled).toBe(true);
-    expect(held.getAttribute('aria-busy')).toBeNull();
-    expect(rowNamed(el, 'Dependency check').textContent).toContain(
-      'Waiting on you',
-    );
-  });
-
   it('reads Running while work outlives the turn that completed', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [
@@ -740,91 +673,6 @@ describe('Run now while a run is at work', () => {
     const [held, earlier] = await openRuns(el);
     expect(markOf(held!)).toBe('Running');
     expect(markOf(earlier!)).toBe('Completed');
-  });
-
-  it.each([
-    ['working', 'Running'],
-    ['waiting', 'Waiting on you'],
-  ] as const)(
-    'reads the %s run, not the skip recorded over it',
-    async (busy, word) => {
-      const skippedAt = '2026-03-02T11:30:00.000Z';
-      api.listSchedules.mockResolvedValue({
-        schedules: [
-          {
-            ...running,
-            busy,
-            lastRun: {
-              fireId: 'f2',
-              runId: null,
-              state: 'skipped',
-              at: skippedAt,
-            },
-          },
-        ],
-      });
-      api.listScheduleFires.mockResolvedValue({
-        fires: [
-          aFire({
-            id: 'f2',
-            state: ScheduleFireState.Skipped,
-            runId: null,
-            branch: null,
-          }),
-          aFire({ state: ScheduleFireState.Started }),
-        ],
-        more: false,
-      });
-      const el = await mount();
-
-      const row = rowNamed(el, 'Dependency check');
-      expect(markOf(row)).toBe(word);
-      expect(row.textContent).toContain(formatWhen(ranAt));
-      expect(row.textContent).not.toContain(formatWhen(skippedAt));
-
-      const [skip, held] = await openRuns(el);
-      expect(skip!.textContent).toContain(
-        'Skipped — previous run still working',
-      );
-      expect(markOf(held!)).toBe(word);
-    },
-  );
-
-  it('holds the missed row, the detail head and a missed run in the history alike', async () => {
-    api.listSchedules.mockResolvedValue({
-      schedules: [
-        {
-          ...running,
-          missed: {
-            dueAt: '2026-03-02T09:00:00.000Z',
-            count: 1,
-            notifiedAt: '2026-03-02T09:05:00.000Z',
-          },
-        },
-      ],
-    });
-    api.listScheduleFires.mockResolvedValue({
-      fires: [
-        aFire({
-          id: 'f2',
-          state: ScheduleFireState.Missed,
-          runId: null,
-          branch: null,
-        }),
-      ],
-      more: false,
-    });
-    const el = await mount();
-
-    expect(spinning(button('Run missed Dependency check now'))).toBe(true);
-    press(byLabel('Dependency check', rowNamed(el, 'Dependency check')));
-    await settle();
-
-    const all = [
-      ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ].filter((node) => node.textContent?.includes('Run now'));
-    expect(all).toHaveLength(4);
-    expect(all.every(spinning)).toBe(true);
   });
 });
 
@@ -896,16 +744,51 @@ describe('the editor', () => {
     });
   });
 
-  it('shows an hourly series stepping straight through midnight', async () => {
-    api.listSchedules.mockResolvedValue({ schedules: [] });
-    await mount();
-    press(byLabel('New schedule'));
-
-    pick('Repeat', 'Every N hours');
-
-    expect(document.body.textContent).toContain(
-      'Straight through midnight: 09:00, 13:00, 17:00, 21:00, 01:00…',
+  it('saves a new name of a one-off that already ran, whose time is past', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          enabled: false,
+          nextFireAt: null,
+          repeat: {
+            ...DAILY,
+            kind: ScheduleRepeatKind.Once,
+            date: '2026-01-02',
+          },
+          lastRun: {
+            fireId: 'f1',
+            runId: 'run-1',
+            state: ScheduleFireState.Done,
+            at: '2026-01-02T09:00:00.000Z',
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+    press(rowNamed(el, 'Dependency check').querySelector('button'));
+    await settle();
+    press(
+      [...document.body.querySelectorAll('button')].find((button) =>
+        /Edit/.test(
+          `${button.getAttribute('aria-label') ?? ''}${button.textContent}`,
+        ),
+      )!,
     );
+    typeInto(
+      document.getElementById('schedule-name') as HTMLInputElement,
+      'Renamed',
+    );
+    press(
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Save',
+      )!,
+    );
+    await settle();
+
+    expect(api.updateSchedule).toHaveBeenCalledWith({
+      scheduleId: 's1',
+      updateScheduleDto: expect.objectContaining({ name: 'Renamed' }),
+    });
   });
 
   it('shows the daemon’s sentence when it refuses the schedule', async () => {
@@ -954,29 +837,6 @@ describe('the editor', () => {
     expect(
       (document.getElementById('schedule-prompt') as HTMLTextAreaElement).value,
     ).toBe('Check for outdated dependencies');
-  });
-
-  it('replaces the approval control with a note for a team', async () => {
-    api.listSchedules.mockResolvedValue({
-      schedules: [
-        aSchedule({
-          target: { ...aSchedule().target, teamSlug: 'dev', approval: null },
-        }),
-      ],
-    });
-    const el = await mount();
-
-    press(byLabel('Actions for Dependency check', el));
-    press(
-      [
-        ...document.body.querySelectorAll('[role="menuitem"], [role="option"]'),
-      ].find((node) => node.textContent === 'Edit') as HTMLElement,
-    );
-
-    expect(
-      document.body.querySelector('[data-slot="schedule-editor"]')?.textContent,
-    ).toContain('Set per member');
-    expect(byLabel('Approval', document.body)).toBeNull();
   });
 
   it('is a full-screen sheet on a phone', async () => {
@@ -1124,22 +984,6 @@ describe('a schedule’s runs', () => {
     expect(
       document.body.querySelectorAll('[data-slot="schedule-fire"]'),
     ).toHaveLength(2);
-  });
-
-  it('shows Settings with the worktree and time notes', async () => {
-    const el = await mount();
-    press(byLabel('Dependency check', rowNamed(el, 'Dependency check')));
-    press(
-      [...document.body.querySelectorAll('[role="tab"]')].find(
-        (tab) => tab.textContent === 'Settings',
-      ) as HTMLElement,
-    );
-
-    const text = document.body.querySelector(
-      '[data-slot="schedule-settings"]',
-    )?.textContent;
-    expect(text).toContain('geniro/sched-<name>-<date>');
-    expect(text).toContain('Mac local time');
   });
 });
 

@@ -273,6 +273,25 @@ describe('PullRequestMergeWatcher', () => {
     expect(server.reports).toEqual([]);
   });
 
+  it('ends a merged card the sweep before had no room to ask about', async () => {
+    const stillOpen = Array.from({ length: 60 }, (_, at) => at + 1);
+    const server = daemon([
+      awaiting({ taskId: 'task-open', numbers: stillOpen }),
+      awaiting({ taskId: 'task-merged', numbers: [99] }),
+    ]);
+    vi.stubGlobal('fetch', server.fetchMock);
+    const watcher = new PullRequestMergeWatcher(
+      deps({ readPullRequests: github([99]) }),
+    );
+
+    await watcher.tick();
+    await watcher.tick();
+
+    expect(server.reports.map(({ path }) => path)).toEqual([
+      '/v1/tasks/task-merged/pull-request-merged',
+    ]);
+  });
+
   it('ends the card whose GitLab merge request has been merged, handing the reader its host and path', async () => {
     const url = 'https://gitlab.example.com/group/sub/web/-/merge_requests/42';
     const server = daemon([

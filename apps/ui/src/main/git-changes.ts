@@ -123,14 +123,14 @@ const VIEW_CONFIG = [
 ];
 
 /**
- * The two flags that make `diff` produce a diff rather than run the repository's
+ * The flags that make `diff` produce a plain diff rather than run the repository's
  * chosen program — a `diff.external` command in place of the diff, or a
- * `textconv` filter over each blob.
+ * `textconv` filter over each blob — or colour it under `color.ui=always`.
  *
  * Verified against a repo configured with `diff.external = /bin/false`: with
  * these the diff is produced normally.
  */
-const SAFE_DIFF = ['--no-ext-diff', '--no-textconv'];
+const SAFE_DIFF = ['--no-ext-diff', '--no-textconv', '--no-color'];
 
 /** git's exit status for "the inputs differ" — an outcome, not a failure. */
 const EXIT_DIFFERENT = 1;
@@ -856,7 +856,7 @@ async function readChanges(
   // language and the `:/` pathspec fixes the scope.
   const [tracked, untracked, baseSha] = await Promise.all([
     readTrackedChanges(dir, base, config),
-    workFolder ? Promise.resolve([]) : listUntracked(dir, config),
+    workFolder ? Promise.resolve([]) : listUntracked(dir, repository),
     commitOf(dir, base, config),
   ]);
   if (tracked === null || untracked === null) {
@@ -924,7 +924,11 @@ async function readChanges(
 
   changes.sort((a, b) => a.path.localeCompare(b.path));
   return {
-    changes: changes.slice(0, MAX_CHANGES),
+    changes: await mapLimited(
+      changes.slice(0, MAX_CHANGES),
+      UNTRACKED_READ_CONCURRENCY,
+      (change) => withFileStamp(root, change),
+    ),
     truncated: changes.length > MAX_CHANGES,
     unavailableReason: null,
     movedOffStart: !descends && forkPoint === null,
@@ -938,6 +942,22 @@ async function readChanges(
             headRefName: onPullRequest.headRefName,
           },
   };
+}
+
+/** A file with no diff to draw keeps the size and time it was last written, so a change to it shows. */
+async function withFileStamp(
+  root: string,
+  change: GitChange,
+): Promise<GitChange> {
+  if (change.diff !== null) {
+    return change;
+  }
+  try {
+    const { size, mtimeMs } = await lstat(join(root, change.path));
+    return { ...change, stamp: `${size}:${mtimeMs}` };
+  } catch {
+    return change;
+  }
 }
 
 const TRACKED_DIFF = ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES];
@@ -1240,17 +1260,32 @@ const UNTRACKED_COUNT_LIMITS: UntrackedCountLimits = {
  * The files git does not track and does not ignore, repo-root-relative and over the whole
  * repository. NUL-separated: a newline-separated listing C-quotes a name holding a tab, a
  * newline or a quote, and the quoted name then names no file.
+ *
+ * git names another repository inside this one by its folder, with a slash at the end. A
+ * worktree of this same repository is not a change to it, so it is left out.
  */
 async function listUntracked(
   dir: string,
-  config: readonly string[],
+  { config, root }: { config: readonly string[]; root: string },
 ): Promise<string[] | null> {
   const out = await git(
     dir,
     ['ls-files', '-z', '--others', '--exclude-standard', '--full-name', ':/'],
     config,
   );
-  return out === null ? null : out.split('\0').filter((path) => path !== '');
+  if (out === null) {
+    return null;
+  }
+  const paths = out.split('\0').filter((path) => path !== '');
+  if (!paths.some((path) => path.endsWith('/'))) {
+    return paths;
+  }
+  const entries = await readWorktreeEntries((args) => git(dir, args, config));
+  const worktrees = new Set((entries ?? []).map((entry) => entry.path));
+  return paths.filter(
+    (path) =>
+      !path.endsWith('/') || !worktrees.has(join(root, path.slice(0, -1))),
+  );
 }
 
 /** Each path's line count by {@link untrackedLineCount}, null past `limits`. */
@@ -1322,7 +1357,7 @@ export async function readChangesTotals(
       ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES, '--numstat', sha],
       config,
     ),
-    listUntracked(dir, config),
+    listUntracked(dir, repository),
   ]);
   if (numstat === null || untracked === null) {
     return null;

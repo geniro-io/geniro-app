@@ -850,6 +850,16 @@ function FileBody({
     });
   }
 
+  /** The last line toward `to` before one this screen does not have, whose text a quote would miss. */
+  const reachOf = (side: Side, from: number, to: number): number => {
+    const step = to < from ? -1 : 1;
+    let at = from;
+    while (at !== to && lineText[side].has(at + step)) {
+      at += step;
+    }
+    return at;
+  };
+
   // The lines a comment being written quoted, wherever they stand now; null once they cannot be told.
   const placeOfDraft = (
     draft: LinesTarget,
@@ -869,10 +879,11 @@ function FileBody({
 
   const pick = (side: Side, line: number, extend: boolean): void => {
     if (extend && anchor !== null && anchor.side === side) {
+      const reach = reachOf(side, anchor.line, line);
       const wider = lines(
         side,
-        Math.min(anchor.line, line),
-        Math.max(anchor.line, line),
+        Math.min(anchor.line, reach),
+        Math.max(anchor.line, reach),
       );
       const picked = drafts.at(-1);
       if (picked === undefined) {
@@ -894,16 +905,20 @@ function FileBody({
     comment,
     outdated,
     outsideDiff = false,
+    apart = false,
   }: {
     comment: ReviewComment;
     outdated: boolean;
     outsideDiff?: boolean;
+    apart?: boolean;
   }) => (
     <ReviewCommentThread
       key={comment.id}
       comment={comment}
       outdated={outdated}
       outsideDiff={outsideDiff}
+      apart={apart}
+      readOnly={!commentable}
       onEdit={(body) => review.edit(comment.id, body)}
       onDelete={() => review.remove(comment.id)}
       onStatus={(status) => review.setStatus(comment.id, status)}
@@ -1062,7 +1077,9 @@ function FileBody({
             className={BAND_BUTTON}
             onClick={() =>
               void reveal(from, from + count - 1, (got) => {
-                setRevealedBelow((current) => current + got);
+                setRevealedBelow((current) =>
+                  Math.max(current, revealedBelow + got),
+                );
                 if (got < count) {
                   setTotal(from + got - 1);
                 }
@@ -1098,7 +1115,9 @@ function FileBody({
       orphans.length > 0 ||
       wholeFile !== undefined ? (
         <div className="flex flex-col gap-2 border-b border-border p-3">
-          {[...fileComments, ...otherLoose].map(thread)}
+          {[...fileComments, ...otherLoose].map((entry) =>
+            thread({ ...entry, apart: true }),
+          )}
           {orphans.map(lineEditor)}
           {wholeFile !== undefined ? (
             <ReviewCommentEditor

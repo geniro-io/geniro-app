@@ -1903,6 +1903,8 @@ export interface GitChange {
    */
   added: number | null;
   removed: number | null;
+  /** Tells one state of a file with no `diff` from another; absent where nothing does. */
+  stamp?: string;
 }
 
 /**
@@ -2105,6 +2107,11 @@ export interface TaskWorktreeSettleResult {
   removed: boolean;
   /** Whether a rescue commit was made first. False on an already-clean tree. */
   committed: boolean;
+  /**
+   * Why a finished card's worktree is still on disk, as the end of "it was kept:".
+   * Null when it is gone, there was none, or the card's work is not over yet.
+   */
+  kept: string | null;
 }
 
 /** Outcome of a guarded branch switch. `branch` is the branch now checked out. */
@@ -2311,7 +2318,8 @@ export interface PullRequestRefResult {
   /**
    * Set when the host was asked and gave no answer: its request limit was spent
    * (`rate-limit`), the query failed (`failed`) or the host answered that no such
-   * pull request exists (`not-found`, never beside a `pullRequest`); `pending` is
+   * pull request exists (`not-found`, never beside a `pullRequest`). `too-many` is
+   * one past the repositories one read asks about; `pending` is
    * the renderer's own mark for one not asked about yet. Beside a `pullRequest`
    * it is the last state read, which the latest read could not refresh.
    */
@@ -2319,7 +2327,7 @@ export interface PullRequestRefResult {
 }
 
 export type PullRequestUnread =
-  'pending' | 'rate-limit' | 'failed' | 'not-found';
+  'pending' | 'rate-limit' | 'failed' | 'not-found' | 'too-many';
 
 export const MAX_PULL_REQUEST_CHANGES = 20;
 

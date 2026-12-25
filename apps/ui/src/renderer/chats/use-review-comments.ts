@@ -22,6 +22,9 @@ import { useRunDaemonRead } from './use-run-daemon-read';
 
 export type ReviewComment = ReviewCommentDto;
 
+/** TWIN: `REVIEW_MAX_COMMENTS` in `apps/daemon/src/v1/agents/chat.types.ts`: the drafts one review sends, the oldest first. */
+export const REVIEW_MAX_COMMENTS = 50;
+
 export interface ReviewCommentInput {
   folder: string;
   path: string;

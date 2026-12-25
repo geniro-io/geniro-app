@@ -65,17 +65,23 @@ describe('settledShell', () => {
 describe('useOpenShell', () => {
   function mount(initialLive: ReadonlySet<string>): {
     get: () => ReturnType<typeof useOpenShell>;
-    show: (live: ReadonlySet<string>) => void;
+    show: (live: ReadonlySet<string>, thread?: string) => void;
   } {
     let latest!: ReturnType<typeof useOpenShell>;
-    function Probe({ live }: { live: ReadonlySet<string> }): null {
-      latest = useOpenShell(live);
+    function Probe({
+      thread,
+      live,
+    }: {
+      thread: string;
+      live: ReadonlySet<string>;
+    }): null {
+      latest = useOpenShell(thread, live);
       return null;
     }
     const { root } = openRoot();
-    const show = (live: ReadonlySet<string>): void => {
+    const show = (live: ReadonlySet<string>, thread = 'run-1'): void => {
       act(() => {
-        root.render(<Probe live={live} />);
+        root.render(<Probe thread={thread} live={live} />);
       });
     };
     show(initialLive);
@@ -91,6 +97,17 @@ describe('useOpenShell', () => {
 
     expect(view.get().shell?.status).toBe('ended');
     expect(view.get().shell?.command).toBe('pnpm dev');
+  });
+
+  it('closes the command when another thread opens, and keeps it closed on the way back', () => {
+    const view = mount(new Set(['c1']));
+    act(() => view.get().open(shell()));
+
+    view.show(new Set(), 'run-2');
+    expect(view.get().shell).toBeNull();
+
+    view.show(new Set(['c1']));
+    expect(view.get().shell).toBeNull();
   });
 
   it('shows a stopped command as killed, and keeps it so once the list drops it', async () => {

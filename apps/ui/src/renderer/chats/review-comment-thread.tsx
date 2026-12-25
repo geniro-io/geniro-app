@@ -192,14 +192,20 @@ export function ReviewCommentThread({
   comment,
   outdated,
   outsideDiff = false,
+  apart = false,
+  readOnly = false,
   onEdit,
   onDelete,
   onStatus,
 }: {
   comment: ReviewComment;
   outdated: boolean;
-  /** Its lines are in no hunk, so nothing beside it says which they are. */
+  /** Its lines are in no hunk. */
   outsideDiff?: boolean;
+  /** It stands away from its lines, so it names and quotes them itself. */
+  apart?: boolean;
+  /** An archived thread's comment, which no longer takes a change. */
+  readOnly?: boolean;
   onEdit: (body: string) => Promise<void>;
   onDelete: () => Promise<void>;
   onStatus: (status: 'resolved' | 'sent') => Promise<void>;
@@ -236,7 +242,7 @@ export function ReviewCommentThread({
       </div>
     );
   }
-  if (editing) {
+  if (editing && !readOnly) {
     return (
       <ReviewCommentEditor
         heading={reviewLineLabel(
@@ -279,13 +285,13 @@ export function ReviewCommentThread({
             {AGENT_BADGE[comment.agentStatus]}
           </Tag>
         )}
-        {outdated || outsideDiff || comment.side === 'file' ? (
+        {apart || comment.side === 'file' ? (
           <span>
             {reviewLineLabel(comment.side, comment.startLine, comment.endLine)}
           </span>
         ) : null}
       </div>
-      {(outdated || outsideDiff) && comment.quote !== '' ? (
+      {apart && comment.quote !== '' ? (
         <ReviewQuote quote={comment.quote} />
       ) : null}
       <p className="break-words whitespace-pre-wrap text-foreground">
@@ -299,49 +305,51 @@ export function ReviewCommentThread({
           </p>
         </div>
       )}
-      <div className="flex flex-wrap justify-end gap-1">
-        {draft ? (
+      {readOnly ? null : (
+        <div className="flex flex-wrap justify-end gap-1">
+          {draft ? (
+            <Button
+              ref={editRef}
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setPressed(true);
+                setEditing(true);
+              }}>
+              Edit
+            </Button>
+          ) : null}
+          {comment.status === 'sent' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void onStatus('resolved')}>
+              Resolve
+            </Button>
+          ) : null}
+          {resolved ||
+          (comment.status === 'sent' && comment.agentStatus !== null) ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              title="Reopen it: the agent's answer stays, its mark goes"
+              onClick={() => void onStatus('sent')}>
+              Not fixed
+            </Button>
+          ) : null}
           <Button
-            ref={editRef}
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => {
-              setPressed(true);
-              setEditing(true);
-            }}>
-            Edit
+            className="text-destructive"
+            onClick={() => void onDelete()}>
+            Delete
           </Button>
-        ) : null}
-        {comment.status === 'sent' ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void onStatus('resolved')}>
-            Resolve
-          </Button>
-        ) : null}
-        {resolved ||
-        (comment.status === 'sent' && comment.agentStatus !== null) ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            title="Reopen it: the agent's answer stays, its mark goes"
-            onClick={() => void onStatus('sent')}>
-            Not fixed
-          </Button>
-        ) : null}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="text-destructive"
-          onClick={() => void onDelete()}>
-          Delete
-        </Button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

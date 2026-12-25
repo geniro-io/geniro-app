@@ -141,8 +141,10 @@ export async function readGitInfo(
     return NOT_A_REPO;
   }
   const [head, refs, status, root] = await Promise.all([
-    read(['rev-parse', '--abbrev-ref', 'HEAD']),
-    read(['for-each-ref', '--format=%(refname:short)', 'refs/heads']),
+    // Whole names cut by hand: git's short form of a branch a tag shares a name
+    // with is `heads/<name>`, which `git switch` does not take.
+    read(['rev-parse', '--symbolic-full-name', 'HEAD']),
+    read(['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']),
     read(['status', '--porcelain', IGNORE_SUBMODULE_WORKTREES]),
     // The worktree ROOT, not `dir`: a run's folder is routinely a subdirectory
     // of the checkout, and comparing that against the paths `worktree list`
@@ -153,7 +155,9 @@ export async function readGitInfo(
   const listed = await readWorktrees(read, root);
   return {
     isRepo: true,
-    branch: head === null || head === 'HEAD' ? null : head,
+    branch: head?.startsWith('refs/heads/')
+      ? head.slice('refs/heads/'.length)
+      : null,
     branches: refs === null || refs === '' ? [] : refs.split('\n'),
     // `null` = the status call itself failed; treating that as clean would let
     // a checkout run without the guard ever having looked.
@@ -372,8 +376,10 @@ async function stashWork(
 }
 
 /**
- * Put the work {@link stashWork} moved aside back into the tree: null once it
- * is there, or where the entry is still kept when it would not apply.
+ * Put the work {@link stashWork} moved aside back into the tree, what was staged
+ * staged again: null once it is there, or where the entry is still kept when it
+ * would not apply. Where the index alone will not go back git refuses before it
+ * touches a file, and the work then returns unstaged.
  */
 async function restoreWork(
   dir: string,
@@ -382,7 +388,10 @@ async function restoreWork(
   if (oid === null) {
     return null;
   }
-  if ((await runGit(dir, ['stash', 'apply', oid])) !== true) {
+  if (
+    (await runGit(dir, ['stash', 'apply', '--index', oid])) !== true &&
+    (await runGit(dir, ['stash', 'apply', oid])) !== true
+  ) {
     return (await stashPlace(dir, oid)) ?? oid;
   }
   await dropStash(dir, oid);

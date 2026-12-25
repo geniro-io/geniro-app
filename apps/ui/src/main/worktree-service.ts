@@ -15,7 +15,10 @@ import { promisify } from 'node:util';
 
 import { app } from 'electron';
 
-import type { WorktreeRemoval } from '../shared/contracts';
+import type {
+  TaskWorktreeSettleResult,
+  WorktreeRemoval,
+} from '../shared/contracts';
 import { gitFailureLine } from './git-failure';
 import {
   gitReadEnv,
@@ -1101,88 +1104,111 @@ async function commitUnfinishedWork(record: WorktreeRecord): Promise<boolean> {
  * A commit that could not be made is NOT a reason to remove anyway — the
  * worktree is kept and the caller is told which of the two happened.
  */
-export async function settleWorktreeForTask(taskId: string): Promise<{
-  removed: boolean;
-  committed: boolean;
-}> {
+export async function settleWorktreeForTask(
+  taskId: string,
+): Promise<TaskWorktreeSettleResult> {
   return inWorktreeTurn(taskWorktreePath(taskId), () =>
     settleTaskRecord(taskId),
   );
 }
 
-async function settleTaskRecord(taskId: string): Promise<{
-  removed: boolean;
-  committed: boolean;
-}> {
+async function settleTaskRecord(
+  taskId: string,
+): Promise<TaskWorktreeSettleResult> {
   const record = readRegistry().find((row) => row.taskId === taskId);
-  return record === undefined
-    ? { removed: false, committed: false }
-    : settleRecord(record);
+  return record === undefined ? NOTHING_SETTLED : settleRecord(record);
 }
 
 /**
  * {@link settleWorktreeForTask} for a scheduled fire's worktree: the same
  * commit-then-remove, the same keep rules, the branch left behind.
  */
-export async function settleFireWorktree(fireId: string): Promise<{
-  removed: boolean;
-  committed: boolean;
-}> {
+export async function settleFireWorktree(
+  fireId: string,
+): Promise<TaskWorktreeSettleResult> {
   return inWorktreeTurn(fireWorktreePath(fireId), () =>
     settleFireRecord(fireId),
   );
 }
 
-async function settleFireRecord(fireId: string): Promise<{
-  removed: boolean;
-  committed: boolean;
-}> {
+async function settleFireRecord(
+  fireId: string,
+): Promise<TaskWorktreeSettleResult> {
   const record = readFireRegistry().find((row) => row.fireId === fireId);
-  return record === undefined
-    ? { removed: false, committed: false }
-    : settleRecord(record);
+  return record === undefined ? NOTHING_SETTLED : settleRecord(record);
 }
 
-async function settleRecord(record: WorktreeRecord): Promise<{
-  removed: boolean;
-  committed: boolean;
-}> {
+const NOTHING_SETTLED: TaskWorktreeSettleResult = {
+  removed: false,
+  committed: false,
+  kept: null,
+};
+
+function keptBecause(reason: string): TaskWorktreeSettleResult {
+  return { ...NOTHING_SETTLED, kept: reason };
+}
+
+/** Why a worktree whose HEAD stands like this is never removed unasked. */
+const HEAD_KEEPS: Record<Exclude<HeadState, 'task-branch'>, string> = {
+  'in-progress': 'a merge or rebase is stopped half way in it',
+  detached: 'its HEAD is not on a branch, so its commits could be lost',
+  'other-branch': 'its agent moved it to another branch',
+};
+const UNREADABLE_WORKTREE = 'git could not say whether it holds unsaved work';
+const HOLDS_REPOSITORY =
+  'it holds another git repository, whose commits could be lost';
+const COMMIT_REFUSED =
+  'its unsaved changes could not be committed to its branch';
+
+async function settleRecord(
+  record: WorktreeRecord,
+): Promise<TaskWorktreeSettleResult> {
   // Refused at the LOOKUP, before anything runs git in the path — the same
   // bound, and the same reason, as its sibling above.
   if (!isInsideWorktreesRoot(record.path)) {
     forget(record.path);
-    return { removed: false, committed: false };
+    return NOTHING_SETTLED;
   }
   if (!existsSync(record.path)) {
     await removeWorktree(record);
-    return { removed: true, committed: false };
+    return { removed: true, committed: false, kept: null };
   }
   const dirty = await isDirty(record.path);
   if (dirty === null) {
     // Unconfirmable — git cannot say what is in there, so neither committing
     // nor removing is a thing to do on a guess.
-    return { removed: false, committed: false };
+    return keptBecause(
+      (await holdsAnotherRepository(record.path)) === true
+        ? HOLDS_REPOSITORY
+        : UNREADABLE_WORKTREE,
+    );
   }
   // Both halves below assume HEAD is the task's branch with nothing half-done:
   // the commit lands on whatever HEAD names, and the removal deletes whatever
   // HEAD alone holds. Anything else is KEPT, the direction the hook refusal
   // below already takes — see `readHeadState`.
-  if ((await readHeadState(record.path, record.branch)) !== 'task-branch') {
-    return { removed: false, committed: false };
+  const head = await readHeadState(record.path, record.branch);
+  if (head !== 'task-branch') {
+    return keptBecause(head === null ? UNREADABLE_WORKTREE : HEAD_KEEPS[head]);
   }
   // The rescue commit would record a repository inside this one as a bare link,
   // and the removal would delete what the link points at.
-  if (dirty && (await holdsAnotherRepository(record.path)) !== false) {
-    return { removed: false, committed: false };
+  const nested = dirty && (await holdsAnotherRepository(record.path));
+  if (nested !== false) {
+    return keptBecause(
+      nested === null ? UNREADABLE_WORKTREE : HOLDS_REPOSITORY,
+    );
   }
   // A CLEAN tree needs no rescue commit: an empty one would put a commit on
   // every task branch saying nothing happened.
   const committed = dirty ? await commitUnfinishedWork(record) : false;
   if (dirty && !committed) {
-    return { removed: false, committed: false };
+    return keptBecause(COMMIT_REFUSED);
   }
   await removeWorktree(record);
-  return { removed: true, committed };
+  return existsSync(record.path)
+    ? { ...keptBecause('its folder could not be deleted'), committed }
+    : { removed: true, committed, kept: null };
 }
 
 /**
@@ -1194,11 +1220,11 @@ async function settleRecord(record: WorktreeRecord): Promise<{
 export async function settleFinishedWorktree(
   taskId: string,
   isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
-): Promise<{ removed: boolean; committed: boolean }> {
+): Promise<TaskWorktreeSettleResult> {
   return inWorktreeTurn(taskWorktreePath(taskId), async () => {
     const finished = await isFinished([taskId]).catch(() => null);
     if (finished === null || !finished.has(taskId)) {
-      return { removed: false, committed: false };
+      return NOTHING_SETTLED;
     }
     return settleTaskRecord(taskId);
   });
@@ -1211,11 +1237,11 @@ export async function settleFinishedWorktree(
 export async function settleFinishedFireWorktree(
   fireId: string,
   isFinished: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
-): Promise<{ removed: boolean; committed: boolean }> {
+): Promise<TaskWorktreeSettleResult> {
   return inWorktreeTurn(fireWorktreePath(fireId), async () => {
     const finished = await isFinished([fireId]).catch(() => null);
     if (finished === null || !finished.has(fireId)) {
-      return { removed: false, committed: false };
+      return NOTHING_SETTLED;
     }
     return settleFireRecord(fireId);
   });
@@ -1303,24 +1329,20 @@ async function removeStandingWorktree(
   if (head === null || head === 'detached' || head === 'in-progress') {
     return {
       removed: false,
-      reason:
-        head === 'in-progress'
-          ? 'a merge or rebase is stopped half way in it'
-          : 'its HEAD is not on a branch, so its commits could be lost',
+      reason: HEAD_KEEPS[head ?? 'detached'],
     };
   }
   if ((await holdsAnotherRepository(path)) === true) {
     return {
       removed: false,
-      reason:
-        'it holds another git repository, whose commits could be lost — move it out or delete it first',
+      reason: `${HOLDS_REPOSITORY} — move it out or delete it first`,
     };
   }
   const dirty = await isDirty(path);
   if (dirty === null) {
     return {
       removed: false,
-      reason: 'git could not say whether it holds unsaved work',
+      reason: UNREADABLE_WORKTREE,
     };
   }
   if (dirty) {
@@ -1335,7 +1357,7 @@ async function removeStandingWorktree(
       ? { removed: true, reason: null }
       : {
           removed: false,
-          reason: 'its unsaved changes could not be committed to its branch',
+          reason: COMMIT_REFUSED,
         };
   }
   if (record !== undefined) {

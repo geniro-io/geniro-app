@@ -263,10 +263,12 @@ export function PullRequestBadge({
 }
 
 /** Why a read the host was asked for gave no state. */
-const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed', string> = {
-  'rate-limit': 'the request limit is spent for now',
-  failed: 'the host did not answer',
-};
+const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed' | 'too-many', string> =
+  {
+    'rate-limit': 'the request limit is spent for now',
+    'too-many': 'this list spans more repositories than are read at once',
+    failed: 'the host did not answer',
+  };
 
 /** A tooltip with the sentence on what is missing under it, when the state could not be read. */
 const UNREAD_WORDS: Record<
@@ -276,6 +278,7 @@ const UNREAD_WORDS: Record<
   pending: 'Reading its status…',
   'rate-limit': `Status unavailable: ${NO_ANSWER_REASONS['rate-limit']}`,
   failed: 'Status unavailable',
+  'too-many': `Status unavailable: ${NO_ANSWER_REASONS['too-many']}`,
 };
 
 function notFoundSentence({ ref }: PullRequestRefResult): string {

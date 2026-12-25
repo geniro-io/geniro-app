@@ -3228,6 +3228,7 @@ export function AgentsTab({
         {processes === undefined ? null : (
           <ProcessesSection
             data={processes.data}
+            error={processes.error}
             onStopDetached={processes.stopDetached}
           />
         )}

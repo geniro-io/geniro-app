@@ -759,6 +759,77 @@ describe('SurfaceService.press — values from a button context', () => {
     },
   );
 
+  const formatted = (value: string) => ({
+    '@call': 'formatString',
+    args: { value },
+  });
+  it.each([
+    ['the open field alone', { context: { note: { '@path': '/who' } } }, false],
+    [
+      'the hidden field as data',
+      { context: { it: { '@path': '/password' } } },
+      true,
+    ],
+    ['all the card holds', { context: { it: { '@path': '/' } } }, true],
+    [
+      'the hidden field in its words',
+      { userMessage: formatted('Use ${/password}') },
+      true,
+    ],
+    [
+      'the hidden field through a function',
+      {
+        userMessage: formatted(
+          '${formatNumber(value: ${/password}, decimals: 0)}',
+        ),
+      },
+      true,
+    ],
+    [
+      'the open field in its words',
+      { userMessage: formatted('/password is ${/who}') },
+      false,
+    ],
+  ])(
+    'with the mask typed into both fields, judges a button that sends %s',
+    async (_sent, event, withheld) => {
+      const [password, who] = [LOGIN_COMPONENTS[1]!, WHO_COMPONENTS[1]!];
+      const go = {
+        id: 'go',
+        component: 'Button',
+        child: 'go_label',
+        action: { event: { name: 'go', ...event } },
+      };
+      await draw(
+        [
+          createSurface('both', [
+            { id: 'root', component: 'Column', children: ['pw', 'who', 'go'] },
+            password,
+            who,
+            go,
+            TEXT('go_label', 'Go'),
+          ]),
+        ],
+        countingSink(),
+      );
+      const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);
+
+      await service.press(
+        runId,
+        'both',
+        pressBody({
+          sourceComponentId: 'go',
+          changes: { '/password': UI_OBSCURED_MASK, '/who': UI_OBSCURED_MASK },
+          userMessage: `Go ${UI_OBSCURED_MASK}`,
+          clientMessageId: 'a4',
+        }),
+        deliver,
+      );
+
+      expect(deliver.mock.calls[0]?.[0].withheld).toBe(withheld);
+    },
+  );
+
   it('keeps a value a button sends as context from a field that is not obscured in the stored copy', async () => {
     await draw([createSurface('who', WHO_COMPONENTS)], countingSink());
     const deliver = vi.fn(async (_message: SurfacePressMessage) => undefined);

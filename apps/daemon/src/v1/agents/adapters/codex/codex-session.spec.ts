@@ -4032,6 +4032,175 @@ describe('what a turn spends', () => {
       modelContextWindow: 258400,
     });
   });
+
+  // The readings and their order are codex 0.177.4's, measured against a fake
+  // model provider.
+  describe('counting from what the thread had already spent', () => {
+    const counted = (
+      turnId: string,
+      total: [number, number],
+      last: [number, number],
+    ) => {
+      const breakdown = ([input, output]: [number, number]) => ({
+        totalTokens: input + output,
+        inputTokens: input,
+        outputTokens: output,
+      });
+      return {
+        method: 'thread/tokenUsage/updated',
+        params: {
+          threadId: THREAD,
+          turnId,
+          tokenUsage: {
+            total: breakdown(total),
+            last: breakdown(last),
+            modelContextWindow: 258400,
+          },
+        },
+      };
+    };
+    const end = (session: CodexSession, turnId: string, status = 'completed') =>
+      feed(session, {
+        method: 'turn/completed',
+        params: { threadId: THREAD, turn: { id: turnId, status } },
+      });
+    /** What the live plane added, as [input, output]. */
+    const live = (events: AgentEvent[]) =>
+      events.reduce(
+        ([input, output], event) =>
+          event.type === 'usage_progress'
+            ? [input + event.inputTokens, output + event.outputTokens]
+            : [input, output],
+        [0, 0],
+      );
+    /** A kept process whose first turn left its thread at 300 in, 21 out. */
+    const afterOneTurn = () => {
+      const session = openSession();
+      acceptTurnStart(session);
+      feed(session, counted(TURN, [100, 7], [100, 7]));
+      feed(session, counted(TURN, [300, 21], [200, 14]));
+      end(session, TURN);
+      return session;
+    };
+    const nextTurn = (session: CodexSession) => {
+      session.openTurn(io(), turnInput());
+      acceptTurnStart(session, 'next');
+    };
+
+    it('spends only the new request on the first turn of a reopened thread', () => {
+      const session = openSession(turnInput({ resumeSessionId: THREAD }));
+      const replayed = feed(session, counted('earlier', [300, 21], [200, 14]));
+      acceptTurnStart(session);
+      const events = feed(session, counted(TURN, [600, 42], [300, 21]));
+
+      expect(replayed).toEqual([
+        {
+          type: 'context_progress',
+          contextTokens: 214,
+          contextWindowTokens: 258400,
+          contextModel: 'gpt-5.5',
+        },
+      ]);
+      expect(live(events)).toEqual([300, 21]);
+      expect(usageOf(end(session, TURN))).toMatchObject({
+        inputTokens: 300,
+        outputTokens: 21,
+      });
+    });
+
+    it.each([
+      ['on the kept process', false],
+      ['right after a reopen', true],
+    ])(
+      'does not spend again the count a compaction %s restates first',
+      (_name, reopened) => {
+        let session: CodexSession;
+        if (reopened) {
+          session = openSession(
+            turnInput({ resumeSessionId: THREAD, prompt: '/compact' }),
+          );
+          feed(session, counted('earlier', [300, 21], [200, 14]));
+        } else {
+          session = afterOneTurn();
+          session.openTurn(io(), turnInput({ prompt: '/compact' }));
+        }
+        feed(session, {
+          method: 'turn/started',
+          params: { threadId: THREAD, turn: { id: 'compaction' } },
+        });
+        const events = [
+          counted('compaction', [300, 21], [200, 14]),
+          counted('compaction', [600, 42], [300, 21]),
+          counted('compaction', [600, 42], [0, 0]),
+        ].flatMap((reading) => feed(session, reading));
+
+        expect(live(events)).toEqual([300, 21]);
+        expect(usageOf(end(session, 'compaction'))).toMatchObject({
+          inputTokens: 300,
+          outputTokens: 21,
+        });
+      },
+    );
+
+    // A stop before the reply, and a refusal at the usage limit.
+    it.each(['interrupted', 'failed'])(
+      'records nothing for a %s turn that only had the last count restated',
+      (status) => {
+        const session = afterOneTurn();
+        nextTurn(session);
+        const events = feed(session, counted('next', [300, 21], [200, 14]));
+
+        expect(live(events)).toEqual([0, 0]);
+        expect(end(session, 'next', status).at(-1)).not.toHaveProperty('usage');
+      },
+    );
+
+    it('states no tokens for a completed turn that only had the count restated', () => {
+      const session = afterOneTurn();
+      nextTurn(session);
+      feed(session, counted('next', [300, 21], [200, 14]));
+
+      expect(usageOf(end(session, 'next'))).toMatchObject({
+        inputTokens: null,
+        outputTokens: null,
+        contextTokens: 214,
+      });
+    });
+
+    it('still records a sub-agent’s spend on such a turn', () => {
+      const session = afterOneTurn();
+      nextTurn(session);
+      feed(session, {
+        method: 'thread/tokenUsage/updated',
+        params: reading(
+          SUB,
+          { input: 10_000, output: 100 },
+          { input: 10_000, output: 100 },
+        ),
+      });
+      feed(session, counted('next', [300, 21], [200, 14]));
+
+      expect(usageOf(end(session, 'next', 'interrupted'))).toMatchObject({
+        inputTokens: 10_000,
+        outputTokens: 100,
+      });
+    });
+
+    it('counts the first request after codex reset the thread’s total', () => {
+      const session = afterOneTurn();
+      nextTurn(session);
+      const events = [
+        counted('next', [300, 21], [200, 14]),
+        counted('next', [50, 5], [50, 5]),
+      ].flatMap((reading) => feed(session, reading));
+
+      expect(live(events)).toEqual([50, 5]);
+      expect(usageOf(end(session, 'next'))).toMatchObject({
+        inputTokens: 50,
+        outputTokens: 5,
+      });
+    });
+  });
 });
 
 describe('a team member’s switched-off MCP servers', () => {

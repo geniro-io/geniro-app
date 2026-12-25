@@ -87,6 +87,7 @@ import {
   type CodexSpend,
   type CodexSubagentsSpend,
   readTokenUsage,
+  restates,
   spendBetween,
   sumSpends,
   turnUsageOf,
@@ -179,7 +180,7 @@ export class CodexTurnDriver {
   private summaryPart: { itemId: string | null; index: number } | null = null;
   /** A failure codex reported without retrying, held for the turn's end. */
   private pendingError: string | null = null;
-  /** The thread's running total before this turn, from its first reading. */
+  /** The thread's running total before this turn, from its first own request. */
   private baseline: CodexTokenBreakdown | null = null;
   /** The thread's running total at this turn's previous reading. */
   private previousTotal: CodexTokenBreakdown | null = null;
@@ -1651,12 +1652,16 @@ export class CodexTurnDriver {
       return [];
     }
     // A resume replays the last count under the turn that made it.
-    this.measured ||= this.turnId !== null && reportedTurn === this.turnId;
-    if (this.baseline === null) {
+    const own = this.turnId !== null && reportedTurn === this.turnId;
+    this.measured ||= own;
+    // Neither that replay nor a restated count is where this turn started.
+    if (
+      this.baseline === null &&
+      own &&
+      !restates(usage, this.session.lastUsage)
+    ) {
       this.baseline = baselineOf(usage);
     }
-    const previous = this.previousTotal ?? this.baseline;
-    this.previousTotal = usage.total;
     this.session.lastUsage = usage;
     this.session.noteFacts({ usage });
     const events: AgentEvent[] = [];
@@ -1670,7 +1675,11 @@ export class CodexTurnDriver {
           usage.modelContextWindow !== null ? this.session.threadModel : null,
       });
     }
-    events.push(...this.spendEvents(spendBetween(usage, previous, null)));
+    if (this.baseline !== null) {
+      const previous = this.previousTotal ?? this.baseline;
+      this.previousTotal = usage.total;
+      events.push(...this.spendEvents(spendBetween(usage, previous, null)));
+    }
     return events;
   }
 

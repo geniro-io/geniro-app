@@ -10,6 +10,7 @@ interface Lane {
   readonly queue: (() => void)[];
   waited: number;
   sentAgain: number;
+  answered: number;
 }
 
 const stoppedInQueue = (): ScriptCapabilityError =>
@@ -72,6 +73,15 @@ export class ServerCalls {
 
   sentAgain(server: string): void {
     this.laneOf(server).sentAgain += 1;
+  }
+
+  /** A call the server answered without refusing it for coming too often. */
+  answered(server: string): void {
+    this.laneOf(server).answered += 1;
+  }
+
+  answeredCount(server: string): number {
+    return this.laneOf(server).answered;
   }
 
   /**
@@ -158,7 +168,7 @@ export class ServerCalls {
   private laneOf(server: string): Lane {
     let lane = this.lanes.get(server);
     if (lane === undefined) {
-      lane = { running: 0, queue: [], waited: 0, sentAgain: 0 };
+      lane = { running: 0, queue: [], waited: 0, sentAgain: 0, answered: 0 };
       this.lanes.set(server, lane);
     }
     return lane;

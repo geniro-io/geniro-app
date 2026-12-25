@@ -478,6 +478,67 @@ describe('execute — a call refused for coming too often', () => {
     expect(state.received).toHaveLength(4);
   });
 
+  it('is not given up while the server lets the script’s other calls through', async () => {
+    let refusals = 5;
+    let arrived = 0;
+    let open = false;
+    const held: (() => void)[] = [];
+    const server = (): McpServer => {
+      const built = new McpServer({ name: 'linear', version: '1.0.0' });
+      built.registerTool(
+        'search_spans',
+        {
+          description: 'Reads.',
+          inputSchema: { n: z.number() },
+          annotations: { readOnlyHint: true },
+        },
+        async ({ n }) => {
+          if (n === 0) {
+            if (refusals > 0) {
+              refusals -= 1;
+              return {
+                content: [{ type: 'text', text: 'Burst rate limit exceeded.' }],
+                isError: true,
+              };
+            }
+            open = true;
+            held.splice(0).forEach((release) => release());
+          } else {
+            arrived += 1;
+            if (!open) {
+              await new Promise<void>((resolve) => {
+                held.push(resolve);
+              });
+            }
+          }
+          return { content: [{ type: 'text', text: 'read' }] };
+        },
+      );
+      return built;
+    };
+    const { capability, execute } = build(
+      new FakeMcpGateway(
+        new Map([['linear', server]]),
+      ) as unknown as McpGatewayService,
+    );
+    // Each wait lets one other call through, and ends once the next one has its place.
+    capability.wait = async () => {
+      const before = arrived;
+      held.shift()?.();
+      await waitFor(
+        () => (arrived > before ? true : undefined),
+        'the next call',
+      );
+    };
+
+    const answer = await execute(
+      'const all = await Promise.all(Array.from({ length: 20 }, (_, n) => mcp.linear.search_spans({ n }))); return all.length;',
+    );
+
+    expect(answer.error).toBeUndefined();
+    expect(answer.result).toBe(20);
+  });
+
   it('waits what the server asks for instead', async () => {
     const state = tracker();
     state.refusals = 1;

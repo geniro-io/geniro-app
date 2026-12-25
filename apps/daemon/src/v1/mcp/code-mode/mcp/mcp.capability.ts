@@ -410,12 +410,18 @@ export class McpCapability implements ScriptCapability {
           };
           const { result, outcome } = await this.againOnRateLimit(
             scope,
+            () => calls.answeredCount(server),
             () => this.send(call, false),
             () => this.send(call, true),
             () => call.repeatable,
             (answered) =>
               answered.result.isError === true ? textOf(answered.result) : null,
           ).catch(failed);
+          if (
+            limitSaid(result.isError === true ? textOf(result) : null) === null
+          ) {
+            calls.answered(server);
+          }
           chargeAnswer(scope, result);
           try {
             return toolValue(result, outcome);
@@ -441,7 +447,7 @@ export class McpCapability implements ScriptCapability {
     try {
       result = await this.served(caller, server, scope, async (client) => {
         const readOnly = await calls.readOnly(server, tool, () =>
-          this.toolsOf(client, scope),
+          this.toolsOf(client, scope, () => calls.answeredCount(server)),
         );
         call.repeatable = readOnly;
         if (again && !readOnly) {
@@ -488,10 +494,13 @@ export class McpCapability implements ScriptCapability {
    * Make a request, and make it again after a wait while a rate limit refuses
    * it and `mayRepeat` allows it. `again` answering null made none, so the
    * refusal before it stands. `refusalOf` reads a failure the server answered
-   * as a value.
+   * as a value. A refusal uses up a wait only when `answeredCount` has not
+   * grown since the one before, so a call that only lost its place to the
+   * script's other calls is not given up.
    */
   private async againOnRateLimit<T>(
     scope: ScriptCallScope,
+    answeredCount: () => number,
     first: () => Promise<T>,
     again: () => Promise<T | null>,
     mayRepeat: () => boolean,
@@ -503,12 +512,21 @@ export class McpCapability implements ScriptCapability {
         (error: unknown) => ({ error }),
       );
     let last = await attempt(first());
-    for (const planned of this.rateLimitWaitsMs) {
+    let answeredBefore = -1;
+    let used = 0;
+    for (;;) {
       const limit =
         'error' in last
           ? limitRaised(last.error)
           : limitSaid(refusalOf(last.value));
       if (limit === null || !mayRepeat()) {
+        break;
+      }
+      const answered = answeredCount();
+      used = answered > answeredBefore ? 0 : used + 1;
+      answeredBefore = answered;
+      const planned = this.rateLimitWaitsMs[used];
+      if (planned === undefined) {
         break;
       }
       const wait = limit.retryAfterMs ?? planned;
@@ -538,12 +556,17 @@ export class McpCapability implements ScriptCapability {
   private toolsOf(
     client: Client,
     scope: ScriptCallScope,
+    answeredCount: () => number,
   ): Promise<Tool[] | null> {
     const list = (): Promise<Tool[]> =>
       allTools(client, { cacheMode: 'refresh', timeout: LISTING_TIMEOUT_MS });
-    return this.againOnRateLimit(scope, list, list, () => true).catch(
-      () => null,
-    );
+    return this.againOnRateLimit(
+      scope,
+      answeredCount,
+      list,
+      list,
+      () => true,
+    ).catch(() => null);
   }
 
   /** A read: no card in any mode (D15). */

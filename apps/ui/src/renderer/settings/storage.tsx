@@ -20,6 +20,7 @@ import {
 import { formatAgo } from '../chats/relative-time';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorBanner } from '../components/error-banner';
+import { ipcErrorText } from '../components/ipc-error-text';
 import { DataState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
@@ -478,6 +479,7 @@ export function Storage({
     () => kept?.appError ?? null,
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(() => compactionAwaited);
   const generation = useRef(0);
 
   const measure = useLatestCallback(
@@ -641,13 +643,13 @@ export function Storage({
       );
       if (started.state === 'scheduled') {
         compactionAwaited = true;
-        setNotice('Restarting Geniro’s background service to compact…');
+        setRestarting(true);
         await window.geniro.restartDaemon();
       }
     } catch (err) {
       compactionAwaited = false;
-      setNotice(null);
-      setError(describeDaemonError(err));
+      setRestarting(false);
+      throw new Error(ipcErrorText(describeDaemonError(err)), { cause: err });
     }
   };
 
@@ -732,6 +734,7 @@ export function Storage({
           variant="ghost"
           className={ACTION_CLASS}
           disabled={busy}
+          errorInPlace
           {...confirmOf(option)}
           onConfirm={() => clean(option.target)}>
           {buttonLabelOf(option)}
@@ -1028,15 +1031,6 @@ export function Storage({
           {notice}
         </p>
       )}
-      {scheduled && notice === null ? (
-        <p
-          data-slot="compaction-scheduled"
-          className="text-sm text-muted-foreground"
-          role="status">
-          The database will be compacted the next time Geniro starts. Other
-          clean-ups wait until then.
-        </p>
-      ) : null}
 
       <InUse
         total={total}
@@ -1044,7 +1038,16 @@ export function Storage({
         measuredAt={daemon.scannedAt}
         loading={loading}
         onMeasure={() => void measure()}
-        runningText={running && job !== null ? RUNNING_TEXT[job.target] : null}
+        jobText={
+          running && job !== null
+            ? RUNNING_TEXT[job.target]
+            : scheduled
+              ? restarting
+                ? 'Restarting Geniro’s background service to compact…'
+                : 'Will compact at Geniro’s next start; other clean-ups wait'
+              : null
+        }
+        working={running}
       />
 
       {chatsSpecs.length === 0 ? null : (
@@ -1098,14 +1101,18 @@ function InUse({
   measuredAt,
   loading,
   onMeasure,
-  runningText,
+  jobText,
+  working,
 }: {
   total: number;
   folder: string;
   measuredAt: string;
   loading: boolean;
   onMeasure: () => void;
-  runningText: string | null;
+  /** The clean-up running or waiting; it takes the place of how the total was measured. */
+  jobText: string | null;
+  /** A clean-up runs now, so the reserved bar moves. */
+  working: boolean;
 }): React.JSX.Element {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -1113,8 +1120,8 @@ function InUse({
     return () => clearInterval(timer);
   }, []);
   const state =
-    runningText !== null
-      ? runningText
+    jobText !== null
+      ? jobText
       : loading
         ? 'measuring…'
         : 'in use · ' + measuredLabel(measuredAt, now);
@@ -1131,7 +1138,7 @@ function InUse({
         </span>
         <span
           data-slot="storage-measured-at"
-          className="min-w-0 text-[12.5px] text-hint max-sm:col-span-3 max-sm:row-start-2">
+          className="min-w-0 text-[12.5px] leading-[14px] text-hint max-sm:col-span-3 max-sm:row-start-2">
           {state}
         </span>
         <span className="col-start-3 row-start-1 flex shrink-0 items-center gap-[4px]">
@@ -1151,9 +1158,9 @@ function InUse({
         </span>
       </div>
       <div className="h-[4px]">
-        {runningText === null ? null : (
-          <ProgressBar fraction={null} label={runningText} />
-        )}
+        {working && jobText !== null ? (
+          <ProgressBar fraction={null} label={jobText} />
+        ) : null}
       </div>
     </div>
   );
@@ -1197,6 +1204,7 @@ function ArchivedChatsRow({
             variant="ghost"
             className={ACTION_CLASS}
             disabled={disabled}
+            errorInPlace
             question={text.question}
             description={
               <>

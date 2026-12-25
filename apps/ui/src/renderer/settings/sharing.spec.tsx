@@ -323,6 +323,37 @@ describe('Settings → Sharing', () => {
     expect(button('Add place').disabled).toBe(false);
   });
 
+  it('explains a schema’s refusal by its sentence, never by its JSON', async () => {
+    install({
+      destinations: [],
+      defaultDestinationId: null,
+      agentsMayShare: false,
+      autoRevokeAfterDays: null,
+    });
+    const issues = JSON.stringify([
+      { code: 'too_big', path: ['sharing'], message: 'Too long: 200 at most' },
+    ]);
+    window.geniro = {
+      ...window.geniro,
+      updateSettings: () =>
+        Promise.reject(
+          new Error(
+            `Error invoking remote method 'geniro:updateSettings': ZodError: ${issues}`,
+          ),
+        ),
+    };
+    await render(fakeApi());
+
+    await press(button('Add a place'));
+    await type('Name', 'Company');
+    await type('Link address', 'https://artifacts.example.com');
+    await type('Bucket', 'company-share');
+    await press(button('Add place'));
+
+    expect(formText()).toContain('Too long: 200 at most');
+    expect(formText()).not.toContain('too_big');
+  });
+
   it('saves a place once however often Save is pressed while the write is pending', async () => {
     install({
       destinations: [],
@@ -488,9 +519,16 @@ describe('Settings → Sharing', () => {
       area('Upload command', '/usr/local/bin/put\n{file}\n{object}');
       area('Remove command', '/usr/local/bin/del\n{object}');
       area('Login command', '/usr/local/bin/put\nlogin');
-      area('Sign-in required when output contains', 'session expired\n');
+      area('Sign-in required when output contains', 'x'.repeat(201));
     });
 
+    await press(button('Add place'));
+    expect(writes).toEqual([]);
+    expect(formText()).toContain('Keep each sign-in phrase up to 200');
+
+    await act(async () => {
+      area('Sign-in required when output contains', 'session expired\n');
+    });
     await press(button('Add place'));
 
     expect(writes[0]?.sharing?.destinations).toEqual([

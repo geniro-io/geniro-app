@@ -54,7 +54,11 @@ import {
   hasShellCharacters,
   MAX_SHARE_DESTINATIONS,
   SHARE_BUCKET,
+  SHARE_COMMAND_LINE_MAX,
+  SHARE_COMMAND_LINES_MAX,
   SHARE_NAME_MAX,
+  SHARE_PATTERN_MAX,
+  SHARE_PATTERNS_MAX,
   SHARE_PREFIX,
   SHARE_PREFIX_MAX,
   SHARE_PROFILE,
@@ -236,9 +240,9 @@ const configProfileSchema = z.strictObject({
 });
 
 const shareArgvSchema = z
-  .array(z.string().min(1).max(500))
+  .array(z.string().min(1).max(SHARE_COMMAND_LINE_MAX))
   .min(1)
-  .max(40)
+  .max(SHARE_COMMAND_LINES_MAX)
   .refine((tokens) => !tokens.some(hasShellCharacters), {
     message: 'a command token may not contain shell characters',
   })
@@ -257,7 +261,10 @@ const bucketSchema = z.string().regex(SHARE_BUCKET);
 /** A custom destination's sign-in: login argv and the output that means "signed out". */
 export const shareSignInSchema = z.strictObject({
   login: shareArgvSchema.optional(),
-  patterns: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+  patterns: z
+    .array(z.string().trim().min(1).max(SHARE_PATTERN_MAX))
+    .max(SHARE_PATTERNS_MAX)
+    .optional(),
 });
 
 const destinationBase = {

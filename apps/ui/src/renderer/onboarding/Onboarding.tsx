@@ -437,6 +437,7 @@ export function Onboarding({
     login.errorTarget === null || login.error === null
       ? null
       : { kind: login.errorTarget.kind, message: login.error };
+  const progressError = signInError === null ? login.error : null;
   const settingUp =
     cliInstall.installing.size > 0 ||
     login.starting !== null ||
@@ -737,7 +738,7 @@ export function Onboarding({
                           ? {
                               kind: ownLogin.kind,
                               session: ownLogin.session,
-                              error: login.error,
+                              error: progressError,
                               onSubmitCode: (code) =>
                                 void login.submitCode(code),
                               onCancel: () => void login.cancel(),
@@ -863,7 +864,7 @@ export function Onboarding({
                               <CliLoginProgress
                                 variant="inline"
                                 session={ownLogin.session}
-                                error={login.error}
+                                error={progressError}
                                 onSubmitCode={(code) =>
                                   void login.submitCode(code)
                                 }
@@ -871,7 +872,8 @@ export function Onboarding({
                                 onDismiss={login.dismiss}
                               />
                             </div>
-                          ) : signInError?.kind === kind ? (
+                          ) : null}
+                          {signInError?.kind === kind ? (
                             <ErrorText className="mt-[10px] pl-[40px] text-[12.5px]">
                               {signInError.message}
                             </ErrorText>

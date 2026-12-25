@@ -439,16 +439,42 @@ describe('Storage', () => {
     await act(async () => dialogButton('Restart & compact').click());
     await flush();
 
-    expect(container.textContent).toContain('an agent started working');
+    expect(dialogText()).toContain('an agent started working');
+    expect(container.textContent).not.toContain('an agent started working');
     expect(container.textContent).not.toContain('Restarting Geniro');
     api.getStorageUsage.mockResolvedValue(usage(scheduled));
-    const waits = 'will be compacted the next time Geniro starts';
+    const waits = 'Will compact at Geniro’s next start';
     expect(container.textContent).toContain(waits);
     await act(async () => root.render(null));
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
     expect(container.textContent).toContain(waits);
     expect(archivedDelete().disabled).toBe(true);
+  });
+
+  it('keeps a refused Compact’s reason in its question, adding nothing over the page’s rows', async () => {
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(() =>
+        Promise.reject(
+          new Error(
+            'daemon POST /v1/storage/clean failed (409): {"code":"STORAGE_AGENTS_WORKING","message":"an agent is still running"}',
+          ),
+        ),
+      ),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+    const before = container.textContent;
+
+    await act(async () => buttonNamed('Compact').click());
+    await act(async () => dialogButton('Restart & compact').click());
+    await flush();
+
+    expect(dialogText()).toContain('an agent is still running');
+    expect(dialogText()).not.toContain('daemon POST');
+    expect(container.textContent).toBe(before);
   });
 
   it('schedules a compaction, restarts the daemon, then says what it freed', async () => {
@@ -562,7 +588,7 @@ describe('Storage', () => {
     await pressTwice('Team backups');
     await flush();
 
-    expect(container.textContent).toContain('an agent is working');
+    expect(dialogText()).toContain('an agent is working');
   });
 
   it('reads nothing and deletes nothing from a paired phone', async () => {

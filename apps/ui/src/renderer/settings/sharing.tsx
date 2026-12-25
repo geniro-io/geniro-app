@@ -10,7 +10,11 @@ import {
   hasShellCharacters,
   MAX_SHARE_DESTINATIONS,
   SHARE_BUCKET,
+  SHARE_COMMAND_LINE_MAX,
+  SHARE_COMMAND_LINES_MAX,
   SHARE_NAME_MAX,
+  SHARE_PATTERN_MAX,
+  SHARE_PATTERNS_MAX,
   SHARE_PREFIX,
   SHARE_PREFIX_MAX,
   SHARE_PROFILE,
@@ -162,6 +166,12 @@ const lines = (text: string): string[] =>
 
 /** Why a command cannot run as typed, or null; the program itself comes first. */
 function commandProblem(label: string, argv: readonly string[]): string | null {
+  if (argv.length > SHARE_COMMAND_LINES_MAX) {
+    return `${label} has more than ${SHARE_COMMAND_LINES_MAX} lines.`;
+  }
+  if (argv.some((token) => token.length > SHARE_COMMAND_LINE_MAX)) {
+    return `${label} has a line longer than ${SHARE_COMMAND_LINE_MAX} characters.`;
+  }
   if (startsShell(argv)) {
     return `${label} starts a shell. Name the program itself.`;
   }
@@ -204,6 +214,12 @@ function destinationFrom(draft: Draft): ShareDestination | string {
       commandProblem('The login command', login);
     if (problem !== null) {
       return problem;
+    }
+    if (patterns.length > SHARE_PATTERNS_MAX) {
+      return `Keep up to ${SHARE_PATTERNS_MAX} phrases that mean sign-in is required.`;
+    }
+    if (patterns.some((pattern) => pattern.length > SHARE_PATTERN_MAX)) {
+      return `Keep each sign-in phrase up to ${SHARE_PATTERN_MAX} characters.`;
     }
     const signIn = {
       ...(login.length === 0 ? {} : { login }),
@@ -1173,11 +1189,9 @@ function DestinationForm({
       <div
         data-keyboard-actions=""
         className="flex items-center justify-end gap-[8px] border-t border-border px-[16px] py-[12px]">
-        <div className="flex min-h-[34px] min-w-0 flex-1 items-center">
+        <div className="flex h-[42px] min-w-0 flex-1 items-center">
           {error === null ? null : (
-            <ErrorText
-              className="line-clamp-2 text-[12px] leading-[17px]"
-              title={error}>
+            <ErrorText className="max-h-full overflow-y-auto text-[12px] leading-[17px] wrap-anywhere">
               {error}
             </ErrorText>
           )}

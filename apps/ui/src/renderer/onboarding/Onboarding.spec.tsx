@@ -906,6 +906,33 @@ describe('Onboarding', () => {
       expect(buttonByText('Continue').disabled).toBe(false);
     });
 
+    it('says a refusal once, on the row it was pressed on, while another sign-in shows its own progress', async () => {
+      await mount();
+      login.state = {
+        login: {
+          kind: 'claude',
+          server: null,
+          configDir: null,
+          session: {
+            id: 's1',
+            agent: 'claude',
+            status: 'waiting',
+            url: null,
+            message: null,
+          },
+        },
+        error:
+          'Error: daemon POST /v1/auth/login failed (503): {"message":"The service is busy."}',
+        errorTarget: { kind: 'claude', server: null, configDir: null },
+      };
+      await click(buttonByText('cursor-agent'));
+
+      expect(container.textContent?.split('The service is busy.')).toHaveLength(
+        2,
+      );
+      expect(container.textContent).not.toContain('daemon POST');
+    });
+
     it('holds navigation while an installer runs', async () => {
       geniro.detectClis.mockResolvedValue(missingClaude);
       geniro.installCli.mockReturnValue(new Promise(() => {}));

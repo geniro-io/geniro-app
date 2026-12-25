@@ -224,6 +224,119 @@ describe('AnswerImagesService', () => {
     expect(h.approvals.listByRun('run-1')).toHaveLength(1);
   });
 
+  describe('a verdict', () => {
+    const closed = expect.objectContaining({ errorCode: 'QUESTION_CLOSED' });
+
+    it.each([
+      ['a refusal', { allow: false }, [false]],
+      ['an approval', { allow: true }, [true]],
+      ['a refusal with a note', { allow: false, answer: 'no' }, [false, 'no']],
+      [
+        'a picked option',
+        { allow: true, optionId: 'session' },
+        [true, undefined, 'session'],
+      ],
+    ] as const)('takes %s once however often it is sent', (_, sent, passed) => {
+      const h = harness();
+      const card = h.ask();
+
+      h.service.verdict('run-1', 'q-1', sent, 'remote');
+      h.service.verdict('run-1', 'q-1', { ...sent }, 'remote');
+
+      expect(card.respond.mock.calls).toEqual([passed]);
+    });
+
+    it.each([
+      [{ allow: false }, { allow: true }],
+      [{ allow: true }, { allow: false }],
+      [{ allow: true }, { allow: true, optionId: 'session' }],
+    ])('never lets %o give way to %o', (first, second) => {
+      const h = harness();
+      const card = h.ask();
+      h.service.verdict('run-1', 'q-1', first, 'desktop');
+
+      expect(() =>
+        h.service.verdict('run-1', 'q-1', second, 'desktop'),
+      ).toThrow(closed);
+      h.service.verdict('run-1', 'q-1', first, 'desktop');
+
+      expect(card.respond).toHaveBeenCalledTimes(1);
+      expect(card.respond.mock.calls[0]![0]).toBe(first.allow);
+    });
+
+    it('never turns a refused question into an answered one, nor the other way round', () => {
+      const h = harness();
+      const card = h.ask();
+      h.service.verdict('run-1', 'q-1', { allow: false }, 'remote');
+      expect(() => h.answer('CSV', [])).toThrow(closed);
+
+      const other = h.ask('q-2');
+      h.service.answer('run-1', 'q-2', { text: 'CSV', images: [] }, 'remote');
+      expect(() =>
+        h.service.verdict('run-1', 'q-2', { allow: false }, 'remote'),
+      ).toThrow(closed);
+
+      expect(card.respond.mock.calls).toEqual([[false]]);
+      expect(other.respond.mock.calls).toEqual([[true, 'CSV']]);
+    });
+
+    it('answers only the card it names, of two members of one run and of another run', () => {
+      const h = harness();
+      const named = h.ask('q-1');
+      const sibling = h.ask('q-2');
+      const elsewhere = h.ask('q-1', 'run-2');
+
+      h.service.verdict('run-1', 'q-1', { allow: true }, 'remote');
+
+      expect(named.respond).toHaveBeenCalledTimes(1);
+      expect(sibling.respond).not.toHaveBeenCalled();
+      expect(elsewhere.respond).not.toHaveBeenCalled();
+    });
+
+    it('keeps a card only the Mac may approve open for a paired device’s approval, and takes its refusal', () => {
+      const h = harness();
+      const respond = vi.fn(() => true);
+      h.approvals.track({
+        runId: 'run-1',
+        memberId: 'agent',
+        requestId: 'q-1',
+        toolName: HOST_DELETE_TEAM_TOOL,
+        input: { macOnly: true },
+        question: false,
+        deferred: true,
+        respond,
+      });
+
+      expect(() =>
+        h.service.verdict('run-1', 'q-1', { allow: true }, 'remote'),
+      ).toThrow(expect.objectContaining({ errorCode: 'WAITS_FOR_MAC' }));
+      expect(respond).not.toHaveBeenCalled();
+      expect(h.approvals.listByRun('run-1')).toHaveLength(1);
+
+      h.service.verdict('run-1', 'q-1', { allow: false }, 'remote');
+      expect(respond.mock.calls).toEqual([[false]]);
+    });
+
+    it('says so when the turn that asked could no longer take it', () => {
+      const h = harness();
+      h.approvals.track({
+        runId: 'run-1',
+        memberId: 'agent',
+        requestId: 'q-1',
+        toolName: 'Bash',
+        input: {},
+        question: false,
+        respond: () => false,
+      });
+
+      for (let press = 0; press < 2; press += 1) {
+        expect(() =>
+          h.service.verdict('run-1', 'q-1', { allow: true }, 'desktop'),
+        ).toThrow(closed);
+      }
+    });
+  });
+
   it('refuses a question nobody asks any more, sending no picture', async () => {
     const h = harness();
     const closed = expect.objectContaining({ errorCode: 'QUESTION_CLOSED' });

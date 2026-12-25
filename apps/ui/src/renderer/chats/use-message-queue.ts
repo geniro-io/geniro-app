@@ -421,6 +421,7 @@ export function useMessageQueue({
           paused: pausedRef.current.has(runId),
           stopping,
           owedAfterStop: stopping,
+          refusedSends: [],
         });
         if (taken === true) {
           return entry.id;
@@ -471,20 +472,50 @@ export function useMessageQueue({
     };
     setQueues((prev) => ({ ...prev, [runId]: lift(prev[runId] ?? []) }));
   }, []);
-  /** A row whose Send now this turn refused still goes out, first, once the Stop ends it. */
+  /**
+   * The rows whose Send now each run's present turn refused as busy. Apart from
+   * {@link steerOutcomes}, which only the open thread draws: the press stands
+   * whichever thread is open and whichever surface holds the queue.
+   */
+  const refusedByTurnRef = useRef<Map<string, ReadonlySet<string>>>(new Map());
+  const noteRefused = useLatestCallback(
+    (runId: string, ids: readonly string[]): void => {
+      if (ids.length > 0) {
+        refusedByTurnRef.current.set(
+          runId,
+          new Set([...(refusedByTurnRef.current.get(runId) ?? []), ...ids]),
+        );
+      }
+    },
+    [],
+  );
+  const refusedAmong = useLatestCallback(
+    (runId: string, messages: readonly QueuedMessage[]): string[] => {
+      const refused = refusedByTurnRef.current.get(runId);
+      return messages.flatMap(({ id }) => (refused?.has(id) ? [id] : []));
+    },
+    [],
+  );
+  /** A row whose Send now this turn refused goes out, first, once a Stop has ended it; false when there is none. */
+  const oweRefused = useLatestCallback(
+    (runId: string): boolean => {
+      const [first] = refusedAmong(runId, queuesRef.current[runId] ?? []);
+      if (first === undefined) {
+        return false;
+      }
+      owedAfterStopRef.current.add(runId);
+      moveToFront(runId, first);
+      return true;
+    },
+    [refusedAmong, moveToFront],
+  );
   const stopPressed = useLatestCallback(
     (runId: string): void => {
       stoppingRef.current.add(runId);
       owedAfterStopRef.current.delete(runId);
-      const pressed = (queuesRef.current[runId] ?? []).find(
-        ({ id }) => steerOutcomes.get(id)?.waitsForTurn,
-      );
-      if (pressed !== undefined) {
-        owedAfterStopRef.current.add(runId);
-        moveToFront(runId, pressed.id);
-      }
+      oweRefused(runId);
     },
-    [steerOutcomes, moveToFront],
+    [oweRefused],
   );
   /**
    * The Stop never got an answer, so what is written from here on is an
@@ -502,6 +533,7 @@ export function useMessageQueue({
   const releasedBy = useLatestCallback(
     (runId: string, status: RunDto['status'] | null): boolean => {
       stoppingRef.current.delete(runId);
+      refusedByTurnRef.current.delete(runId);
       settlesRef.current.set(runId, (settlesRef.current.get(runId) ?? 0) + 1);
       return settleReleasesQueue(status) || owedAfterStop(runId);
     },
@@ -612,6 +644,7 @@ export function useMessageQueue({
       drainingRef.current.add(runId);
       endedMidSendRef.current.delete(runId);
       owedAfterStopRef.current.delete(runId);
+      refusedByTurnRef.current.delete(runId);
       awaitingSignInRef.current.delete(runId);
       let signInReason: string | null = null;
       let sent = false;
@@ -1006,6 +1039,7 @@ export function useMessageQueue({
             }
             return;
           }
+          noteRefused(runId, [id]);
           if (stopping && handover.end === undefined) {
             owedAfterStopRef.current.add(runId);
             moveToFront(runId, id);
@@ -1045,6 +1079,7 @@ export function useMessageQueue({
       setSteerOutcome,
       markPosting,
       handOver,
+      noteRefused,
       moveToFront,
       drain,
       markAnswerLost,
@@ -1073,6 +1108,7 @@ export function useMessageQueue({
       if (handed.owedAfterStop) {
         owedAfterStopRef.current.add(runId);
       }
+      noteRefused(runId, handed.refusedSends);
       const held = queuesRef.current[runId] ?? [];
       const fresh = handed.messages.filter(
         (message) => !held.some(({ id }) => id === message.id),
@@ -1099,8 +1135,11 @@ export function useMessageQueue({
       setQueues(taken);
       ownsStoreRef.current = true;
       store();
+      if (stoppingRef.current.has(runId) || owedAfterStop(runId)) {
+        oweRefused(runId);
+      }
     },
-    [store],
+    [store, noteRefused, owedAfterStop, oweRefused],
   );
 
   /** Give back what `origin` queued here and no POST is carrying. */
@@ -1127,6 +1166,7 @@ export function useMessageQueue({
         paused: pausedRef.current.has(runId),
         stopping: stoppingRef.current.has(runId),
         owedAfterStop: owedAfterStopRef.current.has(runId),
+        refusedSends: refusedAmong(runId, messages),
       };
       queuesRef.current = without(queuesRef.current);
       setQueues(without);
@@ -1135,7 +1175,7 @@ export function useMessageQueue({
       store();
       return handed;
     },
-    [store],
+    [store, refusedAmong],
   );
 
   /**
@@ -1153,6 +1193,7 @@ export function useMessageQueue({
             paused: pausedRef.current.has(runId),
             stopping: stoppingRef.current.has(runId),
             owedAfterStop: owedAfterStopRef.current.has(runId),
+            refusedSends: refusedAmong(runId, messages),
           })
         ) {
           return;
@@ -1170,7 +1211,7 @@ export function useMessageQueue({
         void Promise.all(out).then(give);
       }
     },
-    [store],
+    [store, refusedAmong],
   );
 
   const isDraining = useLatestCallback(
@@ -1196,6 +1237,7 @@ export function useMessageQueue({
     adopt,
     release,
     handOff,
+    oweRefused,
     isDraining,
     headOf,
     inFlight,

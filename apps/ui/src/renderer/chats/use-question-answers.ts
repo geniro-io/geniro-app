@@ -8,7 +8,14 @@ import {
   daemonErrorCode,
   readableDaemonError,
 } from '../daemon-api';
-import { sendFailureOf } from './send-failure';
+import type { DaemonClient } from '../daemon-client';
+import {
+  applySettingsWhenAcked,
+  CardClosedError,
+  SETTINGS_APPLY_ANSWER,
+  settingsApplyOfRow,
+} from './resource-change-card';
+import { sendFailureOf, type UnsentPlace } from './send-failure';
 import { sendSurvivingLostAnswers } from './use-message-queue';
 
 /** An answer that was not sent, in the words its card shows. */
@@ -34,6 +41,19 @@ export interface QuestionAnswer<Card> {
   card: Card;
 }
 
+/** A yes or a no to a card: Allow, Deny, a picked option, Decline. */
+export interface CardAnswer<Card> {
+  runId: string;
+  requestId: string;
+  allow: boolean;
+  answer?: string;
+  optionId?: string;
+  /** The card's own row payload. */
+  payload: unknown;
+  /** What the surface draws the card from, kept while the answer is not in. */
+  card: Card;
+}
+
 /** An answer on its way, or refused: its card stays open with all it holds. */
 export interface UnsentAnswer<Card> {
   card: Card;
@@ -50,6 +70,8 @@ export interface QuestionAnswers<Card> {
   closed: ReadonlySet<string>;
   /** Settles once the daemon has the answer and its pictures; rejects on a refusal. */
   send: (sent: QuestionAnswer<Card>) => Promise<void>;
+  /** Settles once the daemon has this yes or no; rejects on a refusal. */
+  sendVerdict: (sent: CardAnswer<Card>) => Promise<void>;
   /** The user is done with a refused answer: its card closes as any other. */
   forget: (runId: string, requestId: string) => void;
 }
@@ -59,12 +81,15 @@ export function requestKeyOf(runId: string, requestId: string): string {
 }
 
 /**
- * Worded answers to questions. Text and pictures go in one request, so neither
- * can arrive without the other, and a repeat of one whose reply was lost is taken
- * once. Every other verdict goes over the socket.
+ * The user's answers to cards, each in a request the daemon confirms: a repeat of
+ * one whose reply was lost is taken once, and a card whose answer was not taken
+ * stays with the reason. A worded answer carries its pictures, so neither can
+ * arrive without the other. A settings card's Apply alone goes over the socket,
+ * which its report of what was written has to come back on.
  */
 export function useQuestionAnswers<Card>(
   apis: Pick<DaemonApis, 'chats'>,
+  client: DaemonClient | null,
 ): QuestionAnswers<Card> {
   const [unsent, setUnsent] = useState<ReadonlyMap<string, UnsentAnswer<Card>>>(
     () => new Map(),
@@ -81,75 +106,80 @@ export function useQuestionAnswers<Card>(
       return next;
     });
   }, []);
-  const refuse = useLatestCallback(
-    (
-      {
-        runId,
-        requestId,
-        card,
-        images,
-      }: Omit<QuestionAnswer<Card>, 'answer' | 'unsentAnswer'>,
-      reason: string,
-      isClosed: boolean,
-    ): void => {
+  const deliver = useLatestCallback(
+    async (
+      sent: { runId: string; requestId: string; card: Card },
+      pictures: number,
+      place: UnsentPlace,
+      call: () => Promise<void>,
+    ): Promise<void> => {
+      const { runId, requestId, card } = sent;
       const key = requestKeyOf(runId, requestId);
-      if (isClosed) {
-        setClosed((known) => new Set(known).add(key));
+      const hold = (refusal: AnswerRefusal | null): void =>
+        setUnsent((held) =>
+          new Map(held).set(key, { card, pictures, refusal }),
+        );
+      hold(null);
+      try {
+        await call();
+      } catch (err) {
+        const isClosed =
+          err instanceof CardClosedError ||
+          daemonErrorCode(err) === 'QUESTION_CLOSED';
+        if (isClosed) {
+          setClosed((known) => new Set(known).add(key));
+        }
+        hold({
+          reason: daemonAnswerLost(err)
+            ? sendFailureOf(err, place).message
+            : `Not sent: ${readableDaemonError(err instanceof Error ? err.message : String(err))}`,
+          closed: isClosed,
+          forget: () => forget(runId, requestId),
+        });
+        throw err;
       }
-      setUnsent((held) =>
-        new Map(held).set(key, {
-          card,
-          pictures: images.length,
-          refusal: {
-            reason,
-            closed: isClosed,
-            forget: () => forget(runId, requestId),
-          },
-        }),
-      );
+      forget(runId, requestId);
     },
     [forget],
   );
   const send = useLatestCallback(
-    async ({
-      runId,
-      requestId,
-      answer,
-      unsentAnswer,
-      images,
-      card,
-    }: QuestionAnswer<Card>): Promise<void> => {
-      setUnsent((held) =>
-        new Map(held).set(requestKeyOf(runId, requestId), {
-          card,
-          pictures: images.length,
-          refusal: null,
-        }),
-      );
-      try {
-        await sendSurvivingLostAnswers(() =>
+    (sent: QuestionAnswer<Card>): Promise<void> => {
+      const { runId, requestId, answer, unsentAnswer, images } = sent;
+      return deliver(sent, images.length, 'card', () =>
+        sendSurvivingLostAnswers(() =>
           apis.chats.answerWithImages({
             runId,
             requestId,
             answerWithImagesDto: { answer, unsentAnswer, images },
           }),
-        );
-      } catch (err) {
-        refuse(
-          { runId, requestId, card, images },
-          daemonAnswerLost(err)
-            ? sendFailureOf(err, 'card').message
-            : `Not sent: ${readableDaemonError(err instanceof Error ? err.message : String(err))}`,
-          daemonErrorCode(err) === 'QUESTION_CLOSED',
-        );
-        throw err;
-      }
-      forget(runId, requestId);
+        ),
+      );
     },
-    [apis, forget, refuse],
+    [apis, deliver],
+  );
+  const sendVerdict = useLatestCallback(
+    (sent: CardAnswer<Card>): Promise<void> => {
+      const { runId, requestId, allow, answer, optionId } = sent;
+      const settings =
+        allow && answer === SETTINGS_APPLY_ANSWER
+          ? settingsApplyOfRow(sent.payload)
+          : null;
+      return deliver(sent, 0, 'verdict', () =>
+        settings !== null
+          ? applySettingsWhenAcked(client, runId, requestId, settings)
+          : sendSurvivingLostAnswers(() =>
+              apis.chats.sendCardVerdict({
+                runId,
+                requestId,
+                cardVerdictDto: { allow, answer, optionId },
+              }),
+            ),
+      );
+    },
+    [apis, client, deliver],
   );
   return useMemo(
-    () => ({ unsent, closed, send, forget }),
-    [unsent, closed, send, forget],
+    () => ({ unsent, closed, send, sendVerdict, forget }),
+    [unsent, closed, send, sendVerdict, forget],
   );
 }

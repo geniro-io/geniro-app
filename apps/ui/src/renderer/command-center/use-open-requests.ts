@@ -42,9 +42,8 @@ export interface OpenRequestsState {
   error: string | null;
   retry: () => void;
   /**
-   * Answer one card the way its thread answers it: a worded answer to a
-   * question, or one with pictures, in a request whose promise rejects when it
-   * was refused; anything else over the socket.
+   * Answer one card the way its thread answers it. The card leaves once the
+   * daemon has the answer; the promise rejects when it was refused.
    */
   answer: (
     request: OpenRequest,
@@ -108,7 +107,7 @@ export function useOpenRequests(
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
-  const questionAnswers = useQuestionAnswers<OpenRequest>(apis);
+  const questionAnswers = useQuestionAnswers<OpenRequest>(apis, client);
   const generation = useRef(0);
   const key = askingKey(threads);
 
@@ -179,53 +178,40 @@ export function useOpenRequests(
       images?: SendMessageDtoImagesInner[],
       optionId?: string,
       unsentAnswer?: string,
-    ): void | Promise<void> => {
-      const close = (): void => {
-        setSettled(
-          (held) =>
-            new Set([...held, requestKeyOf(request.runId, request.requestId)]),
-        );
-        onAnswered?.(request.runId);
-      };
-      if (
+    ): Promise<void> => {
+      const { runId, requestId } = request;
+      const worded =
         allow &&
         text !== undefined &&
         (images?.length ||
-          (optionId === undefined && isQuestionRow(request.item.payload)))
-      ) {
-        return questionAnswers
-          .send({
-            runId: request.runId,
-            requestId: request.requestId,
+          (optionId === undefined && isQuestionRow(request.item.payload)));
+      const sent = worded
+        ? questionAnswers.send({
+            runId,
+            requestId,
             answer: text,
             unsentAnswer,
             images: images ?? [],
             card: request,
           })
-          .then(() => {
-            close();
-            // After the mark `onAnswered` sets: the board lifts it on this, and
-            // a mark set later would hide the thread's next question.
-            client?.noteVerdictApplied(request.runId, request.requestId);
+        : questionAnswers.sendVerdict({
+            runId,
+            requestId,
+            allow,
+            answer: text,
+            optionId,
+            payload: request.item.payload,
+            card: request,
           });
-      }
-      if (client === null) {
-        setError('Not connected to the daemon — try again in a moment');
-        return;
-      }
-      if (optionId === undefined) {
-        client.sendVerdict(request.runId, request.requestId, allow, text);
-      } else {
-        client.sendVerdict(
-          request.runId,
-          request.requestId,
-          allow,
-          text,
-          optionId,
+      return sent.then(() => {
+        setSettled(
+          (held) => new Set([...held, requestKeyOf(runId, requestId)]),
         );
-      }
-      questionAnswers.forget(request.runId, request.requestId);
-      close();
+        onAnswered?.(runId);
+        // After the mark `onAnswered` sets: the board lifts it on this, and
+        // a mark set later would hide the thread's next question.
+        client?.noteVerdictApplied(runId, requestId);
+      });
     },
     [client, onAnswered, questionAnswers],
   );

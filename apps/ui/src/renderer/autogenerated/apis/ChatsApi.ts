@@ -24,6 +24,7 @@ import type {
   AttachmentDataDto,
   CallMessagesDto,
   CancelledDto,
+  CardVerdictDto,
   ChatDeletedDto,
   ChatExportDto,
   ChatHistoryDto,
@@ -396,6 +397,12 @@ export interface ChatsApiSearchChatRequest {
     runId: string;
     query: string;
     limit?: number;
+}
+
+export interface ChatsApiSendCardVerdictRequest {
+    runId: string;
+    requestId: string;
+    cardVerdictDto: CardVerdictDto;
 }
 
 export interface ChatsApiSendChatMessageRequest {
@@ -3668,6 +3675,68 @@ export class ChatsApi extends runtime.BaseAPI {
     async searchChat(requestParameters: ChatsApiSearchChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChatSearchResultDto> {
         const response = await this.searchChatRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async sendCardVerdictRaw(requestParameters: ChatsApiSendCardVerdictRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling sendCardVerdict().'
+            );
+        }
+
+        if (requestParameters['requestId'] == null) {
+            throw new runtime.RequiredError(
+                'requestId',
+                'Required parameter "requestId" was null or undefined when calling sendCardVerdict().'
+            );
+        }
+
+        if (requestParameters['cardVerdictDto'] == null) {
+            throw new runtime.RequiredError(
+                'cardVerdictDto',
+                'Required parameter "cardVerdictDto" was null or undefined when calling sendCardVerdict().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/questions/{requestId}/verdict`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"requestId"}}`, encodeURIComponent(String(requestParameters['requestId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['cardVerdictDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async sendCardVerdict(requestParameters: ChatsApiSendCardVerdictRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.sendCardVerdictRaw(requestParameters, initOverrides);
     }
 
     /**

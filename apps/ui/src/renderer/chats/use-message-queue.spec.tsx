@@ -97,6 +97,7 @@ describe('useMessageQueue pause', () => {
         paused: true,
         stopping: false,
         owedAfterStop: false,
+        refusedSends: [],
       }),
     );
     expect(queue.current.pausedQueues.has('run-1')).toBe(true);
@@ -768,6 +769,48 @@ describe('useMessageQueue after a Stop', () => {
     expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
       'one',
     ]);
+  });
+});
+
+describe('useMessageQueue: a Send now refused before another thread was opened', () => {
+  it.each([
+    [
+      'the Stop of that turn sends it, ahead of the rest',
+      false,
+      ['two', 'one'],
+    ],
+    ['the Stop of a later turn does not', true, ['one', 'two']],
+  ] as const)('%s', async (_, turnEnded, order) => {
+    const queue = mount();
+    let open = 'run-1';
+    queue.current.handlersRef.current = {
+      activeRunId: () => open,
+      send: () => Promise.reject(busy('this run is busy')),
+      whenShown: () => Promise.resolve(),
+      isWorking: () => true,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    let second = '';
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+      second = queue.current.enqueue('run-1', { text: 'two', images: [] });
+    });
+    await act(() => queue.current.steer(second));
+    act(() => {
+      open = 'run-2';
+      queue.current.resetSteerStatus();
+    });
+    if (turnEnded) {
+      expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+    }
+
+    act(() => queue.current.stopPressed('run-1'));
+
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(!turnEnded);
+    expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual(
+      order,
+    );
   });
 });
 

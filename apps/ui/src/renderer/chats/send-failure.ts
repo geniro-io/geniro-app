@@ -9,13 +9,15 @@ export interface SendFailure {
 }
 
 /** Where a message that did not go out is still held. */
-export type UnsentPlace = 'box' | 'queue' | 'card';
+export type UnsentPlace = 'box' | 'queue' | 'card' | 'verdict';
 
 export const SEND_UNREACHABLE: Record<UnsentPlace, string> = {
   box: "Couldn't reach Geniro to send this message. It's still in the box.",
   queue:
     "Couldn't reach Geniro to send a queued message. It's still in the queue.",
   card: "Couldn't reach Geniro to send this message. It's still on the card.",
+  verdict:
+    "Couldn't reach Geniro, so your answer may not have been sent. Press it again; it won't count twice.",
 };
 
 export const SEND_TIMED_OUT: Record<UnsentPlace, string> = {
@@ -23,6 +25,8 @@ export const SEND_TIMED_OUT: Record<UnsentPlace, string> = {
   queue:
     "Geniro didn't answer in time, so a queued message may have arrived. It's still in the queue; sending it again won't deliver it twice.",
   card: "Geniro didn't answer in time, so the message may have arrived. It's still on the card; sending it again won't deliver it twice.",
+  verdict:
+    "Geniro didn't answer in time, so your answer may have arrived. Press it again; it won't count twice.",
 };
 
 /** A failed send in plain words: the daemon's own sentence, or what a lost connection means. */

@@ -440,11 +440,6 @@ import type {
 } from './recommendations-apply-context';
 import { RecommendationsBlock } from './recommendations-block';
 import { formatClockTime } from './relative-time';
-import {
-  applySettingsWhenAcked,
-  SETTINGS_APPLY_ANSWER,
-  settingsApplyOfRow,
-} from './resource-change-card';
 import { triedRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
@@ -7411,7 +7406,7 @@ export function Chats({
     [enqueueMessage],
   );
 
-  const questionAnswers = useQuestionAnswers<ChatItem>(apis);
+  const questionAnswers = useQuestionAnswers<ChatItem>(apis, client);
   /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
   const closedAnswerSenderOf = useLatestCallback(
     (item: ChatItem): SendClosedAnswer | undefined => {
@@ -7518,20 +7513,17 @@ export function Chats({
             },
           );
       }
-      questionAnswers.forget(item.runId, requestId);
-      const settingsApply =
-        allow && sentAnswer === SETTINGS_APPLY_ANSWER
-          ? settingsApplyOfRow(item.payload)
-          : null;
-      if (settingsApply !== null) {
-        applySettingsWhenAcked(client, item.runId, requestId, settingsApply);
-      }
-      // Arity-preserving: a one-time verdict keeps the call it always made.
-      if (optionId === undefined) {
-        client.sendVerdict(item.runId, requestId, allow, sentAnswer);
-      } else {
-        client.sendVerdict(item.runId, requestId, allow, sentAnswer, optionId);
-      }
+      return questionAnswers
+        .sendVerdict({
+          runId: item.runId,
+          requestId,
+          allow,
+          answer: sentAnswer,
+          optionId,
+          payload: item.payload,
+          card: item,
+        })
+        .then(() => client.noteVerdictApplied(item.runId, requestId));
     },
     [client, clearSent, questionAnswers],
   );

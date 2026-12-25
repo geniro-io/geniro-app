@@ -213,6 +213,11 @@ export interface AgentUsage {
    * no request of the current model.
    */
   contextCarried?: boolean;
+  /**
+   * The CLI counted nothing for this turn: the object states the context, and
+   * no reader of spend counts it.
+   */
+  contextOnly?: true;
   costUsd: number | null;
   /**
    * Of {@link costUsd}, the part geniro PRICED itself — token counts at the
@@ -4306,6 +4311,12 @@ export interface TurnDriver {
    * not bill it again.
    */
   onSpendRecorded?(costUsd: number): void;
+  /**
+   * What this driver measured and no ending it sends will now state — asked
+   * for a turn that ends without one (a Stop, a process gone) and as the
+   * process goes. What it answers counts as recorded.
+   */
+  takeUnrecordedUsage?(): AgentUsage | null;
   /**
    * The CLI has said nothing for a while. Null when that is explained (a call
    * it reported is open), else the rows of what it has written so far.

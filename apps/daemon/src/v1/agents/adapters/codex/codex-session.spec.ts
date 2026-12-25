@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GROUP_KILL_GRACE_MS } from '../../utils/kill-tree';
+import { usageFiguresFrom } from '../../utils/usage-figures';
 import type { AgentEvent, AgentTurnInput, TurnIo } from '../adapter.types';
 import {
   CODEX_ACTIVE_WRITER_RETRIES,
@@ -4158,16 +4159,53 @@ describe('what a turn spends', () => {
       },
     );
 
-    it('states no tokens for a completed turn that only had the count restated', () => {
+    it('gives the ledger nothing for a completed turn that asked nothing', () => {
       const session = afterOneTurn();
       nextTurn(session);
       feed(session, counted('next', [300, 21], [200, 14]));
 
-      expect(usageOf(end(session, 'next'))).toMatchObject({
-        inputTokens: null,
-        outputTokens: null,
-        contextTokens: 214,
+      const usage = usageOf(end(session, 'next'));
+      expect(usage).toMatchObject({ contextTokens: 214 });
+      expect(usageFiguresFrom({ usage })).toBeNull();
+    });
+
+    it('gives the ledger nothing when a reopened thread only replayed its count', () => {
+      const session = openSession(turnInput({ resumeSessionId: THREAD }));
+      feed(session, counted('earlier', [300, 21], [200, 14]));
+      acceptTurnStart(session);
+
+      expect(
+        usageFiguresFrom({ usage: usageOf(end(session, TURN)) }),
+      ).toBeNull();
+    });
+
+    it('counts what was taken off a running turn once, whatever codex sends after', () => {
+      const session = openSession();
+      acceptTurnStart(session);
+      feed(session, counted(TURN, [19, 4], [19, 4]));
+
+      expect(session.takeUnrecordedUsage()).toMatchObject({
+        inputTokens: 19,
+        outputTokens: 4,
       });
+      expect(session.takeUnrecordedUsage()).toBeNull();
+      feed(session, counted(TURN, [19, 4], [19, 4]));
+      const later = feed(session, counted(TURN, [30, 6], [11, 2]));
+
+      expect(live(later)).toEqual([11, 2]);
+      expect(usageOf(end(session, TURN))).toMatchObject({
+        inputTokens: 11,
+        outputTokens: 2,
+      });
+    });
+
+    it('still records the turn of a provider that counts no tokens', () => {
+      const session = openSession();
+      acceptTurnStart(session);
+
+      expect(
+        usageFiguresFrom({ usage: usageOf(end(session, TURN)) }),
+      ).not.toBeNull();
     });
 
     it('still records a sub-agent’s spend on such a turn', () => {

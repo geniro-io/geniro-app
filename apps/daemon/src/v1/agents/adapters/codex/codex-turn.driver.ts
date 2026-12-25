@@ -1,3 +1,4 @@
+import { foldUsage } from '../../utils/fold-turn-complete';
 import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
 import type { ModelPrice } from '../../utils/model-prices';
 import { ollamaModelName } from '../../utils/ollama';
@@ -186,6 +187,8 @@ export class CodexTurnDriver {
   private previousTotal: CodexTokenBreakdown | null = null;
   /** Whether a count arrived under this turn's own id. */
   private measured = false;
+  /** The held ending's usage, kept past {@link onProcessEnded}. */
+  private heldUsage: AgentUsage | null = null;
   /** The context size a compaction started from. */
   private compactingFrom: number | null = null;
   /** A terminal event has been emitted; everything after it is the next turn's. */
@@ -681,6 +684,7 @@ export class CodexTurnDriver {
       return [];
     }
     this.heldEnding = null;
+    this.heldUsage = null;
     this.endingReleased = true;
     if (!this.session.isCurrentTurn(this)) {
       return [];
@@ -1782,14 +1786,17 @@ export class CodexTurnDriver {
    * does not carry it again. Null when nothing at all was measured, so an
    * ending with no reading carries no usage rather than an empty one.
    */
-  private settleUsage(durationMs: number | null): AgentUsage | null {
+  private settleUsage(
+    durationMs: number | null,
+    baseline = this.baseline,
+  ): AgentUsage | null {
     const subagents = this.subagentSpend();
-    if (this.baseline === null && subagents === null) {
+    if (baseline === null && subagents === null) {
       return null;
     }
     const usage = turnUsageOf({
       latest: this.session.lastUsage,
-      baseline: this.baseline,
+      baseline,
       model: this.session.threadModel,
       durationMs,
       price: this.turnPrice(),
@@ -1797,6 +1804,37 @@ export class CodexTurnDriver {
     });
     this.session.closeBill();
     return this.markCarried(usage);
+  }
+
+  takeUnrecordedUsage(): AgentUsage | null {
+    const held = this.heldUsage;
+    this.heldUsage = null;
+    // A settled turn's own requests are on its ending already.
+    const since = this.settleUsage(null, this.settled ? null : this.baseline);
+    if (!this.settled) {
+      // An ending codex still sends must not count them a second time.
+      this.baseline = null;
+    }
+    return foldUsage(held, since);
+  }
+
+  /**
+   * The usage of a completed turn that spent nothing: its context. A thread
+   * codex has counted on added nothing, so no reader of spend counts it.
+   */
+  private unspentUsage(durationMs: number | null): AgentUsage {
+    const usage = turnUsageOf({
+      latest: this.session.lastUsage,
+      baseline: this.baseline,
+      model: this.session.threadModel,
+      durationMs,
+      price: this.turnPrice(),
+    });
+    return this.markCarried(
+      this.session.lastUsage === null
+        ? usage
+        : { ...usage, contextOnly: true, durationMs: null },
+    );
   }
 
   /** `usage` saying so when its window is not one this turn measured. */
@@ -2039,6 +2077,13 @@ export class CodexTurnDriver {
       return ending;
     }
     this.heldEnding = ending;
+    const terminal = ending.at(-1);
+    this.heldUsage =
+      terminal?.type === 'turn_complete' ||
+      terminal?.type === 'turn_cancelled' ||
+      terminal?.type === 'error'
+        ? (terminal.usage ?? null)
+        : null;
     this.session.schedule(this, CODEX_STEER_ANSWER_GRACE_MS, (events) => {
       events.push(...this.releaseEnding());
     });
@@ -2121,17 +2166,7 @@ export class CodexTurnDriver {
     }
     events.push({
       type: 'turn_complete',
-      usage:
-        usage ??
-        this.markCarried(
-          turnUsageOf({
-            latest: this.session.lastUsage,
-            baseline: this.baseline,
-            model: this.session.threadModel,
-            durationMs: asNumber(turn?.durationMs),
-            price: this.turnPrice(),
-          }),
-        ),
+      usage: usage ?? this.unspentUsage(asNumber(turn?.durationMs)),
       stopReason: status ?? 'completed',
       finalText: this.finalText,
     });

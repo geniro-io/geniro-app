@@ -11464,10 +11464,7 @@ export function Chats({
    */
   const runSettledShown = isSettledRunStatus(activeRunStatus);
   const openTurnsShown = runSettledShown ? undefined : openTurnForHeader;
-  const settleSeenAt = useSettleSeenAt(
-    activeRun?.id ?? null,
-    runSettledShown,
-  );
+  const settleSeenAt = useSettleSeenAt(activeRun?.id ?? null, runSettledShown);
   // A 1:1 chat has exactly one agent, so the transcript needs no per-turn
   // identity: avatars and `claude · 18:43` lines only earn their space when
   // several agents share a flow. Keyed on the RUN (a team run always keeps

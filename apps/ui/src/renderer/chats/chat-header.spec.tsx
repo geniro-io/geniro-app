@@ -563,6 +563,26 @@ describe('ChatHeader', () => {
   });
 
   it.each([
+    [711, ''],
+    [712, '10m 0s·$0.42'],
+  ])(
+    'gives a thread its steady readout only where the title keeps its room: %ipx wide shows "%s"',
+    (width, shown) => {
+      const widthSpy = vi
+        .spyOn(Element.prototype, 'clientWidth', 'get')
+        .mockReturnValue(width);
+      try {
+        const el = render(
+          <ChatHeader {...baseProps} workedMs={600_000} costUsd={0.42} />,
+        );
+        expect(metrics(el)).toBe(shown);
+      } finally {
+        widthSpy.mockRestore();
+      }
+    },
+  );
+
+  it.each([
     [480, false],
     [560, true],
   ])(
@@ -1081,6 +1101,23 @@ describe('ChatHeader — how long this thread WORKED', () => {
 describe('ChatHeader — the worked total while a turn is in flight', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('keeps one room for every reading of a thread’s time, and leaves a system chat’s title its own', () => {
+    const room = (props: Partial<React.ComponentProps<typeof ChatHeader>>) =>
+      [
+        ...render(
+          <ChatHeader {...baseProps} turnCount={1} {...props} />,
+        ).querySelector('[data-slot="thread-metrics"]')!.classList,
+      ].filter((name) => name.startsWith('min-w-'));
+
+    const short = room({ workedMs: 9_000 });
+    expect(short).toHaveLength(1);
+    expect(room({ workedMs: 60_000 })).toEqual(short);
+    expect(room({ workedMs: 36_000_000, costUsd: 1718.02 })).toEqual(short);
+    expect(room({ workedMs: 9_000, systemKind: 'System analysis' })).toEqual(
+      [],
+    );
   });
 
   it('keeps counting, second by second, instead of standing still', () => {

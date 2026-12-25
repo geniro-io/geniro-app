@@ -97,6 +97,8 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
+/** The same for a thread's header, whose readout keeps a steady room: the title is left as much as before it did. */
+const NARROW_THREAD_HEADER_PX = 712;
 /** The title room a system header must keep for its readout to stay beside the buttons, and then for its kind badge to stay before the title. */
 const MIN_SYSTEM_TITLE_PX = 96;
 /** A readout moved into the menu comes back only with this much room, so a fraction of a pixel never flips it twice. */
@@ -586,14 +588,18 @@ function ThreadStatusPill({
 
 /**
  * The right-hand readout: the worked clock and the spend, one line, muted and
- * tabular. A null reading draws nothing.
+ * tabular. A null reading draws nothing. `steady` keeps the room of the widest
+ * reading (`00h 00m 00s · $0,000.00`), so a new digit or unit moves nothing
+ * beside it.
  */
 function MetricsReadout({
   inputs,
+  steady,
   measureOnly = false,
   onShape,
 }: {
   inputs: MetricsInputs;
+  steady: boolean;
   measureOnly?: boolean;
   onShape?: (shape: string) => void;
 }): React.JSX.Element | null {
@@ -611,6 +617,7 @@ function MetricsReadout({
       aria-hidden={measureOnly || undefined}
       className={cn(
         'flex shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px] tabular-nums text-muted-foreground',
+        steady && 'min-w-[140px]',
         measureOnly && 'pointer-events-none invisible absolute',
       )}
       title={measureOnly ? undefined : (reading.title ?? undefined)}>
@@ -1065,7 +1072,7 @@ function changesValue(
  * The open transcript's header — ONE 46px row. On the LEFT the thread's title
  * (the part that truncates first) and one status pill; on the RIGHT where the
  * thread happens, what it worked and cost, its members, the four panel buttons
- * and a menu holding the rest. Below 640px of its own width the where and the
+ * and a menu holding the rest. Below 712px of its own width the where and the
  * readout move into the menu. On a phone the same header is a back chevron, a
  * title over a status sub-line, the members and one menu that opens the
  * actions sheet.
@@ -1259,7 +1266,10 @@ export function ChatHeader({
   const identities = React.useContext(AgentIdentityContext);
   const [measureHeader, headerSize, headerElement] =
     useElementSize<HTMLElement>();
-  const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
+  const narrow =
+    headerSize.width > 0 &&
+    headerSize.width <
+      (systemKind === null ? NARROW_THREAD_HEADER_PX : NARROW_HEADER_PX);
   const [roomForReadout, setRoomForReadout] = React.useState(true);
   const [roomForKind, setRoomForKind] = React.useState(true);
   const [roomForTitle, setRoomForTitle] = React.useState(true);
@@ -1790,6 +1800,7 @@ export function ChatHeader({
           {metricsShown || systemKind !== null ? (
             <MetricsReadout
               inputs={metrics}
+              steady={systemKind === null}
               measureOnly={!metricsShown}
               onShape={systemKind === null ? undefined : setReadoutShape}
             />

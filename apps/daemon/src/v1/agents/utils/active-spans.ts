@@ -240,7 +240,8 @@ class WaitFold {
     const held = new Set(this.cards.values());
     const callers = new Set<string>();
     for (const { callId } of this.open.values()) {
-      const caller = callId === null ? undefined : this.calls.get(callId)?.caller;
+      const caller =
+        callId === null ? undefined : this.calls.get(callId)?.caller;
       if (caller !== undefined) {
         callers.add(caller);
       }
@@ -318,10 +319,7 @@ class WaitFold {
         return;
       case 'call_answer':
         // A message of the caller's own, delivered or not, answers no question.
-        if (
-          callId !== null &&
-          payloadString(body, 'message') === null
-        ) {
+        if (callId !== null && payloadString(body, 'message') === null) {
           this.questions.delete(callId);
         }
         return;

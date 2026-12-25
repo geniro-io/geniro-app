@@ -25,6 +25,12 @@ export interface ShelfRoster {
   refreshPullRequests: () => void;
 }
 
+/** One message of a thread: where a jump lands. */
+export interface ThreadMessage {
+  runId: string;
+  seq: number;
+}
+
 /**
  * A conversation the chat screen draws on its own, in another surface — the
  * command center's manager dock, a thread card's chat. The surface says how to
@@ -89,6 +95,9 @@ export interface HostedThread {
   threadReports?: ReadonlyMap<string, string>;
   /** The conversation is the command center's manager, whose transcript draws review-item cards. */
   commandCenterManager?: boolean;
+  /** A message to bring on show once the conversation is drawn; told back through `onMessageTaken`. */
+  showMessage?: ThreadMessage | null;
+  onMessageTaken?: () => void;
   /** Open Settings → Memory → Clean up on its Conflicts tab, for the manager's conflicts card. */
   onOpenMemoryConflicts?: () => void;
   /** The manager chat's notices and Done dismissals, read by the command center — see `useManagerNotices`. */

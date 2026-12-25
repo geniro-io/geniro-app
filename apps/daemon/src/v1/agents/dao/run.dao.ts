@@ -30,7 +30,9 @@ import {
   hasActivityWindow,
   newestItemAt,
   newestUserMessageAt,
+  type RunActivityCursor,
   runIdsActiveIn,
+  runIdsByActivity,
   windowBounds,
 } from '../utils/run-activity';
 import { workplaceOf } from '../utils/run-workplace';
@@ -328,16 +330,16 @@ export class RunDao extends BaseDao<Run> {
   }
 
   /**
-   * One page of a listing, newest first. `id` breaks a `createdAt` tie so the
-   * cursor names one place in the order and no row is skipped or repeated
-   * across pages.
+   * One page of a listing, newest first — or last active first when `page`
+   * says so. `id` breaks a tie so the cursor names one place in the order and
+   * no row is skipped or repeated across pages.
    */
   private async listPage(
     where: FilterQuery<Run>,
     page: RunListPage,
     txEm?: EntityManager,
   ): Promise<Run[]> {
-    const { before, runId, runIds, limit, active } = page;
+    const { before, byActivity, runId, runIds, limit, active } = page;
     const narrowed: FilterQuery<Run>[] = [where];
     if (runId !== undefined) {
       narrowed.push({ id: runId });
@@ -354,6 +356,17 @@ export class RunDao extends BaseDao<Run> {
         return [];
       }
       narrowed.push({ id: { $in: ids } });
+    }
+    if (byActivity !== undefined) {
+      return this.rowsInOrder(
+        await this.idsByActivity(
+          { $and: narrowed },
+          byActivity.before,
+          limit,
+          txEm,
+        ),
+        txEm,
+      );
     }
     if (before !== undefined) {
       narrowed.push({
@@ -376,6 +389,35 @@ export class RunDao extends BaseDao<Run> {
       listed.map((run) => run.id),
       txEm,
     );
+  }
+
+  /** The runs `where` names, last active first, at most `limit` after `before`. */
+  private async idsByActivity(
+    where: FilterQuery<Run>,
+    before: RunActivityCursor | undefined,
+    limit: number | undefined,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const em = txEm ?? this.em.fork();
+    const named = new Set(
+      (
+        await this.getRepo(em).find(where, {
+          fields: ['id'],
+          disableIdentityMap: true,
+        })
+      ).map((run) => run.id),
+    );
+    const ranked = await readOffThread(
+      em,
+      runIdsByActivity(
+        em.getKysely<ChatTextDatabase>({ convertValues: false }),
+        before,
+      ),
+    );
+    return ranked
+      .map((row) => row.id)
+      .filter((id) => named.has(id))
+      .slice(0, limit);
   }
 
   async runIdsActiveIn(

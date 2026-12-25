@@ -6385,8 +6385,8 @@ export const PullRequestReadingSchema = z.object({
 });
 export type PullRequestReading = z.infer<typeof PullRequestReadingSchema>;
 
-/** The most pull requests one ask hands out, and one report answers for. */
-export const PULL_REQUEST_FOLLOWS_DUE_MAX = 30;
+/** The most pull requests one report answers for. */
+const PULL_REQUEST_READINGS_MAX = 30;
 
 export const PullRequestFollowReadingsSchema = z.object({
   readings: z
@@ -6397,7 +6397,7 @@ export const PullRequestFollowReadingsSchema = z.object({
         why: z.string().max(500).optional(),
       }),
     )
-    .max(PULL_REQUEST_FOLLOWS_DUE_MAX),
+    .max(PULL_REQUEST_READINGS_MAX),
 });
 export type PullRequestFollowReadings = z.infer<
   typeof PullRequestFollowReadingsSchema

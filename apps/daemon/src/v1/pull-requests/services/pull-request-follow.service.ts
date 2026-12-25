@@ -9,7 +9,6 @@ import {
   type CapturedPullRequest,
   type HostRowWire,
   type HostWake,
-  PULL_REQUEST_FOLLOWS_DUE_MAX,
   PULL_REQUEST_MAX_TRIES,
   type PullRequestFixConfig,
   type PullRequestFollowReadings,
@@ -246,7 +245,6 @@ export class PullRequestFollowService implements OnModuleInit {
           (follow) =>
             follow.nextReadAt === null || Date.parse(follow.nextReadAt) <= now,
         )
-        .slice(0, PULL_REQUEST_FOLLOWS_DUE_MAX)
         .flatMap((follow) => {
           const ref = parsePullRequestUrl(follow.url);
           return ref === null

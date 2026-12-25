@@ -407,6 +407,19 @@ class FakeRunDao {
       Object.assign(run, data);
     }
   }
+  async replaceNotes(
+    id: string,
+    base: string | null,
+    notes: string | null,
+  ): Promise<boolean> {
+    const run = this.runs.get(id);
+    const held = run?.notes ?? null;
+    if (!run || (held !== base && held !== notes)) {
+      return false;
+    }
+    run.notes = notes;
+    return true;
+  }
   async advanceReadSeq(id: string, seq: number): Promise<boolean> {
     const run = this.runs.get(id);
     if (!run || (run.lastReadRootSeq ?? -1) >= seq) {
@@ -2430,6 +2443,46 @@ describe('ChatService', () => {
         ]),
       ).toEqual([[b.id, 0]]);
       expect((await service.unarchive(a.id)).pinnedPosition).toBeNull();
+    });
+
+    it('unarchives a thread back into the pin slot an Undo names, and tells every window the band', async () => {
+      const { service, runDao, changedRuns } = setup();
+      const a = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const b = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const c = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await pinAll(service, [a.id, b.id, c.id]);
+      await service.archive(b.id);
+
+      expect((await service.unarchive(b.id, 1)).pinnedPosition).toBe(1);
+
+      const band = [
+        [a.id, 0],
+        [b.id, 1],
+        [c.id, 2],
+      ];
+      expect(
+        (await runDao.pinnedInScope(null)).map((run) => [
+          run.id,
+          run.pinnedPosition,
+        ]),
+      ).toEqual(band);
+      expect(
+        changedRuns
+          .at(-1)
+          ?.map((run) => [run.id, run.pinnedPosition])
+          .sort((x, y) => Number(x[1]) - Number(y[1])),
+      ).toEqual(band);
+    });
+
+    it('unarchives a thread at the end of a band that has since shrunk', async () => {
+      const { service } = setup();
+      const a = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const b = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await pinAll(service, [a.id, b.id]);
+      await service.archive(b.id);
+      await service.setPinned(a.id, false);
+
+      expect((await service.unarchive(b.id, 1)).pinnedPosition).toBe(0);
     });
 
     it('announces the band an archived pin left, renumbered', async () => {
@@ -14520,23 +14573,52 @@ describe('ChatService', () => {
     const { service, runDao, changedRuns } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
 
-    const wire = await service.setNotes(run.id, '  keep the old API\n');
+    const answer = await service.setNotes(run.id, '  keep the old API\n', '');
 
-    expect(wire.notes).toBe('  keep the old API\n');
+    expect(answer).toEqual({ saved: true, notes: '  keep the old API\n' });
     expect((await runDao.getById(run.id))?.notes).toBe('  keep the old API\n');
     expect(
       changedRuns.at(-1)?.map((changed) => [changed.id, changed.notes]),
     ).toEqual([[run.id, '  keep the old API\n']]);
   });
 
+  it('setNotes refuses a write begun from notes another device replaced, and answers with the ones that stand', async () => {
+    const { service, runDao, changedRuns } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.setNotes(run.id, 'mac line', '');
+    await service.setNotes(run.id, 'mac line / from the phone', 'mac line');
+    const announced = changedRuns.length;
+
+    const answer = await service.setNotes(run.id, 'mac line more', 'mac line');
+
+    expect(answer).toEqual({
+      saved: false,
+      notes: 'mac line / from the phone',
+    });
+    expect((await runDao.getById(run.id))?.notes).toBe(
+      'mac line / from the phone',
+    );
+    expect(changedRuns).toHaveLength(announced);
+  });
+
+  it('setNotes takes a repeat of a write whose answer was lost', async () => {
+    const { service } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.setNotes(run.id, 'typed once', '');
+
+    const again = await service.setNotes(run.id, 'typed once', '');
+
+    expect(again).toEqual({ saved: true, notes: 'typed once' });
+  });
+
   it('setNotes clears the notes when the text is blank', async () => {
     const { service, runDao } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-    await service.setNotes(run.id, 'temporary');
+    await service.setNotes(run.id, 'temporary', '');
 
-    const wire = await service.setNotes(run.id, ' \n\t ');
+    const answer = await service.setNotes(run.id, ' \n\t ', 'temporary');
 
-    expect(wire.notes).toBeNull();
+    expect(answer).toEqual({ saved: true, notes: null });
     expect((await runDao.getById(run.id))?.notes).toBeNull();
   });
 
@@ -14547,7 +14629,7 @@ describe('ChatService', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 60_000);
     try {
-      await service.setNotes(run.id, 'a note');
+      await service.setNotes(run.id, 'a note', '');
     } finally {
       vi.useRealTimers();
     }

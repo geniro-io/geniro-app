@@ -280,9 +280,15 @@ export function turnMemberOf(payload: unknown): TurnMember | null {
   };
 }
 
-/** The CLI {@link turnMemberOf} names, or null. */
+/**
+ * The CLI a team turn ran on, as its usage row says: the pool member's, else
+ * the member's own as it stood then (`turnAgentKind`), which a move to another
+ * CLI leaves in place. Null for a row written before rows named it, and for a
+ * chat's, whose CLI is its run's.
+ */
 export function turnAgentKindOf(payload: unknown): AgentKind | null {
-  return turnMemberOf(payload)?.agentKind ?? null;
+  const own = AgentKindSchema.safeParse(asRecord(payload)?.['turnAgentKind']);
+  return turnMemberOf(payload)?.agentKind ?? (own.success ? own.data : null);
 }
 
 /**

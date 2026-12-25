@@ -32,6 +32,7 @@ import {
 } from './return-focus';
 import { Spinner } from './spinner';
 import { showInTopLayer } from './top-layer';
+import { useBackdropPress } from './use-backdrop-press';
 import { cn } from './utils';
 
 /** A viewer header's icon button: the corner ✕'s box and glyph, for every icon control beside it. */
@@ -81,13 +82,14 @@ function isTypedInput(target: EventTarget): boolean {
  * swallowed: the second tap of a double tap would otherwise land on what the
  * view covered (the thread header's ⋯ under its ×) once a Navigation API
  * closes it between the two taps. A tap anywhere else (a tab) goes through.
+ * `ConfirmDialog` uses it where its button comes to mean another action.
  */
 export const DOUBLE_TAP_MS = 400;
 
 /** How far from the × a tap still counts as the second tap of a double tap. */
 export const DOUBLE_TAP_SLOP_PX = 24;
 
-function swallowFollowingTap(near: DOMRect): void {
+export function swallowFollowingTap(near: DOMRect): () => void {
   const types = ['pointerdown', 'pointerup', 'click'] as const;
   const swallow = (event: Event): void => {
     const { clientX, clientY } = event as MouseEvent;
@@ -105,11 +107,14 @@ function swallowFollowingTap(near: DOMRect): void {
   for (const type of types) {
     window.addEventListener(type, swallow, true);
   }
-  setTimeout(() => {
+  const stop = (): void => {
+    clearTimeout(timer);
     for (const type of types) {
       window.removeEventListener(type, swallow, true);
     }
-  }, DOUBLE_TAP_MS);
+  };
+  const timer = setTimeout(stop, DOUBLE_TAP_MS);
+  return stop;
 }
 
 /**
@@ -310,6 +315,11 @@ export function Dialog({
     };
   }, [open]);
 
+  const backdropPress = useBackdropPress(
+    cardRef,
+    dismissible && !closeHeld ? close : undefined,
+  );
+
   const trapCardTab = (event: React.KeyboardEvent): void => {
     if (cardRef.current) {
       trapTab(cardRef.current, event);
@@ -365,7 +375,7 @@ export function Dialog({
           event.preventDefault();
         }
       }}
-      onClick={dismissible && !closeHeld ? close : undefined}>
+      {...backdropPress}>
       <div
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"

@@ -302,7 +302,6 @@ import {
 } from '../../agents/utils/open-shells';
 import { persistItemAndEmit, runToWire } from '../../agents/utils/persist-item';
 import {
-  nodePolledSpend,
   pollsSpendFor,
   withNodePolledSpend,
 } from '../../agents/utils/polled-spend';
@@ -377,6 +376,7 @@ import {
   threadMessagesRow,
 } from '../../agents/utils/thread-message-text';
 import { isFolderGone } from '../../agents/utils/turn-folder';
+import { turnKindReader } from '../../agents/utils/turn-kinds';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -5588,8 +5588,12 @@ export class TeamExecutorService
     // what a polled bill is added to (`withNodePolledSpend`).
     const selfPriced = new Map<string, ChatTotalsWire>();
     const callSelfPriced = new Map<string, ChatTotalsWire>();
-    const stampKinds = new Map(
-      rows.map((row) => [row.memberId, row.agentKind]),
+    const pollsSpend = (kind: string | null): boolean =>
+      pollsSpendFor(adapters, kind);
+    const turnKindOf = await turnKindReader(
+      usageRows,
+      new Map(rows.map((row) => [row.memberId, row.agentKind])),
+      () => this.nodeStateDao.recordedTurnKinds(runId, em),
     );
     // Each conversation's newest turn ending and the lifetime last stated for
     // it, per call and per member's own conversation — what its prompt-cache
@@ -5682,12 +5686,7 @@ export class TeamExecutorService
       if (figures === null) {
         continue;
       }
-      if (
-        !pollsSpendFor(
-          adapters,
-          member?.agentKind ?? stampKinds.get(turn.memberId) ?? null,
-        )
-      ) {
+      if (!pollsSpend(turnKindOf(turn, payload))) {
         addTo(selfPriced, turn.memberId, figures);
         if (callId !== null) {
           addTo(callSelfPriced, callId, figures);
@@ -5875,11 +5874,7 @@ export class TeamExecutorService
       totals: withNodePolledSpend(
         byMember.get(row.memberId) ?? emptyTotals(),
         selfPriced.get(row.memberId) ?? emptyTotals(),
-        nodePolledSpend(
-          row,
-          (kind) => pollsSpendFor(adapters, kind),
-          poolKinds.get(row.memberId),
-        ),
+        row,
       ),
       mainTotals: byOwnConversation.get(row.memberId) ?? emptyTotals(),
       promptCacheExpiresAt: cacheExpiryOf(mainCache.get(row.memberId)),
@@ -8925,14 +8920,20 @@ export class TeamExecutorService
           !onDemand.has(node.id) &&
           nodePoolMembers.has(node.id));
       // Stamped on every row that can carry this turn's spend, in the turn and
-      // after it: which CLI and model that spend is filed under (`turnMemberOf`).
-      const usageOwner = (kind: string): Record<string, string> =>
-        stampUsage && carriesUsage(kind)
+      // after it: which CLI and model that spend is filed under
+      // (`turnMemberOf`), and on a member's own turn the CLI alone, which a
+      // later move to another one must not change (`turnAgentKindOf`).
+      const usageOwner = (kind: string): Record<string, string> => {
+        if (!carriesUsage(kind)) {
+          return {};
+        }
+        return stampUsage
           ? {
               agentKind: node.agent,
               ...(node.model !== undefined ? { agentModel: node.model } : {}),
             }
-          : {};
+          : { turnAgentKind: node.agent };
+      };
       // A sub-agent can outweigh the turn in `usage.contextModel`, so the announced model is stamped.
       const turnStamp = (
         kind: string,

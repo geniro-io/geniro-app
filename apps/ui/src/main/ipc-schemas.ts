@@ -985,6 +985,8 @@ export const terminalColsSchema = terminalCols;
 export const terminalAckCharsSchema = z.number().int().min(0).max(10_000_000);
 /** The id a quit-time flush was asked under — main makes it, so only its size is bounded. */
 export const lineFlushRequestIdSchema = z.string().min(1).max(64);
+/** The documents a window could not save, by the name the quit's question shows. */
+export const unsavedEditsSchema = z.array(z.string().max(300)).max(20);
 export const terminalRowsSchema = terminalRows;
 
 /**

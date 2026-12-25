@@ -2223,12 +2223,12 @@ describe('Memory duplicates and contradictions', () => {
     await openChecks(api);
 
     await press(button(finding(), 'Merge…'));
+    const slot = finding().querySelector('[data-slot="error-slot"]');
+    expect(slot?.textContent).toBe('');
     await press(button(finding(), 'Save merged entry'));
 
-    expect(
-      finding().querySelector('[data-slot="memory-finding-merge"]')
-        ?.textContent,
-    ).toContain('similar entries exist: m7');
+    expect(slot?.textContent).toContain('similar entries exist: m7');
+    expect(slot?.isConnected).toBe(true);
   });
 
   it('Both are true dismisses the finding, and Decide later only sets it aside', async () => {

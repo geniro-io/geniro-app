@@ -214,7 +214,8 @@ export interface BottomSheetOption {
 
 /**
  * The sheet's list of values: each at least 46px, radius 10, 15px; the chosen
- * one in the hover tone with a check at its right. A hint stands before the
+ * one in the hover tone with a check at its right. A long label wraps, since a
+ * touch screen has no tooltip to show its end. A hint stands before the
  * check in the muted ink, 13px, cut by an ellipsis at 45% of the row. A
  * disabled row dims its label only, never its hint: the hint is what says why.
  */
@@ -243,7 +244,7 @@ export function BottomSheetOptions({
               'group/option flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed',
               selected && 'bg-accent',
             )}>
-            <span className="min-w-0 flex-1 truncate group-disabled/option:opacity-45">
+            <span className="min-w-0 flex-1 py-[10px] break-words group-disabled/option:opacity-45">
               {option.label}
             </span>
             {option.hint === undefined ? null : (

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ComponentProps } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, type Mock, vi } from 'vitest';
+import { describe, expect, it, type Mock, onTestFinished, vi } from 'vitest';
 
 import {
   MEMORY_PROJECTS,
@@ -248,6 +248,54 @@ describe('MemoryForm', () => {
 
     answerSave(spies, answer);
     expect(reveal).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+  });
+
+  it('says a refusal in a place it always keeps, so Save stays under the pointer', () => {
+    const { el, spies } = render(VALID);
+    const form = el.querySelector<HTMLElement>('[data-slot="memory-form"]')!;
+    const slot = form.querySelector<HTMLElement>('[data-slot="error-slot"]')!;
+    const fields = [...form.children];
+    expect(slot.classList).toContain('h-[32px]');
+
+    answerSave(spies, { error: 'Similar entries exist: m33.' });
+
+    expect(slot.textContent).toBe('Similar entries exist: m33.');
+    expect([...form.children]).toEqual(fields);
+  });
+
+  it('scrolls the page by the height of a conflict it adds, so Save stays under the pointer', () => {
+    const { el, spies } = render(VALID);
+    el.style.overflowY = 'auto';
+    Object.defineProperty(el, 'scrollHeight', { value: 900 });
+    Object.defineProperty(el, 'clientHeight', { value: 400 });
+    el.scrollTop = 100;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const top = this.matches('[data-slot="memory-form-changed"]')
+          ? 300
+          : 480;
+        return new DOMRect(0, top, 300, 28);
+      },
+    );
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+
+    answerSave(spies, { changed: memoryEntry({ rev: 2 }) });
+
+    expect(el.scrollTop).toBe(280);
+  });
+
+  it('shows the whole name of every project and team in the scope menu', () => {
+    const { el } = render(VALID);
+    act(() => {
+      el.querySelectorAll<HTMLElement>('[data-menu-trigger]')[0]!.click();
+    });
+    const labels = [...el.querySelectorAll('[data-slot="menu-item-label"]')];
+    for (const { name } of [...MEMORY_PROJECTS, ...MEMORY_TEAMS]) {
+      const label = labels.find((candidate) => candidate.textContent === name)!;
+      expect(label.classList).not.toContain('truncate');
+    }
   });
 
   it('keeps the typed title and note in its store', () => {

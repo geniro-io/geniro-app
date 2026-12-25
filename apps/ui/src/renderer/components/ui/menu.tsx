@@ -47,6 +47,8 @@ export interface MenuItem {
   shortcut?: string;
   /** Native tooltip — where `label` is an abbreviation of something longer. */
   title?: string;
+  /** Wraps the label instead of cutting it: for names the user gave, which may differ only at their end. */
+  wrap?: boolean;
   /**
    * A second line under {@link label}, small and muted.
    *
@@ -1183,7 +1185,9 @@ export function Menu({
                           which is what keeps a two-line row from hanging its
                           icon at the top. */}
                       <span className="flex min-w-0 flex-1 flex-col">
-                        <span data-slot="menu-item-label" className="truncate">
+                        <span
+                          data-slot="menu-item-label"
+                          className={item.wrap ? 'break-words' : 'truncate'}>
                           {item.label}
                         </span>
                         {item.subLabel === undefined ? null : (

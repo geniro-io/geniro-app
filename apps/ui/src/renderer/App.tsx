@@ -69,12 +69,7 @@ import {
   usePhoneBackEntry,
 } from './components/use-phone-back-entry';
 import { ReconnectContext } from './components/use-retried-read';
-import {
-  useVisibleViewport,
-  VISIBLE_VIEWPORT_PAGE,
-  VISIBLE_VIEWPORT_STILL,
-  visiblePageStyle,
-} from './components/use-visible-viewport';
+import { useVisibleViewport } from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
 import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
@@ -1539,15 +1534,7 @@ export function App(): React.JSX.Element {
               <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
                 <NoticeHostProvider>
                   <div
-                    data-visible-viewport={
-                      heldTabBar === null ? undefined : 'page'
-                    }
-                    style={visiblePageStyle(heldTabBar)}
-                    className={cn(
-                      'flex h-full flex-col bg-window',
-                      VISIBLE_VIEWPORT_PAGE,
-                      heldTabBar !== null && VISIBLE_VIEWPORT_STILL,
-                    )}
+                    className="flex h-full flex-col bg-window"
                     inert={onboarding !== null}>
                     {remote ? null : (
                       <TitleBar

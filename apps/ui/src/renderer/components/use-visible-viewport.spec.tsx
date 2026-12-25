@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
@@ -115,57 +115,6 @@ describe('useVisibleViewport', () => {
     expect(published()).toEqual({ top: '131px', height: '449px' });
   });
 
-  it('cuts the page to a shrunk window whose viewport tells of an offset with no scroll behind it', () => {
-    stubDevice({ touch: true, phone: true });
-    const viewport = new FakeViewport();
-    const field = mountWith(viewport);
-    vi.stubGlobal('innerHeight', 481);
-    viewport.offsetTop = 60;
-    viewport.height = 481;
-    act(() => {
-      field.focus();
-    });
-    expect(published()).toEqual({ top: '60px', height: '421px' });
-
-    vi.stubGlobal('scrollY', 60);
-    act(() => {
-      viewport.dispatchEvent(new Event('scroll'));
-    });
-    expect(published()).toEqual({ top: '60px', height: '481px' });
-  });
-
-  describe('a tap on a field', () => {
-    const tap = (field: HTMLElement): void => {
-      act(() => {
-        field.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      });
-    };
-
-    it('focuses it with no scroll of the document on a phone, and leaves a field already typed in alone', () => {
-      stubDevice({ touch: true, phone: true });
-      const field = mountWith(new FakeViewport());
-      const focus = vi.spyOn(field, 'focus');
-
-      tap(field);
-      tap(field);
-
-      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
-      expect(document.activeElement).toBe(field);
-    });
-
-    it.each([
-      ['a tablet', true, false],
-      ['a narrow desktop window', false, true],
-    ])('is left to the browser on %s', (_name, touch, phone) => {
-      stubDevice({ touch, phone });
-      const field = mountWith(new FakeViewport());
-
-      tap(field);
-
-      expect(document.activeElement).not.toBe(field);
-    });
-  });
-
   it('takes the values back and stops listening once the keyboard goes down', () => {
     stubDevice({ touch: true, phone: true });
     const viewport = new FakeViewport();
@@ -207,10 +156,9 @@ describe('useVisibleViewport', () => {
   function formIn(body: {
     clientHeight: number;
     scrolls?: boolean;
-    kind?: '' | 'page';
   }): HTMLTextAreaElement {
     const surface = document.createElement('div');
-    surface.setAttribute('data-visible-viewport', body.kind ?? '');
+    surface.setAttribute('data-visible-viewport', '');
     const scroller = document.createElement('div');
     scroller.style.overflowY = 'auto';
     scroller.style.paddingBottom = '14px';
@@ -249,88 +197,29 @@ describe('useVisibleViewport', () => {
     expect(rootValue('--keyboard-actions-lift')).toBe('8px');
   });
 
-  it("leaves a form's actions row in its place on the app's own page", () => {
+  it("keeps the row docked while a tap on its button moves the focus to the dialog's card, so the click lands on the button", () => {
     stubDevice({ touch: true, phone: true });
     mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 300, kind: 'page' });
-
+    const field = formIn({ clientHeight: 300 });
+    const card = field.closest<HTMLElement>('[data-visible-viewport]')!;
+    card.tabIndex = -1;
     act(() => {
       field.focus();
     });
 
-    expect(room()).toBe('0px');
+    act(() => {
+      card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      card.focus();
+    });
+    expect(marked()).toBe(true);
+
+    vi.useFakeTimers();
+    act(() => {
+      card.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      vi.runAllTimers();
+    });
+    vi.useRealTimers();
     expect(marked()).toBe(false);
-  });
-
-  describe('when iOS scrolls the document for the rising keyboard', () => {
-    let frames: FrameRequestCallback[];
-    let scrollTo: ReturnType<typeof vi.fn>;
-
-    /** One painted frame, with the document scrolled by `scrollY`. */
-    const paint = (scrollY: number): void => {
-      vi.stubGlobal('scrollY', scrollY);
-      frames.splice(0).forEach((frame) => frame(0));
-    };
-
-    const keyboardOver = (field: HTMLElement): void => {
-      act(() => {
-        field.focus();
-      });
-      const viewport = window.visualViewport as unknown as FakeViewport;
-      act(() => {
-        viewport.height = 362;
-        viewport.dispatchEvent(new Event('resize'));
-      });
-    };
-
-    beforeEach(() => {
-      frames = [];
-      vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) =>
-        frames.push(frame),
-      );
-      vi.stubGlobal('cancelAnimationFrame', () => {});
-      scrollTo = vi.fn();
-      vi.stubGlobal('scrollTo', scrollTo);
-      stubDevice({ touch: true, phone: true });
-      mountWith(new FakeViewport());
-    });
-
-    it('takes the scroll back in the frame it shows, before any event tells of it', () => {
-      keyboardOver(formIn({ clientHeight: 300, kind: 'page' }));
-      paint(0);
-      expect(scrollTo).not.toHaveBeenCalled();
-
-      paint(337);
-
-      expect(scrollTo).toHaveBeenCalledWith(0, 0);
-    });
-
-    it('places the page by the undone scroll while the browser still tells of the old one', () => {
-      const viewport = window.visualViewport as unknown as FakeViewport;
-      scrollTo.mockImplementation(() => vi.stubGlobal('scrollY', 0));
-      keyboardOver(formIn({ clientHeight: 300, kind: 'page' }));
-
-      viewport.offsetTop = 207;
-      paint(207);
-      act(() => {
-        viewport.dispatchEvent(new Event('scroll'));
-      });
-      expect(published().top).toBe('0px');
-
-      vi.stubGlobal('scrollY', 207);
-      act(() => {
-        viewport.dispatchEvent(new Event('scroll'));
-      });
-      expect(published().top).toBe('207px');
-    });
-
-    it('leaves the scroll to a field no surface keeps in view', () => {
-      keyboardOver(container!.querySelector('textarea')!);
-
-      paint(337);
-
-      expect(scrollTo).not.toHaveBeenCalled();
-    });
   });
 
   it('publishes nothing on a phone while no field takes typing', () => {

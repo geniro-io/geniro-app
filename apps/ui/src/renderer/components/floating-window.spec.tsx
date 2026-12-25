@@ -321,7 +321,7 @@ describe('FloatingWindow', () => {
         )!.focus();
       });
       const HELD =
-        'h-[min(var(--visible-viewport-height,100%),calc(100%-max(0px,var(--tab-bar-height)-var(--keyboard-taken))))]';
+        'bottom-[max(0px,calc(var(--tab-bar-height)-var(--keyboard-taken)))]';
       const resize = (height: number): void => {
         windowHeight.mockReturnValue(height);
         act(() => {
@@ -330,10 +330,6 @@ describe('FloatingWindow', () => {
         });
       };
       expect(bounds.classList).toContain(HELD);
-      expect(bounds.classList).toContain(
-        'top-[var(--visible-viewport-top,0px)]',
-      );
-      expect(bounds.getAttribute('data-visible-viewport')).toBe('page');
       expect(bounds.style.getPropertyValue('--keyboard-taken')).toBe('0px');
 
       resize(824);

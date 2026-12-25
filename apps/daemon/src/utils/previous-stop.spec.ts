@@ -84,6 +84,69 @@ function errorWithStack(stack: string): Error {
   return err;
 }
 
+describe('composeStopDetail — a daemon that ran out of memory', () => {
+  const oom: DaemonExitNote = {
+    ...exitNote(null, 'SIGABRT'),
+    outOfMemory: true,
+  };
+  const read: DaemonHeartbeat = {
+    ...heartbeat(),
+    heapUsedBytes: 1.5 * GIB,
+    heapLimitBytes: 4 * GIB,
+  };
+
+  it('says so, with the heap and when it was read', () => {
+    expect(
+      composeStopDetail({ ...NONE, heartbeat: read, exit: oom }, BOOTED_AT),
+    ).toBe(
+      'ran out of memory; last reading at 2026-11-24T10:20:53Z: JavaScript heap 1.5 GB of 4.0 GB',
+    );
+  });
+
+  it.each([
+    ['no heartbeat was left', null],
+    ['the heartbeat had no heap figures', heartbeat()],
+  ])('says only that when %s', (_case, beat) => {
+    expect(
+      composeStopDetail({ ...NONE, heartbeat: beat, exit: oom }, BOOTED_AT),
+    ).toBe('ran out of memory');
+  });
+
+  it('reads an abort that said nothing of memory as before', () => {
+    expect(
+      composeStopDetail(
+        { ...NONE, heartbeat: read, exit: exitNote(null, 'SIGABRT') },
+        BOOTED_AT,
+      ),
+    ).toBe('killed by SIGABRT, memory 1.2 GB');
+  });
+
+  it('still names an uncaught error first', () => {
+    expect(
+      composeStopDetail(
+        { heartbeat: read, exit: oom, lastError: lastError() },
+        BOOTED_AT,
+      ),
+    ).toBe('uncaught TypeError in team-executor.service: boom');
+  });
+
+  it('is read from the records the app and the daemon left', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-oom-stop-'));
+    try {
+      writeHeartbeat(dir, read);
+      writeFileSync(join(dir, DAEMON_EXIT_NOTE_NAME), JSON.stringify(oom));
+
+      expect(readPreviousStop(dir, BOOTED_AT)).toEqual({
+        cause: 'unknown',
+        detail:
+          'ran out of memory; last reading at 2026-11-24T10:20:53Z: JavaScript heap 1.5 GB of 4.0 GB',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('composeStopDetail', () => {
   it('names a daemon Geniro killed because it did not stop in time', () => {
     expect(

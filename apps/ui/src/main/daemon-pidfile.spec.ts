@@ -356,6 +356,18 @@ describe('writeExitNote', () => {
     at: new Date('2026-11-26T10:00:00.000Z'),
   };
 
+  it('says the daemon ran out of memory only when it did', () => {
+    const path = join(dir, DAEMON_EXIT_NOTE_NAME);
+    const read = (): Record<string, unknown> =>
+      JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+
+    writeExitNote(path, { ...exit, signal: 'SIGABRT', outOfMemory: true });
+    expect(read()).toMatchObject({ outOfMemory: true });
+
+    writeExitNote(path, exit);
+    expect(read()).not.toHaveProperty('outOfMemory');
+  });
+
   it('writes how the daemon exited as JSON, owner-only', () => {
     const path = join(dir, DAEMON_EXIT_NOTE_NAME);
 

@@ -89,7 +89,7 @@ export function writeStopCause(path: string, cause: DaemonStopCause): void {
  * Stage a note next to its target and rename it in, so a reader never sees
  * half of it.
  */
-function writeNoteFile(path: string, body: string): void {
+export function writeNoteFile(path: string, body: string): void {
   const staged = `${path}.${process.pid}.tmp`;
   // Exclusive, so a leftover at the staging name is replaced rather than
   // written through — and 0600 applies to the file actually renamed in.
@@ -113,6 +113,7 @@ export interface DaemonExitNote {
   signal: NodeJS.Signals | null;
   at: Date;
   killedAfterMs?: number;
+  outOfMemory?: boolean;
 }
 
 export function writeExitNote(path: string, exit: DaemonExitNote): void {
@@ -124,6 +125,7 @@ export function writeExitNote(path: string, exit: DaemonExitNote): void {
       signal: exit.signal,
       at: exit.at.toISOString(),
       killedAfterMs: exit.killedAfterMs ?? null,
+      ...(exit.outOfMemory === true ? { outOfMemory: true } : {}),
     }),
   );
 }

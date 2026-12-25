@@ -7,6 +7,7 @@ import type { DaemonHandle, RunConfig } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
@@ -687,6 +688,7 @@ describe('Projects page', () => {
         .find((button) => button.textContent?.trim() === 'Delete block')!
         .click();
     });
+    await act(async () => confirmInDialog('Delete block').click());
     await afterDebounce();
 
     expect(
@@ -2013,6 +2015,9 @@ describe('Projects page', () => {
       });
       expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
 
+      projectsApi.getProjectChat.mockResolvedValue(
+        aProjectChat({ status: 'completed' }),
+      );
       await announce({ runId: 'chat-1', status: 'completed' });
       await act(async () => {
         await new Promise((resolve) => {

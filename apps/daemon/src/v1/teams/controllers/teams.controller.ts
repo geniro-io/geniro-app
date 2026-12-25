@@ -99,6 +99,7 @@ import {
   TeamOverlayScopesDto,
   TeamRemovedDto,
   TeamSummaryDto,
+  UnreadableTeamDto,
   UploadTeamAvatarDto,
 } from '../dto/teams.dto';
 import { AnalysisJudgeService } from '../services/analysis-judge.service';
@@ -136,6 +137,7 @@ import type {
   TeamOverlayWire,
   TeamSummary,
   TeamWire,
+  UnreadableTeam,
 } from '../teams.types';
 
 /**
@@ -496,6 +498,14 @@ export class TeamsController {
     return this.store.list();
   }
 
+  /** The library files `listTeams` leaves out, each with why it does not load. */
+  @Get('unreadable')
+  @ApiOperation({ operationId: 'listUnreadableTeams' })
+  @ZodResponse({ status: 200, type: [UnreadableTeamDto] })
+  listUnreadable(): Promise<UnreadableTeam[]> {
+    return this.store.listUnreadable();
+  }
+
   @Post()
   @ApiOperation({ operationId: 'createTeam' })
   @ZodResponse({ status: 201, type: TeamFileDto })
@@ -696,8 +706,8 @@ export class TeamsController {
   }
 
   /**
-   * The newest of this team's builder chats — the one its page follows,
-   * archived ones included — or `chat: null` while there is none. Never
+   * The one of this team's builder chats its page follows, archived ones
+   * included — the one at work, else the last used — or `chat: null` while there is none. Never
    * creates one; `POST …/chats` does.
    */
   @Get(':slug/chat')

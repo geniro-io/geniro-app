@@ -46,6 +46,7 @@ import {
   TeamSchema,
   TeamSummarySchema,
   TeamWireSchema,
+  UnreadableTeamSchema,
 } from '../teams.types';
 
 /**
@@ -202,6 +203,9 @@ export class RunTeamSnapshotDto extends createZodDto(
 
 /** A team as listed from the library (counts, no full definition). */
 export class TeamSummaryDto extends createZodDto(TeamSummarySchema) {}
+
+/** A library file that does not load as a team, and why. */
+export class UnreadableTeamDto extends createZodDto(UnreadableTeamSchema) {}
 
 /** Per-member execution state of one team run. */
 export class NodeStateDto extends createZodDto(NodeStateWireSchema) {}

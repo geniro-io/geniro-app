@@ -229,6 +229,7 @@ export function storyChecksContext(
   patch: Partial<GoalChecksContext> = {},
 ): GoalChecksContext {
   return {
+    runId: 'run-1',
     folder: '/Users/me/atlas-web',
     agentName: null,
     cards: new Map(),

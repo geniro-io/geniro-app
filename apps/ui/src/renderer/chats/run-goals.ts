@@ -9,16 +9,19 @@
  */
 
 import {
+  AttachmentMediaType,
   CodeStampNote,
   GoalChangeKind,
   GoalCheckActivity,
   GoalCheckAttempt,
+  GoalCheckKind,
   GoalCheckProof,
   GoalCheckResult,
   type GoalCheckSpec,
   type GoalCheckStamp,
   GoalClosedBy,
   type GoalPendingChange,
+  type GoalShown,
   GoalSource,
   GoalStatus,
   type RunGoal,
@@ -43,15 +46,61 @@ function textOrNull(raw: unknown): string | null {
   return typeof raw === 'string' ? raw : null;
 }
 
+/** The kind as a field to spread, none for a command; null for one this build does not know. */
+export function readKind(
+  bag: Record<string, unknown>,
+): { kind?: GoalCheckKind } | null {
+  if (bag.kind === undefined) {
+    return {};
+  }
+  const kind = oneOf(GoalCheckKind, bag.kind);
+  return kind === undefined ? null : { kind };
+}
+
+function readShown(raw: unknown): GoalShown | undefined {
+  if (raw === null || typeof raw !== 'object') {
+    return undefined;
+  }
+  const bag = raw as Record<string, unknown>;
+  if (typeof bag.id !== 'string' || typeof bag.text !== 'string') {
+    return undefined;
+  }
+  const picture = (bag.picture ?? null) as Record<string, unknown> | null;
+  const page = (bag.page ?? null) as Record<string, unknown> | null;
+  const mediaType = oneOf(AttachmentMediaType, picture?.mediaType);
+  if (
+    (picture !== null &&
+      (typeof picture.attachmentId !== 'string' ||
+        typeof picture.name !== 'string' ||
+        mediaType === undefined)) ||
+    (page !== null &&
+      (typeof page.artifactId !== 'string' ||
+        typeof page.title !== 'string' ||
+        typeof page.version !== 'number'))
+  ) {
+    return undefined;
+  }
+  return {
+    id: bag.id,
+    text: bag.text,
+    at: typeof bag.at === 'string' ? bag.at : '',
+    picture: picture as GoalShown['picture'],
+    page: page as GoalShown['page'],
+  };
+}
+
 function readSpec(raw: unknown): GoalCheckSpec | undefined {
   if (raw === null || typeof raw !== 'object') {
     return undefined;
   }
   const bag = raw as Record<string, unknown>;
-  return typeof bag.command === 'string' &&
+  const kind = readKind(bag);
+  return kind !== null &&
+    typeof bag.command === 'string' &&
     typeof bag.folder === 'string' &&
     typeof bag.timeoutMinutes === 'number'
     ? {
+        ...kind,
         command: bag.command,
         folder: bag.folder,
         timeoutMinutes: bag.timeoutMinutes,
@@ -82,7 +131,10 @@ function readCheck(raw: unknown): RunGoalCheck | undefined {
   const activity = oneOf(GoalCheckActivity, bag.activity);
   const result = oneOf(GoalCheckResult, bag.result);
   const proof = oneOf(GoalCheckProof, bag.proof);
+  const kind = readKind(bag);
+  const shown = readShown(bag.shown);
   if (
+    kind === null ||
     typeof bag.command !== 'string' ||
     typeof bag.folder !== 'string' ||
     activity === undefined ||
@@ -93,6 +145,8 @@ function readCheck(raw: unknown): RunGoalCheck | undefined {
     return undefined;
   }
   return {
+    ...kind,
+    ...(shown === undefined ? {} : { shown }),
     command: bag.command,
     folder: bag.folder,
     timeoutMinutes:

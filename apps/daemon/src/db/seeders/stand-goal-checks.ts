@@ -14,6 +14,7 @@ import {
   type CodeStamp,
   type GoalAsker,
   type GoalEventRow,
+  type GoalShown,
   HOST_GOAL_CHANGE_CARD,
   HOST_GOAL_CHECK_CARD,
   SINGLE_AGENT_NODE,
@@ -21,6 +22,7 @@ import {
 import {
   checkApprovalKey,
   type StoredGoalChange,
+  userDecides,
 } from '../../v1/agents/utils/goal-check-rules';
 import {
   changeCardInput,
@@ -122,6 +124,7 @@ function writeAtlasRepo(dir: string): CodeStamp {
 interface GoalCheckSeed extends Partial<
   Pick<
     GoalCheck,
+    | 'kind'
     | 'setBy'
     | 'activity'
     | 'cardRequestId'
@@ -135,7 +138,11 @@ interface GoalCheckSeed extends Partial<
     | 'timeoutMinutes'
   >
 > {
-  command: string;
+  /** Absent on a check the user decides. */
+  command?: string;
+  /** What the agent put before the user, `ranAgo` minutes ago. */
+  shown?: Pick<GoalShown, 'text'> &
+    Partial<Pick<GoalShown, 'picture' | 'page'>>;
   /** Minutes since it ended; absent when it never ran. */
   ranAgo?: number;
   touched?: string[];
@@ -157,6 +164,8 @@ interface GoalSeed
 
 interface GoalThread {
   id: string;
+  /** For a thread whose pictures and pages are on disk: a UUID, as their stores need. */
+  runId?: string;
   title: string;
   minutesAgo: number;
   goals: readonly GoalSeed[];
@@ -168,16 +177,41 @@ function writeGoalThread(
   code: CodeStamp,
   thread: GoalThread,
 ): void {
-  const runId = fixtureId(thread.id);
+  const { goals, cards } = writeGoalRows(
+    em,
+    code,
+    thread.runId ?? fixtureId(thread.id),
+    thread.minutesAgo,
+    thread.goals,
+  );
+  writeChat(em, {
+    id: thread.id,
+    runId: thread.runId,
+    title: thread.title,
+    minutesAgo: thread.minutesAgo,
+    cwd: code.root,
+    items: [...thread.items, ...cards],
+    extra: { goals },
+  });
+}
+
+/** The rows of one run's goals, the `runs.goals` column they make and the cards they stand on. */
+function writeGoalRows(
+  em: EntityManager,
+  code: CodeStamp,
+  runId: string,
+  startedAgo: number,
+  seeds: readonly GoalSeed[],
+): { goals: string; cards: SeedItem[] } {
   const cards: SeedItem[] = [];
   const commandCards = new Map<
     string,
     { goalId: string; goalText: string; command: string }[]
   >();
-  const wire = thread.goals.map((seed, index) => {
+  const wire = seeds.map((seed, index) => {
     const number = index + 1;
     const status = seed.status ?? 'open';
-    const createdAt = minutesAgo(thread.minutesAgo);
+    const createdAt = minutesAgo(startedAgo);
     const goal = em.create(
       Goal,
       {
@@ -265,34 +299,38 @@ function writeGoalThread(
       },
     });
   }
-  writeChat(em, {
-    id: thread.id,
-    title: thread.title,
-    minutesAgo: thread.minutesAgo,
-    cwd: code.root,
-    items: [...thread.items, ...cards],
-    extra: { goals: writeRunGoals(wire) },
-  });
+  return { goals: writeRunGoals(wire), cards };
 }
 
 function checkRow(goal: Goal, code: CodeStamp, seed: GoalCheckSeed) {
   const ended = seed.ranAgo === undefined ? null : minutesAgo(seed.ranAgo);
   const waits = seed.activity === 'waiting_approval';
+  const command = seed.command ?? '';
+  const decided = userDecides(seed);
   return {
     goalId: goal.id,
     runId: goal.runId,
-    command: seed.command,
+    kind: seed.kind ?? 'command',
+    command,
+    shown:
+      seed.shown === undefined
+        ? null
+        : JSON.stringify({
+            picture: null,
+            page: null,
+            ...seed.shown,
+            id: goal.id,
+            at: (ended ?? goal.createdAt).toISOString(),
+          } satisfies GoalShown),
     folder: code.root,
     timeoutMinutes: seed.timeoutMinutes ?? 10,
     setBy: seed.setBy ?? 'agent',
     setByMember: null,
-    approvedKey: waits
-      ? null
-      : checkApprovalKey({
-          command: seed.command,
-          folder: code.root,
-        }),
-    approvedBy: waits ? null : ('user' as const),
+    approvedKey:
+      waits || decided
+        ? null
+        : checkApprovalKey({ command, folder: code.root }),
+    approvedBy: waits || decided ? null : ('user' as const),
     activity: seed.activity ?? 'none',
     cardRequestId: seed.cardRequestId ?? null,
     pendingEvidence: null,
@@ -352,11 +390,78 @@ const PASSED = {
 const FAILED = { result: 'failed', exitCode: 1, output: RETRY_OUTPUT } as const;
 
 /**
- * Three threads over one real repository: three of four goals proven with one
- * check failed, one goal in every state a check can show, and every card a
- * goal raises. `folder` is replaced on each seed.
+ * The goals of a thread another scenario writes, as its `runs.goals` column:
+ * three of four proven, the last one failed or waiting for the user.
  */
-export function writeGoalChecks(em: EntityManager, folder: string): void {
+export function writeProvenGoals(
+  em: EntityManager,
+  runId: string,
+  folder: string,
+  last: 'failed' | 'waiting',
+): string {
+  const code: CodeStamp = {
+    root: folder,
+    sha: 'a1b2c3d4e5f60718293a4b5c6d7e8f9001122334',
+    tree: '1'.repeat(40),
+    branch: 'main',
+    dirty: false,
+  };
+  const passed = { status: 'achieved', closedBy: 'geniro' } as const;
+  return writeGoalRows(em, code, runId, 30, [
+    {
+      text: 'All payment tests pass',
+      ...passed,
+      check: { command: PAYMENTS, ranAgo: 8, ...PASSED },
+    },
+    {
+      text: 'Types and lint are clean',
+      ...passed,
+      check: { command: TYPES, ranAgo: 8, ...PASSED },
+    },
+    {
+      text: 'The policy is written down',
+      status: 'achieved',
+      closedBy: 'agent',
+      evidence: 'docs/retries.md',
+    },
+    last === 'failed'
+      ? {
+          text: 'One charge per order under retries',
+          failedAgo: 7,
+          check: { command: RETRY, ranAgo: 7, ...FAILED },
+        }
+      : {
+          text: 'The rollout is agreed',
+          check: {
+            kind: 'person',
+            ranAgo: 7,
+            proof: 'current',
+            shown: { text: '10% on Monday, then everyone.' },
+          },
+        },
+  ]).goals;
+}
+
+/** What the thread of goals to confirm shows, stored under its run. */
+export interface ConfirmFiles {
+  runId: string;
+  picture: NonNullable<GoalShown['picture']>;
+  page: NonNullable<GoalShown['page']>;
+  /** The row that published the page. */
+  pageRow: SeedItem;
+}
+
+/**
+ * Four threads over one real repository: three of four goals proven with one
+ * check failed, one goal in every state a check can show, every card a goal
+ * raises, and the goals only the user confirms. `folder` is replaced on each
+ * seed.
+ */
+export function writeGoalChecks(
+  em: EntityManager,
+  folder: string,
+  files: ConfirmFiles,
+): void {
   const code = writeAtlasRepo(folder);
   const commit = code.sha?.slice(0, 7) ?? '';
 
@@ -620,6 +725,99 @@ export function writeGoalChecks(em: EntityManager, folder: string): void {
     items: [
       say('Fix the double charge and keep the suite green.'),
       reply('I need your word on a few of the goals before I go on.'),
+      turnComplete(),
+    ],
+  });
+
+  const confirmed = { status: 'achieved', closedBy: 'user' } as const;
+  writeGoalThread(em, code, {
+    id: 'stand-goals-confirm',
+    runId: files.runId,
+    title: 'Goals only you can confirm',
+    minutesAgo: 5,
+    goals: [
+      {
+        text: 'The new payment form looks like the design',
+        source: 'user',
+        check: {
+          kind: 'picture',
+          ranAgo: 3,
+          proof: 'current',
+          shown: {
+            text: 'The form at 390 px, light theme, with a long company name.',
+            picture: files.picture,
+          },
+        },
+      },
+      {
+        text: 'The migration plan is clear enough to start',
+        check: {
+          kind: 'page',
+          ranAgo: 4,
+          proof: 'stale',
+          shown: {
+            text: 'The plan, with the order of the tables and the way back.',
+            page: files.page,
+          },
+        },
+      },
+      {
+        text: 'The rollout is agreed',
+        source: 'user',
+        byUser: true,
+        check: { kind: 'person', setBy: 'user' },
+      },
+      {
+        text: 'The empty state reads well',
+        check: { kind: 'picture' },
+      },
+      {
+        text: 'The refund screen matches the design',
+        ...confirmed,
+        evidence: 'The refund screen after the last fix.',
+        check: {
+          kind: 'picture',
+          ranAgo: 5,
+          proof: 'stale',
+          shown: {
+            text: 'The refund screen after the last fix.',
+            picture: files.picture,
+          },
+        },
+      },
+      {
+        text: 'All payment tests pass',
+        status: 'achieved',
+        closedBy: 'geniro',
+        evidence: `Geniro ran the check: exit 0 on ${commit}`,
+        check: { command: PAYMENTS, ranAgo: 2, ...PASSED },
+      },
+      {
+        text: 'The error page shows what went wrong',
+        check: { kind: 'picture' },
+        change: {
+          kind: 'change',
+          command: TYPES,
+          reason: 'There is no browser here to take a picture in.',
+        },
+      },
+    ],
+    items: [
+      say('Rebuild the payment form and plan the migration.'),
+      files.pageRow,
+      reply('Two things need your eyes: the form and the plan.'),
+      goalLine(
+        'confirm_asked',
+        ['g1'],
+        'Needs your confirmation',
+        'The new payment form looks like the design',
+      ),
+      goalLine(
+        'success_refused',
+        ['g1', 'g2', 'g3', 'g4', 'g7'],
+        'Success not recorded',
+        '5 of 7 goals are not proven',
+      ),
       turnComplete(),
     ],
   });

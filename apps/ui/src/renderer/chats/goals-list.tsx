@@ -16,6 +16,8 @@ import {
   type EditRunGoalDto,
   type EditRunGoalDtoRunGoalCheckInput,
   GoalCheckActivity,
+  GoalCheckKind,
+  GoalCheckProof,
   GoalStatus,
   type RunGoal,
   type RunGoalCheckRunDto,
@@ -46,6 +48,7 @@ import {
   type GoalChecksContext,
   NO_CHECK_CARDS,
 } from './goal-check';
+import { GoalConfirm, GoalShownDetails, GoalShownLine } from './goal-evidence';
 import { GoalForm } from './goal-form';
 import { GoalStateMark } from './goal-marks';
 import {
@@ -55,6 +58,7 @@ import {
   goalsHaveChecks,
   type GoalState,
   goalStateOf,
+  userDecides,
 } from './goal-state';
 
 /** The user's hand on a run's goals — each a daemon route; the list comes back on `run_status`. */
@@ -68,6 +72,8 @@ export interface GoalsActions {
     goalId: string,
     status: CloseRunGoalDtoGoalClosingStatus,
     evidence: string,
+    /** `check.shown.id` as the screen showed it: anything else there now is refused. */
+    shown?: string | null,
   ) => Promise<unknown>;
   reopen: (goalId: string) => Promise<unknown>;
   /** `shown` is the command on the screen: another one now is refused. */
@@ -78,17 +84,20 @@ export interface GoalsActions {
 /** The add form's command and mark, kept by the owner beside the goal's text. */
 export interface GoalCheckDraft {
   open: boolean;
+  kind: GoalCheckKind;
   command: string;
   neverStale: boolean;
 }
 
 export const EMPTY_CHECK_DRAFT: GoalCheckDraft = {
   open: false,
+  kind: GoalCheckKind.Command,
   command: '',
   neverStale: false,
 };
 
 const NO_CONTEXT: GoalChecksContext = {
+  runId: null,
   folder: null,
   agentName: null,
   cards: NO_CHECK_CARDS,
@@ -128,13 +137,17 @@ const goalRow = cva(
   },
 );
 
+/** The evidence of a goal the user confirmed with nothing put before them. */
+const CONFIRMED_UNASKED = 'Confirmed in the app.';
+
 const GOAL_EVIDENCE =
   'mt-0.5 type-description break-words text-muted-foreground';
 
 type GoalClosingStatus = CloseRunGoalDtoGoalClosingStatus;
 
 interface GoalRequest {
-  kind: 'edit' | 'add' | 'close' | 'reopen' | 'run' | 'stop' | 'mark';
+  kind:
+    'edit' | 'add' | 'close' | 'confirm' | 'reopen' | 'run' | 'stop' | 'mark';
   goalId: string | null;
 }
 
@@ -142,6 +155,7 @@ const REFUSAL: Record<GoalRequest['kind'], string> = {
   edit: 'The goals could not be saved.',
   add: 'The goals could not be saved.',
   close: 'The goals could not be saved.',
+  confirm: 'The goal could not be confirmed.',
   reopen: 'The goals could not be saved.',
   run: 'The check could not be started.',
   stop: 'The check could not be stopped.',
@@ -149,6 +163,7 @@ const REFUSAL: Record<GoalRequest['kind'], string> = {
 };
 
 const ROW_REQUESTS: ReadonlySet<GoalRequest['kind']> = new Set([
+  'confirm',
   'reopen',
   'run',
   'stop',
@@ -202,14 +217,18 @@ export function goalsSummary(goals: readonly RunGoal[]): string {
 /** The check an edit asks for: null takes it off, undefined leaves it alone. */
 function checkPatchOf(
   goal: RunGoal,
+  kind: GoalCheckKind,
   command: string,
   neverStale: boolean,
 ): EditRunGoalDtoRunGoalCheckInput | null | undefined {
   const { check } = goal;
+  if (kind !== GoalCheckKind.Command) {
+    return check?.kind === kind ? undefined : { kind };
+  }
   if (command === '') {
     return check === undefined ? undefined : null;
   }
-  if (check === undefined) {
+  if (check === undefined || userDecides(check)) {
     return { command, ...(neverStale ? { neverStale } : {}) };
   }
   if (command === check.command && neverStale === check.neverStale) {
@@ -339,6 +358,7 @@ export function GoalsList({
   const newCheck = checkDraft ?? ownCheckDraft;
   const newCommand = liveField(newCheck, 'command');
   const newOpen = useLiveValueFact(newCheck, (value) => value.open);
+  const newKind = useLiveValueFact(newCheck, (value) => value.kind);
   const newNeverStale = useLiveValueFact(newCheck, (value) => value.neverStale);
   const draftEmpty = useLiveValueFact(
     draft,
@@ -347,6 +367,9 @@ export function GoalsList({
   const editText = useOwnLiveValue('');
   const editCommand = useOwnLiveValue('');
   const [editNeverStale, setEditNeverStale] = useState(false);
+  const [editKind, setEditKind] = useState<GoalCheckKind>(
+    GoalCheckKind.Command,
+  );
   const [request, setRequest] = useState<GoalRequest | null>(null);
   const [error, setError] = useState<{
     kind: GoalRequest['kind'];
@@ -406,6 +429,7 @@ export function GoalsList({
     editText.set(goal.text);
     editCommand.set(goal.check?.command ?? '');
     setEditNeverStale(goal.check?.neverStale ?? false);
+    setEditKind(goal.check?.kind ?? GoalCheckKind.Command);
     setEditing({ id: goal.id });
   };
 
@@ -414,7 +438,12 @@ export function GoalsList({
     if (text.length === 0 || actions === undefined) {
       return;
     }
-    const check = checkPatchOf(goal, editCommand.get().trim(), editNeverStale);
+    const check = checkPatchOf(
+      goal,
+      editKind,
+      editCommand.get().trim(),
+      editNeverStale,
+    );
     void run('edit', goal.id, () =>
       actions.edit(goal.id, {
         ...(check !== undefined && text === goal.text ? {} : { text }),
@@ -432,20 +461,36 @@ export function GoalsList({
     if (text.length === 0 || actions === undefined) {
       return;
     }
+    const decided = newOpen && newKind !== GoalCheckKind.Command;
     const command = newOpen ? newCommand.get().trim() : '';
     void run('add', null, () =>
-      command === ''
-        ? actions.add(text)
-        : actions.add(text, {
-            command,
-            ...(newNeverStale ? { neverStale: true } : {}),
-          }),
+      decided
+        ? actions.add(text, { kind: newKind })
+        : command === ''
+          ? actions.add(text)
+          : actions.add(text, {
+              command,
+              ...(newNeverStale ? { neverStale: true } : {}),
+            }),
     ).then((saved) => {
       if (saved) {
         draft.set('');
         newCheck.set(EMPTY_CHECK_DRAFT);
       }
     });
+  };
+
+  /** Exactly what the row shows: the press names it, and proves nothing else. */
+  const confirm = (goal: RunGoal): void => {
+    const shown = goal.check?.shown;
+    void run('confirm', goal.id, async () =>
+      actions?.close(
+        goal.id,
+        'achieved',
+        shown?.text ?? CONFIRMED_UNASKED,
+        shown?.id ?? null,
+      ),
+    );
   };
 
   const addError = error?.kind === 'add' ? error.text : null;
@@ -464,8 +509,15 @@ export function GoalsList({
                 check?.activity === GoalCheckActivity.Queued;
               const waiting =
                 check?.activity === GoalCheckActivity.WaitingApproval;
+              const decided = userDecides(check);
+              const shown = decided ? check?.shown : undefined;
+              const confirming =
+                shown !== undefined &&
+                goal.status === GoalStatus.Open &&
+                actions !== undefined;
               const runnable =
                 check !== undefined &&
+                !decided &&
                 (goal.status === GoalStatus.Open ||
                   goal.status === GoalStatus.Achieved);
               const card =
@@ -477,6 +529,7 @@ export function GoalsList({
               const expanded =
                 check !== undefined &&
                 approval === null &&
+                !confirming &&
                 openCheck === goal.id;
               const detailsId = `${detailsIds}-${goal.id}`;
               const headEvidence =
@@ -523,8 +576,10 @@ export function GoalsList({
                         command={editCommand}
                         neverStale={editNeverStale}
                         onNeverStale={setEditNeverStale}
+                        kind={editKind}
+                        onKind={setEditKind}
                         folder={
-                          check !== undefined
+                          check !== undefined && check.folder !== ''
                             ? folderLabel(check.folder, context.folder)
                             : context.folder === null
                               ? 'the chat’s folder'
@@ -593,7 +648,7 @@ export function GoalsList({
                                       className="size-3.5"
                                     />
                                   </Button>
-                                ) : waiting ? null : runnable ? (
+                                ) : waiting || confirming ? null : runnable ? (
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -666,7 +721,28 @@ export function GoalsList({
                           )}
                         </div>
                       </div>
-                      {check === undefined ? null : approval !== null ? (
+                      {check === undefined ? null : confirming ? (
+                        <GoalConfirm
+                          key={shown.id}
+                          shown={shown}
+                          stale={check.proof === GoalCheckProof.Stale}
+                          runId={context.runId}
+                          named={named}
+                          busy={running('confirm', goal.id)}
+                          held={held('confirm')}
+                          onConfirm={() => confirm(goal)}
+                          onClose={() => openClose(goal)}
+                        />
+                      ) : decided ? (
+                        <GoalShownLine
+                          check={check}
+                          open={expanded}
+                          detailsId={detailsId}
+                          onToggle={() =>
+                            setOpenCheck(expanded ? null : goal.id)
+                          }
+                        />
+                      ) : approval !== null ? (
                         <GoalCheckApproval
                           goal={goal}
                           check={check}
@@ -683,7 +759,56 @@ export function GoalsList({
                           }
                         />
                       )}
-                      {expanded ? (
+                      {expanded && decided ? (
+                        <GoalShownDetails
+                          id={detailsId}
+                          check={check}
+                          context={context}
+                          setByName={
+                            check.setByMember !== null && nameOf !== undefined
+                              ? nameOf(check.setByMember)
+                              : null
+                          }
+                          evidence={
+                            headEvidence === null ? goal.evidence : null
+                          }
+                          actions={
+                            actions === undefined ? undefined : goal.status ===
+                              'open' ? (
+                              <>
+                                {check.kind === GoalCheckKind.Person ? (
+                                  <Button
+                                    type="button"
+                                    aria-label={`Confirm ${named}`}
+                                    busy={running('confirm', goal.id)}
+                                    disabled={held('confirm')}
+                                    onClick={() => confirm(goal)}>
+                                    Confirm
+                                  </Button>
+                                ) : null}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  disabled={busy}
+                                  onClick={() => openClose(goal)}>
+                                  <Check aria-hidden="true" />
+                                  Close by hand…
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                busy={running('reopen', goal.id)}
+                                disabled={held('reopen')}
+                                onClick={() => press('reopen')}>
+                                <RotateCcw aria-hidden="true" />
+                                Reopen
+                              </Button>
+                            )
+                          }
+                        />
+                      ) : expanded ? (
                         <GoalCheckDetails
                           id={detailsId}
                           goal={goal}
@@ -774,6 +899,8 @@ export function GoalsList({
         <div className="rounded-lg border border-border-strong p-3">
           <GoalForm
             text={draft}
+            kind={newKind}
+            onKind={liveField(newCheck, 'kind').set}
             command={newCommand}
             neverStale={newNeverStale}
             onNeverStale={liveField(newCheck, 'neverStale').set}
@@ -819,8 +946,8 @@ export function GoalsList({
             variant="ghost"
             size="icon"
             className={PHONE_TOUCH_REACH_CLASS}
-            aria-label="Check with a command"
-            title="Check with a command"
+            aria-label="Choose how it is checked"
+            title="Choose how it is checked"
             disabled={adding}
             onClick={() => {
               setError(null);
@@ -856,7 +983,14 @@ export function GoalsList({
               return;
             }
             void run('close', closing.id, () =>
-              actions.close(closing.id, status, evidence),
+              userDecides(closing.check)
+                ? actions.close(
+                    closing.id,
+                    status,
+                    evidence,
+                    closing.check?.shown?.id ?? null,
+                  )
+                : actions.close(closing.id, status, evidence),
             ).then((saved) => {
               if (saved) {
                 setCloseOpen(false);

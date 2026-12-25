@@ -12370,11 +12370,16 @@ export function Chats({
       goalId: string,
       status: CloseRunGoalDtoGoalClosingStatus,
       evidence: string,
+      shown?: string | null,
     ) =>
       chatApi.closeRunGoal({
         runId: goalRun(),
         goalId,
-        closeRunGoalDto: { status, evidence },
+        closeRunGoalDto: {
+          status,
+          evidence,
+          ...(shown === undefined ? {} : { shown }),
+        },
       }),
     [chatApi, goalRunId],
   );
@@ -17149,6 +17154,7 @@ export function Chats({
                               ...runGoals,
                               runId: activeRun.id,
                               checks: {
+                                runId: activeRun.id,
                                 folder: activeRun.cwd ?? null,
                                 agentName: chatAgentName,
                                 cards: goalCheckCards(),

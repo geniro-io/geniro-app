@@ -1248,6 +1248,23 @@ describe('useBoard', () => {
     });
   });
 
+  it('reloads on a change of the goals of a run on this board, and of no other', async () => {
+    const { client, runStatus: emit } = fakeClient();
+    const { apis, reconcileTasks: listTasks } = stubApis();
+    listTasks.mockResolvedValue([task({ runId: 'run-1' })]);
+    await mount(apis, client);
+    const before = listTasks.mock.calls.length;
+
+    await act(async () => {
+      emit({ runId: 'run-2', status: null, goals: [] });
+    });
+    expect(listTasks.mock.calls.length).toBe(before);
+    await act(async () => {
+      emit({ runId: 'run-1', status: null, goals: [] });
+    });
+    expect(listTasks.mock.calls.length).toBeGreaterThan(before);
+  });
+
   describe('attaching files', () => {
     it('sends each attachment SEQUENTIALLY, in the order given', async () => {
       // The hook's own doc block states this as a correctness property — "a

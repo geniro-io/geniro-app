@@ -16,9 +16,11 @@ import {
 import {
   GoalCheckActivity,
   GoalCheckAttempt,
+  GoalCheckKind,
   GoalCheckProof,
   GoalCheckResult,
   GoalClosedBy,
+  type GoalProofCount,
   GoalStatus,
   type RunGoal,
   type RunGoalCheck,
@@ -37,6 +39,8 @@ export type GoalStateId =
   | 'not_achieved'
   | 'dropped'
   | 'not-checked'
+  | 'not-shown'
+  | 'confirm'
   | 'approval'
   | 'queued'
   | 'running'
@@ -119,6 +123,18 @@ function provenState(check: RunGoalCheck): GoalState {
   );
 }
 
+/** Whether only the user's own press proves a goal with this check: it has no command. */
+export function userDecides(check: RunGoalCheck | undefined): boolean {
+  return check !== undefined && (check.kind ?? 'command') !== 'command';
+}
+
+const NOT_SHOWN: Record<GoalCheckKind, string> = {
+  [GoalCheckKind.Command]: 'Not checked yet',
+  [GoalCheckKind.Picture]: 'No picture yet',
+  [GoalCheckKind.Page]: 'No page yet',
+  [GoalCheckKind.Person]: 'Not confirmed yet',
+};
+
 const ATTEMPT_STATE: Record<
   NonNullable<RunGoalCheck['lastAttempt']>,
   GoalState
@@ -150,6 +166,17 @@ const ATTEMPT_STATE: Record<
 };
 
 function checkState(goal: RunGoal, check: RunGoalCheck): GoalState {
+  if (userDecides(check)) {
+    return check.shown === undefined
+      ? state('not-shown', 'open', null, NOT_SHOWN[check.kind ?? 'command'])
+      : state(
+          'confirm',
+          'attention',
+          Hand,
+          'Needs your confirmation',
+          ago(check.shown.at),
+        );
+  }
   if (check.proven) {
     return provenState(check);
   }
@@ -208,7 +235,15 @@ export function goalStateOf(goal: RunGoal): GoalState {
     goal.status === GoalStatus.Achieved &&
     goal.closedBy === GoalClosedBy.User
   ) {
-    return state('confirmed', 'success', UserRoundCheck, 'Confirmed by you');
+    return state(
+      'confirmed',
+      'success',
+      UserRoundCheck,
+      'Confirmed by you',
+      userDecides(check) && check?.proof === GoalCheckProof.Stale
+        ? { kind: 'text', text: 'code changed since' }
+        : null,
+    );
   }
   if (goal.status === GoalStatus.NotAchieved) {
     return state('not_achieved', 'destructive', X, 'Not achieved');
@@ -263,14 +298,10 @@ export function goalsHaveChecks(goals: readonly RunGoal[]): boolean {
   );
 }
 
-export type ProofState =
-  'waiting' | 'failed' | 'checking' | 'stale' | 'unproven' | 'proven';
+export type ProofState = GoalProofCount['state'];
 
-export interface ProofCount {
-  proven: number;
-  counted: number;
-  /** The worst thing standing in the way, for the glyph of the count. */
-  state: ProofState;
+/** `state` is the worst thing standing in the way, for the glyph of the count. */
+export interface ProofCount extends GoalProofCount {
   /** The line under the count: what stands in the way, or what passed. */
   line: string;
 }
@@ -309,6 +340,7 @@ function blockerOf(goal: RunGoal): Blocker {
     case 'timed-out':
       return 'failed';
     case 'approval':
+    case 'confirm':
       return 'waiting';
     case 'queued':
     case 'running':
@@ -347,7 +379,12 @@ function passedLine(goals: readonly RunGoal[]): string {
     : 'All checks passed';
 }
 
-/** "3 of 4 proven" for a chat whose goals carry checks; null for every other chat. */
+/**
+ * "3 of 4 proven" for a chat whose goals carry checks; null for every other chat.
+ *
+ * TWIN: `proofCountOf` in `apps/daemon/src/v1/agents/utils/goal-check-rules.ts`
+ * counts the same goals for the board.
+ */
 export function proofCount(goals: readonly RunGoal[]): ProofCount | null {
   if (!goalsHaveChecks(goals)) {
     return null;
@@ -379,7 +416,10 @@ export function proofCount(goals: readonly RunGoal[]): ProofCount | null {
 }
 
 /** "3 of 4 goals proven", "1 of 1 goal proven". */
-export function proofHeadline({ proven, counted }: ProofCount): string {
+export function proofHeadline({
+  proven,
+  counted,
+}: Pick<ProofCount, 'proven' | 'counted'>): string {
   return `${proven} of ${counted} ${counted === 1 ? 'goal' : 'goals'} proven`;
 }
 

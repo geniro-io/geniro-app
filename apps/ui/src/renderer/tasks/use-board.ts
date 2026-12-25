@@ -818,7 +818,11 @@ export function useBoard(
     // the touched ones alone also announces, and costs one reload of a card
     // that shows only the opened ones.
     return client.onRunStatus((event) => {
-      if (event.pullRequests === undefined && event.stages === undefined) {
+      if (
+        event.pullRequests === undefined &&
+        event.stages === undefined &&
+        event.goals === undefined
+      ) {
         return;
       }
       if (boardRunsRef.current.has(event.runId)) {

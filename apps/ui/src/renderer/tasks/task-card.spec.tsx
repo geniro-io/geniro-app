@@ -562,6 +562,19 @@ describe('TaskCard — its run’s stage line', () => {
   });
 });
 
+describe('TaskCard — how many goals are proven', () => {
+  it('draws the daemon’s pair under the stage, and nothing without it', () => {
+    const el = card({ proof: { proven: 3, counted: 4, state: 'failed' } });
+    const line = el.querySelector('[data-slot="task-proof"]');
+    expect(line?.textContent).toBe('Proven3/4');
+    expect(line?.querySelector('[data-proof="failed"]')).not.toBeNull();
+    expect(el.getAttribute('aria-label')).toContain('3 of 4 goals proven');
+    expect(
+      card({ proof: null }).querySelector('[data-slot="task-proof"]'),
+    ).toBeNull();
+  });
+});
+
 describe('TaskCard — cards it is blocked by', () => {
   it('draws the lock chip and says who blocks it in its accessible name', () => {
     const el = card(

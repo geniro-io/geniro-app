@@ -83,6 +83,18 @@ describe('ThreadCard — the head', () => {
     ).not.toBeNull();
   });
 
+  it('says how many goals are proven, and nothing for a thread whose goals have no check', () => {
+    const proof = render({
+      proof: { proven: 3, counted: 4, state: 'waiting' },
+    }).querySelector('[data-slot="thread-card-proof"]');
+    expect(proof?.textContent).toBe('3/4proven');
+    expect(proof?.getAttribute('title')).toBe('3 of 4 goals proven');
+    expect(proof?.querySelector('[data-proof="waiting"]')).not.toBeNull();
+    expect(
+      render().querySelector('[data-slot="thread-card-proof"]'),
+    ).toBeNull();
+  });
+
   it('keeps Open chat, Go to thread and Archive in the footer, off the title line', () => {
     const el = render(
       { runId: 'run-1', onToggleCard: vi.fn() },

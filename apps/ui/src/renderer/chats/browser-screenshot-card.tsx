@@ -56,6 +56,21 @@ export function BrowserScreenshotCard({
       : shot.failed
         ? `Screenshot failed: ${shot.note ?? 'no reason given'}`
         : (shot.note ?? 'No picture was saved');
+  const ownSize = (url: string): React.JSX.Element => {
+    const size = imageSizeOf(url);
+    return (
+      <ZoomableImage
+        src={url}
+        alt={caption}
+        title={caption}
+        imgSlot="browser-screenshot-image"
+        className="block w-full overflow-hidden rounded-lg bg-window"
+        imgClassName="mx-auto block h-auto max-h-80 max-w-full object-contain"
+        width={size?.width}
+        height={size?.height}
+      />
+    );
+  };
   let body: React.ReactNode;
   if (status === 'running') {
     body = (
@@ -85,22 +100,11 @@ export function BrowserScreenshotCard({
         name={caption}
         slot="browser-screenshot-image"
         className="max-h-80 border-0 bg-window"
+        ownSize={ownSize}
       />
     );
   } else if (image.value !== null) {
-    const size = imageSizeOf(image.value);
-    body = (
-      <ZoomableImage
-        src={image.value}
-        alt={caption}
-        title={caption}
-        imgSlot="browser-screenshot-image"
-        className="block w-full overflow-hidden rounded-lg bg-window"
-        imgClassName="block h-auto max-h-80 w-full object-contain"
-        width={size?.width}
-        height={size?.height}
-      />
-    );
+    body = ownSize(image.value);
   } else {
     body = (
       <span

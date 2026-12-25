@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeniroApi } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { pngOfSize, stubClientSize } from '../__tests__/png-of-size';
 import { stubReconnects } from '../__tests__/reconnects';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { ReconnectContext } from '../components/use-retried-read';
@@ -454,6 +455,42 @@ describe('the box a picture stands in', () => {
       frame()?.querySelector('[data-slot="markdown-image"]'),
     ).not.toBeNull();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  describe('once the picture is read', () => {
+    let undo: () => void = () => undefined;
+    beforeEach(() => {
+      undo = stubClientSize(358, 268);
+    });
+    afterEach(() => undo());
+
+    it.each([
+      ['a small icon', 48, 48, false],
+      ['a thin strip', 1200, 90, false],
+      ['a picture just under half the frame', 358, 133, false],
+      ['a picture half as tall as the frame', 358, 134, true],
+      ['a desktop screenshot', 1440, 900, true],
+      ['a phone screenshot', 390, 844, true],
+    ])('%s (%i×%i) keeps the frame: %s', async (_name, width, height, kept) => {
+      let down = true;
+      await render('![shot](/tmp/a.png)', async () => {
+        if (down) {
+          throw new Error('offline');
+        }
+        return pngOfSize(width, height);
+      });
+      const box = frame()!;
+      expect(box).not.toBeNull();
+      down = false;
+      await act(async () => box.querySelector('button')!.click());
+
+      expect(src()).toBe(pngOfSize(width, height));
+      expect(frame()).toBe(kept ? box : null);
+      if (!kept) {
+        const image = container.querySelector('[data-slot="markdown-image"]')!;
+        expect(image.getAttribute('height')).toBe(String(height));
+      }
+    });
   });
 
   it('is one line for a file the daemon had already refused', async () => {

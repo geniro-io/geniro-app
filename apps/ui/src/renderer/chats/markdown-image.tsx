@@ -113,6 +113,24 @@ function PictureOf({
       </span>
     );
   }
+  const ownSize = (url: string): React.JSX.Element => {
+    const size = imageSizeOf(url);
+    return (
+      <ZoomableImage
+        imgSlot="markdown-image"
+        src={url}
+        alt={alt}
+        // The reference the agent wrote, not the resolved `data:` URL — a
+        // 200KB base64 string is not a caption. `alt` is preferred where the
+        // agent supplied one, and the inline case has no path to fall back on.
+        title={alt || (inline ? undefined : reference)}
+        className="my-1 block w-fit max-w-full"
+        imgClassName="h-auto max-h-96 max-w-full rounded-lg border border-border object-contain"
+        width={size?.width}
+        height={size?.height}
+      />
+    );
+  };
   if (!inline && (picture.framed || picture.value === null)) {
     return (
       <PictureFrame
@@ -121,24 +139,9 @@ function PictureOf({
         name={alt || reference}
         slot="markdown-image"
         className="my-1"
+        ownSize={ownSize}
       />
     );
   }
-  const url = inline ? reference : picture.value!;
-  const size = imageSizeOf(url);
-  return (
-    <ZoomableImage
-      imgSlot="markdown-image"
-      src={url}
-      alt={alt}
-      // The reference the agent wrote, not the resolved `data:` URL — a
-      // 200KB base64 string is not a caption. `alt` is preferred where the
-      // agent supplied one, and the inline case has no path to fall back on.
-      title={alt || (inline ? undefined : reference)}
-      className="my-1 block w-fit max-w-full"
-      imgClassName="h-auto max-h-96 max-w-full rounded-lg border border-border object-contain"
-      width={size?.width}
-      height={size?.height}
-    />
-  );
+  return ownSize(inline ? reference : picture.value!);
 }

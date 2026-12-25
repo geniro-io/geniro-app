@@ -19,7 +19,7 @@ A question can close while you are still answering it, because its turn ended or
 
 Every press on a card (**Approve**, **Deny**, **Decline**, an option the agent offers) goes out once, and the card stays open until Geniro confirms it. When the connection is gone, the card says that your answer may not have been sent. Geniro never sends it again by itself: press again once you are back, or press something else. The same answer never counts twice, and the first answer Geniro took stands: a later, different press is refused on the card and never replaces it.
 
-When the connection to your Mac drops while a chat opens, a card or a picture that could not be read says so in its own place, with **Retry**, and comes back by itself once the connection does, without moving the text around it. A sound or a video you had started loads again too and waits for you to press play.
+When the connection to your Mac drops while a chat opens, a card or a picture that could not be read says so in its own place, with **Retry**, and comes back by itself once the connection does, without moving the text around it (only a small or very thin picture closes up the empty space, once). A sound or a video you had started loads again too and waits for you to press play.
 
 Agents can also search your past chats and read the conversation around any hit. When an agent tells you where to go, it writes a link to the Geniro screen itself (a chat, a team, a project's board, a Settings section): press it and Geniro opens that screen in the same window.
 

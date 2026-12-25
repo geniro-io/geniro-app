@@ -24,11 +24,9 @@ export interface TeamValidation {
   warnings: TeamIssue[];
 }
 
-/** TWIN PARSER: `checkRepeatedBlocks` in apps/daemon/src/v1/agents/utils/instruction-policy.ts. */
-export function repeatedBlockIssues(
+function blocksByIdentity(
   blocks: readonly InstructionBlock[],
-  onDisk: Pick<WeakSet<InstructionBlock>, 'has'>,
-): Map<string, BlockIssue[]> {
+): Map<string, InstructionBlock[]> {
   const groups = new Map<string, InstructionBlock[]>();
   for (const block of blocks) {
     const text = block.text.trim();
@@ -42,11 +40,24 @@ export function repeatedBlockIssues(
     ]);
     groups.set(key, [...(groups.get(key) ?? []), block]);
   }
+  return groups;
+}
+
+/** TWIN PARSER: `checkRepeatedBlocks` in apps/daemon/src/v1/agents/utils/instruction-policy.ts. */
+export function repeatedBlockIssues(
+  blocks: readonly InstructionBlock[],
+  onDisk: readonly InstructionBlock[],
+): Map<string, BlockIssue[]> {
+  const held = blocksByIdentity(onDisk);
   const issues = new Map<string, BlockIssue[]>();
-  for (const [first, ...rest] of groups.values()) {
-    const typed = rest.filter((block) => !onDisk.has(block));
-    const flagged = typed.length > 0 ? typed : onDisk.has(first!) ? [] : rest;
-    for (const block of flagged) {
+  for (const [key, group] of blocksByIdentity(blocks)) {
+    const before = held.get(key) ?? [];
+    const kept = new Set(before.map((block) => block.id));
+    const [first, ...rest] = [
+      ...group.filter((block) => kept.has(block.id)),
+      ...group.filter((block) => !kept.has(block.id)),
+    ];
+    for (const block of rest.slice(Math.max(before.length - 1, 0))) {
       issues.set(block.id, [
         {
           field: 'text',

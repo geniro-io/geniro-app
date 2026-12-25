@@ -192,10 +192,8 @@ import { useTeamVersions } from './use-team-versions';
 
 const NO_MEMBERS: readonly TeamMember[] = [];
 
-const blocksOnDisk = new WeakSet<InstructionBlock>();
-
 /** Everything the daemon would refuse about a team as it stands. */
-function problemsOf(team: Team) {
+function problemsOf(team: Team, blocksOnDisk: readonly InstructionBlock[]) {
   const shape = validateTeam(team);
   const memberIssues = new Map(
     team.members.map((member) => [member.id, validateMember(member)]),
@@ -251,13 +249,16 @@ const drawnFacts = new WeakMap<Team, string>();
  * text — plus every refusal they raise. A commit of typed text redraws the page
  * only when it changes one of these.
  */
-function drawnFactsOf(team: Team | null): string {
+function drawnFactsOf(
+  team: Team | null,
+  blocksOnDisk: readonly InstructionBlock[],
+): string {
   if (team === null) {
     return '';
   }
   let facts = drawnFacts.get(team);
   if (facts === undefined) {
-    const problems = problemsOf(team);
+    const problems = problemsOf(team, blocksOnDisk);
     facts = JSON.stringify([
       {
         ...team,
@@ -372,16 +373,17 @@ export function Teams({
    * team is loaded over it.
    */
   const teamStore = useOwnLiveValue<Team | null>(null);
-  useLiveValueFact(teamStore, drawnFactsOf);
+  const blocksOnDisk = useRef<readonly InstructionBlock[]>([]);
+  useLiveValueFact(teamStore, (held) =>
+    drawnFactsOf(held, blocksOnDisk.current),
+  );
   const [, setLoads] = useState(0);
   const team = teamStore.get();
   /** The meta a refused Save of Edit team replaced, put back when that dialog is dropped. */
   const metaBeforeRename = useRef<TeamMeta | null>(null);
   const loadTeam = (next: Team | null): void => {
     metaBeforeRename.current = null;
-    for (const block of next?.instructionBlocks ?? []) {
-      blocksOnDisk.add(block);
-    }
+    blocksOnDisk.current = next?.instructionBlocks ?? [];
     teamStore.set(next);
     setLoads((count) => count + 1);
   };
@@ -786,7 +788,8 @@ export function Teams({
    * otherwise fail on every later edit.
    */
   const problems = useMemo(
-    () => (team === null ? NO_PROBLEMS : problemsOf(team)),
+    () =>
+      team === null ? NO_PROBLEMS : problemsOf(team, blocksOnDisk.current),
     [team],
   );
   const invalid = problems.count > 0;
@@ -820,6 +823,7 @@ export function Teams({
           setActiveSlug(saved.slug);
         }
         loadedHashRef.current = saved.hash;
+        blocksOnDisk.current = next.instructionBlocks;
         markSaved(saved.slug, snapshotOf(next));
         await refreshList();
         return true;
@@ -966,6 +970,7 @@ export function Teams({
           loadedHashRef.current = hash;
           holdStale(false);
           if (onDisk === live) {
+            blocksOnDisk.current = loaded.instructionBlocks;
             markSaved(activeSlug, onDisk);
           }
           return;
@@ -1030,6 +1035,7 @@ export function Teams({
       loadedHashRef.current = saved.hash;
       setActiveSlug(saved.slug);
       holdStale(false);
+      blocksOnDisk.current = current.instructionBlocks;
       markSaved(saved.slug, snapshotOf(current));
       await refreshList();
     } catch (err) {

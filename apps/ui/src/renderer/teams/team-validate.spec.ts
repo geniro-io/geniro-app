@@ -37,7 +37,7 @@ describe('repeatedBlockIssues (twin of the daemon check)', () => {
         block('block-1', 'Be brief.', ['qa', 'lead'], 'Style'),
         block('block-2', ' Be brief. ', ['lead', 'qa']),
       ],
-      new Set(),
+      [],
     );
 
     expect([...issues.keys()]).toEqual(['block-2']);
@@ -53,7 +53,7 @@ describe('repeatedBlockIssues (twin of the daemon check)', () => {
           block('block-3', ''),
           block('block-4', ' '),
         ],
-        new Set(),
+        [],
       ).size,
     ).toBe(0);
   });
@@ -61,9 +61,13 @@ describe('repeatedBlockIssues (twin of the daemon check)', () => {
   it('leaves alone a repeat the file already holds, not one typed since', () => {
     const first = block('block-1', 'Be brief.');
     const second = block('block-2', 'Be brief.');
-    const onDisk = new Set([first, second]);
+    const onDisk = [first, second];
 
     expect(repeatedBlockIssues([first, second], onDisk).size).toBe(0);
+    expect(
+      repeatedBlockIssues([first, { ...second, title: 'Renamed' }], onDisk)
+        .size,
+    ).toBe(0);
     expect([
       ...repeatedBlockIssues(
         [first, second, block('block-3', 'Be brief.')],
@@ -72,15 +76,15 @@ describe('repeatedBlockIssues (twin of the daemon check)', () => {
     ]).toEqual(['block-3']);
   });
 
-  it('flags the block on disk when the earlier one is what was typed', () => {
+  it('flags the typed block when it stands above the one on disk', () => {
     const second = block('block-2', 'Be brief.');
 
     expect([
       ...repeatedBlockIssues(
         [block('block-1', 'Be brief.'), second],
-        new Set([second]),
+        [second],
       ).keys(),
-    ]).toEqual(['block-2']);
+    ]).toEqual(['block-1']);
   });
 });
 

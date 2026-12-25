@@ -53,7 +53,6 @@ import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
-import { Popover } from '../components/ui/popover';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
@@ -61,7 +60,6 @@ import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useSecondClock } from '../components/use-second-tick';
-import { useTextCut } from '../components/use-text-cut';
 import { formatDuration as formatAgentTime } from '../stats/stats-format';
 import { WORKPLACE_META } from '../tasks/workplace';
 import {
@@ -99,14 +97,10 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
-/** The same for a thread's header, whose readout keeps a steady room. */
-const NARROW_THREAD_HEADER_PX = 712;
-/** The title room a thread's header must keep for where it happens to stay beside the readout. */
-const MIN_THREAD_TITLE_PX = 160;
 /** The title room a system header must keep for its readout to stay beside the buttons, and then for its kind badge to stay before the title. */
 const MIN_SYSTEM_TITLE_PX = 96;
-/** A part moved into the menu comes back only with this much more room, so a fraction of a pixel never flips it twice. */
-const SHOW_AGAIN_PX = 2;
+/** A readout moved into the menu comes back only with this much room, so a fraction of a pixel never flips it twice. */
+const SHOW_SYSTEM_TITLE_PX = MIN_SYSTEM_TITLE_PX + 2;
 
 /** The header's own width at or under which the avatars, the status time and the Browser and Terminal buttons leave it for the Agents tab, the status tooltip and the menu. */
 const COMPACT_HEADER_PX = 480;
@@ -151,9 +145,9 @@ function statusWordCut(line: HTMLElement): boolean {
 
 /**
  * The room the title has with the readout drawn beside the buttons and without
- * it, from the parts' own widths alone: where the thread happens, the readout
- * and the kind badge count in their rows whether they stand there or wait out
- * of the flow, so the answers never depend on where they are drawn.
+ * it, from the parts' own widths alone: the readout and the kind badge count
+ * in their rows whether they stand there or wait out of the flow, so the
+ * answers never depend on where they are drawn.
  */
 function titleRoom(header: HTMLElement): {
   withReadout: number;
@@ -592,25 +586,21 @@ function ThreadStatusPill({
 
 /**
  * The right-hand readout: the worked clock and the spend, one line, muted and
- * tabular. A null reading draws nothing. `steady` keeps the room of the widest
- * reading (`00h 00m 00s · $0,000.00`), so a new digit or unit moves nothing
- * beside it.
+ * tabular. A null reading draws nothing.
  */
 function MetricsReadout({
   inputs,
-  steady,
   measureOnly = false,
   onShape,
 }: {
   inputs: MetricsInputs;
-  steady: boolean;
   measureOnly?: boolean;
-  onShape: (shape: string) => void;
+  onShape?: (shape: string) => void;
 }): React.JSX.Element | null {
   const reading = useMetricsReading(inputs);
   const shape = `${figureShape(reading.worked)}|${figureShape(reading.spend)}`;
   React.useLayoutEffect(() => {
-    onShape(shape);
+    onShape?.(shape);
   }, [onShape, shape]);
   if (reading.worked === null && reading.spend === null) {
     return null;
@@ -621,7 +611,6 @@ function MetricsReadout({
       aria-hidden={measureOnly || undefined}
       className={cn(
         'flex shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px] tabular-nums text-muted-foreground',
-        steady && 'min-w-[140px]',
         measureOnly && 'pointer-events-none invisible absolute',
       )}
       title={measureOnly ? undefined : (reading.title ?? undefined)}>
@@ -701,8 +690,6 @@ function WorkplaceWords({
   );
 }
 
-const IDENTITY_PANEL_CLASS = 'w-[24rem] px-2.5 py-2';
-
 /**
  * Where the thread happens: the project (its colour dot and name) or, with no
  * project, the folder; then the branch. The whole reading is one press that
@@ -750,7 +737,7 @@ function ThreadIdentity({
       side="bottom"
       align="end"
       triggerClassName="inline-flex min-w-0 items-center gap-[6px] whitespace-nowrap text-[12px] text-muted-foreground transition-colors is-hover:text-foreground"
-      panelClassName={IDENTITY_PANEL_CLASS}
+      panelClassName="w-[24rem]"
       trigger={
         <>
           {project === null ? (
@@ -792,101 +779,71 @@ function ThreadIdentity({
           )}
         </>
       }>
-      <IdentityRows
-        agentKind={agentKind}
-        cwd={cwd}
-        worktreeOf={worktreeOf}
-        configDir={configDir}
-        configDirPin={configDirPin}
-        workplace={workplace}
-      />
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        <IdentityRow
+          icon={<Bot aria-hidden="true" className="size-3.5 shrink-0" />}
+          name="Agent"
+          value={agent}
+          fallback="One per node"
+        />
+        <IdentityRow
+          icon={<FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />}
+          name="Folder"
+          value={cwd}
+          fallback={null}
+        />
+        {works === null ? null : (
+          <IdentityRow
+            icon={
+              <works.icon aria-hidden="true" className="size-3.5 shrink-0" />
+            }
+            name="Works"
+            value={works.label}
+            fallback={null}
+          />
+        )}
+        <IdentityRow
+          icon={<FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />}
+          // Beside the folder rather than instead of it: the worktree is where
+          // the agent actually works, and this is what it is a checkout OF.
+          name="Repository"
+          value={worktreeOf}
+          fallback={null}
+        />
+        <IdentityRow
+          icon={<IdCard aria-hidden="true" className="size-3.5 shrink-0" />}
+          name="Profile"
+          // The profile whose ACCOUNT the turn runs on — the folder's pin where
+          // there is one. That pin lands about half a minute into the process
+          // rather than at spawn, so a probe that asks once, straight after
+          // launch, would miss it. The timing table is in `accountConfigDir`.
+          value={accountConfigDir({ configDir, configDirPin })}
+          // A run on the CLI's own profile is not a run with no profile.
+          fallback="The CLI’s default"
+        />
+        {configDirPin === null ? null : (
+          <IdentityRow
+            icon={
+              <FileWarning aria-hidden="true" className="size-3.5 shrink-0" />
+            }
+            name="Pinned by"
+            // The file, not a sentence about it: the way out of an override is
+            // to edit that file, and a path is the shortest thing that says so.
+            value={
+              configDir === null || configDir === configDirPin.effective
+                ? configDirPin.source
+                : `${configDirPin.source} — over this chat’s ${configDir}`
+            }
+            fallback={null}
+          />
+        )}
+      </ul>
     </HoverPopover>
   );
 }
 
-/** The thread identity panel's facts: agent, folder, repository, profile. */
-function IdentityRows({
-  agentKind,
-  cwd,
-  worktreeOf,
-  configDir,
-  configDirPin,
-  workplace,
-}: {
-  agentKind: string | null;
-  cwd: string | null;
-  worktreeOf: string | null;
-  configDir: string | null;
-  configDirPin: ConfigDirPin | null;
-  workplace: TaskRunPlace | null;
-}): React.JSX.Element {
-  const works = workplace === null ? null : WORKPLACE_META[workplace];
-  const identities = React.useContext(AgentIdentityContext);
-  const agent =
-    agentKind === null ? null : agentShortName(identities, agentKind);
-  return (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-      <IdentityRow
-        icon={<Bot aria-hidden="true" className="size-3.5 shrink-0" />}
-        name="Agent"
-        value={agent}
-        fallback="One per node"
-      />
-      <IdentityRow
-        icon={<FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />}
-        name="Folder"
-        value={cwd}
-        fallback={null}
-      />
-      {works === null ? null : (
-        <IdentityRow
-          icon={<works.icon aria-hidden="true" className="size-3.5 shrink-0" />}
-          name="Works"
-          value={works.label}
-          fallback={null}
-        />
-      )}
-      <IdentityRow
-        icon={<FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />}
-        // Beside the folder rather than instead of it: the worktree is where
-        // the agent actually works, and this is what it is a checkout OF.
-        name="Repository"
-        value={worktreeOf}
-        fallback={null}
-      />
-      <IdentityRow
-        icon={<IdCard aria-hidden="true" className="size-3.5 shrink-0" />}
-        name="Profile"
-        // The profile whose ACCOUNT the turn runs on — the folder's pin where
-        // there is one. That pin lands about half a minute into the process
-        // rather than at spawn, so a probe that asks once, straight after
-        // launch, would miss it. The timing table is in `accountConfigDir`.
-        value={accountConfigDir({ configDir, configDirPin })}
-        // A run on the CLI's own profile is not a run with no profile.
-        fallback="The CLI’s default"
-      />
-      {configDirPin === null ? null : (
-        <IdentityRow
-          icon={
-            <FileWarning aria-hidden="true" className="size-3.5 shrink-0" />
-          }
-          name="Pinned by"
-          // The file, not a sentence about it: the way out of an override is
-          // to edit that file, and a path is the shortest thing that says so.
-          value={
-            configDir === null || configDir === configDirPin.effective
-              ? configDirPin.source
-              : `${configDirPin.source} — over this chat’s ${configDir}`
-          }
-          fallback={null}
-        />
-      )}
-    </ul>
-  );
-}
-
 /**
- * One fact in {@link IdentityRows}. `fallback` is what a null MEANS
+ * One fact in {@link ThreadIdentity}'s panel. `fallback` is what a null MEANS
  * where it means something; a null with none is simply not a row.
  */
 function IdentityRow({
@@ -901,7 +858,6 @@ function IdentityRow({
   fallback: string | null;
 }): React.JSX.Element | null {
   const shown = value ?? fallback;
-  const { ref, cut } = useTextCut(shown ?? '', 'y');
   if (shown === null) {
     return null;
   }
@@ -912,12 +868,10 @@ function IdentityRow({
       <span className="w-[4.75rem] shrink-0 whitespace-nowrap">{name}</span>
       {/* `break-all`, not truncation: the panel exists BECAUSE the header could
           only ever show a path's last component. Bounded at three lines, with
-          the whole value on the row's own `title` once it is cut: a tooltip
-          over a value shown whole would cover the rows below. */}
+          the whole value on the row's own `title`. */}
       <span
-        ref={ref}
         className="line-clamp-3 min-w-0 flex-1 break-all text-foreground"
-        title={cut ? shown : undefined}>
+        title={shown}>
         {shown}
       </span>
     </li>
@@ -1111,9 +1065,8 @@ function changesValue(
  * The open transcript's header — ONE 46px row. On the LEFT the thread's title
  * (the part that truncates first) and one status pill; on the RIGHT where the
  * thread happens, what it worked and cost, its members, the four panel buttons
- * and a menu holding the rest. The where moves into the menu, its identity
- * panel with it, once the title would keep under 160px beside it, and the readout below 712px of the header's
- * own width. On a phone the same header is a back chevron, a
+ * and a menu holding the rest. Below 640px of its own width the where and the
+ * readout move into the menu. On a phone the same header is a back chevron, a
  * title over a status sub-line, the members and one menu that opens the
  * actions sheet.
  */
@@ -1306,11 +1259,7 @@ export function ChatHeader({
   const identities = React.useContext(AgentIdentityContext);
   const [measureHeader, headerSize, headerElement] =
     useElementSize<HTMLElement>();
-  const narrow =
-    headerSize.width > 0 &&
-    headerSize.width <
-      (systemKind === null ? NARROW_THREAD_HEADER_PX : NARROW_HEADER_PX);
-  const [roomForWhere, setRoomForWhere] = React.useState(true);
+  const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
   const [roomForReadout, setRoomForReadout] = React.useState(true);
   const [roomForKind, setRoomForKind] = React.useState(true);
   const [roomForTitle, setRoomForTitle] = React.useState(true);
@@ -1347,29 +1296,26 @@ export function ChatHeader({
     systemActions.map((action) => action.label).join('/'),
     actions === null,
     archived,
-    agentKind,
-    project?.name,
-    worktreeOf ?? cwd,
-    branch,
-    workplace,
-    members.length,
     pill.label,
     figureShape(pill.settled ? formatRelativeTime(lastActivityAt) : null),
     flagBeside,
     readoutShape,
   ].join('|');
   React.useLayoutEffect(() => {
-    if (headerElement === null || headerSize.width === 0) {
+    if (
+      systemKind === null ||
+      headerElement === null ||
+      headerSize.width === 0
+    ) {
       return;
     }
     const room = titleRoom(headerElement);
-    const min = systemKind === null ? MIN_THREAD_TITLE_PX : MIN_SYSTEM_TITLE_PX;
     const keeps = (held: boolean, title: number): boolean =>
-      title >= min + SHOW_AGAIN_PX ? true : title < min ? false : held;
-    if (systemKind === null) {
-      setRoomForWhere((held) => keeps(held, room.withReadout));
-      return;
-    }
+      title >= SHOW_SYSTEM_TITLE_PX
+        ? true
+        : title < MIN_SYSTEM_TITLE_PX
+          ? false
+          : held;
     setRoomForReadout((held) => keeps(held, room.withReadout));
     setRoomForKind((held) => keeps(held, room.withoutReadout));
     setRoomForTitle((held) => keeps(held, room.withoutKind));
@@ -1378,7 +1324,6 @@ export function ChatHeader({
   const titleCleared = systemKind !== null && !roomForTitle;
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
-  const [identityOpen, setIdentityOpen] = React.useState(false);
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const [confirming, setConfirming] = React.useState<SystemChatAction | null>(
     null,
@@ -1394,7 +1339,6 @@ export function ChatHeader({
   const surface = systemKind === null && !archived;
   const placeKept = systemKind === null && archived && workplace !== null;
   const whereShown = (surface || placeKept) && !narrow;
-  const whereBeside = whereShown && roomForWhere;
   const metricsShown = !readoutInMenu;
   const panelShown = surface && !phone;
   const whereText = [
@@ -1488,18 +1432,6 @@ export function ChatHeader({
     { value: 'rename', label: 'Rename', icon: Pencil, run: onRename },
     { value: 'archive', label: 'Archive', icon: Archive, run: onArchive },
   ];
-  const where = (surface || placeKept) && whereText !== '' ? whereText : null;
-  const identityActions: HeaderAction[] =
-    surface && where !== null && !whereBeside
-      ? [
-          {
-            value: 'identity',
-            label: 'Thread identity',
-            icon: IdCard,
-            run: () => setIdentityOpen(true),
-          },
-        ]
-      : [];
   const panelActions: HeaderAction[] =
     compact && panelShown
       ? [
@@ -1521,7 +1453,6 @@ export function ChatHeader({
       : [];
   const actionGroups: MenuGroup[] = [];
   for (const group of [
-    identityActions,
     panelActions,
     headerActions.slice(0, 5),
     headerActions.slice(5, 8),
@@ -1543,25 +1474,21 @@ export function ChatHeader({
       actionGroups.push({ items });
     }
   }
+  const where = (surface || placeKept) && whereText !== '' ? whereText : null;
   const menuGroups: MenuGroup[] =
     actionGroups.length === 0 ||
-    (readoutInMenu
-      ? where === null && reading.worked === null && reading.spend === null
-      : where === null || whereBeside)
+    !readoutInMenu ||
+    (where === null && reading.worked === null && reading.spend === null)
       ? actionGroups
       : [
           {
             ...actionGroups[0]!,
-            note: readoutInMenu ? (
-              <ReadoutLine where={where} inputs={metrics} />
-            ) : (
-              where
-            ),
+            note: <ReadoutLine where={where} inputs={metrics} />,
           },
           ...actionGroups.slice(1),
         ];
   const runMenuAction = (value: string): void => {
-    [...identityActions, ...panelActions, ...headerActions]
+    [...panelActions, ...headerActions]
       .find((action) => action.value === value)
       ?.run?.();
     setMenuOpen(false);
@@ -1642,36 +1569,15 @@ export function ChatHeader({
         <Ellipsis aria-hidden="true" className="size-[16px]" />
       </Button>
       {phone ? null : (
-        <>
-          <Menu
-            open={menuOpen}
-            groups={menuGroups}
-            align="end"
-            side="bottom"
-            triggerRef={menuTrigger}
-            onSelect={runMenuAction}
-            onClose={() => setMenuOpen(false)}
-          />
-          <Popover
-            open={identityOpen}
-            onClose={() => setIdentityOpen(false)}
-            triggerRef={menuTrigger}
-            align="end"
-            side="bottom"
-            anchor="viewport"
-            panelTabIndex={-1}
-            label="Thread identity"
-            className={IDENTITY_PANEL_CLASS}>
-            <IdentityRows
-              agentKind={agentKind}
-              cwd={cwd}
-              worktreeOf={worktreeOf}
-              configDir={configDir}
-              configDirPin={configDirPin}
-              workplace={workplace}
-            />
-          </Popover>
-        </>
+        <Menu
+          open={menuOpen}
+          groups={menuGroups}
+          align="end"
+          side="bottom"
+          triggerRef={menuTrigger}
+          onSelect={runMenuAction}
+          onClose={() => setMenuOpen(false)}
+        />
       )}
     </span>
   ) : null;
@@ -1857,13 +1763,7 @@ export function ChatHeader({
             </Button>
           )}
           {whereShown ? (
-            <span
-              data-slot="header-where"
-              aria-hidden={whereBeside ? undefined : true}
-              className={cn(
-                'flex w-max shrink-0 items-center gap-[10px]',
-                !whereBeside && 'pointer-events-none invisible absolute',
-              )}>
+            <>
               {surface ? (
                 <ThreadIdentity
                   agentKind={agentKind}
@@ -1885,14 +1785,13 @@ export function ChatHeader({
                 aria-hidden="true"
                 className="h-[16px] w-px shrink-0 bg-border"
               />
-            </span>
+            </>
           ) : null}
           {metricsShown || systemKind !== null ? (
             <MetricsReadout
               inputs={metrics}
-              steady={systemKind === null}
               measureOnly={!metricsShown}
-              onShape={setReadoutShape}
+              onShape={systemKind === null ? undefined : setReadoutShape}
             />
           ) : null}
           {surface && !compact ? (

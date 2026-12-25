@@ -224,7 +224,7 @@ export const SystemRunsOutOfRoom: Story = {
   ),
 };
 
-/** Under 712px of its own width: where and the readout move into the menu. */
+/** Under 640px of its own width: where and the readout move into the menu. */
 export const Narrow: Story = {
   decorators: [(story) => <div className="w-[560px]">{story()}</div>],
 };

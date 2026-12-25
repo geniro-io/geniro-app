@@ -1,14 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
-/**
- * Whether `text`, drawn in the element of `ref`, is cut there now: past its
- * one line (`x`), or past the lines a clamp leaves it (`y`). Never while no
- * element holds it.
- */
-export function useTextCut(
-  text: string,
-  axis: 'x' | 'y' = 'x',
-): {
+/** Whether `text`, drawn on one line in the element of `ref`, is cut there now; never while no element holds it. */
+export function useTextCut(text: string): {
   ref: RefObject<HTMLSpanElement | null>;
   cut: boolean;
 } {
@@ -21,16 +14,12 @@ export function useTextCut(
       return;
     }
     const measure = (): void => {
-      setCut(
-        axis === 'x'
-          ? span.scrollWidth > span.clientWidth
-          : span.scrollHeight > span.clientHeight + 1,
-      );
+      setCut(span.scrollWidth > span.clientWidth);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(span);
     return () => observer.disconnect();
-  }, [text, axis]);
+  }, [text]);
   return { ref, cut };
 }

@@ -662,7 +662,7 @@ export const LessonProposalWireSchema = z
     undoable: z
       .boolean()
       .describe(
-        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names',
+        'Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names. False once that entry is forgotten or deleted',
       ),
     memoryPending: z
       .boolean()

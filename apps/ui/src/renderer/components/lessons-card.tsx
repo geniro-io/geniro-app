@@ -34,13 +34,13 @@ import { TranscriptCard, TranscriptCardBody } from './transcript-card';
 import { Button } from './ui/button';
 import { Menu, type MenuGroup, type MenuItem } from './ui/menu';
 import { MenuAnchorContext } from './ui/menu-anchor';
-import {
-  NearDuplicateError,
-  similarEntriesMessage,
-  vouchedAfterRefusal,
-} from './use-memory-editor';
+import { cn } from './ui/utils';
+import { useVouch } from './use-vouch';
 
 export type { LessonInstructionsRoom, LessonPlaces };
+
+/** On a phone wrapped rows stand 12px apart, so each button's 40px press box ends where the next row's begins. */
+const PRESSES_CLASS = 'flex flex-wrap gap-1 max-sm:gap-y-[12px]';
 
 export type LessonScope = LessonMemoryTarget['scope'];
 export type LessonDedupVerdict = LessonDedup['verdict'];
@@ -599,38 +599,6 @@ function summaryOf(
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-/**
- * The handles a row's near-duplicate refusals named, vouched past on its next
- * press until the row's text or target changes.
- */
-function useVouch(setError: (error: string | null) => void): {
-  body: LessonVouch;
-  drop: () => void;
-  settled: () => void;
-  refused: (err: unknown, action: string) => void;
-} {
-  const [vouched, setVouched] = useState<string[]>([]);
-  return {
-    body: vouched.length > 0 ? { notDuplicateOf: vouched } : {},
-    drop: () => {
-      if (vouched.length > 0) {
-        setVouched([]);
-        setError(null);
-      }
-    },
-    settled: () => setVouched([]),
-    refused: (err, action) => {
-      if (err instanceof NearDuplicateError) {
-        setVouched(vouchedAfterRefusal(vouched, err.handles));
-        setError(similarEntriesMessage(err.handles, action));
-      } else {
-        setVouched([]);
-        setError(messageOf(err));
-      }
-    },
-  };
 }
 
 export function LessonsCard({
@@ -1996,7 +1964,7 @@ export function LessonRow({
             maxLength={REJECT_REASON_MAX_CHARS}
             disabled={rejectDisabled}
           />
-          <div className="flex flex-wrap items-center gap-1">
+          <div className={cn('items-center', PRESSES_CLASS)}>
             <Button
               size="sm"
               variant="outline"
@@ -2016,7 +1984,7 @@ export function LessonRow({
           </div>
         </div>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div className={cn('min-w-0 items-center', PRESSES_CLASS)}>
           {primary}
           {editing ? (
             <Button

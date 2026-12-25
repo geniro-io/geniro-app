@@ -6,6 +6,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import { RunDao } from '../../agents/dao/run.dao';
@@ -18,6 +19,7 @@ import type { LessonSegment } from '../entity/lesson-segment.entity';
 import { LESSON_SEGMENT_MAX_ATTEMPTS } from '../lessons.types';
 import { LessonCheckService } from './lesson-check.service';
 import { LessonReflectionService } from './lesson-reflection.service';
+import { LessonsConfigService } from './lessons-config.service';
 import { LessonsEventBus } from './lessons-events.bus';
 
 /** How often the runner looks for a lease that ran out with nothing else waking it. */
@@ -30,7 +32,8 @@ export const LESSON_RUNNER_TICK_MS = 60_000;
  * it runs; a lease that runs out is taken back as a failed attempt. At start
  * it takes back what the last launch left running. No spend limit: what each
  * run cost is shown, not capped. "Reflect now" starts its own reflection at
- * once, outside this queue.
+ * once, outside this queue. Nothing queued starts before the user's settings
+ * arrive: they name the model and the account it is billed to.
  */
 @Injectable()
 export class LessonAutoRunner
@@ -38,6 +41,7 @@ export class LessonAutoRunner
 {
   private readonly logger = new Logger(LessonAutoRunner.name);
   private subscription: Subscription | null = null;
+  private offConfigured: (() => void) | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> = Promise.resolve();
   private again = false;
@@ -50,10 +54,12 @@ export class LessonAutoRunner
     private readonly reflections: LessonReflectionService,
     private readonly checks: LessonCheckService,
     private readonly events: LessonsEventBus,
+    private readonly config: LessonsConfigService,
   ) {}
 
   onModuleInit(): void {
     this.subscription = this.events.allChanges().subscribe(() => this.kick());
+    this.offConfigured = this.config.onConfigured(() => this.kick());
   }
 
   onApplicationBootstrap(): void {
@@ -68,6 +74,7 @@ export class LessonAutoRunner
 
   onModuleDestroy(): void {
     this.subscription?.unsubscribe();
+    this.offConfigured?.();
     if (this.ticker !== null) {
       clearInterval(this.ticker);
     }
@@ -111,7 +118,10 @@ export class LessonAutoRunner
         await this.takeBack(segment);
       }
     }
-    if (running.some((segment) => !leaseExpired(segment, now))) {
+    if (
+      !this.config.configured ||
+      running.some((segment) => !leaseExpired(segment, now))
+    ) {
       return;
     }
     for (const segment of await this.segments.listQueued(em)) {
@@ -121,6 +131,9 @@ export class LessonAutoRunner
       try {
         await this.reflections.start(segment.runId, {}, segment.closedBy);
       } catch (err) {
+        if (stillReflecting(err)) {
+          continue;
+        }
         this.logger.warn(
           `lessons reflection on ${segment.runId} not started: ${messageOf(err)}`,
         );
@@ -193,6 +206,13 @@ export class LessonAutoRunner
 
 function leaseExpired(segment: LessonSegment, now: number): boolean {
   return segment.leaseUntil !== null && segment.leaseUntil.getTime() < now;
+}
+
+/** The last reflection's chat is still closing: the stretch waits for it, at no attempt's cost. */
+function stillReflecting(err: unknown): boolean {
+  return (
+    err instanceof ConflictException && err.errorCode === 'LESSONS_REFLECTING'
+  );
 }
 
 function messageOf(err: unknown): string {

@@ -68,6 +68,7 @@ function fakeClient() {
   const listeners = new Set<(event: MemoryChangedEvent) => void>();
   return {
     client: {
+      onReconnect: () => () => undefined,
       onMemoryChanged: (listener: (event: MemoryChangedEvent) => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);

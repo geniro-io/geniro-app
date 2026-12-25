@@ -320,6 +320,12 @@ export const SYSTEM_ANALYSIS_STATUSES = [
   'filed',
   'started',
   'kept',
+  /** The picked items went to the analysis agent, and the card is decided. */
+  'applied',
+  /** It finished with nothing to propose. */
+  'empty',
+  /** It was stopped before it filed a report. */
+  'stopped',
   'failed',
 ] as const;
 
@@ -338,7 +344,11 @@ export const SystemAnalysisRowSchema = z
     status: SystemAnalysisStatusSchema,
     filed: z.number().int(),
     started: z.number().int(),
+    /** Items of the report the analysis agent applied. */
+    applied: z.number().int(),
     failed: z.number().int(),
+    /** What the analysis cost so far; null when its CLI measured none of it. */
+    costUsd: z.number().nullable(),
   })
   .meta({ id: 'SystemAnalysisRow' });
 export type SystemAnalysisRow = z.infer<typeof SystemAnalysisRowSchema>;

@@ -8,6 +8,7 @@ import type { RunWire } from '../../agents/chat.types';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { TeamRecommendationDao } from '../../stats/dao/team-recommendation.dao';
+import type { UsageEventDao } from '../../stats/dao/usage-event.dao';
 import {
   SYSTEM_DIGEST_REUSE_MS,
   SYSTEM_SCOPE_WAIT_MS,
@@ -82,6 +83,89 @@ describe('systemDigestOf', () => {
   });
 });
 
+describe('SystemAnalysisService.list', () => {
+  const AT = new Date('2026-11-24T08:36:00.000Z');
+  const item = (over: Record<string, unknown> = {}) => ({
+    cardSeq: 2,
+    applyAction: null,
+    outcome: null,
+    selectedAt: null,
+    ...over,
+  });
+
+  async function rowOf(
+    runStatus: string,
+    card: Record<string, unknown>[],
+    usage: { runId: string; costUsd: number | null }[] = [],
+  ) {
+    const em = { fork: () => em } as unknown as EntityManager;
+    const service = new SystemAnalysisService(
+      em,
+      {} as SystemDigestService,
+      {
+        listSystemAnalyses: () =>
+          Promise.resolve([
+            {
+              run: { id: 'a1', status: runStatus, analysisDigest: null },
+              wire: { id: 'a1', createdAt: AT.toISOString() },
+            },
+          ]),
+      } as unknown as ChatService,
+      {
+        rowsOfChat: () => Promise.resolve(card),
+      } as unknown as TeamRecommendationDao,
+      { enabled: false } as MemoryService,
+      new SystemAnalysisEventBus(),
+      {
+        rowsByRuns: () => Promise.resolve(usage),
+      } as unknown as UsageEventDao,
+    );
+    return (await service.list({ limit: 3 })).analyses[0]!;
+  }
+
+  it('waits for the user only while a report has nothing decided on it', async () => {
+    const statusOf = async (
+      runStatus: string,
+      card: Record<string, unknown>[],
+    ) => (await rowOf(runStatus, card)).status;
+
+    expect(await statusOf('completed', [item()])).toBe('waiting');
+    expect(await statusOf('cancelled', [item()])).toBe('waiting');
+    expect(await statusOf('completed', [])).toBe('empty');
+    expect(await statusOf('cancelled', [])).toBe('stopped');
+    expect(await statusOf('failed', [])).toBe('failed');
+  });
+
+  it('counts what the analysis agent applied once the picked items were sent to it', async () => {
+    expect(
+      await rowOf('completed', [
+        item({ selectedAt: AT, outcome: 'applied' }),
+        item({ selectedAt: AT, outcome: 'skipped' }),
+        item(),
+      ]),
+    ).toMatchObject({ status: 'applied', applied: 1 });
+  });
+
+  it('sums what the analysis cost, and tells unmeasured from free', async () => {
+    expect(
+      (
+        await rowOf(
+          'completed',
+          [],
+          [
+            { runId: 'a1', costUsd: 1.5 },
+            { runId: 'a1', costUsd: null },
+            { runId: 'a1', costUsd: 0.34 },
+          ],
+        )
+      ).costUsd,
+    ).toBeCloseTo(1.84);
+    expect(
+      (await rowOf('completed', [], [{ runId: 'a1', costUsd: null }])).costUsd,
+    ).toBeNull();
+  });
+});
+
 describe('SystemAnalysisService — the digest a start reads', () => {
   let gather: ReturnType<
     typeof vi.fn<(period: SystemDigestPeriod) => Promise<Gathering>>
@@ -152,6 +236,7 @@ describe('SystemAnalysisService — the digest a start reads', () => {
       {} as TeamRecommendationDao,
       { enabled: false } as MemoryService,
       new SystemAnalysisEventBus(),
+      {} as UsageEventDao,
       join(tmpdir(), 'geniro-system-analysis-spec'),
     );
   });

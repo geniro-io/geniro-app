@@ -1,3 +1,4 @@
+import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -5,6 +6,7 @@ import type { RunStatus } from '../../runs/runs.types';
 import type { LessonSegmentDao } from '../dao/lesson-segment.dao';
 import type { LessonSegment } from '../entity/lesson-segment.entity';
 import {
+  DEFAULT_LESSONS_CONFIG,
   LESSON_SEGMENT_LEASE_MS,
   LESSON_SEGMENT_MAX_ATTEMPTS,
   type LessonSegmentCloser,
@@ -13,6 +15,7 @@ import {
 import { LessonAutoRunner } from './lesson-auto-runner.service';
 import type { LessonCheckService } from './lesson-check.service';
 import type { LessonReflectionService } from './lesson-reflection.service';
+import { LessonsConfigService } from './lessons-config.service';
 import { LessonsEventBus } from './lessons-events.bus';
 
 const NOW = new Date('2026-06-01T12:00:00.000Z');
@@ -49,6 +52,8 @@ function setUp(options: {
   segments: SegmentSeed[];
   runs?: Record<string, RunStatus>;
   startError?: (runId: string) => Error | null;
+  /** The user's settings have not arrived yet. */
+  unconfigured?: boolean;
 }) {
   const rows = new Map(
     options.segments.map((seed) => [seed.id, segmentOf(seed)]),
@@ -106,6 +111,10 @@ function setUp(options: {
   const events = new LessonsEventBus();
   events.allChanges().subscribe(({ runId }) => published.push(runId));
 
+  const config = new LessonsConfigService();
+  if (options.unconfigured !== true) {
+    config.set(DEFAULT_LESSONS_CONFIG);
+  }
   const runner = new LessonAutoRunner(
     em as never,
     runDao,
@@ -113,9 +122,11 @@ function setUp(options: {
     reflections,
     checks,
     events,
+    config,
   );
   return {
     runner,
+    config,
     rows,
     started,
     reflectionAbandoned,
@@ -325,7 +336,42 @@ describe('LessonAutoRunner', () => {
     });
   });
 
+  it('starts nothing queued until the settings that name its model and account arrive', async () => {
+    const { runner, config, started } = setUp({
+      segments: [{ id: 'q' }],
+      unconfigured: true,
+    });
+    runner.onModuleInit();
+    runner.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(0);
+    await runner.idle();
+    expect(started).toEqual([]);
+
+    config.set(DEFAULT_LESSONS_CONFIG);
+    await runner.idle();
+    runner.onModuleDestroy();
+
+    expect(started).toEqual([{ runId: 'run-q', closer: 'manual' }]);
+  });
+
   describe('a start that is refused', () => {
+    it('spends no attempt while the cancelled reflection of the thread is still closing', async () => {
+      const { look, rows } = setUp({
+        segments: [{ id: 'q', attempts: 1 }],
+        startError: () =>
+          new ConflictException(
+            'LESSONS_REFLECTING',
+            'a reflection on this thread is still working',
+          ),
+      });
+
+      for (let press = 0; press < LESSON_SEGMENT_MAX_ATTEMPTS; press += 1) {
+        await look();
+      }
+
+      expect(rows.get('q')).toMatchObject({ status: 'queued', attempts: 1 });
+    });
+
     it('marks the stretch empty when nothing has happened since its last reflection', async () => {
       const { look, rows, published } = setUp({
         segments: [{ id: 'q' }],

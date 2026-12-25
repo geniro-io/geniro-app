@@ -47,7 +47,7 @@ export function systemSourceRef(
  * The report's button. Geniro files each selected geniro item as a board card
  * itself — no model turn — and for Implement right away asks the start drain
  * to start it; user and memory items still go to the analysis agent, which
- * edits files geniro never writes. Filing is idempotent by each card's source
+ * edits files geniro never writes, and need no project. Filing is idempotent by each card's source
  * reference, so a press cut short and pressed again files only what is
  * missing.
  */
@@ -128,21 +128,24 @@ export class SystemAnalysisApplyService {
         'pick at least one item to file',
       );
     }
-    const project = await this.projectOf(input, em);
     const selected = ids.map((id) => byId.get(id)!);
     const geniro = selected.filter((item) => item.target === 'geniro');
     const agentItems = selected.filter((item) => item.target !== 'geniro');
+    const project =
+      geniro.length === 0 ? null : await this.projectOf(input, em);
     const outcomes: SystemApplyOutcome[] = [];
     const filed: SystemRecommendationApply['filed'] = [];
-    for (const item of geniro) {
-      const outcome = await this.file(runId, input, item, project);
-      outcomes.push(outcome);
-      if (outcome.status === 'applied' && outcome.taskId !== undefined) {
-        filed.push({
-          id: item.id,
-          taskId: outcome.taskId,
-          identifier: outcome.identifier ?? null,
-        });
+    if (project !== null) {
+      for (const item of geniro) {
+        const outcome = await this.file(runId, input, item, project);
+        outcomes.push(outcome);
+        if (outcome.status === 'applied' && outcome.taskId !== undefined) {
+          filed.push({
+            id: item.id,
+            taskId: outcome.taskId,
+            identifier: outcome.identifier ?? null,
+          });
+        }
       }
     }
     if (outcomes.length > 0) {
@@ -155,7 +158,7 @@ export class SystemAnalysisApplyService {
       cardSeq: input.cardSeq,
       ids,
       action: input.action,
-      projectId: project.id,
+      projectId: project?.id ?? null,
       filed,
     };
     const row =

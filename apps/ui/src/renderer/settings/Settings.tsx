@@ -1,5 +1,12 @@
 import { ChevronLeft, ExternalLink, RefreshCw } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { signedOutAccounts } from '../../shared/cli-sign-ins';
 import type { DaemonHandle } from '../../shared/contracts';
@@ -445,6 +452,12 @@ export function Settings({
         (memoryWaiting ?? 0) > 0,
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The sections share one scroller; a setting found by search is scrolled to after this.
+  useLayoutEffect(() => {
+    if (scrollRef.current !== null) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [section]);
   const [found, setFound] = useState<CatalogEntry | null>(null);
   const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
   const pickSetting = useLatestCallback(
@@ -1583,7 +1596,10 @@ export function Settings({
             </div>
             <TitleLine className="ml-auto">{headerSaveState}</TitleLine>
           </header>
-          <div ref={scrollRef} className={PAGE_BODY_SCROLL}>
+          <div
+            ref={scrollRef}
+            data-slot="settings-pane"
+            className={PAGE_BODY_SCROLL}>
             <div
               className={cn(
                 contentColumn,

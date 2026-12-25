@@ -38,6 +38,7 @@ export function VerdictFooter({
   denyLabel = 'Deny',
   primaryUnavailable,
   keepFirst = false,
+  denyInDangerInk = false,
 }: {
   verdict: boolean | null;
   expired: boolean;
@@ -67,6 +68,8 @@ export function VerdictFooter({
   primaryUnavailable?: string;
   /** For a change the user guards: keeping what is there is the filled button, accepting stands beside it. */
   keepFirst?: boolean;
+  /** Keeps the refusal's danger ink on a phone too, where the other cards draw it plain. */
+  denyInDangerInk?: boolean;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
@@ -152,7 +155,8 @@ export function VerdictFooter({
             className={cn(
               PHONE_BUTTON_CLASS,
               gallery && GALLERY_ACTION_CLASS,
-              'ml-auto max-sm:order-1 max-sm:bg-accent max-sm:text-foreground',
+              'ml-auto max-sm:order-1 max-sm:bg-accent',
+              denyInDangerInk || 'max-sm:text-foreground',
             )}
             onClick={() => respond(false)}>
             {denyLabel}

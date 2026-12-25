@@ -259,6 +259,7 @@ export function GoalCheckCard({
       )}
       {settledFold.collapsed ? null : (
         <VerdictFooter
+          denyInDangerInk
           verdict={verdict}
           expired={expired}
           sending={sending}

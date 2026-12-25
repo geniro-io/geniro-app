@@ -1604,6 +1604,23 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     }
   });
 
+  it('keeps the proven count beside the state on the phone, which gives way to it', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="needs-input"
+        proof={{ proven: 0, counted: 5, state: 'waiting', line: '' }}
+      />,
+    );
+    const standing = el.querySelector('[data-slot="chat-header-standing"]')!;
+    const count = standing.querySelector('[data-slot="chat-header-proof"]')!;
+
+    expect(count.textContent).toContain('0/5');
+    expect(count.classList).toContain('shrink-0');
+    expect(standing.textContent).toContain('Needs you');
+  });
+
   it.each([
     ['checkout', '· Checkout'],
     ['worktree', '· Worktree'],

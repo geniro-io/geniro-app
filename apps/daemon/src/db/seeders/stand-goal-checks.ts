@@ -232,6 +232,7 @@ function writeGoalThread(
           status,
           command: check?.command ?? null,
           folder: check?.folder ?? null,
+          timeoutMinutes: check?.timeoutMinutes ?? null,
         },
         askedBy: ASKER,
         cardRequestId: `${runId}-change-${number}`,
@@ -291,6 +292,7 @@ function checkRow(goal: Goal, code: CodeStamp, seed: GoalCheckSeed) {
           command: seed.command,
           folder: code.root,
         }),
+    approvedBy: waits ? null : ('user' as const),
     activity: seed.activity ?? 'none',
     cardRequestId: seed.cardRequestId ?? null,
     pendingEvidence: null,
@@ -337,7 +339,7 @@ export const RICH_GOAL_LINE: SeedItem = goalLine(
   'check_passed',
   ['g1'],
   'Check passed',
-  'All payment tests pass · a1b2c3d',
+  'All payment tests pass',
 );
 
 const PASSED = {
@@ -404,13 +406,13 @@ export function writeGoalChecks(em: EntityManager, folder: string): void {
         'check_passed',
         ['g1'],
         'Check passed',
-        `All payment tests pass · ${commit}`,
+        'All payment tests pass',
       ),
       goalLine(
         'check_passed',
         ['g3'],
         'Check passed',
-        `Types and lint are clean · ${commit}`,
+        'Types and lint are clean',
       ),
       goalLine(
         'check_failed',

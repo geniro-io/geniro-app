@@ -129,6 +129,9 @@ function statusWordCut(line: HTMLElement): boolean {
   const flag = line.querySelector<HTMLElement>(
     '[data-slot="chat-header-flag"]',
   );
+  const proof = line.querySelector<HTMLElement>(
+    '[data-slot="chat-header-proof"]',
+  );
   const px = (value: string): number => Number.parseFloat(value) || 0;
   const parts = [
     glyph.offsetWidth,
@@ -137,6 +140,7 @@ function statusWordCut(line: HTMLElement): boolean {
       ? []
       : [flag.offsetWidth + px(getComputedStyle(flag).marginLeft)]),
     place.scrollWidth,
+    ...(proof === null ? [] : [proof.offsetWidth]),
   ];
   return (
     parts.reduce((total, part) => total + part, 0) +
@@ -1295,6 +1299,11 @@ export function ChatHeader({
     waits,
     activity,
   });
+  // The proven count has the first claim on the phone's one line.
+  const phonePill =
+    proof !== null && status === 'needs-input' && pill.shortLabel === undefined
+      ? { ...pill, shortLabel: 'Needs you' }
+      : pill;
   const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const flagBeside = flagBesideOf(status, deciding, archived);
   const titleRoomKey = [
@@ -1377,9 +1386,10 @@ export function ChatHeader({
   }, [
     statusLine,
     statusLineSize.width,
-    pill.label,
+    phonePill.shortLabel ?? phonePill.label,
     flagBeside,
     phoneWorkplace,
+    proof === null ? null : `${proof.proven}/${proof.counted}`,
   ]);
   const workingCount = members.filter(isWorkingMember).length;
 
@@ -1639,7 +1649,7 @@ export function ChatHeader({
                 data-slot="chat-header-status-word"
                 className="min-w-0 truncate"
                 title={doneFigures ?? undefined}>
-                <PillWord reading={pill} />
+                <PillWord reading={phonePill} />
               </span>
               {flagBeside ? (
                 <span
@@ -1678,18 +1688,18 @@ export function ChatHeader({
                   </span>
                 </span>
               )}
+              {proof === null ? null : (
+                <span
+                  data-slot="chat-header-proof"
+                  role="img"
+                  aria-label={proofHeadline(proof)}
+                  className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
+                  ·
+                  <ProofGlyph state={proof.state} className="size-[12px]" />
+                  {proof.proven}/{proof.counted}
+                </span>
+              )}
             </span>
-            {proof === null ? null : (
-              <span
-                data-slot="chat-header-proof"
-                role="img"
-                aria-label={proofHeadline(proof)}
-                className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
-                ·
-                <ProofGlyph state={proof.state} className="size-[12px]" />
-                {proof.proven}/{proof.counted}
-              </span>
-            )}
             {pill.settled ? (
               <span className="shrink-0 whitespace-nowrap">
                 · {formatRelativeTime(lastActivityAt)}

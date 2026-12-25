@@ -28,9 +28,9 @@ const FETCH_TIMEOUT_MS = 10_000;
  * The daemon already caps the CARDS it hands out; this caps the lookups, which
  * is the figure that actually costs a process per repository — one card can
  * name a dozen pull requests if its agent opened that many. Cards are taken
- * whole, in the order the daemon gave them (longest-waiting first), so a card
- * is never judged on part of its pull requests and a capped sweep still
- * reaches every card eventually.
+ * whole, those the last sweep had no room for first and the rest in the order
+ * the daemon gave them (longest-waiting first), so a card is never judged on
+ * part of its pull requests and a capped sweep still reaches every card.
  */
 const MAX_WATCHED_PULL_REQUESTS = 60;
 
@@ -99,6 +99,7 @@ export class PullRequestMergeWatcher {
   private ticking = false;
   /** When the last sweep finished, for {@link sweepIfStale}. */
   private sweptAt = 0;
+  private leftOver: readonly string[] = [];
 
   constructor(private readonly deps: MergeWatcherDeps) {}
 
@@ -170,7 +171,8 @@ export class PullRequestMergeWatcher {
     handle: DaemonHandle,
     tasks: readonly AwaitingMergeTask[],
   ): Promise<void> {
-    const wanted = refsOf(tasks, MAX_WATCHED_PULL_REQUESTS);
+    const ordered = leftOverFirst(tasks, this.leftOver);
+    const wanted = refsOf(ordered, MAX_WATCHED_PULL_REQUESTS);
     if (wanted.length === 0) {
       return;
     }
@@ -179,6 +181,15 @@ export class PullRequestMergeWatcher {
     for (const result of await read(wanted)) {
       byUrl.set(result.ref.url, result);
     }
+    this.leftOver = ordered
+      .slice(1)
+      .filter((task) =>
+        task.pullRequests.some(({ url }) => {
+          const result = byUrl.get(url);
+          return result === undefined || result.unread === 'too-many';
+        }),
+      )
+      .map((task) => task.taskId);
     // Every merged pull request, with GitHub's merge time — or null when gh
     // gave none, which is a different answer from "not merged".
     const merged = new Map<string, string | null>();
@@ -364,7 +375,7 @@ function endsCard(mergedAt: string | null, lastDoneAt: number | null): boolean {
  *
  * Deduplicated by URL because two cards can name the same pull request — one
  * agent's branch reviewed for two tasks — and asking twice about it buys
- * nothing. A card is taken whole or left for a later sweep, since its column
+ * nothing. A card is taken whole or left for the next sweep, since its column
  * is decided on all of its pull requests; the first card is always taken, so
  * one with more captures than the cap is still read.
  */
@@ -389,6 +400,16 @@ function refsOf(
     }
   }
   return [...byUrl.values()];
+}
+
+function leftOverFirst(
+  tasks: readonly AwaitingMergeTask[],
+  leftOver: readonly string[],
+): AwaitingMergeTask[] {
+  const waited = leftOver.flatMap((id) =>
+    tasks.filter((task) => task.taskId === id),
+  );
+  return [...waited, ...tasks.filter((task) => !waited.includes(task))];
 }
 
 function reason(error: unknown): string {

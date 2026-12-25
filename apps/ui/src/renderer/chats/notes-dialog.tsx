@@ -241,10 +241,12 @@ function TeamNotesSection({
         )}
         {matching.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-sm text-muted-foreground">
-            <span>No notes match</span>
-            <Button type="button" variant="ghost" size="sm" onClick={clear}>
-              Clear filters
-            </Button>
+            <span>{narrowed ? 'No notes match' : 'No current notes'}</span>
+            {narrowed ? (
+              <Button type="button" variant="ghost" size="sm" onClick={clear}>
+                Clear filters
+              </Button>
+            ) : null}
           </div>
         ) : (
           <ul ref={listRef} className="m-0 flex list-none flex-col gap-2 p-0">

@@ -919,6 +919,177 @@ describe('ChangesReviewDialog — more lines', () => {
   });
 });
 
+describe('ChangesReviewDialog — small wrongs of a review', () => {
+  const lines = (count: number): string[] =>
+    Array.from({ length: count }, (_, at) => `disk${at + 1}`);
+  const reader = (disk: readonly string[]) =>
+    vi.fn(async ({ from, to }: ReadFileLinesRequest): Promise<FileLines> => ({
+      lines: disk.slice(from - 1, to),
+      total: disk.length,
+      unavailableReason: null,
+    }));
+  const settle = async (): Promise<void> => {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  it('stops a Shift-clicked range at the last line on screen before the lines it hides', async () => {
+    const two = change({
+      ...FILE_A,
+      diff: `${TS_BODY}\n@@ -40,2 +41,2 @@\n-x\n+y\n z`,
+    });
+    const add = vi.fn<ReviewController['add']>(async () => undefined);
+    await mount(screen({ changes: [two], review: review({ add }) }));
+
+    await press(must('Comment on new line 21'));
+    await press(must('Comment on new line 41'), { shiftKey: true });
+    await typeInto(editor(), 'All of this');
+    await press(must('Add to review'));
+
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startLine: 21,
+        endLine: 23,
+        quote: 'const b = 3;\nconst extra = 4;\nconst c = 5;',
+      }),
+    );
+  });
+
+  it('names and quotes the lines of a comment that stands away from them', async () => {
+    const lineless = change({
+      ...FILE_A,
+      diff: [
+        ...TS_BODY.split('\n').slice(0, 4),
+        '@@ -1,1 +1,500 @@',
+        ...lines(500).map((line) => `+${line}`),
+      ].join('\n'),
+    });
+    await mount(
+      screen({
+        changes: [lineless],
+        review: review({
+          comments: [sent({ startLine: 450, endLine: 450, quote: 'disk450' })],
+        }),
+      }),
+    );
+
+    const thread = document.querySelector('[data-comment-number="1"]');
+    expect(thread?.textContent).toContain('Line 450');
+    expect(thread?.textContent).toContain('disk450');
+    expect(thread?.textContent).not.toContain('Outdated');
+  });
+
+  it('hides no line when "more lines below" is pressed twice at once', async () => {
+    await mount(
+      screen({ changes: [FILE_A], readFileLines: reader(lines(90)) }),
+    );
+    await settle();
+    const button = must('Show 20 more lines below');
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    await settle();
+    await press(must('Show 20 more lines below'));
+    await settle();
+
+    expect(control('Comment on new line 44')).not.toBeNull();
+    expect(control('Comment on new line 63')).not.toBeNull();
+  });
+
+  it('keeps a phone on the new file it reads when the agent commits it', async () => {
+    stubViewport(true);
+    const fresh = change({ ...FILE_B, status: 'untracked' });
+    await mount(screen({ changes: [FILE_A, fresh] }));
+    await press(must('Next file'));
+
+    await update(screen({ changes: [FILE_A, { ...fresh, status: 'added' }] }));
+
+    expect(
+      document.querySelector('[data-path]')?.getAttribute('data-path'),
+    ).toBe('src/b.ts');
+  });
+
+  it('lists a path deleted from git and lying new on disk as two files', async () => {
+    await mount(
+      screen({
+        changes: [
+          change({ ...FILE_B, status: 'deleted' }),
+          change({ ...FILE_B, status: 'untracked' }),
+        ],
+      }),
+    );
+
+    expect(document.querySelectorAll('[data-path="src/b.ts"]')).toHaveLength(2);
+  });
+
+  it('unticks a file with no diff to draw once it changed', async () => {
+    const huge = change({ path: 'bundle.js', stamp: '10:1' });
+    await mount(screen({ changes: [huge] }));
+    await press(must('Viewed bundle.js'));
+    expect(must('Viewed bundle.js').getAttribute('aria-checked')).toBe('true');
+
+    await update(screen({ changes: [{ ...huge, stamp: '12:2' }] }));
+
+    expect(must('Viewed bundle.js').getAttribute('aria-checked')).toBe('false');
+    expect(text()).toContain('Changed since you viewed it');
+  });
+
+  it('sends the oldest fifty drafts of more, and says the rest wait', async () => {
+    const send = vi.fn<ReviewController['send']>(async () => undefined);
+    await mount(
+      screen({
+        changes: [FILE_A],
+        review: review({
+          send,
+          comments: Array.from({ length: 52 }, (_, at) =>
+            comment({
+              id: `c${at + 1}`,
+              number: at + 1,
+              quote: 'gone',
+              body: `Point ${at + 1}`,
+            }),
+          ),
+        }),
+      }),
+    );
+
+    expect(sendHeader().textContent).toBe('Send review · 50 of 52 comments');
+    await press(sendHeader());
+    expect(
+      document.querySelector('[data-slot="finish-review"]')?.textContent,
+    ).toContain('the other 2 stay drafts');
+    await press(must('Send review'));
+    await settle();
+
+    expect(send.mock.calls[0]?.[1]).toHaveLength(50);
+  });
+
+  it('offers no change to a comment, and no send, in an archived thread', async () => {
+    await mount(
+      screen({
+        archived: true,
+        changes: [FILE_A],
+        review: review({
+          comments: [
+            comment(),
+            sent({ id: 'c2', number: 2, agentStatus: 'fixed' }),
+            sent({ id: 'c3', number: 3, path: 'src/gone.ts' }),
+          ],
+        }),
+      }),
+    );
+
+    expect(text()).toContain('Extract this into a function.');
+    for (const name of ['Edit', 'Delete', 'Resolve', 'Not fixed']) {
+      expect(control(name)).toBeNull();
+    }
+    expect(text()).not.toContain('Send review');
+  });
+});
+
 describe('ChangesReviewDialog — a phone-width screen', () => {
   it('draws one file at a time, picked from Files, with Previous and Next', async () => {
     stubViewport(true);
@@ -1464,7 +1635,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
       )) {
         const key = card.getAttribute('data-review-key')!;
         const entry = Object.entries(tops).find(([path]) =>
-          key.includes(`${path}\0`),
+          key.endsWith(`\0${path}`),
         );
         card.getBoundingClientRect = () => rect(entry?.[1] ?? 5000);
       }

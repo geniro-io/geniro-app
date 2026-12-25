@@ -675,6 +675,7 @@ describe('prepareWorktree by what the folder is', () => {
     expect(await settleWorktreeForTask('t1')).toEqual({
       removed: false,
       committed: false,
+      kept: null,
     });
     expect(readFileSync(join(plain, 'notes.md'), 'utf8')).toBe('mine\n');
   });

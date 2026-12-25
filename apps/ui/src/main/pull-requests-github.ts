@@ -311,6 +311,36 @@ function notFoundNumbers(stdout: string): number[] {
   });
 }
 
+function repositoryRefused(stdout: string): boolean {
+  const errors = (parseJson(stdout) as { errors?: unknown } | null | undefined)
+    ?.errors;
+  return (
+    Array.isArray(errors) &&
+    errors.some((error: unknown) => {
+      const { type, path } = (error ?? {}) as {
+        type?: unknown;
+        path?: unknown;
+      };
+      return (
+        (type === 'NOT_FOUND' || type === 'FORBIDDEN') &&
+        Array.isArray(path) &&
+        path.length === 1 &&
+        path[0] === 'repository'
+      );
+    })
+  );
+}
+
+function noAccess(owner: string, repo: string): PullRequestAccess {
+  return {
+    reason: 'no-access',
+    cli: 'gh',
+    host: GITHUB_HOST,
+    path: `${owner}/${repo}`,
+    command: null,
+  };
+}
+
 function pullRequestsQuery(numbers: readonly number[]): string {
   const aliases = numbers
     .map(
@@ -385,6 +415,9 @@ function githubFile(row: unknown): GitChange | null {
           : null,
     added,
     removed,
+    ...(typeof file.patch !== 'string' && typeof file.sha === 'string'
+      ? { stamp: file.sha }
+      : {}),
   };
 }
 
@@ -423,13 +456,7 @@ async function readGithubFiles(
       return {
         failure: {
           unavailableReason: `${FILES_UNREAD}.`,
-          access: {
-            reason: 'no-access',
-            cli: 'gh',
-            host: GITHUB_HOST,
-            path: `${ref.owner}/${ref.repo}`,
-            command: null,
-          },
+          access: noAccess(ref.owner, ref.repo),
         },
       };
     }
@@ -502,7 +529,11 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     }
 
     const found = new Map<string, PullRequestInfo>();
-    const unread = new Map<string, Exclude<PullRequestUnread, 'pending'>>();
+    const unread = new Map<
+      string,
+      Exclude<PullRequestUnread, 'pending' | 'too-many'>
+    >();
+    const refused = new Set<string>();
     let signedOut = false;
     // SEQUENTIAL: each iteration is a process talking to GitHub, and a thread spanning six
     // repositories would otherwise open six at once on the first paint.
@@ -532,6 +563,10 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
         for (const number of notFoundNumbers(result.stdout)) {
           unread.set(`${repo}#${number}`, 'not-found');
         }
+        if (rows === null && repositoryRefused(result.stdout)) {
+          refused.add(repo);
+          break;
+        }
         if (rows === null) {
           const why = RATE_LIMITED.test(`${result.stdout}\n${result.stderr}`)
             ? 'rate-limit'
@@ -554,6 +589,9 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
       }
       if (signedOut) {
         return { pullRequest, access: signedOutAccess };
+      }
+      if (refused.has(`${ref.owner}/${ref.repo}`)) {
+        return { pullRequest, access: noAccess(ref.owner, ref.repo) };
       }
       const why = unread.get(key);
       return why === undefined ? { pullRequest } : { pullRequest, unread: why };

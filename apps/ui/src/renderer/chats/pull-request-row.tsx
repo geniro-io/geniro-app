@@ -8,11 +8,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import type {
-  PullRequestChecks,
-  PullRequestInfo,
-  PullRequestRef,
-  PullRequestRefResult,
+import {
+  MAX_PULL_REQUEST_REPOSITORIES,
+  type PullRequestChecks,
+  type PullRequestInfo,
+  type PullRequestRef,
+  type PullRequestRefResult,
 } from '../../shared/contracts';
 import {
   GITHUB_HOST,
@@ -263,10 +264,12 @@ export function PullRequestBadge({
 }
 
 /** Why a read the host was asked for gave no state. */
-const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed', string> = {
-  'rate-limit': 'the request limit is spent for now',
-  failed: 'the host did not answer',
-};
+const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed' | 'too-many', string> =
+  {
+    'rate-limit': 'the request limit is spent for now',
+    'too-many': `only ${MAX_PULL_REQUEST_REPOSITORIES} repositories are read at once`,
+    failed: 'the host did not answer',
+  };
 
 /** A tooltip with the sentence on what is missing under it, when the state could not be read. */
 const UNREAD_WORDS: Record<
@@ -275,7 +278,8 @@ const UNREAD_WORDS: Record<
 > = {
   pending: 'Reading its status…',
   'rate-limit': `Status unavailable: ${NO_ANSWER_REASONS['rate-limit']}`,
-  failed: 'Status unavailable',
+  failed: `Status unavailable: ${NO_ANSWER_REASONS.failed}`,
+  'too-many': `Status unavailable: ${NO_ANSWER_REASONS['too-many']}`,
 };
 
 function notFoundSentence({ ref }: PullRequestRefResult): string {
@@ -310,17 +314,35 @@ function saysWhyUnread(result: PullRequestRefResult): boolean {
   return result.access !== undefined || result.unread !== undefined;
 }
 
-function withAccess(text: string, result: PullRequestRefResult): string {
-  if (result.pullRequest === null) {
-    return saysWhyUnread(result)
-      ? `${text}\n${pullRequestUnreadText(result)}`
-      : text;
-  }
-  return result.unread === undefined ||
+function staleText(result: PullRequestRefResult): string | null {
+  return result.pullRequest === null ||
+    result.unread === undefined ||
     result.unread === 'pending' ||
     result.unread === 'not-found'
-    ? text
-    : `${text}\nNot refreshed — ${NO_ANSWER_REASONS[result.unread]}`;
+    ? null
+    : `Not refreshed — ${NO_ANSWER_REASONS[result.unread]}`;
+}
+
+function withAccess(text: string, result: PullRequestRefResult): string {
+  const why =
+    result.pullRequest === null && saysWhyUnread(result)
+      ? pullRequestUnreadText(result)
+      : staleText(result);
+  return why === null ? text : `${text}\n${why}`;
+}
+
+function unreadLine(
+  result: PullRequestRefResult,
+  accessNoted: boolean,
+): string | null {
+  if (!saysWhyUnread(result)) {
+    return null;
+  }
+  const short =
+    result.access === undefined
+      ? result.unread === 'pending' || result.unread === 'not-found'
+      : accessNoted;
+  return short ? unreadWord(result) : pullRequestUnreadText(result);
 }
 
 /** The glyph of a pull request whose state is not known: never the draft or open glyph. */
@@ -360,9 +382,11 @@ export function ThreadPullRequestRow({
   result,
   showRepo,
   outcome = null,
+  accessNoted = false,
 }: {
   result: PullRequestRefResult;
   showRepo: boolean;
+  accessNoted?: boolean;
   /** Its newest recorded outcome, drawn beside the number; null when none. */
   outcome?: PullRequestOutcome | null;
 }): React.JSX.Element {
@@ -377,14 +401,17 @@ export function ThreadPullRequestRow({
         icon={<UnknownStateIcon result={result} />}
         detail={
           saysWhyUnread(result) ? (
-            <span data-slot="pull-request-unread" className="text-hint">
-              {unreadWord(result)}
+            <span
+              data-slot="pull-request-unread"
+              className="whitespace-normal text-muted-foreground">
+              {unreadLine(result, accessNoted)}
             </span>
           ) : undefined
         }
       />
     );
   }
+  const stale = staleText(result);
   return (
     <ChatPanelLinkRow
       href={pullRequest.url}
@@ -395,12 +422,21 @@ export function ThreadPullRequestRow({
       )}
       icon={<PullRequestStateIcon pullRequest={pullRequest} />}
       detail={
-        <PullRequestMeta
-          name={name}
-          pullRequestRef={ref}
-          pullRequest={pullRequest}
-          outcome={outcome}
-        />
+        <>
+          <PullRequestMeta
+            name={name}
+            pullRequestRef={ref}
+            pullRequest={pullRequest}
+            outcome={outcome}
+          />
+          {stale === null ? null : (
+            <span
+              data-slot="pull-request-stale"
+              className="hidden whitespace-normal text-muted-foreground pointer-coarse:block">
+              {stale}
+            </span>
+          )}
+        </>
       }
     />
   );
@@ -464,12 +500,17 @@ export function PullRequestListRow({
   result,
   showRepo,
   outcome = null,
+  accessNoted = false,
 }: {
   result: PullRequestRefResult;
   showRepo: boolean;
+  accessNoted?: boolean;
   outcome?: PullRequestOutcome | null;
 }): React.JSX.Element {
   const { ref, pullRequest } = result;
+  const stale = staleText(result);
+  const why = pullRequest === null ? unreadLine(result, accessNoted) : null;
+  const whyBelow = why !== null && why !== unreadWord(result);
   const name = pullRequestLabel(ref, showRepo);
   const identity = withAccess(
     pullRequest === null
@@ -484,7 +525,12 @@ export function PullRequestListRow({
       title={
         outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`
       }
-      className="group flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted max-sm:h-auto max-sm:min-h-touch max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1">
+      className={cn(
+        'group flex h-[30px] shrink-0 items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted max-sm:h-auto max-sm:min-h-touch max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1',
+        whyBelow && 'h-auto min-h-[30px] flex-wrap gap-y-0.5 py-1',
+        stale !== null &&
+          'pointer-coarse:h-auto pointer-coarse:min-h-touch pointer-coarse:flex-wrap pointer-coarse:gap-y-0.5 pointer-coarse:py-1',
+      )}>
       {pullRequest === null ? (
         <UnknownStateIcon result={result} />
       ) : (
@@ -513,8 +559,13 @@ export function PullRequestListRow({
       {pullRequest === null ? (
         <span
           data-slot="pull-request-unread"
-          className="min-w-0 flex-1 truncate text-hint max-sm:order-last max-sm:basis-full">
-          {saysWhyUnread(result) ? unreadWord(result) : null}
+          className={cn(
+            'text-muted-foreground',
+            whyBelow
+              ? 'order-last basis-full'
+              : 'min-w-0 flex-1 truncate max-sm:order-last max-sm:basis-full',
+          )}>
+          {why}
         </span>
       ) : (
         <span
@@ -530,8 +581,18 @@ export function PullRequestListRow({
       )}
       <ExternalLink
         aria-hidden="true"
-        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 max-sm:hidden"
+        className={cn(
+          'size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 max-sm:hidden',
+          whyBelow && 'ml-auto',
+        )}
       />
+      {stale === null ? null : (
+        <span
+          data-slot="pull-request-stale"
+          className="order-last hidden basis-full text-muted-foreground pointer-coarse:block">
+          {stale}
+        </span>
+      )}
     </ChatLink>
   );
 }

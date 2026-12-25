@@ -2,15 +2,16 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 
-import type {
-  GitChange,
-  PullRequestAccess,
-  PullRequestChanges,
-  PullRequestCommits,
-  PullRequestInfo,
-  PullRequestRef,
-  PullRequestRefResult,
-  PullRequestUnread,
+import {
+  type GitChange,
+  MAX_PULL_REQUEST_REPOSITORIES,
+  type PullRequestAccess,
+  type PullRequestChanges,
+  type PullRequestCommits,
+  type PullRequestInfo,
+  type PullRequestRef,
+  type PullRequestRefResult,
+  type PullRequestUnread,
 } from '../shared/contracts';
 import {
   type PullRequestHostKind,
@@ -33,15 +34,6 @@ const FILES_MAX_BUFFER = 16 * 1024 * 1024;
 
 const FILES_UNREAD = 'The files of this pull request could not be read.';
 
-/**
- * How many distinct REPOSITORIES one resolve may ask about.
- *
- * Each is a round trip to its host, so the bound is on repositories rather than
- * on pull requests: thirty-one pull requests across six repositories cost six
- * queries.
- */
-const REF_REPO_LIMIT = 24;
-
 export interface CliResult {
   stdout: string;
   stderr: string;
@@ -59,7 +51,7 @@ export interface ProviderContext {
 export interface ProviderAnswer {
   pullRequest: PullRequestInfo | null;
   access?: PullRequestAccess;
-  unread?: Exclude<PullRequestUnread, 'pending'>;
+  unread?: Exclude<PullRequestUnread, 'pending' | 'too-many'>;
 }
 
 export interface ProviderChanges {
@@ -118,24 +110,37 @@ function cliRunner(
   };
 }
 
-/** The refs a resolve will actually ask about: a usable number, in the first {@link REF_REPO_LIMIT} repositories. */
-function admittedRefs(parsed: readonly ParsedPullRequestRef[]): boolean[] {
+/** The refs a resolve will actually ask about: a usable number, in the first {@link MAX_PULL_REQUEST_REPOSITORIES} repositories. */
+function admittedRefs(
+  parsed: readonly ParsedPullRequestRef[],
+): ('asked' | 'unusable' | 'too-many')[] {
   const repositories = new Set<string>();
   return parsed.map((ref) => {
     if (!Number.isSafeInteger(ref.number) || ref.number <= 0) {
-      return false;
+      return 'unusable';
     }
     const key = `${ref.kind}:${ref.host}/${ref.path}`;
-    if (!repositories.has(key) && repositories.size >= REF_REPO_LIMIT) {
-      return false;
+    if (
+      !repositories.has(key) &&
+      repositories.size >= MAX_PULL_REQUEST_REPOSITORIES
+    ) {
+      return 'too-many';
     }
     repositories.add(key);
-    return true;
+    return 'asked';
   });
 }
 
 type Outcome<Answer> =
-  { missing: PullRequestAccess } | { answer: Answer } | null;
+  { missing: PullRequestAccess } | { answer: Answer } | 'too-many' | null;
+
+function missingOf(outcome: Outcome<unknown> | undefined): {
+  access?: PullRequestAccess;
+} {
+  return typeof outcome === 'object' && outcome !== null && 'missing' in outcome
+    ? { access: outcome.missing }
+    : {};
+}
 
 async function askProviders<Answer>(
   refs: readonly PullRequestRef[],
@@ -166,7 +171,12 @@ async function askProviders<Answer>(
       }
       continue;
     }
-    const live = indices.filter((at) => admitted[at]);
+    for (const at of indices) {
+      if (admitted[at] === 'too-many') {
+        outcomes[at] = 'too-many';
+      }
+    }
+    const live = indices.filter((at) => admitted[at] === 'asked');
     if (live.length === 0) {
       continue;
     }
@@ -225,6 +235,9 @@ export async function readPullRequestsByRef(
     if (outcome === null || outcome === undefined) {
       return { ref, pullRequest: null };
     }
+    if (outcome === 'too-many') {
+      return { ref, pullRequest: null, unread: 'too-many' };
+    }
     if ('missing' in outcome) {
       return { ref, pullRequest: null, access: outcome.missing };
     }
@@ -248,7 +261,11 @@ export async function readPullRequestChanges(
   );
   return refs.map((ref, at): PullRequestChanges => {
     const outcome = outcomes[at];
-    if (outcome !== null && outcome !== undefined && 'answer' in outcome) {
+    if (
+      typeof outcome === 'object' &&
+      outcome !== null &&
+      'answer' in outcome
+    ) {
       return { ref, ...outcome.answer };
     }
     return {
@@ -256,7 +273,7 @@ export async function readPullRequestChanges(
       changes: [],
       truncated: false,
       unavailableReason: FILES_UNREAD,
-      ...(outcome ? { access: outcome.missing } : {}),
+      ...missingOf(outcome),
     };
   });
 }
@@ -272,7 +289,11 @@ export async function readPullRequestCommits(
   );
   return refs.map((ref, at): PullRequestCommits => {
     const outcome = outcomes[at];
-    if (outcome !== null && outcome !== undefined && 'answer' in outcome) {
+    if (
+      typeof outcome === 'object' &&
+      outcome !== null &&
+      'answer' in outcome
+    ) {
       return { ref, ...outcome.answer };
     }
     return {
@@ -280,7 +301,7 @@ export async function readPullRequestCommits(
       commits: [],
       truncated: false,
       unavailableReason: COMMITS_UNREAD,
-      ...(outcome ? { access: outcome.missing } : {}),
+      ...missingOf(outcome),
     };
   });
 }

@@ -467,7 +467,7 @@ export function createPreloadStub(
     },
     settleTaskWorktree: (): Promise<TaskWorktreeSettleResult> => {
       note('settleTaskWorktree');
-      return Promise.resolve({ removed: true, committed: true });
+      return Promise.resolve({ removed: true, committed: true, kept: null });
     },
     nudgeSchedules: (): Promise<void> => {
       note('nudgeSchedules');

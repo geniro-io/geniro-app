@@ -29,14 +29,13 @@ const readRunState =
   vi.fn<(request: { runId: string }) => Promise<RunStateDto>>();
 const stopDetachedProcesses = vi.fn();
 const api = { readRunState, stopDetachedProcesses };
-const onStopFailed = vi.fn();
 
 let container: HTMLDivElement;
 let root: Root;
 let seen: readonly MonitorGroup[] = [];
 
 function Probe({ threads }: { threads: readonly RosterMonitorThread[] }): null {
-  ({ groups: seen } = useRosterMonitors(api, threads, onStopFailed));
+  ({ groups: seen } = useRosterMonitors(api, threads));
   return null;
 }
 
@@ -53,7 +52,6 @@ beforeEach(() => {
       runId === 'run-a' ? [monitor('a1')] : [monitor('b1'), monitor('b2')],
   }));
   stopDetachedProcesses.mockReset();
-  onStopFailed.mockReset();
   seen = [];
   container = document.createElement('div');
   document.body.append(container);
@@ -116,20 +114,18 @@ describe('useRosterMonitors', () => {
       stopDetachedProcessesDto: { monitorIds: ['b1'] },
     });
     expect(readRunState).toHaveBeenCalledTimes(2);
-    expect(onStopFailed).not.toHaveBeenCalled();
   });
 
-  it('says why a stop failed and reads the threads again', async () => {
+  it('hands the row why a stop failed and reads the threads again', async () => {
     stopDetachedProcesses.mockRejectedValue(new Error('daemon POST failed'));
     await render([thread('run-a', 1)]);
 
     await act(async () => {
-      await seen[0]!.onStop!(monitor('a1'));
+      await expect(seen[0]!.onStop!(monitor('a1'))).rejects.toThrow(
+        'stop this monitor',
+      );
     });
 
-    expect(onStopFailed).toHaveBeenCalledWith(
-      'watch a1: Error: daemon POST failed',
-    );
     expect(readRunState).toHaveBeenCalledTimes(2);
   });
 });

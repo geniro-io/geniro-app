@@ -90,6 +90,54 @@ describe('readChangesSince', () => {
     });
   });
 
+  it('draws a plain diff where git is told to colour everything', async () => {
+    const sha = initRepo();
+    run(['config', 'color.ui', 'always']);
+    writeFileSync(join(dir, 'README.md'), 'hello\nworld\n');
+    writeFileSync(join(dir, 'notes.md'), 'a new file\n');
+
+    const { changes } = await readChangesSince(dir, sha);
+
+    expect(changes.map(({ path, added }) => [path, added])).toEqual([
+      ['notes.md', 1],
+      ['README.md', 1],
+    ]);
+    expect(changes.every(({ diff }) => diff?.includes('\n+') === true)).toBe(
+      true,
+    );
+  });
+
+  it('does not list a worktree of the same repository standing inside the folder, only another repository', async () => {
+    const sha = initRepo();
+    run(['worktree', 'add', '-q', '-b', 'side', join(dir, 'trees', 'side')]);
+    initGitRepo(join(dir, 'cloned'));
+
+    const { changes } = await readChangesSince(dir, sha);
+
+    expect(changes.map(({ path }) => path)).toEqual(['cloned/']);
+  });
+
+  it('tells a file with no diff to draw apart from the same file changed since', async () => {
+    writeFileSync(join(dir, 'moved.txt'), 'same\n');
+    const sha = initRepo();
+    const bundle = join(dir, 'bundle.js');
+    writeFileSync(bundle, 'x'.repeat(9 * 1024 * 1024));
+    run(['add', '.']);
+    const stampNow = async (): Promise<string | undefined> => {
+      const { changes } = await readChangesSince(dir, sha);
+      const change = changes.find(({ path }) => path === 'bundle.js');
+      expect(change?.diff).toBeNull();
+      return change?.stamp;
+    };
+
+    const before = await stampNow();
+    expect(await stampNow()).toBe(before);
+    writeFileSync(bundle, 'y'.repeat(9 * 1024 * 1024 + 1));
+
+    expect(before).toBeDefined();
+    expect(await stampNow()).not.toBe(before);
+  });
+
   it('lists a file that was created and never `git add`ed', async () => {
     // THE criterion this pairing exists for. `git diff <sha>` does not mention
     // an untracked file at all, so an agent that wrote one and did not stage it

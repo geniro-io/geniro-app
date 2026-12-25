@@ -248,6 +248,15 @@ describe('NotesBody — team notes', () => {
   });
 });
 
+describe('NotesBody — every note replaced', () => {
+  it('says there is no current note, and offers no filter to clear', () => {
+    draw({ teamNotes: [note(4, { supersededBy: 7 })] });
+
+    expect(dialog().textContent).toContain('No current notes');
+    expect(buttonIn(dialog(), 'Clear filters')).toBeUndefined();
+  });
+});
+
 describe('NotesBody — a note pressed while the tab is open', () => {
   const picked = (): string[] =>
     NOTES.map((note) => note.seq)

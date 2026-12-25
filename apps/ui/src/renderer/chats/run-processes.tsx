@@ -781,24 +781,38 @@ function sectionMemory(bytes: number): string {
 /**
  * The inspector's Processes block: what the thread's agents have running, one
  * row per process group with its memory, and Stop all over what they left
- * detached. Drawn from the same reading the full readout is.
+ * detached. Drawn from the same reading the full readout is. A reading that
+ * could not be taken says so in its place.
  */
 export function ProcessesSection({
   data,
+  error = null,
   onStopDetached,
 }: {
   data: RunProcessesDto | null;
+  error?: string | null;
   onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
 }): React.JSX.Element | null {
   const detachedGroups = detachedGroupsOf(data);
   const stop = useDetachedStop(detachedGroups, onStopDetached);
   const [showAll, setShowAll] = useState(false);
-  if (data === null) {
-    return null;
-  }
-  const groups = [...data.trees.flatMap(groupProcesses), ...detachedGroups];
-  if (groups.length === 0) {
-    return null;
+  const unread = data?.unavailableReason ?? error;
+  const unreadLine =
+    unread === null ? null : (
+      <p
+        data-slot="inspector-processes-unread"
+        className="m-0 mx-[2px] text-xs text-muted-foreground">
+        {unread}
+      </p>
+    );
+  const groups =
+    data === null
+      ? []
+      : [...data.trees.flatMap(groupProcesses), ...detachedGroups];
+  if (data === null || groups.length === 0) {
+    return unreadLine === null ? null : (
+      <InspectorSection label="Processes">{unreadLine}</InspectorSection>
+    );
   }
   const shown = showAll ? groups : groups.slice(0, SECTION_ROWS);
   return (
@@ -847,6 +861,7 @@ export function ProcessesSection({
               : `Show ${groups.length - SECTION_ROWS} more`}
           </button>
         ) : null}
+        {unreadLine}
       </div>
       {stop.dialog}
     </InspectorSection>

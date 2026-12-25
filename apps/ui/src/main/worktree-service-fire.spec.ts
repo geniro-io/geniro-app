@@ -194,6 +194,7 @@ describe('settleFireWorktree', () => {
       await expect(settleFireWorktree('fire-12345678-abcd')).resolves.toEqual({
         removed: true,
         committed: true,
+        kept: null,
       });
 
       expect(existsSync(made.path)).toBe(false);
@@ -217,6 +218,7 @@ describe('settleFireWorktree', () => {
       await expect(settleFireWorktree('fire-12345678-abcd')).resolves.toEqual({
         removed: false,
         committed: false,
+        kept: 'its HEAD is not on a branch, so its commits could be lost',
       });
       expect(existsSync(made.path)).toBe(true);
     },

@@ -1647,6 +1647,7 @@ export function ChatHeader({
       {phone ? null : (
         <Menu
           open={menuOpen}
+          whole
           groups={menuGroups}
           align="end"
           side="bottom"

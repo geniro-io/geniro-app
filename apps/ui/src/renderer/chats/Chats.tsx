@@ -247,6 +247,7 @@ import {
   type ContextFigures,
   freshestFigures,
   useContextRing,
+  withoutDroppedWindow,
 } from './chat-context';
 import { chatExportBaseName } from './chat-export-name';
 import { ChatHeader } from './chat-header';
@@ -7728,7 +7729,8 @@ export function Chats({
       reconnectNonce,
       arrived.turnEnds,
       client,
-      nodeReadingsNonce,
+      // The row's team hash moves with another client's member change too.
+      `${nodeReadingsNonce}:${activeRun?.teamHash ?? ''}`,
     );
   const nodeLiveCosts = useSettlingLiveText(
     liveText,
@@ -11252,8 +11254,17 @@ export function Chats({
               (live?.contextTokens === null ||
                 live?.contextTokens === undefined) &&
               thread.contextEstimated === true,
-            contextWindowTokens:
-              live?.contextWindowTokens ?? thread.contextWindowTokens ?? null,
+            contextWindowTokens: withoutDroppedWindow(
+              {
+                tokens: null,
+                window:
+                  live?.contextWindowTokens ??
+                  thread.contextWindowTokens ??
+                  null,
+              },
+              nodeReadings.get(memberId),
+              live,
+            ).window,
             spentTokens: spend?.tokens ?? thread.spentTokens ?? null,
             ...(spend?.costUsd !== null && spend?.costUsd !== undefined
               ? spentOf(spend)
@@ -11472,7 +11483,11 @@ export function Chats({
       const row = nodeReadings.get(memberId);
       const own = liveText.get(memberId);
       if ((own?.contextTokens ?? null) !== null) {
-        return freshestFigures([own, row, nodeActivity]);
+        return withoutDroppedWindow(
+          freshestFigures([own, row, nodeActivity]),
+          row,
+          own,
+        );
       }
       // Asked of the live plane DIRECTLY rather than of the thread's own
       // figure, which now falls back to the durable row: without that the two
@@ -11486,7 +11501,11 @@ export function Chats({
               ?.contextTokens ?? null) !== null,
         );
       if (liveThread !== undefined) {
-        return freshestFigures([liveThread]);
+        return withoutDroppedWindow(
+          freshestFigures([liveThread]),
+          row,
+          liveText.get(partialOwnerKey(memberId, liveThread.id)),
+        );
       }
       // Then the newest call thread carrying a DURABLE reading — but only for a
       // node that runs nothing BUT calls. `node_state` is written on every
@@ -11501,7 +11520,11 @@ export function Chats({
             .reverse()
             .find((thread) => (thread.contextTokens ?? null) !== null);
       if (durableThread !== undefined) {
-        return freshestFigures([durableThread]);
+        return withoutDroppedWindow(
+          freshestFigures([durableThread]),
+          row,
+          null,
+        );
       }
       // The daemon's own `node_state` row, which outranks the transcript for
       // the reason the run row outranks it on a chat: it moves with every
@@ -11509,7 +11532,11 @@ export function Chats({
       // per SETTLED turn. This is the source that makes a reloaded window — or
       // a node parked in `await_agent`, which emits nothing for minutes — draw
       // a ring at all.
-      return freshestFigures([row, nodeActivity]);
+      return withoutDroppedWindow(
+        freshestFigures([row, nodeActivity]),
+        row,
+        null,
+      );
     };
     const known = wfNodes.agents.map((node): AgentDisplay => {
       const nodeActivity = activity.get(node.id);

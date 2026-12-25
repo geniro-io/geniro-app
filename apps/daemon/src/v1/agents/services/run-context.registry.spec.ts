@@ -37,6 +37,19 @@ describe('RunContextRegistry', () => {
     });
   });
 
+  it('drops the WINDOW on a model change and keeps the count', () => {
+    const contexts = new RunContextRegistry();
+    contexts.remember('r1', { tokens: 42_000, window: 200_000 });
+
+    contexts.forgetWindow('r1');
+
+    expect(contexts.read('r1')).toEqual({
+      tokens: 42_000,
+      window: null,
+      estimated: false,
+    });
+  });
+
   it('keeps an estimate with the count it describes, and only that count', () => {
     const contexts = new RunContextRegistry();
 

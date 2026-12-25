@@ -113,7 +113,14 @@ function MeterReadout({
   // fetch has to be told. `useState`'s setter is stable, so it can be the
   // callback directly.
   const [open, setOpen] = useState(false);
-  const metrics = useChatMetrics(runId ?? null, memberId, callId, open, live);
+  const metrics = useChatMetrics(
+    runId ?? null,
+    memberId,
+    callId,
+    open,
+    live,
+    reading.window,
+  );
   return (
     <HoverPopover
       // Unchanged whichever shape the meter has taken, so "where is the meter"
@@ -195,6 +202,8 @@ interface MetricsState {
    * node is part of it because a team run holds one window per node.
    */
   target: string | null;
+  /** The ring's window {@link data} was read under. */
+  ringWindow: number | null;
   data: ChatMetricsDto | null;
   loading: boolean;
   error: string | null;
@@ -210,7 +219,7 @@ interface MetricsState {
 }
 
 /** A readout that knows nothing yet — the shape a chat starts on. */
-const NO_READING: Omit<MetricsState, 'target'> = {
+const NO_READING: Omit<MetricsState, 'target' | 'ringWindow'> = {
   data: null,
   loading: false,
   error: null,
@@ -218,6 +227,18 @@ const NO_READING: Omit<MetricsState, 'target'> = {
   press: null,
   settledPresses: 0,
 };
+
+/** The reading without its breakdown once the window it was read under is gone. */
+function underWindow(
+  state: MetricsState,
+  ringWindow: number | null,
+): ChatMetricsDto | null {
+  return state.data === null ||
+    state.ringWindow === null ||
+    state.ringWindow === ringWindow
+    ? state.data
+    : { ...state.data, context: null };
+}
 
 /** A refresh waiting for the fetch effect; the automatic one carries no press. */
 interface PendingRefresh {
@@ -254,10 +275,12 @@ export function useChatMetrics(
   callId: string | null,
   open: boolean,
   live: boolean,
+  ringWindow: number | null,
 ): ChatMetricsHandle | null {
   const load = useContext(ChatMetricsLoaderContext);
   const [state, setState] = useState<MetricsState>({
     target: null,
+    ringWindow: null,
     ...NO_READING,
   });
   const target =
@@ -354,11 +377,13 @@ export function useChatMetrics(
       previous.target === target
         ? {
             ...previous,
+            ringWindow,
+            data: underWindow(previous, ringWindow),
             loading: true,
             error:
               keepsFailure && previous.data === null ? previous.error : null,
           }
-        : { target, ...NO_READING, loading: true },
+        : { target, ringWindow, ...NO_READING, loading: true },
     );
     const request = {};
     inFlight.current = request;
@@ -376,6 +401,7 @@ export function useChatMetrics(
         }
         setState((previous) => ({
           target,
+          ringWindow,
           data,
           loading: false,
           error: null,
@@ -428,6 +454,7 @@ export function useChatMetrics(
     memberId,
     callId,
     target,
+    ringWindow,
     open,
     live,
     nonce,
@@ -444,8 +471,8 @@ export function useChatMetrics(
   // with the summary suppressed alongside it. One frame rather than forever,
   // and the same wrong figures under the same wrong name.
   return state.target === target
-    ? { ...state, refresh }
-    : { target, ...NO_READING, refresh };
+    ? { ...state, data: underWindow(state, ringWindow), refresh }
+    : { target, ringWindow, ...NO_READING, refresh };
 }
 
 /**

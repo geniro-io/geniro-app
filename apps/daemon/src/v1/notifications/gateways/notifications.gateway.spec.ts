@@ -13,6 +13,7 @@ import {
 } from '../../agents/chat.types';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
+import { FakeUnmeasuredContextStore } from '../../agents/services/__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -89,6 +90,7 @@ function partials(
     new FakeContextWindowStore().asStore(),
     new FakeUnrecordedSpendStore().asStore(),
     new FakeDelegateSpendStore().asStore(),
+    new FakeUnmeasuredContextStore().asStore(),
   );
 }
 

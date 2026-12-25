@@ -61,7 +61,7 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 ## Renderer
 
 - A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s). A block shows no stored media, so a picture, video or sound is drawn as a line saying so, and a template draws only its first rows (`rowLimit`), a list's or an object's alike. The data itself is never cut: a binding or a button may point past them.
-- The folders dialog saves over the file as it stands only while its folders are the ones the user edited from. Folders changed elsewhere under an edit hold Save until the user picks a list; an unedited dialog just follows them.
+- The folders dialog saves over the file as it stands only while its folders are the ones the user edited from. Folders changed elsewhere, compared as sets since a file may name one twice, hold Save until the user picks a list, also in a dialog nobody edited. The notice stands in the footer's free end and the new list opens on a press, so nothing under the pointer moves.
 - A file that no longer reads keeps its block, drawn from its approved copy; one never approved has no block, only its Settings row.
 - A block runs its command when it opens and on its timer, only while it is approved, its section and the inspector are open, the chats screen is on show and the window is visible, whichever inspector tab is shown.
 - A saved edit or a changed file opens `PluginReviewDialog` before anything runs; last data stays drawn dimmed.

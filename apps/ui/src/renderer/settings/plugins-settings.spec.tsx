@@ -430,31 +430,45 @@ describe('PluginsSettings', () => {
         ),
       ].find((node) => node.textContent?.trim() === 'Save')!;
 
-    it('never widens the plugin back from a dialog nobody edited', async () => {
-      await openDialog([]);
-      await changeElsewhere([B]);
+    const removable = (): (string | null)[] =>
+      [...document.querySelectorAll('button[aria-label^="Remove "]')].map(
+        (node) => node.getAttribute('aria-label'),
+      );
 
-      await pressDialogButton('Save');
+    it.each([
+      ['another folder', [], [B]],
+      ['one of the folders named twice', [A, B], [A, A]],
+    ])(
+      'never widens a plugin narrowed to %s from a dialog nobody edited',
+      async (_what, before, after) => {
+        await openDialog(before);
+        await changeElsewhere(after);
 
-      expect(api.updatePlugin).toHaveBeenCalledExactlyOnceWith({
-        slug: 'deploys',
-        pluginPatchRequestDto: { folders: [B], baseHash: 'h2' },
-      });
-    });
+        expect(saveButton().disabled).toBe(true);
+        await pressDialogButton('Changed elsewhere…');
+        await pressDialogButton('Use those folders');
+        await pressDialogButton('Save');
 
-    it('holds Save, shows the new folders and keeps the draft until the user picks one', async () => {
+        expect(api.updatePlugin).toHaveBeenCalledExactlyOnceWith({
+          slug: 'deploys',
+          pluginPatchRequestDto: {
+            folders: [...new Set(after)],
+            baseHash: 'h2',
+          },
+        });
+      },
+    );
+
+    it('keeps the draft on show until the user picks a list, and saves the one they keep', async () => {
       await openDialog([A, B]);
       await removeFolder(A);
       await changeElsewhere([C]);
 
-      expect(
-        document.querySelector('[data-slot="folders-changed"]')?.textContent,
-      ).toContain('Projects/c');
-      expect(
-        document.querySelector(`button[aria-label="Remove ${B}"]`),
-      ).not.toBeNull();
+      expect(removable()).toEqual([`Remove ${B}`]);
       expect(saveButton().disabled).toBe(true);
 
+      await pressDialogButton('Changed elsewhere…');
+      expect(document.body.textContent).toContain('Projects/c');
       await pressDialogButton('Keep my list');
       await pressDialogButton('Save');
 
@@ -464,19 +478,26 @@ describe('PluginsSettings', () => {
       });
     });
 
-    it('takes the new folders in place of the draft when asked to', async () => {
-      await openDialog([A, B]);
-      await removeFolder(A);
+    it('asks again when the folders change once more before the user picks', async () => {
+      await openDialog([A]);
+      await changeElsewhere([B]);
+      await pressDialogButton('Changed elsewhere…');
       await changeElsewhere([C]);
 
       await pressDialogButton('Use those folders');
 
-      expect(
-        document.querySelector('[data-slot="folders-changed"]'),
-      ).toBeNull();
-      expect(
-        document.querySelector(`button[aria-label="Remove ${C}"]`),
-      ).not.toBeNull();
+      expect(removable()).toEqual([`Remove ${B}`]);
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it('says nothing when the other client came to the same folders', async () => {
+      await openDialog([A, B]);
+      await removeFolder(A);
+      await changeElsewhere([B, B]);
+      expect(saveButton().disabled).toBe(false);
+
+      await removeFolder(B);
+
       expect(saveButton().disabled).toBe(false);
     });
   });

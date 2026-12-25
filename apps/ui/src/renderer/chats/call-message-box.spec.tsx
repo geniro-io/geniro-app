@@ -22,7 +22,7 @@ import {
 } from '../dictation/window-dictation';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { CallBlock, CallConversationFooter } from './call-block';
-import { forgetCallDrafts } from './call-draft';
+import { dropCallDrafts, forgetCallDrafts } from './call-draft';
 import {
   type CallFollowUp,
   type CallMessageChannel,
@@ -32,6 +32,7 @@ import {
   readStoredQueueState,
   writeStoredQueueState,
 } from './queued-message-store';
+import { forgetThread } from './thread-ui-memory';
 import { type CallBlockEntry, groupTranscript } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
 import {
@@ -1131,6 +1132,66 @@ describe('two windows writing to callees', () => {
 });
 
 describe('a message to a callee over a reload', () => {
+  /** The page going away and coming back: nothing typed may stay only in memory. */
+  function load(element: React.JSX.Element): void {
+    dropCallDrafts();
+    reload(element);
+  }
+
+  it('keeps what was typed and not sent, and forgets it once it is emptied', () => {
+    const block = blockOf();
+    const send = vi.fn<CallMessageSend>(() => Promise.resolve());
+    render(<Harness block={block} send={send} />);
+    openBox();
+    type('half a thought');
+
+    load(<Harness block={block} send={send} />);
+    expect(field()!.value).toBe('half a thought');
+    expect(send).not.toHaveBeenCalled();
+
+    type('');
+    load(<Harness block={block} send={send} />);
+    expect(field()!.value).toBe('');
+  });
+
+  it('does not put back a refused message the user has since deleted', async () => {
+    const block = blockOf();
+    const send = vi.fn<CallMessageSend>(() =>
+      Promise.reject(refusal('CALL_NOT_RUNNING', 'the call has ended')),
+    );
+    render(<Harness block={block} send={send} />);
+    openBox();
+    await pressEnter(type('too late'));
+    await flush();
+    expect(field()!.value).toBe('too late');
+
+    load(<Harness block={block} send={send} />);
+    await flush();
+    expect(field()!.value).toBe('too late');
+    type('');
+    await flush();
+    load(<Harness block={block} send={send} />);
+    await flush();
+
+    expect(field()!.value).toBe('');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a deleted thread’s typed text with it', () => {
+    const block = blockOf();
+    render(<Harness block={block} send={vi.fn<CallMessageSend>()} />);
+    openBox();
+    type('of a deleted thread');
+
+    forgetThread('run-1');
+    load(<Harness block={block} send={vi.fn<CallMessageSend>()} />);
+
+    expect(field()!.value).toBe('');
+    expect(JSON.stringify({ ...localStorage })).not.toContain(
+      'of a deleted thread',
+    );
+  });
+
   it('keeps one whose send failed, offers Retry under the same id, and does not send it by itself', async () => {
     const block = blockOf();
     const first = vi.fn<CallMessageSend>(() =>

@@ -815,7 +815,7 @@ export interface ChatRunState {
    * current scope still holds it, take the row off where it does not.
    */
   placeRun: (run: ChatRun, closeOpen: () => void) => void;
-  /** Change rows this window holds, listed or kept off the list, in place. */
+  /** Change rows this window holds, in place: listed, kept off the list, or read and not shown yet. */
   patchRuns: (patch: (run: ChatRun) => ChatRun) => void;
   /**
    * Run an Archive or Unarchive press: the run to place — its answer, or a
@@ -2706,7 +2706,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     [takeInRun],
   );
 
-  /** `patch` applied to a row wherever this window holds it: on the list, or off it. */
+  /** `patch` applied to a row wherever this window holds it: on the list, off it, or read and not shown yet. */
   const patchRuns = useLatestCallback(
     (patch: (run: ChatRun) => ChatRun): void => {
       setRuns((prev) => prev.map(patch));
@@ -2714,6 +2714,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         const next = prev.map(patch);
         return next.some((run, at) => run !== prev[at]) ? next : prev;
       });
+      const pages = pagesRef.current;
+      const held = pages?.held.map(patch) ?? [];
+      if (pages !== null && held.some((run, at) => run !== pages.held[at])) {
+        pagesRef.current = { ...pages, held };
+      }
     },
     [],
   );

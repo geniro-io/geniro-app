@@ -13,6 +13,7 @@ import {
 
 import {
   type BranchSwitchResult,
+  DEFAULT_SETTINGS,
   DEFAULT_VOICE_INPUT,
   type GeniroApi,
   type GitInfo,
@@ -22,6 +23,7 @@ import {
   type PullRequestRef,
   type PullRequestRefResult,
   type RunConfig,
+  type Settings,
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
@@ -1294,6 +1296,7 @@ beforeEach(() => {
       voiceInput: DEFAULT_VOICE_INPUT,
     }),
     updateSettings: vi.fn().mockResolvedValue({}),
+    applySettingsChange: vi.fn().mockResolvedValue({ ok: true, revision: 'r' }),
     openInTerminal: vi.fn().mockResolvedValue(undefined),
     // Default to a plain (non-git) folder so the branch chip stays absent
     // unless a test opts into a repo.
@@ -1391,9 +1394,7 @@ beforeEach(() => {
   groupApi.updateRunGroup.mockReset();
   groupApi.reorderRunGroups.mockReset();
   groupApi.deleteRunGroup.mockReset();
-  groupApi.getRunGroupRelease
-    .mockReset()
-    .mockResolvedValue({ runs: 1, projects: 0 });
+  groupApi.getRunGroupRelease.mockReset().mockResolvedValue({ runs: 1 });
   api.listRunItems.mockReset().mockResolvedValue([]);
   // No thread has an analysis unless a test gives it one.
   api.getThreadAnalysis.mockReset().mockResolvedValue({ analysis: null });
@@ -12390,6 +12391,7 @@ describe('Chats composer memory & suggestions', () => {
     (
       window as unknown as { geniro: { getSettings: ReturnType<typeof vi.fn> } }
     ).geniro.getSettings = vi.fn().mockResolvedValue({
+      ...DEFAULT_SETTINGS,
       onboardingComplete: true,
       projectFolder: '/proj',
       recentFolders: [],
@@ -12504,49 +12506,122 @@ describe('Chats composer memory & suggestions', () => {
     expect(await approvalStands(container)).toContain('auto-approve');
   });
 
-  it('remembers a picked model over what the settings hold now, not this screen’s older copy', async () => {
-    stubSettings({ lastModels: {} });
+  it('keeps the pick another device saved between this screen’s read of the settings and its write', async () => {
+    const store = createSettingsStore({ projectFolder: '/proj' });
+    let elsewhere: (() => void) | null = null;
+    Object.assign(window.geniro, store.channels, {
+      getSettings: async () => {
+        const answer = store.get();
+        const write = elsewhere;
+        elsewhere = null;
+        write?.();
+        return answer;
+      },
+    });
     const { client } = makeClient();
     const container = await mount(client);
-    stubSettings({ lastModels: { codex: 'gpt-5' } });
+    elsewhere = () => store.elsewhere({ lastModels: { codex: 'gpt-5' } });
 
     await pickSetting(container, 'Model', 'opus');
     await flushChats();
 
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      lastModels: { codex: 'gpt-5', claude: 'opus' },
-    });
+    expect(store.get().lastModels).toEqual({ codex: 'gpt-5', claude: 'opus' });
   });
 
-  it('keeps a model picked before the settings are read', async () => {
-    let answer!: (value: unknown) => void;
-    const held = new Promise<unknown>((resolve) => {
-      answer = resolve;
-    });
-    (
-      window as unknown as { geniro: { getSettings: ReturnType<typeof vi.fn> } }
-    ).geniro.getSettings = vi.fn(() => held);
-    api.createChat.mockResolvedValue({ ...run1, id: 'w2' });
-    const { client } = makeClient();
-    const container = await mount(client);
-
-    await pickSetting(container, 'Model', 'opus');
-    await act(async () => {
-      answer({
-        onboardingComplete: true,
-        projectFolder: '/proj',
-        recentFolders: [],
-        lastChatTarget: null,
-        cliPaths: {},
-        checkForUpdates: true,
-        voiceInput: DEFAULT_VOICE_INPUT,
-        lastModels: { claude: 'haiku' },
+  describe('a pick made before the settings are read', () => {
+    /** Mounts on a first read that is still out; `land` answers it with what the file held. */
+    async function mountUnread(client = makeClient().client): Promise<{
+      container: HTMLElement;
+      land: (stored: Partial<Settings>) => Promise<void>;
+    }> {
+      let answer!: (value: Settings) => void;
+      const held = new Promise<Settings>((resolve) => {
+        answer = resolve;
       });
-    });
-    await sendTask(container);
+      window.geniro.getSettings = vi.fn(() => held);
+      api.createChat.mockResolvedValue({ ...run1, id: 'w2' });
+      const container = await mount(client);
+      return {
+        container,
+        land: (stored) =>
+          act(async () => {
+            answer({
+              ...DEFAULT_SETTINGS,
+              onboardingComplete: true,
+              projectFolder: '/proj',
+              ...stored,
+            });
+          }),
+      };
+    }
 
-    expect(api.createChat).toHaveBeenLastCalledWith({
-      createChatDto: expect.objectContaining({ model: 'opus' }),
+    const asked = (): Record<string, unknown> =>
+      (api.createChat.mock.lastCall![0] as { createChatDto: object })
+        .createChatDto as Record<string, unknown>;
+
+    it('starts the chat on the model picked, with nothing the old model was set to', async () => {
+      const { container, land } = await mountUnread();
+
+      await pickSetting(container, 'Model', 'opus');
+      await land({
+        lastModels: { claude: 'haiku' },
+        lastContextWindows: { claude: '1m' },
+        lastModelParameters: { claude: { fast: 'on' } },
+      });
+      await sendTask(container);
+
+      expect(asked()).toMatchObject({ model: 'opus' });
+      expect(asked()).not.toHaveProperty('contextWindow');
+      expect(asked()).not.toHaveProperty('modelParameters');
+    });
+
+    it('starts the chat on the default profile when that is the pick', async () => {
+      const { container, land } = await mountUnread();
+
+      await pickSetting(container, 'Profile', 'Default profile');
+      await land({ configDirs: { claude: '/profiles/work' } });
+      await sendTask(container);
+
+      expect(asked()).not.toHaveProperty('configDir');
+    });
+
+    it('starts the chat in the folder picked, not the one that read answers with', async () => {
+      runtime.remote = false;
+      onTestFinished(() => {
+        runtime.remote = null;
+      });
+      const { client } = makeClient();
+      Object.assign(client, { onUsageRecorded: () => () => undefined });
+      const { container, land } = await mountUnread(client);
+      window.geniro.getSettings = vi
+        .fn()
+        .mockResolvedValue({ ...DEFAULT_SETTINGS, projectFolder: '/picked' });
+      window.geniro.pickProjectFolder = vi.fn().mockResolvedValue('/picked');
+
+      await clickEl(wherePill(container));
+      await clickEl(panelRowLabelled(container, 'Folder')!);
+      await clickEl(
+        [...container.querySelectorAll<HTMLElement>('[role="option"]')].find(
+          (row) => row.textContent === 'Choose folder…',
+        )!,
+      );
+      await land({ projectFolder: '/proj' });
+      await sendTask(container);
+
+      expect(asked()).toMatchObject({ cwd: '/picked' });
+    });
+
+    it('takes what the settings hold for every CLI not picked for', async () => {
+      const { container, land } = await mountUnread();
+
+      await pickSetting(container, 'Model', 'opus');
+      await land({ configDirs: { claude: '/profiles/work' } });
+      await sendTask(container);
+
+      expect(asked()).toMatchObject({
+        model: 'opus',
+        configDir: '/profiles/work',
+      });
     });
   });
 
@@ -12633,6 +12708,7 @@ describe('Chats composer memory & suggestions', () => {
   });
 
   it('starts the chat on the model the composer names, and remembers it', async () => {
+    stubSettings({});
     api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
     api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
     const { client } = makeClient();
@@ -12647,8 +12723,9 @@ describe('Chats composer memory & suggestions', () => {
         model: 'opus',
       }),
     });
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      lastModels: { claude: 'opus' },
+    expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
+      patch: { lastModels: { claude: 'opus' } },
+      expected: expect.anything(),
     });
   });
 
@@ -13050,8 +13127,9 @@ describe('Chats composer memory & suggestions', () => {
     // The map WITHOUT claude's entry — not merely "some write happened": the
     // stored word is what reaches the next run, so an unchanged `{claude:'1m'}`
     // is exactly the defect.
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      lastContextWindows: {},
+    expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
+      patch: { lastContextWindows: {} },
+      expected: expect.anything(),
     });
   });
 
@@ -13138,11 +13216,15 @@ describe('Chats composer memory & suggestions', () => {
 
     await pickSetting(container, 'Profile', 'work');
 
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      configDirs: { claude: '/profiles/work' },
+    expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
+      patch: { configDirs: { claude: '/profiles/work' } },
+      expected: expect.anything(),
     });
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      recentConfigDirs: { claude: ['/profiles/work', '/profiles/lab'] },
+    expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
+      patch: {
+        recentConfigDirs: { claude: ['/profiles/work', '/profiles/lab'] },
+      },
+      expected: expect.anything(),
     });
   });
 
@@ -13255,11 +13337,15 @@ describe('Chats composer memory & suggestions', () => {
     // PER AGENT, and two separate writes rather than one — the default and
     // the recents are two different questions (`chooseConfigDir` and
     // `rememberConfigDir`), each keyed under this composer's own CLI.
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      configDirs: { claude: '/profiles/work' },
+    expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
+      patch: { configDirs: { claude: '/profiles/work' } },
+      expected: expect.anything(),
     });
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      recentConfigDirs: { claude: ['/profiles/work', '/profiles/other'] },
+    expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
+      patch: {
+        recentConfigDirs: { claude: ['/profiles/work', '/profiles/other'] },
+      },
+      expected: expect.anything(),
     });
   });
 
@@ -13569,6 +13655,7 @@ describe('Chats composer memory & suggestions', () => {
     // levels must show no control at all rather than a disabled one. It used
     // to be a chip of its own and is now a labelled block of the model panel;
     // what is pinned here is unchanged either way.
+    stubSettings({});
     const { client } = makeClient();
     const container = await mount(client);
 
@@ -13579,8 +13666,9 @@ describe('Chats composer memory & suggestions', () => {
       'default effort',
     ]);
     await pickSetting(container, 'Effort', 'Ultracode');
-    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
-      lastEfforts: { claude: 'ultracode' },
+    expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
+      patch: { lastEfforts: { claude: 'ultracode' } },
+      expected: expect.anything(),
     });
 
     await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
@@ -29302,7 +29390,7 @@ describe('Chats — the sidebar groups threads into folders', () => {
   it('counts the chats a delete releases as the daemon does, not from the rows on show', async () => {
     api.listChats.mockResolvedValue([{ ...run1, groupId: 'g1' }]);
     groupApi.listRunGroups.mockResolvedValue([work]);
-    groupApi.getRunGroupRelease.mockResolvedValue({ runs: 3, projects: 0 });
+    groupApi.getRunGroupRelease.mockResolvedValue({ runs: 3 });
     const container = await mount(makeClient().client);
 
     await openMenu(container, 'Group options for Work');
@@ -29312,6 +29400,91 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(
       document.body.querySelector('[role="dialog"]')!.textContent,
     ).toContain('Its 3 chats are kept');
+  });
+
+  it('names no number a reopened confirmation has not read yet, whether the read is late or refused', async () => {
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    groupApi.getRunGroupRelease.mockResolvedValue({ runs: 0 });
+    const container = await mount(makeClient().client);
+    const dialogText = (): string =>
+      document.body.querySelector('[role="dialog"]')!.textContent ?? '';
+    const open = async (): Promise<void> => {
+      await openMenu(container, 'Group options for Work');
+      await clickText(container, 'Delete group');
+    };
+    await open();
+    expect(dialogText()).toContain('It holds no chats.');
+    await clickText(container, 'Cancel');
+
+    let refuse!: (error: Error) => void;
+    groupApi.getRunGroupRelease.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    await open();
+    expect(dialogText()).toContain('Its chats are kept');
+    await act(async () => {
+      refuse(new Error('daemon gone'));
+    });
+
+    expect(dialogText()).toContain('Its chats are kept');
+    expect(dialogText()).not.toContain('It holds no chats.');
+  });
+
+  it('shows a deleted group’s chat unpinned when it was read but not shown yet', async () => {
+    const shelved = (id: string, day: number): ChatRun => {
+      const at = new Date(Date.UTC(2026, 0, day)).toISOString();
+      return {
+        ...run1,
+        id,
+        title: id,
+        archivedAt: '2026-12-01T00:00:00.000Z',
+        createdAt: at,
+        lastActivityAt: at,
+      };
+    };
+    const recent = Array.from({ length: RUN_LIST_PAGE + 1 }, (_, n) =>
+      shelved(`chat-${n}`, 200 - n),
+    );
+    const waiting = {
+      ...shelved('waiting run', 1),
+      teamId: 'review-team',
+      groupId: 'g1',
+      pinnedPosition: 0,
+    };
+    api.listChats.mockImplementation(
+      (params?: { scope?: string; beforeId?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          params?.scope !== 'archived'
+            ? [run1]
+            : params.beforeId === undefined
+              ? recent
+              : [recent[RUN_LIST_PAGE]!],
+        ),
+    );
+    teamApi.listTeamRuns.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(params?.scope === 'archived' ? [waiting] : []),
+    );
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    const { client, fireGroupsChanged } = makeClient();
+    const container = await mount(client);
+    await pickScope(container, 'Archived only');
+    expect(container.textContent).not.toContain('waiting run');
+
+    groupApi.listRunGroups.mockResolvedValue([]);
+    await act(async () => {
+      fireGroupsChanged();
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="older-runs-load"]')!
+        .click();
+    });
+
+    expect(container.textContent).toContain('waiting run');
+    expect(container.querySelector('[aria-label="pinned"]')).toBeNull();
   });
 
   describe('a drag that does not end in a drop', () => {

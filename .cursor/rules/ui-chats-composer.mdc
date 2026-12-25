@@ -45,6 +45,7 @@ alwaysApply: false
 - Named new-chat setups: applying one seeds the new-chat screen and switches the branch; it sends nothing. Never fold them together with fast actions: doing so once deleted users' saved configurations.
 - Every configuration belongs to a project and is kept on its page, through the one `RunConfigPicker`. The editor refuses a draft with no listed project (`runConfigRefusal`).
 - One with no project is never deleted for it: it is bound to its folder's project by the daemon's rule, else listed under the gallery (`UnboundRunConfigs`). Deleting a project keeps its configurations and clears the id.
+- The per-CLI choices are edited one entry at a time through `useRememberedPicks`, on screen and in settings.json alike, a clearing included: a read that began before an edit has it applied again, and another device's entries stay.
 - A team target writes none of the per-CLI choices: a `null` through those setters deletes the remembered entry.
 - A branch refusal is a partial success: amber, through `composerNotice`, with no worktree redirect.
 - `chats/composer-values.ts` reads foreign settings strings; import it, never restate it.

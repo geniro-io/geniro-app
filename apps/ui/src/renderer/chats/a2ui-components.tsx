@@ -232,7 +232,7 @@ interface SurfaceRender {
   byId: ReadonlyMap<string, A2uiComponent>;
   touched: ReadonlySet<string>;
   touch: (pointers: readonly string[]) => void;
-  shows: (pointer: string, value: unknown) => void;
+  shows: (pointer: string, value: number) => void;
   inert: boolean;
   opensLink: (url: string) => boolean;
 }
@@ -252,9 +252,9 @@ export function SurfaceBody({
   opensLink?: (url: string) => boolean;
 }): React.JSX.Element {
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
-  const [shown, setShown] = useState<Record<string, unknown>>({});
+  const [shown, setShown] = useState<Record<string, number>>({});
   const shows = useLatestCallback(
-    (pointer: string, value: unknown): void =>
+    (pointer: string, value: number): void =>
       setShown((current) =>
         current[pointer] === value ? current : { ...current, [pointer]: value },
       ),
@@ -262,9 +262,9 @@ export function SurfaceBody({
   );
   const model = Object.entries(shown).reduce<unknown>(
     (next, [pointer, value]) =>
-      pointerGet(next, pointer) === undefined
-        ? pointerSet(next, pointer, value)
-        : next,
+      typeof pointerGet(next, pointer) === 'number'
+        ? next
+        : pointerSet(next, pointer, value),
     state.model,
   );
   const byId = new Map(
@@ -1006,7 +1006,7 @@ function SliderView({
   const label =
     component.label === undefined ? '' : resolveText(component.label, scope);
   const { shows } = render;
-  const unset = value === undefined ? pointer : null;
+  const unset = typeof value === 'number' ? null : pointer;
   useEffect(() => {
     if (unset !== null) {
       shows(unset, min);

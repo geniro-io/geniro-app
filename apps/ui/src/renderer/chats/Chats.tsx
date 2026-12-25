@@ -135,7 +135,7 @@ import {
 import { randomId } from '../random-id';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { rememberSetting, rewriteSetting, withEntry } from '../rewrite-setting';
+import { rewriteSetting } from '../rewrite-setting';
 import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
@@ -748,6 +748,7 @@ import {
   useQuestionAnswers,
 } from './use-question-answers';
 import { useQueueHandover } from './use-queue-handover';
+import { useRememberedPicks, withEntry } from './use-remembered-picks';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { failedRead } from './use-run-daemon-read';
@@ -1870,24 +1871,23 @@ export function Chats({
   const [cliDetections, setCliDetections] = useState<CliDetection[] | null>(
     null,
   );
-  // Per-CLI so switching agents restores that agent's model rather than
-  // carrying an alias the other CLI has never heard of.
-  const [models, setModels] = useState<Partial<Record<CliKind, string>>>({});
-  // Per-CLI for the same reason as models: the levels are one CLI's own
-  // vocabulary, and the other CLI has none at all.
-  const [efforts, setEfforts] = useState<Partial<Record<CliKind, string>>>({});
-  const [contextWindows, setContextWindows] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
+  // Per CLI, so switching agents restores that agent's own picks: models,
+  // levels, windows and profile folders are each one CLI's own vocabulary.
+  const {
+    picks: {
+      lastModels: models,
+      lastEfforts: efforts,
+      lastContextWindows: contextWindows,
+      lastModelParameters: modelParameters,
+      configDirs,
+      recentConfigDirs: recentConfigDirsByAgent,
+    },
+    edit: editPicks,
+    startRead: startPicksRead,
+  } = useRememberedPicks();
   const [autoCompactPercent, setAutoCompactPercent] = useState<number | null>(
     null,
   );
-  // The OTHER model settings, per CLI, as `{parameterId: value}`. Per CLI on
-  // the same terms as the two above, and opaque: which ids exist is the MODEL's
-  // answer, re-asked whenever it changes.
-  const [modelParameters, setModelParameters] = useState<
-    Partial<Record<CliKind, Record<string, string>>>
-  >({});
   // Machine capabilities — gates the plan option; reading pre-warms the probe.
   // Working directory for the NEXT new chat. Seeded from the last-used folder
   // (persisted in settings); each chat records its own cwd, so this is only the
@@ -1907,16 +1907,8 @@ export function Chats({
   // CLI's own is the normal state,
   // and like the folder above it is remembered only as the picker's default;
   // the run records its own at creation and can never change it afterwards.
-  // PER CLI, like `models`/`efforts` beside it: each keeps a different layout
-  // in its directory, so a claude profile is not a fact about codex's own.
-  const [configDirs, setConfigDirs] = useState<
-    Partial<Record<CliKind, string>>
-  >({});
   /** This composer's own default — the derived form every read site below uses. */
   const configDir = configDirs[agentKind] ?? null;
-  const [recentConfigDirsByAgent, setRecentConfigDirsByAgent] = useState<
-    Partial<Record<CliKind, string[]>>
-  >({});
   /** This composer's own recents — the derived form every read site below uses. */
   const recentConfigDirs = recentConfigDirsByAgent[agentKind] ?? [];
   /**
@@ -3078,18 +3070,9 @@ export function Chats({
   /** New-run model for one CLI — remembered per CLI, like the mode above. */
   const changeModel = useLatestCallback(
     (kind: CliKind, model: string | null): void => {
-      setModels((current) => {
-        const next = { ...current };
-        if (model === null) {
-          // Absent, not empty: "no entry" IS the CLI default, and an empty
-          // string would reach `--model` as a blank argument.
-          delete next[kind];
-        } else {
-          next[kind] = model;
-        }
-        rememberSetting('lastModels', (kept) => withEntry(kept, kind, model));
-        return next;
-      });
+      // Absent, not empty: "no entry" IS the CLI default, and an empty string
+      // would reach `--model` as a blank argument.
+      editPicks('lastModels', (kept) => withEntry(kept, kind, model));
       // A window size belongs to the MODEL that offered it: only some models
       // carry the axis at all, and those that do differ in what they list, so a
       // size remembered from the previous model is one the new one may simply
@@ -3098,32 +3081,12 @@ export function Chats({
       // created carrying a size the model declines — and the chip, reading the
       // new model's list, draws the default while the stored word is still what
       // gets sent.
-      setContextWindows((current) => {
-        if (current[kind] === undefined) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[kind];
-        rememberSetting('lastContextWindows', (kept) =>
-          withEntry(kept, kind, null),
-        );
-        return next;
-      });
+      editPicks('lastContextWindows', (kept) => withEntry(kept, kind, null));
       // The other model settings go the same way, and the case is sharper:
       // WHICH parameter ids exist at all is the model's own answer, so a value
       // kept across a model change names an axis the new model never
       // enumerated — sent on every turn, and for months on a team node.
-      setModelParameters((current) => {
-        if (current[kind] === undefined) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[kind];
-        rememberSetting('lastModelParameters', (kept) =>
-          withEntry(kept, kind, null),
-        );
-        return next;
-      });
+      editPicks('lastModelParameters', (kept) => withEntry(kept, kind, null));
     },
     [],
   );
@@ -3131,17 +3094,7 @@ export function Chats({
   /** New-run reasoning effort for one CLI — remembered per CLI, like the model. */
   const changeEffort = useLatestCallback(
     (kind: CliKind, effort: string | null): void => {
-      setEfforts((current) => {
-        const next = { ...current };
-        if (effort === null) {
-          // Absent, not empty — "no entry" IS the CLI default (no --effort).
-          delete next[kind];
-        } else {
-          next[kind] = effort;
-        }
-        rememberSetting('lastEfforts', (kept) => withEntry(kept, kind, effort));
-        return next;
-      });
+      editPicks('lastEfforts', (kept) => withEntry(kept, kind, effort));
     },
     [],
   );
@@ -3166,19 +3119,9 @@ export function Chats({
    */
   const changeContextWindow = useLatestCallback(
     (kind: CliKind, contextWindow: string | null): void => {
-      setContextWindows((current) => {
-        const next = { ...current };
-        if (contextWindow === null) {
-          // Absent, not empty — "no entry" IS the model's own window.
-          delete next[kind];
-        } else {
-          next[kind] = contextWindow;
-        }
-        rememberSetting('lastContextWindows', (kept) =>
-          withEntry(kept, kind, contextWindow),
-        );
-        return next;
-      });
+      editPicks('lastContextWindows', (kept) =>
+        withEntry(kept, kind, contextWindow),
+      );
     },
     [],
   );
@@ -3192,31 +3135,13 @@ export function Chats({
    */
   const changeModelParameter = useLatestCallback(
     (kind: CliKind, parameterId: string, value: string | null): void => {
-      setModelParameters((current) => {
-        const forKind = { ...(current[kind] ?? {}) };
-        if (value === null) {
-          // Absent, not empty — "no entry" IS whatever the model is already on.
-          delete forKind[parameterId];
-        } else {
-          forKind[parameterId] = value;
-        }
-        const next = { ...current };
-        if (Object.keys(forKind).length === 0) {
-          delete next[kind];
-        } else {
-          next[kind] = forKind;
-        }
-        rememberSetting('lastModelParameters', (kept) => {
-          const merged = withEntry(kept[kind] ?? {}, parameterId, value);
-          return withEntry(
-            kept,
-            kind,
-            Object.keys(merged).length === 0
-              ? null
-              : (merged as Record<string, string>),
-          );
-        });
-        return next;
+      editPicks('lastModelParameters', (kept) => {
+        const forKind = withEntry(kept[kind] ?? {}, parameterId, value);
+        return withEntry(
+          kept,
+          kind,
+          Object.keys(forKind).length === 0 ? null : forKind,
+        );
       });
     },
     [],
@@ -3775,10 +3700,7 @@ export function Chats({
   const [deletingGroup, setDeletingGroup] = useState<RunGroupDto | null>(null);
   const [deleteGroupBusy, setDeleteGroupBusy] = useState(false);
   const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
-  const [releasing, setReleasing] = useState<{
-    groupId: string;
-    runs: number;
-  } | null>(null);
+  const [releasedChats, setReleasedChats] = useState<number | null>(null);
   useEffect(() => {
     if (deletingGroup === null) {
       return;
@@ -3787,19 +3709,16 @@ export function Chats({
     void groupApi.getRunGroupRelease({ groupId: deletingGroup.id }).then(
       ({ runs: count }) => {
         if (live) {
-          setReleasing({ groupId: deletingGroup.id, runs: count });
+          setReleasedChats(count);
         }
       },
       () => undefined,
     );
     return () => {
       live = false;
+      setReleasedChats(null);
     };
   }, [deletingGroup, groupApi]);
-  const releasedChats =
-    releasing !== null && releasing.groupId === deletingGroup?.id
-      ? releasing.runs
-      : null;
 
   const confirmDeleteGroup = useLatestCallback(async (): Promise<void> => {
     const group = deletingGroup;
@@ -4554,15 +4473,16 @@ export function Chats({
     if (!active) {
       return;
     }
+    const takePicks = startPicksRead();
     void window.geniro.getSettings().then((s) => {
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
       setRunConfigsLoaded(true);
       setRecentFolders(s.recentFolders ?? []);
-      setRecentConfigDirsByAgent(s.recentConfigDirs ?? {});
+      takePicks(s, ['recentConfigDirs']);
       setConfigProfiles(s.configProfiles ?? []);
     });
-  }, [active]);
+  }, [active, startPicksRead]);
 
   /**
    * Delete the chats that have outstayed the archive retention the user set.
@@ -4623,21 +4543,21 @@ export function Chats({
   }, [chatApi, refreshRuns, isHosted]);
 
   useEffect(() => {
+    const takePicks = startPicksRead();
+    const folderPicksAtStart = folderPicks.current.started;
     const read = window.geniro.getSettings();
     const reveal = (): void => setSettingsRead(true);
     void read.then(reveal, reveal);
     void read.then((s) => {
-      setFolder(s.projectFolder);
-      const kept = composerMemory.project();
-      if (kept !== null && kept.folder !== s.projectFolder) {
-        setComposerProject(FOLDER_PROJECT);
+      if (folderPicks.current.started === folderPicksAtStart) {
+        setFolder(s.projectFolder);
+        const kept = composerMemory.project();
+        if (kept !== null && kept.folder !== s.projectFolder) {
+          setComposerProject(FOLDER_PROJECT);
+        }
+        setRecentFolders(s.recentFolders ?? []);
       }
-      setRecentFolders(s.recentFolders ?? []);
-      setConfigDirs((picked) => ({ ...s.configDirs, ...picked }));
-      setRecentConfigDirsByAgent((picked) => ({
-        ...s.recentConfigDirs,
-        ...picked,
-      }));
+      takePicks(s);
       setConfigProfiles(s.configProfiles ?? []);
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
@@ -4654,16 +4574,9 @@ export function Chats({
       ) {
         setApprovalMode(s.lastApprovalMode);
       }
-      setModels((picked) => ({ ...s.lastModels, ...picked }));
-      setEfforts((picked) => ({ ...s.lastEfforts, ...picked }));
-      setContextWindows((picked) => ({ ...s.lastContextWindows, ...picked }));
       if (!pickedHere.current.has('autoCompact')) {
         setAutoCompactPercent(s.lastAutoCompactPercent ?? null);
       }
-      setModelParameters((picked) => ({
-        ...s.lastModelParameters,
-        ...picked,
-      }));
     });
     // Which CLIs are actually on this machine. The picker used to offer every
     // known kind unconditionally, so an agent that is not installed — or whose
@@ -4682,6 +4595,7 @@ export function Chats({
     refreshGroups,
     isHosted,
     composerMemory,
+    startPicksRead,
   ]);
 
   useLayoutEffect(() => {
@@ -5670,32 +5584,21 @@ export function Chats({
    * calls this in the same tick as `changeTarget`, before that state update
    * has taken effect, so `agentKind` would still name the PREVIOUS target.
    *
-   * Functional `setState` throughout, for the same reason — this must not
-   * close over a `recentConfigDirsByAgent` snapshot that a sibling call in the
-   * same tick has already moved past.
+   * An edit of what is held, for the same reason — this must not close over a
+   * `recentConfigDirsByAgent` snapshot that a sibling call in the same tick
+   * has already moved past.
    */
   const rememberConfigDir = useLatestCallback(
     (agent: CliKind, chosen: string): void => {
-      setRecentConfigDirsByAgent((prev) => {
-        const current = prev[agent] ?? [];
-        if (current[0] === chosen) {
-          return prev;
-        }
-        const next = {
-          ...prev,
-          [agent]: [chosen, ...current.filter((p) => p !== chosen)].slice(0, 5),
-        };
-        rememberSetting('recentConfigDirs', (kept) =>
-          withEntry(
-            kept,
-            agent,
-            [chosen, ...(kept[agent] ?? []).filter((p) => p !== chosen)].slice(
-              0,
-              5,
-            ),
-          ),
-        );
-        return next;
+      editPicks('recentConfigDirs', (kept) => {
+        const recent = kept[agent] ?? [];
+        return recent[0] === chosen
+          ? kept
+          : withEntry(
+              kept,
+              agent,
+              [chosen, ...recent.filter((p) => p !== chosen)].slice(0, 5),
+            );
       });
     },
     [],
@@ -5716,16 +5619,7 @@ export function Chats({
    */
   const chooseConfigDir = useLatestCallback(
     (agent: CliKind, chosen: string | null): void => {
-      setConfigDirs((prev) => {
-        const next = { ...prev };
-        if (chosen === null) {
-          delete next[agent];
-        } else {
-          next[agent] = chosen;
-        }
-        rememberSetting('configDirs', (kept) => withEntry(kept, agent, chosen));
-        return next;
-      });
+      editPicks('configDirs', (kept) => withEntry(kept, agent, chosen));
       if (chosen !== null) {
         rememberConfigDir(agent, chosen);
       }
@@ -9389,22 +9283,13 @@ export function Chats({
 
   const rememberModelParameters = useLatestCallback(
     (kind: CliKind, parameters: Record<string, string>): void => {
-      setModelParameters((current) => {
-        const next = { ...current };
-        if (Object.keys(parameters).length === 0) {
-          delete next[kind];
-        } else {
-          next[kind] = parameters;
-        }
-        rememberSetting('lastModelParameters', (kept) =>
-          withEntry(
-            kept,
-            kind,
-            Object.keys(parameters).length === 0 ? null : parameters,
-          ),
-        );
-        return next;
-      });
+      editPicks('lastModelParameters', (kept) =>
+        withEntry(
+          kept,
+          kind,
+          Object.keys(parameters).length === 0 ? null : parameters,
+        ),
+      );
     },
     [],
   );

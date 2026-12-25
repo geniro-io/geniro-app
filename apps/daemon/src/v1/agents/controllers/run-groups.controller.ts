@@ -74,10 +74,9 @@ export class RunGroupsController {
   @Get(':groupId/release')
   @ApiOperation({ operationId: 'getRunGroupRelease' })
   @ZodResponse({ status: 200, type: RunGroupReleaseDto })
-  release(
-    @Param('groupId') groupId: string,
-  ): Promise<{ runs: number; projects: number }> {
-    return this.groups.releaseCountOf(groupId);
+  async release(@Param('groupId') groupId: string): Promise<{ runs: number }> {
+    const { runs } = await this.groups.releaseCountOf(groupId);
+    return { runs };
   }
 
   /**

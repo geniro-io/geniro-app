@@ -94,7 +94,6 @@ export class RunGroupReleaseDto extends createZodDto(
       .number()
       .int()
       .describe('Chats and team runs filed under the group'),
-    projects: z.number().int().describe('Projects bound to the group'),
   }),
 ) {}
 

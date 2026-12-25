@@ -1193,6 +1193,17 @@ export function applySettingsDeepPatch(
   return { ...current, ...patch, ...merged } as Settings;
 }
 
+/** What the new chat remembers per CLI, edited one CLI's entry at a time. */
+export const REMEMBERED_PICK_KEYS = [
+  'configDirs',
+  'recentConfigDirs',
+  'lastModels',
+  'lastEfforts',
+  'lastContextWindows',
+  'lastModelParameters',
+] as const satisfies readonly (keyof Settings)[];
+export type RememberedPickKey = (typeof REMEMBERED_PICK_KEYS)[number];
+
 /** Default settings written on first launch when no settings file exists. */
 export const DEFAULT_SETTINGS: Settings = {
   settingsVersion: 0,
@@ -2469,10 +2480,10 @@ export type TextEditorOutcome =
  * never touches Node or Electron directly — every privileged action is one of
  * these channels.
  */
-/** An agent's settings card's change, as its Apply hands it to main. */
+/** A change of settings that holds only while they are what its author read: an agent's settings card's Apply, or the app's own edit of a list or of a remembered pick. */
 export interface SettingsChange {
   patch: Partial<Settings>;
-  /** The value each patched key held on the card's "was" column. */
+  /** The value each patched key held when the change was drawn up. */
   expected: Partial<Settings>;
 }
 
@@ -2594,8 +2605,9 @@ export interface GeniroApi {
    */
   patchSettings(patch: SettingsDeepPatch): Promise<Settings>;
   /**
-   * An agent's settings card's Apply: write `patch` only while every key it
-   * touches still holds what the card showed (`expected`), in one write.
+   * Write `patch` only while every key it touches still holds what the change
+   * was made from (`expected`), in one write: an agent's settings card's Apply,
+   * and the app's own edits of the lists and picks several devices write.
    * Answers the settings revision after the write, or why nothing was written.
    */
   applySettingsChange(change: SettingsChange): Promise<SettingsChangeResult>;

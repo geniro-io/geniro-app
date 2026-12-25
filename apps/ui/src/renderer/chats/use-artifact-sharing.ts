@@ -91,6 +91,12 @@ export interface ArtifactSharing {
   /** This page's share — live, or waiting on sign-in — or null when it has none. */
   shareOf: (artifactId: string) => Share | null;
   /**
+   * Set while the run's list could not be read even once, so a null
+   * {@link shareOf} does not say the page has no link; `busy` while it is
+   * read again.
+   */
+  listUnread: { busy: boolean } | null;
+  /**
    * Share the page's newest version; resolves to the link (key in its
    * fragment), or null when the share waits on the user signing in to its
    * destination's CLI.
@@ -143,32 +149,34 @@ export function useArtifactSharing(
   const [shares, setShares] = useState<{
     runId: string | null;
     list: Share[];
-  }>({ runId, list: [] });
+    known: boolean;
+  }>({ runId, list: [], known: false });
   const [bump, setBump] = useState(0);
-  const [unread, setUnread] = useState(false);
-  const { attempt } = useReadAgain(unread);
+  const [unread, setUnread] = useState<{ busy: boolean } | null>(null);
+  const { attempt } = useReadAgain(unread !== null);
 
   useEffect(() => {
     if (api === null || runId === null) {
-      setShares({ runId, list: [] });
-      setUnread(false);
+      setShares({ runId, list: [], known: false });
+      setUnread(null);
       return;
     }
     let cancelled = false;
+    setUnread((was) => (was === null ? null : { busy: true }));
     void api
       .listShares({ runId })
       .then((answer) => {
         if (!cancelled) {
-          setShares({ runId, list: answer.shares });
-          setUnread(false);
+          setShares({ runId, list: answer.shares, known: true });
+          setUnread(null);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setShares((held) =>
-            held.runId === runId ? held : { runId, list: [] },
+            held.runId === runId ? held : { runId, list: [], known: false },
           );
-          setUnread(true);
+          setUnread({ busy: false });
         }
       });
     return () => {
@@ -188,6 +196,7 @@ export function useArtifactSharing(
   }, [client, runId]);
 
   const list = shares.runId === runId ? shares.list : [];
+  const listUnread = shares.runId === runId && !shares.known ? unread : null;
 
   const shareOf = useLatestCallback(
     (artifactId: string) =>
@@ -269,6 +278,7 @@ export function useArtifactSharing(
         ? null
         : {
             shareOf,
+            listUnread,
             share,
             link,
             revoke,
@@ -277,6 +287,16 @@ export function useArtifactSharing(
             refresh,
             signIn: isRemoteRuntime() ? null : api,
           },
-    [api, shareOf, share, link, revoke, panelOf, patchPanel, refresh],
+    [
+      api,
+      shareOf,
+      listUnread,
+      share,
+      link,
+      revoke,
+      panelOf,
+      patchPanel,
+      refresh,
+    ],
   );
 }

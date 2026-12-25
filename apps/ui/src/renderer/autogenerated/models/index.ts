@@ -20538,12 +20538,6 @@ export interface RunGroupReleaseDto {
      * @memberof RunGroupReleaseDto
      */
     runs: number;
-    /**
-     * Projects bound to the group
-     * @type {number}
-     * @memberof RunGroupReleaseDto
-     */
-    projects: number;
 }
 /**
  * 

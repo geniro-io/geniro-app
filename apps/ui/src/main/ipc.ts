@@ -519,9 +519,9 @@ export function registerIpc(
   );
 
   handle(IPC.getSettings, ALLOW_REMOTELY, () => readSettings());
-  // A settings card's Apply. Its patch is refused remotely by the same list as
-  // updateSettings, and written only while each patched field still holds what
-  // the card showed (`expected`).
+  // A settings card's Apply, and the app's own edits of shared lists and picks.
+  // The patch is refused remotely by the same list as updateSettings, and
+  // written only while each patched field still holds `expected`.
   const applySettingsChangeRemotePolicy: RemotePolicy = {
     remote: 'allow',
     refuseRemoteArgs: (args) => {

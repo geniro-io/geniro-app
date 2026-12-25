@@ -1618,7 +1618,11 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
 
     expect(count.textContent).toContain('0/5');
     expect(count.classList).toContain('shrink-0');
-    expect(standing.textContent).toContain('Needs you');
+    expect(
+      [...standing.querySelectorAll('span')].some(
+        (word) => word.textContent === 'Needs you',
+      ),
+    ).toBe(true);
   });
 
   it.each([
@@ -1645,12 +1649,13 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     },
   );
 
-  it.each<[number, boolean]>([
-    [176, true],
-    [206, false],
+  it.each<[number, boolean, number | null]>([
+    [176, true, null],
+    [190, false, null],
+    [190, true, 5],
   ])(
-    'on a status line %ipx wide draws the workplace as its glyph when its word would cut the state: %s',
-    (lineWidth, glyph) => {
+    'on a status line %ipx wide draws the workplace as its glyph when its word would cut the state: %s, with %s goals counted',
+    (lineWidth, glyph, counted) => {
       stubPhoneViewport();
       const widths = {
         clientWidth: { 'chat-header-status-line': lineWidth },
@@ -1679,6 +1684,11 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
             {...baseProps}
             status="needs-input"
             workplace="worktree"
+            proof={
+              counted === null
+                ? null
+                : { proven: 0, counted, state: 'waiting', line: '' }
+            }
           />,
         );
         const place = el.querySelector('[data-slot="thread-workplace"]')!;

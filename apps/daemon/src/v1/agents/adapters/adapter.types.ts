@@ -2285,6 +2285,9 @@ export interface TurnImage {
   mediaType: string;
 }
 
+/** What a later turn on a kept process says beside its message. */
+export type NextTurnExtras = Pick<AgentTurnInput, 'promptAside' | 'messageId'>;
+
 /**
  * A message the user sent while a turn was ALREADY running, for delivery into
  * that running turn rather than the next one.
@@ -3574,6 +3577,12 @@ export interface AgentTurnInput {
   /** The user's message text for this turn. */
   prompt: string;
   /**
+   * The id of the user's row this turn hands over, given to a CLI that keeps it
+   * beside the saved prompt, where {@link AgentAdapter.sessionHoldsMessage}
+   * finds it.
+   */
+  messageId?: string;
+  /**
    * Text the agent reads beside `prompt`, never inside it, for a prompt that
    * must stay as written: a slash command takes what follows it as arguments.
    */
@@ -4594,6 +4603,15 @@ export interface SessionResumableInput {
  * `unsaved` — it was never written, or saved no prompt.
  */
 export type SessionResumability = 'resumable' | 'prompt-missing' | 'unsaved';
+
+/** Which message {@link AgentAdapter.sessionHoldsMessage} is asked about. */
+export interface SessionHoldsMessageInput extends Omit<
+  SessionResumableInput,
+  'prompts'
+> {
+  /** The {@link AgentTurnInput.messageId} its turn was given. */
+  readonly messageId: string;
+}
 
 /**
  * Whether the conversation followed the run to its new profile.

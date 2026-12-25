@@ -2843,6 +2843,45 @@ describe('ItemDao (in-memory sqlite)', () => {
       );
     });
 
+    it('says whether an agent answered after a row, never counting the user, a failure or a call', async () => {
+      const at = (
+        seq: number,
+        kind: ItemKind,
+        role: string | null,
+        memberId: string | null = null,
+        inCall = '',
+      ): Promise<Item> =>
+        dao.create({
+          runId: 'run-a',
+          seq,
+          kind,
+          role,
+          memberId,
+          inCall,
+          payload: '{}',
+        });
+      const worked = (
+        after: number,
+        memberId: string | null = null,
+      ): Promise<boolean> => dao.agentWorkedAfter('run-a', memberId, after);
+      await at(0, 'message', 'user');
+      await at(1, 'error', null);
+      await at(2, 'turn_cancelled', null);
+      await at(3, 'system', null);
+      await at(4, 'message', 'assistant', 'lead', 'call-1');
+      expect(await worked(-1)).toBe(false);
+      expect(await worked(-1, 'lead')).toBe(false);
+
+      await at(5, 'message', 'assistant');
+      await at(6, 'tool_call', null, 'lead');
+      expect(await worked(4)).toBe(true);
+      expect(await worked(5)).toBe(false);
+      expect(await worked(5, 'lead')).toBe(true);
+      expect(await planOf(() => worked(4))).toMatch(
+        /^SEARCH i0 USING INDEX items_run_id_in_call_kind_seq_index /,
+      );
+    });
+
     it('reads the rail’s kinds through the (run, kind, seq) index and answers them in seq order', async () => {
       await insert('run-a', 0, 'message', '{"text":"a"}');
       await insert('run-a', 1, 'reasoning');

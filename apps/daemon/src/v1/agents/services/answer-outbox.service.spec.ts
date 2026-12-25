@@ -70,7 +70,7 @@ describe('AnswerOutbox', () => {
     await answers.notSent('run-1', ['card-1'], 'the folder is gone');
 
     expect(notSent.mock.calls).toEqual([
-      ['run-1', [], 'the folder is gone', 'Amber'],
+      ['run-1', [], 'the folder is gone', 'Amber', 'card-1'],
     ]);
     expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
   });
@@ -103,8 +103,9 @@ describe('AnswerOutbox', () => {
           [{ id: 'dock.png', mediaType: 'image/png' }],
           undefined,
           `What broke?: ${quote}\n(1 image attached)\nCopy?: ${quote}`,
+          'card-1',
         ],
-        ['run-1', [], undefined, 'Indigo'],
+        ['run-1', [], undefined, 'Indigo', 'card-2'],
       ]);
       expect(answers.takePictures('run-1', 'card-1')).toBeNull();
     },
@@ -133,7 +134,9 @@ describe('AnswerOutbox', () => {
     await outbox(profiles).reportLeftOver();
     await outbox(profiles).reportLeftOver();
 
-    expect(notSent.mock.calls).toEqual([['run-1', [], undefined, 'Amber']]);
+    expect(notSent.mock.calls).toEqual([
+      ['run-1', [], undefined, 'Amber', 'card-1'],
+    ]);
     expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
     expect(rows.get('run-2')!.undeliveredAnswers).toContain('Indigo');
   });

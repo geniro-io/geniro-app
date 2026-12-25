@@ -311,6 +311,8 @@ import {
   type ConversationSpend,
   readPolledSpendLedger,
 } from '../../agents/utils/polled-spend-ledger';
+import { showsPromptTaken } from '../../agents/utils/prompt-taken';
+import { reopenableSession } from '../../agents/utils/reopenable-session';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
@@ -337,6 +339,7 @@ import {
   readRestartContinuation,
   restartContinuationColumn,
   restartContinuationPrompt,
+  untakenMessageNote,
 } from '../../agents/utils/run-restart-continuation';
 import { CALLEE_INTERRUPTED_ERROR } from '../../agents/utils/run-state-folds';
 import {
@@ -383,6 +386,10 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../../agents/utils/unanswerable';
+import {
+  type UntakenMessage,
+  untakenMessage,
+} from '../../agents/utils/untaken-message';
 import {
   addUsage,
   carriesUsage,
@@ -879,6 +886,8 @@ interface RunContext {
    * the walk starts, because the route answers with that row.
    */
   seedPersisted: boolean;
+  /** {@link AgentTurnInput.messageId} of the seed; absent when no message of the user's opens the pass. */
+  seedMessageId?: string;
   /** Pictures that came with the seed — for the agents a trigger feeds. */
   seedImages: TurnImage[];
   /** The same pictures as the seed row's attachments, when this pass writes it. */
@@ -903,6 +912,8 @@ interface RestartPass {
   afterRegister?: () => void;
   /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
   trustedFolder?: string;
+  /** A message given to the lead again, its pictures kept off the pass's own row. */
+  again?: Pick<UntakenMessage, 'id' | 'images'> | null;
 }
 
 /** A user's message into a run a crash holds, carried by the pass that continues it. */
@@ -2238,6 +2249,13 @@ export class TeamExecutorService
         state.agentSessionId,
       ]),
     );
+    const leadMember = team.members.find(({ id }) => id === lead);
+    const untaken =
+      leadMember !== undefined &&
+      cutOff.has(leadMember.id) &&
+      !this.liveRuns.has(runId)
+        ? await this.untakenByLead(run, leadMember, sessionOf, em)
+        : null;
     const ownPrompt = async (memberId: string): Promise<string> => {
       const prompt = restartContinuationPrompt(record.cause, {
         working: cutOff.has(memberId) ? 'turn' : 'idle',
@@ -2246,6 +2264,7 @@ export class TeamExecutorService
         monitors: monitorsOf(memberId, null),
         commands: commandsOf(memberId, null),
         fresh: !sessionOf.get(memberId),
+        userMessage: memberId === lead ? untaken : null,
       });
       return sessionOf.get(memberId)
         ? prompt
@@ -2402,6 +2421,12 @@ export class TeamExecutorService
     };
     if (this.liveRuns.has(runId)) {
       if (leadTurn && lead !== null) {
+        if (untaken !== null) {
+          this.sessions.oweKeyNote(
+            nodeSessionKey(runId, lead),
+            untakenMessageNote(record.cause, untaken),
+          );
+        }
         owedNews(lead, null);
       }
       afterRegister();
@@ -2423,6 +2448,7 @@ export class TeamExecutorService
         await this.walkAgain(em, run, leadNote ?? '', [], continuing, {
           leadTurn,
           afterRegister,
+          again: untaken,
         });
         return { outcome: 'continued', item: null };
       }
@@ -2444,7 +2470,11 @@ export class TeamExecutorService
         leadNote === null ? message.text : `${leadNote}\n\n${message.text}`,
         message.images,
         null,
-        { leadTurn: true, afterRegister },
+        {
+          leadTurn: true,
+          afterRegister,
+          again: untaken,
+        },
         message.storedText ?? message.text,
         message.review,
         { resends: message.resends },
@@ -2456,6 +2486,66 @@ export class TeamExecutorService
       }
       throw err;
     }
+  }
+
+  /**
+   * The user's message a stop cut off before the lead read it, if any. A
+   * session of the lead's its CLI never saved is dropped on the way, from the
+   * run and from `sessionOf`, so the lead continues in a fresh one.
+   */
+  private async untakenByLead(
+    run: TeamRun,
+    lead: TeamMember,
+    sessionOf: Map<string, string | null>,
+    em: EntityManager,
+  ): Promise<UntakenMessage | null> {
+    const runner = await this.ownRunner(run.id, lead);
+    const stored = sessionOf.get(lead.id) ?? null;
+    const sessionId = await this.reopenableByLead(run, lead, stored, em);
+    if (stored !== null && sessionId === null) {
+      await this.nodeStateDao.clearSessionId(run.id, lead.id, em);
+      sessionOf.set(lead.id, null);
+    }
+    return untakenMessage(
+      {
+        itemDao: this.itemDao,
+        attachments: this.attachments,
+        adapter: this.adapterFor(runner.agent),
+      },
+      { runId: run.id, memberId: lead.id },
+      { sessionId, configDir: runner.configDir ?? null, cwd: run.cwd },
+      em,
+    );
+  }
+
+  /** {@link reopenableSession} of the lead's own conversation. */
+  private async reopenableByLead(
+    run: TeamRun,
+    lead: TeamMember,
+    sessionId: string | null,
+    em: EntityManager,
+  ): Promise<string | null> {
+    if (
+      sessionId === null ||
+      this.sessions.peek(nodeSessionKey(run.id, lead.id)) !== null
+    ) {
+      return sessionId;
+    }
+    const runner = await this.ownRunner(run.id, lead);
+    return reopenableSession(
+      { itemDao: this.itemDao, adapter: this.adapterFor(runner.agent) },
+      { runId: run.id, memberId: lead.id },
+      { sessionId, configDir: runner.configDir ?? null, cwd: run.cwd },
+      em,
+    );
+  }
+
+  /** A member as its own conversation runs it: its settings, or its pool member's. */
+  private async ownRunner(
+    runId: string,
+    node: TeamMember,
+  ): Promise<TeamMember> {
+    return poolMemberNode(node, await this.ownPoolMember(runId, node)) ?? node;
   }
 
   /**
@@ -2909,6 +2999,7 @@ export class TeamExecutorService
         nodeWindows: new Map(),
         callSeed: null,
         seedPersisted: false,
+        seedMessageId: randomUUID(),
         seedImages: seed.turnImages,
         seedAttachments: seed.stored,
       },
@@ -4210,6 +4301,19 @@ export class TeamExecutorService
     // how its last call ended.
     const lead = triggerMemberId(team);
     const leadTurn = restart?.leadTurn !== false;
+    const leadMember = team.members.find(({ id }) => id === lead);
+    if (
+      leadTurn &&
+      leadMember !== undefined &&
+      (await this.reopenableByLead(
+        run,
+        leadMember,
+        resumeSessions.get(leadMember.id) ?? null,
+        em,
+      )) === null
+    ) {
+      resumeSessions.delete(leadMember.id);
+    }
     const hasRow = new Set(states.map((state) => state.memberId));
     for (const node of team.members) {
       if ((node.id !== lead || !leadTurn) && hasRow.has(node.id)) {
@@ -4270,7 +4374,11 @@ export class TeamExecutorService
         nodeWindows,
         callSeed,
         seedPersisted: true,
-        seedImages: turnImages,
+        seedMessageId: seedRow === null ? item.id : restart?.again?.id,
+        seedImages: [
+          ...this.storeImages(run.id, restart?.again?.images ?? []).turnImages,
+          ...turnImages,
+        ],
         seedAttachments: [],
         ...(restart !== undefined ? { restart } : {}),
       },
@@ -7216,6 +7324,7 @@ export class TeamExecutorService
       kind: ItemKind,
       role: string | null,
       payload: unknown,
+      id?: string,
     ): Promise<ItemWire> =>
       this.persist(
         em,
@@ -7225,6 +7334,8 @@ export class TeamExecutorService
         kind,
         role,
         payload,
+        undefined,
+        id,
       );
 
     /**
@@ -8304,6 +8415,8 @@ export class TeamExecutorService
       extras: {
         resumeSessionId?: string | null;
         images?: TurnImage[];
+        /** {@link AgentTurnInput.messageId} of the user's message it opens with. */
+        messageId?: string;
         poolMember?: number;
         compaction?: boolean;
         /** The user's own `/compact`, when `compaction` carries it out. */
@@ -9144,6 +9257,9 @@ export class TeamExecutorService
             .join('\n\n'),
         ),
         ...(extras.images?.length ? { images: extras.images } : {}),
+        ...(extras.messageId === undefined
+          ? {}
+          : { messageId: extras.messageId }),
         ...(trustedFolder !== undefined ? { trustedFolder } : {}),
         cwd: turnCwd,
         model: node.model ?? null,
@@ -9251,16 +9367,7 @@ export class TeamExecutorService
         });
       };
       const onEvent = (event: AgentEvent): void => {
-        const promptTaken =
-          event.parentToolUseId === undefined &&
-          (event.type === 'text' ||
-            event.type === 'text_delta' ||
-            event.type === 'reasoning' ||
-            event.type === 'reasoning_delta' ||
-            event.type === 'thinking_progress' ||
-            event.type === 'tool_compose' ||
-            event.type === 'tool_call' ||
-            event.type === 'turn_complete');
+        const promptTaken = showsPromptTaken(event);
         if (promptTaken && callContext !== undefined && !extras.compaction) {
           this.callBroker.confirmWakingMessages(runId, callContext.callId);
         }
@@ -11364,6 +11471,7 @@ export class TeamExecutorService
       extras: {
         resumeSessionId?: string | null;
         images?: TurnImage[];
+        messageId?: string;
         trustedFolder?: string;
         carried?: ReadonlySet<string>;
       },
@@ -11434,6 +11542,7 @@ export class TeamExecutorService
       extras: {
         resumeSessionId?: string | null;
         images?: TurnImage[];
+        messageId?: string;
         trustedFolder?: string;
         onPromptTaken?: () => void;
         /** The results `prompt` hands over, as `WakeResults` names them. */
@@ -11820,7 +11929,9 @@ export class TeamExecutorService
           // An earlier pass of this run left this member a conversation; a
           // follow-up's pass carries it on rather than starting it over.
           resumeSessionId: resumeSessions.get(node.id) ?? null,
-          images: node.id === run.lead ? run.seedImages : [],
+          ...(node.id === run.lead
+            ? { images: run.seedImages, messageId: run.seedMessageId }
+            : {}),
           ...(run.restart?.trustedFolder !== undefined
             ? { trustedFolder: run.restart.trustedFolder }
             : {}),
@@ -14122,6 +14233,7 @@ export class TeamExecutorService
           'message',
           'user',
           messagePayload({ text: seedPrompt }, run.seedAttachments),
+          run.seedMessageId,
         );
       });
     }
@@ -14229,6 +14341,7 @@ export class TeamExecutorService
     role: string | null,
     payload: unknown,
     createdAt?: Date,
+    id?: string,
   ): Promise<ItemWire> {
     return persistItemAndEmit(
       {
@@ -14248,6 +14361,7 @@ export class TeamExecutorService
           ? withCompactionTurnMark(kind, role, payload)
           : payload,
         createdAt,
+        ...(id === undefined ? {} : { id }),
       },
     );
   }

@@ -94,7 +94,8 @@ export function codexThreadHistory(
 
 /**
  * The text of every user message a `thread/read` result read with its turns
- * holds, oldest first, or null when it names no thread.
+ * holds, oldest first, empty for pictures alone, or null when it names no
+ * thread.
  */
 export function codexThreadUserTexts(result: unknown): string[] | null {
   const thread = asRecord(asRecord(result)?.thread);
@@ -104,9 +105,29 @@ export function codexThreadUserTexts(result: unknown): string[] | null {
   return asArray(thread.turns).flatMap((turn) =>
     asArray(asRecord(turn)?.items).flatMap((entry) => {
       const item = readCodexItem(entry);
-      const text =
-        item?.type === 'userMessage' ? userMessageText(item.record) : '';
-      return text === '' ? [] : [text];
+      if (item?.type !== 'userMessage') {
+        return [];
+      }
+      const text = userMessageText(item.record);
+      const pictured = asArray(item.record.content).some(
+        (input) => asString(asRecord(input)?.type) === 'localImage',
+      );
+      return text === '' && !pictured ? [] : [text];
+    }),
+  );
+}
+
+/**
+ * The `clientUserMessageId` each of those messages was started with, which
+ * the thread keeps as its `clientId` (0.177.4).
+ */
+export function codexThreadMessageIds(result: unknown): string[] {
+  return asArray(asRecord(asRecord(result)?.thread)?.turns).flatMap((turn) =>
+    asArray(asRecord(turn)?.items).flatMap((entry) => {
+      const item = readCodexItem(entry);
+      return item?.type === 'userMessage'
+        ? (asString(item.record.clientId) ?? [])
+        : [];
     }),
   );
 }

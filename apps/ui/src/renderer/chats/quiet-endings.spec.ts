@@ -121,6 +121,16 @@ describe('withQuietEndings', () => {
     expect(withQuietEndings(rows)).toBe(rows);
   });
 
+  it('adds none for a call an update cut off again, which its own row says and its caller is told', () => {
+    const rows = [
+      ended(
+        "CALLEE_FAILED[daemon_restart]: the daemon stopped again (the app was updated) while this call was being continued after an earlier restart — its conversation survives: thread: 'call-2' continues it instead of starting over",
+      ),
+    ];
+
+    expect(withQuietEndings(rows)).toBe(rows);
+  });
+
   it('still adds one for a stop, which the caller’s own cancel_agent counts as collecting', () => {
     const laid = withQuietEndings([
       ended(STOPPED),

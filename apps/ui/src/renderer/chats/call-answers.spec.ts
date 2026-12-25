@@ -348,3 +348,40 @@ describe('pairCallAnswers — an ending its caller was told and then woken for',
     expect(pairCallAnswers([woke([ending])])).toBe(NO_CALL_ANSWER_PAIRS);
   });
 });
+
+describe('pairCallAnswers — a wake for a call that failed', () => {
+  const woke = (callId: string) =>
+    row(`woke-${callId}`, 3, 'system', {
+      wake: [
+        { callId, callee: 'Builder', reason: 'finished', status: 'failed' },
+      ],
+    });
+  const failed = (callId: string, error: string) =>
+    row(`result-${callId}`, 2, 'call_result', {
+      callId,
+      status: 'error',
+      error,
+    });
+
+  it('repeats the call’s own row when an update cut the call off again', () => {
+    const pairs = pairCallAnswers([
+      woke('call-1'),
+      failed(
+        'call-1',
+        "CALLEE_FAILED[daemon_restart]: the daemon stopped again (the app was updated) while this call was being continued after an earlier restart — its conversation survives: thread: 'call-1' continues it instead of starting over",
+      ),
+    ]);
+    expect([...pairs.repeatedEndings]).toEqual([
+      callEventKey('woke-call-1', 'call-1'),
+    ]);
+  });
+
+  it('keeps its card when the call failed for a reason of its own', () => {
+    expect(
+      pairCallAnswers([
+        failed('call-1', 'CALLEE_FAILED[crashed]: claude exited with code 1'),
+        woke('call-1'),
+      ]),
+    ).toBe(NO_CALL_ANSWER_PAIRS);
+  });
+});

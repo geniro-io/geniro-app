@@ -5,6 +5,7 @@ import {
   type AgentCallEvent,
   readAgentCallEvents,
 } from './agent-event-payload';
+import { wasCutOffAgain } from './call-error';
 import { geniroToolOf } from './geniro-tool';
 import { payloadString } from './transcript-payload';
 
@@ -36,7 +37,7 @@ export interface CallAnswerPairs {
   passedOn: ReadonlySet<string>;
   /**
    * The woken 'finished' events (by `callEventKey`) whose same ending an earlier
-   * row already shows in full.
+   * row, or the call's own, already shows in full.
    */
   repeatedEndings: ReadonlySet<string>;
 }
@@ -161,7 +162,8 @@ function markOrphaned(
  * in the same conversation.
  *
  * A caller told mid-turn that a call finished is woken for it too when it ends
- * its turn without collecting: that wake is marked as repeating the ending.
+ * its turn without collecting: that wake is marked as repeating the ending. So
+ * is a wake for a call a restart cut off again, which the call's own row says.
  */
 export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   const open = new Map<string, OpenQuestion>();
@@ -173,6 +175,7 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   const passedOn = new Set<string>();
   const shownEndings = new Set<string>();
   const repeatedEndings = new Set<string>();
+  const cutOffAgain = new Set<string>();
   for (const item of [...rows].sort((a, b) => a.seq - b.seq)) {
     if (item.kind === 'system') {
       const orphan = orphanOf(item);
@@ -189,7 +192,11 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
       }
       for (const event of finishedEventsOf(item)) {
         const ending = endingOf(event);
-        if (event.delivery === 'woke' && shownEndings.has(ending)) {
+        if (
+          event.delivery === 'woke' &&
+          (shownEndings.has(ending) ||
+            (event.status === 'failed' && cutOffAgain.has(event.callId)))
+        ) {
           repeatedEndings.add(callEventKey(item.id, event.callId));
         }
         shownEndings.add(ending);
@@ -234,6 +241,12 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
     }
     const callId = payloadString(item.payload, 'callId');
     if (callId === null) {
+      continue;
+    }
+    if (item.kind === 'call_result') {
+      if (wasCutOffAgain(payloadString(item.payload, 'error'))) {
+        cutOffAgain.add(callId);
+      }
       continue;
     }
     if (item.kind === 'call_question') {

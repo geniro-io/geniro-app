@@ -152,6 +152,12 @@ function failedLine(
   }
 }
 
+/** Whether an update or a restart cut the call off a second time, which its caller is told in the message that continues it. */
+export function wasCutOffAgain(error: string | null): boolean {
+  const { failureClass, reason } = partsOf(error ?? '');
+  return failureClass === 'daemon_restart' && DAEMON_STOPPED_AGAIN.test(reason);
+}
+
 /** The words a reason has of its own, or null when its message is the best there is. */
 function plainLineOf({
   code,

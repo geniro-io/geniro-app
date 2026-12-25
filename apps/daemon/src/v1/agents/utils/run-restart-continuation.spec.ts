@@ -32,6 +32,7 @@ const failed: RestartContinuationFailedCall = {
   callerConversationId: null,
   calleeMemberId: 'writer',
   again: true,
+  resumable: true,
 };
 
 const monitor: RestartContinuationMonitor = {
@@ -205,6 +206,7 @@ describe('readRestartContinuation', () => {
           callerConversationId: null,
           calleeMemberId: 'poet',
           again: false,
+          resumable: false,
         },
       ],
       monitors: [],
@@ -549,13 +551,13 @@ describe('restartContinuationPrompt', () => {
         working: 'idle',
         calls: [],
         failedCalls: [
-          { callId: 'call-2', callee: 'writer', again: true },
+          { callId: 'call-2', callee: 'writer', again: true, resumable: true },
           { callId: 'call-5', callee: 'critic', again: false },
         ],
         monitors: [],
       }),
     ).toBe(
-      '[geniro] The daemon was restarted while you were waiting. Failed and not continued: call-2 (writer) — the daemon stopped again while it was being continued after an earlier restart; call-5 (critic) — it could not be continued. Their work is unfinished — take it over or call again.',
+      "[geniro] The daemon was restarted while you were waiting. Failed and not continued: call-2 (writer) — the daemon stopped again while it was being continued after an earlier restart, and thread: 'call-2' goes on with its conversation; call-5 (critic) — it could not be continued. Their work is unfinished — take it over or call again.",
     );
   });
 

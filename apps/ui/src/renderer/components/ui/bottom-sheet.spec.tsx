@@ -87,6 +87,32 @@ describe('BottomSheet', () => {
   });
 });
 
+describe('BottomSheet — a selection dragged out of it', () => {
+  it('keeps the sheet and what was typed in it', () => {
+    const onClose = vi.fn();
+    render(
+      <BottomSheet open onClose={onClose} title="Rename">
+        <input aria-label="Name" defaultValue="typed" />
+      </BottomSheet>,
+    );
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"]',
+    )!;
+
+    act(() => {
+      sheet
+        .querySelector('input')!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      sheet
+        .querySelector('div[aria-hidden="true"]')!
+        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe('BottomSheet — a pick that closes it', () => {
   it('lets the first Back after the pick close the page under it', async () => {
     history.replaceState(null, '');

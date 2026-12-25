@@ -59,7 +59,7 @@ function render(
         compact={compact}
         agent={agent}
         profiles={profiles}
-        onChange={(next) => changes.push(next)}
+        onChange={(_id, edit) => changes.push(edit(profiles))}
         onPickDirectory={pick}
       />,
     );
@@ -161,7 +161,7 @@ describe('ConfigProfileList', () => {
       'claude',
       [],
       async () => '/tmp/.work-profile',
-      (next) => changes.push(next),
+      (_id, edit) => changes.push(edit([])),
     );
     expect(changes).toEqual([
       [
@@ -177,7 +177,7 @@ describe('ConfigProfileList', () => {
       'claude',
       listed,
       async () => '/tmp/.work-profile',
-      (next) => changes.push(next),
+      (_id, edit) => changes.push(edit(listed)),
     );
     expect(changes).toHaveLength(1);
   });
@@ -359,7 +359,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
           installed={auth.installed ?? true}
           agent="claude"
           profiles={profiles}
-          onChange={(next) => changes.push(next)}
+          onChange={(_id, edit) => changes.push(edit(profiles))}
           onPickDirectory={async () => null}
           {...(withHandlers
             ? {

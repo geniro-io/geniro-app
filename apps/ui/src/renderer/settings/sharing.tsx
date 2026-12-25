@@ -509,6 +509,7 @@ export function Sharing({
     setSharing(next);
     return settingsSave
       .track(
+        ['sharing'],
         () => window.geniro.updateSettings({ sharing: next }),
         () => {
           void save(next);

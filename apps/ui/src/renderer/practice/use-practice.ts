@@ -12,7 +12,7 @@ import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { rewriteRunConfigs } from '../projects/use-run-config-sources';
+import { rewriteSetting } from '../rewrite-setting';
 import {
   announceTeamsChanged,
   overlayWrites,
@@ -410,7 +410,7 @@ export function usePractice(
             readRunConfigs: async () =>
               (await window.geniro.getSettings()).runConfigs ?? [],
             writeRunConfigs: async (edit) => {
-              await rewriteRunConfigs(edit);
+              await rewriteSetting('runConfigs', edit);
             },
           },
     [apis],

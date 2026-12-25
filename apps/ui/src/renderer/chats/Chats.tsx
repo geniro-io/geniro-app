@@ -374,6 +374,7 @@ import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
 import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
+import { stopMonitor } from './monitor-stop';
 import {
   NewChatButton,
   pickSavedConfiguration,
@@ -453,6 +454,7 @@ import {
   withSubsetOrder,
 } from './run-config';
 import { RunConfigPicker, SavedConfigurations } from './run-config-picker';
+import { achievedGoalsKey } from './run-goals';
 import {
   previewSectionRuns,
   runGroupSections,
@@ -11071,6 +11073,7 @@ export function Chats({
     arrived.userSeq,
     arrived.agentSeq,
     arrived.eventSeq,
+    achievedGoalsKey(activeRun?.goals ?? []),
   );
   /**
    * The pages this run published, read from the DAEMON — a fold over `items`
@@ -11216,32 +11219,19 @@ export function Chats({
     [activeRunId, setError, stopShell],
   );
 
-  /** Stop one monitor from the shelf, as the processes popup's Stop does. */
+  /** Stop one monitor from the shelf, as the processes popup's Stop does; its row says a refusal. */
   const handleStopMonitor = useLatestCallback(
     async (monitor: OpenMonitor): Promise<void> => {
       if (activeRunId === null) {
         return;
       }
-      setError(null);
       try {
-        const answer = await chatApi.stopDetachedProcesses({
-          runId: activeRunId,
-          stopDetachedProcessesDto: { monitorIds: [monitor.id] },
-        });
-        if (!answer.stoppedMonitorIds.includes(monitor.id)) {
-          setError(`${monitor.description}: the monitor could not be stopped`);
-        }
-      } catch (err) {
-        setError(
-          stripFailureOf(err, {
-            action: `stop the monitor "${monitor.description}"`,
-          }),
-        );
+        await stopMonitor(chatApi, activeRunId, monitor);
       } finally {
         refreshRunState();
       }
     },
-    [activeRunId, chatApi, refreshRunState, setError],
+    [activeRunId, chatApi, refreshRunState],
   );
 
   const tellStoppedMonitor = useLatestCallback(
@@ -12739,7 +12729,7 @@ export function Chats({
     shell: openShell,
     open: setOpenShell,
     stop: stopOpenShell,
-  } = useOpenShell(liveShellIds, transcriptShells);
+  } = useOpenShell(activeRunId, liveShellIds, transcriptShells);
   const detailSubagent = useMemo(
     (): SubagentBlockEntry | null =>
       detailSubagentId === null

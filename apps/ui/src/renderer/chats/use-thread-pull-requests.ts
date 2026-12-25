@@ -186,14 +186,17 @@ export function useThreadPullRequests(
     void read(refs);
   }, [refs, read]);
 
-  const notFound = refs
-    .filter((ref) => byKey.get(keyOf(ref))?.unread === 'not-found')
+  const unasked = refs
+    .filter((ref) => {
+      const unread = byKey.get(keyOf(ref))?.unread;
+      return unread === 'not-found' || unread === 'too-many';
+    })
     .map(keyOf)
     .join('\n');
   const polled = useMemo(() => {
-    const skipped = new Set(notFound.split('\n'));
+    const skipped = new Set(unasked.split('\n'));
     return refs.filter((ref) => !skipped.has(keyOf(ref)));
-  }, [refs, notFound]);
+  }, [refs, unasked]);
 
   useEffect(() => {
     // Returning to the window is when the answer may have changed: a pull

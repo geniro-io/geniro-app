@@ -80,6 +80,27 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('useRunProcesses', () => {
+  it('gives the daemon’s own sentence when the read is refused, never its route or JSON', async () => {
+    render(
+      {
+        chats: {
+          readRunProcesses: vi.fn(async () => {
+            throw new Error(
+              'daemon GET /v1/chats/run-1/processes failed (500): {"code":"PS_FAILED","message":"The process table could not be read"}',
+            );
+          }),
+        },
+      } as unknown as DaemonApis,
+      'run-1',
+      true,
+    );
+    await flush();
+
+    expect(seen?.error).toBe(
+      'Could not read this thread’s processes — The process table could not be read',
+    );
+  });
+
   it('reports a monitor the daemon did not stop as a partial stop', async () => {
     const stop = vi.fn(async () => ({
       stoppedPids: [500],

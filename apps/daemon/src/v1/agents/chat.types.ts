@@ -18,7 +18,7 @@ import {
 } from '../runs/runs.types';
 import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
-import { hasHiddenText } from './utils/hidden-text';
+import { hasHiddenText, withoutHiddenText } from './utils/hidden-text';
 import type {
   ManagedCommandOptions,
   ManagedCommandResult,
@@ -7274,10 +7274,7 @@ export type ReviewCommentsWire = z.infer<typeof ReviewCommentsWireSchema>;
 
 const ReviewCommentTextSchema = z
   .string()
-  .refine(
-    (text) => !hasHiddenText(text, true),
-    'holds a control or format character',
-  );
+  .overwrite((text) => withoutHiddenText(text, true));
 
 const ReviewCommentPlaceSchema = z
   .string()
@@ -7313,13 +7310,7 @@ export type ReviewCommentEdit = z.infer<typeof ReviewCommentEditSchema>;
 
 export const ReviewSendSchema = z.object({
   clientMessageId: z.string().min(1).max(200),
-  note: z
-    .string()
-    .max(REVIEW_NOTE_MAX_CHARS)
-    .refine(
-      (text) => !hasHiddenText(text, true),
-      'holds a control or format character',
-    )
+  note: ReviewCommentTextSchema.max(REVIEW_NOTE_MAX_CHARS)
     .nullable()
     .optional(),
   outdated: z

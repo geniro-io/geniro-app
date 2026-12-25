@@ -142,6 +142,7 @@ export function ThreadTimeline({
           layout="inline"
           data-slot="timeline-error"
           what="the timeline"
+          onRetry={timeline.retry}
         />
       ) : timeline.status !== 'ready' ? (
         <div

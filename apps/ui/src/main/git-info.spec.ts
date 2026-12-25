@@ -102,6 +102,32 @@ describe('readGitInfo', () => {
     });
   });
 
+  it('names, switches to and pulls a branch that shares its name with a tag', async () => {
+    initRepo();
+    run(['branch', 'release']);
+    run(['tag', 'release']);
+
+    expect((await readGitInfo(dir)).branches).toEqual(['main', 'release']);
+    expect(await switchBranch(dir, 'release')).toEqual({
+      ok: true,
+      branch: 'release',
+      error: null,
+      dirty: false,
+      worktree: null,
+    });
+    expect((await readGitInfo(dir)).branch).toBe('release');
+    expect((await pullBranch(dir)).error).toBe(
+      'release has no remote branch to pull from',
+    );
+  });
+
+  it('names no branch on a detached HEAD', async () => {
+    initRepo();
+    run(['checkout', '-q', '--detach']);
+
+    expect((await readGitInfo(dir)).branch).toBeNull();
+  });
+
   it('reports the current branch, every local branch, and a clean tree', async () => {
     initRepo();
     run(['branch', 'feat/chips']);
@@ -1046,6 +1072,44 @@ describe('carryChangesToBranch', () => {
     expect(status).toContain('README.md');
     expect(status).toContain('NEW.md');
     expect(run(['stash', 'list'])).toBe('');
+  });
+
+  it('keeps what was staged staged, beside what was not', async () => {
+    initRepo();
+    run(['branch', 'dev']);
+    writeFileSync(join(dir, 'README.md'), 'staged\n');
+    run(['add', 'README.md']);
+    writeFileSync(join(dir, 'README.md'), 'staged\nand more\n');
+    writeFileSync(join(dir, 'NEW.md'), 'staged too\n');
+    run(['add', 'NEW.md']);
+
+    expect((await carryChangesToBranch(dir, 'dev')).ok).toBe(true);
+
+    expect(run(['status', '--porcelain']).split('\n')).toEqual([
+      'A  NEW.md',
+      'MM README.md',
+    ]);
+    expect(run(['show', ':README.md'])).toBe('staged');
+    expect(run(['stash', 'list'])).toBe('');
+  });
+
+  it('brings the files back unstaged when the staged half will not go back', async () => {
+    initRepo();
+    writeFileSync(join(dir, 'README.md'), 'one\ntwo\nthree\nfour\n');
+    run(['commit', '-q', '-am', 'lines']);
+    run(['checkout', '-q', '-b', 'dev']);
+    writeFileSync(join(dir, 'README.md'), 'one\ntwo\nthree\nfour on dev\n');
+    run(['commit', '-q', '-am', 'dev edit']);
+    run(['checkout', '-q', 'main']);
+    writeFileSync(join(dir, 'README.md'), 'one here\ntwo\nthree\nfour\n');
+    run(['add', 'README.md']);
+
+    const result = await carryChangesToBranch(dir, 'dev');
+
+    expect(result.stashLeft).toBeNull();
+    expect(run(['stash', 'list'])).toBe('');
+    expect(run(['show', 'HEAD:README.md'])).toContain('four on dev');
+    expect(run(['diff', 'HEAD', '--', 'README.md'])).toContain('+one here');
   });
 
   it('switches a clean tree without stashing anything', async () => {

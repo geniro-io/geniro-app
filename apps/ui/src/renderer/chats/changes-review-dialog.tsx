@@ -94,7 +94,11 @@ import {
   rootFiguresOf,
 } from './use-changes-source';
 import { usePullRequestChanges } from './use-pull-request-changes';
-import type { ReviewComment, ReviewController } from './use-review-comments';
+import {
+  REVIEW_MAX_COMMENTS,
+  type ReviewComment,
+  type ReviewController,
+} from './use-review-comments';
 import { failedRead } from './use-run-daemon-read';
 
 type HostName = ReturnType<typeof hostNameOf>;
@@ -130,15 +134,16 @@ function reviewFile(
   group: string,
   folder: string,
   change: GitChange,
+  besideTracked: boolean,
   pullRequest: string | null = null,
   host: HostName | null = null,
 ): ReviewFile {
   const id = `${folder}\0${change.path}`;
   return {
-    key: `${id}\0${change.status}`,
+    key: besideTracked ? `${id}\0untracked` : id,
     folder,
     change,
-    bodyKey: `review-viewed:${id}\0${textHash(change.diff ?? '')}`,
+    bodyKey: `review-viewed:${id}\0${textHash(change.diff ?? change.stamp ?? '')}`,
     anyKey: `review-viewed-any:${id}`,
     host,
     group,
@@ -153,6 +158,11 @@ function groupsOf(
   return plan.roots.map((root) => {
     if (root.kind === 'folder' || root.local !== null) {
       const reading = root.kind === 'folder' ? root.reading : root.local!;
+      const tracked = new Set(
+        reading.changes.flatMap(({ status, path }) =>
+          status === 'untracked' ? [] : [path],
+        ),
+      );
       return {
         key: root.key,
         root,
@@ -162,6 +172,7 @@ function groupsOf(
               root.key,
               reading.folder,
               change,
+              change.status === 'untracked' && tracked.has(change.path),
               root.kind === 'pull-request'
                 ? pullRequestKey(root.result.ref)
                 : null,
@@ -181,7 +192,7 @@ function groupsOf(
       root,
       files: inTreeOrder(
         (answer?.changes ?? []).map((change) =>
-          reviewFile(root.key, folder, change, key, host),
+          reviewFile(root.key, folder, change, false, key, host),
         ),
       ),
       host,
@@ -540,8 +551,8 @@ function ReviewScreen({
   const viewedOf = (file: ReviewFile): boolean =>
     flags.get(file.bodyKey) === true;
   const setViewed = (file: ReviewFile, viewed: boolean): void => {
-    flags.set(file.bodyKey, viewed);
-    flags.set(file.anyKey, viewed);
+    flags.set(file.bodyKey, viewed ? true : null);
+    flags.set(file.anyKey, viewed ? true : null);
     flags.set(`${FILE_OPEN_FLAG}${file.key}`, null);
   };
   const viewedCount = files.filter(viewedOf).length;
@@ -627,9 +638,10 @@ function ReviewScreen({
   const drafts = review.comments.filter(
     (comment) => comment.status === 'draft',
   );
+  const nextReview = drafts.slice(0, REVIEW_MAX_COMMENTS);
   const outdatedDrafts = async (): Promise<string[]> => {
     const checked = await Promise.all(
-      drafts.map(async (draft) => {
+      nextReview.map(async (draft) => {
         if (draft.side === 'file') {
           return false;
         }
@@ -643,7 +655,7 @@ function ReviewScreen({
             );
       }),
     );
-    return drafts.filter((_, index) => checked[index]).map(({ id }) => id);
+    return nextReview.filter((_, index) => checked[index]).map(({ id }) => id);
   };
   const openComments = review.comments.filter(
     (comment) => comment.status === 'sent',
@@ -871,6 +883,7 @@ function ReviewScreen({
             }
             comments={gone}
             outdated
+            readOnly={archived}
             review={review}
           />
         )}
@@ -879,6 +892,7 @@ function ReviewScreen({
             title="Not shown beside the code — its files were not read"
             comments={unchecked}
             outdated={false}
+            readOnly={archived}
             review={review}
           />
         )}
@@ -955,7 +969,7 @@ function ReviewScreen({
     (root) => root.kind === 'pull-request',
   ).length;
   const nothingToCompare = startSha === null && plan.roots.length === 0;
-  const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
+  const sendLabel = `Send review · ${nextReview.length < drafts.length ? `${nextReview.length} of ` : ''}${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
   const refresh = (): void => {
     onRefresh();
     fromHost.refresh();
@@ -982,8 +996,15 @@ function ReviewScreen({
       onGroup={jumpToGroup}
     />
   );
+  const onlyRefresh = archived && review.sending !== 'waiting';
   const title = (
-    <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
+    <div
+      className={cn(
+        'flex min-w-0 flex-1 items-center gap-3 max-sm:gap-y-1',
+        onlyRefresh
+          ? 'max-sm:grid max-sm:grid-cols-[auto_1fr_auto]'
+          : 'max-sm:flex-wrap',
+      )}>
       <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
       <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
         {(plan.hasPullRequests && files.length === 0) ||
@@ -1002,14 +1023,22 @@ function ReviewScreen({
       </span>
       <span
         data-slot="review-scope"
-        className="shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink">
+        className={cn(
+          'shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink',
+          onlyRefresh && 'max-sm:col-span-2 max-sm:col-start-1',
+        )}>
         {plan.hasPullRequests
           ? scopeLine(plan)
           : nothingToCompare
             ? null
             : 'since the thread started'}
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
+      <span
+        className={cn(
+          'ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink',
+          onlyRefresh &&
+            'max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1',
+        )}>
         <Button
           type="button"
           variant="ghost"
@@ -1033,7 +1062,7 @@ function ReviewScreen({
               Cancel
             </Button>
           </>
-        ) : (
+        ) : archived ? null : (
           <Button
             type="button"
             size="sm"
@@ -1070,9 +1099,13 @@ function ReviewScreen({
         {review.error ? (
           <ErrorText className="shrink-0 px-5 py-2">{review.error}</ErrorText>
         ) : null}
-        {finishing && drafts.length > 0 && review.sending === 'idle' ? (
+        {finishing &&
+        !archived &&
+        drafts.length > 0 &&
+        review.sending === 'idle' ? (
           <FinishReview
-            drafts={drafts}
+            drafts={nextReview}
+            left={drafts.length - nextReview.length}
             threadName={threadName}
             placeOf={(draft) =>
               draft.pullRequest && pullRequestCount > 1
@@ -1451,11 +1484,13 @@ function GoneComments({
   title,
   comments,
   outdated,
+  readOnly,
   review,
 }: {
   title: string;
   comments: readonly ReviewComment[];
   outdated: boolean;
+  readOnly: boolean;
   review: ReviewController;
 }): React.JSX.Element {
   return (
@@ -1471,6 +1506,8 @@ function GoneComments({
           <ReviewCommentThread
             comment={comment}
             outdated={outdated}
+            apart
+            readOnly={readOnly}
             onEdit={(body) => review.edit(comment.id, body)}
             onDelete={() => review.remove(comment.id)}
             onStatus={(status) => review.setStatus(comment.id, status)}
@@ -1658,6 +1695,7 @@ function GroupNote({
 /** GitHub's "Finish your review", in the screen under its header rather than over it. */
 function FinishReview({
   drafts,
+  left,
   threadName,
   placeOf,
   note,
@@ -1665,6 +1703,7 @@ function FinishReview({
   onSend,
 }: {
   drafts: readonly ReviewComment[];
+  left: number;
   /** The thread the review reaches, when the screen opened away from it. */
   threadName: string | null;
   placeOf: (draft: ReviewComment) => string | null;
@@ -1687,6 +1726,9 @@ function FinishReview({
             : `${drafts.length} comments go`}{' '}
           to {reviewRecipient(threadName)} as one message. If it is working, the
           review waits for its turn to end.
+          {left === 0
+            ? null
+            : ` One review carries at most ${REVIEW_MAX_COMMENTS} comments; the other ${left} ${left === 1 ? 'stays a draft' : 'stay drafts'} for the next one.`}
         </p>
       </div>
       <ul className="m-0 flex max-h-48 list-none flex-col gap-2 overflow-y-auto p-0">

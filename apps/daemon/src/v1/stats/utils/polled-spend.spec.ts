@@ -70,6 +70,21 @@ describe('polledSpendRows', () => {
     expect(rows.reduce((sum, row) => sum + (row.costUsd ?? 0), 0)).toBe(10);
   });
 
+  it('files the bill of a member moved to a self-pricing CLI under the CLI that was billed', () => {
+    const rows = polledSpendRows(
+      run(),
+      'cursor-agent',
+      null,
+      [{ memberId: 'lead', agentKind: 'claude', polledCostCents: 1000 }],
+      pollsCursor,
+    );
+
+    expect(rows.map((row) => [row.memberId, row.agentKind])).toEqual([
+      ['lead', 'cursor-agent'],
+      ['lead', 'cursor-agent'],
+    ]);
+  });
+
   it('keeps a team run’s bill unattributed when no member was credited', () => {
     const rows = polledSpendRows(run(), 'cursor-agent', null, [], pollsCursor);
 

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PRACTICE } from '../../shared/contracts';
+import { expectAskedAnew, pastDoubleTap } from '../__tests__/changed-question';
 import { removalBlocks, useSampleRemoval } from './removal-dialog';
 import type { RemovalPlan } from './sample-items';
 import type {
@@ -280,6 +281,7 @@ describe('useSampleRemoval', () => {
       container.querySelector('[data-testid="caller-error"]')?.textContent,
     ).toBe('');
 
+    await pastDoubleTap();
     controller.remove.mockImplementationOnce(async () => ({ kind: 'removed' }));
     await click(button(document.body, 'Try again'));
     expect(controller.remove).toHaveBeenLastCalledWith(LEFT, expect.anything());
@@ -297,8 +299,11 @@ describe('useSampleRemoval', () => {
     }));
     await open(controller);
 
+    act(() => button(document.body, 'Remove sample items').focus());
     await click(button(document.body, 'Remove sample items'));
 
+    await expectAskedAnew(button(document.body, 'Remove sample items'));
+    expect(controller.remove).toHaveBeenCalledOnce();
     expect(title()).toBe('Remove sample items?');
     expect(
       document.querySelector('[data-slot="practice-removal-changed"]')
@@ -315,6 +320,7 @@ describe('useSampleRemoval', () => {
     ).toBe('One of your projects uses it');
     expect(team.textContent?.match(/Stays/g)).toHaveLength(1);
 
+    await pastDoubleTap();
     controller.remove.mockImplementationOnce(async () => ({ kind: 'removed' }));
     await click(button(document.body, 'Remove sample items'));
     expect(controller.remove).toHaveBeenLastCalledWith(

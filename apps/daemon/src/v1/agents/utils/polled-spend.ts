@@ -75,27 +75,6 @@ export function pollsSpendFor(
     : (adapters.get(agentKind)?.getConfig().usage.polledSpend ?? false);
 }
 
-/**
- * One team member's polled bill: its own row's, or none at all for a member
- * whose CLI prices its own turns.
- */
-export function nodePolledSpend(
-  state: PolledSpend & { agentKind: string | null },
-  pollsSpend: (agentKind: string | null) => boolean,
-  /**
-   * The CLIs of the member's AGENT-POOL members: its row is stamped with member
-   * 1, while a call may have run on another member that polls.
-   */
-  memberKinds: readonly string[] = [],
-): PolledSpend {
-  return pollsSpend(state.agentKind) || memberKinds.some(pollsSpend)
-    ? {
-        polledCostCents: state.polledCostCents,
-        polledCostEvents: state.polledCostEvents,
-      }
-    : NO_POLLED_SPEND;
-}
-
 /** A polled bill in dollars, or null when nothing was ever priced. */
 export function polledDollars(polled: PolledSpend | undefined): number | null {
   return polled !== undefined && isPriced(polled)

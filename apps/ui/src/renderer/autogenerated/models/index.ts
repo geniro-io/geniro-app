@@ -8197,7 +8197,7 @@ export interface FinishedScheduleWorktreesQueryDto {
  */
 export interface FinishedTasksDto {
     /**
-     * The subset whose work is finished — Done with no run working in it, or no longer a card at all
+     * The subset whose work is finished — Done with no run working in it, or no longer a card with no thread working in the worktree it left
      * @type {Array<string>}
      * @memberof FinishedTasksDto
      */
@@ -18184,11 +18184,17 @@ export interface ProjectQueueDto {
      */
     blocked: Array<BlockedTask>;
     /**
-     * The cards whose agent is working right now, in no particular order — `running` is this list’s length
+     * The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length
      * @type {Array<ActiveTask>}
      * @memberof ProjectQueueDto
      */
     active: Array<ActiveTask>;
+    /**
+     * Every card an agent is working, whatever its column: `active`, and the cards in review, done or failed whose agent still works though they take no slot
+     * @type {Array<ActiveTask>}
+     * @memberof ProjectQueueDto
+     */
+    working: Array<ActiveTask>;
     /**
      * How many of the project’s live cards stand in each column, every column named
      * @type {{ [key: string]: number; }}
@@ -20436,6 +20442,25 @@ export interface RunMonitor {
      * @memberof RunMonitor
      */
     rssBytes: number;
+}
+/**
+ * 
+ * @export
+ * @interface RunNotesDto
+ */
+export interface RunNotesDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunNotesDto
+     */
+    saved: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunNotesDto
+     */
+    notes: string | null;
 }
 
 /**
@@ -22987,6 +23012,12 @@ export interface SetRunNotesDto {
      * @memberof SetRunNotesDto
      */
     notes: string;
+    /**
+     * The notes this edit began from, blank for none; a thread whose notes no longer read so keeps them and answers saved: false
+     * @type {string}
+     * @memberof SetRunNotesDto
+     */
+    base: string;
 }
 /**
  * 

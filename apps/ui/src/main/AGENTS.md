@@ -45,6 +45,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - A worktree lives at `<userData>/worktrees/<taskId>` on branch `geniro/task-<id>`, derived from the id and never from a title. Pass `--` before the path.
 - `<userData>/worktrees.json` is the only thing that authorizes a recursive delete. A row naming a path outside the worktrees directory (compared segment-wise) is dropped and nothing is removed for it. A folder in no repository gets no worktree and no row.
 - Before removing one, confirm it against `git worktree list`; leave a row you cannot confirm alone.
+- A deleted card's worktree goes only through `pruneDeletedCardWorktree`, which asks the daemon first: the board that asks may not know an agent works in it.
 - `reapFinishedWorktrees` removes only worktrees whose work the daemon calls finished, asked again right before the removal. Never remove every clean worktree at launch, never act off a card's column or off a run settling.
 - `settleWorktreeForTask` is the only path allowed to clear a dirty tree: `git add -A` and a commit onto the task's own branch first, hooks run, never skipped; if the commit fails, keep the worktree. The branch is never removed. Only while HEAD is the task's branch with no operation half done; a detached HEAD is kept.
 - A worktree holding a repository of its own inside (a checked-out submodule, or one an agent cloned or started there, bare or in a gitignored folder too) is never removed: a commit records only a link to it (`holdsAnotherRepository`). Look for it on disk: git does not show one started in a folder it already tracks. Every one counts, a package manager's clone included, with no exception for one that looks reproducible: a tag may be local, `origin/x` may name a branch the remote deleted, a mirror may have been pushed to. The person removes such a folder.
@@ -81,6 +82,7 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 - An unexpected exit is respawned with a capped backoff; stop, restart, quit and idle are not. A migration failure (exit 78) changes the start: `apps/daemon/AGENTS.md` → _Migrations_. A start that compacts the database first waits `COMPACTING_START_TIMEOUT_MS`.
 - Before signalling a daemon, write the cause to `daemon-stop-cause`, only for one seen serving: overwriting an unread `crash` would let the autopilot restart crash-cut cards unattended. Every exit the app did not end itself, and every daemon it had to SIGKILL after the grace, is recorded in `daemon-exit.json` for the next boot.
 - Closing the window on darwin hides it, because notification decisions live in the renderer. `before-quit` runs each step isolated (`quit-teardown.ts`).
+- A quit and a reload first have the window write its edits (`unsaved-edits.ts`) and ask only over what could not be written. Nothing is torn down before the answer, a cancelled quit leaves the app whole, and `app.relaunch()` is called only once the quit goes through. A page's `beforeunload` alone would cancel either in silence.
 
 ## Terminal panel
 

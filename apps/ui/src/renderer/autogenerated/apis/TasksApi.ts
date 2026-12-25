@@ -53,6 +53,7 @@ export interface TasksApiCreateTaskRequest {
 
 export interface TasksApiDeleteTaskRequest {
     taskId: string;
+    stopAgent?: string;
 }
 
 export interface TasksApiDetachTaskFileRequest {
@@ -300,6 +301,10 @@ export class TasksApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['stopAgent'] != null) {
+            queryParameters['stopAgent'] = requestParameters['stopAgent'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

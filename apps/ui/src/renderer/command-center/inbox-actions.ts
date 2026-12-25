@@ -1,4 +1,5 @@
-export type InboxCardKind = 'decision' | 'finished' | 'failed';
+/** `unsent`: a Reply that did not go out, on a thread nothing else lists. */
+export type InboxCardKind = 'decision' | 'finished' | 'failed' | 'unsent';
 
 export type InboxAction =
   | 'reply'
@@ -40,6 +41,9 @@ function layoutOf(state: InboxCardState, canRetry: boolean): Layout {
       row: ['reply', ...OPENERS],
       apart: state.kind === 'failed' ? null : 'dismiss',
     };
+  }
+  if (state.kind === 'unsent') {
+    return { primary: 'reply', row: OPENERS, apart: 'dismiss' };
   }
   if (state.kind === 'decision') {
     return { primary: 'reply', row: ['archive', ...OPENERS], apart: 'dismiss' };

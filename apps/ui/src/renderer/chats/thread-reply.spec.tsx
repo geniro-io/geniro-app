@@ -18,6 +18,8 @@ import {
 } from './thread-done-context';
 import { ThreadEventCard } from './thread-event-card';
 import {
+  dismissFailedReply,
+  forgetThreadReply,
   readReplyDraft,
   ThreadReplyContext,
   type ThreadReplySender,
@@ -57,6 +59,7 @@ let root: Root;
 
 beforeEach(() => {
   localStorage.clear();
+  forgetThreadReply('r-otter');
   ({ root, container } = openRoot());
 });
 
@@ -83,11 +86,12 @@ function fakeSender(
 function card(
   sender: ThreadReplySender | null,
   archived: ThreadArchived | null = null,
+  runId = 'r-otter',
 ): React.ReactElement {
   return (
     <ThreadArchivedContext.Provider value={archived}>
       <ThreadReplyContext.Provider value={sender}>
-        <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
+        <ThreadEventCard kind="done" runId={runId} title="Otter" />
       </ThreadReplyContext.Provider>
     </ThreadArchivedContext.Provider>
   );
@@ -428,6 +432,26 @@ describe('Reply on a finished thread card', () => {
       expect(sender.send).toHaveBeenCalledTimes(1);
     });
 
+    it('shows why on a card opened after the send was refused, with Retry', async () => {
+      const pending = deferred();
+      const sender = fakeSender(() => pending.promise);
+      act(() => root.render(card(sender)));
+      openReply();
+      type('A');
+      key({ key: 'Enter' });
+
+      unmountCard();
+      pending.reject(new Error('the thread was stopped'));
+      await flush();
+      act(() => root.render(card(sender)));
+
+      expect(slot('thread-event-reply-error')?.textContent).toContain(
+        'the thread was stopped',
+      );
+      expect(slot('thread-event-reply-retry')).not.toBeNull();
+      expect(sendButton().disabled).toBe(false);
+    });
+
     it('lets the same thread send again once the pending send has failed', async () => {
       const pending = deferred();
       const sender = fakeSender(() => pending.promise);
@@ -573,5 +597,585 @@ describe('Reply on a finished thread card', () => {
         images: [{ mediaType: 'image/png', data: btoa('png') }],
       });
     });
+
+    it.each([
+      ['a picture with text', 'r-lynx', 'Look'],
+      ['a picture alone', 'r-owl', ''],
+    ])(
+      'keeps %s through a refused send and the card closing, and Retry sends the same message',
+      async (_, runId, text) => {
+        stubFilePath('/Users/me/shot.png');
+        const sender = fakeSender(() =>
+          Promise.reject(new Error('the thread was stopped')),
+        );
+        act(() => root.render(card(sender, null, runId)));
+        openReply();
+        type(text);
+        pick(new File(['png'], 'shot.png', { type: 'image/png' }));
+        await vi.waitFor(() =>
+          expect(
+            container
+              .querySelector('[aria-label="Send to Otter"]')
+              ?.getAttribute('aria-disabled'),
+          ).toBe('false'),
+        );
+        await sendNow();
+
+        act(() => root.render(<div />));
+        sender.send.mockResolvedValueOnce(undefined);
+        act(() => root.render(card(sender, null, runId)));
+        await act(async () => {
+          slot('thread-event-reply-retry')!.click();
+        });
+        await flush();
+
+        expect(sender.send).toHaveBeenCalledTimes(2);
+        expect(sender.send.mock.calls[1]).toEqual(sender.send.mock.calls[0]);
+        expect(sender.send.mock.calls[1]![1].images).toHaveLength(1);
+      },
+    );
+  });
+});
+
+describe('a reply that did not go out, after the page is reloaded', () => {
+  type Modules = Awaited<ReturnType<typeof reload>>;
+
+  /**
+   * A page reload: the modules are evaluated anew and only storage carries over.
+   * A restarted app sends no `pagehide` that would hand the tab's name on.
+   */
+  async function reload({ restarted = false } = {}) {
+    act(() => root.render(<div />));
+    if (!restarted) {
+      window.dispatchEvent(new Event('pagehide'));
+    }
+    if (restarted) {
+      sessionStorage.clear();
+    }
+    vi.resetModules();
+    return {
+      ...(await import('./thread-reply')),
+      ...(await import('./thread-event-card')),
+      ...(await import('./thread-done-context')),
+    };
+  }
+
+  const reloadedCard = (
+    modules: Modules,
+    sender: ThreadReplySender,
+    runId: string,
+  ): React.ReactElement => (
+    <modules.ThreadArchivedContext.Provider value={null}>
+      <modules.ThreadReplyContext.Provider value={sender}>
+        <modules.ThreadEventCard kind="done" runId={runId} title="Otter" />
+      </modules.ThreadReplyContext.Provider>
+    </modules.ThreadArchivedContext.Provider>
+  );
+
+  const refused = () => Promise.reject(new Error('the thread was stopped'));
+  const never = () =>
+    new Promise<void>(() => {
+      return;
+    });
+  const reason = (): string =>
+    slot('thread-event-reply-error')?.textContent ?? '';
+  const pictures = (): number =>
+    container.querySelectorAll('[data-slot="staged-attachment"]').length;
+
+  const attach = async (bytes: string): Promise<void> => {
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-slot="composer-attach-input"]',
+    )!;
+    act(() => {
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [new File([bytes], 'shot.png', { type: 'image/png' })],
+      });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(pictures()).toBe(1);
+      expect(
+        container
+          .querySelector('[aria-label="Send to Otter"]')
+          ?.getAttribute('aria-disabled'),
+      ).toBe('false');
+    });
+  };
+
+  const send = async (): Promise<void> => {
+    key({ key: 'Enter' });
+    await flush();
+  };
+
+  const retry = async (): Promise<void> => {
+    await act(async () => {
+      slot('thread-event-reply-retry')!.click();
+    });
+    await flush();
+  };
+
+  /** A storage with no room for a picture of any size. */
+  const refusePictures = (): void => {
+    const stored = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string,
+    ) {
+      if (value.includes(btoa('x'.repeat(300)))) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      stored.call(this, name, value);
+    });
+  };
+
+  beforeEach(() => {
+    window.geniro = createPreloadStub({
+      filePath: () => '/Users/me/shot.png',
+    });
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps a refused reply with its picture, and Retry sends the same message once', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-picture')));
+    openReply();
+    type('Look');
+    await attach('png');
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-picture')));
+
+    expect(reason()).toContain('the thread was stopped');
+    expect(field()?.value).toBe('Look');
+    expect(pictures()).toBe(1);
+    expect(after.send).not.toHaveBeenCalled();
+
+    await retry();
+
+    expect(after.send).toHaveBeenCalledTimes(1);
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+    expect(slot('thread-event-reply-error')).toBeNull();
+  });
+
+  it('reads a send cut off by the reload as unconfirmed, and Retry sends it under the same id', async () => {
+    const before = fakeSender(never);
+    act(() => root.render(card(before, null, 'r-reload-cut')));
+    openReply();
+    type('Ship it');
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-cut')));
+
+    expect(reason()).toContain('reloaded');
+    expect(after.send).not.toHaveBeenCalled();
+
+    await retry();
+
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+  });
+
+  it('gives edited text a new id', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-edited')));
+    openReply();
+    type('First');
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-edited')));
+    type('Second');
+    await retry();
+
+    expect(after.send.mock.calls[0]![1].clientMessageId).not.toBe(
+      before.send.mock.calls[0]![1].clientMessageId,
+    );
+  });
+
+  it('says that a picture could not be kept, and sends the text without it only on Retry', async () => {
+    refusePictures();
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-full')));
+    openReply();
+    type('Look');
+    await attach('x'.repeat(4000));
+    await send();
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reload-full')));
+
+    expect(reason()).toContain('the thread was stopped');
+    expect(slot('thread-event-reply-lost-pictures')?.textContent).toBe(
+      '1 picture could not be kept through the reload. Attach it again before you retry.',
+    );
+    expect(pictures()).toBe(0);
+    expect(after.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps a picture-only reply listed when the picture could not be kept', async () => {
+    refusePictures();
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reload-only')));
+    openReply();
+    await attach('x'.repeat(4000));
+    await send();
+
+    const modules = await reload();
+    act(() =>
+      root.render(reloadedCard(modules, fakeSender(), 'r-reload-only')),
+    );
+
+    expect(reason()).toContain('the thread was stopped');
+    expect(slot('thread-event-reply-lost-pictures')).not.toBeNull();
+    expect(slot('thread-event-reply-retry')).toBeNull();
+  });
+
+  it('forgets a reply that went out, and keeps the text of a dismissed one without listing it', async () => {
+    const sent = fakeSender();
+    sent.send.mockRejectedValueOnce(new Error('the thread was stopped'));
+    act(() => root.render(card(sent, null, 'r-reload-sent')));
+    openReply();
+    type('Done');
+    await send();
+    await retry();
+
+    act(() => root.render(card(fakeSender(refused), null, 'r-reload-away')));
+    openReply();
+    type('Later');
+    await send();
+    act(() => dismissFailedReply('r-reload-away'));
+
+    const modules = await reload();
+    let listed: readonly string[] = [];
+    const Probe = (): null => {
+      listed = [...modules.useFailedReplies().keys()];
+      return null;
+    };
+    act(() => root.render(<Probe />));
+
+    expect(listed).not.toContain('r-reload-sent');
+    expect(listed).not.toContain('r-reload-away');
+    expect(modules.readReplyDraft('r-reload-away')).toBe('Later');
+  });
+
+  it('lists a reply that was still on its way only once the reload cut it off', async () => {
+    const listed: string[][] = [];
+    const { useFailedReplies } = await import('./thread-reply');
+    const Now = (): null => {
+      listed.push([...useFailedReplies().keys()]);
+      return null;
+    };
+    act(() => root.render(card(fakeSender(never), null, 'r-reload-out')));
+    openReply();
+    type('Hold on');
+    await send();
+    const beside = openRoot();
+    act(() => beside.root.render(<Now />));
+
+    expect(listed.at(-1)).not.toContain('r-reload-out');
+
+    const modules = await reload();
+    const After = (): null => {
+      listed.push([...modules.useFailedReplies().keys()]);
+      return null;
+    };
+    act(() => root.render(<After />));
+
+    expect(listed.at(-1)).toContain('r-reload-out');
+  });
+
+  const unsaved = (): string =>
+    slot('thread-event-reply-unsaved')?.textContent ?? '';
+
+  it('says at once that a reply could not be saved on this device', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    act(() => root.render(card(fakeSender(refused), null, 'r-unsaved')));
+    openReply();
+    type('Look');
+    await send();
+
+    expect(unsaved()).toBe(
+      'This reply could not be saved on this device. A reload will lose it.',
+    );
+  });
+
+  it('says at once that a picture could not be saved on this device', async () => {
+    refusePictures();
+    act(() => root.render(card(fakeSender(refused), null, 'r-unsaved-shot')));
+    openReply();
+    type('Look');
+    await attach('x'.repeat(4000));
+    await send();
+
+    expect(unsaved()).toBe(
+      '1 picture could not be saved on this device. A reload will lose it.',
+    );
+  });
+
+  it('lists a send from before the app restarted as unconfirmed, and Retry sends the same message', async () => {
+    const before = fakeSender(never);
+    act(() => root.render(card(before, null, 'r-restart-cut')));
+    openReply();
+    type('Ship it');
+    await send();
+
+    const modules = await reload({ restarted: true });
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-restart-cut')));
+
+    expect(reason()).toContain('not been confirmed');
+
+    await retry();
+
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+  });
+
+  it('does not list the first text again once a restarted app sends it reworded', async () => {
+    act(() =>
+      root.render(card(fakeSender(refused), null, 'r-restart-reworded')),
+    );
+    openReply();
+    type('First');
+    await send();
+
+    const modules = await reload({ restarted: true });
+    act(() =>
+      root.render(reloadedCard(modules, fakeSender(), 'r-restart-reworded')),
+    );
+    type('First, reworded');
+    await retry();
+
+    await reload({ restarted: true });
+    const store = await import('./unsent-replies');
+
+    expect(store.unsentReplyOf('r-restart-reworded')).toBeNull();
+  });
+
+  /** An unsent reply another tab left for a thread, as storage holds it. */
+  const attemptOfAnotherTab = (
+    runId: string,
+    tab: string,
+    text: string,
+    at = 1,
+  ): void => {
+    localStorage.setItem(
+      `geniro.threadUnsentReply:${runId}:${tab}`,
+      JSON.stringify({
+        clientMessageId: `${tab}-tab`,
+        text,
+        sentText: text,
+        pictureKeys: [],
+        reason: 'the thread was stopped',
+        out: false,
+        pictures: [],
+        picturesNotKept: 0,
+        boxKeys: [],
+        at,
+        replaces: [],
+      }),
+    );
+  };
+
+  it('brings the other unsent reply of a thread back into the box once one is sent', async () => {
+    attemptOfAnotherTab('r-two', 'older', 'the older one', 1);
+    attemptOfAnotherTab('r-two', 'newer', 'the newer one', 2);
+
+    const modules = await reload({ restarted: true });
+    const sender = fakeSender();
+    act(() => root.render(reloadedCard(modules, sender, 'r-two')));
+
+    expect(field()?.value).toBe('the newer one');
+
+    await retry();
+
+    expect(field()?.value).toBe('the older one');
+    expect(slot('thread-event-reply-retry')).not.toBeNull();
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(sender.send.mock.calls[0]![1]).toMatchObject({
+      text: 'the newer one',
+    });
+  });
+
+  /** A second tab's unsent reply to the same thread, which also typed last into the shared draft. */
+  const otherTabAttempt = (runId: string, text: string): void => {
+    attemptOfAnotherTab(runId, 'other', text);
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ [runId]: text }));
+  };
+
+  it("sends each attempt's words with that attempt's pictures, whatever another tab typed last", async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-two-mix')));
+    openReply();
+    type('A words');
+    await attach('png');
+    await send();
+    otherTabAttempt('r-two-mix', 'B words');
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-two-mix')));
+
+    expect(field()?.value).toBe('A words');
+    expect(pictures()).toBe(1);
+    await retry();
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+
+    expect(field()?.value).toBe('B words');
+    expect(pictures()).toBe(0);
+    await retry();
+    expect(after.send.mock.calls[1]![1]).toEqual({
+      text: 'B words',
+      clientMessageId: 'other-tab',
+    });
+    expect(field()).toBeNull();
+  });
+
+  it('brings an edit made in another tab into the box once the original is sent', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-edited-elsewhere')));
+    openReply();
+    type('A words');
+    await attach('png');
+    await send();
+    const own = Object.keys(localStorage).find((key) =>
+      key.startsWith('geniro.threadUnsentReply:r-edited-elsewhere:'),
+    )!;
+    localStorage.setItem(
+      'geniro.threadUnsentReply:r-edited-elsewhere:other',
+      JSON.stringify({
+        ...(JSON.parse(localStorage.getItem(own)!) as object),
+        text: 'B edit',
+      }),
+    );
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-edited-elsewhere')));
+
+    expect(field()?.value).toBe('A words');
+    await retry();
+    expect(after.send.mock.calls[0]).toEqual(before.send.mock.calls[0]);
+
+    expect(field()?.value).toBe('B edit');
+    expect(pictures()).toBe(1);
+    await retry();
+    const edited = after.send.mock.calls[1]![1];
+    expect(edited).toMatchObject({ text: 'B edit' });
+    expect(edited.images).toEqual(before.send.mock.calls[0]![1].images);
+    expect(edited.clientMessageId).not.toBe(
+      before.send.mock.calls[0]![1].clientMessageId,
+    );
+    expect(field()).toBeNull();
+  });
+
+  it('keeps what was reworded after a failure, with its pictures, through a reload', async () => {
+    const before = fakeSender(refused);
+    act(() => root.render(card(before, null, 'r-reworded-shot')));
+    openReply();
+    type('First');
+    await attach('png');
+    await send();
+    type('First, reworded');
+
+    const modules = await reload();
+    const after = fakeSender();
+    act(() => root.render(reloadedCard(modules, after, 'r-reworded-shot')));
+
+    expect(field()?.value).toBe('First, reworded');
+    expect(pictures()).toBe(1);
+    await retry();
+    const sent = after.send.mock.calls[0]![1];
+    expect(sent).toMatchObject({ text: 'First, reworded' });
+    expect(sent.images).toEqual(before.send.mock.calls[0]![1].images);
+    expect(sent.clientMessageId).not.toBe(
+      before.send.mock.calls[0]![1].clientMessageId,
+    );
+  });
+
+  it('keeps the words typed while a reply was on its way once it lands', async () => {
+    let land = (): void => undefined;
+    const sender = fakeSender(
+      () =>
+        new Promise<void>((resolve) => {
+          land = resolve;
+        }),
+    );
+    act(() => root.render(card(sender, null, 'r-typed-meanwhile')));
+    openReply();
+    type('Sent');
+    await send();
+    type('And one more thing');
+
+    await act(async () => {
+      land();
+    });
+    await flush();
+
+    expect(field()?.value).toBe('And one more thing');
+    expect(sender.send.mock.calls[0]![1]).toMatchObject({ text: 'Sent' });
+  });
+
+  it('does not take another tab’s edit for what was typed while its own reply was on its way', async () => {
+    let land = (): void => undefined;
+    const sender = fakeSender(
+      () =>
+        new Promise<void>((resolve) => {
+          land = resolve;
+        }),
+    );
+    act(() => root.render(card(sender, null, 'r-taken-meanwhile')));
+    openReply();
+    type('Mine');
+    await send();
+    const own = Object.keys(localStorage).find((key) =>
+      key.startsWith('geniro.threadUnsentReply:r-taken-meanwhile:'),
+    )!;
+    localStorage.setItem(
+      'geniro.threadUnsentReply:r-taken-meanwhile:other',
+      JSON.stringify({
+        ...(JSON.parse(localStorage.getItem(own)!) as object),
+        text: 'Their edit',
+        out: false,
+        reason: 'the thread was stopped',
+      }),
+    );
+    localStorage.removeItem(own);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: own, newValue: null }),
+      );
+    });
+
+    await act(async () => {
+      land();
+    });
+    await flush();
+
+    expect(localStorage.getItem(DRAFTS_KEY) ?? '').not.toContain('Their edit');
+    expect(field()?.value).toBe('Their edit');
+  });
+
+  it('leaves the words and pictures in the box once the reply is dismissed', async () => {
+    act(() => root.render(card(fakeSender(refused), null, 'r-dismissed')));
+    openReply();
+    type('Look');
+    await attach('png');
+    await send();
+
+    act(() => dismissFailedReply('r-dismissed'));
+
+    expect(field()?.value).toBe('Look');
+    expect(pictures()).toBe(1);
+    expect(slot('thread-event-reply-error')).toBeNull();
   });
 });

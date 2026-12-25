@@ -225,7 +225,11 @@ export class GoalCardsService implements OnModuleInit {
       runId,
       card,
       `[geniro] The user did not allow the check command of ${ids}, so the check came off and nothing was run.${said(note)} The goal is open: set another command, or close it on your own evidence.`,
-      `You did not allow the check command of ${ids}`,
+      `You did not allow the check of ${(
+        card.input as GoalCheckCardInput
+      ).commands
+        .map(({ goalText }) => `“${goalText}”`)
+        .join(', ')}`,
     );
   }
 
@@ -246,7 +250,7 @@ export class GoalCardsService implements OnModuleInit {
     ) {
       return;
     }
-    const { goalId, kind } = card.input as GoalChangeCardInput;
+    const { goalId, kind, before } = card.input as GoalChangeCardInput;
     const asked =
       kind === 'drop' ? 'drop' : kind === 'remove' ? 'remove' : 'change';
     await this.tell(
@@ -256,8 +260,8 @@ export class GoalCardsService implements OnModuleInit {
         ? `[geniro] The user accepted your request to ${asked} ${goalId}, exactly as you asked.${said(note)}`
         : `[geniro] The user kept ${goalId} as it is: your request to ${asked} it was not applied.${said(note)} Meet the goal as it stands.`,
       allow
-        ? `You accepted the agent's request to ${asked} ${goalId}`
-        : `You kept ${goalId} as it is`,
+        ? `You accepted the agent's request to ${asked} “${before.text}”`
+        : `You kept “${before.text}” as it is`,
     );
   }
 

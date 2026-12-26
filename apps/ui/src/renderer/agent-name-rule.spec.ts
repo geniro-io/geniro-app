@@ -9,6 +9,7 @@ const HEADINGS = [
   'agent-identity.ts',
   'chats/model-settings-select.tsx',
   'chats/session-picker.tsx',
+  'chats/target-list.tsx',
   'chats/target-select.tsx',
   'chats/who-chip.tsx',
   'onboarding/Onboarding.tsx',

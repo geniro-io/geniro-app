@@ -83,6 +83,7 @@ export function ApprovalModeSelect({
   inherited,
   rowLabel,
   own = false,
+  sentenceCase = false,
 }: {
   /**
    * This agent's approval capability (its modes plus any probe), or
@@ -108,6 +109,8 @@ export function ApprovalModeSelect({
   rowLabel?: string;
   /** The mode is set here rather than taken from below: the row states it in bold. */
   own?: boolean;
+  /** For a form field, whose value starts with a capital. */
+  sentenceCase?: boolean;
   /**
    * What an unset mode takes from a level above: a default row named `label`
    * that `onReset` picks, and the trigger states `mode` while unset.
@@ -127,6 +130,9 @@ export function ApprovalModeSelect({
     'cli default';
   const rowText = (text: string): string =>
     text.charAt(0).toUpperCase() + text.slice(1);
+  const modeWord = MODE_LABELS.find(
+    (mode) => mode.value === (value ?? inherited?.mode),
+  )?.label;
   return (
     <Select
       variant={rowLabel === undefined ? 'ghost' : 'row'}
@@ -144,9 +150,11 @@ export function ApprovalModeSelect({
               </OwnValue>
             ),
           }
-        : inherited !== undefined && value === null
-          ? { triggerLabel: shownUnset }
-          : {})}
+        : sentenceCase && modeWord !== undefined
+          ? { triggerLabel: rowText(modeWord) }
+          : inherited !== undefined && value === null
+            ? { triggerLabel: shownUnset }
+            : {})}
       aria-label={ariaLabel}
       title="Tool-approval mode"
       className={className}

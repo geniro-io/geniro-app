@@ -17,6 +17,7 @@ import { focusOnNothing } from '../components/ui/return-focus';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
+import { plural } from '../plural';
 import { AgentsApiContext } from './agents-api-context';
 import {
   ComposerPanel,
@@ -39,7 +40,7 @@ import {
   targetSections,
   teamFaces,
 } from './target-list';
-import { offeredIn, type TargetTeam } from './target-options';
+import { offeredIn, savedAgentName, type TargetTeam } from './target-options';
 import {
   AgentPreviewFacts,
   AgentPreviewHead,
@@ -225,7 +226,16 @@ export function WhoChip({
       : target === undefined
         ? (settings?.agentKind ?? null)
         : targetAgentKind(target);
-  const lead = isTeam ? firstMessageOf : null;
+  // A new chat says how big the team is; a thread, who takes the message.
+  const teamSize =
+    onTargetChange === undefined
+      ? undefined
+      : teams.find((team) => team.slug === chosenTeamSlug)?.memberCount;
+  const lead = !isTeam
+    ? null
+    : teamSize === undefined
+      ? firstMessageOf
+      : plural(teamSize, 'agent', 'agents');
   const modelText =
     model ??
     lead ??
@@ -249,7 +259,7 @@ export function WhoChip({
   const whoText =
     who ??
     teamName ??
-    chosenAgent?.agent.name ??
+    (chosenAgent === null ? null : savedAgentName(chosenAgent)) ??
     chosenAgentId ??
     (agentKind === null ? '' : agentShortName(identities, agentKind));
   const chosenTeam = teams.find((team) => team.slug === chosenTeamSlug);
@@ -270,6 +280,7 @@ export function WhoChip({
           value: target,
           projectDefault,
           agents: offered.agents,
+          library: agents,
           teams: offered.teams,
           cliDetections,
           identities,
@@ -342,7 +353,7 @@ export function WhoChip({
       items: [],
       content: (
         <>
-          <AgentPreviewHead agent={shownAgent} />
+          <AgentPreviewHead agent={shownAgent} library={agents} />
           {chosen ? null : (
             <AgentPreviewFacts agent={shownAgent} agentsApi={api} />
           )}
@@ -392,7 +403,9 @@ export function WhoChip({
                         : { icon: glyph }),
                     hint:
                       teamName ??
-                      chosenAgent?.agent.name ??
+                      (chosenAgent === null
+                        ? null
+                        : savedAgentName(chosenAgent)) ??
                       (agentKind === null
                         ? whoText
                         : agentDisplayName(identities, agentKind)),

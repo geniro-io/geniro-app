@@ -399,6 +399,18 @@ describe('WhoChip', () => {
     expect(el.textContent).toContain('No matches');
   });
 
+  it('says how many agents a new chat’s team has, not who takes the first message', () => {
+    const el = render({
+      defaultOpen: false,
+      target: 'team:dev-team',
+      firstMessageOf: 'Mira',
+      settings: undefined,
+    });
+
+    expect(chip(el).textContent).toContain('2 agents');
+    expect(chip(el).textContent).not.toContain('Mira');
+  });
+
   it('a chosen team shows its members, roles, first message and stages', async () => {
     const loadTeam = vi.fn(loadTeamStub);
     const el = render({

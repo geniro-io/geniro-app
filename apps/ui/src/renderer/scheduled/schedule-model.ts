@@ -216,7 +216,7 @@ function dayWord(date: string | null): string {
 export interface RunsAsNames {
   identities: readonly AgentIdentityCapability[];
   teams: readonly { slug: string; name: string }[];
-  agents: readonly Pick<SavedAgentWire, 'id' | 'agent'>[];
+  agents: readonly Pick<SavedAgentWire, 'id' | 'agent' | 'basedOn'>[];
 }
 
 /** Who a schedule's runs are worked by: its team, agent or CLI, else the project's. */

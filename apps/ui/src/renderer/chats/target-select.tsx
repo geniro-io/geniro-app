@@ -310,6 +310,7 @@ function LibrarySelect({
         ? null
         : { ...projectDefault, target: resolve(own) },
     agents: offered.agents,
+    library: agents,
     teams: offered.teams,
     cliDetections,
     identities,
@@ -351,7 +352,7 @@ function LibrarySelect({
               items: [],
               content: (
                 <>
-                  <AgentPreviewHead agent={agent} />
+                  <AgentPreviewHead agent={agent} library={agents} />
                   <AgentPreviewFacts agent={agent} agentsApi={api} />
                   <PreviewNote>
                     Model and approvals come from the agent.

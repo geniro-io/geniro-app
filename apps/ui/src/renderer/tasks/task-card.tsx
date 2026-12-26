@@ -22,6 +22,7 @@ import {
   type ActiveTask,
   type AgentIdentityCapability,
   type GoalProofCount,
+  type SavedAgentWire,
   type TaskDto,
   TaskPriority,
   type TaskRunPlace,
@@ -31,6 +32,8 @@ import {
 import { ProofGlyph } from '../chats/goal-marks';
 import { proofHeadline } from '../chats/goal-state';
 import { formatDateTime } from '../chats/relative-time';
+import { savedAgentFace } from '../chats/target-list';
+import { savedAgentName } from '../chats/target-options';
 import { UnseenDot, type UnseenKind, WAIT_META } from '../chats/wait-mark';
 import { waitsOnUser, type WaitState } from '../chats/waiting';
 import { AttentionBar } from '../components/attention-bar';
@@ -71,7 +74,7 @@ export interface CardTeam {
 
 type Runner =
   | { kind: 'team'; name: string; members: readonly AvatarPerson[] }
-  | { kind: 'agent'; name: string };
+  | { kind: 'agent'; name: string; saved?: SavedAgentWire };
 
 export interface TaskCardProps {
   task: TaskDto;
@@ -91,8 +94,8 @@ export interface TaskCardProps {
   wait?: WaitState | null;
   /** The team that runs the card, named and stacked in its footer when the card runs as a team. */
   team?: CardTeam | null;
-  /** The saved agent the card names, by its name. */
-  agentName?: string | null;
+  /** The saved agent the card names. */
+  savedAgent?: SavedAgentWire | null;
   /** Why the autopilot cannot start the card now, when it cannot. */
   cannotStart?: string | null;
   /** Set when {@link cannotStart} is only a wait for the folder the card works in to be free. */
@@ -114,7 +117,7 @@ export const TaskCard = memo(function TaskCard({
   active,
   wait = null,
   team = null,
-  agentName = null,
+  savedAgent = null,
   cannotStart = null,
   waitsForFolder = false,
   workplace = null,
@@ -135,7 +138,7 @@ export const TaskCard = memo(function TaskCard({
     task.status === TaskStatus.Done,
   );
   const extra = task.labels.length - VISIBLE_LABELS;
-  const runner = runnerOf(task, active, team, agentName, identities);
+  const runner = runnerOf(task, active, team, savedAgent, identities);
   const working = active !== undefined;
   const owed = wait !== null && waitsOnUser(wait) ? wait : null;
   const failed = task.status === TaskStatus.Failed;
@@ -371,11 +374,17 @@ function runnerOf(
   task: TaskDto,
   active: ActiveTask | undefined,
   team: CardTeam | null,
-  agentName: string | null,
+  savedAgent: SavedAgentWire | null,
   identities: readonly AgentIdentityCapability[],
 ): Runner | null {
   if (task.agentId !== null) {
-    return { kind: 'agent', name: agentName ?? task.agentId };
+    return savedAgent === null
+      ? { kind: 'agent', name: task.agentId }
+      : {
+          kind: 'agent',
+          name: savedAgentName(savedAgent),
+          saved: savedAgent,
+        };
   }
   if (active !== undefined) {
     return active.agentKind === null
@@ -503,7 +512,11 @@ function RunnerLabel({
   return (
     <span className="flex min-w-min flex-1 items-center gap-[6px]">
       {runner.kind === 'agent' ? (
-        <Bot className="size-[12px] shrink-0" aria-hidden />
+        runner.saved === undefined ? (
+          <Bot className="size-[12px] shrink-0" aria-hidden />
+        ) : (
+          savedAgentFace(runner.saved, 20)
+        )
       ) : runner.members.length === 0 ? (
         <Users className="size-[12px] shrink-0" aria-hidden />
       ) : (

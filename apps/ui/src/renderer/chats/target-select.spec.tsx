@@ -220,6 +220,28 @@ describe('TargetSelect with saved agents', () => {
     expect(rows.map(nameOf)).not.toContain('Ada');
   });
 
+  it('says an agent’s name and job apart, and keeps a based one’s whole name beside its base’s job', () => {
+    const rows = libraryRows(
+      render({
+        agents: [
+          aSavedAgent('linus', { name: 'Linus · Builder' }),
+          aSavedAgent('rosa', { name: 'Rosa · Researcher' }),
+          aSavedAgent(
+            'rosa-web',
+            { name: 'Rosa · acme-web' },
+            { projectId: 'p1', basedOn: 'rosa' },
+          ),
+        ],
+        projectId: 'p1',
+      }),
+    );
+    const linus = rows.find((row) => nameOf(row) === 'Linus');
+    const heir = rows.find((row) => nameOf(row) === 'Rosa · acme-web');
+
+    expect(linus?.textContent).toContain('Builder');
+    expect(heir?.textContent).toContain('Researcher');
+  });
+
   it('names nobody where the caller offers that', () => {
     const onChange = vi.fn();
     const rows = libraryRows(

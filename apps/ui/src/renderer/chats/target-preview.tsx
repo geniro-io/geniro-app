@@ -5,9 +5,9 @@ import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
-import { personOf } from '../teams/member-person';
 import { MODE_LABELS } from './approval-mode-select';
 import { savedAgentFace } from './target-list';
+import { savedAgentJob, savedAgentName } from './target-options';
 import type { TeamLoad } from './team-preview-pane';
 import { useModelDisplayName } from './use-model-display-name';
 
@@ -84,10 +84,12 @@ export function useTeamLoads(
 /** A saved agent as a preview opens: its face, name, job and public role. */
 export function AgentPreviewHead({
   agent,
+  library,
 }: {
   agent: SavedAgentWire;
+  library: readonly SavedAgentWire[];
 }): React.JSX.Element {
-  const job = personOf(agent.agent.name, agent.agent.role, false).job;
+  const job = savedAgentJob(agent, library);
   const role = agent.agent.role?.trim() ?? '';
   return (
     <div data-slot="agent-preview" className="flex flex-col gap-[6px]">
@@ -95,7 +97,7 @@ export function AgentPreviewHead({
         {savedAgentFace(agent, 32)}
         <span className="flex min-w-0 flex-1 flex-col">
           <RowText className="type-body font-medium">
-            {agent.agent.name}
+            {savedAgentName(agent)}
           </RowText>
           {job === '' ? null : (
             <RowText className="type-description text-muted-foreground">

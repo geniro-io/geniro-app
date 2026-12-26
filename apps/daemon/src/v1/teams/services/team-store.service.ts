@@ -68,6 +68,7 @@ import { TEAM_SUFFIX, TEAMS_DIR_NAME } from '../utils/team-library-paths';
 import { settingsAsleep, withForAgent } from '../utils/team-overlay';
 import {
   type AgentReader,
+  ledTeam,
   resolveBasedTeam,
   type ResolvedTeam,
   resolveOwnTeam,
@@ -463,8 +464,9 @@ export class TeamStoreService {
 
   /**
    * One team put together from its files. Refuses `TEAM_NOT_FOUND`,
-   * `TEAM_YAML_INVALID`, `TEAM_BASE_UNREADABLE`, `TEAM_LEAD_MISSING`, an
-   * agent it names that cannot be read, and `TEAM_CHANGES_UNREAD`.
+   * `TEAM_YAML_INVALID`, `TEAM_BASE_UNREADABLE`, an agent it names that cannot
+   * be read, and `TEAM_CHANGES_UNREAD`. A based team whose lead is gone comes
+   * without a trigger, so its page can pick one.
    */
   wireOf(files: TeamFiles, slug: string): TeamWire {
     const held = files.teams.get(slug);
@@ -535,7 +537,7 @@ export class TeamStoreService {
       ...place,
       uses: resolved.uses,
       memberChanges: {},
-      changes: definition.changes,
+      changes: resolved.changes,
       under: {
         name: base.team.name,
         lead: triggerMemberId(base.team),
@@ -546,7 +548,7 @@ export class TeamStoreService {
         extraInstructions: extrasOf(files.teams.get(definition.basedOn)),
       },
       orphans: resolved.orphans,
-      asleep: Object.entries(definition.changes.members ?? {}).flatMap(
+      asleep: Object.entries(resolved.changes.members ?? {}).flatMap(
         ([id, change]) => {
           const under = base.team.members.find((member) => member.id === id);
           return under !== undefined && settingsAsleep(change, under.agent)
@@ -935,12 +937,14 @@ export class TeamStoreService {
     this.checkUses(files, child.projectId, [
       ...new Set((changes.add ?? []).map((ref) => ref.uses)),
     ]);
-    return resolveBasedTeam(
-      child,
-      { team: base.team, uses: this.ownTeamOf(files, base.slug).uses },
-      changes,
-      this.agentReader(files),
-    ).team;
+    return ledTeam(
+      resolveBasedTeam(
+        child,
+        { team: base.team, uses: this.ownTeamOf(files, base.slug).uses },
+        changes,
+        this.agentReader(files),
+      ).team,
+    );
   }
 
   /**
@@ -1246,12 +1250,27 @@ export class TeamStoreService {
     this.checkUses(files, definition.project ?? null, [
       ...new Set((definition.changes.add ?? []).map((ref) => ref.uses)),
     ]);
-    return resolveBasedTeam(
-      { slug, name: definition.name, projectId: definition.project ?? null },
-      base,
-      definition.changes,
-      this.agentReader(files),
-    ).team;
+    return ledTeam(
+      resolveBasedTeam(
+        { slug, name: definition.name, projectId: definition.project ?? null },
+        base,
+        definition.changes,
+        this.agentReader(files),
+      ).team,
+    );
+  }
+
+  /** What a based team changes, by the ids its members run under; as written while it cannot be put together. */
+  private changesHere(files: TeamFiles, slug: string): TeamChanges {
+    const document = files.teams.get(slug)?.document;
+    if (document?.kind !== 'based') {
+      return {};
+    }
+    try {
+      return this.wireOf(files, slug).changes ?? {};
+    } catch {
+      return document.definition.changes;
+    }
   }
 
   private landBased(
@@ -1261,8 +1280,7 @@ export class TeamStoreService {
     source: string | null,
     baseToCome?: Team,
   ): Promise<TeamWire> {
-    const held = files.teams.get(slug)?.document;
-    const before = held?.kind === 'based' ? held.definition.changes : {};
+    const before = this.changesHere(files, slug);
     checkRepeatedBlocks(
       definition.changes.instructionBlocks ?? [],
       () => before.instructionBlocks ?? [],

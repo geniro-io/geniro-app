@@ -25,7 +25,9 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - A based team stores member differences, added agents (`add`), left out ones (`without`), texts of its own for the base's blocks (`blockTexts`), blocks turned off here (`blocksOff`), blocks of its own and its lead. Stages, limits, lessons and commit marking are always the base's; wanting others is **Make independent**.
 - A member keeps its `id` whatever agent stands behind it: statistics, sessions and block audiences are keyed by it.
 - A difference in the model settings names the CLI it was written for (`forAgent`); once the base runs another CLI it sleeps, all but the approvals, and the page says so.
-- A lead left out of a based team falls back to the base's; with neither, the start is refused `TEAM_LEAD_MISSING` by the team's name.
+- A setting put back to the CLI's own default over a value below is stored as null; omitted means the value below.
+- Once the base has an agent a based team had added itself, the agent is there once, under the base's id, with what the based team set (`byRunIds`); the page is given the differences by those ids.
+- A lead left out of a based team falls back to the base's; with neither, the team still opens, with no trigger, so its page can pick one, no save of its own leaves it so, and the start is refused `TEAM_LEAD_MISSING` by the team's name. The base's page asks before it makes such an agent the lead.
 - A based file that cannot be read, or whose base cannot, REFUSES its runs and names the file, the project's default included when the run was named by the base. It never runs as the base: that would drop the project's account and approvals silently.
 
 ## Places and names

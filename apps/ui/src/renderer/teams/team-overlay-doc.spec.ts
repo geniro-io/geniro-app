@@ -80,9 +80,21 @@ describe('editing an overlay', () => {
       members: { lead: { settings: { model: 'opus', approval: 'auto' } } },
     };
 
-    expect(withMemberSettings(before, 'lead', { agent: 'codex' })).toEqual({
+    expect(withMemberSettings(before, LEAD, { agent: 'codex' })).toEqual({
       members: { lead: { settings: { agent: 'codex', approval: 'auto' } } },
     });
+  });
+
+  it('keeps a setting cleared over the one below as the CLI’s own default, and forgets one with nothing below', () => {
+    const cleared = withMemberPatch({}, LEAD, {
+      configDir: undefined,
+      contextWindow: undefined,
+    });
+
+    expect(cleared).toEqual({
+      members: { lead: { settings: { configDir: null } } },
+    });
+    expect(effectiveMemberOf(LEAD, cleared).configDir).toBeUndefined();
   });
 
   it('replaces and returns the pool', () => {

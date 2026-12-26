@@ -30,7 +30,13 @@ export const KNOWLEDGE_REVISION_STATUSES = [
 export type KnowledgeRevisionStatus =
   (typeof KNOWLEDGE_REVISION_STATUSES)[number];
 
-export const KNOWLEDGE_ACTOR_KINDS = ['user', 'agent', 'analysis'] as const;
+/** `import`: a document that came with a team's file from another Mac. */
+export const KNOWLEDGE_ACTOR_KINDS = [
+  'user',
+  'agent',
+  'analysis',
+  'import',
+] as const;
 export type KnowledgeActorKind = (typeof KNOWLEDGE_ACTOR_KINDS)[number];
 
 export const KNOWLEDGE_AGENT_WRITES = ['review', 'direct', 'off'] as const;
@@ -105,7 +111,7 @@ export type KnowledgeActor =
       agentKind: AgentKind | null;
       model: string | null;
     }
-  | { kind: 'user' };
+  | { kind: 'user' | 'import' };
 
 /** One document without its body: what lists, the index and visibility read. */
 export interface KnowledgeHead {

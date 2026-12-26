@@ -1,13 +1,5 @@
-import {
-  lstat,
-  mkdir,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { lstat, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
 import {
@@ -58,7 +50,6 @@ import {
   type TeamLocation,
   type TeamSummary,
   type TeamWire,
-  TeamYamlSchema,
   type UnreadableTeam,
 } from '../teams.types';
 import { backUpTeam, moveTeamToBackups } from '../utils/team-backup';
@@ -85,7 +76,7 @@ import { triggerMemberId } from '../utils/team-roster';
 import { isReservedTeamSlug, slugifyTeamName } from '../utils/team-slug';
 import { differenceOf, refOf, sameJson, splitTeam } from '../utils/team-split';
 import { assertValidTeam } from '../utils/team-validate';
-import { parseTeamYamlDocument, serializeTeamYaml } from '../utils/team-yaml';
+import { serializeTeamYaml } from '../utils/team-yaml';
 import { avatarIdsIn, AvatarStoreService } from './avatar-store.service';
 import type { TeamLibraryEventBus } from './team-library-events.bus';
 
@@ -134,6 +125,15 @@ export interface TeamFiles {
   /** The unreadable ones, as far as their files still say. */
   broken: LibraryEntry[];
   agents: AgentFiles;
+}
+
+/** Entries {@link TeamStoreService.landNew} writes, their ids free in the library. */
+export interface NewLibraryEntries {
+  agents: { id: string; definition: AgentDefinition }[];
+  teams: {
+    slug: string;
+    document: Extract<TeamDocument, { kind: 'own' | 'based' }>;
+  }[];
 }
 
 /** A team as it runs, with the file text a backup or a diff keeps of it: every member whole. */
@@ -669,6 +669,78 @@ export class TeamStoreService {
       return this.land(landed, [
         { path: this.fileFor(landed), content: serializeOwnTeam(definition) },
       ]);
+    });
+  }
+
+  /**
+   * Write agents and teams that came with a file, all or none. `plan` works
+   * out from the library as it stands what is written; `undo` takes it back.
+   */
+  async landNew(plan: (files: TeamFiles) => NewLibraryEntries): Promise<{
+    undo: () => Promise<void>;
+  }> {
+    return libraryLock.run(async () => {
+      const files = await this.files();
+      const { agents, teams } = plan(files);
+      const nextAgents = new Map(files.agents.agents);
+      for (const { id, definition } of agents) {
+        nextAgents.set(id, {
+          id,
+          definition,
+          source: serializeAgentYaml(definition),
+        });
+      }
+      const nextTeams = new Map(files.teams);
+      for (const { slug, document } of teams) {
+        nextTeams.set(slug, {
+          document,
+          source:
+            document.kind === 'own'
+              ? serializeOwnTeam(document.definition)
+              : serializeBasedTeam(document.definition),
+        });
+      }
+      const after: TeamFiles = {
+        ...files,
+        teams: nextTeams,
+        agents: { ...files.agents, agents: nextAgents },
+      };
+      for (const { id } of agents) {
+        this.agents.wireOf(after.agents, id);
+      }
+      for (const { slug, document } of teams) {
+        if (document.kind === 'own') {
+          this.checkDefinition(after, document.definition);
+        } else {
+          this.checkBased(after, slug, document.definition);
+        }
+      }
+      const writes: FileWrite[] = [
+        ...agents.map(({ id }) => ({
+          path: this.agents.pathOf(id),
+          content: nextAgents.get(id)!.source,
+        })),
+        ...teams.map(({ slug }) => ({
+          path: this.fileFor(slug),
+          content: nextTeams.get(slug)!.source,
+        })),
+      ];
+      const announce = async (): Promise<void> => {
+        for (const { slug } of teams) {
+          await this.announce(slug);
+        }
+      };
+      await this.agents.commit(writes);
+      await announce();
+      return {
+        undo: () =>
+          libraryLock.run(async () => {
+            await this.agents.commit(
+              writes.map(({ path }) => ({ path, content: null })),
+            );
+            await announce();
+          }),
+      };
     });
   }
 
@@ -1330,80 +1402,6 @@ export class TeamStoreService {
       'TEAM_NOT_FOUND',
       `No team '${slug}' in the library`,
     );
-  }
-
-  /**
-   * Copy an external `*.team.yaml` into the library (validated first). A
-   * team still written as a node graph (a `.geniro.yaml` or an older export)
-   * is converted and written in the team shape.
-   */
-  async importFrom(sourcePath: string): Promise<TeamWire> {
-    const { team } = await this.readImport(sourcePath);
-    const fileName = basename(sourcePath);
-    const suffix = [TEAM_SUFFIX, LEGACY_TEAM_SUFFIX].find((s) =>
-      fileName.endsWith(s),
-    );
-    const importedName = suffix ? fileName.slice(0, -suffix.length) : team.name;
-    return this.create(team, await this.freeDerivedSlug(importedName));
-  }
-
-  /** What {@link importFrom} would write for `sourcePath`, read and checked, with nothing written. */
-  async previewImport(
-    sourcePath: string,
-  ): Promise<{ team: Team; hash: string }> {
-    const { team, content } = await this.readImport(sourcePath);
-    return { team, hash: teamFileHash(content) };
-  }
-
-  private async readImport(
-    sourcePath: string,
-  ): Promise<{ team: Team; content: string }> {
-    let source: string;
-    try {
-      source = await readFile(sourcePath, 'utf8');
-    } catch {
-      throw new BadRequestException(
-        'TEAM_IMPORT_UNREADABLE',
-        `Cannot read ${sourcePath}`,
-      );
-    }
-    const { team, legacyNotes } = parseTeamYamlDocument(source);
-    if (legacyNotes !== null) {
-      const strict = TeamYamlSchema.safeParse(team);
-      if (!strict.success) {
-        throw new BadRequestException(
-          'TEAM_YAML_INVALID',
-          `Converted from a node graph, this team would not load: ${strict.error.issues
-            .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-            .join('; ')}`,
-        );
-      }
-    }
-    assertValidTeam(team);
-    return {
-      team,
-      content: legacyNotes === null ? source : serializeTeamYaml(team),
-    };
-  }
-
-  /** Export a library team to an external path chosen by the user. */
-  async exportTo(slug: string, targetPath: string): Promise<void> {
-    if (!/\.ya?ml$/i.test(targetPath)) {
-      throw new BadRequestException(
-        'TEAM_EXPORT_FAILED',
-        'Export target must be a .yaml file',
-      );
-    }
-    const path = this.fileFor(slug);
-    const source = await this.readSource(path, slug);
-    try {
-      await writeFile(targetPath, source, 'utf8');
-    } catch {
-      throw new BadRequestException(
-        'TEAM_EXPORT_FAILED',
-        `Cannot write ${targetPath}`,
-      );
-    }
   }
 
   private async readSource(path: string, slug: string): Promise<string> {

@@ -1,0 +1,326 @@
+import { readFile } from 'node:fs/promises';
+
+import { EntityManager } from '@mikro-orm/sqlite';
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
+
+import { atomicWrite } from '../../../utils/atomic-file';
+import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { placeKeyOf } from '../../knowledge/utils/knowledge-text';
+import { ProjectDao } from '../../projects/dao/project.dao';
+import type {
+  ExportLibraryInput,
+  ImportLibraryInput,
+  LibraryExchangeKind,
+  LibraryExportOptions,
+  LibraryImported,
+  LibraryImportPreview,
+} from '../library-exchange.types';
+import {
+  exchangedAgent,
+  type ExchangeFile,
+  exchangeText,
+  parseExchangeFile,
+  planImport,
+  sharedBasedTeam,
+  sharedOwnTeam,
+} from '../utils/library-exchange';
+import { teamFileHash } from '../utils/team-hash';
+import { slugifyTeamName } from '../utils/team-slug';
+import { type TeamFiles, TeamStoreService } from './team-store.service';
+
+const DOCUMENTS_A_PLACE = 200;
+
+/** Agents and teams as one file each, for another Mac. */
+@Injectable()
+export class LibraryExchangeService {
+  private readonly logger = new Logger(LibraryExchangeService.name);
+
+  constructor(
+    private readonly store: TeamStoreService,
+    private readonly knowledge: KnowledgeService,
+    private readonly projects: ProjectDao,
+    private readonly em: EntityManager,
+  ) {}
+
+  async options(
+    kind: LibraryExchangeKind,
+    id: string,
+  ): Promise<LibraryExportOptions> {
+    const files = await this.store.files();
+    const file = this.collect(files, kind, id);
+    const name = file.team?.name ?? file.agents.get(file.agentId!)?.name ?? id;
+    const used = new Set(
+      [file.team, file.baseTeam].flatMap((team) =>
+        team === null
+          ? []
+          : 'basedOn' in team
+            ? (team.changes.add ?? []).map(({ uses }) => uses)
+            : team.members.map(({ uses }) => uses),
+      ),
+    );
+    return {
+      kind,
+      name,
+      fileName: `${slugifyTeamName(name)}.${kind}.yaml`,
+      agents: [...file.agents].map(([agentId, agent]) => ({
+        id: agentId,
+        name: agent.name,
+        base: kind === 'agent' ? agentId !== file.agentId : !used.has(agentId),
+      })),
+      baseTeam: file.baseTeam?.name ?? null,
+      documents: kind === 'team' ? await this.documentsOf(files, id) : [],
+    };
+  }
+
+  async exportTo(input: ExportLibraryInput): Promise<void> {
+    if (!/\.ya?ml$/i.test(input.path)) {
+      throw new BadRequestException(
+        'LIBRARY_EXPORT_FAILED',
+        'Export target must be a .yaml file',
+      );
+    }
+    const file = this.collect(await this.store.files(), input.kind, input.id);
+    for (const id of input.documentIds) {
+      const document = await this.knowledge.get(id);
+      if (document === null) {
+        throw new ConflictException(
+          'KNOWLEDGE_CHANGED',
+          'A picked document is gone: open the export again',
+        );
+      }
+      const { handle, title, whenToRead, body } = document;
+      file.documents.push({ handle, title, whenToRead, body });
+    }
+    try {
+      await atomicWrite(input.path, exchangeText(file));
+    } catch {
+      throw new BadRequestException(
+        'LIBRARY_EXPORT_FAILED',
+        `Cannot write ${input.path}`,
+      );
+    }
+  }
+
+  async preview(input: {
+    path: string;
+    use: readonly string[];
+  }): Promise<LibraryImportPreview> {
+    const { file, hash } = await this.read(input.path);
+    const plan = planImport(file, await this.store.files(), new Set(input.use));
+    return {
+      kind: file.kind,
+      name: plan.main.name,
+      hash,
+      items: plan.items,
+      documents: file.documents.map(({ title, whenToRead }) => ({
+        title,
+        whenToRead,
+      })),
+      documentsPlace:
+        file.documents.length === 0 ? null : (plan.documentsTeam?.name ?? null),
+      notApplied: plan.notApplied,
+    };
+  }
+
+  /** Write the file's agents, teams and documents, all or none. */
+  async importFrom(input: ImportLibraryInput): Promise<LibraryImported> {
+    const { file, hash } = await this.read(input.path);
+    if (input.hash !== undefined && input.hash !== hash) {
+      throw new ConflictException(
+        'LIBRARY_FILE_CHANGED',
+        'The file changed since it was opened: open it again',
+      );
+    }
+    let plan: ReturnType<typeof planImport> | null = null;
+    const landed = await this.store.landNew((files) => {
+      plan = planImport(file, files, new Set(input.use));
+      return plan.entries;
+    });
+    const { main, documentsTeam, entries } = plan!;
+    const made: string[] = [];
+    try {
+      for (const { handle: _handle, ...text } of file.documents) {
+        const outcome = await this.knowledge.create(
+          {
+            ...text,
+            place: placeKeyOf({
+              projectId: null,
+              teamSlug: documentsTeam!.slug,
+            }),
+          },
+          'import',
+        );
+        if (outcome.kind !== 'applied' && outcome.kind !== 'proposed') {
+          throw new BadRequestException(
+            'LIBRARY_DOCUMENT_REFUSED',
+            `The document “${text.title}” cannot be added, so nothing was imported`,
+          );
+        }
+        if (outcome.created) {
+          made.push(outcome.document.id);
+        }
+      }
+    } catch (error) {
+      await this.takeBack(made);
+      await landed.undo();
+      throw error;
+    }
+    return {
+      kind: file.kind,
+      ...main,
+      agents: entries.agents.length,
+      documents: file.documents.length,
+    };
+  }
+
+  private async takeBack(documentIds: readonly string[]): Promise<void> {
+    for (const id of documentIds) {
+      try {
+        await this.knowledge.setStatus(id, 'archived');
+        await this.knowledge.remove(id);
+      } catch (error) {
+        this.logger.warn(
+          `a document of a refused import stays: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
+  private async read(
+    path: string,
+  ): Promise<{ file: ExchangeFile; hash: string }> {
+    let source: string;
+    try {
+      source = await readFile(path, 'utf8');
+    } catch {
+      throw new BadRequestException(
+        'LIBRARY_FILE_UNREADABLE',
+        `Cannot read ${path}`,
+      );
+    }
+    return { file: parseExchangeFile(source), hash: teamFileHash(source) };
+  }
+
+  /** The entry and everything it stands on: its base, its agents and theirs. */
+  private collect(
+    files: TeamFiles,
+    kind: LibraryExchangeKind,
+    id: string,
+  ): ExchangeFile {
+    const file: ExchangeFile = {
+      kind,
+      agents: new Map(),
+      agentId: kind === 'agent' ? id : null,
+      team: null,
+      baseTeam: null,
+      documents: [],
+    };
+    const addAgent = (agentId: string): void => {
+      if (file.agents.has(agentId)) {
+        return;
+      }
+      this.store.agents.wireOf(files.agents, agentId);
+      const { definition } = files.agents.agents.get(agentId)!;
+      if ('basedOn' in definition) {
+        addAgent(definition.basedOn);
+      }
+      file.agents.set(agentId, exchangedAgent(agentId, definition));
+    };
+    if (kind === 'agent') {
+      addAgent(id);
+      return file;
+    }
+    this.store.wireOf(files, id);
+    const document = files.teams.get(id)?.document;
+    const base =
+      document?.kind === 'based'
+        ? files.teams.get(document.definition.basedOn)?.document
+        : undefined;
+    if (document === undefined || document.kind === 'inline') {
+      throw new NotFoundException('TEAM_NOT_FOUND', `No team '${id}'`);
+    }
+    if (document.kind === 'own') {
+      document.definition.members.forEach(({ uses }) => addAgent(uses));
+      file.team = sharedOwnTeam(document.definition);
+      return file;
+    }
+    if (base?.kind !== 'own') {
+      throw new NotFoundException(
+        'TEAM_NOT_FOUND',
+        `No team '${document.definition.basedOn}'`,
+      );
+    }
+    base.definition.members.forEach(({ uses }) => addAgent(uses));
+    (document.definition.changes.add ?? []).forEach(({ uses }) =>
+      addAgent(uses),
+    );
+    file.team = sharedBasedTeam(document.definition);
+    file.baseTeam = {
+      ...sharedOwnTeam(base.definition),
+      id: document.definition.basedOn,
+    };
+    return file;
+  }
+
+  private async documentsOf(
+    files: TeamFiles,
+    slug: string,
+  ): Promise<LibraryExportOptions['documents']> {
+    const entry = this.store.entriesOf(files).find(({ id }) => id === slug)!;
+    const team = entry.basedOn ?? slug;
+    const project =
+      entry.projectId === null
+        ? null
+        : await this.projects.getById(entry.projectId, this.em.fork());
+    const places = [
+      {
+        key: placeKeyOf({ projectId: null, teamSlug: team }),
+        place: 'team' as const,
+        name: this.store.wireOf(files, team).team.name,
+      },
+      ...(project === null
+        ? []
+        : [
+            {
+              key: placeKeyOf({ projectId: project.id, teamSlug: null }),
+              place: 'project' as const,
+              name: project.name,
+            },
+          ]),
+      {
+        key: placeKeyOf({ projectId: null, teamSlug: null }),
+        place: 'global' as const,
+        name: 'Global',
+      },
+    ];
+    const documents: LibraryExportOptions['documents'] = [];
+    for (const { key, place, name } of places) {
+      let cursor: string | undefined;
+      do {
+        const page = await this.knowledge.list({
+          place: key,
+          limit: DOCUMENTS_A_PLACE,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+        documents.push(
+          ...page.documents.map((document) => ({
+            id: document.id,
+            title: document.title,
+            bodyBytes: document.bodyBytes,
+            place,
+            placeName: name,
+            reviewed: document.approvedAt !== null,
+            ticked: place === 'team',
+          })),
+        );
+        cursor = page.next ?? undefined;
+      } while (cursor !== undefined);
+    }
+    return documents;
+  }
+}

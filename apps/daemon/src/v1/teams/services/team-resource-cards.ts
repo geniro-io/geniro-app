@@ -1,7 +1,6 @@
 import type { Stats } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 
-import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { BaseException } from '@packages/common';
 
@@ -11,7 +10,6 @@ import {
   HOST_IMPORT_TEAM_TOOL,
   type HostResourceOutcome,
   type ResourceCardConsequence,
-  type ResourceCardMember,
 } from '../../agents/chat.types';
 import {
   type ResourceCardAdapter,
@@ -20,11 +18,15 @@ import {
   ResourceCardService,
 } from '../../agents/services/resource-card.service';
 import { notSavedOf, refusalOf } from '../../agents/utils/resource-card-values';
-import { ProjectDao } from '../../projects/dao/project.dao';
-import type { Team } from '../teams.types';
+import type {
+  LibraryExchangeKind,
+  LibraryImportItem,
+  LibraryImportPreview,
+} from '../library-exchange.types';
 import { isAbsoluteYamlPath } from '../utils/team-file-paths';
-import { isUnattendedApproval } from '../utils/unattended';
+import { LibraryExchangeService } from './library-exchange.service';
 import { TeamChatService } from './team-chat.service';
+import { TeamLibraryService } from './team-library.service';
 import { TeamStoreService } from './team-store.service';
 
 export interface DeleteTeamArgs {
@@ -36,12 +38,11 @@ export interface ImportTeamArgs {
 }
 
 export interface ExportTeamArgs {
-  slug: string;
+  slug?: string;
+  /** A saved agent's id, in place of a team. */
+  agent?: string;
   path: string;
 }
-
-const UNREADABLE_TEAM_FILE =
-  'that file is not a readable team: nothing was read into the card';
 
 function refused(code: string, message: string): ResourceCardPrepared {
   return { ok: false, code, message };
@@ -51,23 +52,6 @@ function codeOf(error: unknown): string {
   return error instanceof BaseException
     ? error.errorCode
     : 'TEAM_IMPORT_INVALID';
-}
-
-/**
- * The MCP servers a member may use, one line: every server, every server but
- * the named ones, or only the named ones (`only: none` when none).
- */
-function mcpServersOf(
-  allowed: string[] | undefined,
-  disabled: string[] | undefined,
-): string[] {
-  if (allowed !== undefined) {
-    return [
-      allowed.length === 0 ? 'only: none' : `only: ${allowed.join(', ')}`,
-    ];
-  }
-  const off = disabled ?? [];
-  return [off.length === 0 ? 'all' : `all except: ${off.join(', ')}`];
 }
 
 function isMissing(error: unknown): boolean {
@@ -94,10 +78,9 @@ export class DeleteTeamCard
   readonly toolName = HOST_DELETE_TEAM_TOOL;
 
   constructor(
-    private readonly em: EntityManager,
     private readonly store: TeamStoreService,
     private readonly chats: TeamChatService,
-    private readonly projects: ProjectDao,
+    private readonly library: TeamLibraryService,
     private readonly resources: ResourceCardService,
   ) {}
 
@@ -108,9 +91,7 @@ export class DeleteTeamCard
   async prepare(args: DeleteTeamArgs): Promise<ResourceCardPrepared> {
     try {
       const wire = await this.store.get(args.slug);
-      const affected = (await this.projects.listAll(this.em.fork())).filter(
-        (project) => project.teamSlug === args.slug,
-      );
+      await this.library.refuseDeleteInUse(args.slug);
       const consequences: ResourceCardConsequence[] = [
         {
           kind: 'deleted',
@@ -131,12 +112,6 @@ export class DeleteTeamCard
           label: 'Its past runs',
           detail: 'stay in the chat list',
         },
-        ...affected.map((project) => ({
-          kind: 'affected' as const,
-          label: project.name,
-          detail:
-            'its board cards will not start until another team or agent is chosen',
-        })),
       ];
       return {
         ok: true,
@@ -178,7 +153,7 @@ export class DeleteTeamCard
   }
 }
 
-/** The card an `import_team` call raises, and its write: a team file copied into the library. */
+/** The card an `import_team` call raises, and its write: the agents, teams and documents of one file. */
 @Injectable()
 export class ImportTeamCard
   implements ResourceCardAdapter<ImportTeamArgs>, OnModuleInit
@@ -186,7 +161,7 @@ export class ImportTeamCard
   readonly toolName = HOST_IMPORT_TEAM_TOOL;
 
   constructor(
-    private readonly store: TeamStoreService,
+    private readonly exchange: LibraryExchangeService,
     private readonly resources: ResourceCardService,
   ) {}
 
@@ -201,84 +176,48 @@ export class ImportTeamCard
         'an import needs an absolute path to a .yaml or .yml file',
       );
     }
-    let preview: Awaited<ReturnType<TeamStoreService['previewImport']>>;
+    let preview: LibraryImportPreview;
     try {
-      preview = await this.store.previewImport(args.path);
+      preview = await this.exchange.preview({ path: args.path, use: [] });
     } catch (error) {
-      return refused(codeOf(error), UNREADABLE_TEAM_FILE);
-    }
-    const { team } = preview;
-    const members = this.memberRowsOf(team);
-    const notices = members
-      .filter((member) => member.runsUnasked)
-      .map(
-        (member) =>
-          `${member.name} runs without asking: its CLI acts without an approval step`,
+      return refused(
+        codeOf(error),
+        'that file is not a readable agent or team: nothing was read into the card',
       );
+    }
+    const added = preview.items.some(({ state }) => state !== 'same');
+    if (!added) {
+      return refused(
+        'NOTHING_TO_IMPORT',
+        `${preview.name} is already in the library, the same as in the file`,
+      );
+    }
     return {
       ok: true,
       card: {
         toolName: this.toolName,
         plan: { path: args.path, hash: preview.hash },
         input: {
-          resource: 'team',
+          resource: preview.kind,
           action: 'import',
-          name: team.name,
-          summary: `Import team ${team.name}`,
+          name: preview.name,
+          summary: `Import ${preview.kind} ${preview.name}`,
           primary: 'Import',
           path: args.path,
-          members,
-          ...(notices.length > 0 ? { notices } : {}),
+          rows: preview.items.map((item) => ({
+            label: item.kind === 'team' ? 'Team' : 'Agent',
+            value: importedAs(item),
+          })),
+          notices: [
+            'New agents start in Ask and cannot be called by other agents',
+            ...(preview.documents.length === 0
+              ? []
+              : [
+                  `${preview.documents.length} knowledge document${preview.documents.length === 1 ? '' : 's'} wait for your review in ${preview.documentsPlace ?? preview.name}`,
+                ]),
+          ],
         },
       },
-    };
-  }
-
-  private memberRowsOf(team: Team): ResourceCardMember[] {
-    return team.members.flatMap((member) => [
-      this.memberRow({
-        name: member.name,
-        agent: member.agent,
-        model: member.model,
-        approval: member.approval,
-        configDir: member.configDir,
-        mcpAllowed: member.mcpAllowed,
-        mcpDisabled: member.mcpDisabled,
-      }),
-      ...(member.pool ?? []).map((pool, index) =>
-        this.memberRow({
-          name: `${member.name}, pool member ${index + 2}`,
-          agent: pool.agent,
-          model: pool.model,
-          approval: pool.approval ?? member.approval,
-          configDir: pool.configDir,
-          mcpAllowed: pool.mcpAllowed,
-          mcpDisabled: pool.mcpDisabled,
-        }),
-      ),
-    ]);
-  }
-
-  private memberRow(source: {
-    name: string;
-    agent: string;
-    model?: string;
-    approval: string;
-    configDir?: string;
-    mcpAllowed?: string[];
-    mcpDisabled?: string[];
-  }): ResourceCardMember {
-    return {
-      name: source.name,
-      agent: source.agent,
-      model: source.model ?? null,
-      approval: source.approval,
-      runsUnasked: isUnattendedApproval(source.approval),
-      profile:
-        source.configDir === undefined
-          ? null
-          : this.resources.profileName(source.configDir),
-      mcpServers: mcpServersOf(source.mcpAllowed, source.mcpDisabled),
     };
   }
 
@@ -288,19 +227,16 @@ export class ImportTeamCard
   ): Promise<HostResourceOutcome> {
     const { path, hash } = plan as { path: string; hash: string };
     try {
-      if ((await this.store.previewImport(path)).hash !== hash) {
-        return {
-          status: 'not-saved',
-          reason: 'the file changed since the card was shown',
-        };
-      }
-      const imported = await this.store.importFrom(path);
-      return { status: 'saved', id: imported.slug };
+      const imported = await this.exchange.importFrom({ path, hash, use: [] });
+      return { status: 'saved', id: imported.id };
     } catch (error) {
       if (error instanceof BaseException) {
         return {
           status: 'not-saved',
-          reason: 'the team could not be imported',
+          reason:
+            error.errorCode === 'LIBRARY_FILE_CHANGED'
+              ? 'the file changed since the card was shown'
+              : 'the file could not be imported',
         };
       }
       throw error;
@@ -308,7 +244,18 @@ export class ImportTeamCard
   }
 }
 
-/** The card an `export_team` call raises, and its write: a library team copied to a path the user chose. */
+function importedAs({ name, as, state }: LibraryImportItem): string {
+  switch (state) {
+    case 'same':
+      return `${name} — the same as yours, yours is used`;
+    case 'renamed':
+      return `${name}, added as ${as}`;
+    default:
+      return `${as} — new`;
+  }
+}
+
+/** The card an `export_team` call raises, and its write: a team or an agent, with all it stands on, as one file at a path the user chose. */
 @Injectable()
 export class ExportTeamCard
   implements ResourceCardAdapter<ExportTeamArgs>, OnModuleInit
@@ -316,7 +263,7 @@ export class ExportTeamCard
   readonly toolName = HOST_EXPORT_TEAM_TOOL;
 
   constructor(
-    private readonly store: TeamStoreService,
+    private readonly exchange: LibraryExchangeService,
     private readonly resources: ResourceCardService,
   ) {}
 
@@ -331,6 +278,12 @@ export class ExportTeamCard
         'an export needs an absolute path to a .yaml or .yml file',
       );
     }
+    if ((args.slug === undefined) === (args.agent === undefined)) {
+      return refused(
+        'INVALID_ARGUMENTS',
+        'name one of the two: a team by its slug, or an agent by its id',
+      );
+    }
     const entry = await entryAt(args.path);
     if (entry?.isSymbolicLink()) {
       return refused(
@@ -338,24 +291,53 @@ export class ExportTeamCard
         'that path is a link: choose a plain file path',
       );
     }
+    const kind = args.agent === undefined ? 'team' : 'agent';
+    const id = args.agent ?? args.slug!;
     try {
-      const wire = await this.store.get(args.slug);
+      const options = await this.exchange.options(kind, id);
+      const documents = options.documents.filter(({ ticked }) => ticked);
       const existed = entry !== null;
       return {
         ok: true,
         card: {
           toolName: this.toolName,
-          plan: { slug: args.slug, path: args.path, existed },
+          plan: {
+            kind,
+            id,
+            path: args.path,
+            existed,
+            documentIds: documents.map((document) => document.id),
+          },
           input: {
-            resource: 'team',
+            resource: kind,
             action: 'export',
-            name: wire.team.name,
-            summary: `Export team ${wire.team.name}`,
+            name: options.name,
+            summary: `Export ${kind} ${options.name}`,
             primary: 'Export',
             path: args.path,
-            ...(existed
-              ? { notices: ['A file is already there and will be replaced'] }
-              : {}),
+            rows: [
+              ...(options.baseTeam === null
+                ? []
+                : [{ label: 'Based on', value: options.baseTeam }]),
+              {
+                label: 'Agents',
+                value: options.agents.map(({ name }) => name).join(', '),
+              },
+              ...(documents.length === 0
+                ? []
+                : [
+                    {
+                      label: 'Knowledge',
+                      value: documents.map(({ title }) => title).join(', '),
+                    },
+                  ]),
+            ],
+            notices: [
+              'Whoever gets this file can read all of it',
+              ...(existed
+                ? ['A file is already there and will be replaced']
+                : []),
+            ],
           },
         },
       };
@@ -368,10 +350,12 @@ export class ExportTeamCard
     plan: Record<string, unknown>,
     _press: ResourceCardPress,
   ): Promise<HostResourceOutcome> {
-    const { slug, path, existed } = plan as {
-      slug: string;
+    const { kind, id, path, existed, documentIds } = plan as {
+      kind: LibraryExchangeKind;
+      id: string;
       path: string;
       existed: boolean;
+      documentIds: string[];
     };
     try {
       const entry = await entryAt(path);
@@ -384,7 +368,7 @@ export class ExportTeamCard
           reason: 'a file appeared at that path since the card was shown',
         };
       }
-      await this.store.exportTo(slug, path);
+      await this.exchange.exportTo({ kind, id, path, documentIds });
       return { status: 'saved', note: path };
     } catch (error) {
       return notSavedOf(error);

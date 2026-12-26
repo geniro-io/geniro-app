@@ -9,7 +9,6 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -19,7 +18,6 @@ import {
 } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import type { LibraryPlace } from '../../agent-library/agent-library.types';
 import type {
@@ -66,10 +64,7 @@ import {
   CreateTeamDto,
   CreateTeamOfAgentsDto,
   DeleteTeamQueryDto,
-  ExportedDto,
-  ExportTeamDto,
   FreshSessionBasesDto,
-  ImportTeamDto,
   InstructionSizesDto,
   MeasureFreshSessionBasesDto,
   MeasureInstructionSizesDto,
@@ -534,14 +529,6 @@ export class TeamsController {
     return this.library.createOf(dto.definition);
   }
 
-  @Post('import')
-  @UseGuards(DesktopOnlyGuard)
-  @ApiOperation({ operationId: 'importTeam' })
-  @ZodResponse({ status: 201, type: TeamFileDto })
-  import(@Body() dto: ImportTeamDto): Promise<TeamWire> {
-    return this.store.importFrom(dto.path);
-  }
-
   @Post('instruction-sizes')
   @ApiOperation({ operationId: 'measureInstructionSizes' })
   @ZodResponse({ status: 200, type: InstructionSizesDto })
@@ -866,18 +853,6 @@ export class TeamsController {
     @Body() dto: AnalyzeTeamDto,
   ): Promise<RunWire> {
     return this.teamAnalyses.start(slug, dto);
-  }
-
-  @Post(':slug/export')
-  @UseGuards(DesktopOnlyGuard)
-  @ApiOperation({ operationId: 'exportTeam' })
-  @ZodResponse({ status: 200, type: ExportedDto })
-  async export(
-    @Param('slug') slug: string,
-    @Body() dto: ExportTeamDto,
-  ): Promise<{ exported: boolean }> {
-    await this.store.exportTo(slug, dto.path);
-    return { exported: true };
   }
 
   @Post(':slug/runs')

@@ -366,6 +366,9 @@ export const HOST_MOVE_MCP_SERVERS_TOOL = 'move_mcp_servers';
 /** A knowledge document's lifecycle step — move, rename, archive, restore, delete, index — each behind its card. */
 export const HOST_KNOWLEDGE_MANAGE_TOOL = 'knowledge_manage';
 
+/** Creates a saved agent, or changes one, behind its card. */
+export const HOST_SAVE_AGENT_TOOL = 'save_agent';
+
 /** Every resource tool whose call parks a card. */
 export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_SAVE_PROJECT_TOOL,
@@ -374,6 +377,7 @@ export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_DELETE_LABEL_INSTRUCTIONS_TOOL,
   HOST_SAVE_GROUP_TOOL,
   HOST_DELETE_GROUP_TOOL,
+  HOST_SAVE_AGENT_TOOL,
   HOST_DELETE_TEAM_TOOL,
   HOST_IMPORT_TEAM_TOOL,
   HOST_EXPORT_TEAM_TOOL,
@@ -3546,6 +3550,7 @@ export type ResourceCardResource =
   | 'label_instructions'
   | 'group'
   | 'team'
+  | 'agent'
   | 'plugin'
   | 'settings'
   | 'mcp_server'

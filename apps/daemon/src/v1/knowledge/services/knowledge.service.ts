@@ -798,7 +798,11 @@ export class KnowledgeService implements OnModuleInit {
   ): Promise<KnowledgeSaveOutcome>;
   create(
     raw: KnowledgeCreateInput,
-    origin: 'user' | 'lesson' = 'user',
+    origin: 'import',
+  ): Promise<KnowledgeWriteOutcome>;
+  create(
+    raw: KnowledgeCreateInput,
+    origin: 'user' | 'lesson' | 'import' = 'user',
   ): Promise<KnowledgeSaveOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
@@ -833,7 +837,7 @@ export class KnowledgeService implements OnModuleInit {
         }
       }
       return this.createRow(
-        USER,
+        origin === 'import' ? { kind: 'import' } : USER,
         input,
         input.place,
         handle ?? freeHandle(handleFromTitle(input.title), taken),
@@ -3122,9 +3126,9 @@ interface KnowledgeSourceColumns {
 }
 
 function sourceOf(actor: KnowledgeActor): KnowledgeSourceColumns {
-  return actor.kind === 'user'
+  return !('runId' in actor)
     ? {
-        sourceActor: 'user',
+        sourceActor: actor.kind,
         sourceRunId: null,
         sourceAgentKind: null,
         sourceModel: null,

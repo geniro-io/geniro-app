@@ -14,6 +14,7 @@ import { ProjectResourceCards } from '../projects/services/project-resource-card
 import { AnswerImagesController } from './controllers/answer-images.controller';
 import { CapabilitiesController } from './controllers/capabilities.controller';
 import { HeldRunsController } from './controllers/held-runs.controller';
+import { LibraryExchangeController } from './controllers/library-exchange.controller';
 import { ProjectChatController } from './controllers/project-chat.controller';
 import { ProjectInstructionSizesController } from './controllers/project-instruction-sizes.controller';
 import { RecommendationsTextController } from './controllers/recommendations-text.controller';
@@ -32,6 +33,7 @@ import { CliProfilesService } from './services/cli-profiles.service';
 import { FreshSessionBaseService } from './services/fresh-session-base.service';
 import { HostWakeGraphDelivery } from './services/host-wake-graph-delivery.service';
 import { InstructionSizesService } from './services/instruction-sizes.service';
+import { LibraryExchangeService } from './services/library-exchange.service';
 import { MonitorGraphDelivery } from './services/monitor-graph-delivery.service';
 import {
   daemonPoolCooldowns,
@@ -43,6 +45,7 @@ import { RestartContinuationService } from './services/restart-continuation.serv
 import { RuleMoveCheckService } from './services/rule-move-check.service';
 import { RunMemberSettingsService } from './services/run-member-settings.service';
 import { RunTeamService } from './services/run-team.service';
+import { SaveAgentCard } from './services/saved-agent-card';
 import { StageService } from './services/stage.service';
 import { StageWakeService } from './services/stage-wake.service';
 import { TaskBoardBroker } from './services/task-board.broker';
@@ -91,6 +94,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
   ],
   controllers: [
     SavedAgentRunsController,
+    LibraryExchangeController,
     TeamsController,
     CapabilitiesController,
     ProjectInstructionSizesController,
@@ -105,6 +109,8 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     DeleteTeamCard,
     ImportTeamCard,
     ExportTeamCard,
+    SaveAgentCard,
+    LibraryExchangeService,
     {
       provide: AvatarStoreService,
       useFactory: (runs: RunDao) => new AvatarStoreService(runs),

@@ -162,16 +162,6 @@ export class FreshSessionBasesDto extends createZodDto(
   FreshSessionBasesWireSchema,
 ) {}
 
-export const importTeamSchema = z.object({
-  path: z.string().min(1),
-});
-export class ImportTeamDto extends createZodDto(importTeamSchema) {}
-
-export const exportTeamSchema = z.object({
-  path: z.string().min(1),
-});
-export class ExportTeamDto extends createZodDto(exportTeamSchema) {}
-
 export const runTeamSchema = z
   .object({
     /** The id the new run takes, as a chat's (`createChatSchema.runId`). */
@@ -285,11 +275,6 @@ export class TeamRemovedDto extends createZodDto(
       .array(KnowledgeRenamedSchema)
       .describe('Handles a move to Global changed, because Global held them'),
   }),
-) {}
-
-/** Acknowledgement of an export to a user-chosen path. */
-export class ExportedDto extends createZodDto(
-  z.object({ exported: z.boolean() }),
 ) {}
 
 export class MoveTeamRunStageDto extends createZodDto(StageMoveRequestSchema) {}

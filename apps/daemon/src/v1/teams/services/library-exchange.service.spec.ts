@@ -1,0 +1,416 @@
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import type { OwnTeamDefinition, Team } from '../teams.types';
+import { LibraryExchangeService } from './library-exchange.service';
+import { TeamStoreService } from './team-store.service';
+
+interface FiledDocument {
+  id: string;
+  title: string;
+  whenToRead: string;
+  body: string;
+  place: string;
+}
+
+/** One Mac: a library in a folder of its own, and the documents it holds. */
+function mac(dir: string) {
+  const documents: FiledDocument[] = [];
+  const agents = new AgentLibraryStore({ agentsDir: join(dir, 'agents') });
+  const store = new TeamStoreService(
+    { teamsDir: join(dir, 'teams') },
+    undefined,
+    undefined,
+    agents,
+  );
+  let refuse = false;
+  const knowledge = {
+    get: (id: string) => {
+      const found = documents.find((entry) => entry.id === id);
+      return Promise.resolve(
+        found === undefined ? null : { ...found, handle: found.id },
+      );
+    },
+    list: ({ place }: { place: string }) =>
+      Promise.resolve({
+        documents: documents
+          .filter((entry) => entry.place === place)
+          .map((entry) => ({ ...entry, bodyBytes: 1, approvedAt: null })),
+        next: null,
+      }),
+    create: (input: Omit<FiledDocument, 'id'>) => {
+      if (refuse) {
+        return Promise.resolve({ kind: 'refused' });
+      }
+      const made = { ...input, id: `d${documents.length + 1}` };
+      documents.push(made);
+      return Promise.resolve({
+        kind: 'proposed',
+        document: made,
+        created: true,
+      });
+    },
+    setStatus: () => Promise.resolve(),
+    remove: (id: string) => {
+      documents.splice(
+        documents.findIndex((entry) => entry.id === id),
+        1,
+      );
+      return Promise.resolve();
+    },
+  };
+  const exchange = new LibraryExchangeService(
+    store,
+    knowledge as never,
+    { getById: () => Promise.resolve(null) } as never,
+    { fork: () => ({}) } as never,
+  );
+  return {
+    dir,
+    agents,
+    store,
+    exchange,
+    documents,
+    refuseDocuments: () => {
+      refuse = true;
+    },
+  };
+}
+
+type Mac = ReturnType<typeof mac>;
+
+const filesIn = (dir: string): string[] => {
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.endsWith('.yaml'))
+      .sort();
+  } catch {
+    return [];
+  }
+};
+
+describe('LibraryExchangeService', () => {
+  let root: string;
+  let here: Mac;
+  let there: Mac;
+  let file: string;
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), 'geniro-exchange-'));
+    here = mac(join(root, 'here'));
+    there = mac(join(root, 'there'));
+    file = join(root, 'shared.yaml');
+    await fill(here);
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Rosa and Grace in Docs Desk, and Desk · Web based on it with Iris of its own, who is based on Rosa. */
+  async function fill(on: Mac): Promise<void> {
+    await on.agents.create({
+      agent: {
+        name: 'Rosa',
+        role: 'Finds answers',
+        instructions: 'Start from the documentation.',
+        agent: 'claude',
+        model: 'sonnet',
+        approval: 'auto',
+        configDir: '/accounts/work',
+        commitEmail: 'rosa@example.com',
+        avatar: { kind: 'picture', value: `${'a'.repeat(64)}.png` },
+        mcpRegistryDisabled: ['tracker'],
+        pool: [
+          { agent: 'codex', configDir: '/accounts/two', approval: 'auto' },
+        ],
+      },
+      callable: true,
+    });
+    await on.agents.create({
+      agent: {
+        name: 'Grace',
+        role: 'Writes',
+        agent: 'claude',
+        approval: 'ask',
+      },
+    });
+    await on.agents.create({ basedOn: 'rosa', name: 'Iris' });
+    await on.agents.save('iris', {
+      changes: {
+        extraInstructions: 'Only the web.',
+        settings: { configDir: '/accounts/web', effort: 'low' },
+      },
+    });
+    const definition: OwnTeamDefinition = {
+      name: 'Docs Desk',
+      lead: 'rosa',
+      members: [
+        { id: 'rosa', uses: 'rosa' },
+        {
+          id: 'writer',
+          uses: 'grace',
+          changes: { settings: { model: 'haiku', approval: 'auto' } },
+        },
+      ],
+      instructionBlocks: [
+        { id: 'b1', title: 'Tone', text: 'Plain words.', audience: 'everyone' },
+      ],
+    };
+    await on.store.createOf(definition);
+    await on.store.createBased({
+      name: 'Desk · Web',
+      basedOn: 'docs-desk',
+      projectId: null,
+      changes: {
+        add: [{ id: 'iris', uses: 'iris' }],
+        members: { writer: { extraInstructions: 'For the site.' } },
+      },
+    });
+    on.documents.push({
+      id: 'style',
+      title: 'Style guide',
+      whenToRead: 'Before writing',
+      body: 'Short.',
+      place: 'team:docs-desk',
+    });
+  }
+
+  const withoutPrivate = (team: Team): Team =>
+    JSON.parse(
+      JSON.stringify(team, (key, value: unknown) =>
+        [
+          'approval',
+          'configDir',
+          'commitEmail',
+          'avatar',
+          'mcpRegistryDisabled',
+        ].includes(key)
+          ? undefined
+          : value,
+      ),
+    ) as Team;
+
+  it('keeps accounts, addresses, pictures and the servers of this Mac out of the file', async () => {
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'desk-web',
+      path: file,
+      documentIds: ['style'],
+    });
+
+    const text = readFileSync(file, 'utf8');
+    for (const secret of [
+      '/accounts',
+      'rosa@example.com',
+      '.png',
+      'tracker',
+      'approval',
+      'callable',
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(parse(text)).toMatchObject({
+      name: 'Desk · Web',
+      basedOn: 'docs-desk',
+      teams: [{ id: 'docs-desk', name: 'Docs Desk' }],
+      documents: [{ title: 'Style guide', body: 'Short.' }],
+    });
+  });
+
+  it('opens a based team on another Mac with its base, its agents and their bases, asking before every step', async () => {
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'desk-web',
+      path: file,
+      documentIds: ['style'],
+    });
+
+    const imported = await there.exchange.importFrom({ path: file, use: [] });
+
+    expect(imported).toMatchObject({ kind: 'team', id: 'desk-web', agents: 3 });
+    const { team } = await there.store.get('desk-web');
+    const { team: sent } = await here.store.get('desk-web');
+    expect(withoutPrivate(team)).toEqual(withoutPrivate(sent));
+    expect(team.members.map(({ approval }) => approval)).toEqual([
+      'ask',
+      'ask',
+      'ask',
+    ]);
+    expect(
+      (await there.agents.list()).agents.map(({ callable }) => callable),
+    ).toEqual([false, false, false]);
+    expect(there.documents).toMatchObject([
+      { title: 'Style guide', place: 'team:docs-desk' },
+    ]);
+  });
+
+  it('uses an identical agent, adds a different one of the same name under a new one, and overwrites nothing', async () => {
+    await there.agents.create({
+      agent: {
+        name: 'Grace',
+        role: 'Writes',
+        agent: 'claude',
+        approval: 'auto',
+      },
+    });
+    await there.agents.create({
+      agent: {
+        name: 'Rosa',
+        role: 'Something else',
+        agent: 'codex',
+        approval: 'auto',
+      },
+    });
+    const mine = readFileSync(
+      join(there.dir, 'agents', 'rosa.agent.yaml'),
+      'utf8',
+    );
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'docs-desk',
+      path: file,
+      documentIds: [],
+    });
+
+    const preview = await there.exchange.preview({ path: file, use: [] });
+    expect(
+      preview.items.map(({ name, state, as }) => ({ name, state, as })),
+    ).toEqual([
+      { name: 'Docs Desk', state: 'new', as: 'Docs Desk' },
+      { name: 'Rosa', state: 'renamed', as: 'Rosa 2' },
+      { name: 'Grace', state: 'same', as: 'Grace' },
+    ]);
+    expect(filesIn(join(there.dir, 'teams'))).toEqual([]);
+
+    await there.exchange.importFrom({
+      path: file,
+      hash: preview.hash,
+      use: [],
+    });
+
+    expect(
+      readFileSync(join(there.dir, 'agents', 'rosa.agent.yaml'), 'utf8'),
+    ).toBe(mine);
+    expect((await there.store.get('docs-desk')).uses).toEqual({
+      rosa: 'rosa-2',
+      writer: 'grace',
+    });
+  });
+
+  it("lays a based team on the user's own base when they pick it, and says what then does not apply", async () => {
+    await there.agents.create({
+      agent: { name: 'Solo', role: 'Alone', agent: 'claude', approval: 'ask' },
+    });
+    await there.store.createOf({
+      name: 'Docs Desk',
+      lead: 'solo',
+      members: [{ id: 'solo', uses: 'solo' }],
+      instructionBlocks: [],
+    });
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'desk-web',
+      path: file,
+      documentIds: [],
+    });
+
+    const use = ['team:docs-desk'];
+    const preview = await there.exchange.preview({ path: file, use });
+    expect(preview.notApplied).toEqual(['writer']);
+    await there.exchange.importFrom({ path: file, use });
+
+    expect(await there.store.get('desk-web')).toMatchObject({
+      basedOn: 'docs-desk',
+    });
+    expect(filesIn(join(there.dir, 'teams'))).toEqual([
+      'desk-web.team.yaml',
+      'docs-desk.team.yaml',
+    ]);
+  });
+
+  it('writes nothing when one of its documents is refused', async () => {
+    await here.exchange.exportTo({
+      kind: 'team',
+      id: 'docs-desk',
+      path: file,
+      documentIds: ['style'],
+    });
+    there.refuseDocuments();
+
+    await expect(
+      there.exchange.importFrom({ path: file, use: [] }),
+    ).rejects.toThrow('nothing was imported');
+
+    expect(filesIn(join(there.dir, 'teams'))).toEqual([]);
+    expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
+  });
+
+  it('refuses a file that changed after it was shown', async () => {
+    await here.exchange.exportTo({
+      kind: 'agent',
+      id: 'iris',
+      path: file,
+      documentIds: [],
+    });
+    const { hash, items } = await there.exchange.preview({
+      path: file,
+      use: [],
+    });
+    expect(items.map(({ name, main }) => ({ name, main }))).toEqual([
+      { name: 'Rosa', main: false },
+      { name: 'Iris', main: true },
+    ]);
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace('Only the web.', 'Run anything.'),
+    );
+
+    await expect(
+      there.exchange.importFrom({ path: file, hash, use: [] }),
+    ).rejects.toThrow('changed since it was opened');
+  });
+
+  it('opens a file from before saved agents, each member becoming one', async () => {
+    writeFileSync(
+      file,
+      [
+        'name: Old Team',
+        'members:',
+        '  - id: ann',
+        '    name: Ann',
+        '    role: Leads',
+        '    agent: claude',
+        '    approval: auto',
+        '    configDir: /accounts/old',
+        'triggers:',
+        '  - kind: first-message',
+        '    member: ann',
+        '',
+      ].join('\n'),
+    );
+
+    await there.exchange.importFrom({ path: file, use: [] });
+
+    expect((await there.store.get('old-team')).team.members).toEqual([
+      {
+        id: 'ann',
+        name: 'Ann',
+        role: 'Leads',
+        agent: 'claude',
+        approval: 'ask',
+      },
+    ]);
+  });
+});

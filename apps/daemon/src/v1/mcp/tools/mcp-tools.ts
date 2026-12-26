@@ -98,8 +98,8 @@ import { KnowledgeManageTool } from './knowledge-manage/knowledge-manage.tool';
 import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
 import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
-import { ListAgentsTool } from './list-agents/list-agents.tool';
 import { ListAgentThreadsTool } from './list-agent-threads/list-agent-threads.tool';
+import { ListAgentsTool } from './list-agents/list-agents.tool';
 import { ListMonitorsTool } from './list-monitors/list-monitors.tool';
 import { ListSchedulesTool } from './list-schedules/list-schedules.tool';
 import { ListThreadsTool } from './list-threads/list-threads.tool';
@@ -133,6 +133,7 @@ import { RemoveActionTool } from './remove-action/remove-action.tool';
 import { ReportRecommendationsTool } from './report-recommendations/report-recommendations.tool';
 import { RestoreThreadsTool } from './restore-threads/restore-threads.tool';
 import { RunTeamTool } from './run-team/run-team.tool';
+import { SaveAgentTool } from './save-agent/save-agent.tool';
 import { SaveGroupTool } from './save-group/save-group.tool';
 import { SaveLabelInstructionsTool } from './save-label-instructions/save-label-instructions.tool';
 import { SaveMcpServerTool } from './save-mcp-server/save-mcp-server.tool';
@@ -427,6 +428,7 @@ function resourceTools(deps: McpToolDeps): McpTool[] {
     new DeleteLabelInstructionsTool(cards, resources),
     new SaveGroupTool(cards, resources),
     new DeleteGroupTool(cards, resources),
+    new SaveAgentTool(cards, resources),
     new DeleteTeamTool(cards, resources),
     new ImportTeamTool(cards, resources),
     new ExportTeamTool(cards, resources),

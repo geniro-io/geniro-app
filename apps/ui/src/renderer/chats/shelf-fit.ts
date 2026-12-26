@@ -13,7 +13,7 @@ import { SHELF_NEEDS_USER_SELECTOR } from './shelf-chip';
 
 /** Set on a shelf too narrow for every chip's words; its chips then draw their glyphs. */
 export const SHELF_COMPACT_ATTR = 'data-shelf-compact';
-/** Set before that, on a shelf that fits once the pull request chip drops its status word. */
+/** Set before that, on a shelf that fits once the pull request chip drops its words. */
 const SHELF_BRIEF_ATTR = 'data-shelf-brief';
 
 const ShelfCompactContext = createContext(false);
@@ -114,12 +114,11 @@ function refocus(shelf: HTMLElement, chip: FocusedChip): void {
 /**
  * Whether the shelf has room for every chip's words, read by drawing them and
  * measuring, so the answer never depends on the mode it is in. The pull request
- * chip's status word gives way first, so that word never folds a neighbour; only
- * then do all fold. A shelf already
- * folded stays folded while a chip's panel is open, which unfolding would
- * remount; focus follows a chip the change of mode does remount. Folded chips
- * that still do not fit scroll sideways; a wheel turns the row too, for a mouse
- * that has no sideways one.
+ * chip's words give way first, so they never fold a neighbour; only then do all
+ * fold. A shelf already folded stays folded while a chip's panel is open, which
+ * unfolding would remount; focus follows a chip the change of mode does remount.
+ * Folded chips that still do not fit scroll sideways; a wheel turns the row too,
+ * for a mouse that has no sideways one.
  */
 export function useShelfFit(
   row: RefObject<HTMLElement | null>,

@@ -1825,6 +1825,23 @@ export class TeamExecutorService
    */
   private readonly workingRoots = new Map<string, Set<string>>();
 
+  /** Per run, the leads that have replied and now only wait for their background sub-agents. */
+  private readonly heldRoots = new Map<string, Set<string>>();
+
+  private setRootHeld(runId: string, memberId: string, held: boolean): void {
+    const roots = this.heldRoots.get(runId) ?? new Set<string>();
+    if (held) {
+      this.heldRoots.set(runId, roots.add(memberId));
+    } else if (roots.delete(memberId) && roots.size === 0) {
+      this.heldRoots.delete(runId);
+    }
+  }
+
+  /** Whether a lead's turn is held open for its background sub-agents. */
+  isLeadHeld(runId: string): boolean {
+    return this.heldRoots.has(runId);
+  }
+
   private setRootWorking(
     runId: string,
     memberId: string,
@@ -1896,6 +1913,7 @@ export class TeamExecutorService
     this.bus.allDeleted().subscribe((runId) => {
       this.forgetCompactions(runId);
       this.workingRoots.delete(runId);
+      this.heldRoots.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
       this.disposeHostPublishers(runId);
@@ -9711,8 +9729,10 @@ export class TeamExecutorService
           }
           if (leadIds.has(node.id)) {
             if (event.type === 'turn_held') {
+              this.setRootHeld(runId, node.id, event.open > 0);
               markRootWorking(node.id, event.open === 0);
             } else if (ended) {
+              this.setRootHeld(runId, node.id, false);
               markRootWorking(node.id, true);
             }
           }

@@ -2975,11 +2975,16 @@ export interface AgentPlainAskInput {
   configDir: string | null;
 }
 
-/** `text` is null when the CLI gave no answer; `usage` is what it reported spending. */
-export interface AgentPlainAnswer {
-  text: string | null;
-  usage: AgentUsage | null;
-}
+/**
+ * Why a plain question got no answer: the account is out of its allowance, the
+ * network is down, or anything else (a refused model or login, a deadline).
+ */
+export type AgentPlainFailure = 'limited' | 'unreachable' | 'refused';
+
+/** `usage` is what the CLI reported spending, answered or not. */
+export type AgentPlainAnswer = { usage: AgentUsage | null } & (
+  { text: string; failure: null } | { text: null; failure: AgentPlainFailure }
+);
 
 /** How long {@link AgentPlainAskInput} may take unless the caller says otherwise. */
 export const PLAIN_ASK_TIMEOUT_MS = 15_000;

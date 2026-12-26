@@ -35,6 +35,7 @@ import { SharesModule } from './v1/shares/shares.module';
 import { SpeechModule } from './v1/speech/speech.module';
 import { StatsModule } from './v1/stats/stats.module';
 import { StorageModule } from './v1/storage/storage.module';
+import { SuggestedRepliesModule } from './v1/suggested-replies/suggested-replies.module';
 import { SystemAnalysisModule } from './v1/system-analysis/system-analysis.module';
 import { TasksModule } from './v1/tasks/tasks.module';
 import { TeamsModule } from './v1/teams/teams.module';
@@ -84,6 +85,7 @@ export class AppModule {
         McpRegistryModule,
         MigrationsModule,
         SystemAnalysisModule,
+        SuggestedRepliesModule,
       ],
       providers: [
         { provide: APP_GUARD, useClass: LoopbackTokenGuard },

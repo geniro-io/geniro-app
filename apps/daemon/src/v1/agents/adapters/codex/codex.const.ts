@@ -720,6 +720,12 @@ export const CODEX_PLAIN_ASK_ARGS: readonly string[] = [
   ].flatMap((setting) => [CODEX_CONFIG_FLAG, setting]),
 ];
 
+/** How an `error` line of `codex exec --json` starts while no server answers (0.177.4). */
+export const CODEX_RECONNECTING = 'Reconnecting...';
+
+/** The same line once it has given up counting: it now waits without an end. */
+export const CODEX_WAITING_FOR_NETWORK = `${CODEX_RECONNECTING} waiting for network`;
+
 /**
  * The user's own instructions in a codex home, the first one found taken. No
  * key drops them on 0.177.4: `project_doc_max_bytes` limits a project's files

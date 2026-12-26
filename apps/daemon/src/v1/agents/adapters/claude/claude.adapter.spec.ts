@@ -5874,7 +5874,7 @@ describe('ClaudeAdapter.askPlain', () => {
       const { groupSpawnFn, captured } = fakeListing(JSON.stringify(reply));
       await expect(
         new ClaudeAdapter({ groupSpawnFn }).askPlain({ ...ask, model }),
-      ).resolves.toEqual({ text: null, usage: null });
+      ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
       expect(captured.args).toBeUndefined();
     },
   );
@@ -5889,7 +5889,54 @@ describe('ClaudeAdapter.askPlain', () => {
     const garbled = fakeListing('Not logged in');
     await expect(
       new ClaudeAdapter({ groupSpawnFn: garbled.groupSpawnFn }).askPlain(ask),
-    ).resolves.toEqual({ text: null, usage: null });
+    ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
+  });
+
+  it.each([
+    [
+      'limited',
+      {
+        is_error: true,
+        result: "You've hit your session limit · resets 3pm (Europe/Kyiv)",
+      },
+    ],
+    [
+      'unreachable',
+      {
+        is_error: true,
+        api_error: 'connection_failed',
+        result: 'API Error: Connection error.',
+      },
+    ],
+    [
+      'refused',
+      { is_error: true, result: 'Not logged in · Please run /login' },
+    ],
+  ])(
+    'tells a cause that passes from one it does not: %s',
+    async (failure, row) => {
+      const { groupSpawnFn } = fakeListing(
+        `${JSON.stringify({ type: 'result', ...row })}\nsome diagnostics`,
+      );
+      await expect(
+        new ClaudeAdapter({ groupSpawnFn }).askPlain(ask),
+      ).resolves.toEqual({ text: null, usage: null, failure });
+    },
+  );
+
+  it("counts another model's own weekly window for that model only", () => {
+    const adapter = new ClaudeAdapter();
+    const window = (label: string) => ({
+      key: label,
+      label,
+      percent: 95,
+      resetsAt: null,
+    });
+    const covered = (label: string) =>
+      adapter.planWindowCovers(window(label), 'haiku');
+    expect(covered('Current week')).toBe(true);
+    expect(covered('Current week · Haiku')).toBe(true);
+    expect(covered('Current week · Fable')).toBe(false);
   });
 });
 

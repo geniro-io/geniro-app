@@ -1,18 +1,28 @@
 import { asNumber, asRecord, asString } from '../../../utils/json-util';
 import type { ModelPrice } from '../../../utils/model-prices';
-import type { AgentPlainAnswer, AgentUsage } from '../../adapter.types';
+import type {
+  AgentPlainAnswer,
+  AgentPlainFailure,
+  AgentUsage,
+} from '../../adapter.types';
+import { CODEX_RECONNECTING } from '../codex.const';
 import type { CodexTokenBreakdown } from '../codex.types';
 import { baselineOf, turnUsageOf } from './codex-usage.utils';
 
-/** What `codex exec --json` said last, and the tokens it counted for the turn. */
+/**
+ * What `codex exec --json` said last, and the tokens it counted for the turn.
+ * `output` may be cut short, or hold what the CLI wrote to stderr too.
+ */
 export function readCodexExecAnswer(
-  stdout: string | null,
+  output: string,
   model: string,
   price: ModelPrice | null,
+  failureFrom: (message: string) => AgentPlainFailure,
 ): AgentPlainAnswer {
   let text: string | null = null;
   let usage: AgentUsage | null = null;
-  for (const line of (stdout ?? '').split('\n')) {
+  let failure: AgentPlainFailure = 'refused';
+  for (const line of output.split('\n')) {
     const event = eventOf(line);
     if (event?.type === 'item.completed') {
       const item = asRecord(event.item);
@@ -21,9 +31,16 @@ export function readCodexExecAnswer(
       }
     } else if (event?.type === 'turn.completed') {
       usage = execUsage(event.usage, model, price);
+    } else if (event?.type === 'error') {
+      const message = asString(event.message) ?? '';
+      failure = message.startsWith(CODEX_RECONNECTING)
+        ? 'unreachable'
+        : failureFrom(message);
     }
   }
-  return { text, usage };
+  return text === null
+    ? { text, usage, failure }
+    : { text, usage, failure: null };
 }
 
 function eventOf(line: string): Record<string, unknown> | null {

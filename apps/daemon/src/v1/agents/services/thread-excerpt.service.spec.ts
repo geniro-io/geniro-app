@@ -194,6 +194,20 @@ describe('ThreadExcerptService (in-memory sqlite)', () => {
     expect(text).not.toContain('Assistant: reply 1 ');
   });
 
+  it('stands at the newest thing said or recorded in the thread itself, by the member that spoke last', async () => {
+    await chat();
+    await user('Add CSV export');
+    await agent('Done', {}, 'lead');
+    await row('thread_outcome', { kind: 'success', needsYou: 'Merge PR 12' });
+    await row('tool_call', { id: 't1', name: 'Bash', input: 'x' });
+    await agent('SUBAGENT_WORDS', { parentToolUseId: 't1' });
+    await expect(excerpts.standing('run-1')).resolves.toEqual({
+      afterSeq: 3,
+      agentSpokeLast: true,
+      memberId: 'lead',
+    });
+  });
+
   it('has nothing to say before an agent has answered, or for a thread that is gone', async () => {
     await expect(excerpts.read('run-1')).resolves.toBeNull();
     await chat();

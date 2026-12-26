@@ -24,6 +24,7 @@ export * from './SharesApi';
 export * from './SpeechApi';
 export * from './StatsApi';
 export * from './StorageApi';
+export * from './SuggestedRepliesApi';
 export * from './SystemAnalysesApi';
 export * from './TasksApi';
 export * from './TeamsApi';

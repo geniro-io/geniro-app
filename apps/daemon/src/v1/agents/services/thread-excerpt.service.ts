@@ -6,7 +6,11 @@ import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
-import { type ThreadExcerpt, threadExcerpt } from '../utils/thread-excerpt';
+import {
+  type ThreadExcerpt,
+  threadExcerpt,
+  type ThreadStanding,
+} from '../utils/thread-excerpt';
 import { ItemCallIndexService } from './item-call-index.service';
 
 /** The newest rows of each kind an excerpt is chosen from: more than its characters hold. */
@@ -31,36 +35,8 @@ export class ThreadExcerptService {
     if (run === null) {
       return null;
     }
-    await this.calls.ensureIndexed(runId);
-    const agentMessages = await this.itemDao.newestRowsInCalls(
-      runId,
-      OWN_FLOW,
-      {
-        kinds: ['message'],
-        said: 'text',
-        ownThread: true,
-        limit: ROWS_PER_KIND,
-      },
-      em,
-    );
-    const userMessages = await this.itemDao.newestRowsInCalls(
-      runId,
-      OWN_FLOW,
-      { userMessages: true, kinds: ['message'], limit: ROWS_PER_KIND },
-      em,
-    );
-    const verdicts = await this.itemDao.newestRowsInCalls(
-      runId,
-      OWN_FLOW,
-      { kinds: ['approval_verdict'], limit: ROWS_PER_KIND },
-      em,
-    );
-    const [outcome] = await this.itemDao.newestRowsInCalls(
-      runId,
-      OWN_FLOW,
-      { kinds: ['thread_outcome'], limit: 1 },
-      em,
-    );
+    const { agentMessages, userMessages, verdicts, outcome } =
+      await this.newestRows(runId, ROWS_PER_KIND, em);
     const requests = await this.itemDao.rowsByPayloadId(
       runId,
       ['approval_request'],
@@ -80,13 +56,65 @@ export class ThreadExcerptService {
         agentMessages: newestFirst(agentMessages),
         verdicts: newestFirst(verdicts),
         requests,
-        outcome: outcome ?? null,
+        outcome,
       },
       (memberId) =>
         members === null || memberId === null
           ? 'Assistant'
           : `Assistant (${memberName(members, memberId)})`,
     );
+  }
+
+  /**
+   * Where a thread's own conversation stands: the newest of its messages,
+   * answered cards and recorded outcomes, who spoke last and as which member.
+   * Null while nobody has.
+   */
+  async standing(runId: string): Promise<ThreadStanding | null> {
+    const em = this.em.fork();
+    const newest = await this.newestRows(runId, 1, em);
+    const [agent] = newest.agentMessages;
+    const [user] = newest.userMessages;
+    const said = [agent, user, newest.verdicts[0], newest.outcome].flatMap(
+      (row) => (row ? [row.seq] : []),
+    );
+    if (said.length === 0) {
+      return null;
+    }
+    return {
+      afterSeq: Math.max(...said),
+      agentSpokeLast: agent !== undefined && agent.seq > (user?.seq ?? -1),
+      memberId: agent?.memberId ?? null,
+    };
+  }
+
+  private async newestRows(runId: string, limit: number, em: EntityManager) {
+    await this.calls.ensureIndexed(runId);
+    const agentMessages = await this.itemDao.newestRowsInCalls(
+      runId,
+      OWN_FLOW,
+      { kinds: ['message'], said: 'text', ownThread: true, limit },
+      em,
+    );
+    const userMessages = await this.itemDao.newestRowsInCalls(
+      runId,
+      OWN_FLOW,
+      { userMessages: true, kinds: ['message'], limit },
+      em,
+    );
+    const verdicts = await this.itemDao.newestRowsInCalls(
+      runId,
+      OWN_FLOW,
+      { kinds: ['approval_verdict'], limit },
+      em,
+    );
+    const [outcome] = await this.itemDao.newestRowsInCalls(
+      runId,
+      OWN_FLOW,
+      { kinds: ['thread_outcome'], limit: 1 },
+      em,
+    );
+    return { agentMessages, userMessages, verdicts, outcome: outcome ?? null };
   }
 }
 

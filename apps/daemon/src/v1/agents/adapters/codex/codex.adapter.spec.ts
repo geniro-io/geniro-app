@@ -1991,7 +1991,7 @@ describe('a plain question', () => {
     const { groupSpawnFn, calls } = oneshotSpawn(stdout);
     await expect(
       adapterWith({ groupSpawnFn }).askPlain({ ...ask, model }),
-    ).resolves.toEqual({ text: null, usage: null });
+    ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
     expect(calls).toEqual([]);
   });
 
@@ -2031,8 +2031,25 @@ describe('a plain question', () => {
     );
     await expect(
       adapterWith({ groupSpawnFn: failed.groupSpawnFn }).askPlain(ask),
-    ).resolves.toEqual({ text: null, usage: null });
+    ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
   });
+
+  it.each([
+    ['limited', "You've hit your usage limit. Try again in 2 hours."],
+    ['unreachable', 'Reconnecting... 2/5'],
+    ['unreachable', 'Reconnecting... waiting for network'],
+    ['refused', 'The model is not supported when using Codex'],
+  ])(
+    'tells a cause that passes from one it does not: %s, %s',
+    async (failure, message) => {
+      const { groupSpawnFn } = oneshotSpawn(
+        `${JSON.stringify({ type: 'error', message })}\n`,
+      );
+      await expect(
+        adapterWith({ groupSpawnFn }).askPlain(ask),
+      ).resolves.toEqual({ text: null, usage: null, failure });
+    },
+  );
 });
 
 describe('a one-off question', () => {

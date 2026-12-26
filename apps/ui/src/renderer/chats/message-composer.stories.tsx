@@ -48,6 +48,7 @@ function SuggestedField({
           label="Send"
           title="Send"
           icon={<ArrowUp />}
+          busy={false}
           disabled={empty}
           onClick={() => undefined}
         />

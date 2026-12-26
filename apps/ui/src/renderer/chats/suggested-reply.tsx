@@ -91,7 +91,7 @@ export function SuggestedReplyLayer({
           tabIndex={touch ? undefined : -1}
           aria-label="Use the suggested reply"
           className={cn(
-            'group/use pointer-events-auto relative cursor-pointer rounded-[5px] outline-none focus-outline',
+            'group/use pointer-events-auto relative flex cursor-pointer items-center rounded-[5px] outline-none focus-outline',
             touch &&
               cn(
                 'rounded-[8px] bg-accent px-[12px] text-[14px] font-medium text-foreground after:absolute after:-inset-x-[5px]',

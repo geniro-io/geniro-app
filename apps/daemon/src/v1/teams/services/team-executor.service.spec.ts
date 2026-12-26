@@ -3002,7 +3002,7 @@ describe('TeamExecutorService', () => {
         cacheKeepAlive,
       });
       const spent: unknown[] = [];
-      bus.allPromptCacheWarmups().subscribe((event) => spent.push(event));
+      bus.allSideSpends().subscribe((event) => spent.push(event));
       const run = await service.startRun({
         slug: 'c',
         team: callTeam,
@@ -13106,8 +13106,10 @@ describe('TeamExecutorService — agent calls', () => {
 
     await service.sendMessage(run.id, 'are the tests green?');
     await drain();
+    expect(service.isLeadHeld(run.id)).toBe(false);
     claude.starts[2]!.emit({ type: 'turn_held', open: 1 });
     await drain();
+    expect(service.isLeadHeld(run.id)).toBe(true);
     expect(idles.at(-1)).toEqual({
       runId: run.id,
       status: null,

@@ -1923,6 +1923,135 @@ describe('naming a chat', () => {
   });
 });
 
+describe('a plain question', () => {
+  const stdout = [
+    '{"type":"thread.started","thread_id":"01a2b319"}',
+    '{"type":"turn.started"}',
+    '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"write tests for CSV export | 35"}}',
+    '{"type":"turn.completed","usage":{"input_tokens":5251,"cached_input_tokens":251,"cache_write_input_tokens":0,"output_tokens":12,"reasoning_output_tokens":2}}',
+    '',
+  ].join('\n');
+  const ask = {
+    system: 'Guess the "next" message',
+    prompt: '<conversation>',
+    model: 'gpt-6-luna',
+    configDir: '/Users/x/.codex-work',
+  };
+
+  it('replaces the system prompt and leaves no tool that runs a command or reads a file', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn(stdout);
+    let system = '';
+    const spawnReading = ((command, args, options) => {
+      const setting = (args as readonly string[]).find((arg) =>
+        arg.startsWith('model_instructions_file='),
+      )!;
+      system = readFileSync(
+        JSON.parse(setting.slice(setting.indexOf('=') + 1)) as string,
+        'utf8',
+      );
+      return groupSpawnFn(command, args as readonly string[], options!);
+    }) as typeof spawn;
+    await adapterWith({ groupSpawnFn: spawnReading }).askPlain(ask);
+    expect(system).toBe(ask.system);
+    const { args, env } = calls[0]!;
+    expect(args).toEqual(
+      expect.arrayContaining([
+        '--ephemeral',
+        '--ignore-user-config',
+        'features.shell_tool=false',
+        'features.unified_exec=false',
+        'features.view_image=false',
+        'features.apps=false',
+        'features.hooks=false',
+        'web_search="disabled"',
+      ]),
+    );
+    expect(args.slice(-3)).toEqual(['-m', 'gpt-6-luna', ask.prompt]);
+    expect(env.CODEX_HOME).toBe('/Users/x/.codex-work');
+  });
+
+  it("keeps the profile's own AGENTS.md from the CLI, and the login where it is", async () => {
+    const spawned: [string, readonly string[]][] = [];
+    const { groupSpawnFn } = oneshotSpawn(stdout);
+    await adapterWith({
+      groupSpawnFn: ((command, args, options) => {
+        spawned.push([command, args as readonly string[]]);
+        return groupSpawnFn(command, args as readonly string[], options!);
+      }) as typeof spawn,
+    }).askPlain(ask);
+    const [command, [flag, profile, cli]] = spawned[0]!;
+    expect([command, flag]).toEqual(['/usr/bin/sandbox-exec', '-p']);
+    expect(profile).toContain('"/Users/x/.codex-work/AGENTS.md"');
+    expect(profile).toContain('"/Users/x/.codex-work/AGENTS.override.md"');
+    expect(profile).not.toContain('auth');
+    expect(cli).toMatch(/codex/);
+  });
+
+  it.each(['', '  '])('starts no CLI on a blank model (%j)', async (model) => {
+    const { groupSpawnFn, calls } = oneshotSpawn(stdout);
+    await expect(
+      adapterWith({ groupSpawnFn }).askPlain({ ...ask, model }),
+    ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
+    expect(calls).toEqual([]);
+  });
+
+  it("answers the message and the turn's tokens, priced from the catalog", async () => {
+    const { groupSpawnFn } = oneshotSpawn(stdout);
+    const answer = await adapterWith({
+      groupSpawnFn,
+      prices: {
+        priceOf: () => ({
+          input: 2,
+          output: 10,
+          cacheRead: 1,
+          cacheWrite: null,
+          tiers: [],
+          contextTokens: null,
+        }),
+      },
+    }).askPlain(ask);
+    expect(answer.text).toBe('write tests for CSV export | 35');
+    expect(answer.usage).toMatchObject({
+      inputTokens: 5000,
+      cacheReadTokens: 251,
+      outputTokens: 12,
+    });
+    expect(answer.usage!.costUsd).toBe(answer.usage!.estimatedCostUsd);
+    expect(answer.usage!.costUsd).toBeGreaterThan(0);
+  });
+
+  it('leaves an unpriced model without a cost, and a failed turn without an answer', async () => {
+    const unpriced = oneshotSpawn(stdout);
+    const answer = await adapterWith({
+      groupSpawnFn: unpriced.groupSpawnFn,
+    }).askPlain(ask);
+    expect(answer.usage).toMatchObject({ costUsd: null, outputTokens: 12 });
+    const failed = oneshotSpawn(
+      '{"type":"turn.failed","error":{"message":"at capacity"}}\n',
+    );
+    await expect(
+      adapterWith({ groupSpawnFn: failed.groupSpawnFn }).askPlain(ask),
+    ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
+  });
+
+  it.each([
+    ['limited', "You've hit your usage limit. Try again in 2 hours."],
+    ['unreachable', 'Reconnecting... 2/5'],
+    ['unreachable', 'Reconnecting... waiting for network'],
+    ['refused', 'The model is not supported when using Codex'],
+  ])(
+    'tells a cause that passes from one it does not: %s, %s',
+    async (failure, message) => {
+      const { groupSpawnFn } = oneshotSpawn(
+        `${JSON.stringify({ type: 'error', message })}\n`,
+      );
+      await expect(
+        adapterWith({ groupSpawnFn }).askPlain(ask),
+      ).resolves.toEqual({ text: null, usage: null, failure });
+    },
+  );
+});
+
 describe('a one-off question', () => {
   it('asks a throwaway `codex exec` turn and answers its whole reply', async () => {
     const { groupSpawnFn, calls } = oneshotSpawn(

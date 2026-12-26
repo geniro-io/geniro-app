@@ -686,6 +686,56 @@ export const CODEX_TITLE_TIMEOUT_MS = 60_000;
 /** How long a one-off question (`askOnce`) may take: a long prompt, a long answer. */
 export const CODEX_ASK_TIMEOUT_MS = 180_000;
 
+/** Only long-standing names: `codex exec` refuses to start on one its build does not know. */
+const CODEX_PLAIN_ASK_FEATURES_OFF = [
+  'shell_tool',
+  'unified_exec',
+  'view_image',
+  'apps',
+  'plugins',
+  'image_generation',
+  'browser_use',
+  'computer_use',
+  'hooks',
+];
+
+/** The key naming a file whose text replaces codex's own system prompt. */
+export const CODEX_SYSTEM_PROMPT_FILE_KEY = 'model_instructions_file';
+export const CODEX_SYSTEM_PROMPT_FILE_NAME = 'system.md';
+
+/**
+ * `askPlain`: codex has no switch for "no tools", so each one that runs a
+ * command, reads a file or reaches a connector is off (read off the request
+ * 0.177.4 sends).
+ */
+export const CODEX_PLAIN_ASK_ARGS: readonly string[] = [
+  ...CODEX_EXEC_ONCE_ARGS,
+  '--json',
+  ...[
+    ...CODEX_PLAIN_ASK_FEATURES_OFF.map((name) => `features.${name}=false`),
+    'web_search="disabled"',
+    'skills.include_instructions=false',
+    'include_environment_context=false',
+    `${CODEX_REASONING_EFFORT_KEY}="${CODEX_EXEC_ONCE_EFFORT}"`,
+  ].flatMap((setting) => [CODEX_CONFIG_FLAG, setting]),
+];
+
+/** How an `error` line of `codex exec --json` starts while no server answers (0.177.4). */
+export const CODEX_RECONNECTING = 'Reconnecting...';
+
+/** The same line once it has given up counting: it now waits without an end. */
+export const CODEX_WAITING_FOR_NETWORK = `${CODEX_RECONNECTING} waiting for network`;
+
+/**
+ * The user's own instructions in a codex home, the first one found taken. No
+ * key drops them on 0.177.4: `project_doc_max_bytes` limits a project's files
+ * only, and they still go with every feature that can be switched off, off.
+ */
+export const CODEX_USER_INSTRUCTION_FILES = [
+  'AGENTS.override.md',
+  'AGENTS.md',
+] as const;
+
 /**
  * A codex thread id: a UUID (v7 today). What `codex resume <id>` accepts, and
  * what a stored session id must look like before one is built.

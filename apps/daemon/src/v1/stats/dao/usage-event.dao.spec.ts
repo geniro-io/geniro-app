@@ -18,7 +18,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { UsageEvent } from '../entity/usage-event.entity';
 import {
   POLLED_SPEND_SEQ,
-  PROMPT_CACHE_WARMUP_SEQ,
+  SIDE_SPEND_SEQ,
   type UsageEventInput,
 } from '../stats.types';
 import { UsageEventDao } from './usage-event.dao';
@@ -389,7 +389,7 @@ describe('UsageEventDao (in-memory sqlite)', () => {
     });
 
     it('leaves a run’s warm-ups in place when the poll rewrites its polled set', async () => {
-      await dao.recordPromptCacheWarmup(warmupRow());
+      await dao.recordSideSpend(warmupRow());
       expect((await dao.polledSpendRows(['run-a'])).get('run-a') ?? []).toEqual(
         [],
       );
@@ -405,21 +405,21 @@ describe('UsageEventDao (in-memory sqlite)', () => {
     });
   });
 
-  describe('recordPromptCacheWarmup', () => {
+  describe('recordSideSpend', () => {
     const period = {
       from: new Date('2026-08-01T00:00:00.000Z'),
       to: new Date('2026-09-01T00:00:00.000Z'),
     };
 
     it('writes a warm-up as its own row, at the warm-up key, with its figures', async () => {
-      await dao.recordPromptCacheWarmup(warmupRow());
+      await dao.recordSideSpend(warmupRow());
 
       const rows = await dao.inRange(period.from, period.to);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({
         runId: 'run-a',
         memberId: 'lead',
-        seq: PROMPT_CACHE_WARMUP_SEQ,
+        seq: SIDE_SPEND_SEQ,
         purpose: 'cache_warmup',
         costUsd: 0.014,
         estimatedCostUsd: 0.014,
@@ -431,29 +431,29 @@ describe('UsageEventDao (in-memory sqlite)', () => {
     });
 
     it('numbers each warm-up of a run below the lowest one, so two warm-ups are two rows', async () => {
-      await dao.recordPromptCacheWarmup(warmupRow({ costUsd: 0.01 }));
-      await dao.recordPromptCacheWarmup(warmupRow({ costUsd: 0.02 }));
+      await dao.recordSideSpend(warmupRow({ costUsd: 0.01 }));
+      await dao.recordSideSpend(warmupRow({ costUsd: 0.02 }));
 
       const rows = await dao.inRange(period.from, period.to);
       expect(rows.map((row) => row.seq).sort((a, b) => b - a)).toEqual([
-        PROMPT_CACHE_WARMUP_SEQ,
-        PROMPT_CACHE_WARMUP_SEQ - 1,
+        SIDE_SPEND_SEQ,
+        SIDE_SPEND_SEQ - 1,
       ]);
     });
 
     it('numbers another run’s warm-ups from the same key, since the key is per run', async () => {
-      await dao.recordPromptCacheWarmup(warmupRow());
-      await dao.recordPromptCacheWarmup(warmupRow({ runId: 'run-b' }));
+      await dao.recordSideSpend(warmupRow());
+      await dao.recordSideSpend(warmupRow({ runId: 'run-b' }));
 
       const rows = await dao.inRange(period.from, period.to);
       expect(rows.map((row) => row.seq)).toEqual([
-        PROMPT_CACHE_WARMUP_SEQ,
-        PROMPT_CACHE_WARMUP_SEQ,
+        SIDE_SPEND_SEQ,
+        SIDE_SPEND_SEQ,
       ]);
     });
 
     it('takes the next seq down when another writer took the one it had read', async () => {
-      await dao.recordPromptCacheWarmup(warmupRow({ costUsd: 0.01 }));
+      await dao.recordSideSpend(warmupRow({ costUsd: 0.01 }));
 
       const writer = dao as unknown as {
         insertRow: (
@@ -473,16 +473,16 @@ describe('UsageEventDao (in-memory sqlite)', () => {
           await insertRow(row, txEm);
         });
 
-      await dao.recordPromptCacheWarmup(warmupRow({ costUsd: 0.014 }));
+      await dao.recordSideSpend(warmupRow({ costUsd: 0.014 }));
       spy.mockRestore();
 
       const rows = await dao.inRange(period.from, period.to);
       expect(
         rows.sort((a, b) => b.seq - a.seq).map((row) => [row.seq, row.costUsd]),
       ).toEqual([
-        [PROMPT_CACHE_WARMUP_SEQ, 0.01],
-        [PROMPT_CACHE_WARMUP_SEQ - 1, 9],
-        [PROMPT_CACHE_WARMUP_SEQ - 2, 0.014],
+        [SIDE_SPEND_SEQ, 0.01],
+        [SIDE_SPEND_SEQ - 1, 9],
+        [SIDE_SPEND_SEQ - 2, 0.014],
       ]);
     });
   });

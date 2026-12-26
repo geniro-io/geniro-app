@@ -143,6 +143,7 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import type { NamesAround } from '../dictation/names-around';
+import { dictation } from '../dictation/window-dictation';
 import { openResolvedTarget as openResolvedHandoff } from '../handoff-open';
 import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import {
@@ -796,6 +797,7 @@ import { useRunWaterfall } from './use-run-waterfall';
 import { useRunWorkFolders } from './use-run-work-folders';
 import { useSettleSeenAt } from './use-settle-seen-at';
 import { useSettlingCost, useSettlingLiveText } from './use-settling-cost';
+import { useSuggestedReply } from './use-suggested-reply';
 import type { SurfaceHost } from './use-surface';
 import { useThreadAnalysis } from './use-thread-analysis';
 import { useThreadArchived } from './use-thread-archived';
@@ -7506,6 +7508,7 @@ export function Chats({
       if (pending === null) {
         return;
       }
+      const countSent = suggestedReply.sending(typed);
       // Sending RE-ARMS the follow, wherever the reader had scrolled to. The
       // suppression rule is about not dragging somebody away from what they are
       // reading — and typing into the composer is them saying they are done
@@ -7584,6 +7587,7 @@ export function Chats({
         if (taken) {
           restoredUnsentRef.current.delete(runId);
           confirmSend(runId, attempt.id);
+          countSent();
         }
       } finally {
         pendingSends.end(runId, pending);
@@ -15108,6 +15112,32 @@ export function Chats({
     return { ...around, branch: git?.branch };
   }, []);
   const sendPending = pendingSends.boxes.has(composerBox);
+  const fieldEmpty = useComposerTextFact(composerText, (text) => text === '');
+  const dictating = useLiveValueFact(
+    dictation.state,
+    (state) => state.active !== null,
+  );
+  const suggestedReply = useSuggestedReply({
+    api: apis.suggestedReplies,
+    client,
+    runId: isHosted ? null : activeRunId,
+    answered:
+      activeRun !== null &&
+      !activeRunArchived &&
+      !sendPending &&
+      awaitingRequests.length === 0 &&
+      (streaming
+        ? activeTeamId !== null && rootsIdle.has(activeRun.id)
+        : activeRun.status === 'completed'),
+    watched: active && windowWatched && showsRequestedThread,
+    empty:
+      fieldEmpty &&
+      attachments.attachments.length === 0 &&
+      !attachBusy &&
+      queueRows.length === 0 &&
+      !dictating,
+    insert: setInput,
+  });
   const shownSendFailure =
     sendFailure !== null &&
     sendFailure.box === composerBox &&
@@ -17043,6 +17073,7 @@ export function Chats({
                                       />
                                     ) : null
                                   }
+                                  suggestion={suggestedReply.suggestion}
                                   text={composerText}
                                   dictation={composerDictation}
                                   textareaProps={{

@@ -8803,6 +8803,17 @@ export interface ReviewCommentsChange {
   runId: string;
 }
 
+/**
+ * The `suggested_reply_closed` broadcast: this reply was taken or hidden on one
+ * device, so every other takes it down.
+ *
+ * TWIN PARSER: `parseSuggestedReplyClosed` in
+ * `apps/ui/src/renderer/daemon-client.ts` reads it.
+ */
+export interface SuggestedReplyClosed {
+  id: string;
+}
+
 /** One message's ends and reply credit, as the command center reads its contacts. */
 export interface ThreadContact {
   id: string;
@@ -8828,9 +8839,11 @@ export interface ReplyCreditSpent {
   toRunId: string;
 }
 
-export interface PromptCacheWarmupSpend {
+/** What a one-off request of Geniro's own spent on a thread, with no turn behind it. */
+export interface SideSpend {
+  purpose: 'cache_warmup' | 'suggested_reply';
   runId: string;
-  memberId: string;
+  memberId: string | null;
   agentKind: AgentKind;
   model: string | null;
   cwd: string | null;

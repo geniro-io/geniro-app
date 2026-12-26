@@ -16,6 +16,7 @@ import { ProjectsModule } from '../projects/projects.module';
 import { SchedulesModule } from '../schedules/schedules.module';
 import { SharesModule } from '../shares/shares.module';
 import { StatsModule } from '../stats/stats.module';
+import { SuggestedRepliesModule } from '../suggested-replies/suggested-replies.module';
 import { SystemAnalysisModule } from '../system-analysis/system-analysis.module';
 import { TasksModule } from '../tasks/tasks.module';
 import { TeamsModule } from '../teams/teams.module';
@@ -43,7 +44,8 @@ import { WsPresenceService } from './services/ws-presence.service';
   // `BackgroundJobsModule` for the background jobs registry, which imports nothing.
   // `SystemAnalysisModule` for its change bus; nothing it imports imports this.
   // `TeamsModule` for the team library bus, on the same terms, and
-  // `AppSettingsModule` for the settings copy's moves.
+  // `AppSettingsModule` for the settings copy's moves. `SuggestedRepliesModule`
+  // for its status, which imports nothing of this module.
   imports: [
     AgentsModule,
     AppSettingsModule,
@@ -64,6 +66,7 @@ import { WsPresenceService } from './services/ws-presence.service';
     CommandCenterModule,
     SchedulesModule,
     TeamsModule,
+    SuggestedRepliesModule,
   ],
   providers: [NotificationsGateway, WsPresenceService],
   // Exported for the idle shutdown: "is anyone connected?" is a fact only this

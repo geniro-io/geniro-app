@@ -24,6 +24,7 @@ apis/SharesApi.ts
 apis/SpeechApi.ts
 apis/StatsApi.ts
 apis/StorageApi.ts
+apis/SuggestedRepliesApi.ts
 apis/SystemAnalysesApi.ts
 apis/TasksApi.ts
 apis/TeamsApi.ts

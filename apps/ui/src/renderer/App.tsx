@@ -152,6 +152,7 @@ import {
 } from './settings/settings-attention';
 import { useCliAttention } from './settings/use-cli-attention';
 import { useMemoryWaitingCount } from './settings/use-memory-waiting-count';
+import { useSuggestedRepliesStatus } from './settings/use-suggested-replies-status';
 
 const Settings = lazy(() =>
   import('./settings/Settings').then((m) => ({ default: m.Settings })),
@@ -1332,6 +1333,8 @@ export function App(): React.JSX.Element {
     setView('settings');
   }, []);
   const memoryWaiting = useMemoryWaitingCount(apis, clientRef.current);
+  const suggestedReplies = useSuggestedRepliesStatus(apis, clientRef.current);
+  const suggestedRepliesNeedUser = suggestedReplies?.needsUser === true;
   const cliAttention = useCliAttention(clientRef.current);
   useNoticeReadingsReport({
     apis,
@@ -1386,6 +1389,7 @@ export function App(): React.JSX.Element {
     cliUpdatesAvailable: cliAttention.updatesAvailable,
     cliSignInsNeeded: cliAttention.signInsNeeded,
     memoryWaiting,
+    suggestedRepliesNeedUser,
   };
   const navCounts = useMemo(
     () => ({
@@ -1401,6 +1405,7 @@ export function App(): React.JSX.Element {
       mcpWaiting,
       schedules.schedules,
       memoryWaiting,
+      suggestedRepliesNeedUser,
       cliAttention.updatesAvailable,
       cliAttention.signInsNeeded,
     ],
@@ -1418,6 +1423,7 @@ export function App(): React.JSX.Element {
   }, [
     mcpWaiting,
     memoryWaiting,
+    suggestedRepliesNeedUser,
     cliAttention.updatesAvailable,
     cliAttention.signInsNeeded,
   ]);
@@ -2094,6 +2100,7 @@ export function App(): React.JSX.Element {
                                       setMemoryConflictsRequest(false)
                                     }
                                     memoryWaiting={memoryWaiting}
+                                    suggestedReplies={suggestedReplies}
                                     onOpenThread={openThreadFromPage}
                                     section={settingsSection}
                                     onSectionChange={setSettingsSection}

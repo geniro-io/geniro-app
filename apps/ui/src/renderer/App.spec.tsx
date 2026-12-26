@@ -225,6 +225,9 @@ vi.mock('./daemon-client', () => ({
     onSignInsChanged(): () => void {
       return () => {};
     }
+    onSuggestedRepliesChanged(): () => void {
+      return () => {};
+    }
     onReconnect(listener: () => void): () => void {
       this.reconnectListeners.push(listener);
       return () => {};

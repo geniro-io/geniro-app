@@ -901,6 +901,12 @@ export interface AgentIdentityCapability {
      * @memberof AgentIdentityCapability
      */
     lightModel: string | null;
+    /**
+     * Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks
+     * @type {boolean}
+     * @memberof AgentIdentityCapability
+     */
+    answersOneOff: boolean;
 }
 
 
@@ -20032,6 +20038,33 @@ export type ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = type
 /**
  * 
  * @export
+ * @interface ReportSuggestedReplyDto
+ */
+export interface ReportSuggestedReplyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportSuggestedReplyDto
+     */
+    outcome: ReportSuggestedReplyDtoOutcomeEnum;
+}
+
+
+/**
+ * @export
+ */
+export const ReportSuggestedReplyDtoOutcomeEnum = {
+    Shown: 'shown',
+    Used: 'used',
+    SentAsIs: 'sent_as_is',
+    SentEdited: 'sent_edited',
+    Dismissed: 'dismissed'
+} as const;
+export type ReportSuggestedReplyDtoOutcomeEnum = typeof ReportSuggestedReplyDtoOutcomeEnum[keyof typeof ReportSuggestedReplyDtoOutcomeEnum];
+
+/**
+ * 
+ * @export
  * @interface ResetWakesCancelledDto
  */
 export interface ResetWakesCancelledDto {
@@ -26711,6 +26744,295 @@ export interface StorageUsageDtoChats {
 /**
  * 
  * @export
+ * @interface SuggestedRepliesConfigAckDto
+ */
+export interface SuggestedRepliesConfigAckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    writer: SuggestedRepliesConfigAckDtoWriterEnum | null;
+    /**
+     * 
+     * @type {SuggestedRepliesConfigDtoChosen}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    chosen: SuggestedRepliesConfigDtoChosen | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesConfigAckDtoWriterEnum = {
+    Chosen: 'chosen',
+    Thread: 'thread',
+    Light: 'light'
+} as const;
+export type SuggestedRepliesConfigAckDtoWriterEnum = typeof SuggestedRepliesConfigAckDtoWriterEnum[keyof typeof SuggestedRepliesConfigAckDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigDto
+ */
+export interface SuggestedRepliesConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    writer: SuggestedRepliesConfigDtoWriterEnum | null;
+    /**
+     * 
+     * @type {SuggestedRepliesConfigDtoChosen}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    chosen: SuggestedRepliesConfigDtoChosen | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesConfigDtoWriterEnum = {
+    Chosen: 'chosen',
+    Thread: 'thread',
+    Light: 'light'
+} as const;
+export type SuggestedRepliesConfigDtoWriterEnum = typeof SuggestedRepliesConfigDtoWriterEnum[keyof typeof SuggestedRepliesConfigDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigDtoChosen
+ */
+export interface SuggestedRepliesConfigDtoChosen {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesStatusDto
+ */
+export interface SuggestedRepliesStatusDto {
+    /**
+     * whether replies can be suggested, or why none is; `no_writer`: no CLI on this Mac answers a one-off question
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    state: SuggestedRepliesStatusDtoStateEnum;
+    /**
+     * true when only the user can put it right, in Settings
+     * @type {boolean}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    needsUser: boolean;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    agent: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    modelName: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesStatusDtoStateEnum = {
+    Off: 'off',
+    Ready: 'ready',
+    NoModel: 'no_model',
+    ModelMissing: 'model_missing',
+    SignedOut: 'signed_out',
+    NotInstalled: 'not_installed',
+    CannotAsk: 'cannot_ask',
+    NotAnswering: 'not_answering',
+    NoWriter: 'no_writer'
+} as const;
+export type SuggestedRepliesStatusDtoStateEnum = typeof SuggestedRepliesStatusDtoStateEnum[keyof typeof SuggestedRepliesStatusDtoStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyDto
+ */
+export interface SuggestedReplyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    status: SuggestedReplyDtoStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    id: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    text: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    reason: SuggestedReplyDtoReasonEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyDto
+     */
+    afterSeq: number | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedReplyDtoStatusEnum = {
+    Ready: 'ready',
+    None: 'none'
+} as const;
+export type SuggestedReplyDtoStatusEnum = typeof SuggestedReplyDtoStatusEnum[keyof typeof SuggestedReplyDtoStatusEnum];
+
+/**
+ * @export
+ */
+export const SuggestedReplyDtoReasonEnum = {
+    Off: 'off',
+    NoModel: 'no_model',
+    ModelMissing: 'model_missing',
+    SignedOut: 'signed_out',
+    NotInstalled: 'not_installed',
+    CannotAsk: 'cannot_ask',
+    NotAnswering: 'not_answering',
+    Dismissed: 'dismissed',
+    Working: 'working',
+    CardOpen: 'card_open',
+    Failed: 'failed',
+    Stopped: 'stopped',
+    Archived: 'archived',
+    NoAnswerYet: 'no_answer_yet',
+    ForeignRun: 'foreign_run',
+    HiddenRun: 'hidden_run',
+    UnsupportedAgent: 'unsupported_agent',
+    NearLimit: 'near_limit',
+    Capped: 'capped',
+    Resting: 'resting',
+    LowChance: 'low_chance',
+    Nothing: 'nothing'
+} as const;
+export type SuggestedReplyDtoReasonEnum = typeof SuggestedReplyDtoReasonEnum[keyof typeof SuggestedReplyDtoReasonEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyFiguresDto
+ */
+export interface SuggestedReplyFiguresDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    days: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    shown: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    used: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    sentAsIs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    costUsd: number | null;
+    /**
+     * true while fewer are asked for, the last ones having gone unused
+     * @type {boolean}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    resting: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyReportedDto
+ */
+export interface SuggestedReplyReportedDto {
+    /**
+     * false when the reply is no longer held, or this outcome of it was counted before
+     * @type {boolean}
+     * @memberof SuggestedReplyReportedDto
+     */
+    counted: boolean;
+}
+/**
+ * 
+ * @export
  * @interface SurfaceDto
  */
 export interface SurfaceDto {
@@ -31962,7 +32284,7 @@ export interface UsageStatsDto {
      */
     byTeam: Array<UsageGroup>;
     /**
-     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads; the user's own work is in no row
+     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message; the user's own work is in no row
      * @type {Array<UsageGroup>}
      * @memberof UsageStatsDto
      */

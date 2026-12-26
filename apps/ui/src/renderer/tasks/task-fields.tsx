@@ -563,7 +563,7 @@ export function TaskRunConfigRows({
 
   return (
     <>
-      <PropertyRow name="Works on it" wrap="phone">
+      <PropertyRow name="Works on it" wrap>
         <TargetSelect
           value={ownTarget ?? ''}
           agents={agents}

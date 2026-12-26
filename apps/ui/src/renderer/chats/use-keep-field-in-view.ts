@@ -42,6 +42,10 @@ export function footerOver(
   return null;
 }
 
+/** What is kept in view with a field: the whole box it is dictated into, where its recording stands. */
+const boxOf = (field: HTMLElement): HTMLElement =>
+  field.closest<HTMLElement>('[data-slot="dictated-field"]') ?? field;
+
 function typedIn(scroller: HTMLElement): HTMLElement | null {
   const field = document.activeElement;
   return field instanceof HTMLElement &&
@@ -150,12 +154,13 @@ function scrollToField(field: HTMLElement, scroller: HTMLElement): void {
   if (room.bottom <= room.top) {
     return;
   }
-  const box = field.getBoundingClientRect();
+  const shown = boxOf(field);
+  const box = shown.getBoundingClientRect();
   const under = box.bottom - room.bottom;
   const above = box.top - room.top;
   let move = 0;
   if (box.height > room.bottom - room.top) {
-    if (caretAtEnd(field)) {
+    if (shown !== field || caretAtEnd(field)) {
       move = under;
     } else if (above > 0 || under < 0) {
       move = above;
@@ -173,6 +178,16 @@ function scrollToField(field: HTMLElement, scroller: HTMLElement): void {
 function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
   fitField(field, scroller);
   scrollToField(field, scroller);
+}
+
+/** Brings the field typed in into view in the card that scrolls `inside`; false when none does. */
+export function showTypedField(inside: HTMLElement): boolean {
+  const scroller = inside.closest<HTMLElement>(CARD_SCROLLERS);
+  const field = scroller === null ? null : typedIn(scroller);
+  if (scroller !== null && field !== null) {
+    bringIntoView(field, scroller);
+  }
+  return scroller !== null;
 }
 
 // The on-screen keyboard shrinks a card's box from below and a growing field
@@ -250,7 +265,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       keepOffFooter(field, scroller);
       // Only a field still in sight before the change: one scrolled away from stays away.
       const room = freeRoom(field, scroller, before);
-      const box = field.getBoundingClientRect();
+      const box = boxOf(field).getBoundingClientRect();
       if (!waited && (box.top >= room.bottom || box.bottom <= room.top)) {
         return;
       }
@@ -288,7 +303,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       scroller = box;
       height = box.clientHeight;
       observer?.observe(box);
-      observer?.observe(field);
+      observer?.observe(boxOf(field));
       keepOffFooter(field, box);
       settleFocus();
       const show = (): void => {
@@ -312,7 +327,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     const blurred = (event: FocusEvent): void => {
       if (event.target instanceof HTMLElement && event.target !== scroller) {
         settleFocus();
-        observer?.unobserve(event.target);
+        observer?.unobserve(boxOf(event.target));
         scroller?.style.removeProperty(SCROLL_PADDING);
       }
     };

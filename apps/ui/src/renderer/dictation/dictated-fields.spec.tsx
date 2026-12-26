@@ -447,56 +447,98 @@ describe('a queued message, which opens with its text selected', () => {
 
 describe('an answer', () => {
   const dictated = FIELDS['the answer to an agent’s question']!;
-  /** jsdom lays nothing out: the field is as tall as this many lines of text. */
-  const linesTall = (lines: number): void => {
-    vi.spyOn(
-      HTMLTextAreaElement.prototype,
-      'clientHeight',
-      'get',
-    ).mockReturnValue(12 + 20 * lines);
-  };
-  beforeEach(() => {
-    const style = document.createElement('style');
-    style.textContent = 'textarea { line-height: 20px; padding: 6px 0; }';
-    document.head.append(style);
-    onTestFinished(() => style.remove());
-  });
-  const recordsOn = (): string | null =>
-    document
-      .querySelector('[data-slot="dictated-field"]')!
-      .getAttribute('data-look');
+  const boxOf = (slot: string): HTMLElement =>
+    document.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!;
 
-  it('is recorded in its own line while it fits one, and under the text once it does not', async () => {
-    linesTall(1);
+  it('keeps a recording that went under the text there to its end', async () => {
+    let textWidth = 900;
+    const controls = (): Element => boxOf('dictated-field').lastElementChild!;
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(32);
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return this === controls() && textWidth > 600 ? 32 : 0;
+      },
+    );
+    const text = (): Element => boxOf('dictated-field').firstElementChild!;
     await show(dictated);
     await speakInto(dictated);
-    expect(recordsOn()).toBe('line');
-    await key(field(dictated), ESCAPE);
-
-    linesTall(2);
-    await speakInto(dictated);
-    expect(recordsOn()).toBe('row');
-    linesTall(1);
+    textWidth = 500;
     await hearSpeech();
-    expect(recordsOn()).toBe('row');
+    expect(text().classList).toContain('basis-full');
     await key(field(dictated), ESCAPE);
-    expect(recordsOn()).toBe('line');
+    expect(text().classList).not.toContain('basis-full');
   });
 
-  it('keeps the recording under the text in sight as the words come, in a card that scrolls', async () => {
+  it('shows the whole recording above the card’s pinned buttons, wherever the caret stands', async () => {
+    const rect = (top: number, height: number): DOMRect =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return this.matches('[data-slot="pinned-request-cards"]') ? 200 : 0;
+      },
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element): DOMRect {
+        const scrolled = boxOf('pinned-request-cards').scrollTop;
+        switch (this.getAttribute('data-slot')) {
+          case 'pinned-request-cards':
+            return rect(0, 200);
+          case 'transcript-card-footer':
+            return rect(160, 40);
+          case 'dictated-field':
+            return rect(90 - scrolled, 80);
+          case 'textarea':
+            return rect(90 - scrolled, 46);
+          default:
+            return rect(0, 0);
+        }
+      },
+    );
+    await show({
+      ...dictated,
+      element: <div data-slot="pinned-request-cards">{dictated.element}</div>,
+    });
+    await speakInto(dictated);
+
+    expect(
+      boxOf('dictated-field').getBoundingClientRect().bottom,
+    ).toBeLessThanOrEqual(200 - 40);
+  });
+});
+
+describe('a recording under a long text', () => {
+  it.each([
+    ['a card’s description', 'field-actions'],
+    ['a new card’s description', 'dictated-field'],
+  ])('is brought on screen as it starts, in %s', async (name, slot) => {
     const shown = vi.fn();
     Element.prototype.scrollIntoView = function (this: Element) {
-      shown(this.querySelector('[data-slot="dictation-row"]') !== null);
+      if (this.querySelector('[data-slot="dictation-row"]') !== null) {
+        shown(this.closest(`[data-slot="${slot}"]`) !== null);
+      }
     };
     onTestFinished(() => {
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     });
-    linesTall(2);
+    await show(FIELDS[name]!);
+    expect(shown).not.toHaveBeenCalled();
+    await speakInto(FIELDS[name]!);
+    expect(shown).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('the actions under a field', () => {
+  it('keep their room while the recording stands over them, so the field does not move', async () => {
+    const dictated = FIELDS['a queued message being edited']!;
     await show(dictated);
+    const actions = (): Element =>
+      document.querySelector('[data-slot="field-actions"]')!;
+    const idle = actions().textContent;
     await speakInto(dictated);
-    expect(shown).toHaveBeenLastCalledWith(true);
-    shown.mockClear();
-    await hearSpeech();
-    expect(shown).toHaveBeenLastCalledWith(true);
+
+    expect(
+      actions().querySelector('[data-slot="dictation-row"]'),
+    ).not.toBeNull();
+    expect(actions().querySelector('.invisible')!.textContent).toBe(idle);
   });
 });

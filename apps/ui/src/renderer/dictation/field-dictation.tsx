@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 
+import { showTypedField } from '../chats/use-keep-field-in-view';
 import { useLiveValueFact } from '../components/live-value';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -132,9 +133,38 @@ export function FieldDictationNotice({
   );
 }
 
+/** Keeps the recording on screen as it starts and as its words make the field taller: the microphone is never on out of sight. */
+function useRecordingInSight(
+  row: RefObject<HTMLElement | null>,
+  phase: DictationPhase | null,
+): void {
+  const recording = phase !== null;
+  useLayoutEffect(() => {
+    const shown = row.current;
+    // A card that scrolls its field keeps it in view as it grows by itself.
+    if (!recording || shown === null || showTypedField(shown)) {
+      return;
+    }
+    const show = (): void => shown.scrollIntoView?.({ block: 'nearest' });
+    show();
+    if (typeof ResizeObserver === 'undefined' || !shown.parentElement) {
+      return;
+    }
+    const grown = new ResizeObserver(show);
+    grown.observe(shown.parentElement);
+    return () => grown.disconnect();
+  }, [row, recording]);
+}
+
+/** As wide as the microphone, whose place it keeps. */
+const MICROPHONE_PLACE = (
+  <span aria-hidden="true" className="-mr-[4px] size-[28px] shrink-0" />
+);
+
 /**
  * The row of actions under a field: `children` places the microphone among
- * them, and the recording takes the whole row while it goes on.
+ * them. The recording stands over the actions, which keep their room, so the
+ * field stays where it is when one starts or ends.
  */
 export function DictatedActions({
   view,
@@ -145,29 +175,38 @@ export function DictatedActions({
   view: ComposerDictationView | null;
   children: (microphone: ReactNode) => ReactNode;
 }): React.JSX.Element {
+  const phase = view?.phase ?? null;
+  const row = useRef<HTMLDivElement>(null);
+  useRecordingInSight(row, phase);
+  const layer = cn('col-start-1 row-start-1 flex items-center', className);
   return (
     <>
       {view?.textAtEnd ? <DictationAtEndNote /> : null}
       <div
+        ref={row}
         data-slot="field-actions"
-        className={cn(
-          'flex items-center',
-          view !== null && 'min-h-[30px]',
-          className,
-        )}
+        className="grid grid-cols-[minmax(0,1fr)]"
         {...props}>
         {view === null ? null : <DictationAnnouncer view={view} />}
-        {view !== null && view.phase !== null ? (
-          <>
-            <DictationRow phase={view.phase} className="-ml-[8px]" />
-            <DictationInsertButton phase={view.phase} />
-          </>
-        ) : (
-          children(
-            view === null ? null : (
+        <div
+          className={cn(
+            view !== null && 'box-content min-h-[30px]',
+            layer,
+            phase !== null && 'invisible',
+          )}>
+          {children(
+            view === null ? null : phase === null ? (
               <DictationButton view={view} disabled={false} />
+            ) : (
+              MICROPHONE_PLACE
             ),
-          )
+          )}
+        </div>
+        {phase === null ? null : (
+          <div className={layer}>
+            <DictationRow phase={phase} className="-ml-[8px]" />
+            <DictationInsertButton phase={phase} />
+          </div>
         )}
       </div>
     </>
@@ -178,30 +217,31 @@ export function DictatedActions({
 export type DictatedLook =
   /** In a row of its own inside the field's box, under the text. */
   | 'row'
-  /** At the end of the text's last line: for a field one line tall. A recording that would wrap the text goes under it. */
+  /** At the end of the text's line while a recording fits there too, else in a row under the text. */
   | 'line';
 
 const BOX_CLASS =
   'bg-card shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[inset_0_0_0_1.5px_var(--muted-foreground)] has-[textarea[aria-invalid=true]]:shadow-[inset_0_0_0_1.5px_var(--destructive)]';
 
-/** What the microphone at the end of a line takes of its width. */
-const PRESS_WIDTH_CLASS = 'mr-[32px]';
-
-const LOOK_CLASS: Record<DictatedLook, string> = {
-  row: 'flex flex-col rounded-lg',
-  line: 'flex items-end rounded-lg',
+const LOOK_CLASS: Record<
+  DictatedLook,
+  { box: string; text: string; controls: string }
+> = {
+  row: {
+    box: 'flex flex-col rounded-lg',
+    text: 'min-w-0',
+    controls:
+      'flex min-h-[34px] items-center justify-end gap-[2px] px-[4px] pb-[4px]',
+  },
+  // The controls ask for a recording's width at all times, and the line breaks
+  // before them where the text leaves less: starting to record moves nothing.
+  line: {
+    box: 'flex flex-wrap items-end rounded-lg',
+    text: 'max-w-full min-w-0 grow-[999]',
+    controls:
+      'flex h-[32px] min-w-0 grow basis-[274px] items-center justify-end gap-[2px] px-[2px]',
+  },
 };
-
-const CONTROLS_CLASS: Record<DictatedLook, string> = {
-  row: 'flex min-h-[34px] items-center justify-end gap-[2px] px-[4px] pb-[4px]',
-  line: 'flex h-[32px] shrink-0 items-center gap-[2px] px-[2px]',
-};
-
-/** A recording beside the text keeps one width while it waits, records and transcribes, so the text beside it stays as it is. */
-const RECORDING_WIDTH_CLASS = 'min-w-[274px]';
-
-/** The buttons a card keeps at its foot stand over what scrolls under them. */
-const ABOVE_FOOT_CLASS = 'scroll-mb-[60px]';
 
 /** How a field is dictated into. */
 export interface FieldDictation {
@@ -213,31 +253,24 @@ export interface FieldDictation {
   isKept?: () => boolean;
 }
 
-/** Whether the text, or the placeholder standing in for it, takes more than one line. */
-function wraps(field: HTMLTextAreaElement): boolean {
-  const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(field);
-  const text =
-    field.clientHeight -
-    Number.parseFloat(paddingTop) -
-    Number.parseFloat(paddingBottom);
-  return text >= 2 * Number.parseFloat(lineHeight);
-}
-
 /** Whether a recording has gone under the text. It stays there to its end: words still being corrected would move it back and forth. */
-function useRecordsBelow(
-  root: RefObject<HTMLElement | null>,
+function useStaysBelow(
+  text: RefObject<HTMLElement | null>,
+  controls: RefObject<HTMLElement | null>,
   phase: DictationPhase | null,
   value: string,
 ): boolean {
   const [below, setBelow] = useState(false);
   useLayoutEffect(() => {
-    const field = root.current?.querySelector('textarea') ?? null;
     if (phase === null) {
       setBelow(false);
-    } else if (field !== null && wraps(field)) {
-      setBelow(true);
+    } else if (text.current !== null && controls.current !== null) {
+      const { offsetTop, offsetHeight } = text.current;
+      if (controls.current.offsetTop >= offsetTop + offsetHeight) {
+        setBelow(true);
+      }
     }
-  }, [root, phase, value]);
+  }, [text, controls, phase, value]);
   return phase !== null && below;
 }
 
@@ -271,22 +304,15 @@ export function DictatedField({
     isKept,
     kind,
   });
-  const below = useRecordsBelow(
-    root,
-    look === 'line' && view !== null ? view.phase : null,
-    value,
-  );
+  const text = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    if (below && root.current?.contains(document.activeElement)) {
-      controls.current?.scrollIntoView?.({ block: 'nearest' });
-    }
-  }, [below, value]);
+  const phase = view?.phase ?? null;
+  const staysBelow = useStaysBelow(text, controls, phase, value);
+  useRecordingInSight(controls, phase);
   if (view === null) {
     return <>{children(false)}</>;
   }
-  const { phase } = view;
-  const drawn = below ? 'row' : look;
+  const classes = LOOK_CLASS[look];
   const press =
     phase === null ? (
       <DictationButton view={view} disabled={disabled} atInsert />
@@ -301,19 +327,14 @@ export function DictatedField({
       <FieldDictationNotice view={view} />
       <div
         data-slot="dictated-field"
-        data-look={drawn}
-        className={cn(BOX_CLASS, LOOK_CLASS[drawn], boxClassName)}>
-        <div className={cn('min-w-0 flex-1', below && PRESS_WIDTH_CLASS)}>
+        className={cn(BOX_CLASS, classes.box, boxClassName)}>
+        <div
+          ref={text}
+          className={cn(classes.text, staysBelow && 'basis-full')}>
           {children(true)}
         </div>
         <DictationAnnouncer view={view} />
-        <span
-          ref={controls}
-          className={cn(
-            CONTROLS_CLASS[drawn],
-            ABOVE_FOOT_CLASS,
-            drawn === 'line' && phase !== null && RECORDING_WIDTH_CLASS,
-          )}>
+        <span ref={controls} className={classes.controls}>
           {phase === null ? null : <DictationRow phase={phase} />}
           {press}
         </span>

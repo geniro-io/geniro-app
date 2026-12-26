@@ -2331,9 +2331,9 @@ export class ClaudeAdapter extends AgentAdapter {
     }
   }
 
-  override async askPlain(
+  protected override async askNamedModel(
     input: AgentPlainAskInput,
-    options: AgentCommandOptions = {},
+    options: AgentCommandOptions,
   ): Promise<AgentPlainAnswer> {
     const dir = await mkdtemp(join(tmpdir(), CLAUDE_ASK_DIR_PREFIX));
     try {

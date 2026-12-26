@@ -131,6 +131,7 @@ import type {
   TurnInstructionInput,
 } from './adapter.types';
 import { NO_LIVE_STREAM } from './adapter.types';
+import { denyReadsProfile } from './utils/deny-reads.utils';
 import {
   discoverPluginDirs,
   scanCommandFiles,
@@ -173,6 +174,9 @@ const UTILITY_COMMAND_MAX_BUFFER_CHARS = 1024 * 1024;
  */
 const PTY_WRAPPER = '/usr/bin/script';
 const PTY_WRAPPER_ARGS = ['-q', '/dev/null'] as const;
+
+/** Runs a command that cannot read some files, by exec'ing it: the child stays the CLI. */
+const SANDBOX_WRAPPER = '/usr/bin/sandbox-exec';
 
 /**
  * How many times, and how far apart, to look for the CLI `script` started
@@ -2101,7 +2105,8 @@ export abstract class AgentAdapter {
     // the wrapper alone. See {@link AgentCommandOptions.pty}.
     return reapable.processGroup === true ||
       conversational ||
-      reapable.pty === true
+      reapable.pty === true ||
+      reapable.unreadable !== undefined
       ? this.runAsProcessGroup(args, reapable)
       : this.runViaExecFile(args, reapable);
   }
@@ -2286,7 +2291,17 @@ export abstract class AgentAdapter {
               command: PTY_WRAPPER,
               args: [...PTY_WRAPPER_ARGS, this.command, ...args],
             }
-          : { command: this.command, args };
+          : options.unreadable === undefined
+            ? { command: this.command, args }
+            : {
+                command: SANDBOX_WRAPPER,
+                args: [
+                  '-p',
+                  denyReadsProfile(options.unreadable),
+                  this.command,
+                  ...args,
+                ],
+              };
       try {
         child = spawnFn(spawned.command, spawned.args, {
           ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
@@ -2311,7 +2326,10 @@ export abstract class AgentAdapter {
       // taken by `mcp list`, which HEALTH-CHECKS by launching the user's own
       // MCP servers (see the doc block above). A SIGKILL between the spawn and
       // the reap strands that whole group with nothing left to name it.
-      trackDetachedChild(child, spawned.command);
+      trackDetachedChild(
+        child,
+        options.pty === true ? spawned.command : this.command,
+      );
       if (options.pty === true && typeof child.pid === 'number') {
         ptyChildren = this.ptyChildrenOf(child.pid, () => reaped);
       }
@@ -3172,11 +3190,22 @@ export abstract class AgentAdapter {
 
   /**
    * Like {@link askOnce}, on the caller's own system prompt with nothing of the
-   * user's around it, and answering what it cost. Never throws.
+   * user's around it, and answering what it cost. A blank model asks nothing:
+   * the CLI would bill its own default. Never throws.
    */
-  askPlain(
+  async askPlain(
+    input: AgentPlainAskInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentPlainAnswer> {
+    return input.model.trim() === ''
+      ? { text: null, usage: null }
+      : this.askNamedModel(input, options);
+  }
+
+  /** {@link askPlain} once the model is known to be named. */
+  protected askNamedModel(
     _input: AgentPlainAskInput,
-    _options: AgentCommandOptions = {},
+    _options: AgentCommandOptions,
   ): Promise<AgentPlainAnswer> {
     return Promise.resolve({ text: null, usage: null });
   }

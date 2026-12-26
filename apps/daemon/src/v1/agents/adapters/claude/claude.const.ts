@@ -1085,7 +1085,10 @@ export const CLAUDE_PLAIN_ASK_ARGS: readonly string[] = [
   '',
 ];
 
-/** An hour-long cache write costs twice the input price, and nothing reads it back. */
+/**
+ * An hour-long cache write costs twice the input price, and nothing reads it
+ * back.
+ */
 export const CLAUDE_PLAIN_ASK_ENV: Readonly<Record<string, string>> = {
   DISABLE_PROMPT_CACHING: '1',
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',

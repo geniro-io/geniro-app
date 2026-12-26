@@ -123,6 +123,7 @@ import {
   CODEX_TITLE_TIMEOUT_MS,
   CODEX_UNSAFE_SERVER_NAME,
   CODEX_USER_INPUT_TOOLS_KEY,
+  CODEX_USER_INSTRUCTION_FILES,
 } from './codex.const';
 import type { CodexThreadFacts } from './codex.types';
 import { CodexSession } from './codex-session';
@@ -926,9 +927,9 @@ export class CodexAdapter extends AgentAdapter {
     }
   }
 
-  override async askPlain(
+  protected override async askNamedModel(
     input: AgentPlainAskInput,
-    options: AgentCommandOptions = {},
+    options: AgentCommandOptions,
   ): Promise<AgentPlainAnswer> {
     let cwd = '';
     try {
@@ -953,6 +954,9 @@ export class CodexAdapter extends AgentAdapter {
           cwd,
           processGroup: true,
           endStdin: true,
+          unreadable: CODEX_USER_INSTRUCTION_FILES.map((name) =>
+            join(input.configDir ?? this.defaultHome(), name),
+          ),
           env: {
             ...options.env,
             ...this.configDirEnv(input.configDir),

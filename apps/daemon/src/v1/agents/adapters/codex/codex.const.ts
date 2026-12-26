@@ -706,7 +706,7 @@ export const CODEX_SYSTEM_PROMPT_FILE_NAME = 'system.md';
 /**
  * `askPlain`: codex has no switch for "no tools", so each one that runs a
  * command, reads a file or reaches a connector is off (read off the request
- * 0.177.4 sends). The profile's own `AGENTS.md` still goes: no key drops it.
+ * 0.177.4 sends).
  */
 export const CODEX_PLAIN_ASK_ARGS: readonly string[] = [
   ...CODEX_EXEC_ONCE_ARGS,
@@ -719,6 +719,16 @@ export const CODEX_PLAIN_ASK_ARGS: readonly string[] = [
     `${CODEX_REASONING_EFFORT_KEY}="${CODEX_EXEC_ONCE_EFFORT}"`,
   ].flatMap((setting) => [CODEX_CONFIG_FLAG, setting]),
 ];
+
+/**
+ * The user's own instructions in a codex home, the first one found taken. No
+ * key drops them on 0.177.4: `project_doc_max_bytes` limits a project's files
+ * only, and they still go with every feature that can be switched off, off.
+ */
+export const CODEX_USER_INSTRUCTION_FILES = [
+  'AGENTS.override.md',
+  'AGENTS.md',
+] as const;
 
 /**
  * A codex thread id: a UUID (v7 today). What `codex resume <id>` accepts, and

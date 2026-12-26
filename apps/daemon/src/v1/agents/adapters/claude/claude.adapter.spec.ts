@@ -5867,6 +5867,17 @@ describe('ClaudeAdapter.askPlain', () => {
     });
   });
 
+  it.each(['', '  '])(
+    "starts no CLI on a blank model (%j), which it would answer on the account's own",
+    async (model) => {
+      const { groupSpawnFn, captured } = fakeListing(JSON.stringify(reply));
+      await expect(
+        new ClaudeAdapter({ groupSpawnFn }).askPlain({ ...ask, model }),
+      ).resolves.toEqual({ text: null, usage: null });
+      expect(captured.args).toBeUndefined();
+    },
+  );
+
   it('keeps the spend of a turn that failed, and invents none for an unreadable reply', async () => {
     const failed = fakeListing(
       JSON.stringify({ ...reply, is_error: true, result: 'Overloaded' }),

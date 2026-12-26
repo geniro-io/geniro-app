@@ -1970,6 +1970,31 @@ describe('a plain question', () => {
     expect(env.CODEX_HOME).toBe('/Users/x/.codex-work');
   });
 
+  it("keeps the profile's own AGENTS.md from the CLI, and the login where it is", async () => {
+    const spawned: [string, readonly string[]][] = [];
+    const { groupSpawnFn } = oneshotSpawn(stdout);
+    await adapterWith({
+      groupSpawnFn: ((command, args, options) => {
+        spawned.push([command, args as readonly string[]]);
+        return groupSpawnFn(command, args as readonly string[], options!);
+      }) as typeof spawn,
+    }).askPlain(ask);
+    const [command, [flag, profile, cli]] = spawned[0]!;
+    expect([command, flag]).toEqual(['/usr/bin/sandbox-exec', '-p']);
+    expect(profile).toContain('"/Users/x/.codex-work/AGENTS.md"');
+    expect(profile).toContain('"/Users/x/.codex-work/AGENTS.override.md"');
+    expect(profile).not.toContain('auth');
+    expect(cli).toMatch(/codex/);
+  });
+
+  it.each(['', '  '])('starts no CLI on a blank model (%j)', async (model) => {
+    const { groupSpawnFn, calls } = oneshotSpawn(stdout);
+    await expect(
+      adapterWith({ groupSpawnFn }).askPlain({ ...ask, model }),
+    ).resolves.toEqual({ text: null, usage: null });
+    expect(calls).toEqual([]);
+  });
+
   it("answers the message and the turn's tokens, priced from the catalog", async () => {
     const { groupSpawnFn } = oneshotSpawn(stdout);
     const answer = await adapterWith({

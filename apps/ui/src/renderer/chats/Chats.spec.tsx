@@ -37227,6 +37227,55 @@ describe('Chats — the plugins above the composer', () => {
     expect(pluginsApi.runPlugin).toHaveBeenCalledTimes(1);
   });
 
+  it('runs a plugin again once the connection is back, so a run lost with it never stays shown as failed', async () => {
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    pluginsApi.runPlugin.mockRejectedValueOnce(new Error('Failed to fetch'));
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(segment(container)?.textContent).toContain('failed');
+
+    await act(async () => fireDisconnect());
+    await act(async () => fireReconnect());
+
+    expect(segment(container)?.textContent).not.toContain('failed');
+  });
+
+  it('closes a plugin opened large when its menu opens Settings, which it would cover', async () => {
+    const [block] = (await pluginsApi.listPluginBlocksForRun()).blocks;
+    pluginsApi.listPluginBlocksForRun.mockResolvedValue({
+      blocks: [
+        {
+          ...block!,
+          view: null,
+          page: { id: 'page-1', key: 'k', open: true },
+        },
+      ],
+    });
+    const onOpenSettings = vi.fn();
+    const container = await mount(makeClient().client, onOpenSettings);
+    await clickRun(container, 'My chat');
+    await clickEl(segment(container)!);
+    await clickEl(
+      container.querySelector('button[aria-label="Open Deploys large"]')!,
+    );
+    const large = document.querySelector(
+      '[role="dialog"][aria-label="Deploys"]',
+    );
+    await clickEl(
+      large!.querySelector('button[aria-label="More for Deploys"]')!,
+    );
+    await clickEl(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (item) => item.textContent === 'Open settings',
+      )!,
+    );
+
+    expect(onOpenSettings).toHaveBeenCalledWith('plugins');
+    expect(
+      document.querySelector('[role="dialog"][aria-label="Deploys"]'),
+    ).toBeNull();
+  });
+
   it('runs nothing for a thread shown on the command center', async () => {
     const container = await mount(makeClient().client, undefined, {
       hosted: {

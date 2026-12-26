@@ -1,4 +1,12 @@
-import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import {
+  lstat,
+  lutimes,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Injectable, type OnApplicationBootstrap } from '@nestjs/common';
@@ -128,7 +136,11 @@ export class PluginStoreService implements OnApplicationBootstrap {
       )
       .map((entry) => entry.name)
       .sort();
-    const read = await Promise.all(slugs.map((slug) => this.get(slug)));
+    const read = await Promise.all(
+      slugs.map((slug) =>
+        this.get(slug).catch((error: unknown) => unreadable(slug, error)),
+      ),
+    );
     return read.filter((stored): stored is StoredPlugin => stored !== null);
   }
 
@@ -203,6 +215,9 @@ export class PluginStoreService implements OnApplicationBootstrap {
     return this.serialized(slug, async () => {
       const stored = await this.getOrThrow(slug);
       assertBase(slug, stored, baseHash);
+      if ((await lstat(this.pathOf(slug))).isSymbolicLink()) {
+        throw new BadRequestException('PLUGIN_INVALID', stored.error!);
+      }
       const text = change(stored.text);
       const files = withManifest(stored.files, text);
       const manifest = readPluginText(text);
@@ -231,8 +246,12 @@ export class PluginStoreService implements OnApplicationBootstrap {
       if (folder === null) {
         return false;
       }
-      await this.backUp(slug, folder.files);
-      await rm(path, { recursive: true, force: true });
+      if (folder.error === null) {
+        await this.backUp(slug, folder.files);
+        await rm(path, { recursive: true, force: true });
+      } else {
+        await this.setAside(slug);
+      }
       this.events?.publish({ slug });
       return true;
     });
@@ -366,7 +385,9 @@ export class PluginStoreService implements OnApplicationBootstrap {
   ): Promise<void> {
     const path = this.pathOf(slug);
     if (before !== null) {
-      await this.backUp(slug, before.files);
+      await (before.error === null
+        ? this.backUp(slug, before.files)
+        : this.setAside(slug));
     }
     await replacePluginFiles(path, files);
   }
@@ -426,32 +447,44 @@ export class PluginStoreService implements OnApplicationBootstrap {
     return join(this.approvedDir(slug), `${hash}.sample.json`);
   }
 
-  /** Copy the folder to `.backups/<slug>.<time>/`, the newest {@link BACKUPS_KEPT} kept. */
-  private async backUp(slug: string, files: PluginFiles): Promise<void> {
+  /** Copy the folder to `.backups/<slug>.<time>/`. */
+  private backUp(slug: string, files: PluginFiles): Promise<void> {
+    return this.addBackup(slug, (target) => copyPluginFiles(target, files));
+  }
+
+  /**
+   * Move a folder that does not read into the backups as it is: its reading may
+   * lack what made it no plugin, a file too large or the target of a link, so
+   * neither a copy of that reading nor a write through it keeps the user's files.
+   */
+  private setAside(slug: string): Promise<void> {
+    return this.addBackup(slug, async (target) => {
+      await rename(this.pathOf(slug), target);
+      const now = new Date();
+      await lutimes(target, now, now);
+    });
+  }
+
+  /** `put` makes `.backups/<slug>.<time>`; the newest {@link BACKUPS_KEPT} stay. */
+  private async addBackup(
+    slug: string,
+    put: (target: string) => Promise<void>,
+  ): Promise<void> {
     const base = join(this.dir, BACKUP_DIR);
     await mkdir(base, { recursive: true });
     const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
-    for (let attempt = 1; ; attempt += 1) {
-      const name = `${slug}.${stamp}${attempt === 1 ? '' : `-${attempt}`}`;
-      try {
-        await mkdir(join(base, name));
-        await copyPluginFiles(join(base, name), files);
-        break;
-      } catch (error) {
-        if (
-          (error as NodeJS.ErrnoException).code !== 'EEXIST' ||
-          attempt >= 50
-        ) {
-          throw error;
-        }
-      }
+    const taken = new Set(await readdir(base));
+    let name = `${slug}.${stamp}`;
+    for (let attempt = 2; taken.has(name); attempt += 1) {
+      name = `${slug}.${stamp}-${attempt}`;
     }
+    await put(join(base, name));
     const dated = await Promise.all(
       (await readdir(base))
         .filter((name) => name.startsWith(`${slug}.`))
         .map(async (name) => ({
           name,
-          at: (await stat(join(base, name)).catch(() => null))?.mtimeMs ?? 0,
+          at: (await lstat(join(base, name)).catch(() => null))?.mtimeMs ?? 0,
         })),
     );
     dated.sort((a, b) => b.at - a.at || b.name.localeCompare(a.name));
@@ -473,6 +506,19 @@ export class PluginStoreService implements OnApplicationBootstrap {
       .catch(() => undefined);
     return next;
   }
+}
+
+function unreadable(slug: string, error: unknown): StoredPlugin {
+  return {
+    slug,
+    text: '',
+    hash: '',
+    files: new Map(),
+    state: 'invalid',
+    plugin: null,
+    error: (error as Error).message,
+    approved: null,
+  };
 }
 
 function assertBase(

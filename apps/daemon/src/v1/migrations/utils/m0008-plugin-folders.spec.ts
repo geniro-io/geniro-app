@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -111,6 +112,19 @@ describe('0008-plugin-folders', () => {
       'approved.2026-11-01T10-00-00.yaml',
     ]);
     expect(readFileSync(plugins('notes.txt'), 'utf8')).toBe('mine');
+  });
+
+  it('moves the others when one name is a link to nothing or a folder, which was never a plugin', async () => {
+    writeOneFilePlugins();
+    symlinkSync(plugins('gone'), plugins('dangling.plugin.yaml'));
+    mkdirSync(plugins('folder.plugin.yaml'));
+
+    await up();
+
+    expect(await statesNow()).toEqual(STATES);
+    expect(readdirSync(plugins())).toEqual(
+      expect.arrayContaining(['dangling.plugin.yaml', 'folder.plugin.yaml']),
+    );
   });
 
   it('changes nothing when run again, an edit made since included', async () => {

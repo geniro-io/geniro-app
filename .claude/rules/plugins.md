@@ -13,6 +13,7 @@ paths:
   - "apps/ui/src/main/plugin-site-admission*"
   - "apps/ui/src/renderer/settings/plugins-*"
 ---
+
 # Plugins
 
 A Geniro Plugin is a folder with one shell command and a view or a page of its JSON result, shown as a block in the chat's right panel and, by its summary, in a line above the composer. A plugin's page runs only in a closed frame, never in the app window (user decision 2026-12-26). Limits of the command call: `network-constraints.md` item 9; of the page's network: item 11.
@@ -26,6 +27,7 @@ A Geniro Plugin is a folder with one shell command and a view or a page of its J
 - `command` is one line with no control, invisible or bidi character.
 - The view is validated as an A2UI surface plus plugin rules: a Button names a declared button, its functionCall is only `openUrl`, input components and Modal are refused. Every refusal names a pointer and a reason.
 - A write keeps the user's comments.
+- A folder that does not read is moved whole into `.backups/`, never copied from its reading or written through a link: the reading lacks what made it no plugin. One plugin that cannot be read never fails the list of the others.
 
 ## Approval
 
@@ -82,7 +84,7 @@ A Geniro Plugin is a folder with one shell command and a view or a page of its J
 - A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s). A block shows no stored media, so a picture, video or sound is drawn as a line saying so, and a template draws only its first rows (`rowLimit`), a list's or an object's alike. The data itself is never cut: a binding or a button may point past them.
 - The folders dialog saves over the file as it stands only while its folders are the ones the user edited from. Folders changed elsewhere, compared as sets since a file may name one twice, hold Save until the user picks a list, also in a dialog nobody edited. The notice stands in the footer's free end and the new list opens on a press, so nothing under the pointer moves.
 - A file that no longer reads keeps its block, drawn from its approved copy; one never approved has no block, only its Settings row.
-- A plugin runs its command when a place showing it comes on screen and on its timer, only while it is approved and the window is visible: in the tab while its section and the inspector are open, whichever tab is shown; in the strip while its thread is open, the inspector closed too. The plugins of all projects together send at most four requests at once from one client (`plugin-queue.ts`). One owner of the timer per plugin and thread, or plugin and project (`use-plugin-runs.ts`).
+- A plugin runs its command when a place showing it comes on screen and on its timer, only while it is approved, the window is visible and the daemon is in reach (back in reach, it runs at once): in the tab while its section and the inspector are open, whichever tab is shown; in the strip while its thread is open, the inspector closed too. The plugins of all projects together send at most four requests at once from one client (`plugin-queue.ts`). One owner of the timer per plugin and thread, or plugin and project (`use-plugin-runs.ts`).
 - While an open page is on screen its blocks are read again every 30 s: a hand edit raises no event, and the page must lose its network.
 - The strip is drawn by Geniro from the approved `summary`, never by the author's page.
 - A saved edit or a changed file opens `PluginReviewDialog` before anything runs; last data stays drawn dimmed.

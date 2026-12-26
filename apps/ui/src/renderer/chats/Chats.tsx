@@ -11349,14 +11349,14 @@ export function Chats({
     known: pluginBlocksKnown,
     refresh: refreshPluginBlocks,
   } = usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
+  const pluginsOffline = useDisconnected(client);
   const pluginRuns = usePluginRuns({
     place: { runId: activeRun?.id ?? '' },
     blocks: pluginBlocks,
     api: apis.plugins,
-    active,
+    active: active && !pluginsOffline,
     onStale: refreshPluginBlocks,
   });
-  const pluginsOffline = useDisconnected(client);
   const [pluginFile, setPluginFile] = useState<OpenPluginFile | null>(null);
   const [pluginLarge, setPluginLarge] = useState<string | null>(null);
   const pluginLargeBlock = pluginBlocks.find(
@@ -11368,7 +11368,10 @@ export function Chats({
     }
   }, [pluginLargeBlock]);
   const openPluginSettings = onOpenSettings
-    ? (): void => onOpenSettings('plugins')
+    ? (): void => {
+        setPluginLarge(null);
+        onOpenSettings('plugins');
+      }
     : undefined;
   /** The plugin pressed in the line above the composer, until its tab has gone to it. */
   const [pluginPressed, setPluginPressed] = useState<string | null>(null);

@@ -41,6 +41,18 @@ function folderHash(manifest: Buffer): string {
     .digest('hex');
 }
 
+/** The file's bytes, or null for a name no plugin stands behind: a link to nothing, a folder. */
+async function manifestAt(path: string): Promise<Buffer | null> {
+  try {
+    return await readFile(path);
+  } catch (error) {
+    if (['ENOENT', 'EISDIR'].includes((error as NodeJS.ErrnoException).code!)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function slugsOf(dir: string): Promise<string[]> {
   const names = await readdir(dir).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -87,7 +99,10 @@ export const pluginFolders: FileMigration = {
     const migrated = join(plugins, MIGRATED_DIR);
     for (const slug of await slugsOf(approved)) {
       const from = join(approved, `${slug}${SUFFIX}`);
-      const manifest = await readFile(from);
+      const manifest = await manifestAt(from);
+      if (manifest === null) {
+        continue;
+      }
       const hash = folderHash(manifest);
       await putFolder(join(approved, slug), async (partial) => {
         await mkdir(join(partial, hash));
@@ -99,7 +114,10 @@ export const pluginFolders: FileMigration = {
     }
     for (const slug of await slugsOf(plugins)) {
       const from = join(plugins, `${slug}${SUFFIX}`);
-      const manifest = await readFile(from);
+      const manifest = await manifestAt(from);
+      if (manifest === null) {
+        continue;
+      }
       await putFolder(join(plugins, slug), (partial) =>
         writeFile(join(partial, MANIFEST), manifest),
       );

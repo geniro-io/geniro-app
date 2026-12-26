@@ -279,16 +279,30 @@ export function readPluginValue(value: unknown): PluginRead {
   return { ok: true, plugin: { ...file, resolvedFolders } };
 }
 
-/** One plugin file's text read and checked; never throws. */
-export function readPluginText(text: string): PluginRead {
+/** The text as YAML. A value like `*.example.com` without quotes is an alias, which fails only as it is read out. */
+function yamlValue(
+  text: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
   const doc = parseDocument(text);
   if (doc.errors.length > 0) {
+    return { ok: false, error: doc.errors[0]!.message };
+  }
+  try {
+    return { ok: true, value: doc.toJS() };
+  } catch (error) {
     return {
       ok: false,
-      error: `/: YAML parse error: ${doc.errors[0]!.message}`,
+      error: `${(error as Error).message}; a value that starts with * needs quotes, as in "*.example.com"`,
     };
   }
-  return readPluginValue(doc.toJS());
+}
+
+/** One plugin file's text read and checked; never throws. */
+export function readPluginText(text: string): PluginRead {
+  const read = yamlValue(text);
+  return read.ok
+    ? readPluginValue(read.value)
+    : { ok: false, error: `/: YAML parse error: ${read.error}` };
 }
 
 /**
@@ -309,8 +323,9 @@ export function pluginFileText(
   }
   if (existing) {
     const doc = parseDocument(existing);
-    if (doc.errors.length === 0 && isMap(doc.contents)) {
-      const current = doc.toJS() as Record<string, unknown>;
+    const read = yamlValue(existing);
+    if (read.ok && isMap(doc.contents)) {
+      const current = read.value as Record<string, unknown>;
       for (const key of Object.keys(current)) {
         if (ordered[key] === undefined) {
           doc.delete(key);
@@ -332,11 +347,8 @@ export function pluginFileText(
 
 /** The top-level keys a plugin file's text holds as written, or {} when it is no YAML map. */
 export function pluginFileFields(text: string): Record<string, unknown> {
-  const doc = parseDocument(text);
-  const value: unknown = doc.errors.length === 0 ? doc.toJS() : null;
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  const read = yamlValue(text);
+  return read.ok && isRecord(read.value) ? read.value : {};
 }
 
 /** What the user switches in Geniro itself, never the plugin's author. */

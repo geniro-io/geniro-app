@@ -503,6 +503,87 @@ describe('PluginStoreService', () => {
     });
   });
 
+  describe('a folder that does not read, holding what its reading lacks', () => {
+    const LARGE = 'x'.repeat(2 * 1024 * 1024 + 1);
+
+    it.each(['write', 'delete'] as const)(
+      'is moved whole into the backups by a %s, a file too large for a plugin included',
+      async (by) => {
+        await save('deploys', pageFiles());
+        await writeFile(liveOf('deploys', 'export.csv'), LARGE);
+
+        await (by === 'write'
+          ? save('deploys', pageFiles())
+          : store.delete('deploys'));
+
+        const kept = await Promise.all(
+          (await backupsOf('deploys')).map((name) =>
+            readdir(join(pluginsDir, '.backups', name)),
+          ),
+        );
+        expect(kept.flat()).toContain('export.csv');
+        await expect(
+          stat(liveOf('deploys', 'export.csv')),
+        ).rejects.toMatchObject({ code: 'ENOENT' });
+      },
+    );
+
+    it('is never written through or emptied when it is a link to the folder the user works in', async () => {
+      const work = join(dir, 'work');
+      await mkdir(work);
+      await writeFile(join(work, 'plugin.yaml'), 'name: Mine');
+      await writeFile(join(work, 'notes.txt'), 'mine');
+      await mkdir(pluginsDir);
+      const link = (): Promise<void> => symlink(work, join(pluginsDir, 'mine'));
+      await link();
+
+      await expect(
+        store.writeManifest(
+          'mine',
+          (await store.getOrThrow('mine')).hash,
+          () => pluginText(),
+          { keepsApproval: false },
+        ),
+      ).rejects.toMatchObject({ errorCode: 'PLUGIN_INVALID' });
+      expect(await save('mine', pluginText())).toMatchObject({
+        state: 'approved',
+      });
+      await removePluginFolder(join(pluginsDir, 'mine'));
+      await link();
+      await store.delete('mine');
+
+      expect((await readdir(work)).sort()).toEqual([
+        'notes.txt',
+        'plugin.yaml',
+      ]);
+      expect(await readFile(join(work, 'plugin.yaml'), 'utf8')).toBe(
+        'name: Mine',
+      );
+    });
+  });
+
+  it('lists every other plugin beside one whose file or folder cannot be read', async () => {
+    await save('deploys', pluginText());
+    for (const slug of ['starred', 'locked']) {
+      await mkdir(join(pluginsDir, slug));
+    }
+    await writeFile(
+      liveOf('starred'),
+      'name: Starred\ncommand: echo {}\npage: index.html\nsites:\n  - *.example.com\n',
+    );
+    await chmod(join(pluginsDir, 'locked'), 0o000);
+
+    const listed = await store.list();
+    await chmod(join(pluginsDir, 'locked'), 0o755);
+
+    expect(listed.map(({ slug, state }) => [slug, state])).toEqual([
+      ['deploys', 'approved'],
+      ['locked', 'invalid'],
+      ['starred', 'invalid'],
+    ]);
+    expect(listed[2]?.error).toContain('needs quotes');
+  });
+
   it('deletes a plugin with its approved copy, backing the folder up first', async () => {
     await save('deploys', pageFiles());
 

@@ -108,20 +108,36 @@ export function PersonCard({
 export function AddPersonCard({
   label,
   onAdd,
+  triggerRef,
+  menuOpen,
+  children,
 }: {
   label: string;
   onAdd: () => void;
+  /** For a card that opens a menu, which goes in `children`. */
+  triggerRef?: React.Ref<HTMLButtonElement>;
+  menuOpen?: boolean;
+  children?: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <li className="flex min-w-0">
+    <li className="relative flex min-w-0">
       <button
+        ref={triggerRef}
         type="button"
+        {...(menuOpen === undefined
+          ? {}
+          : {
+              'data-menu-trigger': true,
+              'aria-haspopup': 'listbox',
+              'aria-expanded': menuOpen,
+            })}
         data-slot="add-person"
         className="flex min-h-[103px] w-full cursor-pointer items-center justify-center gap-[6px] rounded-card border border-dashed border-field-border text-[13px] font-medium text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent/50 is-hover:text-foreground focus-outline max-sm:min-h-[52px] max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:px-[14px] max-sm:text-[15px] max-sm:focus-visible:outline-offset-[-2px]"
         onClick={onAdd}>
         <Plus aria-hidden="true" className="size-[14px] shrink-0" />
         {label}
       </button>
+      {children}
     </li>
   );
 }

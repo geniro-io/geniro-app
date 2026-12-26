@@ -1,4 +1,5 @@
 import type {
+  AgentKind,
   InstructionBlock,
   SavedAgent,
   Team,
@@ -22,6 +23,8 @@ import {
   setsAnything,
   type TeamOverlay,
   withAwakeMember,
+  withoutCliDefaults,
+  withoutOrphan,
 } from './team-overlay-doc';
 
 type BlockText = NonNullable<TeamChanges['blockTexts']>[string];
@@ -175,7 +178,8 @@ function composed(open: OpenTeam, changes: TeamChanges): OpenTeam {
   return {
     ...open,
     changes,
-    team: lead === null ? { ...team, triggers: [] } : withTriggerMember(team, lead),
+    team:
+      lead === null ? { ...team, triggers: [] } : withTriggerMember(team, lead),
   };
 }
 
@@ -224,9 +228,7 @@ export function withLead(open: OpenTeam, memberId: string): OpenTeam {
   return open.changes === null
     ? withShared(open, (team) => withTriggerMember(team, memberId))
     : edited(open, ({ lead: _, ...changes }) =>
-        memberId === open.under.lead
-          ? changes
-          : { ...changes, lead: memberId },
+        memberId === open.under.lead ? changes : { ...changes, lead: memberId },
       );
 }
 
@@ -329,10 +331,14 @@ export function blockRowsOf(open: OpenTeam): BlockRow[] {
     }),
     ...Object.entries(changes.blockTexts ?? {})
       .filter(([id]) => !base.has(id))
-      .map(([id, text]): BlockRow => ({ block: { ...text, id }, state: 'own' })),
-    ...(changes.instructionBlocks ?? []).map(
-      (block): BlockRow => ({ block, state: 'own' }),
-    ),
+      .map(([id, text]): BlockRow => ({
+        block: { ...text, id },
+        state: 'own',
+      })),
+    ...(changes.instructionBlocks ?? []).map((block): BlockRow => ({
+      block,
+      state: 'own',
+    })),
   ];
 }
 
@@ -470,19 +476,11 @@ export function differenceWords(
   return parts.length === 0 ? 'No differences yet' : parts.join(' · ');
 }
 
-const hasText = (block: InstructionBlock): boolean => block.text.trim() !== '';
-
-/** What a save sends of a based team: a block still waiting for its text is a draft of the page. */
-export function changesToSave(changes: TeamChanges): TeamChanges {
-  const { instructionBlocks, ...rest } = changes;
-  const kept = (instructionBlocks ?? []).filter(hasText);
-  return kept.length === 0 ? rest : { ...rest, instructionBlocks: kept };
-}
-
 /** What a save sends of a team of its own. */
-export function definitionToSave(
-  open: OpenTeam,
-): Omit<Team, 'members' | 'triggers'> & {
+export function definitionToSave(open: OpenTeam): Omit<
+  Team,
+  'members' | 'triggers'
+> & {
   project?: string;
   insteadOf?: string;
   lead: string;
@@ -535,7 +533,7 @@ export function fileSnapshot(open: OpenTeam): string {
         ? withoutEmpty(
             open.changes === null
               ? definitionToSave(open)
-              : { name: open.team.name, changes: changesToSave(open.changes) },
+              : { name: open.team.name, changes: open.changes },
           )
         : normalizedTeam(open.team),
     ),
@@ -553,4 +551,69 @@ export function reachesNobody(
     audience.length > 0 &&
     !members.some((member) => audience.includes(member.id))
   );
+}
+
+/** Whether what two readings of one team are laid over is the same. */
+export function sameBelow(one: OpenTeam, other: OpenTeam): boolean {
+  return JSON.stringify(one.under) === JSON.stringify(other.under);
+}
+
+/** The edits held in `mine` over the team as it was read since: its agents or its base changed, its own file did not. */
+export function rebased(read: OpenTeam, mine: OpenTeam): OpenTeam {
+  if (read.changes !== null && mine.changes !== null) {
+    const added = mine.under.members.filter(
+      ({ id }) =>
+        mine.uses[id] !== undefined &&
+        !read.under.members.some((member) => member.id === id),
+    );
+    return composed(
+      {
+        ...read,
+        uses: { ...mine.uses, ...read.uses },
+        team: { ...read.team, name: mine.team.name },
+        under: { ...read.under, members: [...read.under.members, ...added] },
+      },
+      mine.changes,
+    );
+  }
+  if (read.changes !== null || mine.changes !== null) {
+    return read;
+  }
+  const below = new Map(
+    read.under.members.map((member) => [member.id, member]),
+  );
+  const under = {
+    ...read.under,
+    members: mine.under.members.map((member) => below.get(member.id) ?? member),
+  };
+  return {
+    ...mine,
+    under,
+    team: {
+      ...mine.team,
+      members: mine.team.members.map((member) => {
+        const next = under.members.find(({ id }) => id === member.id);
+        return next === undefined
+          ? member
+          : effectiveMemberOf(next, { members: mine.own });
+      }),
+    },
+  };
+}
+
+/** The team without the settings given to every member of one CLI. */
+export function withoutRule(open: OpenTeam, cli: AgentKind): OpenTeam {
+  return edited(open, (changes) => withoutCliDefaults(changes, cli));
+}
+
+/** The team without a difference that names nobody in it any more. */
+export function withoutOrphanOf(open: OpenTeam, orphan: string): OpenTeam {
+  const next = edited(open, (changes) => ({
+    ...changes,
+    members: withoutOrphan(changes, orphan).members ?? {},
+  }));
+  return {
+    ...next,
+    orphans: open.orphans.filter((entry) => entry !== orphan),
+  };
 }

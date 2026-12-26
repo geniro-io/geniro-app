@@ -46,7 +46,8 @@ export type MemberView =
         | 'character'
         | 'commit'
         | 'extra'
-        | 'places';
+        | 'places'
+        | 'results';
     }
   | { name: 'backup'; index: number };
 
@@ -72,6 +73,25 @@ export interface MemberSheetBase {
   onReset: (() => void) | null;
   /** Why some of its own settings are not in use, or null. */
   asleep: string | null;
+}
+
+/** The agent as one team runs it: only what that team sets on it is edited here. */
+export interface MemberSheetInTeam {
+  /** Whose settings these are and how far a change goes. */
+  note: React.ReactNode;
+  /** What the team below adds to its instructions, read-only here. */
+  extraBelow: { label: string; text: string } | null;
+  extraInstructions: string;
+  onExtraInstructions: (text: string) => void;
+  /** Whose settings a reset goes back to: "Dev Team", "the agent". */
+  below: string;
+  /** Every setting back to the ones below; null while none is set here. */
+  onReset: (() => void) | null;
+  /** Why the settings made here are not in use, or null. */
+  asleep: string | null;
+  /** How it has worked for the team, its turn count and the read that starts as it opens. */
+  results: { value?: string; body: React.ReactNode; onShown: () => void };
+  onOpenAgent: () => void;
 }
 
 /** A field's label at the left, its hint at the right of the same line. */
@@ -218,7 +238,9 @@ function BaseText({
   text: string | undefined;
 }): React.JSX.Element {
   return (
-    <div data-slot="member-base-text" className="flex min-w-0 flex-col gap-[6px]">
+    <div
+      data-slot="member-base-text"
+      className="flex min-w-0 flex-col gap-[6px]">
       <Label className="text-[12px] font-normal text-muted-foreground">
         {label}
       </Label>
@@ -254,6 +276,8 @@ export function MemberSheet({
   active,
   focusName = false,
   base = null,
+  inTeam = null,
+  openView = null,
   runsOn,
   backups,
   backup,
@@ -273,6 +297,9 @@ export function MemberSheet({
   /** The agent as the page names it: the panel's title and the line under it. */
   person: { name: string; job: string };
   base?: MemberSheetBase | null;
+  inTeam?: MemberSheetInTeam | null;
+  /** Open on this page of the panel, for a fix that is made there. */
+  openView?: MemberView | null;
   issuesFor: (field: MemberField) => string[];
   problems: readonly HeldProblemEntry[];
   fullScreen: boolean;
@@ -324,8 +351,10 @@ export function MemberSheet({
   useLayoutEffect(() => {
     if (nameWanted.current) {
       setView({ name: 'role' });
+    } else if (openView !== null) {
+      setView(openView);
     }
-  }, []);
+  }, [openView]);
 
   const inBackup = view?.name === 'backup';
   const backupContent =
@@ -409,11 +438,15 @@ export function MemberSheet({
   const actions = (
     <RowActionsMenu
       label={`More actions for ${shownName}`}
-      items={[
-        { value: 'rename', label: 'Rename…' },
-        { value: 'picture', label: 'Change picture…' },
-        ...menuItems,
-      ]}
+      items={
+        inTeam === null
+          ? [
+              { value: 'rename', label: 'Rename…' },
+              { value: 'picture', label: 'Change picture…' },
+              ...menuItems,
+            ]
+          : menuItems
+      }
       onSelect={(value) => {
         if (value === 'rename') {
           nameWanted.current = true;
@@ -436,6 +469,7 @@ export function MemberSheet({
         aria-haspopup="dialog"
         aria-expanded={pickerOpen}
         aria-label={`Change ${member.name || 'this agent'}’s avatar`}
+        disabled={inTeam !== null}
         className="rounded-pill focus-outline"
         onClick={() => setPickerOpen((wasOpen) => !wasOpen)}>
         <MemberAvatar
@@ -465,40 +499,8 @@ export function MemberSheet({
     </span>
   );
 
-  const face = (
+  const agentTexts = (
     <>
-      {base === null ? null : (
-        <div className="flex flex-col gap-[8px]">
-          <ValueRows>
-            <ValueRow
-              label="Based on"
-              icon={
-                <MemberAvatar
-                  name={base.name}
-                  avatar={base.member.avatar}
-                  colorKey={base.member.id}
-                  size={20}
-                />
-              }
-              value={base.name}
-              onClick={base.onOpen}
-            />
-          </ValueRows>
-          <p className="m-0 text-[12px] leading-[18px] text-muted-foreground max-sm:text-[13px]">
-            Follows {base.name}. Only what is bold is different.
-          </p>
-          {base.asleep === null ? null : (
-            <p
-              role="status"
-              className="m-0 text-[12px] leading-[18px] text-attention max-sm:text-[13px]">
-              {base.asleep}
-            </p>
-          )}
-        </div>
-      )}
-      {runsOn(openRow)}
-      <FieldErrors issuesFor={issuesFor} field="settings" />
-      <FieldErrors issuesFor={issuesFor} field="pool" />
       <ValueRows>
         <ValueRow
           label={<OwnLabel own={base?.ownRole === true}>Role</OwnLabel>}
@@ -544,11 +546,101 @@ export function MemberSheet({
           />
         </ValueRows>
       )}
+    </>
+  );
+
+  const teamRows = (team: MemberSheetInTeam): React.ReactNode => (
+    <>
+      <ValueRows>
+        {team.extraBelow === null ? null : (
+          <ValueRow
+            label={team.extraBelow.label}
+            text={previewOf(team.extraBelow.text)}
+            opens="none"
+            disabled
+            className="disabled:cursor-default disabled:opacity-100"
+          />
+        )}
+        <ValueRow
+          label="Extra instructions in this team"
+          data-view="extra"
+          text={previewOf(team.extraInstructions)}
+          value={team.extraInstructions.trim() === '' ? 'None' : undefined}
+          onClick={() => openRow({ name: 'extra' })}
+        />
+      </ValueRows>
+      <ValueRows>
+        <ValueRow
+          label="Open the agent"
+          value="Role, instructions, character"
+          onClick={team.onOpenAgent}
+        />
+        <ValueRow
+          label="Results in this team"
+          data-view="results"
+          value={team.results.value}
+          onClick={() => {
+            team.results.onShown();
+            openRow({ name: 'results' });
+          }}
+        />
+      </ValueRows>
+    </>
+  );
+
+  const face = (
+    <>
+      {base === null ? null : (
+        <div className="flex flex-col gap-[8px]">
+          <ValueRows>
+            <ValueRow
+              label="Based on"
+              icon={
+                <MemberAvatar
+                  name={base.name}
+                  avatar={base.member.avatar}
+                  colorKey={base.member.id}
+                  size={20}
+                />
+              }
+              value={base.name}
+              onClick={base.onOpen}
+            />
+          </ValueRows>
+          <p className="m-0 text-[12px] leading-[18px] text-muted-foreground max-sm:text-[13px]">
+            Follows {base.name}. Only what is bold is different.
+          </p>
+          {base.asleep === null ? null : (
+            <p
+              role="status"
+              className="m-0 text-[12px] leading-[18px] text-attention max-sm:text-[13px]">
+              {base.asleep}
+            </p>
+          )}
+        </div>
+      )}
+      {inTeam === null ? null : (
+        <div className="flex flex-col gap-[4px] text-[12px] leading-[18px] text-muted-foreground max-sm:text-[13px]">
+          <p className="m-0">{inTeam.note}</p>
+          {inTeam.asleep === null ? null : (
+            <p role="status" className="m-0 text-attention">
+              {inTeam.asleep}
+            </p>
+          )}
+        </div>
+      )}
+      {runsOn(openRow)}
+      <FieldErrors issuesFor={issuesFor} field="settings" />
+      <FieldErrors issuesFor={issuesFor} field="pool" />
+      {inTeam === null ? agentTexts : teamRows(inTeam)}
       {after?.(openRow)}
     </>
   );
 
-  const fromBase = (label: string, text: string | undefined): React.ReactNode =>
+  const fromBase = (
+    label: string,
+    text: string | undefined,
+  ): React.ReactNode =>
     base === null ? null : (
       <>
         <BaseText label={label} text={text} />
@@ -659,7 +751,8 @@ export function MemberSheet({
         };
       case 'instructions':
         return {
-          title: base === null ? 'Instructions' : `Instructions from ${base.name}`,
+          title:
+            base === null ? 'Instructions' : `Instructions from ${base.name}`,
           sub: `Only ${person.name} reads this`,
           body:
             base === null ? (
@@ -686,19 +779,28 @@ export function MemberSheet({
               </>
             ),
         };
+      case 'results':
+        return {
+          title: 'Results',
+          sub: person.name,
+          body: inTeam?.results.body,
+        };
       case 'extra':
         return {
           title: 'Extra instructions',
-          sub: `Added after ${base?.name ?? 'the base'}’s instructions`,
+          sub:
+            inTeam === null
+              ? `Added after ${base?.name ?? 'the base'}’s instructions`
+              : `Added after ${person.name}’s own, in this team only`,
           body: (
             <MemberTextField
               pending={pendingTexts}
               id="member-extra-instructions"
               title="Extra instructions"
               aria-label="Extra instructions"
-              value={base?.extraInstructions ?? ''}
+              value={(inTeam ?? base)?.extraInstructions ?? ''}
               rows={12}
-              onCommit={(text) => base?.onExtraInstructions(text)}
+              onCommit={(text) => (inTeam ?? base)?.onExtraInstructions(text)}
             />
           ),
         };
@@ -760,19 +862,21 @@ export function MemberSheet({
 
   const shown = view === null ? null : viewOf(view);
 
+  const below = inTeam?.below ?? base?.name;
+  const onReset = inTeam === null ? base?.onReset : inTeam.onReset;
   const footer =
-    base === null || base.onReset === null || view !== null ? undefined : (
+    onReset === null || onReset === undefined || view !== null ? undefined : (
       <ConfirmActionButton
         data-slot="member-reset-to-base"
         variant="ghost"
         className="gap-[8px] rounded-control text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
-        question={`Go back to ${base.name}’s settings?`}
-        description={`What ${person.name} changed goes back to ${base.name}’s. The extra instructions stay.`}
+        question={`Go back to ${below}’s settings?`}
+        description={`What ${inTeam === null ? `${person.name} changed` : 'this team changed on it'} goes back to ${below}’s. The extra instructions stay.`}
         confirmLabel="Reset"
         busyLabel="Resetting…"
-        onConfirm={base.onReset}>
+        onConfirm={onReset}>
         <RotateCcw aria-hidden="true" />
-        Back to {base.name}’s settings
+        Back to {below}’s settings
       </ConfirmActionButton>
     );
 

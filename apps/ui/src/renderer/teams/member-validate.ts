@@ -238,11 +238,7 @@ export function validateMember(
   }
   issues.push(
     ...mcpDisabledIssues(self, 'settings', member.mcpDisabled),
-    ...mcpRegistryDisabledIssues(
-      self,
-      'settings',
-      member.mcpRegistryDisabled,
-    ),
+    ...mcpRegistryDisabledIssues(self, 'settings', member.mcpRegistryDisabled),
     ...mcpAllowedIssues(self, 'settings', member.mcpAllowed),
   );
   (member.pool ?? []).forEach((entry, index) => {

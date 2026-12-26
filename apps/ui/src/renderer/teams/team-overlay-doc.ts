@@ -325,6 +325,58 @@ export function withExtraInstructions(
   }));
 }
 
+const SETTING_FIELDS: readonly string[] = ['agent', ...OVERLAY_MODEL_FIELDS];
+
+/**
+ * A panel's patch of `below`'s settings as this layer's own. A list or a pool
+ * cleared where the one below has one is written empty, so it does not come
+ * back from below; another CLI starts its server lists over.
+ */
+export function withMemberPatch(
+  overlay: TeamOverlay,
+  below: TeamMember,
+  patch: Partial<Omit<TeamMember, 'id'>>,
+): TeamOverlay {
+  const { id } = below;
+  let out = withAwakeMember(overlay, below);
+  const settings = Object.fromEntries(
+    Object.entries(patch).filter(([field]) => SETTING_FIELDS.includes(field)),
+  ) as Partial<Pick<TeamMember, OverlaySettingsField>>;
+  if (Object.keys(settings).length > 0) {
+    out = withMemberSettings(out, id, settings);
+  }
+  if ('pool' in patch) {
+    out = withMemberPool(
+      out,
+      id,
+      patch.pool ?? (below.pool === undefined ? undefined : []),
+    );
+  }
+  if ('mcpDisabled' in patch) {
+    out = withMemberMcpDisabled(
+      out,
+      id,
+      patch.mcpDisabled ?? (below.mcpDisabled === undefined ? undefined : []),
+    );
+  }
+  if ('mcpRegistryDisabled' in patch) {
+    out = withMemberMcpRegistryDisabled(
+      out,
+      id,
+      patch.mcpRegistryDisabled ??
+        (below.mcpRegistryDisabled === undefined ? undefined : []),
+    );
+  }
+  if ('mcpAllowed' in patch) {
+    out = withMemberMcpAllowed(
+      out,
+      id,
+      patch.mcpAllowed ?? (below.mcpAllowed === undefined ? undefined : null),
+    );
+  }
+  return out;
+}
+
 /** The overlay with one orphan entry (`members.<id>`) removed. */
 export function withoutOrphan(
   overlay: TeamOverlay,

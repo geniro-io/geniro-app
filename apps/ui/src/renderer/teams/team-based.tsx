@@ -20,16 +20,19 @@ import type { TeamPlacesReading } from './use-team-places';
 /** The select's value for a place outside every project. */
 export const EVERY_PROJECT = '';
 
-/** Where a team or an agent lives: every project, or one of them. */
+/** Where a team lives: every project, or one of them. */
 export function LivesInField({
   id,
   value,
   projects,
+  everyProject = true,
   onChange,
 }: {
   id: string;
   value: string | null;
   projects: readonly ProjectTargetRef[];
+  /** False for what may only live in one of `projects`. */
+  everyProject?: boolean;
   onChange: (projectId: string | null) => void;
 }): React.JSX.Element {
   return (
@@ -41,7 +44,9 @@ export function LivesInField({
         groups={[
           {
             items: [
-              { value: EVERY_PROJECT, label: 'Every project' },
+              ...(everyProject
+                ? [{ value: EVERY_PROJECT, label: 'Every project' }]
+                : []),
               ...projects.map((project) => ({
                 value: project.id,
                 label: project.name,
@@ -55,23 +60,23 @@ export function LivesInField({
   );
 }
 
-/** Names a new team or agent that follows another, and says where it lives. */
+/** Names a new team that follows another, and says where it lives. */
 export function NewBasedDialog({
   open,
-  what,
   baseName,
   initialProjectId = null,
   projects,
+  everyProject = true,
   busy,
   error,
   onClose,
   onCreate,
 }: {
   open: boolean;
-  what: 'team' | 'agent';
   baseName: string;
   initialProjectId?: string | null;
   projects: readonly ProjectTargetRef[];
+  everyProject?: boolean;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -87,12 +92,13 @@ export function NewBasedDialog({
   }, [open, initialProjectId]);
   const project = projects.find((entry) => entry.id === projectId);
   const name =
-    typed ?? (project === undefined ? `${baseName} 2` : `${baseName} · ${project.name}`);
+    typed ??
+    (project === undefined ? `${baseName} 2` : `${baseName} · ${project.name}`);
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={`New ${what} based on ${baseName}`}>
+      title={`New team based on ${baseName}`}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -112,6 +118,7 @@ export function NewBasedDialog({
           id="based-lives-in"
           value={projectId}
           projects={projects}
+          everyProject={everyProject}
           onChange={setProjectId}
         />
         <p className="m-0 type-description text-muted-foreground">
@@ -135,13 +142,12 @@ export function NewBasedDialog({
   );
 }
 
-/** Asks before a team or an agent stops following the one it is based on. */
+/** Asks before a team stops following the one it is based on. */
 export function MakeIndependentDialog({
   open,
   name,
   baseName,
   projectName,
-  copiesDocuments,
   busy,
   error,
   onCancel,
@@ -151,8 +157,6 @@ export function MakeIndependentDialog({
   name: string;
   baseName: string;
   projectName: string | null;
-  /** A team takes copies of the documents and the memory it read of its base. */
-  copiesDocuments: boolean;
   busy: boolean;
   error: string | null;
   onCancel: () => void;
@@ -170,10 +174,9 @@ export function MakeIndependentDialog({
       onCancel={onCancel}
       onConfirm={onConfirm}>
       <p>
-        It keeps everything it has now
-        {copiesDocuments ? ', with copies of the documents and the memory,' : ''}{' '}
-        and stops following {baseName}. Later changes in {baseName} no longer
-        reach it.
+        It keeps everything it has now, with copies of the documents and the
+        memory, and stops following {baseName}. Later changes in {baseName} no
+        longer reach it.
         {projectName === null
           ? ''
           : ` In ${projectName} it is still offered instead of ${baseName}.`}
@@ -226,14 +229,72 @@ export function InUseDialog({
   );
 }
 
+/** The files of the teams based on this one, each read again as the library changes. */
+export function useBasedTeams(
+  api: Pick<TeamsApi, 'getTeam'> | null,
+  places: TeamPlacesReading,
+): ReadonlyMap<string, TeamFileDto> {
+  const slugs = (places.places ?? [])
+    .filter((place) => place.kind === 'team')
+    .map((team) => team.id)
+    .join('\n');
+  const [files, setFiles] = useState<ReadonlyMap<string, TeamFileDto>>(
+    () => new Map(),
+  );
+  useEffect(() => {
+    if (api === null || slugs === '') {
+      setFiles((held) => (held.size === 0 ? held : new Map()));
+      return;
+    }
+    let live = true;
+    void Promise.all(
+      slugs.split('\n').map((slug) =>
+        api.getTeam({ slug }).then(
+          (file) => [slug, file] as const,
+          () => null,
+        ),
+      ),
+    ).then((read) => {
+      if (live) {
+        setFiles(new Map(read.filter((entry) => entry !== null)));
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, slugs, places.places]);
+  return files;
+}
+
+/** How far a base's block reaches, or nothing while no team is based on it. */
+export function blockReach(
+  files: ReadonlyMap<string, TeamFileDto>,
+  blockId: string,
+): string | undefined {
+  const count = files.size;
+  if (count === 0) {
+    return undefined;
+  }
+  const own = [...files.values()].filter(
+    ({ changes }) =>
+      changes?.blockTexts?.[blockId] !== undefined ||
+      changes?.blocksOff?.includes(blockId) === true,
+  ).length;
+  return `reaches the ${count === 1 ? 'team' : `${count} teams`} based on it${
+    own === 0
+      ? ''
+      : `, except ${own} with ${own === 1 ? 'its' : 'their'} own version`
+  }`;
+}
+
 /** The teams based on this one, each with what it changed; a press opens it. */
 export function TeamsBasedOnIt({
-  api,
+  files,
   places,
   projects,
   onOpen,
 }: {
-  api: TeamsApi | null;
+  files: ReadonlyMap<string, TeamFileDto>;
   places: TeamPlacesReading;
   projects: readonly ProjectTargetRef[];
   onOpen: (slug: string) => void;
@@ -242,29 +303,6 @@ export function TeamsBasedOnIt({
     () => (places.places ?? []).filter((place) => place.kind === 'team'),
     [places.places],
   );
-  const slugs = teams.map((team) => team.id).join('\n');
-  const [files, setFiles] = useState<ReadonlyMap<string, TeamFileDto>>(
-    () => new Map(),
-  );
-  useEffect(() => {
-    if (api === null || slugs === '') {
-      return;
-    }
-    let live = true;
-    for (const slug of slugs.split('\n')) {
-      api
-        .getTeam({ slug })
-        .then((file) => {
-          if (live) {
-            setFiles((held) => new Map(held).set(slug, file));
-          }
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      live = false;
-    };
-  }, [api, slugs, places.places]);
   const colors = new Map(
     projectColorsOf(projects).map((row) => [row.id, row.color]),
   );

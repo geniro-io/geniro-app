@@ -694,7 +694,14 @@ export function threadStatusShortPhrase(
   reading: ThreadStatusReading,
 ): string | null {
   if (reading.status === 'needs-input') {
-    return reading.awaiting === 'continue' ? 'Paused' : 'Needs you';
+    switch (reading.awaiting) {
+      case 'continue':
+        return 'Paused';
+      case 'approval':
+        return 'Needs approval';
+      default:
+        return 'Needs answer';
+    }
   }
   const waitsOn = /^Waiting (?:on|for) (.+)$/.exec(
     threadStatusPhrase(reading),

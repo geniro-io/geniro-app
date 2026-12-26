@@ -21,7 +21,7 @@ const wire = (id: string, name: string): SavedAgentWire =>
     callable: true,
     agent: { name, agent: 'claude', approval: 'ask' },
     changes: null,
-    settingsAsleep: null,
+    settingsAsleep: false,
   }) as SavedAgentWire;
 
 const mount = mountIntoDocument();

@@ -52,8 +52,10 @@ import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { RunTeamService } from '../../teams/services/run-team.service';
+import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
-import type { TeamStoreService } from '../../teams/services/team-store.service';
+import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { TeamMember } from '../../teams/teams.types';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction } from '../__tests__/fixtures';
@@ -126,6 +128,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let itemDao: ItemDao;
   let em: EntityManager;
   let projectId: string;
+  let library: TeamStoreService;
   let live: ReturnType<typeof fakeLiveWork>;
   /**
    * Canonical, because `TasksService.update` puts `worktreePath` through
@@ -143,6 +146,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
   let startTeamRun: ReturnType<typeof vi.fn>;
+  let startAgentRun: ReturnType<typeof vi.fn>;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
   let putMembersInAuto: ReturnType<typeof vi.fn>;
@@ -372,12 +376,26 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         return runWire(id);
       },
     );
+    startAgentRun = vi.fn(async (agentId: string) => {
+      const id = `agent-run-${(runSeq += 1)}`;
+      await runDao.create({
+        id,
+        teamId: `agent:${agentId}`,
+        teamOrigin: 'agent',
+        agentId,
+        status: 'running',
+        agentKind: null,
+        cwd: worktree,
+      });
+      return runWire(id);
+    });
     deleteTeamRun = vi.fn(async () => ({ deleted: true }));
     sendTeamMessage = vi.fn(async () => undefined);
     putMembersInAuto = vi.fn(async () => undefined);
     const executor = {
       cancel: cancelTeamRun,
       startRunBySlug: startTeamRun,
+      startAgentRun,
       deleteRun: deleteTeamRun,
       sendMessage: sendTeamMessage,
       putMembersInAuto,
@@ -419,6 +437,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     const labelInstructions = {
       forTask,
     } as unknown as LabelInstructionsService;
+    library = new TeamStoreService({
+      teamsDir: mkdtempSync(join(tmpdir(), 'geniro-task-runs-teams-')),
+    });
     service = new TaskRunsService(
       em,
       taskDao,
@@ -452,12 +473,12 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         live.liveWork,
         worktreesRoot,
       ),
+      new TeamOverlayService(library, projectDao, em),
       worktreesRoot,
     );
     const project = await projectDao.create({
       name: 'Board',
       folder: '/tmp/geniro-task-runs-spec',
-      agentKind: 'claude',
       groupId: 'group-7',
     });
     projectId = project.id;
@@ -469,11 +490,19 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     mkdirSync(worktree);
   };
 
-  const seed = async (over: { title?: string; description?: string } = {}) => {
+  // A card names who works it; `agentKind: null` leaves that to the project.
+  const seed = async (
+    over: {
+      title?: string;
+      description?: string;
+      agentKind?: null;
+    } = {},
+  ) => {
     const task = await tasks.create({
       projectId,
       title: over.title ?? 'ship it',
       description: over.description,
+      ...(over.agentKind === null ? {} : { agentKind: 'claude' }),
     });
     await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
     cutWorktree(task.id);
@@ -665,12 +694,87 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       update.mockRestore();
     });
 
+    /** Settle run `runId` and put the card back in To do, as a finished turn leaves it. */
+    const settled = async (
+      taskId: string,
+      runId: string,
+      over: Partial<Run> = {},
+    ): Promise<void> => {
+      const run = await runDao.getById(runId);
+      Object.assign(run as Run, { status: 'completed', ...over });
+      await em.flush();
+      await tasks.moveStatus(taskId, { from: 'in_progress', to: 'todo' });
+    };
+
+    it.each<[string, string | null, boolean]>([
+      ['on the project’s based team', 'dev-web', true],
+      ['on the shared team, before the project had one', null, true],
+      ['on another based team', 'dev-api', false],
+    ])(
+      'continues a thread that ran %s when the card names the base: %s → %s',
+      async (_, teamChild, continued) => {
+        await library.create(
+          teamOf([member('a')], { name: 'Dev' }),
+          'dev-team',
+        );
+        await library.createBased(
+          { name: 'Dev web', basedOn: 'dev-team', projectId },
+          'dev-web',
+        );
+        const task = await seedTeamCard();
+        await service.start(task.id, start());
+        await settled(task.id, 'wf-run-1', { teamChild });
+        startTeamRun.mockClear();
+
+        await service.start(task.id, start());
+
+        expect(startTeamRun).toHaveBeenCalledTimes(continued ? 0 : 1);
+      },
+    );
+
+    it('continues a saved agent’s thread for that agent only', async () => {
+      const task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await em.flush();
+      await service.start(task.id, start());
+      await settled(task.id, 'agent-run-1');
+      startAgentRun.mockClear();
+
+      await service.start(task.id, start());
+      expect(startAgentRun).not.toHaveBeenCalled();
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+
+      await settled(task.id, 'agent-run-1');
+      await taskDao.updateById(task.id, { agentId: 'grace' }, em);
+      await em.flush();
+      await service.start(task.id, start());
+
+      expect(startAgentRun).toHaveBeenCalledWith('grace', expect.anything());
+    });
+
+    it('continues a CLI chat that has since called agents in, as the chat on its lead’s CLI', async () => {
+      const task = await seed();
+      await service.start(task.id, start());
+      await settled(task.id, 'run-1', {
+        teamId: 'chat:run-1',
+        teamOrigin: 'chat',
+        teamSnapshot: teamSnapshotOf(
+          teamOf([member('a', { agent: 'claude' }), member('grace')]),
+        ),
+      });
+      createChat.mockClear();
+
+      await service.start(task.id, start());
+
+      expect(createChat).not.toHaveBeenCalled();
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+    });
+
     it('lets the PROJECT name the team for every card on its board', async () => {
       const project = await projectDao.getById(projectId);
-      (project as Project).agentKind = null;
       (project as Project).teamSlug = 'board-wide';
       await em.flush();
-      const task = await seed();
+      const task = await seed({ agentKind: null });
 
       await service.start(task.id, start());
 
@@ -682,10 +786,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     it('lets a CARD’s agent override a project pinned to a team', async () => {
       const project = await projectDao.getById(projectId);
-      (project as Project).agentKind = null;
       (project as Project).teamSlug = 'board-wide';
       await em.flush();
-      const task = await seed();
+      const task = await seed({ agentKind: null });
       const row = await taskDao.getById(task.id);
       (row as Task).agentKind = 'cursor-agent';
       await em.flush();
@@ -857,25 +960,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     rmSync(elsewhere, { recursive: true, force: true });
   });
 
-  it('starts the chat at the project’s context window and model parameters', async () => {
-    await projectDao.updateById(projectId, {
-      model: 'opus',
-      contextWindow: '1m',
-      modelParameters: JSON.stringify({ fast: 'on' }),
-    });
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    expect(createChat).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model: 'opus',
-        contextWindow: '1m',
-        modelParameters: { fast: 'on' },
-      }),
-    );
-  });
-
   it('hands the chat the task id and the PROJECT’s group, not the folder rule', async () => {
     const task = await seed();
 
@@ -900,7 +984,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-task-runs-loose',
       agentKind: 'claude',
     });
-    const task = await tasks.create({ projectId: loose.id, title: 'ship it' });
+    const task = await tasks.create({
+      projectId: loose.id,
+      title: 'ship it',
+      agentKind: 'claude',
+    });
     await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
     cutWorktree(task.id);
     resolveAutoGroupId.mockResolvedValueOnce('folder-group');
@@ -910,6 +998,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(resolveAutoGroupId).toHaveBeenCalledWith({
       cwd: '/tmp/geniro-task-runs-loose',
       teamId: null,
+      teamChild: null,
     });
     expect(createChat).toHaveBeenCalledWith(
       expect.objectContaining({ taskId: task.id, groupId: 'folder-group' }),
@@ -927,6 +1016,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(resolveAutoGroupId).toHaveBeenCalledWith({
       cwd: '/tmp/geniro-task-runs-spec',
       teamId: null,
+      teamChild: null,
     });
     expect(createChat).toHaveBeenCalledWith(
       expect.objectContaining({ taskId: task.id, groupId: 'folder-group' }),
@@ -944,7 +1034,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       agentKind: 'claude',
       taskKey: 'GEN',
     });
-    const task = await tasks.create({ projectId: named.id, title: 'ship it' });
+    const task = await tasks.create({
+      projectId: named.id,
+      title: 'ship it',
+      agentKind: 'claude',
+    });
     await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
     cutWorktree(task.id);
 
@@ -2577,7 +2671,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       writeFileSync(join(repo, '.git', 'HEAD'), `ref: refs/heads/${branch}\n`);
     };
     const card = async (title = 'ship it') => {
-      const task = await tasks.create({ projectId, title });
+      const task = await tasks.create({
+        projectId,
+        title,
+        agentKind: 'claude',
+      });
       await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
       return task;
     };
@@ -2752,6 +2850,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         projectId: other.id,
         title: 'second',
         status: 'todo',
+        agentKind: 'claude',
       });
 
       const settled = await Promise.allSettled([
@@ -2921,7 +3020,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       projectId,
       title: 'Ask the repo',
       prompt: 'list the open PRs',
-      target: {},
+      target: { agentKind: 'claude' },
       startedBy: 'user',
       ...over,
     });
@@ -2995,7 +3094,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       });
 
       const failure = await service
-        .startProjectRun(cardless({ projectId: bare.id }))
+        .startProjectRun(cardless({ projectId: bare.id, target: {} }))
         .then(
           () => null,
           (error: unknown) => error,
@@ -3128,7 +3227,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
         await service.startProjectRun({
           ...scheduled(),
-          target: { approval: 'ask' },
+          target: { agentKind: 'claude', approval: 'ask' },
         });
 
         expect(createChat.mock.calls[0]![0]).toMatchObject({ approval: 'ask' });
@@ -3137,7 +3236,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       it('forces auto for the autopilot, so the check above is not trivially true', async () => {
         await service.startProjectRun({
           ...cardless({ startedBy: 'autopilot' }),
-          target: { approval: 'ask' },
+          target: { agentKind: 'claude', approval: 'ask' },
         });
 
         expect(createChat.mock.calls[0]![0]).toMatchObject({

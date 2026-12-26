@@ -283,7 +283,10 @@ export function withoutAccountConnectors(
  * second half is the part nobody could guess, since the same switch in a chat
  * writes the CLI's own config.
  */
-export function nodeMcpHint(subject: 'member', hasProfile: boolean): string {
+export function nodeMcpHint(
+  subject: 'member' | 'agent',
+  hasProfile: boolean,
+): string {
   return `${whoseServers(subject, hasProfile)} A switch here applies only to this ${subject}'s turns — nothing in the CLI's own config changes. ${RUN_FOLDER_SERVERS}`;
 }
 
@@ -295,7 +298,10 @@ export function projectMemberMcpHint(hasProfile: boolean): string {
 const RUN_FOLDER_SERVERS =
   "The run folder's own project servers are added when it runs.";
 
-function whoseServers(subject: 'member', hasProfile: boolean): string {
+function whoseServers(
+  subject: 'member' | 'agent',
+  hasProfile: boolean,
+): string {
   return hasProfile
     ? `The servers in this ${subject}'s own config directory.`
     : 'Global servers.';

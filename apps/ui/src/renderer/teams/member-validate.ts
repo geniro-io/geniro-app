@@ -192,10 +192,17 @@ function mcpAllowedIssues(
  * Every refusal the daemon's member schema would make about one member, each
  * filed under the inspector field it belongs to.
  */
-export function validateMember(member: TeamMember): MemberIssue[] {
+export function validateMember(
+  member: TeamMember,
+  noun: 'member' | 'agent' = 'member',
+): MemberIssue[] {
   const issues: MemberIssue[] = [];
+  const self = `This ${noun}`;
   if (member.name.trim().length === 0) {
-    issues.push({ field: 'name', message: 'A member needs a name.' });
+    issues.push({
+      field: 'name',
+      message: `${noun === 'agent' ? 'An agent' : 'A member'} needs a name.`,
+    });
   } else if (member.name.length > MAX_MEMBER_NAME_LENGTH) {
     issues.push({
       field: 'name',
@@ -230,13 +237,13 @@ export function validateMember(member: TeamMember): MemberIssue[] {
     }
   }
   issues.push(
-    ...mcpDisabledIssues('This member', 'settings', member.mcpDisabled),
+    ...mcpDisabledIssues(self, 'settings', member.mcpDisabled),
     ...mcpRegistryDisabledIssues(
-      'This member',
+      self,
       'settings',
       member.mcpRegistryDisabled,
     ),
-    ...mcpAllowedIssues('This member', 'settings', member.mcpAllowed),
+    ...mcpAllowedIssues(self, 'settings', member.mcpAllowed),
   );
   (member.pool ?? []).forEach((entry, index) => {
     const owner = `Backup ${index + 1}`;

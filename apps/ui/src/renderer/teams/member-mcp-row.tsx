@@ -34,10 +34,13 @@ export function MemberMcpRow({
   configDir,
   configDirUnavailableReason,
   allowList,
+  subject = 'member',
   open: controlledOpen,
   onOpenChange: onControlledOpenChange,
   ...actions
 }: {
+  /** What the servers belong to, as the row and its note name it. */
+  subject?: 'member' | 'agent';
   title: string;
   mcp: NodeMcpState;
   mcpDisabled: readonly string[] | undefined;
@@ -83,7 +86,7 @@ export function MemberMcpRow({
           </ValueRowControl>
           {allowList ? (
             <McpAllowListControl
-              ariaLabel="Servers this member loads"
+              ariaLabel={`Servers this ${subject} loads`}
               listing={mcp.listing}
               disabled={mcpDisabled}
               {...allowList}
@@ -99,7 +102,7 @@ export function MemberMcpRow({
         <NoteBox aria-label="Config directory" className="text-xs">
           <span className="block">{configDirUnavailableReason}</span>
           <span className="block text-warning">
-            This member names {configDir}, which will be ignored when it runs.
+            This {subject} names {configDir}, which will be ignored when it runs.
           </span>
         </NoteBox>
       ) : null}

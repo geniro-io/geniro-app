@@ -56,7 +56,7 @@ These tools write or read only the run's own records and run nothing by themselv
 - **Never goes out of date** is the user's mark alone (their routes only; the tool's schema refuses it). An agent's change of the words, command or folder takes it off.
 - A result later than the call's own wait (`GOAL_CHECK_WAIT_MS`, or what a script has left) reaches the agent as ONE host wake once the queue is empty, and its goal closes as that turn starts. Stop, archive and delete end the run's checks, wake nobody, and leave the user's own command buttons to their own rules. A check cut off by a restart reads `interrupted`, and its agent hears so at its next turn.
 - Output is masked, cut to its end, read on request only, and never written into `run_goals`, `runs.goals` or `run_status`.
-- A goal counts as proven when its check holds, when the user closed it, or when it has no check and is achieved (user decision). "N of M proven" shows only where some goal not dropped has a check; the board and the command center read it from `proofCountOf`, TWIN of the renderer's `proofCount`.
+- A goal counts as proven when its check holds, when the user closed it, or when it has no check and is achieved (user decision). "N of M proven" shows only where some goal not dropped has a check; the board reads it from `proofCountOf`, TWIN of the renderer's `proofCount`.
 
 ### Checks the user decides
 

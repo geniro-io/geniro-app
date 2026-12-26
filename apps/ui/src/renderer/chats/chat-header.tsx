@@ -1172,6 +1172,7 @@ function changesValue(
 export function ChatHeader({
   label,
   hideTitle = false,
+  wherePicker = null,
   waiting = null,
   agentKind = null,
   cwd = null,
@@ -1246,6 +1247,8 @@ export function ChatHeader({
   fixPullRequests?: FixPullRequestsControl | null;
   /** Keep the title for screen readers only: the surface's own head names the conversation. */
   hideTitle?: boolean;
+  /** A surface's own control in place of the folder or project; on a phone it stands after the status, and the figures move into the actions sheet. */
+  wherePicker?: React.ReactNode;
   /** No longer drawn: the members' avatars show a team. Kept until the caller stops passing it. */
   isTeam?: boolean;
   /** A system chat's kind as the list names it ("Analysis"); null on every other chat. */
@@ -1792,78 +1795,90 @@ export function ChatHeader({
             )}>
             {label}
           </h2>
-          <div
-            ref={measureStatusLine}
-            data-slot="chat-header-status-line"
-            className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[3px] overflow-hidden text-[12px] text-muted-foreground">
-            <span className="flex w-[15px] shrink-0">
-              <PillGlyph reading={phonePill} />
-            </span>
-            <span
-              data-slot="chat-header-standing"
-              className="flex max-w-[calc(100%-18px)] shrink-0 items-center gap-x-[3px]">
-              <span
-                data-slot="chat-header-status-word"
-                className="min-w-0 truncate"
-                title={doneFigures ?? undefined}>
-                <PillWord reading={phonePill} />
+          <div className="flex min-w-0 items-center gap-[3px] text-[12px] text-muted-foreground">
+            <div
+              ref={measureStatusLine}
+              data-slot="chat-header-status-line"
+              className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[3px] overflow-hidden text-[12px] text-muted-foreground">
+              <span className="flex w-[15px] shrink-0">
+                <PillGlyph reading={phonePill} />
               </span>
-              {flagBeside ? (
+              <span
+                data-slot="chat-header-standing"
+                className="flex max-w-[calc(100%-18px)] shrink-0 items-center gap-x-[3px]">
                 <span
-                  data-slot="chat-header-flag"
-                  role="img"
-                  aria-label={DECIDING_PILL.label}
-                  title={DECIDING_PILL.label}
-                  className="ml-[2px] flex shrink-0 items-center">
-                  <Flag
-                    aria-hidden="true"
-                    className="size-[12px] shrink-0 text-attention"
-                  />
+                  data-slot="chat-header-status-word"
+                  className="min-w-0 truncate"
+                  title={doneFigures ?? undefined}>
+                  <PillWord reading={phonePill} />
                 </span>
-              ) : null}
-            </span>
-            <PhoneMetrics inputs={metrics} onShape={setReadoutShape}>
-              {phoneWorkplace === null ? null : (
-                <span
-                  data-slot="thread-workplace"
-                  title={phoneWorkplace.label}
-                  className="relative flex shrink-0 items-center whitespace-nowrap">
-                  {workplaceAsGlyph ? (
+                {flagBeside ? (
+                  <span
+                    data-slot="chat-header-flag"
+                    role="img"
+                    aria-label={DECIDING_PILL.label}
+                    title={DECIDING_PILL.label}
+                    className="ml-[2px] flex shrink-0 items-center">
+                    <Flag
+                      aria-hidden="true"
+                      className="size-[12px] shrink-0 text-attention"
+                    />
+                  </span>
+                ) : null}
+              </span>
+              {wherePicker !== null ? null : (
+                <PhoneMetrics inputs={metrics} onShape={setReadoutShape}>
+                  {phoneWorkplace === null ? null : (
                     <span
-                      data-slot="thread-workplace-glyph"
+                      data-slot="thread-workplace"
+                      title={phoneWorkplace.label}
+                      className="relative flex shrink-0 items-center whitespace-nowrap">
+                      {workplaceAsGlyph ? (
+                        <span
+                          data-slot="thread-workplace-glyph"
+                          role="img"
+                          aria-label={phoneWorkplace.label}
+                          className="ml-[3px] flex">
+                          <phoneWorkplace.icon
+                            aria-hidden="true"
+                            className="size-[12px] shrink-0"
+                          />
+                        </span>
+                      ) : null}
+                      <span
+                        data-slot="thread-workplace-word"
+                        className={cn(
+                          workplaceAsGlyph && 'invisible absolute',
+                        )}>
+                        · {phoneWorkplace.shortLabel}
+                      </span>
+                    </span>
+                  )}
+                  {proof === null ? null : (
+                    <span
+                      data-slot="chat-header-proof"
                       role="img"
-                      aria-label={phoneWorkplace.label}
-                      className="ml-[3px] flex">
-                      <phoneWorkplace.icon
-                        aria-hidden="true"
-                        className="size-[12px] shrink-0"
-                      />
+                      aria-label={proofHeadline(proof)}
+                      className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
+                      ·
+                      <ProofGlyph state={proof.state} className="size-[12px]" />
+                      {proof.proven}/{proof.counted}
+                    </span>
+                  )}
+                  {pill.settled ? (
+                    <span className="shrink-0 whitespace-nowrap">
+                      · {formatAgo(lastActivityAt)}
                     </span>
                   ) : null}
-                  <span
-                    data-slot="thread-workplace-word"
-                    className={cn(workplaceAsGlyph && 'invisible absolute')}>
-                    · {phoneWorkplace.shortLabel}
-                  </span>
-                </span>
+                </PhoneMetrics>
               )}
-              {proof === null ? null : (
-                <span
-                  data-slot="chat-header-proof"
-                  role="img"
-                  aria-label={proofHeadline(proof)}
-                  className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
-                  ·
-                  <ProofGlyph state={proof.state} className="size-[12px]" />
-                  {proof.proven}/{proof.counted}
-                </span>
-              )}
-              {pill.settled ? (
-                <span className="shrink-0 whitespace-nowrap">
-                  · {formatAgo(lastActivityAt)}
-                </span>
-              ) : null}
-            </PhoneMetrics>
+            </div>
+            {wherePicker === null ? null : (
+              <>
+                <span aria-hidden="true">·</span>
+                {wherePicker}
+              </>
+            )}
           </div>
         </div>
       ) : (
@@ -1969,9 +1984,11 @@ export function ChatHeader({
               {systemSource.action}
             </Button>
           )}
-          {whereShown ? (
+          {whereShown || wherePicker !== null ? (
             <>
-              {surface ? (
+              {wherePicker !== null ? (
+                wherePicker
+              ) : surface ? (
                 <ThreadIdentity
                   agentKind={agentKind}
                   cwd={cwd}
@@ -2068,7 +2085,11 @@ export function ChatHeader({
             <p
               data-slot="thread-where"
               className="m-0 truncate px-[16px] pb-[6px] text-[12px] text-muted-foreground">
-              {where}
+              {wherePicker === null ? (
+                where
+              ) : (
+                <ReadoutLine where={where} inputs={metrics} />
+              )}
             </p>
           )}
           <ul className="m-0 list-none p-0 pb-[12px]">

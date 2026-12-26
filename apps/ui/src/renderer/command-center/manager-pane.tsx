@@ -7,10 +7,7 @@ import { AgentIdentityContext } from '../agent-identity';
 import type { ThreadMessage } from '../chats/hosted-thread';
 import { hasStoredQueue } from '../chats/queued-message-store';
 import type { ManagerNotices } from '../chats/use-manager-notices';
-import {
-  rowPullRequestOf,
-  type ThreadPullRequestStore,
-} from '../chats/use-thread-pull-requests';
+import { type ThreadPullRequestStore } from '../chats/use-thread-pull-requests';
 import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { type LiveValue, useLiveValue } from '../components/live-value';
@@ -26,13 +23,8 @@ import type { DaemonClient } from '../daemon-client';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { sameJson } from '../same-json';
 import { useSharedCapabilities } from '../use-capabilities';
-import {
-  attentionOf,
-  type BoardThread,
-  MANAGER_TITLE,
-  type TeamFace,
-} from './card-view';
-import type { ManagerChrome } from './inbox-store';
+import { attentionOf, type BoardThread, MANAGER_TITLE } from './card-view';
+import type { InboxView, ManagerChrome } from './inbox-store';
 import { MANAGER_QUEUE_SCOPE, ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
 import {
@@ -54,6 +46,7 @@ export interface ManagerPaneProps {
   /** The manager is what that page shows. */
   open: boolean;
   chrome: LiveValue<ManagerChrome>;
+  view: LiveValue<InboxView>;
   board: CommandCenterBoardState;
   boardCards: readonly BoardThread[] | null;
   now: number;
@@ -152,6 +145,7 @@ function ManagerChat({
   active,
   open,
   chrome,
+  view,
   board,
   boardCards,
   now,
@@ -273,6 +267,7 @@ function ManagerChat({
       hidden={!open}
       active={active}
       chrome={chrome}
+      view={view}
       threadIdentities={threadIdentities}
       threadReports={threadReports}
       workingThreads={workingThreads}
@@ -288,5 +283,3 @@ function ManagerChat({
     />
   );
 }
-
-const NO_TEAMS: ReadonlyMap<string, TeamFace> = new Map();

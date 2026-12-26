@@ -94,7 +94,7 @@ import {
   useReportedWhenChanged,
 } from './command-center-shared';
 import type { InboxStore, InboxView } from './inbox-store';
-import { inboxStackOf, threadNeedsOf } from './inbox-words';
+import { inboxStackOf, projectWaitsOf, threadNeedsOf } from './inbox-words';
 import { ManagerPane, type ManagerPaneProps } from './manager-pane';
 import { projectColorsOf } from './project-colors';
 import {
@@ -410,6 +410,7 @@ export function InboxHost({
         failure,
         stack: inboxStackOf(cards, threadIdentities),
         needs: sameJson([...needs], [...kept.needs]) ? kept.needs : needs,
+        projectWaits: projectWaitsOf(boardCards, needs),
         manager:
           manager === null
             ? null
@@ -424,6 +425,9 @@ export function InboxHost({
         ...next,
         counts: sameJson(next.counts, kept.counts) ? kept.counts : next.counts,
         stack: sameJson(next.stack, kept.stack) ? kept.stack : next.stack,
+        projectWaits: sameJson(next.projectWaits, kept.projectWaits)
+          ? kept.projectWaits
+          : next.projectWaits,
         manager: sameJson(next.manager, kept.manager)
           ? kept.manager
           : next.manager,
@@ -432,6 +436,7 @@ export function InboxHost({
   }, [
     store,
     cards,
+    boardCards,
     counts,
     loaded,
     failure,
@@ -733,6 +738,7 @@ export function InboxHost({
                   <ManagerPane
                     {...pane}
                     chrome={store.chrome}
+                    view={store.view}
                     apis={apis}
                     handle={handle}
                     client={client}

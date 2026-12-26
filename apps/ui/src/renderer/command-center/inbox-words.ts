@@ -5,6 +5,7 @@ import { plainPreview } from '../chats/brief-text';
 import type { ThreadFaceLook } from '../components/thread-face';
 import type { ThreadIdentity } from '../components/thread-head';
 import { decisionOf, outcomeOutdatedOf } from './board-attention';
+import type { BoardThread } from './card-view';
 import {
   type AttentionCard,
   type AttentionKind,
@@ -129,6 +130,20 @@ export function threadNeedsOf(
     });
   }
   return needs;
+}
+
+/** How many threads of each project wait, by project id. */
+export function projectWaitsOf(
+  threads: readonly Pick<BoardThread, 'run'>[] | null,
+  needs: ReadonlyMap<string, ThreadNeed>,
+): Record<string, number> {
+  const waits: Record<string, number> = {};
+  for (const { run } of threads ?? []) {
+    if (run.project && needs.has(run.id)) {
+      waits[run.project.id] = (waits[run.project.id] ?? 0) + 1;
+    }
+  }
+  return waits;
 }
 
 /** The first card as the chat list draws it, and the kinds of those whose edges show under it. */

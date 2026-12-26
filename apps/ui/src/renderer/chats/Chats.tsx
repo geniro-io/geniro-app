@@ -16289,6 +16289,12 @@ export function Chats({
                               browserEnabled={browserEnabled}
                               label={openThreadLabel(activeRun)}
                               hideTitle={hosted?.hideHeaderTitle === true}
+                              wherePicker={
+                                hosted?.headerWhere?.({
+                                  projects: whereProjects,
+                                  active,
+                                }) ?? null
+                              }
                               systemKind={
                                 isHosted ? null : systemKindLabelOf(activeRun)
                               }

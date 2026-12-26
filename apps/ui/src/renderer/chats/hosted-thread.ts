@@ -8,6 +8,7 @@ import type { PullRequestGroup } from './composer-shelf';
 import type { MonitorGroup } from './monitor-list';
 import type { ManagerNotices } from './use-manager-notices';
 import type { WaitingItemsStore } from './waiting-items-context';
+import type { WhereProject } from './where-pill';
 import type { WorkingThread } from './working-threads-card';
 
 /**
@@ -53,6 +54,12 @@ export interface HostedThread {
   title?: string;
   /** Back, the chat list's way back and the waiting count, lent by the page around it. */
   chrome?: LiveValue<ManagerChrome>;
+  /** What the header draws for where the conversation happens: a control of the surface's own. */
+  headerWhere?: (reading: {
+    projects: readonly WhereProject[];
+    /** Whether the conversation is on screen. */
+    active: boolean;
+  }) => ReactNode;
   /** Leave the run's folder out of the header, which then names the agent. */
   hideHeaderFolder?: boolean;
   /** Leave the run's title out of the header: the surface's own head names it. */

@@ -555,7 +555,30 @@ export function reachesNobody(
 
 /** Whether what two readings of one team are laid over is the same. */
 export function sameBelow(one: OpenTeam, other: OpenTeam): boolean {
-  return JSON.stringify(one.under) === JSON.stringify(other.under);
+  return (
+    one.projectId === other.projectId &&
+    JSON.stringify(one.under) === JSON.stringify(other.under)
+  );
+}
+
+/** `mine` with the CLI each untouched set of settings was written for, which only the daemon notes. */
+function withNotedClis<T extends TeamOverlay>(read: TeamOverlay, mine: T): T {
+  return {
+    ...mine,
+    members: Object.fromEntries(
+      Object.entries(mine.members ?? {}).map(([id, own]) => {
+        const stored = read.members?.[id];
+        return [
+          id,
+          stored?.forAgent !== undefined &&
+          JSON.stringify(sortedKeys(stored.settings)) ===
+            JSON.stringify(sortedKeys(own.settings))
+            ? { ...own, forAgent: stored.forAgent }
+            : own,
+        ];
+      }),
+    ),
+  };
 }
 
 /** The edits held in `mine` over the team as it was read since: its agents or its base changed, its own file did not. */
@@ -573,7 +596,7 @@ export function rebased(read: OpenTeam, mine: OpenTeam): OpenTeam {
         team: { ...read.team, name: mine.team.name },
         under: { ...read.under, members: [...read.under.members, ...added] },
       },
-      mine.changes,
+      withNotedClis(read.changes, mine.changes),
     );
   }
   if (read.changes !== null || mine.changes !== null) {
@@ -586,8 +609,13 @@ export function rebased(read: OpenTeam, mine: OpenTeam): OpenTeam {
     ...read.under,
     members: mine.under.members.map((member) => below.get(member.id) ?? member),
   };
+  const own =
+    withNotedClis({ members: read.own }, { members: mine.own }).members ?? {};
   return {
     ...mine,
+    projectId: read.projectId,
+    insteadOf: read.insteadOf,
+    own,
     under,
     team: {
       ...mine.team,
@@ -595,7 +623,7 @@ export function rebased(read: OpenTeam, mine: OpenTeam): OpenTeam {
         const next = under.members.find(({ id }) => id === member.id);
         return next === undefined
           ? member
-          : effectiveMemberOf(next, { members: mine.own });
+          : effectiveMemberOf(next, { members: own });
       }),
     },
   };

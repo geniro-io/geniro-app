@@ -30193,35 +30193,35 @@ export type TeamNotesSheetLinePullRequestChecksEnum = typeof TeamNotesSheetLineP
  */
 export interface TeamOverlayAgentDefaults {
     /**
-     * Model alias; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    model?: string;
+    model?: string | null;
     /**
-     * Reasoning-effort level; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    effort?: string;
+    effort?: string | null;
     /**
-     * Context-window size; omitted = the model's own default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    contextWindow?: string;
+    contextWindow?: string | null;
     /**
-     * Other model settings, keyed by the CLI's own parameter id; omitted = the model's own defaults
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof TeamOverlayAgentDefaults
      */
-    modelParameters?: { [key: string]: string; };
+    modelParameters?: { [key: string]: string; } | null;
     /**
-     * Auto-compact threshold (% of the context window); omitted = never
+     * 
      * @type {number}
      * @memberof TeamOverlayAgentDefaults
      */
-    autoCompactPercent?: number;
+    autoCompactPercent?: number | null;
     /**
      * Tool-approval mode; omitted = the team’s
      * @type {ApprovalMode}
@@ -30229,11 +30229,11 @@ export interface TeamOverlayAgentDefaults {
      */
     approval?: ApprovalMode;
     /**
-     * Absolute path to the agent config directory this member runs under
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    configDir?: string;
+    configDir?: string | null;
 }
 
 
@@ -30295,35 +30295,35 @@ export interface TeamOverlayMember {
  */
 export interface TeamOverlayMemberSettings {
     /**
-     * Model alias; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    model?: string;
+    model?: string | null;
     /**
-     * Reasoning-effort level; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    effort?: string;
+    effort?: string | null;
     /**
-     * Context-window size; omitted = the model's own default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    contextWindow?: string;
+    contextWindow?: string | null;
     /**
-     * Other model settings, keyed by the CLI's own parameter id; omitted = the model's own defaults
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof TeamOverlayMemberSettings
      */
-    modelParameters?: { [key: string]: string; };
+    modelParameters?: { [key: string]: string; } | null;
     /**
-     * Auto-compact threshold (% of the context window); omitted = never
+     * 
      * @type {number}
      * @memberof TeamOverlayMemberSettings
      */
-    autoCompactPercent?: number;
+    autoCompactPercent?: number | null;
     /**
      * Tool-approval mode; omitted = the team’s
      * @type {ApprovalMode}
@@ -30331,11 +30331,11 @@ export interface TeamOverlayMemberSettings {
      */
     approval?: ApprovalMode;
     /**
-     * Absolute path to the agent config directory this member runs under
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    configDir?: string;
+    configDir?: string | null;
     /**
      * CLI agent this member runs in the project; omitted = the team’s
      * @type {AgentKind}

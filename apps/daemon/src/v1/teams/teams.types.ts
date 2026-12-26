@@ -697,21 +697,34 @@ export const TeamYamlSchema = TeamSchema.extend({
     .default([]),
 });
 
+/** A setting a layer of differences may also put back to what the CLI itself does, over a value below it. */
+function orCliDefault<T extends z.ZodType>(
+  setting: z.ZodOptional<T>,
+): z.ZodOptional<z.ZodNullable<T>> {
+  return setting
+    .unwrap()
+    .nullable()
+    .optional()
+    .describe(
+      `${setting.description}; null = the CLI's own default over a value below; omitted = the value below`,
+    ) as z.ZodOptional<z.ZodNullable<T>>;
+}
+
 /**
  * What a project may set for every member of one agent kind: the Model group
  * of {@link memberSettingsShape} without `agent`, the MCP switches and `pool`.
  */
 export const TeamOverlayAgentDefaultsSchema = z
   .object({
-    model: memberSettingsShape.model,
-    effort: memberSettingsShape.effort,
-    contextWindow: memberSettingsShape.contextWindow,
-    modelParameters: memberSettingsShape.modelParameters,
-    autoCompactPercent: memberSettingsShape.autoCompactPercent,
+    model: orCliDefault(memberSettingsShape.model),
+    effort: orCliDefault(memberSettingsShape.effort),
+    contextWindow: orCliDefault(memberSettingsShape.contextWindow),
+    modelParameters: orCliDefault(memberSettingsShape.modelParameters),
+    autoCompactPercent: orCliDefault(memberSettingsShape.autoCompactPercent),
     approval: ApprovalModeSchema.optional().describe(
       'Tool-approval mode; omitted = the team’s',
     ),
-    configDir: memberSettingsShape.configDir,
+    configDir: orCliDefault(memberSettingsShape.configDir),
   })
   .meta({ id: 'TeamOverlayAgentDefaults' });
 export type TeamOverlayAgentDefaults = z.infer<

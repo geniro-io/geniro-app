@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   CustomInstructionsSchema,
+  RunAwaitingSchema,
   RunProjectRefSchema,
   RunWireSchema,
   SETTINGS_NOTICE_KINDS,
@@ -114,7 +115,7 @@ export const CommandCenterCardSchema = z
       .string()
       .nullable()
       .describe(
-        'A short hash naming this finish of a done thread, which a dismissal of its finish records; null while it is not done',
+        'A short hash naming this finish of a done thread, or this failure of a failed one, which a dismissal of it records; null for any other thread',
       ),
   })
   .meta({ id: 'CommandCenterCard' });
@@ -125,6 +126,9 @@ export const CommandCenterBoardSchema = z.object({
   generatedAt: z.string(),
   manager: RunWireSchema.nullable().describe(
     "The manager's own chat, or null while there is none",
+  ),
+  managerAwaiting: RunAwaitingSchema.nullable().describe(
+    "What the manager itself waits on the user for, leaving out the questions of threads it relays; null while it asks nothing of its own",
   ),
   pendingStarts: z
     .number()

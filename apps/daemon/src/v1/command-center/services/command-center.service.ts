@@ -1,9 +1,14 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 
-import type { RunWire, ThreadContact } from '../../agents/chat.types';
+import {
+  HOST_THREAD_QUESTION_CARD,
+  type RunWire,
+  type ThreadContact,
+} from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
@@ -88,6 +93,7 @@ export class CommandCenterService {
     private readonly threadStarts: CommandCenterThreadStartDao,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    @Optional() private readonly approvals?: ApprovalRegistry,
   ) {}
 
   /** The manager chat's run id, or null while there is none. */
@@ -190,6 +196,13 @@ export class CommandCenterService {
     return {
       generatedAt: new Date(now).toISOString(),
       manager,
+      managerAwaiting:
+        managerRunId === null
+          ? null
+          : (this.approvals?.awaitingFor(
+              managerRunId,
+              (entry) => entry.toolName === HOST_THREAD_QUESTION_CARD,
+            ) ?? null),
       pendingStarts:
         managerRunId === null
           ? 0

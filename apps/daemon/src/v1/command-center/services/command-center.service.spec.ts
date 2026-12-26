@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
-import type { RunWire } from '../../agents/chat.types';
+import {
+  HOST_THREAD_QUESTION_CARD,
+  type RunWire,
+} from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ThreadMessageDao } from '../../agents/dao/thread-message.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
@@ -51,8 +55,10 @@ describe('CommandCenterService.board', () => {
   };
   let executor: { listRuns: ReturnType<typeof vi.fn> };
   let service: CommandCenterService;
+  let approvals: ApprovalRegistry;
 
   beforeEach(async () => {
+    approvals = new ApprovalRegistry();
     db = await commandCenterDb();
     now = Date.now();
     pending = new Set();
@@ -97,6 +103,8 @@ describe('CommandCenterService.board', () => {
       new TaskDao(db.em),
       new CommandCenterRosterDao(db.em),
       new CommandCenterThreadStartDao(db.em),
+      undefined,
+      approvals,
     );
   });
 
@@ -450,6 +458,26 @@ describe('CommandCenterService.board', () => {
     });
 
     expect((await service.board()).pendingStarts).toBe(1);
+  });
+
+  it('says what the manager itself waits on, never a question it relays for a thread', async () => {
+    await db.seedRun('manager', { commandCenter: true });
+    const open = (requestId: string, toolName: string): void =>
+      approvals.track({
+        runId: 'manager',
+        memberId: 'chat',
+        requestId,
+        toolName,
+        input: null,
+        question: true,
+        respond: () => true,
+      });
+
+    open('relayed', HOST_THREAD_QUESTION_CARD);
+    expect((await service.board()).managerAwaiting).toBeNull();
+
+    open('own', 'ask_user_question');
+    expect((await service.board()).managerAwaiting).toBe('question');
   });
 
   it('counts a cardless start the manager asked for that still waits on the user, and no one else’s', async () => {
@@ -941,6 +969,7 @@ describe('a Dismiss of the card the board serves', () => {
       },
       [],
     ],
+    ['a failure', { status: 'failed' }, []],
   ])('is taken by its finishKey for %s', async (_what, extra, replies) => {
     const db = await commandCenterDb();
     await db.seedRun('thread');

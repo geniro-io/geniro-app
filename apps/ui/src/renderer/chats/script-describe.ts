@@ -490,6 +490,17 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
       refs: threadRefs(sent),
     };
   },
+  answer_question: (input, answer) => {
+    const record = recordOf(answer);
+    const words = str(record?.answer);
+    return words === null
+      ? { kind: 'send', phrase: named('Not answered', input.thread) }
+      : {
+          kind: 'send',
+          phrase: `Answered for you: ${clip(words)}`,
+          refs: threadRefs(record === null ? [] : [record]),
+        };
+  },
   note_thread: (input) => ({
     kind: 'change',
     phrase: named('Noted thread', input.thread),

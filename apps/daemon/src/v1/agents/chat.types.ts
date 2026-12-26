@@ -9154,6 +9154,9 @@ export type ActionOutcomeState = z.infer<typeof ActionOutcomeStateSchema>;
 export const ActionViaSchema = z.enum(['desktop', 'remote']);
 export type ActionVia = z.infer<typeof ActionViaSchema>;
 
+/** Where a card's verdict came from: a press, or a manager passing on the user's words (`answer_question`). */
+export type VerdictVia = ActionVia | 'manager';
+
 /**
  * The payload of an `action_outcome` row: what happened to the publish at
  * `actionSeq`.
@@ -12710,6 +12713,7 @@ export const HOST_RESTORE_THREADS_TOOL = 'restore_threads';
 export const HOST_READ_COMMAND_CENTER_TOOL = 'read_command_center';
 export const HOST_ADD_TODO_TOOL = 'add_todo';
 export const HOST_CLOSE_TODO_TOOL = 'close_todo';
+export const HOST_ANSWER_QUESTION_TOOL = 'answer_question';
 
 export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
 export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
@@ -12750,6 +12754,8 @@ export interface ThreadQuestionCardInput {
 export const TELL_THREADS_MAX_TARGETS = 12;
 /** The longest note `note_thread` keeps for one thread. */
 export const THREAD_NOTE_MAX_CHARS = 500;
+/** The longest quote of the user `answer_question` takes. */
+export const ANSWER_WORDS_MAX_CHARS = 2000;
 
 /** `tell_threads`' arguments. */
 export const TellThreadsSchema = z.object({
@@ -12989,6 +12995,99 @@ export interface CommandCenterTodo {
   prUrl: string | null;
 }
 
+/** `answer_question`'s arguments. */
+export const AnswerQuestionSchema = z.object({
+  thread: z
+    .string()
+    .min(1)
+    .describe(
+      'The thread that asks: its roster handle (t3), id, or exact title.',
+    ),
+  request: z
+    .string()
+    .min(1)
+    .describe("The question's `request`, as read_command_center gave it."),
+  answers: z
+    .array(
+      z.object({
+        question: z
+          .number()
+          .int()
+          .min(1)
+          .describe("The question's place in the request, from 1."),
+        choose: z
+          .array(z.string().min(1))
+          .default([])
+          .describe('The labels of the options the user chose, word for word.'),
+        text: z
+          .string()
+          .trim()
+          .max(MAX_ANSWER_LENGTH)
+          .nullish()
+          .describe(
+            "The user's own answer when it is none of the options, or what they added to one.",
+          ),
+      }),
+    )
+    .min(1)
+    .max(20)
+    .describe('One entry for every question of the request.'),
+  user_words: z
+    .string()
+    .trim()
+    .min(1)
+    .max(ANSWER_WORDS_MAX_CHARS)
+    .describe(
+      "The user's own words that answer it, copied exactly from their message or from their answer to your question.",
+    ),
+});
+export type AnswerQuestionInput = z.infer<typeof AnswerQuestionSchema>;
+
+export type AnswerQuestionRefusal =
+  | 'QUESTION_CLOSED'
+  | 'ONLY_USER'
+  | 'NOT_USERS_WORDS'
+  | 'INVALID_ANSWER'
+  | 'ASK_FIRST';
+
+export type AnswerQuestionAnswer =
+  | {
+      status: 'answered';
+      thread: string;
+      runId: string;
+      title: string;
+      answer: string;
+      /** False while the thread's agent has not taken it yet: it does once its turn allows. */
+      delivered: boolean;
+    }
+  | { status: 'refused'; code: AnswerQuestionRefusal; reason: string }
+  | {
+      status: 'unresolved';
+      code: TellThreadsUnresolvedCode;
+      candidates: { handle: string; title: string }[];
+    };
+
+/** One card a thread waits on, as `read_command_center` answers it. */
+export interface CommandCenterRequest {
+  request: string;
+  askedAt: string;
+  kind: 'question' | 'approval';
+  /** Whether only the user may answer it, on the card itself. */
+  onlyUser: boolean;
+  /** The tool an approval is about; null for a question. */
+  tool: string | null;
+  questions: {
+    question: string;
+    multiSelect: boolean;
+    options: {
+      label: string;
+      description: string | null;
+      /** True when the thread marked it "(Recommended)", else null. */
+      recommended: true | null;
+    }[];
+  }[];
+}
+
 /** `read_command_center` takes no arguments. */
 export const ReadCommandCenterSchema = z.object({});
 export type ReadCommandCenterInput = z.infer<typeof ReadCommandCenterSchema>;
@@ -13006,6 +13105,8 @@ export interface CommandCenterGraphThread {
   status: string;
   /** What the thread waits on from the user (a question, an approval), or null. */
   awaiting: string | null;
+  /** The cards it waits on, with the words to answer them by. */
+  requests: CommandCenterRequest[];
   /** Whether you await its reply to your last message. */
   awaitingReply: boolean;
   pullRequest: number | null;
@@ -13053,6 +13154,10 @@ export interface CommandCenterOps {
     managerRunId: string,
     input: CloseTodoInput,
   ): Promise<CloseTodoAnswer>;
+  answerQuestion(
+    managerRunId: string,
+    input: AnswerQuestionInput,
+  ): Promise<AnswerQuestionAnswer>;
   /** The roster thread a name (handle, id or exact title) names. */
   resolveThread(
     managerRunId: string,

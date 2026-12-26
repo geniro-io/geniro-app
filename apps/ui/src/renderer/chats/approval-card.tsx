@@ -669,6 +669,7 @@ function QuestionCard({
   verdictTime,
   verdict,
   answer,
+  userWords,
   expired,
   memoryKey,
   fold,
@@ -696,6 +697,7 @@ function QuestionCard({
   verdict: boolean | null;
   /** What the user answered, once the transcript recorded it. */
   answer: string | null;
+  userWords: string | null;
   expired: boolean;
   asker: string | null;
   /** The message box's pictures its answer takes along; their note counts towards the limit. */
@@ -1101,7 +1103,7 @@ function QuestionCard({
             ? `${questions.length - unanswered.length} of ${questions.length} answered · ${questionLine}`
             : questionLine
           : verdict
-            ? `✓ answered${answerText === '' ? '' : ` · ${answerText}`}`
+            ? `✓ ${userWords === null ? 'answered' : `You, via Manager: “${userWords}”`}${answerText === '' ? '' : ` · ${answerText}`}`
             : '✗ declined';
   const firstQuestionLine = oneLine(plainMarkdownText(questions[0]!.question));
   const settledQuestion =
@@ -1503,13 +1505,21 @@ function QuestionCard({
               ) : (
                 <CardVerdict
                   outcome={verdict}
-                  verb={verdict ? 'You answered' : 'You declined'}
+                  verb={
+                    userWords !== null
+                      ? 'You, via Manager'
+                      : verdict
+                        ? 'You answered'
+                        : 'You declined'
+                  }
                   detail={
-                    verdict && questions.some((q) => q.secret)
-                      ? // The whole card, not the secret question: the daemon
-                        // records none of a card's answers once any one is secret.
-                        'answers are not saved when a question is secret'
-                      : null
+                    userWords !== null
+                      ? `“${userWords}”`
+                      : verdict && questions.some((q) => q.secret)
+                        ? // The whole card, not the secret question: the daemon
+                          // records none of a card's answers once any one is secret.
+                          'answers are not saved when a question is secret'
+                        : null
                   }
                   time={verdictTime}
                   note={verdict ? answer : null}
@@ -2204,6 +2214,7 @@ function ApprovalCardBody({
   verdict,
   verdictOption = null,
   answer = null,
+  userWords = null,
   outcome = null,
   expired = false,
   requestId,
@@ -2279,6 +2290,8 @@ function ApprovalCardBody({
    * nothing to read back — a card still pending — need not pass it.
    */
   answer?: string | null;
+  /** What the user said to the manager that passed the answer on; null for their own press. */
+  userWords?: string | null;
   /**
    * What the card's owner did with an approval, read back from the same verdict
    * item — the team proposal card and a proposed change read it.
@@ -2490,6 +2503,7 @@ function ApprovalCardBody({
       verdictTime={verdictTime}
       verdict={verdict}
       answer={answer}
+      userWords={userWords}
       expired={expired}
       memoryKey={questionMemoryKey(requestId)}
       fold={fold}

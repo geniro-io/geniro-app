@@ -23,6 +23,7 @@ import { REPLY_CREDIT_MS } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { UserItemDao } from '../dao/user-item.dao';
 import { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
+import type { AnswerForUserService } from './answer-for-user.service';
 import type { CommandCenterService } from './command-center.service';
 import type { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
@@ -49,6 +50,7 @@ describe('CommandCenterOpsService', () => {
   let board: { board: ReturnType<typeof vi.fn> };
   let service: CommandCenterOpsService;
   let userItems: UserItemsService;
+  let answers: { answer: Mock; openRequestsOf: Mock };
 
   const threads = [
     { handle: 't1', runId: 'thread-1', title: 'Billing cache' },
@@ -114,6 +116,10 @@ describe('CommandCenterOpsService', () => {
       ),
     };
     broker = new CommandCenterOpsBroker();
+    answers = {
+      answer: vi.fn(() => Promise.resolve({ status: 'answered' })),
+      openRequestsOf: vi.fn(() => Promise.resolve(new Map())),
+    };
     userItems = new UserItemsService(db.em, new UserItemDao(db.em), events);
     service = new CommandCenterOpsService(
       db.em,
@@ -127,6 +133,7 @@ describe('CommandCenterOpsService', () => {
       chats as unknown as ChatService,
       board as unknown as CommandCenterService,
       userItems,
+      answers as unknown as AnswerForUserService,
     );
     service.onModuleInit();
   });
@@ -1291,6 +1298,39 @@ describe('CommandCenterOpsService', () => {
     });
   });
 
+  describe('answerQuestion', () => {
+    const input = {
+      thread: 't1',
+      request: 'card-1',
+      answers: [{ question: 1, choose: ['Yes'] }],
+      user_words: 'yes',
+    };
+
+    it('answers the thread it names, told of every thread whose question the words could mean', async () => {
+      await service.answerQuestion(MANAGER, input);
+
+      expect(answers.answer).toHaveBeenCalledWith(
+        MANAGER,
+        expect.objectContaining({ runId: 'thread-1', handle: 't1' }),
+        ['thread-1', 'thread-2'],
+        input,
+      );
+    });
+
+    it('refuses an unknown thread and any run that is not the manager, answering nothing', async () => {
+      await expect(
+        service.answerQuestion(MANAGER, { ...input, thread: 't9' }),
+      ).resolves.toMatchObject({
+        status: 'unresolved',
+        code: 'THREAD_NOT_FOUND',
+      });
+      await expect(service.answerQuestion('chat-1', input)).rejects.toThrow(
+        'only the command center manager',
+      );
+      expect(answers.answer).not.toHaveBeenCalled();
+    });
+  });
+
   describe('read', () => {
     function card(
       runId: string,
@@ -1362,6 +1402,7 @@ describe('CommandCenterOpsService', () => {
         column: 'working',
         status: 'completed',
         awaiting: null,
+        requests: [],
         awaitingReply: true,
         pullRequest: 9,
         taskCard: {

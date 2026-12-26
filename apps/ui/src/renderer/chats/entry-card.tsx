@@ -16,6 +16,7 @@ import { RecommendationsBlock } from './recommendations-block';
 import { ScriptBlock } from './script-block';
 import { TaskListCard } from './task-list';
 import { TeamNotesRun } from './team-note-row';
+import { ThreadAnswerCard } from './thread-answer-card';
 import { ThreadStartCard } from './thread-start-card';
 import type { CardEntry } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-payload';
@@ -95,6 +96,8 @@ export const EntryCard = memo(function EntryCard({
       );
     case 'thread-start':
       return <ThreadStartCard pair={entry.pair} closed={entry.closed} />;
+    case 'thread-answer':
+      return <ThreadAnswerCard pair={entry.pair} closed={entry.closed} />;
     case 'script':
       return (
         <ScriptBlock

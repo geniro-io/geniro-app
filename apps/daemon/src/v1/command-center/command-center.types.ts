@@ -133,7 +133,7 @@ export const CommandCenterBoardSchema = z.object({
     "The manager's own chat, or null while there is none",
   ),
   managerAwaiting: RunAwaitingSchema.nullable().describe(
-    "What the manager itself waits on the user for, leaving out the questions of threads it relays; null while it asks nothing of its own",
+    'What the manager itself waits on the user for, leaving out the questions of threads it relays; null while it asks nothing of its own',
   ),
   pendingStarts: z
     .number()

@@ -11604,7 +11604,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         role,
         payload: this.compactingRuns.has(runId)
           ? withCompactionTurnMark(kind, role, payload)
-          : payload,
+          : this.approvals.verdictRow(runId, kind, payload),
         createdAt,
       },
     );

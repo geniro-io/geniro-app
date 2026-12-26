@@ -9,10 +9,13 @@ import { BaseException } from '@packages/common';
 import {
   type AddTodoAnswer,
   type AddTodoInput,
+  type AnswerQuestionAnswer,
+  type AnswerQuestionInput,
   type ArchiveThreadsAnswer,
   type ArchiveThreadsInput,
   type CloseTodoAnswer,
   type CloseTodoInput,
+  type CommandCenterRequest,
   type NoteThreadAnswer,
   type NoteThreadInput,
   type ReadCommandCenterAnswer,
@@ -35,6 +38,7 @@ import {
 } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { type NameableThread, resolveTarget } from '../utils/resolve-target';
+import { AnswerForUserService } from './answer-for-user.service';
 import { CommandCenterService } from './command-center.service';
 import {
   CommandCenterChatService,
@@ -56,7 +60,10 @@ function candidatesOf(threads: readonly RosterName[]) {
   }));
 }
 
-function graphThreadOf(card: CommandCenterCard) {
+function graphThreadOf(
+  card: CommandCenterCard,
+  requests: CommandCenterRequest[],
+) {
   return {
     handle: card.handle,
     runId: card.run.id,
@@ -65,6 +72,7 @@ function graphThreadOf(card: CommandCenterCard) {
     column: card.column,
     status: card.run.status,
     awaiting: card.run.awaiting ?? null,
+    requests,
     awaitingReply: card.contact.awaitingReply,
     pullRequest: card.run.pullRequests.find((pr) => pr.opened)?.number ?? null,
     taskCard:
@@ -111,6 +119,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     private readonly chats: ChatService,
     private readonly board: CommandCenterService,
     private readonly userItems: UserItemsService,
+    private readonly answers: AnswerForUserService,
   ) {}
 
   onModuleInit(): void {
@@ -123,6 +132,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       read: (managerRunId) => this.read(managerRunId),
       addTodo: (managerRunId, input) => this.addTodo(managerRunId, input),
       closeTodo: (managerRunId, input) => this.closeTodo(managerRunId, input),
+      answerQuestion: (managerRunId, input) =>
+        this.answerQuestion(managerRunId, input),
       resolveThread: (managerRunId, name) =>
         this.resolveThread(managerRunId, name),
     });
@@ -320,6 +331,23 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<CloseTodoAnswer> {
     await this.assertManager(managerRunId);
     return this.userItems.closeForManager(input.id);
+  }
+
+  async answerQuestion(
+    managerRunId: string,
+    input: AnswerQuestionInput,
+  ): Promise<AnswerQuestionAnswer> {
+    await this.assertManager(managerRunId);
+    const roster = await this.nameable(managerRunId);
+    const found = await this.resolve(input.thread, roster);
+    return 'thread' in found
+      ? this.answers.answer(
+          managerRunId,
+          found.thread,
+          roster.map(({ runId }) => runId),
+          input,
+        )
+      : { status: 'unresolved', ...found };
   }
 
   /**
@@ -524,7 +552,12 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     const handles = new Map(
       entries.map((entry) => [entry.threadRunId, entry.handle]),
     );
-    const threads = board.cards.map(graphThreadOf);
+    const requests = await this.answers.openRequestsOf(
+      board.cards.map(({ run }) => run.id),
+    );
+    const threads = board.cards.map((card) =>
+      graphThreadOf(card, requests.get(card.run.id) ?? []),
+    );
     return {
       generatedAt: board.generatedAt,
       threads: [

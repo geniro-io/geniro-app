@@ -1,6 +1,7 @@
 import type { Run } from '../../runs/entity/run.entity';
 import {
   HOST_ADD_TODO_TOOL,
+  HOST_ANSWER_QUESTION_TOOL,
   HOST_CLOSE_TODO_TOOL,
   HOST_NOTE_THREAD_TOOL,
   HOST_READ_COMMAND_CENTER_TOOL,
@@ -17,13 +18,15 @@ export function isCommandCenterChat(run: Pick<Run, 'commandCenter'>): boolean {
 /**
  * Whether a permission request names one of the manager's own tools,
  * `tell_threads`, `note_thread`, `start_thread`, `read_command_center`,
- * `add_todo` or `close_todo`.
+ * `add_todo`, `close_todo` or `answer_question`.
  * Auto-approved in the manager's chat only (user decision): there the user
  * delegated messaging the threads it manages, every send is a row with the
  * manager as sender on both transcripts, a `start_thread` call only raises its
  * Start card, which is what decides whether the thread starts,
- * `read_command_center` only reads the board the user already sees, and the
- * to-do tools only write the list the user reads and ticks off themselves.
+ * `read_command_center` only reads the board the user already sees, the
+ * to-do tools only write the list the user reads and ticks off themselves, and
+ * `answer_question` passes on only words the daemon found in the user's own
+ * messages.
  */
 export function isHostCommandCenterCall(
   serverName: string | null,
@@ -35,6 +38,7 @@ export function isHostCommandCenterCall(
     isHostToolCall(serverName, toolName, HOST_START_THREAD_TOOL) ||
     isHostToolCall(serverName, toolName, HOST_READ_COMMAND_CENTER_TOOL) ||
     isHostToolCall(serverName, toolName, HOST_ADD_TODO_TOOL) ||
-    isHostToolCall(serverName, toolName, HOST_CLOSE_TODO_TOOL)
+    isHostToolCall(serverName, toolName, HOST_CLOSE_TODO_TOOL) ||
+    isHostToolCall(serverName, toolName, HOST_ANSWER_QUESTION_TOOL)
   );
 }

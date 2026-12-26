@@ -8186,6 +8186,7 @@ export function Chats({
             // card — so a card can never show an answer the transcript does not
             // hold, and a replayed transcript reads exactly like the live one.
             answer={settled?.answer ?? null}
+            userWords={settled?.userWords ?? null}
             outcome={settled?.outcome ?? null}
             attached={questionAttachmentSetOf(item.payload) ?? undefined}
             runId={item.runId}

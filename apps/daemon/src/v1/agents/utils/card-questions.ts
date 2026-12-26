@@ -4,6 +4,7 @@ import type {
   CardQuestionOption,
 } from '../adapters/adapter.types';
 import { MAX_ANSWER_LENGTH, MAX_QUESTION_HEADER_LENGTH } from '../chat.types';
+import { asArray, asRecord } from './json-util';
 
 /** One question read out of a payload, before the card's limits apply. */
 export interface CardQuestionDraft {
@@ -131,6 +132,66 @@ export function answersByQuestion(
     values[current] = answer.slice(valueStart);
   }
   return values;
+}
+
+/**
+ * One value per question as the ONE string a card submits, for an answer given
+ * away from the card — what {@link answersByQuestion} reads back.
+ *
+ * TWIN PARSER: apps/ui/src/renderer/chats/approval-card.tsx `combinedAnswer`.
+ */
+export function combinedAnswer(
+  values: readonly string[],
+  cards: readonly CardQuestion[],
+): string {
+  if (cards.length < 2) {
+    return values[0] ?? '';
+  }
+  const prefixes = cards.map((card) => `${answerLabelOf(card)}: `);
+  return prefixes
+    .map((prefix, index) => {
+      const value = values[index] ?? '';
+      const kept = value.replace(/\n/g, (newline, at: number) =>
+        prefixes.some((other) => value.startsWith(other, at + 1))
+          ? `${newline} `
+          : newline,
+      );
+      return `${prefix}${kept}`;
+    })
+    .join('\n');
+}
+
+/** A stored card row's `questions`, under the same limits they were written with. */
+export function storedCardQuestions(value: unknown): CardQuestion[] {
+  const text = (field: unknown): string | null =>
+    typeof field === 'string' ? field : null;
+  return cardQuestions(
+    asArray(value).flatMap((entry) => {
+      const question = asRecord(entry);
+      return question === null
+        ? []
+        : [
+            {
+              question: text(question.question),
+              header: text(question.header),
+              multiSelect: question.multiSelect === true,
+              secret: question.secret === true,
+              options: asArray(question.options).flatMap((option) => {
+                const record = asRecord(option);
+                return record === null
+                  ? []
+                  : [
+                      {
+                        label: text(record.label),
+                        description: text(record.description),
+                        preview: text(record.preview),
+                      },
+                    ];
+              }),
+            },
+          ];
+    }),
+  );
 }
 
 /**

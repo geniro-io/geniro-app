@@ -3,6 +3,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import type {
   AddTodoAnswer,
   AddTodoInput,
+  AnswerQuestionAnswer,
+  AnswerQuestionInput,
   ArchiveThreadsAnswer,
   ArchiveThreadsInput,
   CloseTodoAnswer,
@@ -112,6 +114,15 @@ export class CommandCenterOpsBroker {
   ): Promise<CloseTodoAnswer | { error: string }> {
     return this.guarded('close_todo', managerRunId, (ops) =>
       ops.closeTodo(managerRunId, input),
+    );
+  }
+
+  answerQuestion(
+    managerRunId: string,
+    input: AnswerQuestionInput,
+  ): Promise<AnswerQuestionAnswer | { error: string }> {
+    return this.guarded('answer_question', managerRunId, (ops) =>
+      ops.answerQuestion(managerRunId, input),
     );
   }
 

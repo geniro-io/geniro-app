@@ -83,10 +83,7 @@ describe('CommandCenterEventsService', () => {
     }
 
     expect(events.publishChanged).toHaveBeenCalledTimes(5);
-    expect(events.publishChanged).toHaveBeenCalledWith(
-      ['thread-1'],
-      'status',
-    );
+    expect(events.publishChanged).toHaveBeenCalledWith(['thread-1'], 'status');
   });
 
   it('re-reads the cards of every thread archived or unarchived anywhere', () => {
@@ -104,10 +101,7 @@ describe('CommandCenterEventsService', () => {
   it('re-reads the card of a thread deleted anywhere, so every board drops it', () => {
     agents.publishRunDeleted('thread-1');
 
-    expect(events.publishChanged).toHaveBeenCalledWith(
-      ['thread-1'],
-      'deleted',
-    );
+    expect(events.publishChanged).toHaveBeenCalledWith(['thread-1'], 'deleted');
   });
 
   it('relays nothing for a message between two threads', async () => {
